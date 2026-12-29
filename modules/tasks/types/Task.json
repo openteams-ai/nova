@@ -94,6 +94,7 @@
     "field": "status",
     "initial": "to-do",
     "terminal": ["done", "wont-do"],
+    "uncounted": ["wont-do"],
     "abandoned": {
       "to-do": "to-do",
       "in-progress": "in-progress",

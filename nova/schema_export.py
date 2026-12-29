@@ -58,7 +58,7 @@ def _type() -> dict:
     transition = _table(k["transition"], {"from": {"type": ["string", "array"]}, "label": TEXT,
                                           "drop": {"type": "boolean"}}, closed=True)
     lifecycle = _table(k["lifecycle"], {"transition": _list(transition), "final": _list({"type": "string"}),
-                                        "gone": _list({"type": "string"}), "terminal": _list({"type": "string"}),
+                                        "gone": _list({"type": "string"}), "terminal": _list({"type": "string"}), "uncounted": _list({"type": "string"}),
                                         "progress": {"type": "object", "additionalProperties": {"enum": list(schema.PROGRESS)}},
                                         "edit_by": {"type": "object"}, "comment_by": {"type": "object"}, "obsolete": {"type": "object"},
                                         "drop_revision": {"type": "object"},

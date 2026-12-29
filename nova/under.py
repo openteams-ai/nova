@@ -7,10 +7,10 @@ in a state its lifecycle puts it aside in) is not there, nor is what is under it
 ``Hub.under`` walks down from a record a level at a time, only through what the member may open. What they may not is left out, and
 the answer says that there is some (``hidden``), never how much or where. How far the work is counts every level
 (``RecordType.progress``, as a board of records of any type has it): the records of a type whose work can be done, each by the
-state its page shows. One whose state is kept from the member is not counted, for the number would tell it; nor is what a package
-holds that is only a pattern (a template's documents), which is nobody's work. What the record's type asks to have added up
-(``totals``) is over every level too: a field of that name in whatever types have it, but of a pattern's records, and never a value the
-member may not read (``partial`` then says so)."""
+state its page shows. One whose state is kept from the member is not counted, for the number would tell it; nor is one whose work was
+never to be done (``lifecycle.uncounted``), nor what a package holds that is only a pattern (a template's documents), which is nobody's
+work. What the record's type asks to have added up (``totals``) is over every level too: a field of that name in whatever types have it,
+but of a pattern's records, and never a value the member may not read (``partial`` then says so)."""
 from __future__ import annotations
 
 from . import clock, decimals, schema, visibility
@@ -72,7 +72,7 @@ class UnderMixin:
             if t not in kinds:
                 rt = self.record_type(t)
                 hidden = {f["path"] for f in visibility.hidden_fields(self, member, rt)}
-                counted = bool(rt.stages) and rt.lifecycle["path"] not in hidden and any(rt.progress(s) == "done" for s in rt.states())
+                counted = bool(rt.stages) and rt.lifecycle["path"] not in hidden and any(rt.progress(s) == "done" for s in rt.states() if rt.counts(s))
                 kinds[t] = {"rt": rt, "shut": bool(hidden & {f["path"] for f in kept[t]["fields"]}), "counted": counted, "hidden": hidden}
             return kinds[t]
         while layer:
@@ -111,6 +111,8 @@ class UnderMixin:
                     self._add_up(out.totals, rec, kind(r.partition("/")[0]), masks.get(r))
             work = {r: rec for r, rec in told.items() if r not in withheld and here[r][0] not in patterns and kind(r.partition("/")[0])["counted"]}
             for r, col in self._how_far(work).items():
+                if col is None:   # it won't be done
+                    continue
                 out.progress[col] += 1
                 out.deep = out.deep or here[r][0] != ref
             layer = [r for r in told if withheld.get(r) != "whole"]
@@ -196,9 +198,9 @@ class UnderMixin:
                 out[r] = "whole" if m["whole"] else "state"
         return out
 
-    def _how_far(self, recs: dict[str, dict]) -> dict[str, str]:
+    def _how_far(self, recs: dict[str, dict]) -> dict[str, str | None]:
         """How far each of ``recs`` ({ref: record}) is (``RecordType.progress``), by the state its page shows: one being revised while a
-        version of it is in use is where that is."""
+        version of it is in use is where that is. None where its type doesn't count that state (``lifecycle.uncounted``)."""
         revising = self._revised(recs)
         in_use = self.in_force_states(list(self.records.read_many(revising).values())) if revising else {}
         out = {}
@@ -206,5 +208,6 @@ class UnderMixin:
             rt = self.record_type(r.partition("/")[0])
             if (rec.get("meta") or {}).get("workflow") not in (None, (rt.workflow or {}).get("id")):
                 rt = self.type_for(rt, rec)   # it follows another workflow than its type names now
-            out[r] = rt.progress(in_use.get(r) or schema.first(rec, rt.lifecycle["path"]))
+            st = in_use.get(r) or schema.first(rec, rt.lifecycle["path"])
+            out[r] = rt.progress(st) if rt.counts(st) else None
         return out

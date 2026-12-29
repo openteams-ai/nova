@@ -111,6 +111,20 @@ def test_a_task_waits_for_what_is_under_it_at_every_level(hub):
     assert [status(hub, r) for r in (top, child, deep)] == ["done", "done", "wont-do"]
 
 
+def test_how_far_a_space_is_leaves_out_what_wont_be_done(hub):
+    web = space(hub)
+    done, dropped, top = task(hub, web), task(hub, web), task(hub, web)
+    under = task(hub, top)
+    go(hub, "bo", done, "begin", "finish")
+    go(hub, "bo", dropped, "drop")
+    go(hub, "bo", top, "begin")
+    assert hub.under(M(hub, "bo"), web).progress == {"todo": 1, "doing": 1, "done": 1}
+    go(hub, "bo", under, "drop")
+    assert hub.under(M(hub, "bo"), web).progress == {"todo": 0, "doing": 1, "done": 1}
+    page = re.sub(r"<[^>]+>", "", _get(hub, "bo", f"/records/{web}"))
+    assert "1 of 2 done" in page
+
+
 @pytest.mark.parametrize("yard", ["hub", "looser"])
 def test_giving_the_task_to_someone_gives_them_the_work_at_every_stage(yard, request):
     hub = request.getfixturevalue(yard)

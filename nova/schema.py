@@ -328,6 +328,8 @@ answer that becomes a record, an engine calling the API.
                                   #   listed. A type with a workflow of its own lists only the values that workflow, or a kind's own, has no state for
     # progress = { waiting = "todo" }   # the column of a board of several types a state is in (todo, doing, done), where
                                   #   what it is otherwise is wrong: the first is to do, a finished, a final and the one in use are done, the rest are in progress
+    # uncounted = ["wont-do"]     # of the states the work is finished in, those in which it was never done: left out of how far the
+                                  #   work above it is (``Hub.under``)
     # gone = ["discarded"]        # a record put aside: locked, no move leaves it, and it is left out of trees, outlines,
                                   #   the navigator and a package's contents and counts; it is still a record (it opens
                                   #   by its link, its history shows, nothing deletes it)
@@ -893,6 +895,10 @@ class RecordType:
             return "done"
         return "todo" if st in (None, "", lc.get("initial")) else "doing"
 
+    def counts(self, st) -> bool:
+        """Whether a record in state ``st`` is part of how far the work above it is: not one whose work is over and was never done."""
+        return not (self.is_terminal(st) and st in (self.lifecycle.get("uncounted") or []))
+
     def is_final(self, st) -> bool:
         """Whether a record in state ``st`` is final (``lifecycle.final``): nothing changes it or moves it again."""
         return st is not None and st in ((self.lifecycle or {}).get("final") or [])
@@ -953,7 +959,7 @@ KEYS = {
               "identifier", "agents", "people", "empty", "note", "key_code", "made_from", "rank", "section", "same", "default", "change_by",
               "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
-                  "labels", "tones", "progress", "edit_by", "comment_by", "obsolete", "drop_revision"},
+                  "labels", "tones", "progress", "uncounted", "edit_by", "comment_by", "obsolete", "drop_revision"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "main", "drop"},
     "check": {"when", "must", "message", "code"},
@@ -1913,7 +1919,13 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         # marks it (``catalog.unmarked_problems``). The state a record starts in is never taken for an end.
         unmarked = [st for st in states if st not in terminal and st != initial
                     and not any(leaves({"final": final}, t, st) and t["to"] != st for t in trans)]
+        uncounted = lc.get("uncounted") or []  # of those, the ones in which the work was never done: no part of how far the work above it is
+        if not _strings(uncounted) or not set(uncounted) <= set(states):
+            problems.append("lifecycle.uncounted: a list of its states, those in which the work is over and was never done, "
+                            "e.g. \"uncounted\": [\"wont-do\"]")
+            uncounted = []
         lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones, "progress": dict(progress),
+              "uncounted": list(uncounted),
               "starts": list(starts), "transition": trans, "locked": locked, "final": final, "gone": gone,
               "terminal": [st for st in states if st in terminal or st in unmarked], "unmarked": unmarked,
               "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels,

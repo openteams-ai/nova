@@ -38,7 +38,7 @@ were made with.
 
 - **A move that needs nothing is made on the press**: Start, then Done.
 - **A task with open tasks under it can't be finished**, at any level, nor sent for review. It says how many are open. One that won't be
-  done is not waited for.
+  done is not waited for, and isn't counted in how far the work above it is.
 - **Whoever did the work does not approve it.** Approving is signed. Sending it back is not, and says why. Either way the task is then
   with whoever did the work.
 - **A wrong move is put right by moving back.** A task that is done, or that won't be done, is reopened by hand, with a reason, which

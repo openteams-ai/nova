@@ -303,6 +303,12 @@
             "additionalProperties": false
           }
         },
+        "uncounted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "remark": {
           "anyOf": [
             {

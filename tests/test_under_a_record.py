@@ -13,6 +13,7 @@ import pytest
 from chrome_helper import chrome_tab
 from conftest import M, tree_org
 from dmstree import proposal_template, ref, release
+from nova import schema
 from nova import under as undermod
 from nova.web import under_pages
 from nova.web.server import App, make_handler
@@ -99,6 +100,25 @@ def test_the_work_at_every_level_below_is_counted_by_how_far_it_is(yard):
 def test_a_type_whose_work_is_never_done_is_not_counted(monkeypatch, tmp_path):
     hub, ids = basins(monkeypatch, tmp_path)   # no state of a chore is marked as its end there: a count of them would never be whole
     assert hub.under(hub.member("una"), ids["Harbour"]).progress == {"todo": 1, "doing": 1, "done": 0}
+
+
+def test_work_that_was_never_done_is_no_part_of_how_far_it_is(yard):
+    hub, ids = yard
+    una, dock = hub.member("una"), ids["Dry dock"]
+    loose = make(hub, "Fault", "Loose plank", dock)
+    before = hub.under(una, dock).progress
+    hub.move_record(una, loose, "dropped", comment="Seen twice.")
+    assert hub.under(una, dock).progress == {**before, "todo": before["todo"] - 1, "done": before["done"] + 1}
+    approve(hub, {**FAULT, "lifecycle": {**FAULT["lifecycle"], "uncounted": ["dropped"]}})
+    got = hub.under(una, dock)
+    assert loose in got.refs and got.progress == {**before, "todo": before["todo"] - 1}
+
+
+@pytest.mark.parametrize("said", ["dropped", ["lost"], [3]])
+def test_a_state_it_has_not_got_is_refused(said):
+    with pytest.raises(schema.DefinitionError) as no:
+        schema.parse(json.dumps({**FAULT, "lifecycle": {**FAULT["lifecycle"], "uncounted": said}}))
+    assert [p for p in no.value.problems if p.startswith("lifecycle.uncounted: a list of its states")]
 
 
 def test_what_the_reader_may_not_open_is_left_out_with_what_is_in_it_and_only_that_there_is_some_is_said(yard):

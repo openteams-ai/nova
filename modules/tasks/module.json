@@ -6,14 +6,15 @@
     "1: Task and Section, a workflow of three stages and one with a review, and a notice the morning after a task was due.",
     "2: four ready-made prompts for a person's chat (prompts/); each only reads or proposes, and plain sentences do the same. Whoever has a task",
     "starts it and finishes it from their own chat too (from_their_chat); approving one stays on its page.",
-    "3: whoever has a task may ask an agent to write a first draft of it, in the task's comments (agent_drafts)."
+    "3: whoever has a task may ask an agent to write a first draft of it, in the task's comments (agent_drafts).",
+    "4: Won't do is left out of the count of what is done (uncounted)."
   ],
   "module": {
-    "requires_core": "1.185",
+    "requires_core": "1.209",
     "id": "tasks",
     "name": "Tasks",
-    "version": "3",
-    "changes": "3: an agent may write a first draft for whoever has a task. 2: four prompts for a chat: Plan a project, What's on my plate, What's late and Weekly update; whoever has a task may start and finish it from their own chat. 1: tasks, in a space or under another task: a title is enough to make one, two moves finish it, and in a space that asks for it someone else approves what was done.",
+    "version": "4",
+    "changes": "4: a task that won't be done is no part of how far the work above it is. 3: an agent may write a first draft for whoever has a task. 2: four prompts for a chat: Plan a project, What's on my plate, What's late and Weekly update; whoever has a task may start and finish it from their own chat. 1: tasks, in a space or under another task: a title is enough to make one, two moves finish it, and in a space that asks for it someone else approves what was done.",
     "summary": "What has to be done, by whom and by when: tasks in a space or under another task, to any depth, each with a number of its space's.",
     "requires": ["spaces>=2"],
     "shortcuts": ["Task"]
