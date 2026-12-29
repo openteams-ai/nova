@@ -285,10 +285,11 @@ def model_json() -> dict:
                                         "break_glass": direct("member", "group#member")}}},
             {"type": "scheme",
              "relations": {"creator": this(), "editor": this(), "deleter": this(), "mover": this(), "commenter": this(),
+                           "limiter": this(),
                            "viewer": union(this(), computed("creator"), computed("editor"), computed("deleter"),
                                            computed("mover"), computed("commenter"))},
              "metadata": {"relations": {r: direct("member", "group#member")
-                                        for r in ("viewer", "creator", "editor", "deleter", "mover", "commenter")}}},
+                                        for r in ("viewer", "creator", "editor", "deleter", "mover", "commenter", "limiter")}}},
             {"type": "workflow", "relations": {"starter": this()},
              "metadata": {"relations": {"starter": direct("member", "group#member")}}},
             {"type": "exit", "relations": {"taker": this()},
