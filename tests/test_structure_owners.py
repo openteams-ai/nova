@@ -79,7 +79,8 @@ def test_a_type_is_drawn_under_the_first_of_its_owners_and_names_the_others(yard
     # a crate goes in a binder and a binder in a crate: each is drawn, under an owner that is not below it
     assert got["Crate"][0] > got["Binder"][0] and got["Crate"][1] == "also part of shelves"
     assert got["Tag"][0] > got["Crate"][0] and got["Tag"][1] == "also part of binders"   # the older way to say an owner
-    assert set(got) >= set(yard.record_types())                                           # none is lost
+    novas = set(yard.fixed_types())                                                       # how the organization works, not what it keeps
+    assert set(got) >= set(yard.record_types()) - novas and not set(got) & novas          # none is lost
     st = App(yard, dev=True)._structure()
     assert len(st["rows"]) == len(st["types"]) and st["owner"]["Sheet"] == "Shelf"
     assert not any(a["from"] == "Sheet" for a in st["arcs"])     # its owners are drawn once, not as reference fields too
