@@ -329,6 +329,11 @@ class HistoryMixin:
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
                                  kind="field", change=c["text"], before="", after="", note=c["why"]))
                 continue
+            if c["kind"] == "listed":   # what another space lists is no part of the record
+                out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
+                                 kind="field", change="Also in", before=c["from_label"],
+                                 after=c["to_label"] + (f", needed by {c['needed_by']}" if c["needed_by"] else "")))
+                continue
             if c.get("placed") and c["version"] is None:   # put in order under its parent: no version either
                 said = lambda f, ref_: "\n".join(value_lines(  # noqa: E731
                     self, viewer, schema.put({}, f["path"], {"reference": ref_} if ref_ else None), f, rt, strict=True, reads=b.reads))

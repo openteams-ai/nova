@@ -945,6 +945,7 @@ class MovesMixin:
                         "meaning": (e["data"].get("signed") or {}).get("meaning")})
         out += self._relocations(viewer, ref, cut)
         out += self._assignments(ref, cut)
+        out += self._listings(viewer, ref, cut)
         out += self._deletions(ref, cut)
         return out
 
@@ -1040,6 +1041,8 @@ class MovesMixin:
                 text = f"Reporter changed to {c['to_label']}"
             elif kind == "stayed":
                 text = f"{c['text']}: {c['why']}"
+            elif kind == "listed":
+                text = self.listing_words(c)
             elif kind in ("deleted", "restored"):
                 text = kind.capitalize()
             elif kind == "edit" and c.get("placed"):

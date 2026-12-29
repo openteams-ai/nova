@@ -245,6 +245,7 @@ SKIP = {  # GET routes the walk does not ask for, and why
     r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral organization sends no message with a file",
     r"/blocks/(?P<bid>[\w-]+)/edit": "the neutral organization has no block",
     r"/api/pictures/(?P<run>[\w-]+)": "nobody in the neutral organization asked for a picture (tests/test_prompt_box.py)",
+    r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/spaces/(?P<stype>[A-Za-z][\w]*)/(?P<sid>[\w.-]+)": "the neutral organization has no space",
 }
 DEFINED = {"types": "Job", "views": "yard-board", "skills": "job-estimate"}
 

@@ -169,6 +169,8 @@ SHAPES = {
     # came with their comment) or off (they stopped, which also stops a type's ``followers`` naming them); a person a
     # type's ``followers`` names and who never chose has no row
     "follows": ('"member|Type/id"', "member ref how at"),
+    # a record that a space lists beside what it holds (nova/space_lists.py): its place in the list, never a part of the record
+    "space_lists": ('"the space\'s Type/id|Type/id"', "space ref section needed_by rank by at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
                                                         "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit left"),
     # a comment written inside an office file that Nova has sent on (by what edits files here, ``EDITING``): one
@@ -273,6 +275,7 @@ INDEXES = {
     "mention_names": [("type", "key"), "from_ref", "key"],   # key alone: a record's key or identifier, any type
     "mentions": [("ref", "member")],
     "follows": ["ref", "member"],
+    "space_lists": ["ref", ("space", "rank")],
     "live_sessions": ["ref"],
     "live_ops": [{"fields": ["session", "seq"], "unique": True}, {"fields": ["session", "cid"], "unique": True}],
     "live_comments": [("ref", "at")],

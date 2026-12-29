@@ -1,0 +1,172 @@
+"""Another space lists a record too (``nova/space_lists.py``, part of #510): where a record is listed is no part of it, and gives nobody
+anything. In the boatyard with the module ``tasks`` (``tests/tasks_yard.py``)."""
+import json
+import re
+
+import pytest
+
+from conftest import M
+from nova import approved, specifications
+from nova.hub import Denied, Invalid, NotFound
+from tasks_yard import a_yard, go, space, stored, task
+from test_module_added_pages import _get, _post
+
+
+@pytest.fixture
+def yard(tmp_path_factory, monkeypatch):
+    hub = a_yard(tmp_path_factory, monkeypatch)
+    home = space(hub, "Website")
+    return hub, home, space(hub, "Winter storage"), task(hub, home, "Paint the sign", due="2027-03-04")
+
+
+def names(hub, who, ref) -> list[str]:
+    return [hub.title(x["space"]) for x in hub.spaces_listing(M(hub, who), ref)[0]]
+
+
+def held(hub, who, at) -> tuple[list[str], bool]:
+    rows, hidden = hub.listed_by_space(M(hub, who), at)
+    return [f"{x['record']['resourceType']}/{x['record']['id']}" for x in rows], hidden
+
+
+def words(page) -> str:
+    return " ".join(re.sub(r"<[^>]+>", " ", page).split())
+
+
+def test_a_space_lists_a_record_of_another_and_the_record_is_as_it_was(yard):
+    hub, home, other, sign = yard
+    before, versions, links = stored(hub, sign), hub.db.record_versions.count({}), hub.db.links.count({})
+    hub.add_to_space(M(hub, "mel"), sign, other, needed_by="2027-02-01")
+    assert held(hub, "bo", other) == ([sign], False) and names(hub, "bo", sign) == ["Winter storage"]
+    assert stored(hub, sign) == before and hub.db.record_versions.count({}) == versions and hub.db.links.count({}) == links
+    assert hub.key_of(sign) == "WEB-1" and hub.direct_owner(stored(hub, sign)) == home and not hub.records_under(other)
+    hub.take_out_of_space(M(hub, "mel"), sign, other)
+    assert held(hub, "bo", other) == ([], False) and names(hub, "bo", sign) == [] and stored(hub, sign) == before
+    with pytest.raises(NotFound, match="Winter storage does not list it"):
+        hub.take_out_of_space(M(hub, "mel"), sign, other)
+
+
+def test_listing_a_record_opens_it_to_nobody(yard):
+    hub, home, other, _ = yard
+    shut = space(hub, "Refit", private=True, people=["mel", "bo"])
+    keel = task(hub, shut, "Survey the keel")
+    fasten = task(hub, keel, "Draw the fastenings")
+    hub.add_to_space(M(hub, "bo"), keel, other)
+    assert held(hub, "mel", other) == ([keel], False) and held(hub, "finn", other) == ([], True)   # there is one, and no more is said
+    for ref in (keel, fasten):
+        with pytest.raises((Denied, NotFound)):
+            hub.read_record(M(hub, "finn"), ref)
+    with pytest.raises((Denied, NotFound)):
+        hub.add_to_space(M(hub, "finn"), keel, home)
+    assert names(hub, "bo", keel) == ["Winter storage"]
+
+
+def test_the_page_names_a_private_space_only_to_those_in_it(yard):
+    hub, _, other, sign = yard
+    shut = space(hub, "Refit", private=True, people=["mel"])
+    hub.add_to_space(M(hub, "mel"), sign, shut, needed_by="2027-02-01")
+    page = lambda who: words(_get(hub, who, f"/records/{sign}?tab=details") + _get(hub, who, f"/records/{sign}?tab=history"))  # noqa: E731
+    assert "Refit · needed by 2027-02-01" in page("mel") and re.search(r"Also in\W+Refit, needed by 2027-02-01", page("mel"))
+    said = page("bo")
+    assert "In a space you may not open" in said and re.search(r"Also in\W+a space you may not open", said)
+    assert "Refit" not in said and "2027-02-01" not in said
+    told = lambda who: [x["text"] for x in hub.record_timeline(M(hub, who), sign)]                      # noqa: E731
+    assert "Added to Refit, which needs it by 2027-02-01" in told("mel") and "Added to a space you may not open" in told("bo")
+    assert hub.spaces_listing(M(hub, "bo"), sign) == ([], True)
+    for path in (f"/records/{sign}/spaces/{shut}", f"/records/{sign}/spaces"):
+        try:
+            assert "Refit" not in _get(hub, "bo", path)
+        except AssertionError as no:   # (not opened at all)
+            assert "404" in str(no) or "403" in str(no)
+
+
+def test_what_a_space_lists_is_said_by_whoever_may_edit_it(tmp_path_factory, monkeypatch):
+    def edit(doc):
+        doc["access"]["schemes"]["spaces"]["edit"] = ["yard-lead"]
+    hub = a_yard(tmp_path_factory, monkeypatch, edit=edit, key="tasks-led")   # its spaces are changed by the yard's leads alone
+    home, other = space(hub, "Website", who="una"), space(hub, "Winter storage", who="una")
+    sign = task(hub, home, "Paint the sign")
+    with pytest.raises(Denied, match="You cannot change what Winter storage lists: .* may not write"):
+        hub.add_to_space(M(hub, "bo"), sign, other)
+    assert not hub.spaces_to_list(M(hub, "bo"), sign) and "Add to space" not in _get(hub, "bo", f"/records/{sign}?tab=details")
+    hub.add_to_space(M(hub, "una"), sign, other)
+    with pytest.raises(Denied):
+        hub.take_out_of_space(M(hub, "bo"), sign, other)
+    page = _get(hub, "bo", f"/records/{sign}?tab=details")
+    assert "Winter storage" in page and f"/records/{sign}/spaces/{other}" not in page
+    assert _post(hub, "bo", f"/records/{sign}/spaces", space=other)[0] == 403
+
+
+@pytest.mark.parametrize("what, words_", [
+    ("home", "is kept in Website: it is in its list already"), ("space", "A space lists no spaces"), ("day", "is not a date"),
+    ("section", "no section of this space"), ("type", "does not offer tasks")])
+def test_one_that_cannot_be_listed_is_refused_in_words(yard, what, words_):
+    hub, home, other, sign = yard
+    more, ref, at = {}, sign, other
+    if what == "home":
+        ref, at = task(hub, sign, "Mix the paint"), home   # kept in it at any depth
+    elif what == "space":
+        ref = home
+    elif what == "day":
+        more = {"needed_by": "next week"}
+    elif what == "section":
+        section = hub.create_record(M(hub, "mel"), "Section", {"name": "Outside", "owned_by": {"reference": home}})
+        more = {"section": f"Section/{section['id']}"}
+    else:
+        note = {"id": "Note", "label": "Note", "key": "NOTE", "scheme": "yardwork", "title": "{name}", "owner": ["Space"], "field": [{"name": "name"}]}
+        hub.approve(M(hub, "finn"), "type", "Note", hub.propose("type", M(hub, "una"), json.dumps(note), "spaces hold notes too")["version"])
+        kind = specifications.RECORDS
+        spec = f"{kind}/{hub.create_record(M(hub, 'finn'), kind, {'name': 'Notes only', 'offers': specifications.LISTED, 'types': [{'type': 'Note'}]})['id']}"
+        hub.move_record(M(hub, "finn"), spec, approved.REVIEW)
+        hub.approve_record(M(hub, "una"), spec, approved.IN_FORCE)
+        at = space(hub, "Notebook", record_specification={"reference": spec})
+        assert hub.title(stored(hub, at)) not in [hub.title(s) for s in hub.spaces_to_list(M(hub, "mel"), sign)]
+    seq = hub.db.events.count({})
+    with pytest.raises(Invalid, match=words_):
+        hub.add_to_space(M(hub, "mel"), ref, at, **more)
+    assert hub.db.events.count({}) == seq and not hub.db.space_lists.count({})
+
+
+def test_they_are_in_the_order_they_were_added_and_one_that_was_deleted_is_not_listed(yard):
+    hub, home, other, sign = yard
+    refs = [*reversed([task(hub, home, t) for t in ("Zinc", "Anchor", "Mast")]), sign]   # (not in the order they were made)
+    for r in refs:
+        hub.add_to_space(M(hub, "mel"), r, other)
+    assert held(hub, "bo", other)[0] == refs
+    go(hub, "bo", refs[1], "drop")                                       # (one with work open on it is not deleted)
+    hub.delete_record(M(hub, "bo"), refs[1], "Not wanted")
+    assert held(hub, "bo", other) == ([refs[0], *refs[2:]], False)
+    hub.restore_record(M(hub, "una"), refs[1])
+    assert held(hub, "bo", other)[0] == refs
+
+
+def test_a_space_that_was_deleted_is_not_named(yard):
+    hub, _, other, sign = yard
+    hub.add_to_space(M(hub, "mel"), sign, other)
+    hub.delete_record(M(hub, "mel"), other, "No longer used")
+    assert hub.spaces_listing(M(hub, "bo"), sign) == ([], False)
+
+
+def test_from_its_page_a_record_is_added_changed_and_taken_out(yard):
+    hub, home, other, sign = yard
+    outside = f"Section/{hub.create_record(M(hub, 'mel'), 'Section', {'name': 'Outside', 'owned_by': {'reference': other}})['id']}"
+    dialog = _get(hub, "mel", f"/records/{sign}/spaces")
+    assert re.findall(r'<option value="([^"]+)"', dialog) == [other]   # not its own
+    code, head, _ = _post(hub, "mel", f"/records/{sign}/spaces", space=other)
+    assert code == 303 and dict(head)["Location"].startswith(f"/records/{sign}")
+    assert "There is no other space you may add" in _get(hub, "mel", f"/records/{sign}/spaces")
+    one = f"/records/{sign}/spaces/{other}"
+    assert one in _get(hub, "mel", f"/records/{sign}?tab=details") and "Outside" in _get(hub, "mel", one)
+    code, _, said = _post(hub, "mel", one, do="save", section=outside, needed_by="soon")
+    assert code == 422 and "soon is not a date" in said and re.search(rf'value="{outside}" selected', said)   # what was chosen is kept
+    assert _post(hub, "mel", one, do="save", section=outside, needed_by="2027-02-01")[0] == 303
+    assert "Winter storage · Outside · needed by 2027-02-01" in words(_get(hub, "mel", f"/records/{sign}?tab=details"))
+    assert hub.listed_by_space(M(hub, "bo"), other)[0][0]["section"] == outside
+    assert _post(hub, "mel", one, do="out")[0] == 303 and names(hub, "mel", sign) == []
+    told = [x["text"] for x in hub.record_timeline(M(hub, "mel"), sign)]
+    want = ["Added to Winter storage", "Listed otherwise in Winter storage, which needs it by 2027-02-01", "Taken out of Winter storage"]
+    assert [t for t in told if t in want] in (want, want[::-1])
+
+
+def test_a_type_that_no_space_lists_has_no_such_line(yard):
+    hub, home, *_ = yard
+    assert "Also in" not in _get(hub, "mel", f"/records/{home}?tab=details")

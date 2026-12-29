@@ -293,7 +293,7 @@ class RetypeMixin:
             db.records.set(row["_id"], {"scope": exact(row["scope"])})
         # indexes and notes, kept by ref (or by a ref inside their id)
         for coll, fields in (("links", ("from_ref", "to_ref")), ("mention_names", ("from_ref",)), ("mentions", ("ref",)),
-                             ("follows", ("ref",)), ("office_drafts", ("ref",)), ("file_comments", ("ref",)), ("office_replies", ("ref",)),
+                             ("follows", ("ref",)), ("space_lists", ("space", "ref", "section")), ("office_drafts", ("ref",)), ("file_comments", ("ref",)), ("office_replies", ("ref",)),
                              ("live_sessions", ("ref",)),
                              ("live_comments", ("ref",)), ("source_docs", ("ref",)), ("source_passages", ("ref",)),
                              ("portal_codes", ("record",)), ("portal_sessions", ("record",)),

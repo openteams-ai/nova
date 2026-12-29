@@ -111,6 +111,23 @@ in `extends/types/Space.json`, as `sbir` does.
 A type is a space because it says so (`"space": true`, core contract 1.146), not because of its name or of what it holds. A space is
 kept in nothing: the core refuses the key on a type that has an owner.
 
+## In the list of another space too
+
+A record is kept in one place, which decides its key, its workflow and who may open it. **Add to space**, on the Details of its page, has
+another space list it as well: the drawing a contractor keeps in *Refit* is then in the list of *Winter storage* too, with a section of that
+space and the day that space needs it by.
+
+- **It is a line in the space's list and nothing else.** The record is not copied. It has no new version, its signatures stand, and its
+  key and its own dates stay as they are. *Also in*, on its Details, says which spaces list it, and History when each began to.
+- **It opens the record to nobody.** Who may not open it does not see it in the list; the space says that it lists something they may not
+  open, and no more. In the same way a private space is not named on the record's page to whoever is not in it.
+- **Whoever may edit the space says what it lists**, of the records they may open themselves. A space lists only types that its record
+  specification offers, never another space, and nothing it already holds.
+- **Taking it out leaves the record** where it is kept. One that is deleted is off the list until it is restored.
+
+In code: `hub.add_to_space(member, ref, space, section=…, needed_by=…)`, `hub.take_out_of_space`, `hub.spaces_listing(member, ref)` and
+`hub.listed_by_space(member, space)` (`nova/space_lists.py`).
+
 ## An organization that had document spaces
 
 Until dms 100 a space was document control's *document space* (`DocumentSpace`, key `DSPACE`, scheme `document-spaces`). With this
