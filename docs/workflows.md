@@ -1245,6 +1245,10 @@ details under it. **Home** (Your work) lists, with the person's work, the open r
 about (docs/overlays.md "Who has a record"), then those they lead (the type's owner) or follow, those they
 opened lately, and, for a new organization (one person, no records, no work), a "Get set up" card.
 
+**What crosses all spaces is in the tabs of Your work**, one row above its heading and theirs: **Board** (`/board`: the open work in columns, by where
+it is), **All work** (`/runs`: the work of every workflow, over or not) and **Schedule** (`/schedule`, where a record type of the organization's extends
+`Booking`). In the left panel all four are *Your work*. An organization with nothing in it yet has no such row (`nova/web/work_tabs.py`).
+
 ### Moving the record on its page
 
 People do the work on the record's own page, as in an issue tracker: the open work's edges are its buttons, and
