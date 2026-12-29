@@ -182,8 +182,8 @@ def test_what_a_template_holds_is_found_only_by_asking_for_it(dms):
 # ------------------------------------------------------------------------------------- the time a query may take
 def test_the_longest_a_query_may_take_is_the_organization_s_setting(chores, monkeypatch):
     from nova.hub import Invalid
-    from pymongo.cursor import Cursor
     asked = []
+    Cursor = type(chores.db.records.c.find())
     real = Cursor.max_time_ms
     monkeypatch.setattr(Cursor, "max_time_ms", lambda self, ms: (asked.append(ms), real(self, ms))[1])
     rana = M(chores, "rana")

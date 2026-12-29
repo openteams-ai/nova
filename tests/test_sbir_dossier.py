@@ -10,7 +10,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import quiet
+from conftest import prepared, quiet, stands
 from nova import filetext, internet, mcp_client, web_access
 from nova.agents.runner import run_all_local
 from nova.fields import ONCE
@@ -63,9 +63,11 @@ def team(firm, monkeypatch):   # noqa: F811
     monkeypatch.setattr(internet, "fetch", firm.net.fetch)
     monkeypatch.setattr(mcp_client, "list_tools", firm.net.tools)
     monkeypatch.setattr(mcp_client, "call_tool", firm.net.call)
+    stands(firm, "sbir:with a web")
     return firm
 
 
+@prepared
 def started(h, fielded=False):
     """A submission made and waiting for its research."""
     company_documents(h)

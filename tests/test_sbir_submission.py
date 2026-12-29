@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 import defs
-from conftest import item_for, quiet, snapshot_onto
+from conftest import item_for, prepared, quiet, snapshot_onto, stands
 from dmslib import filecomments
 from nova import engine as engmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
@@ -44,6 +44,7 @@ WHY = "The topic no longer fits our plan."
 
 
 # ---------------------------------------------------------------------------------------------------------------------- helpers
+@prepared
 def standin_analyst(h):
     """The analyst agent holds the review and the fill skills (the ``firm`` fixture may still hold the old application skill)."""
     h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-dossier", "sbir-fill"]}})
@@ -70,6 +71,7 @@ def comments_on(h, ref):
     return h.db.live_comments.find({"ref": ref}, sort=[("at", 1), ("seq", 1)])
 
 
+@prepared
 def fill_loop(h, ref, rounds=20):
     """Let the agents work until the run waits in drafting with the SME's finish task open. Bounded: it fails when it never gets there."""
     for _ in range(rounds):
@@ -80,6 +82,7 @@ def fill_loop(h, ref, rounds=20):
     raise AssertionError(f"the run of {ref} is at {stage(h, ref)} after {rounds} rounds: the SME's finish task never opened")
 
 
+@prepared
 def accepted(h, numbers=("DEMO-C01-01", "DEMO-N02-01"), fielded=False):
     """A released template (with fields when ``fielded``), a batch kept, the topics assigned in the table and the batch accepted: each
     topic's submission, made and waiting for the analyst agent. ``{number: the submission's ref}``."""
@@ -93,6 +96,7 @@ def accepted(h, numbers=("DEMO-C01-01", "DEMO-N02-01"), fielded=False):
     return subs
 
 
+@prepared
 def made(h, numbers=("DEMO-C01-01", "DEMO-N02-01"), fielded=False):
     """``accepted`` and the analyst's fill loop run to the end: every submission waits in drafting for its SME. ``{number: ref}``."""
     subs = accepted(h, numbers, fielded)
@@ -123,6 +127,7 @@ def fill_by_hand(h, ref, values, by="ethan"):
                                        {"package": ref, "said": f"Filled by {by}", "values": values}, h.member(by))
 
 
+@prepared
 def to_review(h, ref, manager="daniel", **answer):
     """The SME sends the submission to management, picking the manager."""
     sme = read(h, ref)["sme"]
@@ -130,6 +135,7 @@ def to_review(h, ref, manager="daniel", **answer):
     return ref
 
 
+@prepared
 def approve(h, ref, manager="daniel", controller="priya", comment="Fine for the agency."):
     """The manager approves it for the agency (signing), picking the document controller."""
     decide(h, manager, ref, WF, "manage", "approve", assign={CONTROL: controller}, comment=comment)
@@ -149,6 +155,7 @@ def submitted(h, ref, confirmation="CONF-DEMO-1"):
     return ref
 
 
+@prepared
 def to_stage(h, ref, where, manager="daniel", controller="priya"):
     """The submission taken on from where it is (drafting, its SME's task open, at first) to ``where`` (one of ``STAGES``)."""
     moves = {"drafting": lambda: to_review(h, ref, manager), "review": lambda: approve(h, ref, manager, controller),
@@ -245,6 +252,7 @@ def subs(firm):
     """Two submissions of a released template with no fields (Ethan's and Chloe's), each waiting in drafting for its SME."""
     refs = snapshot_onto(firm, "sbir:sbs-t2-plain", _build(False))
     firm.engine._now = NOON
+    stands(firm, "sbir:sbs-t2-plain")
     return refs
 
 
@@ -254,6 +262,7 @@ def fielded(firm):
     drafting for its SME."""
     refs = snapshot_onto(firm, "sbir:sbs-t2-fielded", _build(True))
     firm.engine._now = NOON
+    stands(firm, "sbir:sbs-t2-fielded")
     return refs
 
 
@@ -563,6 +572,7 @@ def test_the_stand_in_analyst_answers_every_tag_it_was_shown_with_the_topic_s_ow
 
 
 # ----------------------------------------------------------------------------------- an escalated step, in words for a person
+@prepared
 def _given_up(firm, number="DEMO-N02-01"):
     """The analyst agent gave the fill step up to people: (the submission's ref, the item's id)."""
     subs = accepted(firm, fielded=True)
@@ -1525,6 +1535,7 @@ def _defined_documents(h, ref):
         priya, "Template", sheet, "definitions.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
 
 
+@prepared
 def accepted_defined(h, numbers=("DEMO-C01-01",), build=None):
     """``accepted`` with a released template whose fields are defined (``DEFINITIONS``): each topic's submission, made and waiting for the
     analyst agent. ``build``: makes the template's documents instead. ``{number: the submission's ref}``."""

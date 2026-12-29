@@ -77,10 +77,10 @@ def test_an_id_that_is_not_a_place_cannot_stop_an_append(anchors_url):
 
 def test_a_mongo_store_makes_no_index_and_uses_no_update_or_delete(anchors_url, monkeypatch):
     """What the insert-and-find-only user can do is all this uses: no index, update, delete or drop."""
-    import pymongo.collection as pc
+    from conftest import collection_class
     for name in ("create_index", "create_indexes", "update_one", "update_many", "replace_one", "delete_one",
                  "delete_many", "drop", "aggregate", "count_documents", "find_one_and_update", "bulk_write"):
-        monkeypatch.setattr(pc.Collection, name, lambda *a, **k: pytest.fail("used a privilege the user lacks"))
+        monkeypatch.setattr(collection_class(), name, lambda *a, **k: pytest.fail("used a privilege the user lacks"))
     a = MongoAnchors(anchors_url)
     a.append({"seq": 1, "hash": "x"})
     assert a.exists() and a.lines()
