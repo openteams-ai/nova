@@ -903,7 +903,7 @@ def test_when_neither_answers_the_lead_is_told_what_each_said_and_how_to_get_the
     assert read(firm, ref)["fetch_error"] == (
         "SBIR.gov's website could not be read: its Download button did not give a file of topics. SBIR.gov's public API refused the "
         "request (403). Nova tried 3 times and has stopped asking. On SBIR.gov's topic search (www.sbir.gov/topics), with the status set "
-        "to open, choose Download. Attach the file to this batch (the Export field), then choose Load the export.")
+        "to open, choose Download. Attach the file to this batch (The month's export, on its Details tab), then choose Load the export.")
     assert item_for(firm, run_of(firm, ref, "sbir-batch"), "load")          # and the lead has the work
 
 

@@ -140,7 +140,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   keywords, programs, the number of topics) stays as the overlay writes it. A folder already made keeps its name: the new name is
   used for the folders of the months that follow. Nothing of these is fixed in the module's code: it reads the settings, and
   the words above are only what is used when a setting is left empty (the lead is then the one person in the lead group; with
-  several, the first by id). The spaces the settings name are made when the lead opens the first month (when they are not there), never a second one.
+  several, the month is not opened, and the notice says to name one). The spaces the settings name are made when the lead opens the first month (when they are not there), never a second one.
 - The groups `sbir-lead`, `sbir-manager` and `sbir-sme` are **people only** (`"people_only": true`): an agent or a service is refused them. The groups `sbir-analyst`, `sbir-researcher` and `sbir-reviewer` are **agents only** (`"agents_only": true`): a person is refused them. Work of theirs that is past due may be taken over by the group its step escalates to.
 - The batch has no document package. Each submission is made by the accept edge of `sbir-batch`: `sbir.accept-batch` makes one `SbirPackage` for each topic with an assignee, into the month's `Submissions` folder, with **no documents**, kept by the topic's SME, with every field required and no task of the package's own (its workflow's first state makes the documents from the template of its agency and phase, and fills the fields Nova knows: below). The package's own fields (the batch, the topic's number, title, solicitation, agency, branch, program, phase, closing date, link, fit, reason and the SME) are set as it is made. A submission that cannot be made raises, so that nothing is made and the refusal says why.
   Its workflow starts at once, and finds the template. A topic with no template does not refuse the accept; two released templates for one agency and phase do.
@@ -184,7 +184,7 @@ the topics, and a later one what is new since (none: it closes by itself, as No 
 SBIR.gov's file writes `BOTH` for a topic open to both programs, or to both phases. Nova says "SBIR and STTR" and "Phase I and II" wherever a person or an agent reads it, and counts the topic for each program.
 A submission of a topic open to both phases is a Phase I proposal: its template, its criteria, and what its research and its analyst are told the solicitation asks for are those of Phase I.
 
-A lead who has the topics already attaches the file to the batch's Export field **before** they are collected: the batch then holds what the file holds, and SBIR.gov is not asked.
+A lead who has the topics already attaches the file to the batch (**The month's export**, on its Details tab) **before** they are collected: the batch then holds what the file holds, and SBIR.gov is not asked.
 It is the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, which then waits for another.
 
 ## The two Word templates

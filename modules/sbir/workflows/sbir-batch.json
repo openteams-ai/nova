@@ -51,7 +51,7 @@
           "instructions": [
             "SBIR.gov could not be read by the clock (the batch says why). On SBIR.gov's topic search (www.sbir.gov/topics, with the",
             "status set to open) choose Download for the month's open topics (a CSV; JSON in the API's shape also reads), attach the file",
-            "in the batch's Export field, then choose Load the export. Or choose",
+            "to the batch (The month's export, on its Details tab), then choose Load the export. Or choose",
             "Release without topics, and say why in your comment: your decision signs that you close this month's batch."
           ],
           "signer": "person",

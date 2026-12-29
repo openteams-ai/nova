@@ -100,8 +100,8 @@ def from_export(hub, batch: dict) -> dict:
     lead can act on: nothing attached, not readable, or nothing new in it."""
     att = batch.get("export") if isinstance(batch.get("export"), dict) else None
     if not att or not att.get("blob"):
-        raise ValueError("Attach the month's export to this batch first (its Export field), then choose Load the "
-                         "export.")
+        raise ValueError("Attach the month's export to this batch first (The month's export, on its Details tab), then "
+                         "choose Load the export.")
     got = hub.db.get_file(att["blob"])
     if got is None:
         raise ValueError("the attached export cannot be read: attach it again")
@@ -167,7 +167,7 @@ def snapshot_addresses(hub, batch: dict) -> set:
 # ---------------------------------------------------------------------------------------------------- the clock's work
 WEBSITE, API = "SBIR.gov's website", "SBIR.gov's public API"     # the two ways in, as a person is told of them
 GET_THE_EXPORT = ("On SBIR.gov's topic search (www.sbir.gov/topics), with the status set to open, choose Download. Attach the file to this "
-                  "batch (the Export field), then choose Load the export.")
+                  "batch (The month's export, on its Details tab), then choose Load the export.")
 
 
 def why(exc, who: str) -> str:
