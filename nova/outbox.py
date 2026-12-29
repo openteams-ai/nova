@@ -33,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import clock
 from . import schema
+from . import views_access
 from . import visibility
 from .db import utcnow
 
@@ -316,6 +317,8 @@ class OutboxMixin:
         return [self._as_seen(member, r) for r in rows]
 
     def _as_seen(self, member: dict, r: dict) -> dict:
+        """The message as the connector may see it: one it may not read is listed without its words (subject line and body), and
+        without whom it is to when that is a record it may not open."""
         readable = self.may_read_message(member, r)
         out = {k: r.get(k) for k in ("id", "at", "channel", "recipient", "subject", "status", "run_id", "claimed_by")}
         out["classes"] = self.message_classes_of(r)
@@ -326,7 +329,9 @@ class OutboxMixin:
             if r.get("files"):
                 out["files"] = [{k: f.get(k) for k in ("blob", "name", "contentType", "size")} for f in r["files"]]
         else:
-            out["body"] = None
+            out["body"] = out["subject"] = None
+            if views_access.closed(self, member, [r.get("recipient")]):
+                out["recipient"] = None
             out["withheld"] = sorted(c for c in out["classes"] if not self.allowed(member, "view", ("scheme", c)))
             if self.message_restricted(member, r):  # its subject line may quote the file too
                 out["subject"], out["restricted"] = self.message_kept_note(r, member), True

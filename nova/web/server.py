@@ -7488,7 +7488,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
 
     def _recipient_html(self, me, r) -> str:
         """Whom a message is to, named: a member, a role, or the record it is sent to by its title (linked for whoever
-        reads its type; a restricted record is named neutrally). The stored recipient when none of these reads."""
+        reads its type; a restricted record, and one they may not open, is named neutrally). The stored recipient when none of these
+        reads."""
         to = str(r.get("recipient") or "")
         kind, _, rest = to.partition(":")
         if kind == "member" and rest:
@@ -7498,8 +7499,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                 return "anyone in " + e(self.hub.role(rest).get("name") or rest)
             except Exception:  # noqa: BLE001 - a role since removed
                 return e(to)
-        if "/" in to and self.hub.record_type(to.split("/", 1)[0]) is not None \
-                and self.hub.may_read(me, to.split("/", 1)[0]) and not self.reach_of(me).keeps_from(to):
+        rt = self.hub.record_type(kind.split("/", 1)[0]) if "/" in to else None
+        if rt is not None and self._record_closed(me, to):
+            return f'<span class="muted">{e(rt.label)} you may not open</span>'
+        if rt is not None:
             own = self.hub.resolve_ref(to)
             rec = self.hub.redact(me, self.hub.records.read(*own.split("/", 1))) if own else None
             if rec is not None:
@@ -7552,7 +7555,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                  if readable else
                  f'<p>The message is not shown. {kept}</p>' if kept else
                  '<p class="muted">The message is not shown: it holds information you do not read.</p>')
-        why = f'<p class="muted">{e(r["note"])}</p>' if r.get("note") and not kept else ""
+        why = f'<p class="muted">{e(r["note"])}</p>' if r.get("note") and readable else ""
         return (f'<div class="card"><p>{e(r["channel"].capitalize())} message #{r["id"]} to {self._recipient_html(me, r)}: '
                 f'{self._message_status(r)}</p>{words}{why}{self._deliver_form(me, r)}'
                 f'<p class="muted"><a href="/outbox#msg-{r["id"]}">In the outbox</a></p></div>')
@@ -7594,7 +7597,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             words = (f'<b>{e(r["subject"])}</b><div>{e(r["body"])}</div>{self._message_carries(me, r, True)}'
                      if readable else
                      f'<div>Not shown. {kept}</div>' if kept else
-                     f'<b>{e(r["subject"])}</b><div class="muted">Not shown: it holds '
+                     f'<div class="muted">Not shown: it holds '
                      f'{e(", ".join(self._class_name(c) for c in classes if not self.hub.allowed(me, "view", ("scheme", c))))} '
                      f'information you do not read.</div>')
             note = (f'<div class="muted">{"Why" if r["status"] in ("failed", "refused") else "Note"}: {e(r["note"])}</div>'
