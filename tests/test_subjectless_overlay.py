@@ -100,7 +100,7 @@ def test_the_app_routes_no_subject_pages_and_the_sidebar_shows_none(firm):
     hub, ids = firm
     app = App(hub, dev=False)
     assert app.subjects == [] and app.main is None
-    assert not any(rx.match("/") and fn.__name__ not in ("page_inbox",) for method, rx, fn, _a in app.routes if method == "GET")
+    assert not any(rx.match("/") and fn.__name__ not in ("page_first",) for method, rx, fn, _a in app.routes if method == "GET")
     assert not [fn for method, rx, fn, _a in app.routes if method == "GET" and rx.match("/sites")]
     httpd, get = _client(hub)
     try:

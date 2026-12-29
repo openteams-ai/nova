@@ -10,7 +10,7 @@ import urllib.parse
 import pytest
 
 from conftest import M
-from nova import data_request, drawing_agent, mcp, pictures, places_told, query, remarks
+from nova import acting, data_request, drawing_agent, mcp, pictures, places_told, query, remarks
 from nova import views as viewmod
 from nova.hub import Invalid
 from nova.limits import SEE
@@ -31,7 +31,8 @@ class Told(Tabs):
         for n, there in enumerate((self.quiet, self.zephyr)):
             self.make("Document", title=f"Kept there {n}", owned_by=at(there))
         may_limit(hub, "DocumentFolder", "document-controller")
-        hub.set_limit(M(hub, "amara"), self.zephyr, SEE, people=["amara"])
+        with acting.at_a_page(M(hub, "amara")):
+            hub.set_limit(M(hub, "amara"), self.zephyr, SEE, people=["amara"])
         self.shut = (self.quiet, self.zephyr)
         assert not [r for r in self.shut for who in ("rana", "liam", "jo") if hub.may(M(hub, who), "view", r)]
 

@@ -501,7 +501,7 @@ def test_no_search_finds_a_record_by_what_it_says_of_it(yard):
 def test_a_view_counts_what_names_it_with_what_names_nothing(yard):
     limited(yard)
     hub, w = yard.hub, {"type": "Slip"}
-    assert shown(hub, "sam", "chart", **{**w, "group_by": "about"})["counts"] == {yard.kept["draft"]: 1, "none": 1}
+    assert shown(hub, "sam", "chart", **{**w, "group_by": "about"})["counts"] == {hub.read_record(M(hub, "sam"), yard.kept["draft"])["title"]: 1, "none": 1}
     assert shown(hub, "jo", "chart", **{**w, "group_by": "about"})["counts"] == {"none": 2}
     days = shown(hub, "jo", "history", **{**w, "group_by": "about"})
     assert [(x["name"], x["values"][-1]) for x in days["history"]["series"]] == [("none", 2)]

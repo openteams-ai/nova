@@ -6417,7 +6417,9 @@ def test_a_search_matches_only_what_the_member_may_read_and_is_answered_by_the_d
     assert hub.search_records(jo, "Visit", text="quokkaburn") == []
     assert hub.search_records(jo, None, text="quokkaburn cough") == []
     words = [k for k in calls if k.get("text")]
-    assert len(words) == 3 and all(k.get("limit") == 200 for k in words)  # a page, never every record
+    # a page, never every record; but for pictures and views, whose text is told as each may read it, and so is read
+    told = [k for k in words if k.get("limit") != 200]
+    assert len(words) - len(told) == 3 and all({x["type"] for x in k["reach"]["$or"]} == {"SpacePicture", "View"} for k in told)
     # what jo may read of the same visit still finds it
     pat = hub.records.read(*pat_ref.split("/"))
     family = pat["name"][0]["family"]
