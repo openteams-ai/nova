@@ -1,5 +1,5 @@
 """Every widget gives one answer about what its viewer may read (issue #554, phase 2): a count, a table, a list, a board, a
-chart, a line, a history, a tree and a timeline over the same records read the same kinds of record, stop in the same
+chart, a line, a history, a tree, a timeline and a calendar over the same records read the same kinds of record, stop in the same
 words where a condition reads a field that isn't the viewer's to read, and say "Not shown" once for every reference to a
 record the viewer can't open (``nova/views_access.py``).
 
@@ -46,7 +46,8 @@ SEALED = {"id": "SealedTask", "label": "Sealed task", "key": "SLT", "scheme": "b
 KINDS = {  # every kind of widget over records, as each draws the same dock tasks
     "count": {}, "summed": {"kind": "count", "measure": "sum(hours)"}, "table": {"columns": ["what"]}, "list": {"columns": ["what"]},
     "board": {"group_by": "status"}, "chart": {"group_by": "status"}, "by month": {"kind": "chart", "group_by": "on:month"},
-    "line": {"x": "on:month"}, "history": {"days": 3}, "tree": {}, "timeline": {"start": "on", "end": "until"}}
+    "line": {"x": "on:month"}, "history": {"days": 3}, "tree": {}, "timeline": {"start": "on", "end": "until"},
+    "calendar": {"date": "meta.lastUpdated"}}
 
 
 def _build(h):
@@ -228,7 +229,7 @@ def test_a_condition_on_a_field_the_viewer_may_not_read_stops_every_widget_in_th
 
 def test_a_column_a_sort_and_a_group_on_such_a_field_are_left_out(quays):
     """What only dresses the records is left out, and the records stay; what a widget can't be drawn without (a chart's and a
-    board's group, a line's and a timeline's dates, a measure) is asked for as a condition is."""
+    board's group, a line's, a timeline's and a calendar's dates, a measure) is asked for as a condition is."""
     hub, _ = quays
     for kind in ("table", "list", "tree", "board"):
         w = dict(columns=["what", "cost", "payer"], **({"sort": "cost", "descending": True} if kind in ("table", "list") else {}))
@@ -248,7 +249,7 @@ def test_a_column_a_sort_and_a_group_on_such_a_field_are_left_out(quays):
         assert not kit.get("lanes_of") and not kit.get("split") and not (kit["kind"] == "timeline" and kit["group_by"]), left_out
     for asked in ({"name": "board", "group_by": "payer"}, {"name": "chart", "group_by": "payer"}, {"name": "line", "x": "billed:month"},
                   {"name": "line", "series": "payer"}, {"name": "history", "group_by": "payer"}, {"name": "count", "measure": "sum(cost)"},
-                  {"name": "timeline", "start": "billed"}):
+                  {"name": "timeline", "start": "billed"}, {"name": "calendar", "date": "billed"}):
         assert shown(hub, "una", **asked)["note"] is None, asked
         kit = shown(hub, "kit", **asked)
         assert kit["note"] == "needs access to berths records" and not kit["total"] and not kit["rows"], asked

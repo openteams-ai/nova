@@ -385,8 +385,13 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   manages members; a field that says `"self_change": true` (the phone) also by the person it is about, who never changes who their
   own manager is. No page, import, tool, workflow or own action makes, converts or deletes one, and none but a person changes one.
   Everyone views them; Nova's agents do not, unless a group of theirs is on the View list of the scheme `access-members`. An
-  organization may add fields to the type (none of them `required`: Nova makes the record as someone signs in, knowing a name and an
-  email). An organization, or a module, that has a type called `Member` for something else keeps it, and no such records are kept.
+  organization, or a module, that has a type called `Member` for something else keeps it, and no such records are kept.
+- **An organization's own fields of a person** (an office, a start date) are added in the form of the type `Member`, under Nova's
+  own, which it cannot change. None is `required` (Nova makes the record as someone signs in, knowing a name and an email) and none
+  is a file. Whoever manages members changes them; with `"self_change": true` the person changes theirs too, but never a field that
+  names a member. A field with a `scheme` of its own is seen only by those on that scheme's View list: for the others it is on no
+  page, in no list, search or export, and in no tool. Each reader is asked only for the fields they may change, on the page, in a
+  list and in the chat (the tool `update_member`). The list of members opens on people: agents and services are a filter away.
 - **Schemes.** A scheme is a name for one set of five lists, each a list of group ids: **View, Create, Edit, Delete and Move**.
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
   is also allowed to anyone who may create, edit, delete or move. A scheme is declared as `{"id", "name", "description",
@@ -1179,6 +1184,45 @@ of any edit, and no step of a workflow writes it. While it is empty, the record 
 
 On the record it is `meta.assignee`, a member's id; no write of a record sets it, `Hub.assign` does.
 
+A member's own record is with the person it is about, and an agent's or a service's with its owner, by their account. Nobody
+gives one to another, and it is not counted among what someone has to do.
+
+**What a person has is in their Your work**, without any workflow: every open record they are the assignee of, with their work in
+progress once it has left the state it starts in, else with what is ready for them. It leaves when it is finished (a state its workflow or its
+type marks `terminal`), deleted or given to someone else. A record there is no work in is not listed: one of a type with no
+lifecycle, or with none of its states marked, such as a space or a folder. Nor is a member's own record. Work a workflow step gives them on a record is
+listed in its place: one row.
+
+They are told once, when someone else gives it to them: "Sarah Martin gave you ERR-12." A step's own notice says it for a
+step, an automation gives it in the name of whoever set it going, and what someone who left had is told in one notice. Nobody
+is told of what they gave themselves, of what came to them because they have the record above it, of a record that is finished,
+or of the records an import brings in. The notice is done when the record is. It is not a way to be told of every change: that is
+`followers`.
+
+A type says which of its dates a record is due by:
+
+```json
+{
+  "due": "wanted_by"
+}
+```
+
+It is a date or a time. Past it (a date: the end of that day) the record is in the Urgent band of whoever has it, and in the
+sidebar's red count. A type under another inherits it.
+
+### Who asked for a record: its reporter
+
+Every record has a reporter beside its assignee: the person who asked for it. It is kept the same way, on every type:
+
+- It is whoever made the record. A chat that acts for someone counts as that person.
+- For what an automation or an agent made, it is the person whose act set that going. Where nobody's did (a schedule), it is
+  whoever has the record above it, then who the agent works for, and last the organization's owner.
+- It stays when the record changes hands, state or kind, and when the person leaves.
+- Only a person who manages members changes it, with **Change** in the record's details. It makes no new version, signatures
+  stand, and History says who changed it.
+
+It gives no right. On the record it is `meta.reporter`, a member's id; no write of a record sets it, `Hub.set_reporter` does.
+
 ### Changing a record's kind: `change_kind_by`
 
 A person changes a record to another kind of its family (a story to a bug, a document to a policy) from the "..." menu in
@@ -1450,6 +1494,13 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   page that leaves `parent` at any page, or whose owner is only the space, is not dragged and keeps both fields on its edit form. The
   tree's navigator lists the records outside it that own its pages (document control's spaces), in place of its top pages. A type under another keeps the parent's scheme (unless it names its own), lifecycle and parent field, so a kind of page with a scheme and states
   of its own extends `Page` and says the same owners itself.
+- **The records under one parent are put in order by hand**, whatever their types, with nothing to say in the type. Until somebody
+  does, they are read by title; from then on in the order they were given, and a new one comes last. The order is part of where a
+  record is kept, not of what it says: changing it makes no version and leaves the signatures as they are, the track says who changed it,
+  and whoever may move a record may do it. In the tree a row is dropped between two others, or moved with Alt and the up or down
+  arrow, or with *Move up* and *Move down* in the *Move to…* dialog. `POST /records/<Type>/<id>/place` with `to` (the parent) and `after` and `before` (the
+  records it goes between, `Type/id`, either is enough) asks for it, and so do the `move_to_place` tool's `after` and `before`. A
+  field with `"rank": true` is another order, that of the type's own lists (see Manual order), and the two do not touch each other.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
   `"links": {"blocks": ["Job", "Task"]}` (or `"blocks": {"to": [...], "many": false, "back": "Blocked by"}`),
   or a `link` list of objects with `rel`, `to`, `many`, `label`, `help`, `back`, `same_owner`, `refuse_states`; both are one list.
@@ -2415,7 +2466,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 - It holds records of the kinds the reader may read. A kind with a scheme of its own that isn't theirs is left out.
 - Where its condition reads a field they may not read, it shows no rows and no number, and a line that says which scheme
   it needs ("needs access to …") without naming the field. So does a widget that can't be drawn without the field: a
-  measure, a chart's or a board's `group_by`, a line's `x` and `series`, a timeline's `start` and `end`.
+  measure, a chart's or a board's `group_by`, a line's `x` and `series`, a timeline's `start` and `end`, a calendar's `date`.
 - A column, a sort, a board's `lanes`, a list's `sections`, a timeline's `group_by` or `progress` that reads such a field
   is left out, and the records stay.
 - A cell, a group or a section that points at a record they can't open says "Not shown". All of those are one group.
@@ -2447,7 +2498,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 
 | Key | Means |
 |---|---|
-| `kind` | `count` a number; `table`, `list`; `board` a column per value (three for records of any type); `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `links` places to go |
+| `kind` | `count` a number; `table`, `list`; `board` a column per value (three for records of any type); `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `calendar` records on the days of a month; `links` places to go |
 | `source` | `records` (the default), `items`, `runs` or `signatures` |
 | `type` | the record type (for records: required, and `"Record"` is records of any type, below; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
@@ -2458,6 +2509,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `order` | `"rank"`, for a list or board of records: the order people gave them by dragging (see Manual order, below) |
 | `sections`, `unsectioned` | a list in manual order, split by a reference field, and the words for the last section (the rows that point at none) |
 | `start`, `end` | a timeline's two date fields (dates or times of the type, or `meta.lastUpdated`, when the record last changed): a bar runs from one to the other, both days included |
+| `date` | the date field whose day a calendar puts each record on (a date or time of the type, or `meta.lastUpdated`) |
 | `measure` | `sum(path)`, `avg(path)`, `min(path)` or `max(path)` (min and max also of a date); on a number, a chart or a line; `sum(a - b)` a net of two |
 | `rows` | a table of the type (`"lines"`): a number, a chart or a line of records counts each of its rows once |
 | `x`, `series` | a line's date and what it draws a line for |
@@ -2532,7 +2584,8 @@ rank field, for neighbours that are no longer in that order, and when the versio
 A list of a type with kinds under it (a backlog of `Job`: repairs, refits) holds records of those kinds, and each row
 is placed by its own type (`/records/Repair/<id>/place`); a record named by the type above its own (`/records/Job/<id>/place`)
 is placed as the record of that id, as its page opens it. A record is placed beside any record whose type keeps its place
-in the same field, and a new record comes last among all of them.
+in the same field, and a new record comes last among all of them. This is the order of a type's lists; the order of the
+records under one parent, which the tree shows, needs no field and is kept apart from it.
 
 `"sections": "<field>"` (with `"order": "rank"`, on a list) splits the list by a reference field: a section for each
 record the field may point at that the reader may read (one in a final state only while it has rows), then a last
@@ -2585,6 +2638,36 @@ names it (its whole subtree when `via` is that type's own tree field, as a widge
 and of those, the ones that hold `done`. The bar is drawn faint with its done share solid from its start, and "4 of 9
 done" is in its name, its tooltip and the table of dates. Only what the reader may read is counted. `via` must point at
 the timeline's type and the conditions name fields `type` has, or the view is refused.
+
+A calendar (`"kind": "calendar"`, `type`, `date`, optionally `where`, `columns`, `limit` up to 500 by default; core contract
+1.141) shows each record on the day its `date` falls on, a month at a time:
+
+```json
+{
+  "widget": [
+    {
+      "kind": "calendar",
+      "title": "Due",
+      "type": "Task",
+      "date": "due",
+      "where": "record.status != 'done'",
+      "columns": ["status"]
+    }
+  ]
+}
+```
+
+- `date` is a date or time field of the type, or `meta.lastUpdated`. Over records of any type it is `updated`.
+- A day is the organization's, in its time zone: a time kept in another zone is on the day it is there. A time is said before the
+  name.
+- The month is this one, and links go to the months beside it. The month is in the page's address
+  (`?month1=2026-12`, for the view's first widget), so it can be shared.
+- Weeks run from Monday to Sunday. The first and the last hold a few days of the months beside this one, with their records,
+  and the widget's number counts all the days it draws.
+- Under a record's name are its `columns`. Over records of any type it always says the type and the status. A day with many
+  records shows the first four, and the rest open under them.
+- On a phone, or in a narrow widget, it is a list of the days that hold something.
+- A record with no date is on no day. Nothing on the calendar moves a record.
 
 A bar chart with `"stack": true` is one bar split into its groups, each as wide as its share of the total, then each
 group's words and number (a measure's total for a chart with one). A chart of a lifecycle's states lists them in the
@@ -2667,8 +2750,8 @@ whole is left out, with a note saying how many.
 
 ### Records of any type: `Record`
 
-A number, a table, a list or a board with `"type": "Record"` holds records of every type the reader may read (core contract
-1.123, a board 1.139):
+A number, a table, a list, a board or a calendar with `"type": "Record"` holds records of every type the reader may read
+(core contract 1.123, a board 1.139, a calendar 1.141):
 
 ```json
 {
@@ -2726,7 +2809,7 @@ The database finds, orders and counts the records, as it does for an advanced se
 ```
 
 Such a board has three columns: **To do**, **In progress** and **Done**. Each card says its type and its real status, in the
-words its own page says them. Which column a status is in, its type may say (`lifecycle.progress`, core contract 1.123):
+words its own page says them. Which column a status is in, its type may say (`lifecycle.progress`, core contract 1.139):
 
 ```json
 {

@@ -44,6 +44,7 @@ from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_seve
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
+from .people import is_member_type
 from .places import moves_by_place
 from .store import Transient
 from . import decimals
@@ -336,8 +337,7 @@ def _types(hub, sid: str) -> list[schema.RecordType]:
     ids = set(_owned(hub, "type", sid))
     if sid == ORGANIZATION and hub.pack:  # a type the pack names in a data class but ships no schema for
         ids |= {t for t in hub.pack.record_types() if hub._owner_of("type", t) is None}
-    members = hub.member_types()
-    return [rt for tid, rt in hub.record_types().items() if tid in ids and tid not in members]
+    return [rt for tid, rt in hub.record_types().items() if tid in ids and not hub.accounts_only(tid)]
 
 
 def _workflows(hub, sid: str):
@@ -603,10 +603,12 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                                  "description": "why it is deleted (kept with the record)"}},
                                      ["id", "version", "reason"]),
                  "annotations": {**CHANGE, "title": f"Delete {schema.a_an(lab.lower())}"}, "_call": ("delete", rt.id)})
-        if not hub.may_write(member, rt.id) or rt.abstract:  # an abstract type's records are its subtypes'
+        someone = is_member_type(rt)   # a person: changed field by field, each by whom it is for (``people.py``)
+        if not (hub.may_change_members(member) if someone else hub.may_write(member, rt.id)) or rt.abstract:  # an abstract type's records are its subtypes'
             continue
         unset = visibility.hidden_fields(hub, member, rt, write=True)  # a field of a class they may not write
-        fs = [f for f in editable(rt) if f not in unset]
+        kept = hub.member_fields_kept(member, None, rt) if someone else ()
+        fs = [f for f in editable(rt) if f not in unset and f["name"] not in kept]
         props, req = _fields_props(hub, fs)
         start = f" It starts as {rt.lifecycle['initial']!r}." if rt.lifecycle and rt.lifecycle.get("initial") else ""
         if hub.may_create(member, rt.id):  # not a type only a workflow makes (schema.made_only_by_workflow)
@@ -625,10 +627,14 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
             add({"name": "move_to_place", "title": "Move to another place",
                  "description": "Move a record to another place (a space, a folder, or a record it may sit under) it may be kept in. Where a record "
                                 "is kept is not part of what it says: a move makes no new version and changes nothing of its "
-                                "content, signatures, approvals or state. A place that does not take it refuses, in words.",
+                                "content, signatures, approvals or state. A place that does not take it refuses, in words. With "
+                                "after or before it is put in order among the records there, also where it already is.",
                  "inputSchema": _obj({"ref": {"type": "string", "pattern": REF_PATTERN, "description": "the record to move (Type/id)"},
                                       "to": {"type": "string", "pattern": REF_PATTERN,
-                                             "description": "the space, folder or record to keep it in (Type/id)"}}, ["ref", "to"]),
+                                             "description": "the space, folder or record to keep it in (Type/id)"},
+                                      "after": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right after (Type/id)"},
+                                      "before": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right before (Type/id)"}},
+                                     ["ref", "to"]),
                  "annotations": {**CHANGE, "title": "Move to another place"}, "_call": ("move_to_place", None)})
         sibs = sorted(o.id for o in _types(hub, sid) if o.id != rt.id and not o.abstract
                       and hub.root_of(o) == hub.root_of(rt) and hub.may_create(member, o.id))
@@ -707,7 +713,8 @@ def _core_tools(member: dict) -> list[dict]:
     item = {"item": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "description": "the item's id"}}
     out = [
         {"name": "list_inbox", "title": "My inbox",
-         "description": "The open items you may take, or are working on.", "inputSchema": _obj({}),
+         "description": "The open items you may take, or are working on, and the open records you have that no item is about.",
+         "inputSchema": _obj({}),
          "annotations": {**READ, "title": "My inbox"}, "_call": ("inbox", None)},
         {"name": "read_item", "title": "Read an item",
          "description": "What an item asks: the step, its instructions, the data it reads (as you may see it), the "
@@ -1052,10 +1059,19 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return mcp_setup.run(hub, member, what, a, seq)
     eng = hub.engine
     if what == "inbox":
+        work = eng.inbox(member)
         items = [{"key": hub.item_key(i["id"]),
                   **{k: i.get(k) for k in ("id", "title", "kind", "status", "role", "run_title", "record", "eligible")}}
-                 for i in eng.inbox(member)]
-        return {"items": items, "_text": f"{len(items)} item(s)"}
+                 for i in work]
+        given = hub.given.of(member, work) if member["kind"] == "person" else []   # they have it, with no work on it
+        if not given:
+            return {"items": items, "_text": f"{len(items)} item(s)"}
+        hub.note_list(member, [g["rec"] for g in given], how="mcp", what="inbox")
+        return {"items": items, "records": [{"key": hub.key_shown(g["rec"]), "record": g["ref"], "title": hub.title(g["rec"]),
+                                             "type": g["rt"].label, "due_at": g["due_at"],
+                                             **({"state": g["rt"].state_label(g["state"])} if g["state"] is not None else {})}
+                                            for g in given],
+                "_text": f"{len(items)} item(s), and {len(given)} record{'' if len(given) == 1 else 's'} you have"}
     if what == "key":
         found = hub.find_key(member, a["key"])
         if not found:
@@ -1162,7 +1178,11 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         ref = hub.resolve_ref(a["ref"]) or a["ref"]
         if acting.is_model(member) and not acting.may_see_ref(hub, member, ref):
             raise NotFound(f"there is no {a['ref']}")
-        rec = hub.place(member, ref, a["to"])
+        beside = {k: a[k] for k in ("after", "before") if a.get(k)}
+        for name in beside.values():
+            if acting.is_model(member) and not acting.may_see_ref(hub, member, hub.resolve_ref(name) or name):
+                raise NotFound(f"there is no {name}")
+        rec = hub.place(member, ref, a["to"], **beside)
         rt = hub.record_type(rec.get("resourceType") or ref.split("/", 1)[0])
         return {**_summary(hub, rt, rec), "_text": f"{ref} is kept in {a['to']}"}
     if what == "delete":

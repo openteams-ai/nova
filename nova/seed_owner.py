@@ -258,8 +258,9 @@ def _hand_records(hub, mid: str, people: set[str], cause: int) -> dict:
 
 
 def _hand_assigned(hub, mid: str, people: set[str]) -> int:
-    """The records ``people`` had are the owner's (``nova/assignees.py``): no version, whatever state each is in and signed or
-    not. The one event of the seed's new owner says how many there were."""
+    """The records ``people`` had, or asked for (``nova/reporters.py``), are the owner's (``nova/assignees.py``): no version, whatever
+    state each is in and signed or not. The one event of the seed's new owner says how many they had."""
+    hub.db.records.update({"reporter": {"$in": sorted(people)}}, {"$set": {"reporter": mid, "data.meta.reporter": mid}}, many=True)
     return hub.db.records.update({"assignee": {"$in": sorted(people)}},
                                  {"$set": {"assignee": mid, "data.meta.assignee": mid}}, many=True)
 
@@ -354,7 +355,8 @@ def make_owner(hub, tapas_name: str, end_carried) -> str:
     seeds = [m for m in hub.members("person") if m["id"] not in here]
     people = {m["id"] for m in seeds}
     mid, said = _make(hub, tapas_name, people)
-    cause = hub.track.head()["seq"]
+    # they joined: what every change below follows from (their record is made after it, so it is not the last on the track)
+    cause = hub.db.events.find_one({"action": "member.added", "subject": f"member:{mid}"}, sort=[("seq", -1)], fields=["seq"])["seq"]
     with hub.db:
         carried = end_carried(hub)   # before anyone is switched off, which ends their own: the event counts them all
     records = _hand_records(hub, mid, people, cause)

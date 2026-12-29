@@ -290,6 +290,7 @@ class DeletionMixin:
             self.records.set_deleted(rtype, rid, {"at": utcnow(), "by": member["id"], "why": why})
             self._out_of_indexes(ref)
             ev = self.track.append(member, "record.deleted", ref, data={"why": why, "version": now})
+            self.given.close(ref, member, ev, "the record was deleted")
             self._power_follows(member, rt, ref, (rt.state_of(rec), None), rec, ev)
             self.following.changed(member, ref, rec, cause=ev)
         self._restrictions_changed(rt)

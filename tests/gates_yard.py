@@ -1,6 +1,7 @@
 """A boatyard whose jobs have the fields and the states a gate asks about, for the tests of gates (``test_gates.py`` and
 those that ask them): ``tests/packs/neutral`` with a job that has a keeper, a due date and hours, walked by a workflow
 written here. All of it is invented."""
+import hashlib
 import json
 import shutil
 
@@ -64,6 +65,15 @@ def write(path, doc):
     path.write_text(json.dumps(doc, indent=1))
 
 
+def as_written(key, path) -> str:
+    """The name a prepared yard is kept under: ``key`` with what the yard says, so a test that changes it never meets the one
+    an earlier run left (``conftest``'s fingerprint reads the code that installs it, not these files)."""
+    said = hashlib.sha256()
+    for f in sorted(p for p in path.rglob("*") if p.is_file()):
+        said.update(str(f.relative_to(path)).encode() + b"\0" + f.read_bytes())
+    return f"{key}-{said.hexdigest()[:8]}"
+
+
 def a_yard(tmp_path, monkeypatch, flow=None, *, job=None, files=None, edit=None, members=(), key=None):
     """The yard, installed: ``flow`` in place of its workflow, ``files`` (path -> what it says) beside its own, ``edit`` on
     its pack.json. Everybody of the yard may take every way out: a gate is what keeps anyone back. ``key``: the tests that say
@@ -73,7 +83,7 @@ def a_yard(tmp_path, monkeypatch, flow=None, *, job=None, files=None, edit=None,
     path = tmp_path / "yard"
     install = lambda h: h.install(str(path)) and None  # noqa: E731
     if path.exists():
-        return snapshot_hub(key, str(path), install)
+        return snapshot_hub(as_written(key, path), str(path), install)
     shutil.copytree(NEUTRAL, path)
     shutil.rmtree(path / "views")
     doc = json.loads((path / "pack.json").read_text())
@@ -92,7 +102,7 @@ def a_yard(tmp_path, monkeypatch, flow=None, *, job=None, files=None, edit=None,
         else:
             write(path / name, said)
     if key:
-        return snapshot_hub(key, str(path), install)
+        return snapshot_hub(as_written(key, path), str(path), install)
     hub = Hub(None, pack=str(path))
     hub.install(str(path))
     return hub

@@ -104,7 +104,7 @@ def test_what_is_no_field_of_the_record_is_refused_not_kept(change):
 
 
 @pytest.mark.parametrize("whose, kind, manager, word", [("sam", "person", "sam", "their own manager"), ("sam", "person", "kim", "switched off"),
-                                                        ("bot", "agent", "sam", "a sponsor, not a manager")])
+                                                        ("bot", "agent", "sam", "an owner, not a manager")])
 def test_a_manager_is_someone_else_who_works_here_and_only_a_person_has_one(whose, kind, manager, word):
     with pytest.raises(Invalid, match=word):
         tried(LEE, whose, {"manager": manager}, kind=kind)
@@ -261,8 +261,9 @@ def test_signing_in_groups_access_and_switching_off_are_reached_through_the_reco
     with pytest.raises(Invalid):
         importer.run(hub, una, {"type": MEMBER_TYPE, "match": ["id"], "on_match": "update", "columns": {"id": "id", "status": "status"}},
                      b"id,status\nbo,active\n")
-    for s in mcp.servers(hub):
-        assert not [t["name"] for t in mcp.tools(hub, s["id"], una) if t["name"].endswith(("_member", "_members"))], s["id"]
+    tools = {t["name"]: t for s in mcp.servers(hub) for t in mcp.tools(hub, s["id"], una) if t["name"].endswith("_member")}
+    assert set(tools) == {"search_member", "read_member", "update_member"}   # none that makes, moves or deletes one
+    assert not {*STEAL, "groups", "name", "kind", "sponsor"} & set(tools["update_member"]["inputSchema"]["properties"])
     assert rec(hub, "bo") == was and account(hub, "bo") == before
 
 

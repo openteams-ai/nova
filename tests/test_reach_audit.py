@@ -37,6 +37,9 @@ MODULES = {
                       "(checked when a type is proposed)",
     "nova/moves.py": "a move is the engine's, checked against the mover (update_record: reach as the writer), and "
                      "its assignments are offered through Engine.assignable (only people in reach)",
+    "nova/order.py": "the order under a parent: it reads ranks and where records are kept, to write a rank. Hub.place has asked who "
+                     "may first, a neighbour named is asked of kept_from, what is returned goes through redact, and in_order only "
+                     "sorts what its caller has read for the member",
     "nova/following.py": "who follows a record: existence and the fields that name followers; a follower out of "
                          "reach is dropped by Mentions.may_see before anyone is told",
     "nova/outbox.py": "a message's address and consent are read for the message's own record; what is shown of a "
@@ -93,6 +96,12 @@ FUNCTIONS = {
                                               "one comes back",
     ("nova/assignees.py", "_give_first"): "the core's own, for one of those: puts it with its field's person, its maker or whoever has the one above; "
                                           "nothing of it is returned",
+    ("nova/given.py", "changed"): "who has a record now and whether its work is finished; the one person told of it may read it (Following.may_read, asked "
+                                  "first), and only their id comes back",
+    ("nova/reporters.py", "_reporters_ready"): "the core's own, when the hub opens: says who asked for each older record that says nobody; only "
+                                               "how many were given one comes back",
+    ("nova/reporters.py", "_reporter_before"): "the core's own, for one of those that no person made: the id of whoever set it going or has the one "
+                                               "above; nothing of the record is returned",
     ("nova/keep.py", "framed_history"): "reads only the record's own kept mark (meta.kept) to frame the versions "
                                         "Hub.record_history already gave the member, after its reach and redact",
     ("nova/views_history.py", "_reached"): "the query carries the member's own reach condition (Hub.reach_filter); "

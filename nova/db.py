@@ -43,7 +43,8 @@ record shows its record's key, work on no record the organization's code and ``n
 ``records.key`` is the record's key (ENG-12), kept in its data too (``meta.key``); a record of a type in another
 store has none. ``records.workflow`` is the workflow a record follows, by id, given when it is made and kept in its data too
 (``meta.workflow``); a record of a type that names none, or in another store, has none. ``records.assignee``
-is the person who has the record (``nova/assignees.py``), kept in its data too (``meta.assignee``). A record made
+is the person who has the record (``nova/assignees.py``), kept in its data too (``meta.assignee``), and ``records.reporter`` who asked for it (``nova/reporters.py``,
+``meta.reporter``). A record made
 of an agent's kept words has ``meta.kept`` (``{by, at, outside}``): written by the core alone, carried by every version.
 ``records.by_model`` is the model client that changed the record (or set going what did), until a person writes it or
 tries its failed step again; a wait ending, a scheduled sweep or work a later write starts does not put such a record
@@ -153,7 +154,7 @@ SHAPES = {
                                                                  "total pages cut note at"),
     "source_passages": ('"doc:n"', "doc ref n where text terms tf len"),
     # records
-    "records": ('"Type/id"', "type id key kn workflow assignee number number_of subject scope scope_members scope_roles scope_closed data "
+    "records": ('"Type/id"', "type id key kn workflow assignee reporter number number_of subject scope scope_members scope_roles scope_closed data "
                              "version updated_at words search_parts ix by_model links_kept"),   # links_kept: a deleted one's links made by hand
     "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment comment_links authors commented"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
@@ -198,7 +199,7 @@ SHAPES = {
     "items": ("id", "id n run_id step_id kind title role assignee persons_only status claimed_by output note cause "
                     "created_at updated_at due_at escalated priority escalate_next escalates repeats "
                     "step_title history parent_id children wave step_started_at waiting resting internet_seen sources_seen parts_seen "
-                    "asked_again agent_draft hands frames_given"),
+                    "asked_again agent_draft hands given frames_given"),   # ``given``: the record this notice gave its person
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
     # an agent's scratchpad for one work item (nova/scratch.py): one document for each item, its sections written so far, each
     # with its parts (name, text, size, at, by, step, n) and counts; ``rev`` is the revision a write is made against, ``writes``
@@ -238,8 +239,11 @@ INDEXES = {
                 "scope_roles",             # the scope records that list a role of the member's
                 ("type", "workflow"),   # the workflows a type's records follow (carried_workflows, give_workflow, list_states)
                 "assignee",                # what a person has: Your work, and what is passed on when they leave (nova/assignees.py)
+                "reporter",                # what a person asked for, and the records that say nobody yet (nova/reporters.py)
                 "words",
                 ("search_parts.c", "search_parts.w"),
+                {"fields": ["data.meta.rank.in", "data.meta.rank.at"],   # the order under a parent (nova/ranks.py)
+                 "partial": {"data.meta.rank.in": {"$exists": True}}},
                 {"fields": ["key"], "unique": True, "partial": {"key": {"$type": "string"}}},
                 {"fields": ["number", "number_of"], "unique": True, "partial": {"number_of": {"$type": "string"}}}],
     "office_drafts": [("ref", "field", "base"), ("ref", "working")],

@@ -1,11 +1,13 @@
 """An ``@name`` in a comment of a spreadsheet or a presentation tells the person named (#75, phase 2b). Collabora writes no
 link and no reply in these comments, only the words the person typed, so the name is read against the members the editor
 offers for the record. The files in ``tests/data/file-comments/code-sheets-mentions*`` were made by Collabora CODE 26.04
-(two authors, "Avery Tremblay" and "Tom Wilson", invented); ``-resaved`` is the same file after another session saved it."""
+(two authors, "Avery Tremblay" and "Tom Wilson", invented); ``-resaved`` is the same file after another session saved it. The
+deck is of 26.04.5, with its comments in PowerPoint's older form and its newer one; since 26.04.7 only the newer is written."""
 
 import io
 import json
 import pathlib
+import re
 import zipfile
 
 import pytest
@@ -240,6 +242,40 @@ def test_two_notes_of_one_author_with_the_same_words_are_one_and_tell_once(sheet
     ref, blob = _record(hub, "xlsx", data)
     _kept(w, hub, ref, blob, "rana", data)
     assert len(_notices(hub, "jo")) == 1
+
+
+MODERN = "ppt/comments/modernComment_1.xml"
+
+
+def _newer_only(data: bytes) -> bytes:
+    """The deck as CODE 26.04.7 writes it: its comments in PowerPoint's newer form alone."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
+        assert {PART["pptx"], MODERN} <= set(src.namelist())
+        for i in src.infolist():
+            if i.filename not in (PART["pptx"], "ppt/commentAuthors.xml"):
+                dst.writestr(i, src.read(i))
+    return out.getvalue()
+
+
+def test_a_deck_s_comments_are_the_same_from_powerpoint_s_older_form_and_its_newer_one():
+    """The keys too: nobody is told again of a comment because the version of Collabora that wrote the file is another."""
+    both = _fixture("pptx")
+    rows = filecomments.comments_in(both, "pptx")
+    assert [r["text"] for r in rows] == ["@Sarah Martin please check the quantity", "@Avery Tremblay and @Sarah Martin, ok for Friday?"]
+    assert filecomments.comments_in(_newer_only(both), "pptx") == rows
+
+
+def test_a_newer_comment_s_lines_replies_and_parts_of_a_second_are_read():
+    deck = _rewrite_part(_newer_only(_fixture("pptx")), MODERN, "</a:t></a:r></a:p></p188:txBody></p188:cm>",
+                         "</a:t></a:r><a:r><a:t> now</a:t></a:r></a:p><a:p/><a:p><a:r><a:t>Thanks &amp; bye</a:t></a:r></a:p></p188:txBody></p188:cm>")
+    author = re.search(r'authorId="([^"]+)"', zipfile.ZipFile(io.BytesIO(deck)).read(MODERN).decode())[1]
+    reply = (f'<p188:replyLst><p188:reply id="{{1}}" authorId="{author}" created="2026-12-15T21:00:00.25Z"><p188:txBody><a:p><a:r>'
+             '<a:t>Done, @Tom Wilson</a:t></a:r></a:p></p188:txBody></p188:reply></p188:replyLst></p188:cm></p188:cmLst>')
+    first, second, answer = filecomments.comments_in(_rewrite_part(deck, MODERN, "</p188:cm></p188:cmLst>", reply), "pptx")
+    assert first["text"] == "@Sarah Martin please check the quantity now\n\nThanks & bye" and first["parent"] == second["parent"] == ""
+    assert (answer["text"], answer["date"], answer["parent"]) == ("Done, @Tom Wilson", "2026-12-15T21:00:00.250000000", second["key"])
+    assert answer["author"] == first["author"] == "Avery Tremblay" and second["text"].endswith("ok for Friday? now\n\nThanks & bye")
 
 
 def _deck(parts: int, per_part: int, pad: int = 0, rels_pad: int = 0) -> bytes:

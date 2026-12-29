@@ -462,22 +462,23 @@ edited together only where its type says `office = true`. The pages and the pass
 
 - **The build argument.** `docker build --build-arg NOVA_COLLABORA=0 .` leaves Collabora out entirely: nothing is
   fetched or installed, there is no `/etc/passwd` link, and the start script and the self-check say nothing of it. The
-  default is 1. The packages are pinned (`coolwsd` 26.04.5.2-1, `collaboraoffice` 26.04.5-2, `code-brand` 26.04.5-3, from
+  default is 1. The packages are pinned (`coolwsd` 26.04.7.1-1, `collaboraoffice` 26.04.7-1, `code-brand` 26.04.7.1-1, from
   Collabora's signed apt repository; the keyring is pinned by checksum) and the versions are checked after the install.
 - **The switch.** `NOVA_COLLABORA_IN_POD=0` turns it off in an image that has it. It also needs `NOVA_PUBLIC_URL`, whose path
   is coolwsd's service root. If coolwsd cannot start or does not answer within 90 s, the log says why
   (`nova start: Collabora is off: ...`), Nova starts without it, and its office buttons stay off. The self-check says the
   same as a note (the check is document control's), and, when Collabora is in the pod, checks that coolwsd answers on loopback and that its discovery offers
-  to view `.docx` and `.xlsx`.
+  to view `.docx`, `.xlsx` and `.pptx`.
 - **How it runs under Tapas's limits.** As the pod's uid, with no capabilities, `no-new-privileges`, a read-only root and
   tmpfs only on `/tmp` and `/scratch`: coolwsd keeps documents apart with Landlock and seccomp (`security.capabilities=false`).
   Its forkit insists on a user named `cool`, so `/etc/passwd` in the image is a link to `/tmp/nova-passwd`, which each
   start writes with a `cool` line for the pod's uid. The proof key that apt makes at build time is removed (every copy of
-  the image would share it); each start makes a fresh one. The first-run "Explore the new ..." dialog is off: `home_mode.enable` is the setting that does it in CODE 26.04.5.2
+  the image would share it); each start makes a fresh one. The first-run "Explore the new ..." dialog is off: `home_mode.enable` is the setting that does it in CODE 26.04.7.1
   (the page then says `data-auto-show-welcome="false"`); the `welcome.enable` key changes nothing there.
-  Its short tour of the screen ("Welcome to Collabora Online ...") has no coolwsd setting; it starts unless the browser's
-  stored preference `<kind>.onboardingTourSeen` is set, so Nova's editor page sets that (for text, spreadsheet,
-  presentation and drawing) before it opens a document, which works because Collabora is on Nova's own origin here.
+  Its short tour of the screen ("Welcome to Collabora Online ...") starts unless the browser's stored preference
+  `<kind>.onboardingTourSeen` is set, so Nova's editor page sets that (for text, spreadsheet, presentation and drawing)
+  before it opens a document, which works because Collabora is on Nova's own origin here. (Since 26.04.7 coolwsd has a
+  setting for it as well, `welcome.onboarding.enable`; Nova does not use it.)
 - **Memory.** About 0.5 GB idle and 150 to 300 MB for each open document. A medium pod size is enough.
 - **Licence.** CODE is MPL-2.0 and a development edition: in `home_mode` it is capped at 20 connections and 10 open
   documents. Production needs a Collabora subscription build, and shipping the
@@ -520,7 +521,7 @@ The checks: Nova answers on its port; a request with no viewer is a 401; MongoDB
 transaction; the anchors store answers; each secret Nova expects is set (named, never shown); the prefix (whether a request
 has come through the gateway yet, and whether its prefix matched `NOVA_PUBLIC_URL`: a difference fails); the installed
 modules run as they were reviewed (a newer version that waits for review is a note, not a failure); SearXNG answers JSON;
-when Collabora is in the pod, coolwsd answers on loopback and its discovery offers to view `.docx` and `.xlsx`; Anthropic's
+when Collabora is in the pod, coolwsd answers on loopback and its discovery offers to view `.docx`, `.xlsx` and `.pptx`; Anthropic's
 host answers a TLS handshake (no key sent). The server tells the check its prefix and its modules on `/api/selfcheck`. That endpoint exists only in Tapas mode,
 and answers only a request from the same machine that carries this start's token: `nova serve` makes a random token at
 each start and writes it to `selfcheck.token` in the state folder (mode 0600), and the self-check, the same user in the same

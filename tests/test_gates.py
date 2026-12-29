@@ -70,8 +70,8 @@ def test_each_mistake_in_a_gate_is_said(over, word):
     assert any(word in p for p in e.value.problems), e.value.problems
 
 
-def test_nova_brings_five_and_their_ids_are_taken(yard):
-    assert sorted(gates.stock()) == ["been-in", "field-value", "in-group", "named-in", "not-earlier"]
+def test_nova_brings_six_and_their_ids_are_taken(yard):
+    assert sorted(gates.stock()) == ["been-in", "field-value", "in-group", "named-in", "not-earlier", "under-finished"]
     assert {g.about for g in gates.stock().values()} == {"person", "record"} and all(g.message and g.summary for g in gates.stock().values())
     with pytest.raises(Invalid) as e:
         yard.propose("gate", M(yard, "una"), a_gate(id="in-group"))

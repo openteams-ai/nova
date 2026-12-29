@@ -232,6 +232,39 @@ class OwnersMixin:
         rt = self.record_type_for_reading(t)
         return [f"{x}/{rid}" for x in dict.fromkeys([t, *(rt.ancestors if rt else ())])]
 
+    def open_under(self, ref: str) -> list[dict]:
+        """The records under ``ref`` whose work is not finished (``finished``), at every level: what sits under it in its tree, what it
+        owns, and what is under those. One that is deleted or put aside is not counted, nor is what is under it, nor one there is
+        no work in (a type with no state in which the work is finished, a folder): what is under that is. Asked for Nova itself, so it
+        holds what a reader may not be told of."""
+        seen, layer, out = {ref}, [ref], []
+        for _ in range(MAX_OWNER_DEPTH):
+            below = [r for r in dict.fromkeys([*self.owned_by_any(layer), *self.sitting_under(layer)]) if r not in seen]
+            if not below:
+                break
+            seen.update(below)
+            recs = [r for r in self.records.read_many(below).values() if not self.is_gone(r)]
+            done = self.finished(recs)
+            for r in recs:
+                rt = self.record_type_for_reading(r["resourceType"])
+                if rt is not None and rt.stages and self.type_for(rt, r).stages.get("terminal") and f"{r['resourceType']}/{r['id']}" not in done:
+                    out.append(r)
+            layer = [f"{r['resourceType']}/{r['id']}" for r in recs]
+        return out
+
+    def sitting_under(self, refs) -> list[str]:
+        """The records whose place in their tree is under one of ``refs``, by reference: as ``owned_by_any``, by ``parent``."""
+        of = {n for r in refs for n in self._names_at(r)}
+        names, found = sorted(of), set()
+        for i in range(0, len(names), 1000):
+            for row in self.db.links.find({"to_ref": {"$in": names[i:i + 1000]}}, fields=["from_ref", "rel"]):
+                rt = self.record_type_for_reading(row["from_ref"].split("/", 1)[0])
+                f = rt.field(rt.parent) if rt is not None and rt.parent else None
+                if f is not None and row["rel"] == (f["rel"] or rt.parent):
+                    found.add(row["from_ref"])
+        return [r for r, rec in self.records.read_many(found).items()
+                if self.parent_of(self.record_type_for_reading(rec["resourceType"]), rec) in of]
+
     def held_by_patterns(self) -> list[str]:
         """The records held by a package that is only a pattern, which :meth:`without_patterns` leaves out of rows in hand:
         by reference, for a search that pages and counts in the database."""
@@ -354,6 +387,58 @@ class OwnersMixin:
                     ref = schema.ref_of(schema.first(data, rt.owner["path"]))
                     if ref:
                         level.append(ref)
+
+    def owner_over_time(self, ref: str) -> list[tuple[str | None, dict, dict | None]]:
+        """Which record owned the record ``ref``, over time, oldest first: ``(owner, since, until)``, each bound ``{"seq", "at"}``
+        on the track (``since``: 0 and None for a record nothing says was made; ``until``: None while it still does). Read
+        from the changes themselves, as a record moved to another place (``place``) has no version that says so."""
+        found, rec = self.resolve_record(ref)
+        rt = self.record_type_for_reading((found or "").split("/", 1)[0]) if found else None
+        if rt is None or not rt.owner:
+            return []
+        since, out, gave = {"seq": 0, "at": None}, [], False
+        for e in self.db.events.find({"subject": {"$in": self.refs_of(found)},
+                                      "action": {"$in": ["record.created", "record.owner_changed", "record.moved"]}},
+                                     sort=[("seq", ASC)], fields=["seq", "at", "action", "data.from", "data.to"]):
+            here, data = {"seq": e["seq"], "at": e["at"]}, e.get("data") or {}
+            if e["action"] == "record.created":
+                if not since["seq"]:   # (a record made again under its id is the same one: its first making counts)
+                    since = here
+                continue
+            out.append((owner if gave else data.get("from"), since, here))
+            owner, since, gave = data.get("to"), here, True
+        return [*out, (self.direct_owner(rec, rt), since, None)]
+
+    def package_spans(self, ref: str) -> list[dict]:
+        """Each package the record ``ref`` was below, from when to when, oldest first: ``{"package": its ref, "since", "until"}``,
+        the bounds as ``owner_over_time`` gives them (an event of the track is inside when ``since.seq <= seq < until.seq``;
+        ``until`` None: it is still there). Its own moves count and those of every folder above it, so a folder moved out of a
+        package took what it holds with it then. Only packages that govern its type, as ``package_of`` says of today's."""
+        rtype = ref.split("/", 1)[0]
+        rt = self.record_type_for_reading(rtype) if self.package_types() else None
+        if rt is None or not rt.owner or rt.id not in self._package_content_types():
+            return []
+        out: list[dict] = []
+
+        def up(one: str, lo: dict, hi: dict | None, depth: int) -> None:
+            for owner, since, until in self.owner_over_time(one):
+                a = since if since["seq"] > lo["seq"] else lo
+                b = until if hi is None or (until is not None and until["seq"] < hi["seq"]) else hi
+                if owner is None or b is not None and b["seq"] <= a["seq"]:
+                    continue
+                owner = self.resolve_record(owner)[0]
+                prt = self.package_types().get((owner or "").split("/", 1)[0])
+                if prt is None:
+                    if owner and depth < MAX_OWNER_DEPTH:
+                        up(owner, a, b, depth + 1)
+                elif any(rt.is_a(c) for c in prt.package["contents"]):
+                    last = out[-1] if out else None
+                    if last and last["package"] == owner and last["until"] and last["until"]["seq"] == a["seq"]:
+                        last["until"] = b   # it moved from one folder of the package to another
+                    else:
+                        out.append({"package": owner, "since": a, "until": b})
+        up(ref, {"seq": 0, "at": None}, None, 1)
+        return out
 
     def package_contents(self, ref: str) -> list[str]:
         """The records a package governs: those of its ``contents`` types below it, at any depth, nearest first, leaving out
@@ -629,7 +714,8 @@ class OwnersMixin:
         the records out of their reach and those in the states a type's navigator hides or its lifecycle puts aside
         (``gone``), and a record whose owner
         they may not see is not shown. Spaces by title, then in each space and folder the folders first, each by
-        title (the numbers in it by value). None: the type is no space (``space_types``) or they may not read it."""
+        title (the numbers in it by value), or in the order somebody has given what is in it (``in_order``). None: the type is
+        no space (``space_types``) or they may not read it."""
         if space_type not in self.space_types() or not self.may_read(member, space_type):
             return None
         refof = lambda r: f"{r['resourceType']}/{r['id']}"
@@ -659,10 +745,9 @@ class OwnersMixin:
         for node, up in owned:
             if up in nodes and nodes[up] is not node:
                 nodes[up]["kids"].append(node)
-        folder = lambda n: not self.is_a(n["rec"]["resourceType"], "Folder")
 
         def settle(node: dict, seen: frozenset) -> int:
-            node["kids"].sort(key=lambda k: (folder(k), natural_key(self.title(k["rec"]))))
+            node["kids"] = self.in_order(node["kids"], self.folders_first, rec=lambda k: k["rec"])
             node["kids"] = [k for k in node["kids"] if k["ref"] not in seen]   # a loop no write lets in is cut, never looped on
             node["n"] = sum(1 + settle(k, seen | {k["ref"]}) for k in node["kids"])
             return node["n"]

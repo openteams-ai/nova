@@ -61,6 +61,11 @@ class PeopleMixin:
     def member_ref_of(self, mid: str) -> str:
         return f"{MEMBER_TYPE}/{mid}"
 
+    def accounts_only(self, rtype: str) -> bool:
+        """Whether the type names members of whom no records are kept: another name for them, or one the organization has a type of
+        its own by. Lists, exports and the chat's tools have nothing of it; the members' records are read like any."""
+        return rtype in self.member_types() and not is_member_type(self.record_type(rtype))
+
     def member_record_type(self) -> schema.RecordType | None:
         """The type the members' records are of, or None: not made yet (an organization being installed), or the organization has a
         type of its own called ``Member``, which is not under the core's base, so no records are kept."""
@@ -112,6 +117,8 @@ class PeopleMixin:
             name = f.get("name") if isinstance(f, dict) else None
             if name in nova:
                 out.append(f"field {name}: it is Nova's own: every member's record has it as it is")
+            if isinstance(f, dict) and f.get("type") == "attachment":
+                out.append(f"field {name}: a member's record keeps no file")
             out += [f"field {name}: {k} is not for a field of a member's record: Nova makes one as someone signs in, knowing only "
                     f"their name and email" for k in _FIELD_NEVER if isinstance(f, dict) and f.get(k) not in (None, False)]
         return out
@@ -125,6 +132,12 @@ class PeopleMixin:
         if row:
             self._write_member_record(rt, row, self.records.read(MEMBER_TYPE, mid), cause)
 
+    def member_assignee(self, rec: dict, here=None) -> str | None:
+        """Who has a member's record: the person it is about, or an agent's or a service's owner; None when they are switched off.
+        ``here``: whether someone works here, when the caller has read it."""
+        to = rec.get("id") if rec.get("kind") == "person" else str(rec.get("sponsor") or "").removeprefix("member:")
+        return to if (here or self._here)(to) else None
+
     def _write_member_record(self, rt, row: dict, have: dict | None, cause: int | None) -> str:
         """Nova's own write of a member's record: ``made``, ``changed`` or "" (it says what the account does already). It is a
         version, an event and what an automation may listen for, as any record's; nothing of the organization's own is checked,
@@ -132,8 +145,10 @@ class PeopleMixin:
         said = of_account(row)
         with self.db:
             if have is None:
-                rec = self.records.create(MEMBER_TYPE, {"id": row["id"], **{k: v for k, v in said.items() if v},
-                                                        **({"title": row["title"]} if row.get("title") else {})})
+                new = {"id": row["id"], **{k: v for k, v in said.items() if v}, **({"title": row["title"]} if row.get("title") else {})}
+                has = self._first_assignee(rt, {"resourceType": MEMBER_TYPE, **new}, HUB, cause)
+                asked = next((m for m in (self.set_going_by(cause), has) if self._person(m)), None)
+                rec = self.records.create(MEMBER_TYPE, new, **({"assignee": has} if has else {}), **({"reporter": asked} if asked else {}))
                 data = {"summary": self.title_for_the_record(rec)}
             else:
                 changed = sorted(k for k, v in said.items() if (have.get(k) or "") != v)
@@ -148,6 +163,8 @@ class PeopleMixin:
             self.engine.on_record(what, rt, rec, have, HUB, ev)
             if have is not None:
                 self.following.changed(HUB, ref, rec, cause=ev)
+                if (to := self.member_assignee(rec)) and to != self.assignee_of(rec):   # back again, or another owner
+                    self._give(HUB, ref, rec, to, cause=ev)
         return "made" if have is None else "changed"
 
     def sync_member_records(self, actor: dict | None = None) -> dict:
@@ -172,6 +189,14 @@ class PeopleMixin:
                 for row, held in zip(self.db.members.get_many(ids), kept):
                     if what := self._write_member_record(rt, row, held["data"] if held else None, None):
                         done[what].append(row["id"])
+        # one from before that someone else was given: theirs, with nothing on the track, for it never was another's to have
+        on = {r["id"] for r in rows if r["kind"] == "person" and r["status"] == "active"}
+        astray = [(r["id"], to) for r in rows if r["id"] in have and (to := self.member_assignee(r, on.__contains__))
+                  and to != self.assignee_of(have[r["id"]])]
+        for i in range(0, len(astray), CHUNK):
+            with self.db:
+                for mid, to in astray[i:i + CHUNK]:
+                    self.records.assign(MEMBER_TYPE, mid, to)
         return done
 
     # ------------------------------------------------------------------ who changes one
@@ -182,13 +207,31 @@ class PeopleMixin:
         return (f"a member's record is not {what} by hand: Nova keeps one for each person, agent and service, and makes it when "
                 f"they join")
 
-    def member_field_refusal(self, member: dict, ref: str, f: dict, *, manages: bool | None = None) -> str | None:
+    def may_change_members(self, member: dict, ref: str | None = None) -> bool:
+        """Whether the member may change anything of the member's record ``ref``, or, with none, of any: whether its form, a value in
+        a list and the chat's tool are offered at all. ``member_field_refusal`` says which fields. The type's Edit list is not asked."""
+        rt = self.member_record_type()
+        if rt is None or member.get("kind") != "person":
+            return False
+        own = ref is None or ref.partition("/")[2] == member["id"]
+        return own and any(f.get("self_change") for f in rt.fields) or self.can(member, "member_admin", "organization:main")
+
+    def member_fields_kept(self, member: dict, ref: str | None, rt, rec: dict | None = None) -> list[str]:
+        """The names of the fields of a member's record that the member may not change, on ``ref`` (as it stands: ``rec``) or, with
+        none, on any."""
+        manages = self.can(member, "member_admin", "organization:main")
+        at = ref or self.member_ref_of("" if manages else member["id"])
+        return [f["name"] for f in rt.fields if self.member_field_refusal(member, at, f, manages=manages, rec=rec)]
+
+    def member_field_refusal(self, member: dict, ref: str, f: dict, *, manages: bool | None = None, rec: dict | None = None) -> str | None:
         """Why ``member`` may not change the field ``f`` of the member's record ``ref``, or None. ``manages``: whether they manage
-        members, when the caller has asked."""
+        members, when the caller has asked. ``rec``: the record, for what does not go with what it is about."""
         if f.get("by") == "account":
             return (f"{f['label']} is the account's: it is changed where people sign in or on the account, and the record follows")
         if member.get("kind") != "person":
             return self.NOT_A_PERSONS
+        if f["name"] == "manager" and rec and rec.get("kind") != "person":
+            return "an agent or a service has an owner, not a manager"
         own = ref.partition("/")[2] == member["id"]
         if manages is None:
             manages = self.can(member, "member_admin", "organization:main")
@@ -225,7 +268,7 @@ class PeopleMixin:
             to = str(after[f["path"]] or "").removeprefix("member:")
             boss = self.db.members.get(to) or {}
             if before.get("kind") != "person":
-                raise Invalid("an agent or a service has a sponsor, not a manager")
+                raise Invalid("an agent or a service has an owner, not a manager")
             if to == after["id"]:
                 raise Invalid("nobody is their own manager")
             if boss and boss.get("status") != "active":

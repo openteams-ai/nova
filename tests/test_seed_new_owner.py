@@ -18,6 +18,7 @@ from nova import remarks, schema, seed_owner
 from nova import seed as seedmod
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Hub, Invalid
+from nova.integrations import tapas
 from nova.models import ModelGateway
 from nova.store import client_for
 from nova.web.server import App
@@ -434,7 +435,7 @@ def _whole(hub) -> dict:
 
 def test_an_export_of_the_same_nova_loaded_with_the_same_setting_changes_nothing(org, tmp_path, capsys):
     hub = org["load"]()
-    hub.db.members.set(MID, {"name": "Ana Nguyen"})   # as their first visit names them
+    hub.follow_sign_in(M(hub, MID), tapas.Viewer(id=OWNER, user="ana-ng", name="Ana Nguyen", email=""))   # their first visit names them
     hub.track.anchor()
     held, events = _whole(hub), hub.track.head()["seq"]
     seed = tmp_path / "export"

@@ -62,10 +62,12 @@ from .activity import ActivityMixin
 from .gates import GatesMixin
 from .history import HistoryMixin
 from .journey import JourneyMixin
+from .order import OrderMixin
 from .owners import OwnersMixin, Package
 from .sign_in_groups import SignInGroupsMixin
 from .tapas_people import TapasMixin
 from .handover import HandOverMixin
+from .places import kept_at, moves_by_place
 from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .agent_workers import WorkersMixin
@@ -76,6 +78,7 @@ from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
 from .deletion import DeletionMixin
 from .revisions import DropRevisionMixin
 from .assignees import AssigneesMixin
+from .reporters import ReportersMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -346,9 +349,9 @@ class _OutsideCalls:
                     self.actor, "outside.called", f"outside:{self.service_id}", data=data))
 
 
-class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
+class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
-          DeletionMixin, WorkersMixin, GatesMixin, DropRevisionMixin, AssigneesMixin):
+          DeletionMixin, WorkersMixin, GatesMixin, DropRevisionMixin, AssigneesMixin, ReportersMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -1871,7 +1874,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             follows = self._workflow_as_converted(rt, old_rt, before, {"resourceType": rtype, **body}, into)
             pin = {**({"workflow": follows} if follows else {}),
                    **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {}),  # the mark stays
-                   **({"assignee": self.assignee_of(before)} if self.assignee_of(before) else {})}
+                   **({"assignee": self.assignee_of(before)} if self.assignee_of(before) else {}),
+                   **({"reporter": self.reporter_of(before)} if self.reporter_of(before) else {})}
+            rank = (before.get("meta") or {}).get("rank")   # and so does its place, where it is still under the same record
+            if rank and not into and ranks.under(before, kept_at(rt, body)):
+                pin["rank"] = rank
             kept_links = (self.db.records.get(ref) or {}).get("links_kept")
             # a record that carries its history is made at the number after the last it carried, so its version and the
             # history rows count the same (an edit started from a version looks that version up in the history)
@@ -1897,6 +1904,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if isinstance(v, list):
                     return [swap(x) for x in v]
                 return v
+            self.db.records.update({ranks.IN: ref}, {"$set": {ranks.IN: new_ref}}, many=True)   # the order of what is under it
             for row in self.db.links.find({"to_ref": ref}):
                 ft, fid = row["from_ref"].split("/", 1)
                 other = self.records.read(ft, fid)
@@ -2638,8 +2646,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         way that does not go through ``approve`` (a module installed or upgraded, a pack upgrade, a start after the
         types changed under a stopped hub) must have its rows given theirs first: ``give_scopes``, in the caller's
         transaction. The plan the columns were last written for is kept (``records_scoped``), so this is one setting
-        read when nothing changed. Who has each record is looked at with it (``_assignees_ready``)."""
+        read when nothing changed. Who has each record and who asked for it are looked at with it (``_assignees_ready``,
+        ``_reporters_ready``)."""
         self._assignees_ready()
+        self._reporters_ready()
         if not hasattr(self.records, "give_scopes"):
             return
         stamp = reachmod.plan_stamp(self)
@@ -2665,6 +2675,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if rec is not None:
                 return f"{k}/{rid}", rec
         return None, None
+
+    @property
+    def given(self):
+        """Which records are with whom, and the notice that tells a person one was given to them (``nova/given.py``)."""
+        from .given import given_of
+        return given_of(self)
 
     @property
     def following(self):
@@ -4623,7 +4639,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def members(self, kind: str | None = None) -> list[dict]:
         rows = self.db.members.find({"kind": kind} if kind else {}, sort=[("kind", ASC), ("name", ASC)], fields=["id"])
-        return [self.member(r["id"]) for r in rows]
+        return [m for m in self.members_by_id(r["id"] for r in rows) if m is not None]
 
     def undefined_role_ids(self) -> set[str]:
         """Roles the database still has a row for that no definition in force offers: the core, the modules running
@@ -8535,8 +8551,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return list(reversed(out)) if self.may_read(member, t) else []
 
     def children(self, member: dict, ref: str) -> list[dict]:
-        """The records directly under this one in its tree, by title, of any type in the tree that the member may
-        read."""
+        """The records directly under this one in its tree, of any type in the tree that the member may read, in their order there
+        (``in_order``: by title until somebody arranges them)."""
         t = ref.split("/", 1)[0]
         rt = self.record_type(t)
         if not rt or not rt.parent or not self.may_read(member, t):
@@ -8549,8 +8565,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rel = krt.field(krt.parent)["rel"] or krt.parent
             kids += [self.records.read(*r["from_ref"].split("/", 1)) for r in self.db.links.find(
                 {"to_ref": ref, "rel": rel, "from_ref": {"$regex": f"^{re.escape(kt)}/"}})]
-        return sorted(self.reachable(self.redact(member, k) for k in kids if k and not self.is_gone(k)),
-                      key=lambda r: natural_key(self.title(r)))
+        return self.in_order(self.reachable(self.redact(member, k) for k in kids if k and not self.is_gone(k)))
 
     # ------------------------------------------------------------------ parts and links
     def part_types(self, rtype: str) -> list[schema.RecordType]:
@@ -8606,8 +8621,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out, hidden
 
     def tree(self, member: dict, rtype: str, where=None) -> list[tuple[int, dict]]:
-        """Every record in a tree, as (depth, record) in reading order: each under its parent, each level by title
-        (the numbers in it by value: Stage 2 before Stage 10).
+        """Every record in a tree, as (depth, record) in reading order: each under its parent, each level by title (the numbers in it
+        by value: Stage 2 before Stage 10), or as somebody has put that parent's records in order (``in_order``).
         A record whose parent is missing or filtered out sits at the top. The tree holds every type that shares
         it (``tree_types``) that the member may read; ``resourceType`` says which each is."""
         rt = self.record_type(rtype)
@@ -8625,7 +8640,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out, seen = [], set()
 
         def walk(key, depth):
-            for r in sorted(under.get(key, []), key=lambda x: natural_key(self.title(x))):
+            for r in self.in_order(under.get(key, [])):
                 ref = f"{r['resourceType']}/{r['id']}"
                 if ref in seen:
                     continue
@@ -10129,8 +10144,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._check_id_free(rt, str(data["id"]), member)
             clashes = self._check_clashes(rt, {"resourceType": rtype, **data}, member, over)
             follows = self._chosen_workflow(rt, {"resourceType": rtype, **data})  # its scope's choice, kept with it
+            rank = self.last_under(rt, data)   # last, where somebody has put its parent's records in order
             rec = self.records.create(rtype, data, **({"workflow": follows} if follows else {}),
-                                      **self._with_first(rt, {"resourceType": rtype, **data}, member, cause))
+                                      **self._with_first(rt, {"resourceType": rtype, **data}, member, cause, run_id),
+                                      **self._with_reporter(rt, {"resourceType": rtype, **data}, member, cause, run_id),
+                                      **({"rank": rank} if rank else {}))
             for blob in named:
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")
             self._write_version(rt, rec, member, run_id, authors=[a for a in (authors or []) if self.db.members.get(a)] or None)
@@ -10143,6 +10161,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.engine.on_record("created", rt, rec, None, member, ev)
             if start_workflow and not getattr(self, "_upgrading", False):
                 self._start_record_workflow(member, rt, rec, ev, inputs, parent=run_id, origin=origin)
+            if rt.assignee and self.named_assignee(rec, rt) and not imported and not getattr(self, "_upgrading", False):
+                self.given.changed(member, f"{rtype}/{rec['id']}", None, ev)   # (who has it otherwise was not given it by anyone)
         if rt.is_a("Restriction"):
             self.restrictions.reset()  # in force at once, in this process
             self.credentials_within_reach(member, "a directive changed")
@@ -10654,7 +10674,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             follows = handed[1] if handed else self._chosen_workflow(rt, after) if rt.workflow else None
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": follows} if follows else {}),
-                                      **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause)))
+                                      **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause, run_id)),
+                                      **({} if kept_at(rt, after) == kept_at(rt, before) else {"rank": self.last_under(rt, after)}))
             # a person's own write is them acting on what a model changed (not a drag to a place, nor a comment in a file)
             if member.get("kind") == "person" and not acting.cause() and not placed and _commented is None:
                 self.records.person_acted(ref)
@@ -10709,8 +10730,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       self.package_of(rec, rt) if governed_by is not None else None, ev)
             self.engine.on_record("transitioned" if moved else "updated", rt, rec, before, member, ev)
             self._scope_followed(member, rt, ref, before, rec, ev)
+            given = self.given.changed(member, ref, self.assignee_of(before), ev, tell=not imported) \
+                if self.assignee_of(before) != self.assignee_of(rec) and not getattr(self, "_upgrading", False) else ()
             if tell:
-                self.following.changed(member, ref, rec, cause=ev)
+                self.following.changed(member, ref, rec, cause=ev, besides=given)
         if rt.is_a("Restriction"):
             self.restrictions.reset()
             self.credentials_within_reach(member, "a directive changed")
@@ -10785,7 +10808,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except ValueError:
             return data  # a rank that cannot be split further: left unplaced, to be dragged
 
-    def place(self, member: dict, ref: str, to: str) -> dict:
+    def place(self, member: dict, ref: str, to: str, *, after: str | None = None, before: str | None = None) -> dict:
         """Move a record to another place it may be kept in (a space, a folder, or another record it may sit under, as its type says:
         ``places.moves_by_place``): ``to``, a reference ("Type/id"). Where a record is kept is not part of what it says, so a move
         changes only the record's place links, both of them: its owner is the place, and so is its parent, or none where the place
@@ -10794,14 +10817,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (where it was, where it is, by whom). The place's own rule (``Places.problem``) and every check of a write of the record are kept, and the
         member must be able to edit the record and read the place (a place in another space is one: where it is read is then
         the page's to ask about first). Moving it where it already is
-        changes nothing. Refused, in words, and nothing is written. Returns the record as the member may read it."""
+        changes nothing. Refused, in words, and nothing is written. Returns the record as the member may read it.
+
+        Its place among the records there (``nova/order.py``) is part of where it is kept: ``after`` (the record it is put under)
+        and ``before`` (the one it is put above), either or both, put it between them, there or where it already is; whoever may
+        move a record may do so, and it makes no version either. Put in order where it is, it is one ``record.placed`` on the
+        track, and a record of any type kept under another may be (one ``moves_by_place`` never moves, too). With neither, it
+        comes last where somebody has put the records in order, and is read by its title where nobody has."""
         ref = self.resolve_ref(ref) or ref
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
-        from .places import kept_at, moves_by_place
-        if not moves_by_place(self, rt):
-            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} does not sit under the record that owns it, "
-                          f"so it is not moved to a place")
+        above, below = after, before
+        fixed = "" if moves_by_place(self, rt) else (f"{schema.a_an(schema.mid_sentence(rt.label))} does not sit under the record that "
+                                                     f"owns it, so it is not moved to a place")
+        if fixed and not (above or below):
+            raise Invalid(fixed)
         self.require_writer(member, rt, f"move {self.records_words(rtype)} to another place")
         target = self.resolve_ref(to) or to
         with self.db:
@@ -10812,6 +10842,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_reach_before(member, rt, ref, before)
             self.refuse_deleted(before, "moved")
             was = kept_at(rt, before)
+            if (above or below) and was and not rt.part_of and self.resolve_ref(was) == target:
+                return self._put_in_order(member, rt, ref, before, target, above, below)
+            if fixed:
+                raise Invalid(fixed)
             if not isinstance(target, str) or "/" not in target or self.records.read(*target.split("/", 1)) is None:
                 raise Invalid(f"There is no place {to!r} to move it to.")
             after = schema.put(before, rt.owner["path"], target)
@@ -10835,11 +10869,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if (handed and handed[0] != handed[1]) or self._rekeyed(rt, before, after):
                 raise Invalid(f"Moving it there would change its number or the workflow it follows: it is not moved "
                               f"by dragging it. Make a new one there instead.")
-            rec = self.records.place(rtype, rid, after)
+            rank = self._rank_between(member, ref, target, above, below)[0] if above or below else self.last_under(rt, after)
+            rec = self.records.place(rtype, rid, after, rank=rank)
             self._relink(rt, rec)
             self._parts_follow_scope(rt, ref, before, rec)
             self.track.append(member, "record.moved", ref, data={
-                "from": was, "to": target, "field": rt.owner["field"]})
+                "from": was, "to": target, "field": rt.owner["field"], **({"rank": rank["at"]} if rank else {})})
         return self.redact(member, rec)
 
     def place_record(self, member: dict, ref: str, *, after: str | None = None, before: str | None = None,
@@ -11468,7 +11503,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the record as a whole (``update_record``), asked before anyone types. The type's Edit list, a record deleted, locked
         or held by its package, a draft that is only some people's (``edit_by``) and a closed period. ``field_refusal`` asks
         about one of its fields. A save still asks all of them itself."""
-        if rt.abstract or not self.may_write(member, rt.id):
+        if is_member_type(rt):   # by whom each field is for, not by the type's Edit list (``people.py``)
+            if not self.may_change_members(member, ref):
+                return "a member's record is changed by whoever manages members"
+        elif rt.abstract or not self.may_write(member, rt.id):
             return f"{member['name']} may not write {self.records_words(rt.id)}"
         why = self.edit_lock_refusal(member, rt, rec) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
         if why:
@@ -11489,6 +11527,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return f"{member['name']} may not change {f['label']}"
         if not schema.shows(rt, f, rec):
             return f"{f['label']} does not apply to this {schema.mid_sentence(rt.label)} as it stands"
+        if is_member_type(rt):
+            return self.member_field_refusal(member, self.member_ref_of(rec["id"]), f, rec=rec)
         return self.change_by_refusal(member, rt, f, rec)
 
     def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
@@ -12086,10 +12126,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
         from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
         from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
+        from .given import GIVEN_SOURCE, GIVEN_WORKFLOW
         from .mentions import MENTION_SOURCE, MENTION_WORKFLOW
         from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
         return {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE, ACCOUNT_WORKFLOW: ACCOUNT_SOURCE,
-                APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE}
+                APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE,
+                GIVEN_WORKFLOW: GIVEN_SOURCE}
 
     def _own_id_problems(self, wid: str) -> list[str]:
         """Why a workflow may not be proposed under ``wid``: Nova's own workflow of that id has a page, and it would become

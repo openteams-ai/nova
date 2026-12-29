@@ -1,0 +1,9 @@
+{
+  "id": "under-finished",
+  "title": "Everything under it is finished",
+  "summary": "The work on every record under this one, at every level, is finished: each is in a state marked terminal.",
+  "about": "record",
+  "types": ["Record"],
+  "code": "under-finished",
+  "message": "Everything under this record has to be finished first."
+}

@@ -114,6 +114,8 @@ from .settings_pages import SettingsPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .assignee_pages import AssigneePages
+from .people_pages import PeoplePages
+from .reporter_pages import ReporterPages
 from .deletion_pages import DeletionPages
 from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
@@ -181,7 +183,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -338,6 +340,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         self.head_routes(R)
         self.record_routes(R)
         self.assignee_routes(R)
+        self.reporter_routes(R)
         self.deletion_routes(R)
         self.revision_routes(R)
         self.dashboard_routes(R)
@@ -1516,7 +1519,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
                 f'aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>'
                 f'</button><div role="menu" id="me-menu" aria-label="Your profile and settings" hidden>'
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
-                + item(f"/team/{me['id']}", "Your profile") + item("/me/settings", "Your settings")
+                + item(self.member_href(me["id"]), "Your profile") + item("/me/settings", "Your settings")
                 + ('<div role="separator"></div>' + item(gateway.sign_out() if self.gateway else "/logout", "Sign out")
                    if not self.tapas else "")
                 + '</div></div>')
@@ -1658,7 +1661,8 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         path = self._nav_path(req, me)
         inbox = self.hub.engine.inbox(me, titles=False) if me else []   # counted and weighed here, never named
         mine = [i for i in inbox if i["kind"] != "notice"]
-        urgent = len(self._urgent(me, inbox, named=False, whose="mine")) if me else 0
+        given = self.given_work(me, inbox) if me else []
+        urgent = len(self._urgent(me, inbox, named=False, whose="mine")) + sum(g["late"] for g in given) if me else 0
         sps = [f'/{sd["path"]}' for sd in self.subjects]
         hrefs = ["/", "/board", "/runs", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
             + [f"/views/{v.id}" for v in self._sidebar_views(me)]
@@ -1672,7 +1676,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
                      f'</span>') + n.replace('class="count"', 'class="count also"')
             return self._side_link(h, label, icon, h == best, n)
 
-        parts = ['<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
+        parts = ['<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine) + len(given), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
         org = [nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
             org.append(nav("/schedule", "Schedule", "calendar"))
@@ -1934,9 +1938,9 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         rt = self.hub.record_type(rtype) if rtype else None
         return rt.label if rt is not None else self.human(rtype)
 
-    def _group_links(self, gids) -> str:
-        """Groups for people to read: each its name, linked to the group's page."""
-        names = {r["id"]: r["name"] for r in self.hub.roles()}
+    def _group_links(self, gids, names: dict | None = None) -> str:
+        """Groups for people to read: each its name, linked to the group's page. ``names``: of every group, for a page that asks of many."""
+        names = {r["id"]: r["name"] for r in self.hub.roles()} if names is None else names
         return ", ".join(f'<a href="/records/UserGroup/{e(g)}">{e(names.get(g, g))}</a>' for g in gids)
 
     def _member_groups(self, m: dict, told: bool = False) -> str:
@@ -1971,7 +1975,11 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
                 return (f'<span class="who"><span class="av automation" title="automation">⚙</span>{e(words)} '
                         f'<span class="badge automation">automation</span></span>')
             return e(mid)
-        return f'<span class="who">{self._av(m)}<a href="/team/{e(m["id"])}">{e(m["name"])}</a>{self._kind_tag(m)}</span>'
+        return self.who_html(m)
+
+    def who_html(self, m: dict) -> str:
+        """A member, drawn: their avatar, their name linked to their page, and what they are when not a person."""
+        return f'<span class="who">{self._av(m)}<a href="{e(self.member_href(m["id"]))}">{e(m["name"])}</a>{self._kind_tag(m)}</span>'
 
     @staticmethod
     def _kind_tag(m: dict) -> str:
@@ -1989,7 +1997,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         if plain:
             return e(mem["name"])
         return (f'<span class="at who" data-member="{e(mem["id"])}">{self._av(mem)}'
-                f'<a href="/team/{e(mem["id"])}">{e(mem["name"])}</a>{self._kind_tag(mem)}</span>')
+                f'<a href="{e(self.member_href(mem["id"]))}">{e(mem["name"])}</a>{self._kind_tag(mem)}</span>')
 
     # what is drawn in a comment's escaped words: a line break, a member named by ``@id``, and a document named as an
     # agent's search named it to it (``Document DOC-12#file:<sha>``, the kind before it or not)
@@ -2151,11 +2159,12 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
             return None
         return self.stop_loz(run, wf, rt, st)
 
-    def _item_rows(self, items, show_reason=False, me=None):
+    def _item_rows(self, items, show_reason=False, me=None, given=()):
         """Rows of work: Work says what to do (``Engine.what``: the step it is at, else its own title, a notice's
         words), never the workflow's name, which reads the same at every step; About says what the work is about
-        (``Hub.run_title``); Status the state of the record it is about, when it has one (given ``me``)."""
-        if not items:
+        (``Hub.run_title``); Status the state of the record it is about, when it has one (given ``me``). ``given``: records
+        ``me`` is the assignee of, listed after the work (``given_rows``)."""
+        if not items and not given:
             return '<div class="empty-state">Nothing here yet. Work shows up here as it is given to you or to a group you are in.</div>'
         rows = []
         reach = self.hub.reach(me) if me else None
@@ -2170,6 +2179,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
                         f'<td>{e(self._role_words(it["role"]))}</td><td>{self.holder_html(it) if it["kind"] != "notice" else ""}</td>'
                         f'<td>{self._item_status(me, it, reach) if me else self._item_loz(it)}</td>'
                         f'<td class="muted" style="white-space:nowrap">{self._at(handed_at(it))}</td></tr>')
+        rows += self.given_rows(me, given)
         return ('<table class="list"><tr><th>Key</th><th>Work</th><th>About</th><th>Group</th><th>Assignee</th>'
                 f'<th>Status</th><th>Created</th></tr>{"".join(rows)}</table>')
 
@@ -2382,22 +2392,27 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         refs = [self._ref_html(me, v) for v in named if not reach.keeps_from(v)]  # one out of reach is not named
         return " · ".join(r for r in refs if r)
 
-    def _urgent_band(self, me, groups: list[dict], *, here: str = "/", records=(), about: str | None = None) -> str:
+    def _urgent_band(self, me, groups: list[dict], *, here: str = "/", records=(), given=(), about: str | None = None) -> str:
         """The Urgent band: a row per record, with what it is about, how late, who holds it, and the way in; then
-        records left waiting with no work on them (``records``: type, record, state words). On the page of the record
-        ``about`` names, a row says the work alone, not that record's name again."""
-        if not groups and not records:
+        the overdue records ``me`` is the assignee of (``given``: ``given_work``) and records left
+        waiting with no work on them (``records``: type, record, state words). On the page of the record ``about`` names, a
+        row says the work alone, not that record's name again."""
+        if not groups and not records and not given:
             return ""
+
+        def of_record(rt, r, badge):
+            href = e(self.record_href(f"{rt.id}/{r['id']}"))
+            return (f'<li class="u-row"><div class="u-head"><b>{e(rt.label)}</b> {badge} <span class="u-value"><a href="{href}">'
+                    f'{e(self.hub.title(r))}</a></span><span class="u-go"><a class="btn primary" href="{href}">Open</a></span>'
+                    f'</div></li>')
         rows = self._urgent_rows(me, groups, here=here, about=about)
+        rows += [of_record(g["rt"], g["rec"], self._urgency(g["work"])) for g in given]
         busy = {g["run"].get("record") for g in groups} | {v for g in groups for v in ((g["run"].get("ctx") or {}).get("input") or {}).values() if isinstance(v, str)}
         for rt, r, state in records:
             ref = f"{rt.id}/{r['id']}"
             if ref in busy:
                 continue
-            rows.append(f'<li class="u-row"><div class="u-head"><b>{e(rt.label)}</b> <span class="badge overdue">'
-                        f'{e(state)}</span> <span class="u-value"><a href="{e(self.record_href(ref))}">'
-                        f'{e(self.hub.title(r))}</a></span><span class="u-go"><a class="btn primary" '
-                        f'href="{e(self.record_href(ref))}">Open</a></span></div></li>')
+            rows.append(of_record(rt, r, f'<span class="badge overdue">{e(state)}</span>'))
         return (f'<section class="urgent-band" aria-labelledby="urgent-h"><h2 id="urgent-h">Urgent '
                 f'<span class="badge urgent">{len(rows)}</span></h2><ul class="plain">{"".join(rows)}</ul></section>')
 
@@ -2486,26 +2501,32 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         doing = [i for i in mine if self._under_way_with(me, i, reach)]
         ready = [i for i in mine if i["kind"] not in ("notice", "hold") and i["id"] not in {d["id"] for d in doing}]
         other = [i for i in items if not i["eligible"]]
+        given = self.given_work(me, mine)   # the records that are with them and no work above is about
+        given_doing = [g for g in given if g["under_way"]]
+        given_ready = [g for g in given if not g["under_way"]]
         urgent = self._urgent(me, items, whose="mine")
         folded = {n["id"] for g in urgent for n in g["notices"]}
         notices = [n for n in notices if n["id"] not in folded]
         waiting = self.hub.waiting_approvals(me)
         if waiting:   # a change waiting for approval is in its own section: the notice that said so is not listed again
             notices = [n for n in notices if not (n.get("output") or {}).get("waits")]
-        parts = [self._modules_stopped_band(me), self._get_set_up(me), self._urgent_band(me, urgent),
+        parts = [self._modules_stopped_band(me), self._get_set_up(me),
+                 self._urgent_band(me, urgent, given=[g for g in given if g["late"]]),
                  self._late_line(me, self._urgent(me, items, whose="others"))]
         if holds:
             parts.append(f'<h2>Waiting for your approval ({len(holds)})</h2>'
                          f'<p class="muted">High-risk work by agents you own. Nothing happens until you decide.</p>'
                          + self._item_rows(holds, me=me))
         parts.append(self._approvals_section(me, waiting))
-        parts.append(f'<h2>In progress with you ({len(doing)})</h2>{self._item_rows(doing, me=me)}')
-        parts.append(f'<h2>Ready for you ({len(ready)})</h2>{self._item_rows(ready, me=me)}')
+        parts.append(f'<h2>In progress with you ({len(doing) + len(given_doing)})</h2>'
+                     f'{self._item_rows(doing, me=me, given=given_doing)}')
+        parts.append(f'<h2>Ready for you ({len(ready) + len(given_ready)})</h2>'
+                     f'{self._item_rows(ready, me=me, given=given_ready)}')
         parts.append(f'<h2>Notices ({len(notices)})</h2>{self._item_rows(notices, me=me)}')
         if other:
             parts.append(f'<details class="section"><summary><b>Work for your groups that you cannot take ({len(other)})</b>'
                          f'</summary>{self._item_rows(other, True, me)}</details>')
-        parts.append(self._home_records(me))
+        parts.append(self._home_records(me, listed=[g["ref"] for g in given]))
         sponsored = [m for m in self.hub.members() if m["sponsor"] == me["id"]]
         if sponsored:
             rows = "".join(f'<tr><td>{self.who(m["id"])}</td><td>{e(self._role_words(m["roles"]))}</td>'
@@ -2543,17 +2564,18 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         got = self.stop_lozenges(me, [{**rec, "resourceType": ref.split("/", 1)[0], "id": ref.split("/", 1)[1]}]).get(ref)
         return got or (self._state_loz(st, rt) if st is not None else "")
 
-    def _home_records(self, me) -> str:
+    def _home_records(self, me, listed=()) -> str:
         """The records the member leads (named in the type's keeper field, or one its ``followers`` name them in) or
         follows (asked to, or by commenting), whatever state they wait in, and the ones they opened lately, each with
-        where it stands: where a person starts who has no work of their own to do today. Only what they may read.
+        where it stands: where a person starts who has no work of their own to do today. Only what they may read, and none of ``listed`` (the
+        references of the records the page lists above as theirs to do).
 
         A record that is part of one the member leads (owned by it, however many records between) is not listed on its
         own: the line of the one it is part of says so, "You lead it, and 15 documents in it", so a package a person
         leads is not lost among the parts of it that they also lead. A part of something they do not lead is listed as
         before, and so is any record they lead that is part of nothing."""
         hub = self.hub
-        mine, seen = [], set()
+        mine, seen = [], set(listed)
         followed = {r["ref"] for r in hub.db.follows.find({"member": me["id"]}) if r.get("how") != "off"}
         off = {r["ref"] for r in hub.db.follows.find({"member": me["id"], "how": "off"})}
 
@@ -4140,7 +4162,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         "hold.decided": "decided on the held work", "notice.acknowledged": "read a notice",
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
-        "record.deleted": "deleted", "record.restored": "restored",
+        "record.deleted": "deleted", "record.restored": "restored", "record.placed": "put in order",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
     }
 
@@ -5218,7 +5240,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
                            f'{" checked" if prefs[key] == v else ""}> {e(words.get(v, v))}</label>'
                            for v in self.hub.PREFERENCES[key])
             groups += f'<fieldset class="choices options"><legend>{e(legend)}</legend>{opts}</fieldset>'
-        sign_in = (f'<h2>Signing in and signing</h2><p>Your passphrase is on <a href="/team/{e(me["id"])}#passphrase">'
+        sign_in = (f'<h2>Signing in and signing</h2><p>Your passphrase is on <a href="{e(self.member_href(me["id"]))}#passphrase">'
                    f'your profile</a>: you sign in with it, and every electronic signature asks for it.</p>'
                    if me["kind"] == "person" and not self.signed_in_by else
                    f'<h2>Signing in and signing</h2><p>{self.signed_in_by} signs you in. Signing a decision asks for no '
@@ -5226,7 +5248,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
                    f'{self.signed_in_by}.</p>'
                    if me["kind"] == "person" else "")
         body = (f'{ok}{err}<p>These change how Nova looks and works for you only. '
-                f'<a href="/team/{e(me["id"])}">Your profile</a> shows your groups and what you may do.</p>'
+                f'<a href="{e(self.member_href(me["id"]))}">Your profile</a> shows your groups and what you may do.</p>'
                 f'<form method="post" action="/me/settings" class="card settings">{groups}'
                 f'<button>Save settings</button></form>{sign_in}')
         return self.layout(req, "Your settings", body, crumbs=[("/team", "Team"), ("/team/" + me["id"], me["name"]),
@@ -6283,22 +6305,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         groups = {"person": "People", "agent": "Agents", "service": "Services"}
         parts = ["<p>Everyone who works here is a member: people, agents and services. Every agent and service has a "
                  "person as its owner, who answers for what it does and can switch it off.</p>"]
-        for kind, title in groups.items():
-            rows = []
-            for m in hub.members(kind):
-                prof = m["profile"]
-                extra = (f'{e(prof.get("model", ""))} · max risk {e(prof.get("max_risk", "low"))} · '
-                         f'{e(", ".join(prof.get("skills", [])))}') if kind == "agent" else e(m["title"])
-                mark = (' <span class="badge owner">organization owner</span>'
-                        if kind == "person" and hub.is_organization_owner(m) else "")
-                if tell and m.get("external_id"):
-                    extra = " · ".join(x for x in (extra, f'signs in as {e(m["external_id"])}') if x)
-                rows.append(f'<tr><td>{self.who(m["id"])}{mark}</td><td>{self._group_links(m["roles"])}</td>'
-                            f'<td>{self.who(m["sponsor"]) if m["sponsor"] else ""}</td>'
-                            f'<td class="{"" if m["status"] == "active" else "off"}">{e(m["status"])}</td>'
-                            f'<td class="muted">{extra}</td></tr>')
-            parts.append(f'<h2>{title}</h2><table><tr><th>Member</th><th>Groups</th><th>Owner</th><th>Status</th><th></th>'
-                         f'</tr>{"".join(rows)}</table>')
+        parts += [self.member_table(me, kind, title, tell) for kind, title in groups.items()]
         def on_duty(r):
             if any(h["status"] == "active" for h in r["holders"]):
                 return ""
@@ -6461,18 +6468,31 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
                    "approve-disable": "Approved. They are switched off.",
                    "withdraw-disable": "Withdrawn. They stay switched on."}
 
-    def page_member(self, req, mid, new_token: str | None = None, empty: list | None = None,
-                    setup: dict | None = None, passphrase: tuple = ("", False), issued: dict | None = None):
-        me, hub = req["me"], self.hub
-        m = hub.member(mid)
-        info = {"kind": m["kind"], "title": m["title"],
-                "status": "Switched on" if m["status"] == "active" else "Switched off",
-                "sponsor": self.member_name(m["sponsor"]) if m["sponsor"] else None}
+    def page_member(self, req, mid, **shown):
+        """The page of a person, an agent or a service: their record's, with their account's parts on it (``member_parts``, given
+        ``shown``). Where there is no such record (the organization's own type is called that), or the reader is an agent the
+        records are not for, the account's parts alone."""
+        me, m = req["me"], self.hub.member(mid)
+        parts = self.member_parts(req, m, **shown)
+        if self._shows_member_record(me):
+            return self.page_record(req, MEMBER_TYPE, mid, member=parts)
+        info = {"Kind": m["kind"].capitalize(), "Title": m["title"], "Account": "Switched on" if m["status"] == "active" else "Switched off",
+                "Owner": self.member_name(m["sponsor"]) if m["sponsor"] else None, **parts["info"]}
+        return self.layout(req, m["name"], self.member_card("", info) + parts["told"] + self.member_section(parts, me, m),
+                           crumbs=[("/team", "Team"), (None, m["name"])], actions=parts["settings"])
+
+    def member_parts(self, req, m, *, new_token: str | None = None, empty: list | None = None,
+                     setup: dict | None = None, passphrase: tuple = ("", False), issued: dict | None = None) -> dict:
+        """What a member's page has of their account, each part "" for a reader it is not for: ``told`` (what an action did, or shows
+        this once), ``info`` (what the record does not say, by label), ``groups``, ``owns`` (the agents and services that are theirs),
+        ``account`` (what may be done to it), ``track`` (what was done to them and by them) and ``settings`` (their own, a button)."""
+        me, hub, mid = req["me"], self.hub, m["id"]
+        info = {}
         if m["kind"] == "person" and hub.is_organization_owner(m):
-            info["organization_owner"] = "Yes: may approve governance changes alone, with a reason that is kept on the track"
+            info["Organization owner"] = "Yes: may approve governance changes alone, with a reason that is kept on the track"
         if m["kind"] == "agent":
-            info.update(model=m["profile"].get("model"), max_risk=m["profile"].get("max_risk"),
-                        skills=", ".join(m["profile"].get("skills", [])))
+            info.update({"Model": m["profile"].get("model"), "Highest risk": m["profile"].get("max_risk"),
+                         "Skills": ", ".join(m["profile"].get("skills", []))})
         actions = []
         can_admin = hub.can(me, "member_admin", "organization:main")
         off_form = ""
@@ -6530,12 +6550,12 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         own = ""
         if mid == me["id"] and m["kind"] == "person" and not self.signed_in_by:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
-        body = (self._values(info) + self._member_groups(m, told=may_see_actions) + own + token + "".join(actions) + off_form + sp
-                + (f'<section class="member-history"><h2>History</h2>{self._events(about, me, raw=False)}</section>'
-                   if about else "")
-                + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else ""))
-        return self.layout(req, m["name"], body, crumbs=[("/team", "Team"), (None, m["name"])], actions=(f'<a class="btn" href="/me/settings">Your settings</a>'
-                                                          if mid == me["id"] else ""))
+        return {"told": token, "info": info, "groups": self._member_groups(m, told=may_see_actions), "owns": sp,
+                "account": own + "".join(actions) + off_form,
+                "track": ((f'<section class="member-history"><h2>What was done to the account</h2>{self._events(about, me, raw=False)}</section>'
+                           if about else "")
+                          + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else "")),
+                "settings": '<a class="btn secondary" href="/me/settings">Your settings</a>' if mid == me["id"] else ""}
 
     def _switch_off_form(self, m, verb: str, label: str, note: str = "", me: dict | None = None) -> str:
         """The off switch. For a person who sponsors agents or services it lists each one, what stops with it, and

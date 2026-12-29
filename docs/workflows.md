@@ -449,7 +449,7 @@ workflow about a type it is for names it on an edge, with its settings:
 **All of the list must hold.** `{"any": [...]}` holds when one of its own does, `{"all": [...]}` when each does, and they nest, up
 to five deep. (Work of the kind `gate` is something else: a decision a person signs.)
 
-Nova brings five:
+Nova brings six:
 
 | Gate | It holds when | Settings |
 |---|---|---|
@@ -458,8 +458,13 @@ Nova brings five:
 | `not-earlier` | whoever makes the move did none of the work named | `work`: ids of earlier work of this workflow |
 | `field-value` | a field has the value the move needs | `field`; `is`: `filled`, `empty`, `equals`, `not`, `at-least` or `at-most`; `value` for the last four |
 | `been-in` | the record has been in one of the states before | `states`; `"never": true` for in none of them |
+| `under-finished` | the work on every record under this one, at every level, is finished | none |
 
-The first three are about the **person** who makes the move, the other two about the **record**.
+The first three are about the **person** who makes the move, the others about the **record**.
+
+`under-finished` counts what sits under the record in its tree, what it owns, and what is under those. A record is finished in a state
+marked `terminal`. One that is deleted or put aside is not counted, nor one there is no work in, such as a folder; what is under a folder is.
+Whoever is refused is told how many are still open, unless some of them are not theirs to read.
 
 **Your own gate** is a condition with a message, proposed under Settings, Gates, and approved by a second policy owner like any
 definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>.json`):
@@ -481,7 +486,8 @@ definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>
   `run.today` besides.
 - `message` is what whoever tries the move is told. Name no person and no value in it: it is the same for every reader.
 - What a condition cannot say is code: a module's gate, or an overlay's, names a function of its `GATES` in `code` in place of
-  `must`, and lists its `settings` ([overlays.md](overlays.md#a-modules-code-packpy)).
+  `must`, and lists its `settings` ([overlays.md](overlays.md#a-modules-code-packpy)). Document control brings one,
+  `dms-agent-changes-settled`: no tracked change an agent made is still open in the file ([dms.md](dms.md#no-approval-while-an-agents-change-is-open-version-95)).
 
 **What is checked when a workflow is proposed.** The gate exists and is for the workflow's record type. Its settings are complete
 and name what the workflow has: a field of the type, and the right kind of field, a group, a state, earlier work. A gate about a
@@ -1080,7 +1086,8 @@ Urgent row, "in the work" beside a signature) opens its record's page on the **W
 (`<record>?tab=work#work-<the work's item>`). `/items/<id>` of open work on a record redirects there, and
 `/runs/<id>` of work on a record redirects there too. They keep a page only for work about no record (and for a notice,
 an approval, work that is over, or work the member may not open): laid out in one column like a record's page, its
-details under it. **Home** (Your work) lists the records the person leads (the type's owner) or follows, those they
+details under it. **Home** (Your work) lists, with the person's work, the open records they have that no work of theirs is
+about (docs/overlays.md "Who has a record"), then those they lead (the type's owner) or follow, those they
 opened lately, and, for a new organization (one person, no records, no work), a "Get set up" card.
 
 ### Moving the record on its page

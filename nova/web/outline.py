@@ -17,7 +17,7 @@ import re
 import urllib.parse
 from html import escape as e
 
-from .. import schema
+from .. import ranks, schema
 from ..places import may_hold, moves_by_place, not_a_place
 from .assets import ICONS
 from .empty_tree import empty_tree
@@ -128,6 +128,11 @@ def _counted_noun(hub, node: dict, below: dict[str, dict[str, int]]) -> str:
     return f"{n} {'record' if n == 1 else 'records'}"
 
 
+def _held(gov) -> bool:
+    """Whether a package keeps a row as it is (``Tree.governs``): it is below one that is locked."""
+    return bool(gov) and gov[1] in ("locked", "frozen") and not gov[2]
+
+
 class Tree:
     """One drawing of nodes (``Hub.outline``'s shape: ``ref``, ``rec``, ``kids``, ``n``) as the folded tree. The outline of
     spaces and a record page's navigator column draw with this one class, so the two look and behave the same: a row is
@@ -155,7 +160,9 @@ class Tree:
         self.keep: set[str] = set(opened)   # the nodes above the current one, and the current one
         self.held = self.hub._package_content_types() if self.hub.package_types() else frozenset()   # what a package governs
         self.me = me
-        self.drag = self._draggable_types(nodes) if me is not None else frozenset()   # the types the member may move (a row drags)
+        self.edits = self._edited_types(nodes) if me is not None else frozenset()   # the types the member may edit
+        self.read_types: dict = {}   # each type a row asks of once (``orderable``)
+        self.drag = frozenset(t for t in self.edits if moves_by_place(self.hub, self.hub.record_type(t)))   # of them, those that move (a row drags)
         self.places = self.hub.places() if self.drag else None   # why a place refuses a type, asked of each place once
         self.refused: dict[str, dict[str, str]] = {}
         self.held_by: dict[str, list[str]] = {}   # for each type of row, the types in ``drag`` it may hold (``takes``)
@@ -171,28 +178,31 @@ class Tree:
     def kind(self, rec: dict) -> str:
         return _kind(self.pages, self.spaces, rec["resourceType"], self.kinds)
 
-    def _draggable_types(self, nodes: list[dict]) -> frozenset:
-        """The types of the rows the member may move to another place: those ``Hub.place`` moves (``places.moves_by_place``, which reads
-        the type), of a type they may edit. Whether a row is one also depends on its package (``movable``)."""
-        hub, found = self.hub, set()
+    def _edited_types(self, nodes: list[dict]) -> frozenset:
+        """The types of the rows the member may edit. ``Hub.place`` moves the records of some of them to another place (``drag``:
+        ``places.moves_by_place``, which reads the type) and puts any of them in order where it is. Whether a row is moved or put
+        in order also depends on its package (``movable``, ``orderable``)."""
+        found: dict[str, bool] = {}
 
         def walk(ns):
             for n in ns:
                 t = n["rec"]["resourceType"]
                 if t not in found:
-                    rt = hub.record_type(t)
-                    if rt is not None and moves_by_place(hub, rt) and hub.may_write(self.me, t):
-                        found.add(t)
+                    found[t] = self.hub.record_type(t) is not None and self.hub.may_write(self.me, t)
                 walk(n["kids"])
         walk(nodes)
-        return frozenset(found)
+        return frozenset(t for t, may in found.items() if may)
 
     def movable(self, node: dict, gov) -> bool:
-        """Whether the row has a grip: the member may edit its type, and no package holds it where it is (what a package
-        locks stays put, as ``Hub.place`` says)."""
-        if node["rec"]["resourceType"] not in self.drag:
-            return False
-        return not (gov and gov[1] in ("locked", "frozen") and not gov[2])
+        """Whether the row is moved to another place: the member may edit its type, and no package holds it where it is (what a
+        package locks stays put, as ``Hub.place`` says)."""
+        return node["rec"]["resourceType"] in self.drag and not _held(gov)
+
+    def orderable(self, node: dict, gov, under: str | None) -> bool:
+        """Whether the row is put in order among those beside it (``Hub.place`` where it is, ``nova/order.py``): it is kept under the
+        row above it (``under``; a space, at the top of the tree, is under none), and may be changed as one that is moved may."""
+        up = self.hub.order_parent(node["rec"], self.read_types) if under and node["rec"]["resourceType"] in self.edits and not _held(gov) else None
+        return bool(up) and up.partition("/")[2] == under.partition("/")[2]
 
     def takes(self, t: str) -> list[str]:
         """The types the member may move here that a record of type ``t`` may hold (``places.may_hold``). A row whose type holds none of
@@ -233,7 +243,7 @@ class Tree:
             return hub.title(node["rec"]), hub.package_hold(rt, st), True, where
         return (above[0], above[1], False, above[3]) if above and node["rec"]["resourceType"] in self.held else None
 
-    def row(self, node: dict, tag: str, gov=None) -> str:
+    def row(self, node: dict, tag: str, gov=None, under: str | None = None) -> str:
         pages, hub = self.pages, self.hub
         rec = node["rec"]
         rt = hub.record_type(rec["resourceType"])
@@ -245,14 +255,14 @@ class Tree:
         here = node["ref"] == self.current
         said = _counted_noun(hub, node, self.below) if node["n"] else ""
         count = f'<span class="ot-n" title="{e(said)}" aria-label="{e(said)}">{node["n"]}</span>' if said else ""
-        move = self.movable(node, gov)
+        move, order = self.movable(node, gov), self.orderable(node, gov, under)
         place = ""
         if takes := self.takes(rec["resourceType"]):   # a place: a record of these types may be dropped on it, unless it refuses it now
             refuses = self.refusals(node)
             place = f' data-place="{e(node["ref"])}" data-takes="{e(" ".join(takes))}"' + (f' data-refuses="{e(json.dumps(refuses))}"' if refuses else "")
-        grip = ('<span class="ot-grip" aria-hidden="true"></span>' if move else "")
-        drag = (f' draggable="true" data-move="{e(node["ref"])}" data-type="{e(rec["resourceType"])}"' if move
-                else ' draggable="false"' if self.drag else "")
+        grip = ('<span class="ot-grip" aria-hidden="true"></span>' if move or order else "")
+        drag = (' draggable="true"' + (f' data-move="{e(node["ref"])}"' if move else "") + f' data-type="{e(rec["resourceType"])}"'
+                + (" data-order" if order else "") if move or order else ' draggable="false"' if self.edits else "")
         return (f'<{tag} class="ot-row{" on" if here else ""}"{place}>{grip}<span class="ot-chev" aria-hidden="true"></span>'
                 f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{drag}{tip}'
                 f'{" aria-current=page" if here else ""}><svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">'
@@ -272,16 +282,19 @@ class Tree:
                 + "".join(f'<li><a href="{e(href)}" data-modal>{e(words)}</a></li>' for words, href in entries)
                 + '</ul></details>')
 
-    def tools(self, node: dict, gov) -> str:
+    def tools(self, node: dict, gov, under: str | None = None) -> str:
         """For a row that may be moved (``movable``): a box to select it with others and a "Move to…" button, beside the row as
-        the "+" is, shown on hover and focus (always where there is no hover). Dragging is never the only way to move a row."""
+        the "+" is, shown on hover and focus (always where there is no hover). Its dialog also moves the row up and down among
+        those beside it, which is all it does for a row that is only put in order (``orderable``). Dragging is never the only way."""
         put = self.aside(node)
-        if not self.movable(node, gov):
+        move = self.movable(node, gov)
+        if not move and not self.orderable(node, gov, under):
             return f'<span class="ot-tools">{put}</span>' if put else ""
         name = e(self.hub.title(node["rec"]))
-        return (f'<span class="ot-tools"><input type="checkbox" class="ot-pick" data-pick="{e(node["ref"])}" '
-                f'aria-label="Select {name}"><button type="button" class="ot-moveto" data-moveto="{e(node["ref"])}" '
-                f'title="Move to…" aria-label="Move {name} to…"><svg viewBox="0 0 24 24" aria-hidden="true">'
+        pick = f'<input type="checkbox" class="ot-pick" data-pick="{e(node["ref"])}" aria-label="Select {name}">' if move else ""
+        tip, said = ("Move to…", f"Move {name} to…") if move else ("Move up or down", f"Move {name} up or down")
+        return (f'<span class="ot-tools">{pick}<button type="button" class="ot-moveto" data-moveto="{e(node["ref"])}" '
+                f'title="{tip}" aria-label="{said}"><svg viewBox="0 0 24 24" aria-hidden="true">'
                 f'<path d="M4 12h13M13 6l6 6-6 6"/></svg></button>{put}</span>')
 
     def aside(self, node: dict) -> str:
@@ -307,18 +320,19 @@ class Tree:
                     f'<svg viewBox="0 0 24 24" aria-hidden="true">{ICONS["deleted"]}</svg></a>')
         return out
 
-    def draw(self, node: dict, above=None) -> str:
+    def draw(self, node: dict, above=None, under: str | None = None) -> str:
         kind = self.kind(node["rec"])
         gov = self.governs(node, above) if self.held else None
         if not node["kids"] and kind not in ("space", "folder"):   # nothing under it: no toggle
-            return (f'<li class="ot-node ot-leaf">{self.row(node, "div", gov)}'
-                    f'{self.tools(node, gov)}{self.plus(node)}</li>')
-        inner = "".join(self.draw(k, gov or above) for k in node["kids"]) or \
+            return (f'<li class="ot-node ot-leaf">{self.row(node, "div", gov, under)}'
+                    f'{self.tools(node, gov, under)}{self.plus(node)}</li>')
+        inner = "".join(self.draw(k, gov or above, node["ref"]) for k in node["kids"]) or \
             '<li class="ot-empty">Nothing here yet</li>'
         opened = " open" if node["ref"] in self.keep else ""
+        ordered = " data-ordered" if self.edits and any(ranks.under(k["rec"], node["ref"]) for k in node["kids"]) else ""   # by hand: Undo puts one back in it
         return (f'<li class="ot-node ot-{kind}"><details data-id="{e(node["ref"])}"{opened}>'
-                f'{self.row(node, "summary", gov)}<ul class="ot-list">{inner}</ul></details>'
-                f'{self.tools(node, gov)}{self.plus(node)}</li>')
+                f'{self.row(node, "summary", gov, under)}<ul class="ot-list"{ordered}>{inner}</ul></details>'
+                f'{self.tools(node, gov, under)}{self.plus(node)}</li>')
 
 
 def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
@@ -369,7 +383,7 @@ def counted(nodes: list[dict]) -> list[dict]:
 
 def nodes_of_rows(pages, rows: list[tuple[int, dict]]) -> list[dict]:
     """Nested nodes out of the rows of ``Hub.tree`` (depth, record), the order it gives, a folder before the pages in
-    it, as the outline has them."""
+    it, as the outline has them, unless somebody has put what is in it in order (``Hub.in_order``)."""
     top: list[dict] = []
     stack: list[tuple[int, dict]] = []
     for depth, rec in rows:
@@ -378,14 +392,13 @@ def nodes_of_rows(pages, rows: list[tuple[int, dict]]) -> list[dict]:
             stack.pop()
         (stack[-1][1]["kids"] if stack else top).append(node)
         stack.append((depth, node))
-    folder = lambda n: not pages.hub.is_a(n["rec"]["resourceType"], "Folder")
+    hub = pages.hub
 
-    def settle(nodes: list[dict]) -> None:
-        nodes.sort(key=folder)   # stable: folders first, each group in the order the tree gave
+    def settle(nodes: list[dict]) -> list[dict]:
         for n in nodes:
-            settle(n["kids"])
-    settle(top)
-    return top
+            n["kids"] = settle(n["kids"])
+        return hub.in_order(nodes, lambda r: not hub.is_a(r["resourceType"], "Folder"), rec=lambda n: n["rec"])   # each kind as the tree gave it
+    return settle(top)
 
 
 def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str | None = None) -> str:

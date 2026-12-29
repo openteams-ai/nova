@@ -1,0 +1,12 @@
+{
+  "id": "dms-agent-changes-settled",
+  "title": "No tracked change an agent made is still open in the file",
+  "summary": [
+    "Word and OpenDocument texts in the record's file fields; for a package, in every document it holds. A person's own open changes are",
+    "shown on the record's page and hold nothing back. A workbook or a presentation holds no tracked change of an agent."
+  ],
+  "about": "record",
+  "types": ["Record"],
+  "code": "dms.agent-changes-settled",
+  "message": "A tracked change an agent made is still open in the file: a person has to accept or reject it first."
+}

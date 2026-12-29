@@ -295,7 +295,7 @@ def test_the_forms_say_why_when_there_is_no_model_to_choose(org, api, how, why):
     how(hub.models, api)
     page = _page(_app(hub))
     for form in _forms(page):
-        assert _choices(form) == [] and '<select name="spec" disabled' in form and f'class="help">{why}.</small>' in form
+        assert _choices(form) == [] and re.search(r'<select name="spec"[^>]* disabled', form) and f'class="help">{why}.</small>' in form
         assert re.search(r'<button class="primary" disabled>Propose (it|the replacement)</button>', form)
     assert KEY not in page
 
@@ -304,7 +304,7 @@ def test_the_replace_form_says_so_when_the_provider_lists_no_other_model(org, ap
     hub, _ = org
     api["says"] = {"data": [{"id": OPUS.partition("/")[2]}]}
     replace, add = _forms(_page(_app(hub)))
-    assert "Anthropic lists no other model for this key." in replace and '<select name="spec" disabled' in replace
+    assert "Anthropic lists no other model for this key." in replace and re.search(r'<select name="spec"[^>]* disabled', replace)
     assert _choices(add) == [OPUS] and "disabled" not in add
 
 
