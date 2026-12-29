@@ -1012,6 +1012,9 @@ without an id, by a tool or the API, has one of its title.
 - **Saving is all there is to it.** Every save is checked, and each problem is said in words. When somebody saved the view since you
   opened it, nothing is saved over theirs. A view of a new record type is made once the type is in force.
 - **Where it is found.** On the Views page, on its space's page, and by a search for its words. It is in no list or total of records.
+- **As a file.** *Save as a file* on a view's page gives the file a module or an overlay ships, and *From a file* on the Views page reads
+  one in as a new view. A file can't point at one organization's records: a condition or a link that names a record or a person is
+  refused, with the widget it is in, and is changed first.
 
 Organizations made before views were records keep theirs: each view in force became a record with its id at the first start, and its
 older versions are read under its History. A change that was waiting for approval was not put in force: the view's page (Settings,

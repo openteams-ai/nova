@@ -172,6 +172,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         body += self._drafts_list(me, kind) + (self.not_used_list(req, kind) if kind in ("type", "view") else "")
         structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""
         new = kind != "view" or hub.view_change_refusal(me, None, "create") is None
+        structure += self.view_file_form() if kind == "view" and new else ""
         return self.layout(req, title, body, actions=structure + (f'<a class="btn primary" href="/define/{kinds}/new">'
                                                                   f'New {e(noun)}</a>' if new else ""))
 
