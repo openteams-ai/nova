@@ -372,8 +372,8 @@ class Client:
     def __getitem__(self, name: str) -> "Database":
         return Database(self, name)
 
-    def get_database(self, name: str, codec_options=None, **more) -> "Database":
-        _none_of("get_database", more)
+    def get_database(self, name: str, codec_options=None, read_preference=None, write_concern=None, read_concern=None) -> "Database":
+        _answered(write_concern)
         return Database(self, name, codec_options)
 
     @property
@@ -408,6 +408,12 @@ def _none_of(what: str, more: dict) -> None:
         raise NotInStandin(f"{what} with {', '.join(sorted(more))}")
 
 
+def _answered(write_concern) -> None:
+    """A write is answered here whatever is said of how many servers keep it; one that is not to be answered is refused."""
+    if write_concern is not None and not write_concern.acknowledged:
+        raise NotInStandin("a write that is not acknowledged")
+
+
 class _Has:
     """What a database and a collection share: the options documents are read with. (No concern changes what one process sees.)"""
     codec_options = PLAIN
@@ -431,11 +437,12 @@ class Database(_Has):
     def __getitem__(self, name: str) -> "Collection":
         return Collection(self, name)
 
-    def get_collection(self, name: str, codec_options=None, **more) -> "Collection":
-        _none_of("get_collection", more)
+    def get_collection(self, name: str, codec_options=None, read_preference=None, write_concern=None, read_concern=None) -> "Collection":
+        _answered(write_concern)
         return Collection(self, name, codec_options)
 
     def with_options(self, codec_options=None, read_preference=None, write_concern=None, read_concern=None) -> "Database":
+        _answered(write_concern)
         return Database(self.client, self.name, codec_options or self.codec_options)
 
     def list_collection_names(self, session=None) -> list[str]:
@@ -542,6 +549,7 @@ class Collection(_Has):
     __hash__ = None
 
     def with_options(self, codec_options=None, read_preference=None, write_concern=None, read_concern=None) -> "Collection":
+        _answered(write_concern)
         return Collection(self.database, self.name, codec_options or self.codec_options)
 
     # what a read or a write is of -----------------------------------------------------------------------------------

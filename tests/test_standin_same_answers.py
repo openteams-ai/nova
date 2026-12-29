@@ -14,6 +14,7 @@ import pytest
 import standin
 from bson import Decimal128, Int64, ObjectId
 from pymongo.errors import PyMongoError
+from pymongo.write_concern import WriteConcern
 
 pytestmark = pytest.mark.integration   # it asks a real MongoDB
 
@@ -414,6 +415,17 @@ def test_what_only_some_documents_have_is_kept_aside_and_put_back(empty):
          lambda db: list(db.t.aggregate([   # and of a record it names, which may not be there
              {"$lookup": {"from": "old", "localField": "d.t", "foreignField": "d.t", "as": "h"}}, {"$set": {"h": {"$arrayElemAt": ["$h", 0]}}},
              {"$set": {"h.d": {"$cond": [{"$eq": ["$_id", 1]}, "$d", "$h.d"]}}}, {"$set": {"h.d.by": "$h.d.by", "h.d.up": "$d.up"}}, {"$sort": {"_id": 1}}, {"$project": {"of": "$h.d", "its": "$h.d.up"}}])))
+
+
+def test_a_mark_kept_for_certain_with_the_time_it_holds_until(empty):
+    """As an upgrade locks everyone out: a write that most servers must have, and a time by the database's own clock."""
+    def marks(db):
+        return db.client.get_database(db.name, write_concern=WriteConcern("majority"))["marks"]
+    until = [{"$set": {"until": {"$add": ["$$NOW", 60_000]}}}]
+    tell(empty, lambda db: marks(db).insert_one({"_id": "shut", "by": "me"}).acknowledged, lambda db: marks(db).update_one({"_id": "shut", "by": "me"}, until).matched_count,
+         lambda db: marks(db).update_one({"_id": "shut", "by": "another"}, until).matched_count,
+         lambda db: [marks(db).find_one({"_id": "shut", "$expr": {op: ["$until", "$$NOW"]}}, {"by": 1}) for op in ("$lt", "$gt")],
+         lambda db: marks(db).insert_one({"_id": "shut"}), lambda db: marks(db).delete_one({"_id": "shut", "by": "me"}).deleted_count)
 
 
 def test_transactions_see_one_moment_and_lose_a_conflict(empty):

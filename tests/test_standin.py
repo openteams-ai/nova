@@ -16,6 +16,7 @@ from bson import Decimal128, Int64
 from nova.store import Store
 from pymongo import IndexModel
 from pymongo.errors import ServerSelectionTimeoutError
+from pymongo.write_concern import WriteConcern
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -78,6 +79,8 @@ def test_a_search_for_a_text_finds_what_looking_at_every_row_finds(seed):
     (lambda c: (c.insert_one({"s": "x"}), list(c.aggregate([{"$project": {"k": {"$add": ["$none", "$s"]}}}]))), "$add of nothing and of what is no number"),
     (lambda c: list(c.aggregate([{"$set": {"a": "$b"}}, {"$match": {"c": 1, "$expr": "$a"}}])), "only the path of the field a"),
     (lambda c: (c.insert_one({"s": 7}), list(c.aggregate([{"$project": {"k": {"$and": [{"$regexMatch": {"input": "$s", "regex": "b"}}, False]}}}]))), "an expression or a sort that fails"),
+    (lambda c: c.with_options(write_concern=WriteConcern(w=0)).insert_one({}), "a write that is not acknowledged"),
+    (lambda c: c.database.client.get_database("d", write_concern=WriteConcern(w=0)), "a write that is not acknowledged"),
     (lambda c: c.watch(), "watch"),
     (lambda c: c.database.command("explain"), "explain"),
 ])
