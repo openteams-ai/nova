@@ -394,6 +394,7 @@ table{width:100%;border-collapse:collapse;border:0;background:transparent;margin
 th,td{text-align:left;padding:8px;vertical-align:top}
 th{font-size:12px;line-height:16px;color:var(--subtle);font-weight:600;border-bottom:2px solid var(--border);vertical-align:bottom}
 tbody tr:hover>td,table tr:hover>td{background:var(--neutral)}
+.contents tbody th[scope=row]{vertical-align:top;border-bottom:0;font-size:14px;line-height:20px}.contents th.num{text-align:right}
 table.kv{width:auto;min-width:50%;margin:0}
 .prose{max-width:760px;font-size:16px;line-height:1.6;margin:16px 0}
 .prose h2,.prose h3,.prose h4,.prose h5{margin:24px 0 8px;line-height:1.3;scroll-margin-top:64px}

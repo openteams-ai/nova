@@ -178,7 +178,7 @@ def test_a_member_page_has_its_crumb_a_labelled_token_box_and_actions_only_for_t
     other = next(m["id"] for m in h.members("person") if m["id"] not in (admin, plain) and m["status"] == "active")
     code, page = _get(app, h, plain, f"/team/{plain}")
     assert code == 200 and "<h2>Recent actions</h2>" in page and 'for="token-label"' in page and "Your settings" in page
-    assert ">Team</a>" in page and "My settings" not in page
+    assert ">People</a>" in page and "My settings" not in page
     assert "Recent actions" not in _get(app, h, plain, f"/team/{other}")[1]
     assert "<h2>Recent actions</h2>" in _get(app, h, admin, f"/team/{other}")[1]
     code, page = _get(app, h, plain, "/me/settings")

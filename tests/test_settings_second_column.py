@@ -41,7 +41,7 @@ def test_a_setting_that_holds_a_list_shows_it_beside_the_page_with_the_open_one_
     get = lambda path: call(server, "GET", path, rana)[1]
     for path, one, name in (("/workflows", "/workflows/workshop-referral", "Referral to a specialist"),
                             ("/define/types", "/define/types/Customer", "Customer"), ("/blocks", None, None),
-                            ("/define/skills", None, None), ("/modules", None, None), ("/team", "/team/liam", "Liam Fraser")):
+                            ("/define/skills", None, None), ("/modules", None, None)):
         col = column(get(path))
         assert f'data-list="{path}"' in col and names(col) and lit(col) == [], path
         if one is None:   # whichever is there
@@ -53,8 +53,8 @@ def test_a_setting_that_holds_a_list_shows_it_beside_the_page_with_the_open_one_
     # a page about one of them (its access, its editor) keeps it lit
     for path, name in (("/define/types/Customer/access", "Customer"), ("/workflows/workshop-referral/edit", "Referral to a specialist")):
         assert lit(column(get(path))) == [name], path
-    # one that is a single page, the audit's pages and a person's own page have none
-    for path in ("/settings", "/settings/data-location", "/define/structure", "/track", "/outbox", "/team/rana", "/"):
+    # one that is a single page, the audit's pages and a page of the work have none
+    for path in ("/settings", "/settings/data-location", "/define/structure", "/track", "/outbox", "/"):
         page = get(path)
         assert not column(page) and 'class="subnav' not in page, path
     # nor has one that holds nothing yet
@@ -154,16 +154,17 @@ AT = """(() => { const at = (id) => document.getElementById(id), b = (el) => el.
 @pytest.mark.integration   # a browser
 def test_each_column_stays_where_it_was_scrolled_when_another_is_opened(hub):
     click = lambda href: f"document.querySelector('.shell a[href=\"{href}\"]').click()"
-    with tab(hub, "/team", 1440, 500) as (run, go):
+    with tab(hub, "/define/types/Customer", 1440, 500) as (run, go):   # (it stands in Setup: the work's own sidebar is beside it)
         assert run("[side, subnav].every((c) => c.scrollHeight > c.clientHeight + 150)")
         run("side.scrollTop = 120; subnav.scrollTop = 150")
-        assert go(None, AT, by=click("/team/portal")) == {"side": 120, "nav": 150, "page": 0, "lit": ["Customer portal", True]}
-        assert go(None, AT, by=click("/team/meter-feed"))["nav"] == 150
-        assert go(None, AT, by=click("/workflows")) == {"side": 120, "nav": 0, "page": 0, "lit": None}   # a list of its own
-        assert go(None, AT, by=click("/team"))["nav"] == 150
+        last = run("[...document.querySelectorAll('#subnav a')].filter((a) => a.getBoundingClientRect().bottom < innerHeight).at(-1).getAttribute('href')")
+        assert (got := go(None, AT, by=click(last)))["nav"] == 150 and got["side"] == 120 and got["lit"][1]
+        assert go("/workflows/workshop-referral", AT)["nav"] == 0   # a list of its own
+        assert go(last, AT)["nav"] == 150
         # one opened from elsewhere, further up than the list was left, is brought into sight, clear of the box
-        got = go("/team/amara", AT)
-        assert got["lit"] == ["Amara Okafor", True] and got["nav"] < 150
+        first = run("document.querySelector('#subnav .set-group a').getAttribute('href')")
+        got = go(first, AT)
+        assert got["lit"][1] and got["nav"] < 150
 
 
 @pytest.mark.integration   # a browser

@@ -48,7 +48,7 @@ def test_a_colleague_reads_the_card_and_the_groups_and_is_offered_nothing_of_the
     assert code == 200 and all(x in seen for x in ("Bo Zwicker", "Shipwright", "902 555 0147", "Una Falk", 'id="groups"', "What they have"))
     assert ">Comments</h2>" in seen and 'action="/records/Member/bo/comments"' in seen
     assert offered(page) == set() and "MBR-" not in seen
-    assert re.search(r'<nav class="crumbs"[^>]*><ol><li><a href="/team">Team</a></li></ol></nav>', seen)   # their name is all they go by
+    assert re.search(r'<nav class="crumbs"[^>]*><ol><li><a href="/records/Setup/setup">Setup</a></li><li><a href="/records/Member\?f\.kind=person">People</a></li></ol></nav>', seen)   # their name is all they go by
     assert "Recent actions" not in seen and "What was done to the account" not in seen and "You may read this record" not in seen
 
 
@@ -87,7 +87,7 @@ def test_the_old_address_is_the_same_page_and_everyone_is_linked_to_the_new_one(
     assert 'href="/records/Member/mel"' in team                                    # "Your profile", in the menu
     assert get(app, "mel", "/records/Member/nobody")[0] == 404
     side = {at: re.search(r'<nav[^>]*aria-label="(Main|Settings)"', get(app, "una", at)[2]).group(1) for at in ("/records/Member/bo", "/team/bo", "/team/una")}
-    assert side == {"/records/Member/bo": "Main", "/team/bo": "Settings", "/team/una": "Main"}   # from the settings' Team, still among the settings
+    assert side == {"/records/Member/bo": "Main", "/team/bo": "Main", "/team/una": "Main"}   # in Setup, at either address
 
 
 def test_what_they_have_is_told_only_to_who_may_read_the_work(app, monkeypatch):

@@ -232,7 +232,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 f'{"you" if yours else "a policy owner who did not write it"} to approve it.'), yours
 
     def setup_contents(self, me) -> str:
-        """What Setup holds, as its page's content: each kind of definition, with how many are in each state and the way to them."""
+        """What Setup holds, as its page's content: who works here, then each kind of definition, with how many are in each state and the way to
+        them."""
         kinds = self.hub.setup_counts(me)
         states = dict.fromkeys(s for rt, _ in kinds for s in rt.lifecycle["states"])
         words = {s: next(rt.state_label(s) for rt, _ in kinds if s in rt.lifecycle["states"]) for s in states}
@@ -242,7 +243,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                             f'{n[s]}</a>' if n.get(s) else '<span class="muted">0</span>')   # noqa: B023
             rows += (f'<tr><th scope="row"><a href="/records/{e(rt.id)}">{e(rt.plural)}</a></th>'
                      + "".join(f'<td class="num">{of(s)}</td>' for s in states) + f"<td>{self.setup_new(me, rt.id)}</td></tr>")
-        return (self.org_key_reminder(me) + self.next_steps(me)
+        return (self.org_key_reminder(me) + self.next_steps(me) + self.setup_team(me)
                 + f'<section class="children contents setup-holds" aria-labelledby="contents-h"><h2 id="contents-h">Definitions '
                 f'<span class="count">{sum(sum(n.values()) for _, n in kinds)}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
                 + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states)

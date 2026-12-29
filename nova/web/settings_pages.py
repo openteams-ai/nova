@@ -16,6 +16,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from ..groups import GROUP_TYPE
+from ..people import MEMBER_KINDS
 from .. import mcp, remarks
 from . import settings_fields
 from .settings_fields import Setting
@@ -142,21 +143,24 @@ class SettingsPages:
     def _held_team(self, me) -> list[Held]:
         """Everyone who works here, by what they are, then the groups (their pages are records: whoever may not read them is
         not given them)."""
-        hub = self.hub
-        waits = Counter(r["agent_id"] for r in hub.db.agent_profile_versions.find({"status": "proposed"}, fields=["agent_id"]))
-        for r in hub.db.settings.find({"_id": {"$regex": "^(role|off)_request:"}}, fields=["_id"]):
-            waits[r["_id"].split(":", 1)[1]] += 1
-        kinds = {"person": "People", "agent": "Agents", "service": "Services"}
+        hub, waits = self.hub, self.changes_of_members()
         rows = hub.db.members.find({}, fields=["id", "name", "kind", "status"])
         out = []
-        for kind, group in kinds.items():
-            out += self._by_name([Held(m["name"], f"/team/{m['id']}", group=group, waits=waits[m["id"]], off=m["status"] != "active")
+        for kind, group in MEMBER_KINDS.items():
+            out += self._by_name([Held(m["name"], self.member_href(m["id"]), group=group, waits=waits[m["id"]], off=m["status"] != "active")
                                   for m in rows if m["kind"] == kind])
         if self._may_read(me, GROUP_TYPE):
             gone = hub.undefined_role_ids()
             out += self._by_name([Held(r["name"], f"/records/{GROUP_TYPE}/{r['id']}", group="Groups")
                                   for r in hub.db.roles.find({}, fields=["id", "name"]) if r["id"] not in gone])
         return out
+
+    def changes_of_members(self) -> Counter:
+        """How many changes of each member wait for approval: of what an agent may do, of somebody's groups, and to switch them off."""
+        waits = Counter(r["agent_id"] for r in self.hub.db.agent_profile_versions.find({"status": "proposed"}, fields=["agent_id"]))
+        for r in self.hub.db.settings.find({"_id": {"$regex": "^(role|off)_request:"}}, fields=["_id"]):
+            waits[r["_id"].split(":", 1)[1]] += 1
+        return waits
 
     @staticmethod
     def _by_name(held: list[Held]) -> list[Held]:
@@ -170,9 +174,11 @@ class SettingsPages:
         path = (req.get("path") or "/").rstrip("/") or "/"
         setting = next((s for s in self.SETTINGS_HELD if path == s or path.startswith(s + "/")), None)
         held = self.settings_held(me, setting) if setting else []
-        if not held:
-            return "", ""
-        noun = self.SETTINGS_HELD[setting][0]
+        return self.column_of(held, setting, self.SETTINGS_HELD[setting][0], path) if held else ("", "")
+
+    def column_of(self, held: list[Held], key: str, noun: str, path: str, more: str = "") -> tuple[str, str]:
+        """``held`` as a second column, with the one at ``path`` lit, and what the column is called (``noun``). ``key``: which list it is, for the
+        browser to keep its place by; ``more``: what is said at its end."""
         here = max((x.href for x in held if path == x.href or path.startswith(x.href + "/")), key=len, default=None)
         groups: dict[str, list[Held]] = {}
         for x in held:
@@ -182,10 +188,10 @@ class SettingsPages:
             head = f'<div class="sec" id="held-{i}">{e(group)}</div>' if group else ""
             named = f' aria-labelledby="held-{i}"' if group else ""
             out.append(f'<div class="set-group">{head}<ul{named}>{"".join(self._held_link(x, x.href == here) for x in xs)}</ul></div>')
-        return (f'<nav class="subnav set-nav" aria-label="{e(noun[0].upper() + noun[1:])}" data-list="{e(setting)}">'
+        return (f'<nav class="subnav set-nav" aria-label="{e(noun[0].upper() + noun[1:])}" data-list="{e(key)}">'
                 # the box is the script's: without it, the list is all there
                 f'<div class="set-find" hidden><input type="search" placeholder="Filter by name" '
-                f'aria-label="Filter the {e(noun)} by name" autocomplete="off" spellcheck="false"></div>{"".join(out)}'
+                f'aria-label="Filter the {e(noun)} by name" autocomplete="off" spellcheck="false"></div>{"".join(out)}{more}'
                 f'<p class="set-none muted" role="status" data-none="No {e(noun)} with that in the name"></p></nav>', noun)
 
     @staticmethod

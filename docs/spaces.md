@@ -243,20 +243,32 @@ skills, blocks, own actions and gates, and the [specifications](#how-a-space-wor
 definitions of each kind are drafts, wait for approval, are in force or were retired. Below that it lists every space with the
 specifications it is set up by. A space whose lists keep the reader out is counted there, not named, and of a private one nothing is said.
 
+**Who works here** is found in Setup too: the people, the agents, the services and the groups. Its page says how many there are of each, above the
+definitions, and each has a list; a person's page and a group's stand in Setup, with the others of their kind beside them. Whoever may add one does it
+from **Add** or at the row: a group, an agent, a service, and a person unless people come from the sign-in service. The whole team on one page is at
+`/team`, with who is in which group. A search finds them by the place, `under "Setup"`. Everyone reads Setup, and that gives nobody a name
+they could not read before: a reader who may not read the people's records, or the groups', sees no row, no number and no name of them.
+
+**None of what follows holds for them.** It is said of the definitions. Who may read, change and limit a person's or a group's record, and what a
+workflow may do with it, is said by their own access and their own way of being changed ([Groups, schemes and access](overlays.md#groups-schemes-and-access)).
+
 - **It is always there.** Nobody makes a second one, renames it, makes it private, empties it or deletes it: not on a page, by import or
   in the chat, and whatever the lists say. If somebody takes it away in the database, `nova verify` says so and the next start puts it back.
 - **It is none of the spaces people work in.** No list or choice of spaces has it, and it follows no specification.
-- **Nova says what is in it.** Its own type and those of the definitions' records can't be changed, and no other type may say it is kept
+- **Nova says what goes by its rules.** Its own type and those of the definitions' records can't be changed, and no other type may say it is kept
   there. A kind of definition that is written as a record itself, as a specification is, says `"owner": ["Setup"]` in the text Nova brings it with, and is
   then under all of this. Whoever writes one isn't asked where it is kept.
-- **It holds automations and runs none.** No workflow, schedule, own action or import is about what is in it, and a step of a workflow in
+- **It holds automations and runs none.** No workflow, schedule, own action or import is about a definition, and a step of a workflow in
   another space that reaches for one is refused, also when only its run shows what it reaches. An automation could otherwise change the
   rules it runs by. Nova's own steps stay: telling the approver, reminders, putting an approved version in force.
 - **Everyone here may read it**, as they may read the definitions' pages, and no change to an access list takes that away: whoever changes how the
   organization works always gets back to it. Definitions change only by a proposal that a second policy
   owner approves (or the organization's owner alone, with a reason).
 
-An organization that has a record type of its own called `Setup` keeps it, and has the definitions' records without the space.
+An organization that has a record type of its own called `Setup` keeps it, and has the definitions' records without the space. One that has a type of
+its own called `Member` or `UserGroup` keeps that too, and it isn't listed in Setup.
+
+In code these are two questions: `Hub.found_in_setup(ref)` for what a reader finds there, and `Hub.ruled_by_setup(ref)` for what goes by the rules.
 
 ### Setup's workflow
 

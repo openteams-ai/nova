@@ -25,7 +25,7 @@ from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, MoveAsks, NotFound
 from .. import clock, decimals
-from ..people import MEMBER_TYPE, is_member_type
+from ..people import MEMBER_KINDS, MEMBER_TYPE, is_member_type
 from ..records import fold
 from .empty_tree import empty_tree
 from .record_head import unsaid
@@ -2231,18 +2231,20 @@ class RecordPages:
             return self._tree_page(req, rt, navdata)
         if outline is not None:
             return self._outline_page(req, rt, outline)
+        # Nova writes the records of these: one is made in its definition's editor, or on the Team's form
+        novas = rtype in hub.definition_types() or hub.found_in_setup(f"{rtype}/") and rtype in hub.types_of_who_works_here()
+        may_create = not novas and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
         said_q = req["query"].get("q", "").strip()  # what was searched for: an empty result then says nothing matches it
         table = self.list_table(me, rt, recs) if recs else (
             f"<p class='muted'>No {e(self._lower(rt.plural))} "
             + (f"match '{e(said_q)}'. Check the spelling, or search by another word." if said_q else
                "match. Clear a filter to see more." if lst.chips else
-               "yet. Use Create to add the first." if self._may_create(me, rtype) and not self.is_subject_type(rtype)
-               and not rt.part_of else "yet.") + "</p>")
-        made_here = self.setup_new(me, rtype, "btn primary") if rtype in hub.definition_types() else ""   # its editor makes one
+               "yet. Use Create to add the first." if may_create else "yet.") + "</p>")
+        kind = lst.query().get("f.kind") if people else None   # one kind of member: people, agents or services
+        made_here = self.setup_new(me, f"{rtype}:{kind}" if people else rtype, "btn primary") if novas else ""
         if req["query"].get("parent"):  # the old way to add under a record: its create form now has its own page
             raise self._redirect(f"/records/{rtype}/new?parent={urllib.parse.quote(req['query']['parent'])}")
-        create = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>Create</a>'
-                  if self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of else made_here)
+        create = f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>Create</a>' if may_create else made_here
         if rt.part_of:
             ol = self._owner_label(rt)
             table = (f'<div class="flash info"><p>Each {e(self._lower(rt.label))} is part of {e(a_an(ol))}: open one '
@@ -2268,7 +2270,7 @@ class RecordPages:
         qs = f"?q={urllib.parse.quote(q)}" if q else ""
         export = (f'<a class="btn secondary" href="/records/{e(rtype)}/export{e(qs)}" data-modal>Export</a>'
                   if recs or hub.is_policy_owner(me) else "")
-        if not linked and self.may_import(me, rtype):
+        if not linked and not novas and self.may_import(me, rtype):
             export += f'<a class="btn secondary" href="/records/{e(rtype)}/import" data-modal>Import</a>'
 
         if linked:
@@ -2280,8 +2282,9 @@ class RecordPages:
                                subnav=self.navigator(me, rtype))
         export += "".join(f'<a class="btn secondary" href="{e(l["href"])}">{e(l["text"])}</a>'
                           for l in self.pack_page_links(me, list_of=rtype))   # a module's own page for this kind
-        return self.layout(req, rt.plural, search + table + note,
-                           crumbs=[("/team", "Team") if people else ("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype),
+        named = MEMBER_KINDS.get(kind, rt.plural)
+        return self.layout(req, named, search + table + note,
+                           crumbs=[("/team", "Team") if people else ("/records", "Records"), (None, named)], subnav=self.navigator(me, rtype),
                            actions=export + create)
 
     def list_table(self, me, rt, recs: list[dict], columns=None) -> str:

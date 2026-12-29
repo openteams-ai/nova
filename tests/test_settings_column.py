@@ -88,4 +88,4 @@ def test_on_a_phone_the_settings_are_a_menu_and_no_bar_covers_the_page(hub):
 def test_the_lit_setting_is_in_sight_in_a_window_shorter_than_the_list(hub):
     with tab(hub, "/", 1440, 500) as (run, go):
         assert go("/outbox", LIT) == {"words": "Outbox", "inside": True, "seen": True, "page": 0}
-        assert go("/team", LIT) == {"words": "Team", "inside": True, "seen": True, "page": 0}
+        assert go("/modules", LIT) == {"words": "Modules", "inside": True, "seen": True, "page": 0}

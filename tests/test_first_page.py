@@ -99,7 +99,8 @@ def _makes(markup: str) -> list[tuple[str, bool]]:
 OFFERED = [("/records/Space/new", True), ("/records/RecordSpecification/new", True), ("/records/WorkflowSpecification/new", True),
            ("/records/ScreenSpecification/new", True), ("/records/PermissionSpecification/new", True), ("/define/types/new", False),
            ("/define/screens/new", False), ("/define/skills/new", False), ("/workflows/new", False), ("/define/gates/new", False),
-           ("/blocks/new", False), ("/actions/new", False), ("/settings/groups/new", True), ("/define/views/new", False)]
+           ("/blocks/new", False), ("/actions/new", False), ("/team/new?kind=person", True), ("/team/new?kind=agent", True), ("/team/new?kind=service", True),
+           ("/settings/groups/new", True), ("/define/views/new", False)]
 
 
 def test_setup_makes_what_it_holds_as_any_space_does(start):
@@ -107,7 +108,7 @@ def test_setup_makes_what_it_holds_as_any_space_does(start):
     page = _open(app, f"/records/{SETUP_REF}", "olivia-owner")[2]
     assert _makes(re.search(r'<details class="menu-pop rec-menu rec-add">.*?</details>', page, re.S)[0]) == OFFERED
     rows = dict(m.groups() for tr in page.split("<tr>") if (m := re.match(r'<th scope="row"><a href="/records/(\w+)">.*?<td><a href="([^"]+)"', tr)))
-    assert rows["GateDefinition"] == "/define/gates/new" and rows["RecordSpecification"] == "/records/RecordSpecification/new" and "SetupDefinition" not in rows
+    assert "Who works here" in page and rows["UserGroup"] == "/settings/groups/new" and rows["GateDefinition"] == "/define/gates/new" and rows["RecordSpecification"] == "/records/RecordSpecification/new" and "SetupDefinition" not in rows
     assert '<a class="nav-plus" href="/start?in=setup" data-modal' in page and 'href="/start" data-modal accesskey="c"' in page
     assert _makes(_open(app, "/start?in=setup", "olivia-owner")[2]) == OFFERED
     start_work = _open(app, "/start", "olivia-owner")[2]
@@ -119,13 +120,14 @@ def test_who_owns_no_policy_is_offered_no_group_and_nothing_of_setup_at_start_wo
     with hub.db:
         hub._create_member({"id": "installer", "kind": "installer"}, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
     offered = [h for h, _ in _makes(_open(app, "/start?in=setup", "sam")[2])]
-    assert "/define/gates/new" in offered and "/settings/groups/new" not in offered
+    assert "/define/gates/new" in offered and not {"/settings/groups/new", "/team/new?kind=person", "/team/new?kind=agent"} & set(offered)
     assert "In Setup" not in _open(app, "/start", "sam")[2]
 
 
 @pytest.mark.parametrize("path, crumbs", [
     ("/define/types/new", ["Setup", "Record types"]), ("/workflows/new", ["Setup", "Workflows"]), ("/blocks/new", ["Setup", "Blocks"]),
-    ("/records/GateDefinition", ["Setup", "Gates"]), ("/records/RecordSpecification/new", ["Setup", "Record specifications", "Create"])])
+    ("/records/GateDefinition", ["Setup", "Gates"]), ("/team/new", ["Setup", "Add people"]), ("/settings/groups/new", ["Setup", "Groups", "New group"]),
+    ("/records/UserGroup", ["Setup", "Groups"]), ("/team", ["Setup", "Team"]), ("/records/RecordSpecification/new", ["Setup", "Record specifications", "Create"])])
 def test_what_is_made_there_is_made_in_setup_s_frame(start, path, crumbs):
     _hub, app = start(*NAMED)
     code, _h, page = _open(app, path, "olivia-owner")

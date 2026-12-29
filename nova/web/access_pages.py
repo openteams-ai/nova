@@ -15,6 +15,7 @@ import urllib.parse
 
 from .. import acting, permission_lines
 from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, LISTS, POWER_LABELS, POWER_WORDS, POWERS
+from ..groups import GROUP_TYPE
 from ..hub import KEY_TEXT, Denied, Invalid, NotFound
 from ..visibility import withheld
 
@@ -161,8 +162,8 @@ class AccessPages:
                 f'{NOTE}<div class="filters"><button class="primary">Propose this group</button></div>'
                 f'<p class="muted">Another policy owner approves it. A new group may do nothing until a list names it, on a record '
                 f'type\'s or a workflow\'s Access tab.</p></form></div>')
-        return self.layout(req, "New group", body, crumbs=[("/settings", "Settings"), (hub.GROUPS_HREF, "Who may do what"),
-                                                           (None, "New group")])
+        up = (f"/records/{GROUP_TYPE}", "Groups") if self.of_setup(me, req["path"]) else (hub.GROUPS_HREF, "Who may do what")
+        return self.layout(req, "New group", body, crumbs=[("/settings", "Settings"), up, (None, "New group")])
 
     def post_group_new(self, req):
         f, hub = self.form(req), self.hub

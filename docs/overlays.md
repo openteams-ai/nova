@@ -419,7 +419,8 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   (`members[].groups`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (never both: nobody could hold it). `everyone` is every person
   in the organization (never an agent); it is named in a list, never defined, and it may not be given any of the
   organization's own powers. A module names no groups, because groups are the organization's own choice. Nova's group
-  record (`Group`) shows a group's members and its history, and people join a group on the people page.
+  record (`Group`) shows a group's members and its history, and people join a group on the people page. A reader finds the
+  groups' records, and those of the people, in [Setup](spaces.md#setup-the-space-that-holds-how-the-organization-works).
   A group can also be made in the browser (core 1.148): **New group**, on Settings, Who may do what, By group, and on the Team
   page, asks for its name, what it is for and its people. One policy owner proposes it and another approves it (or the
   organization's owner alone, with a reason, marked on the track). It may do nothing until a list names it. No upgrade of the

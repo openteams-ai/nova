@@ -63,9 +63,9 @@ value. The box in the top bar searches the records and the work, as before.
 
 | Page | Path | What you change there |
 |---|---|---|
-| Setup | `/records/Setup/setup` | nothing is changed here: every definition below, with who looks after it, its comments and where it stands |
+| Setup | `/records/Setup/setup` | who works here (people, agents, services and groups) and every definition below, with who looks after it, its comments and where it stands; **Add** makes one of any of them |
 | Organization | `/settings` | the organization's name, contact details and time zone: Settings opens on it. A policy owner changes them; everyone else reads them. It also shows the overlay it runs and why each module is here (the overlay requires it, or another module needs it), and, under "About this organization", what it is built from |
-| Team | `/team` | people, agents and services: their groups, owners, and an agent's model, skills, risk limit and how much work it has |
+| Team | `/team` | in Setup: people, agents and services, with their groups, owners, and an agent's model, skills, risk limit and how much work it has |
 | An agent's page | `/team/<id>` | whether its worker runs and, when it does not, why and who can put that right; then its work queue, kept current: what it is working on, what waits in the order it is taken, and, of the last two weeks, what it could not do (its model gave no answer) and what it passed to people, each with the reason. Work you may not see is only counted |
 | Modules | `/modules` | which modules are installed, each installed one with why it is here |
 | Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
@@ -873,7 +873,7 @@ fills the list in on the type's Access tab, and another policy owner approves th
 it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a person
 sets, changes or lifts a limit, and they do it themselves, signed in on a page of Nova's: no agent, chat, tool, own action, workflow or
 import does, and no API token, also not their own. (Only where a type's own fields say who is in each of its records, as above, does whoever
-writes these write the limit.) A limit has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be
+writes these write the limit.) A limit has to name somebody who can sign in, and whoever sets it stays on it. No definition can be
 limited, nor what Nova keeps itself.
 
 What is written into a record is never a limit. In the data of a new record, a change or an import, `limits`, `limit` and `limit_above` are

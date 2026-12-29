@@ -14,7 +14,8 @@ import urllib.parse
 
 from .. import schema
 from ..hub import Denied, NotFound
-from ..people import is_member_type
+from ..groups import GROUP_TYPE
+from ..people import MEMBER_KINDS, is_member_type
 from ..setup_space import SETUP_REF
 
 e = html.escape
@@ -65,10 +66,15 @@ class RecordHead:
         """Where a record is kept, as ``(address, words, tooltip, whether it is this page)``: a part under its owner (its key) and
         the owner's section that lists it, but not whom it is about, whom the line under the title names; a record in a tree
         under its space and folders; any other under its type's list. Last its own key, the address people quote for it. A
-        person is under the team, and their name is all they go by; a definition is in Setup, under the page that lists its kind."""
+        person, a group and a definition are in Setup, under the list of their kind (a person is under the team in an organization with no
+        such space), and their name is all a person and a group go by."""
         hub = self.hub
         if is_member_type(rt):
-            return [("/team", "Team", "", False)]
+            kind = rec.get("kind")
+            return [(f"/records/{SETUP_REF}", "Setup", "", False), (self._list_href(rt.id, {"f.kind": kind}), MEMBER_KINDS.get(kind, rt.plural), "", False)
+                    ] if hub.found_in_setup(ref) else [("/team", "Team", "", False)]
+        if ref.startswith(f"{GROUP_TYPE}/") and hub.found_in_setup(ref):   # (named by its name, as a person is)
+            return [(f"/records/{SETUP_REF}", "Setup", "", False), (f"/records/{rt.id}", rt.plural, "", False)]
         if ref == SETUP_REF:
             return [(f"/records/{rt.id}", rt.plural, "", False)]
         if (of := hub.definition_of(ref)) or hub.found_in_setup(ref):

@@ -1,18 +1,27 @@
 """Who works here, the people, the agents, the services and the groups, is found in Setup beside the definitions, and nothing that holds for a
 definition holds for it: who may read, change and limit it, and what an automation may do with it, is as it was (nova/setup_space.py)."""
+import html
 import json
+import re
+import threading
+from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import M
+from chrome_helper import chrome_tab
+from conftest import M, off_the_list
 from nova import query, remarks
 from nova.groups import GROUP_TYPE, HUB
 from nova.hub import Denied, Invalid
-from nova.people import MEMBER_TYPE
+from nova.people import MEMBER_TYPE, MEMBERS_SEEN
 from nova.setup_space import SETUP_REF, SETUP_TYPE
+from nova.store import Collection
+from nova.web.server import App, make_handler
 from test_core_is_neutral import yard  # noqa: F401  (una and finn manage members and own policy; bo and mel do not)
 from test_definition_records import JOB, flow, refused
 from yardspace import shown, view_of
+
+HOME = f"/records/{SETUP_REF}"
 
 
 @pytest.fixture
@@ -23,6 +32,130 @@ def team(yard):  # noqa: F811
     hub._create_member(una, {"id": "tide-feed", "kind": "service", "name": "Tide feed", "sponsor": "una"})
     hub._create_member(una, {"id": "emily", "kind": "person", "name": "Emily Tremblay", "roles": []})
     return hub
+
+
+def page(hub, who, path, **app):
+    code, head, body = App(hub, dev=True, **app).handle("GET", path, {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")
+    return code, body.decode()
+
+
+def section(text, start="Who works here</h2>"):
+    return text.partition(start)[2].partition("</section>")[0]
+
+
+def rows(hub, who) -> dict:
+    """Setup's list of who works here: what each kind is called, how many there are, and where its New leads."""
+    part = section(page(hub, who, HOME)[1])
+    return {name: (int(n), html.unescape(new[0]) if (new := re.findall(r'<td><a href="([^"]+)"', rest)) else None)
+            for name, n, rest in re.findall(r'<th scope="row"><a href="[^"]+">([^<]+)</a></th><td class="num">(\d+)(.*?)</tr>', part)}
+
+
+def names(hub, who, path) -> list[str]:
+    """What the second column of a page lists."""
+    side = re.search(r'<nav class="subnav set-nav".*?</nav>', page(hub, who, path)[1], re.S)
+    return [html.unescape(x) for x in re.findall(r'<span class="set-t">([^<]+)', side[0])] if side else []
+
+
+def crumbs(text) -> list[str]:
+    at = re.search(r'<nav class="crumbs".*?</nav>|<div class="crumbs">.*?</div>', text, re.S)[0]
+    return [w for x in re.split(r"<[^>]+>", at) if (w := html.unescape(x).strip(" /\n"))]
+
+
+def of(hub, kind) -> int:
+    return hub.db.members.count({"kind": kind})
+
+
+# ------------------------------------------------------------------------------------------ what each of them finds there
+def test_setup_lists_who_works_here_and_offers_the_forms_to_whoever_may(team):
+    groups = len(team.roles())
+    assert rows(team, "una") == {"People": (of(team, "person"), "/team/new?kind=person"), "Agents": (of(team, "agent"), "/team/new?kind=agent"),
+                                 "Services": (of(team, "service"), "/team/new?kind=service"), "Groups": (groups, "/settings/groups/new")}
+    assert rows(team, "emily") == {"People": (of(team, "person"), None), "Agents": (of(team, "agent"), None), "Services": (of(team, "service"), None), "Groups": (groups, None)}
+    for kind, title in (("agent", "Add an agent"), ("person", "Add a person"), ("service", "Add a service")):
+        code, form = page(team, "una", f"/team/new?kind={kind}")
+        assert code == 200 and title in form and re.search(rf'value="{kind}" checked', form), kind
+    assert page(team, "emily", "/team/new?kind=agent")[0] == 403
+
+
+def test_no_person_is_added_where_people_sign_in_through_the_gateway(team, monkeypatch):
+    app = App(team, dev=True)
+    monkeypatch.setattr(app, "signed_in_by", "https://id.example.org/realms/team", raising=False)
+    assert [k for k, _ in app.member_kinds_added(M(team, "una"))] == ["agent", "service"] and app.member_kinds_added(M(team, "emily")) == []
+    assert [x["href"] for x in app.setup_makes(M(team, "una")) if x["of"].startswith(MEMBER_TYPE)] == ["/team/new?kind=agent", "/team/new?kind=service"]
+
+
+def test_an_agent_and_somebody_off_the_list_find_nobody_there(team):
+    agent, emily = M(team, "yard-agent"), M(team, "emily")
+    assert team.who_works_here(agent) == []
+    with pytest.raises(query.QueryError):
+        query.run(team, agent, f'type = {MEMBER_TYPE} AND under "Setup"')
+    team.authz.delete([MEMBERS_SEEN])   # everyone no longer reads the members: the organization took that away
+    assert [x.words for x in team.who_works_here(emily)] == ["Groups"]
+    code, text = page(team, "emily", HOME)
+    assert code == 200 and not any(n in text for n in ("Bo Zwicker", ">People<", "Tide feed"))
+    assert page(team, "emily", "/records/Member/bo")[0] in (403, 404) and names(team, "emily", "/records/Member/bo") == []
+    assert MEMBER_TYPE not in {r["resourceType"] for r in query.run(team, emily, 'under "Setup"', limit=500).rows}
+
+
+def test_whoever_reads_the_groups_alone_finds_the_groups_alone_and_the_other_way(team, monkeypatch):
+    off_the_list(team, monkeypatch, [GROUP_TYPE], "emily")
+    assert [x.words for x in team.who_works_here(M(team, "emily"))] == ["People", "Agents", "Services"]
+    assert "Groups" in [x.words for x in team.who_works_here(M(team, "mel"))]
+
+
+def test_a_group_with_a_limit_is_counted_and_listed_for_whoever_is_on_it_alone(team):
+    """Nothing of a definition's rules holds for a group: a limit is put on it as on any record, and what Setup says goes by it."""
+    una, emily = M(team, "una"), M(team, "emily")
+    many = {x.words: x.n for x in team.who_works_here(emily)}["Groups"]
+    team.write_limit(HUB, "UserGroup/yard-lead", "see", ["una"], [])
+    assert [{x.words: x.n for x in team.who_works_here(m)}["Groups"] for m in (una, emily)] == [many, many - 1]
+    lead, other = team.records.read(GROUP_TYPE, "yard-lead")["name"], next(r["id"] for r in team.roles() if r["id"] != "yard-lead")
+    assert lead in names(team, "una", f"/records/UserGroup/{other}") and lead not in names(team, "emily", f"/records/UserGroup/{other}")
+    with pytest.raises(Invalid):
+        team.write_limit(HUB, JOB, "see", ["una"], [])
+
+
+def test_a_customer_of_the_portal_reaches_none_of_it(hub):
+    from test_portal import portal_app, portal_token, signed_in
+    p, _ref, token = signed_in(hub)
+    door = {"authorization": f"Bearer {portal_token(hub)}"}
+    for path in (HOME, f"/records/{MEMBER_TYPE}", f"/records/{GROUP_TYPE}", "/team"):
+        code, _, body = App(hub, dev=False).handle("GET", path, door, b"")
+        assert code in (302, 303, 401, 403, 404) and b"Who works here" not in (body or b""), path
+        code, _, body = portal_app(hub).handle("GET", path, {"cookie": f"portal={token}"}, b"")
+        assert b"Who works here" not in (body or b"") and code != 200, path
+
+
+# ------------------------------------------------------------------------------------------ the pages stand in Setup
+@pytest.mark.parametrize("path, trail, beside", [
+    ("/records/Member/bo", ["Setup", "People"], "Mel Tanner"), ("/records/Member/yard-agent", ["Setup", "Agents"], None),
+    ("/records/Member/tide-feed", ["Setup", "Services"], "Tide feed"), ("/records/UserGroup/yard-lead", ["Setup", "Groups"], None),
+    ("/team/bo", ["Setup", "People"], "Mel Tanner"), ("/team", ["Setup", "Team"], "Mel Tanner")])
+def test_the_page_of_each_stands_in_setup_with_the_others_of_its_kind_beside_it(team, path, trail, beside):
+    code, text = page(team, "una", path)
+    assert code == 200 and crumbs(text) == trail and '<a class="nav on" href="/records/Setup/setup"' in text and "Back to work" not in text
+    listed = names(team, "una", path)
+    assert listed and (beside is None or beside in listed)
+    if path != "/team":   # (which has everyone)
+        assert not {"Bo Zwicker", "Tide feed"} <= set(listed)
+
+
+def test_the_lists_are_found_from_setup_and_stand_in_it(team):
+    links = re.findall(r'<th scope="row"><a href="([^"]+)">', section(page(team, "emily", HOME)[1]))
+    assert len(links) == 4
+    for href, word, there in zip(links, ("People", "Agents", "Services", "Groups"), ("Bo Zwicker", None, "Tide feed", None)):
+        code, text = page(team, "emily", html.unescape(href))
+        assert code == 200 and crumbs(text) == ["Setup", word] and re.search(rf"<h1[^>]*>{word}</h1>", text) and (there is None or there in text), href
+    assert "Tide feed" not in page(team, "emily", html.unescape(links[0]))[1]
+    assert 'href="/team"' in section(page(team, "emily", HOME)[1])
+
+
+def test_a_long_list_beside_one_of_them_is_cut_and_says_where_all_are(team, monkeypatch):
+    from nova.web import setup_make
+    monkeypatch.setattr(setup_make, "BESIDE", 2)
+    text = page(team, "una", "/records/Member/mel")[1]
+    assert "Mel Tanner" in names(team, "una", "/records/Member/mel") and f"All {of(team, 'person')} people" in text
+    assert len(names(team, "una", "/records/Member/mel")) <= 3   # the first two, and the one that is open
 
 
 # ------------------------------------------------------------------------------------------ and a search by place finds them
@@ -114,3 +247,69 @@ def test_one_with_a_type_of_its_own_by_that_name_goes_on_with_it(team, own):
     hub._defs_reset()
     rest = {MEMBER_TYPE: ["Groups"], GROUP_TYPE: ["People", "Agents", "Services"], SETUP_TYPE: []}[own]
     assert not hub.found_in_setup(f"{own}/x") and [x.words for x in hub.who_works_here(una)] == rest
+    assert page(hub, "una", "/team")[0] == 200 and page(hub, "una", "/team/bo")[0] == 200
+    code, text = page(hub, "una", f"/records/{own}")   # (of the organization's own Member that address leads to the team, as before)
+    assert code == 303 if own == MEMBER_TYPE else code == 200 and "Club things" in text and "Who works here" not in text
+
+
+# ------------------------------------------------------------------------------------------ and it stays quick
+def reads(monkeypatch, make) -> list[str]:
+    """What the database is asked for while ``make`` runs: the collection, for each time."""
+    n, read, aggregate = [], Collection._read, Collection.aggregate
+    with monkeypatch.context() as patch:
+        patch.setattr(Collection, "_read", lambda self, key, load, **k: read(self, key, lambda: n.append(f"{self.name} {str(key)[:90]}") or load(), **k))
+        patch.setattr(Collection, "aggregate", lambda self, *a, **k: n.append(self.name) or aggregate(self, *a, **k))
+        make()
+    return sorted(n)
+
+
+def test_no_page_asks_more_of_the_database_with_more_people(team, monkeypatch):
+    una = M(team, "una")
+    paths = (HOME, "/records/Member?f.kind=person", "/records/Member/bo", "/your-work")
+    ask = lambda: {p: reads(monkeypatch, lambda p=p: page(team, "una", p)) for p in paths}  # noqa: E731
+    ask()   # (what is worked out once and kept)
+    few = ask()
+    for n in range(40):
+        team._create_member(una, {"id": f"hand-{n}", "kind": "person", "name": f"Deck Hand {n}"})
+    ask()
+    many = ask()
+    assert {p: len(x) for p, x in many.items()} == {p: len(x) for p, x in few.items()} and rows(team, "una")["People"][0] == of(team, "person") > 40
+
+
+# ------------------------------------------------------------------------------------------ in the browser
+@pytest.mark.integration   # a browser
+@pytest.mark.parametrize("wide", [1440, 390])
+def test_an_agent_is_added_from_setup_with_the_keyboard_alone_and_no_page_runs_off_the_screen(team, wide):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(team, dev=True)))
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    at = f"http://127.0.0.1:{httpd.server_port}"
+    try:
+        with chrome_tab(at + HOME, cookie=("nova_as", "una"), window=(wide, 900)) as (chrome, tab, run):
+            def press(key):
+                more = {"text": "\r"} if key == "Enter" else {}
+                for kind in ("keyDown", "keyUp"):
+                    chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": {"Tab": 9, "Enter": 13}[key], **more}, tab)
+
+            def tab_to(what):
+                for _ in range(60):
+                    press("Tab")
+                    if run(f"document.activeElement.matches({what!r})"):
+                        return True
+                return False
+            off = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+            assert run(off) == 0
+            assert tab_to(".rec-add > summary")
+            press("Enter")
+            assert run("document.querySelector('.rec-add').open") and tab_to('.rec-add a[href="/team/new?kind=agent"]')
+            press("Enter")
+            run("""new Promise(r => { const see = () => document.querySelector('dialog[open] input[name=name]') ? r(true) : requestAnimationFrame(see); see() })""")
+            assert run("document.querySelector('dialog[open] input[name=kind]:checked').value") == "agent"
+            for path in ("/records/Member?f.kind=person", "/records/Member/bo", "/records/UserGroup/yard-lead", "/team"):
+                run(f"location.href = {path!r}")
+                chrome.event("Page.loadEventFired")
+                assert run(off) == 0, path
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        t.join()

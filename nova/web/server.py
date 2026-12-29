@@ -135,7 +135,7 @@ from .under_pages import UnderPages
 from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
 from ..groups import GROUP_TYPE
-from ..people import MEMBER_TYPE
+from ..people import MEMBER_KINDS, MEMBER_TYPE
 from .gate_pages import GatePages
 from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
@@ -1265,9 +1265,9 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         prefs = self.hub.preferences(me["id"]) if me else {}
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         mode = f' data-editor="{e(prefs["editor"])}"' if prefs.get("editor") else ""
-        # one definition is in Setup, beside the work, and has the list of its kind in the second column as the settings' list of them does
+        # what is in Setup is beside the work, and has the others of its kind in the second column, as a setting has what it holds
         admin = bool(me) and self._is_admin(req, me)
-        listed, noun = self.settings_column(req, me) if me and not subnav and (admin or self.of_setup(me, req.get("path") or "/")) else ("", "")
+        listed, noun = self.settings_column(req, me) if admin and not subnav else self.setup_column(req, me) if me and not subnav else ("", "")
         place = ' data-cols="settings"' if admin or listed else ""   # the settings' columns keep widths of their own
         head = (f'<!doctype html><html lang="en"{theme}{mode}{place}{" data-room" if room else ""}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
@@ -6735,10 +6735,9 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         me, hub = req["me"], self.hub
         # people choose the name they are shown by: who manages members can tell two of one name apart
         tell = self.signed_in_by and hub.can(me, "member_admin", "organization:main")
-        groups = {"person": "People", "agent": "Agents", "service": "Services"}
         parts = ["<p>Everyone who works here is a member: people, agents and services. Every agent and service has a "
                  "person as its owner, who answers for what it does and can switch it off.</p>"]
-        parts += [self.member_table(me, kind, title, tell) for kind, title in groups.items()]
+        parts += [self.member_table(me, kind, title, tell) for kind, title in MEMBER_KINDS.items()]
         def on_duty(r):
             if any(h["status"] == "active" for h in r["holders"]):
                 return ""
@@ -6775,13 +6774,27 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             admins = hub.member_admins()
             parts.insert(0, f'<p class="muted">{"For a group you need" if self.signed_in_by else "To add someone"}, ask '
                          + (", ".join(self.who(m["id"]) for m in admins[:5]) or "a policy owner") + ".</p>")
-        return self.layout(req, "Team", "".join(parts), actions=add)
+        return self.layout(req, "Team", "".join(parts), actions=add,
+                           crumbs=[("/settings", "Settings"), (None, "Team")] if self.of_setup(me, "/team") else ())   # (there begun at Setup)
+
+    def member_kinds_added(self, me) -> list[tuple[str, str]]:
+        """The kinds of member that ``me`` may add on the form of it (``page_team_new``), each with what it is: no person where a gateway signs
+        people in, for they are members once they sign in."""
+        if not (me and self.hub.can(me, "member_admin", "organization:main")):
+            return []
+        return [x for x in (("person", "Someone who works here and signs in."), ("agent", "A model that does work here, for the person who owns it."),
+                            ("service", "A feed or a connector that brings records in, for the person who owns it."))
+                if not (self.signed_in_by and x[0] == "person")]
 
     def page_team_new(self, req, kept: dict | None = None, error: Exception | None = None):
         if not self.hub.can(req["me"], "member_admin", "organization:main"):
             raise Denied(f"{req['me']['name']} may not add members")
         err = f'<div class="flash error" role="alert"><p>{e(str(error))}</p>{self._see(error)}</div>' if error else ""
-        title = "Add an agent or service" if self.signed_in_by else "Add people"
+        asked = req["query"].get("kind")   # by its kind, from Setup
+        if asked in dict(self.member_kinds_added(req["me"])):
+            title, kept = f"Add {a_an(asked)}", kept or {"kind": asked}
+        else:
+            title = "Add an agent or service" if self.signed_in_by else "Add people"
         return self.layout(req, title, f'<div data-modal-body>{err}{self._add_member_form(kept or {}, req["me"])}</div>',
                            crumbs=[("/team", "Team"), (None, title)])
 
@@ -6841,8 +6854,9 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         # where a gateway signs people in, a person comes by signing in: one added here could never open Nova
         offered = [x for x in (("person", "Person"), ("agent", "Agent"), ("service", "Service (a feed or connector)"))
                    if not (self.signed_in_by and x[0] == "person")]
+        asked = kept.get("kind") if kept.get("kind") in dict(offered) else offered[0][0]
         kinds = "".join(f'<label class="radio"><input type="radio" class="opt-input" name="kind" value="{v}"'
-                        f'{" checked" if kept.get("kind", offered[0][0]) == v else ""}> {t}</label>'
+                        f'{" checked" if asked == v else ""}> {t}</label>'
                         for v, t in offered)
         roles = kept.get("roles") or []
         cid, ids = self._control_id("id", True)
