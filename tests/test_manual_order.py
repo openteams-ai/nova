@@ -154,6 +154,13 @@ def test_a_rank_field_is_a_string_of_one_value_that_is_not_required_and_a_type_h
     with pytest.raises(DefinitionError) as exc:
         schema.parse(two)
     assert any("a type keeps one manual order" in p for p in exc.value.problems)
+    stages = '[lifecycle]\nfield = "%s"\nstates = ["a5", "b5"]\ninitial = "a5"\n[[lifecycle.transition]]\nfrom = "a5"\nto = "b5"\n'
+    listed = PARCEL.replace('target = ["Crate"]\n', 'target = ["Crate"]\nsection = true\n')
+    for field, word in (("place", "rank"), ("crate", "section")):
+        with pytest.raises(DefinitionError) as exc:
+            schema.parse(listed + stages % field)
+        assert any(f"{field} says where the record is listed ({word}), so it keeps no state" in p for p in exc.value.problems)
+    assert schema.parse(listed + '[[field]]\nname = "stage"\n' + stages % "stage").lifecycle["path"] == "stage"
     table = PARCEL + '[[field]]\nname = "rows"\ntype = "table"\n[[field.column]]\nname = "n"\nrank = true\n'
     with pytest.raises(DefinitionError) as exc:
         schema.parse(table)

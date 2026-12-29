@@ -2662,7 +2662,8 @@ column, to a place, or presses Alt with the up or down arrow on it. The drag pos
 `POST /records/<Type>/<id>/place` (`after` and `before`: the records it was dropped between, by id; `rank`: the field;
 `_version`), which gives it a rank halfway between theirs, so only the dragged record changes. The order is where a record is,
 not what it says: a drag makes no version, leaves the signatures as they are, is allowed in a state that locks the record, and
-is `record.placed` on the track, which its History folds and words as "Placed". When two people drop rows between the same two,
+is `record.placed` on the track, which its History folds and words as "Placed". So the field keeps no state (it is not the
+type's `lifecycle.field`; nor is a `"section": true` field). When two people drop rows between the same two,
 the second goes beside the first's. It is refused, in words, to someone who may not edit the type, for a type with no rank field,
 and for neighbours that are no longer in that order.
 A list of a type with kinds under it (a backlog of `Job`: repairs, refits) holds records of those kinds, and each row

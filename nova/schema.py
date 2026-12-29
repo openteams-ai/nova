@@ -1665,6 +1665,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if fd and fd.get("tones"):  # and its tone, likewise
             problems.append(f"field {lf}: a state's tone is lifecycle.tones (its workflow gives its own states "
                             f"theirs), not the field's tones")
+        if fd and (fd.get("rank") or fd.get("section")):  # where the record is listed (``listed_paths``), not what it says
+            problems.append(f"lifecycle.field: {lf} says where the record is listed ({'rank' if fd.get('rank') else 'section'}), so "
+                            f"it keeps no state: name another field")
         if fd and fd.get("form_default") is not None:
             problems.append(f"field {lf}: a lifecycle's state field takes no default: lifecycle.initial says where a "
                             f"record starts")
