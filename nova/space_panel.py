@@ -24,7 +24,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from . import approved
-from .defaults import LAYOUTS
 
 VIEWS, VIEW, KIND, KINDS, OUTLINE, HEADING, PAGE = "views", "view", "kind", "kinds", "outline", "heading", "page"
 SHOWS = {VIEWS: "Its views", OUTLINE: "Its outline", KINDS: "Every other type of record", KIND: "One type of record", VIEW: "One view",
@@ -77,6 +76,12 @@ def rows_of(rec: dict | None) -> list[dict]:
     return [r for r in (rec or {}).get(FIELD["name"]) or [] if isinstance(r, dict) and r.get("shows")]
 
 
+def _usual_views():
+    """The views that every space has: their name, and what is said of each."""
+    from .defaults import LAYOUTS   # (which reads views, and they the queries, which a specification is read for)
+    return LAYOUTS.values()
+
+
 def structure(hub, space: dict) -> tuple[Entry, ...]:
     """The sections of the panel inside the space ``space``."""
     from . import specifications as specs
@@ -108,7 +113,7 @@ def problems(hub, rec: dict, member: dict | None = None) -> list[str]:
             out.append(f"“{SHOWS[VIEW]}” says which: give the view's name")
         if view and shows in (VIEW, KIND) and not _is_there(hub, view, member):
             out.append(f"there is no view called “{view}” in a space{' that you may open' if member is not None else ''}: make one there first, or name "
-                       f"one that every space has: {_or(x for x, _ in LAYOUTS.values())}")
+                       f"one that every space has: {_or(x for x, _ in _usual_views())}")
         if shows == HEADING and not text:
             out.append("a heading has words: say what is under it")
         out += [f"“{SHOWS[shows]}” has {what}, which only {of} has: take {'them' if key == 'text' else 'it'} out"
@@ -136,7 +141,7 @@ def _or(words) -> str:
 
 def _is_there(hub, name: str, member: dict | None) -> bool:
     """Whether some space has a view of that name, for ``member``: the ones every space has are in all of them."""
-    if name.casefold() in (t.casefold() for t, _ in LAYOUTS.values()):
+    if name.casefold() in (t.casefold() for t, _ in _usual_views()):
         return True
     tid = hub.view_type()
     return bool(tid) and any(v.get("space") and str(v.get("name") or "").casefold() == name.casefold()

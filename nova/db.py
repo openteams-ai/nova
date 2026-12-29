@@ -269,7 +269,8 @@ INDEXES = {
     "tuples": ["subject", "object"],
     "records": [("type", "updated_at"), ("subject", "updated_at"), "updated_at", ("type", "ix"),
                 ("scope", "updated_at"),   # what falls under a scope record (nova/reach.py): a list a member reaches
-                {"fields": ["data.owned_by.reference"], "partial": {"data.owned_by.reference": {"$exists": True}}},   # what a place holds (nova/panel.py)
+                {"fields": ["data.owned_by.reference"], "partial": {"data.owned_by.reference": {"$exists": True}}},   # what a place holds (nova/panel.py),
+                {"fields": ["data.owned_by"], "partial": {"data.owned_by": {"$type": "string"}}},                     # kept as a reference or as its text
                 {"fields": ["view_in"], "partial": {"view_in": {"$exists": True}}},   # a view's space, "-" for none (nova/view_records.py): only views have it
                 ("limit", "updated_at"),   # the nearest limit on seeing at or above it (nova/limits.py): a list a member reaches
                 *({"fields": [f"limits.{x}"], "partial": {f"limits.{x}": {"$exists": True}}}   # who is on one, and whether there is any

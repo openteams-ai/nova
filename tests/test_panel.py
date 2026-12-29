@@ -286,6 +286,32 @@ def test_only_so_much_is_kept_open(hub, monkeypatch):
     assert len(kept) == panels.OPEN and "not a line" not in kept
 
 
+def test_what_is_no_line_is_refused_or_left_out(hub, y):
+    asks = lambda **says: ask(hub, "una", "/api/panel", "POST", json.dumps(says).encode())[0]   # noqa: E731
+    assert asks(open=[{"a": 1}, ["b"], 3, y["Contracts"]], shut=[None]) == 200 and hub.panel_kept(M(hub, "una")) == {"open": [y["Contracts"]], "shut": []}
+    assert asks(open="Setup/setup") == 422
+    inside = lambda node: ask(hub, "una", f"/panel/in?node={urllib.parse.quote(node, safe='')}")[0]   # noqa: E731
+    assert [inside(n) for n in (f"{y['Harbour project']}#Task", y["Dredge"], f"{y['Dredge']}#Task", f"{y['Contracts']}#Document")] == [200, 200, 404, 404]
+
+
+def test_a_record_whose_place_is_kept_as_its_text_is_there_as_any_other(hub, y):
+    """As a form gives it: ``owned_by`` is the reference's text, and not ``{"reference": …}``."""
+    una = M(hub, "una")
+    made = {t: py.ref(hub.create_record(una, "Document", {"title": t, "owned_by": place})) for t, place in (("Ledger", y["Harbour project"]), ("Minutes", y["Reports"]))}
+    assert hub.records.read(*made["Ledger"].split("/"))["owned_by"] == y["Harbour project"]
+    assert py.panel(hub, "una", Here(ref=made["Minutes"]))[2] == ["Harbour project", {
+        "Views": [*VIEWS, "Due this month"], "Contents": ["Contracts+", ["Reports", {"": ["Minutes"]}], "Ledger", "Notes", "Tasks+"]}]
+    hub.db.records.update({"_id": y["Lease"]}, {"$set": {"data.owned_by": y["Contracts"]}})
+    hub.db.records.update({"_id": y["Older"]}, {"$set": {"data.owned_by": y["Contracts"]}})
+    assert next(n for n in hub.panel_part(una, y["Contracts"]).parts[0][1] if n.id == y["Lease"])
+
+
+def test_the_page_of_a_record_that_is_kept_nowhere_is_not_in_a_space(hub, y):
+    hub.db.records.update({"_id": y["Notes"]}, {"$unset": {"data.owned_by": ""}})
+    hub.panel_fold(M(hub, "una"), [y["Harbour project"]])   # (what is in a space is read, and the page's own record with it)
+    assert hub.panel(M(hub, "una"), Here(ref=y["Notes"])).current == panels.ELSEWHERE
+
+
 def test_reading_a_page_keeps_nothing_and_opening_a_line_does(hub, y):
     ask(hub, "una", f"/records/{y['Lease']}")
     ask(hub, "una", f"/panel/in?node={y['Harbour project']}")

@@ -4,7 +4,7 @@ import urllib.parse
 import pytest
 
 import panel_yard as py
-from conftest import private
+from conftest import M, private
 from test_module_added_pages import _at
 from nova.web.server import App
 
@@ -27,9 +27,10 @@ def ask(hub, who: str, path: str) -> tuple[int, str]:
 def test_a_list_may_be_of_what_one_space_holds_at_any_depth(hub, y):
     space = urllib.parse.quote(y["Harbour project"], safe="")
     other = py.task(hub, "Sweep the floor", y["Office manual"])
+    plain = py.ref(hub.create_record(M(hub, "una"), "Task", {"title": "Coil the ropes", "owned_by": y["Harbour project"]}))   # (its place kept as text)
     code, page = ask(hub, "una", f"/records/Task?in={space}")
     table = page[page.index("<main"):]
-    assert code == 200 and all(f"/records/{y[n]}" in table for n in ("Dredge", "Hire a boat", "Paint")) and f'href="/records/{other}"' not in table
+    assert code == 200 and all(f"/records/{x}" in table for x in (y["Dredge"], y["Hire a boat"], y["Paint"], plain)) and f'href="/records/{other}"' not in table
     assert "In Harbour project" in table
     assert f"/records/{other}" in ask(hub, "una", "/records/Task")[1]
 

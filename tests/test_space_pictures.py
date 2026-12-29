@@ -100,7 +100,7 @@ def test_a_space_that_offers_no_pictures_offers_to_draw_none(spaces):
     hub = spaces.hub
     listed = specs.approve(hub, specs.draft(hub, specs.RECORDS, types=specs.offers("Errand")))
     plain = specs.space(hub, "Errands alone", record_specification=listed)
-    page = {s: spaces.form("rana", f"/records/{s}") for s in (spaces.website, plain)}
+    page = {s: spaces.form("rana", f"/records/{s}").split("<main", 1)[1] for s in (spaces.website, plain)}   # (the left panel offers what each space takes)
     assert [[x in page[s] for x in ("SpacePicture/new", "/draw")] for s in page] == [[True, True], [False, False]]
     may = lambda space: drawing_agent.kinds(hub, M(hub, "rana"), hub.read_record(M(hub, "rana"), space))   # noqa: E731
     assert (may(spaces.website), may(plain)) == (["SpacePicture"], [])

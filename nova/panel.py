@@ -21,12 +21,18 @@ from .natural import natural_key
 from .people import is_member_type
 from .setup_space import SETUP_REF, SETUP_TYPE
 
-KEPT = f"data.{schema.OWNER_FIELD}.reference"
+KEPT = f"data.{schema.OWNER_FIELD}"          # what a record is kept in: a reference, or its text alone, as ``schema.ref_of`` reads either
+PLACE = {"$ifNull": [f"${KEPT}.reference", f"${KEPT}"]}
 SPACES = 25          # the spaces listed by name, beside those a person pinned, has open or is in
 ROWS = 50            # the records listed under one place, or under the line of one type
 OPEN_SPACES, OPEN, SHUT = 8, 60, 20   # how much of what a person opened is kept: the last ones
 ELSEWHERE = "-"      # the line over the types whose records no space holds
 NODE = re.compile(rf"(?:{schema.REF_TEXT.pattern}(?:#[A-Za-z]\w*)?|{ELSEWHERE})")   # a line that opens, by its id
+
+
+def _kept_at(names) -> dict:
+    """The condition that a record is kept right in one of these places, each form asked so that its own index answers."""
+    return {"$or": [{f"{KEPT}.reference": {"$in": sorted(names)}}, {KEPT: {"$in": sorted(names), "$type": "string"}}]}
 
 
 @dataclass
@@ -75,7 +81,7 @@ class PanelMixin:
 
     def panel_fold(self, member: dict, opened=(), shut=()) -> None:
         """Keep that the member opened or folded these lines. Theirs alone, on no track: it says nothing of the organization."""
-        opened, shut = ([n for n in dict.fromkeys(x) if isinstance(n, str) and len(n) < 200 and NODE.fullmatch(n)][-OPEN:] for x in (opened, shut))
+        opened, shut = (list(dict.fromkeys(n for n in x if isinstance(n, str) and len(n) < 200 and NODE.fullmatch(n)))[-OPEN:] for x in (opened, shut))
         if not opened and not shut:
             return
         now = self.panel_kept(member)
@@ -156,11 +162,13 @@ class PanelMixin:
         if rec is None or not self._panel_reads(member, [rec]):
             return None
         rec = self.reachable(self.redact_all(member, [rec]))[0]
+        top = got.partition("/")[0] in {*self.space_types(), SETUP_TYPE}
+        if tid and not top:   # only a space has lines of types
+            return None
         if tid:
             space = Node("space", got, rec, holds=True)
             self._panel_fill(member, [space], {*self.panel_kept(member)["open"], got, f"{got}#{tid}"}, [], pages)
             return next((n for n in self._panel_every([space]) if n.id == f"{got}#{tid}"), None)
-        top = got.partition("/")[0] in {*self.space_types(), SETUP_TYPE}
         out = Node("space" if top else "record", got, rec, holds=True)
         self._panel_fill(member, [out], {*self.panel_kept(member)["open"], got}, [], pages)
         return out
@@ -345,17 +353,17 @@ class PanelMixin:
         hidden = [{"type": t, f"data.{rt.lifecycle['path']}": {"$in": sorted(hide)}} for t in types
                   if (rt := self.record_type(t)).lifecycle and (hide := (rt.navigator or {}).get("hide"))]
         aside = {"$or": [{"$nor": hidden}, {"_id": {"$in": trail}}]} if hidden else {}   # (the open record is never hidden for the state it is in)
-        kept = {"$project": {"p": f"${KEPT}", "t": "$type", "n": self._panel_title(types),
-                             "r": {"$cond": [{"$eq": ["$data.meta.rank.in", f"${KEPT}"]}, "$data.meta.rank.at", "~"]}}}   # (after every rank: none)
+        kept = {"$project": {"p": PLACE, "t": "$type", "n": self._panel_title(types),
+                             "r": {"$cond": [{"$eq": ["$data.meta.rank.in", PLACE]}, "$data.meta.rank.at", "~"]}}}   # (after every rank: none)
         out: dict[tuple[str, str], list[dict]] = {}
         for row in self.db.records.aggregate([
-                {"$match": self._panel_where(member, types, {KEPT: {"$in": sorted(names)}}, aside)}, kept, {"$sort": {"r": 1, "n": 1, "_id": 1}},
+                {"$match": self._panel_where(member, types, _kept_at(names), aside)}, kept, {"$sort": {"r": 1, "n": 1, "_id": 1}},
                 {"$group": {"_id": {"p": "$p", "t": "$t"}, "rows": {"$firstN": {"input": {"ref": "$_id", "r": "$r", "n": "$n"}, "n": ROWS + 1}}}}]):
             out.setdefault((names[row["_id"]["p"]], row["_id"]["t"]), []).extend(row["rows"])
         missing = [r for r in trail if r.partition("/")[0] in types and "#" not in r and not any(x["ref"] == r for rows in out.values() for x in rows)]
         if missing:   # past the first of its place
             for row in self.db.records.aggregate([{"$match": self._panel_where(member, types, {"_id": {"$in": missing}})}, kept]):
-                if row["p"] in names:
+                if row.get("p") in names:   # (of a type that spaces hold, and in none itself)
                     out.setdefault((names[row["p"]], row["t"]), []).append({"ref": row["_id"], "r": row["r"], "n": row["n"]})
         return out
 
@@ -376,5 +384,5 @@ class PanelMixin:
             if not n.holds and any(self.is_a(t, x) for u in types for x in self.record_type(u).owner["target"]):
                 ask.update(dict.fromkeys(self._names_at(n.id), n))
         if ask:
-            for row in self.db.records.aggregate([{"$match": self._panel_where(member, types, {KEPT: {"$in": sorted(ask)}})}, {"$group": {"_id": f"${KEPT}"}}]):
+            for row in self.db.records.aggregate([{"$match": self._panel_where(member, types, _kept_at(ask))}, {"$group": {"_id": PLACE}}]):
                 ask[row["_id"]].holds = True
