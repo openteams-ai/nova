@@ -7,17 +7,18 @@ the base organization (``base/``) and on the modules it ``requires``. It is a di
                        ``requires = [...]`` (the modules it builds on) and ``base = "base"``; any ``[organization]`` key
                        or top-level key it sets replaces the base's (a ``[organization]`` key at a time, any other key whole)
     types/*.json       its own record types (``nova/schema.py``), and ``[types.<TypeId>]`` words for a module's types
+    screens/*.json     what a form shows, in what tabs and order, for several record types to share (``nova/screens.py``)
     workflows/*.json   the starting workflows (an organization changes them through change control)
     skills/*.json      what agents know how to do: instructions and the shape of their answer
     blocks/*.json      reusable, parameterised steps: python code, injected prompts, external engine calls
-    views/*.json       screens and dashboards (``nova/views.py``)
+    views/*.json       lists, boards and dashboards (``nova/views.py``)
     prompts/*.json     ready-made prompts a person's MCP client offers (``nova/prompts.py``)
     scripts/*.py       its own code (``nova/overlay_scripts.py``): actions, providers, stand-ins, guards, checks, ticks,
                        ``UPGRADES``, ``OUTSIDE`` and ``UNREAD`` (literal tables); ids start with
                        the overlay's name. It has no pack.py or lib/
 
 It gets the base organization's roles, views and skills and each required module's definitions, and replaces what it
-has itself: a type, workflow, skill, block, view or prompt by its id. An overlay builds on the base organization only, never
+has itself: a type, screen, workflow, skill, block, view or prompt by its id. An overlay builds on the base organization only, never
 on another overlay. Two organizations on the same module can choose different modules.
 
 An overlay may also say a module's type's ``key``, ``label``, ``plural`` and ``summary`` (``[types.<TypeId>]``) without
@@ -30,7 +31,7 @@ A ``facts``, ``summarize`` or stand-in that takes an ``is_a`` argument is given 
 treats a record by its type's family rather than by its exact type. Each ``lib/<name>.py`` runs first, in name order,
 as a module of its own that sees ``pack`` (pack.py's module) and ``lib``; pack.py then runs. One hash covers pack.py
 and every lib file, and only the bytes that were hashed run (``code_sha256``). It adds roles, data classes, grants, events, types, workflows, blocks, skills
-views and prompts to whatever organization it is installed in; its workflow, block, view and prompt ids start with ``<module id>-``.
+views and prompts to whatever organization it is installed in; its workflow, block, view, prompt and screen ids start with ``<module id>-``.
 
 A **connector** (``connectors/<id>/connector.json``, ``nova/connectors.py``) comes from outside Nova (a code host, mail,
 chat) and attaches to the overlay (``connectors = ["<id>"]``, settings under ``[connectors.<id>]``) rather than sitting
@@ -140,6 +141,7 @@ class Pack:
     action_params: dict = field(default_factory=dict)  # ACTION_PARAMS: action id -> its parameters (field specs), read from the pack.py's bytes
     block_sources: dict = field(default_factory=dict)
     type_sources: dict = field(default_factory=dict)
+    screen_sources: dict = field(default_factory=dict)
     view_sources: dict = field(default_factory=dict)
     prompts: dict = field(default_factory=dict)      # prompts/*.json: id -> the prompt as read (``nova/prompts.py``)
     gate_sources: dict = field(default_factory=dict)
@@ -1010,7 +1012,7 @@ def check_access(pack: Pack, modules_at: dict[str, Path] | None = None, in_force
     return problems
 
 
-BASE_NO = ("types", "pack.py", "lib", "scripts", "blocks")  # what the base organization never carries
+BASE_NO = ("types", "screens", "pack.py", "lib", "scripts", "blocks")  # what the base organization never carries
 BASE_KEYS = {"version", "base", "requires", "groups", "members", "schemes", "access", "events", "calendar",
              "record_labels", "portal", "models", "internet", "shortcuts"}
 
@@ -1027,7 +1029,7 @@ def find_base() -> Path:
 
 def check_base_dir(d: Path) -> None:
     """The base organization brings no types: nothing of a trade (types, code, blocks, subjects). It holds settings,
-    roles, members, views, screens and skills, and what it needs of modules (``requires``)."""
+    roles, members, views and skills, and what it needs of modules (``requires``)."""
     for name in BASE_NO:
         if (d / name).exists():
             raise ValueError(f"the base organization ({d}) brings no {name if name != 'pack.py' else 'code'}: "
@@ -1329,6 +1331,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 calendar=doc.get("calendar", {}), skills=skills, workflow_sources=workflows,
                 record_labels=doc.get("record_labels", {}), module=mod, subjects=_subjects(doc, kind),
                 block_sources=blocks, type_sources={k: v for d in layers for k, v in _sources(d / "types").items()},
+                screen_sources={k: v for d in layers for k, v in _sources(d / "screens").items()},
                 view_sources={k: v for d in layers for k, v in _sources(d / "views").items()},
                 gate_sources={k: v for d in layers for k, v in _sources(d / "gates").items()},
                 prompts=ready, events=list(doc.get("events", [])), version=str(doc.get("version") or doc["organization"].get("version", "0")),
@@ -1360,7 +1363,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                              f"does not (each starts with {pack_id + '-'!r}), the work done another way")
         prefix = pack_id + "-"
         for what, ids in (("workflow", workflows), ("block", blocks), ("view", pack.view_sources),
-                          ("prompt", ready), ("gate", pack.gate_sources)):
+                          ("prompt", ready), ("gate", pack.gate_sources), ("screen", pack.screen_sources)):
             bad = [i for i in ids if not i.startswith(prefix)]
             if bad:
                 raise ValueError(f"module {pack_id}: {what} ids start with {prefix!r}: {', '.join(bad)}")
@@ -1557,7 +1560,8 @@ def groups_missing(pack: Pack, have: dict[str, dict], modules: list | None = Non
 
 
 HAND_OVER = {"types": ("type", "type_sources"), "workflows": ("workflow", "workflow_sources"), "skills": ("skill", "skills"),
-             "blocks": ("block", "block_sources"), "views": ("view", "view_sources"), "gates": ("gate", "gate_sources")}   # what an overlay may hand over by id
+             "blocks": ("block", "block_sources"), "views": ("view", "view_sources"), "gates": ("gate", "gate_sources"),
+             "screens": ("screen", "screen_sources")}   # what an overlay may hand over by id
 HAND_OVER_KEYS = {"to", "schemes", "names", "remark", *HAND_OVER}
 _NAME_START = re.compile(r"[a-z][a-z0-9]*[.-][a-z0-9.-]*")
 
@@ -1568,8 +1572,8 @@ def _hand_over(table, where: str, pack: Pack) -> list[dict]:
 
         "hand_over": [{"to": "matters", "types": ["Matter"], "schemes": ["matters"], "names": {"acme-matter-": "matters-"}}]
 
-    ``types``, ``workflows``, ``skills``, ``blocks``, ``views``, ``gates`` and ``schemes`` list what keeps its id. ``names`` says how the ids of the
-    rest begin now, by how they began: ``acme-matter-close`` is ``matters-close`` (a workflow, a skill, a view, a block, or an
+    ``types``, ``screens``, ``workflows``, ``skills``, ``blocks``, ``views``, ``gates`` and ``schemes`` list what keeps its id. ``names`` says how the ids of the
+    rest begin now, by how they began: ``acme-matter-close`` is ``matters-close`` (a workflow, a skill, a view, a screen, a block, or an
     id of the code: an action, a provider, a guard, an upgrade). Only an id the module has under its new name is renamed.
     The overlay says it, never the module: a module takes nothing it was not given, and holds no name of the
     organizations that used to have its definitions. What an upgrade does with it: ``nova/handover.py``."""

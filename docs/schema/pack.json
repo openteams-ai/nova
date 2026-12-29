@@ -200,6 +200,12 @@
               "type": "string"
             }
           },
+          "screens": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "skills": {
             "type": "array",
             "items": {

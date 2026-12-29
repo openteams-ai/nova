@@ -39,6 +39,7 @@ from .natural import natural_key
 from . import visibility
 from . import reach as reachmod
 from . import connectors
+from . import ids as newid
 from . import pack as packmod
 from . import overlay_diff
 from . import overlay_scripts
@@ -1634,8 +1635,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._hand_over_modules(actor, handed)
             # the pack's types, workflows, views, skills and blocks: a new one arrives active, as on install; a
             # changed one is proposed, for a policy owner other than the one upgrading to approve
-            added_defs, proposed, remarked = [], [], []
-            for kind, did, src in self._module_definitions(p):
+            added_defs, proposed, remarked, defs = [], [], [], list(self._module_definitions(p))
+            sets = self._screens_with_types(defs)
+            for kind, did, src in defs:
                 row = self._active_row(kind, did)
                 if row is None and not self.db[self.KINDS[kind][0]].exists({self.KINDS[kind][1]: did}):
                     self._check_source(kind, did, src)
@@ -1651,7 +1653,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 elif row is not None and row["source"] != src and not self.db[self.KINDS[kind][0]].exists(
                         {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
                     proposed.append({"kind": kind, "id": did, **self._propose(
-                        kind, actor, did, src, f"The organization pack {p.version} changes this", module=None)})
+                        kind, actor, did, src, f"The organization pack {p.version} changes this", module=None,
+                        together=sets.get((kind, did)))})
             retired = self._retire_left_out(actor, p, root)
             overlay_diff.propose_changes(self, actor, before, cfg)   # what the organization changed here stands; a diff asks
             self._defs_reset()
@@ -3199,6 +3202,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       data={"tuples": [list(t) for t in fresh]})
                 self._defs_reset()
                 defs = list(self._module_definitions(new))
+                added += self._new_screens_in(actor, defs, f"Installed with the {cid} connector {new.version}", cid, root)
                 fresh = [(did, src) for kind, did, src in defs if kind == "type"
                          and self._active_row("type", did) is None and not self.db[self.KINDS["type"][0]].exists(
                              {self.KINDS["type"][1]: did})]
@@ -3209,6 +3213,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._defs_reset()
                 for did, src in fresh:
                     self._check_source("type", did, src)
+                sets = self._screens_with_types(defs)
                 for kind, did, src in defs:
                     if kind == "type" and any(did == f for f, _ in fresh):
                         continue
@@ -3228,7 +3233,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
                         proposed.append({"kind": kind, "id": did, **self._propose(
                             kind, actor, did, src, f"The {cid} connector {new.version}",
-                            module=None if (kind, did) in new.extensions else cid)})
+                            module=None if (kind, did) in new.extensions else cid, together=sets.get((kind, did)))})
                 retyped = self._retype_upgrade(actor, new, root) if new.replaces_types else {}
                 self.connector_problems.pop(cid, None)
                 self._defs_reset()
@@ -3517,7 +3522,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             sk = m.skills.get(did)
             return sk.source if sk is not None else None
         return {"type": m.type_sources, "block": m.block_sources, "workflow": m.workflow_sources,
-                "view": m.view_sources, "gate": m.gate_sources}[kind].get(did)
+                "view": m.view_sources, "gate": m.gate_sources, "screen": m.screen_sources}[kind].get(did)
 
     @staticmethod
     def _text_sha(src: str | None) -> str:
@@ -3646,6 +3651,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for did in self.db[table].distinct(col, {"module": m.id}):
                 if (self._owner_of(kind, did) == m.id and (kind, did) not in ships and self._active_row(kind, did)
                         and f"{kind}:{did}" not in overrides):
+                    if kind == "screen" and any(f"type {rt.id}" not in plan["removed"] for rt, _ in self.shown_as(did)):
+                        continue   # a type in force still shows it (its change waits for approval): a later upgrade retires it
                     plan["removed"].append(f"{kind} {did}")
         return plan
 
@@ -3719,7 +3726,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _module_definitions(self, m: packmod.Pack):
         """Every definition a module ships, with the source the organization would run: its own text, or for a type or
-        view it extends, the organization's text with the module's additions."""
+        view it extends, the organization's text with the module's additions. Its shared screens first: its types name them."""
+        for sid, src in m.screen_sources.items():
+            yield "screen", sid, src
         for tid, src in m.type_sources.items():
             yield "type", tid, self._with_others_additions("type", tid, src, m.id)
         for sid, sk in m.skills.items():
@@ -3742,25 +3751,62 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Check the upgrade's new types. A new type may need a type the module changed (a folder that may now be
         owned by a new kind of folder): a changed type is otherwise proposed for a second policy owner, so the new
         one would be checked against the text still in force and never fit. When the new types do not fit as things
-        are, the module's changed types (never one the organization changed itself: those stay proposed) go into
+        are, the module's changed types and screens (never one the organization changed itself: those stay proposed) go into
         force with them, as reviewed with the module's code and definitions, and everything is checked again. Returns
-        the ids of the types put into force this way."""
+        what was put into force this way (``"type <id>"``)."""
         try:
             for did, src in fresh:
                 self._check_source("type", did, src)
             return set()
         except Invalid:
-            changed = [(did, src) for kind, did, src in defs if kind == "type" and f"type {did}" in plan["changed"]]
+            changed = [(kind, did, src) for kind, did, src in defs
+                       if kind in ("type", "screen") and f"{kind} {did}" in plan["changed"]]
             if not changed:
                 raise
-        for did, src in changed:
-            self._put_version(actor, "type", did, src,
+        for kind, did, src in changed:
+            self._put_version(actor, kind, did, src,
                               f"Changed with the {new.id} module {new.version}: its new types need it (reviewed with "
-                              f"the module)", new.id, root, "type.upgraded")
+                              f"the module)", new.id, root, f"{kind}.upgraded")
         self._defs_reset()
-        for did, src in fresh + changed:
-            self._check_source("type", did, src)
-        return {did for did, _ in changed}
+        for kind, did, src in [*(("type", *x) for x in fresh), *changed]:
+            self._check_source(kind, did, src)
+        return {f"{kind} {did}" for kind, did, _ in changed}
+
+    def _new_screens_in(self, actor: dict, defs: list, note: str, module: str, root: int) -> list[str]:
+        """An upgrade's new shared screens, put in force before its types, which name them. Returns them (``"screen <id>"``)."""
+        table, col = self.KINDS["screen"]
+        fresh = [(did, src) for kind, did, src in defs if kind == "screen" and not self.db[table].exists({col: did})]
+        for did, src in fresh:
+            self._check_source("screen", did, src)
+            self._put_version(actor, "screen", did, src, note, module, root, "screen.installed")
+        return [f"screen {did}" for did, _ in fresh]
+
+    def _screens_with_types(self, defs: list, kept: list = ()) -> dict[tuple[str, str], str]:
+        """Of what an upgrade changes, the shared screens and the record types naming them that only fit together (a field
+        the type gains, and its screen shows): ``{(kind, id): the id they are proposed together under}``, so they are approved
+        as one. What fits what is in force is proposed alone, as any change is; so is what the organization changed itself
+        (``kept``, as the plan says it), which it may keep."""
+        changed = {(kind, did): src for kind, did, src in defs if kind in ("type", "screen") and f"{kind} {did}" not in kept
+                   and (row := self._active_row(kind, did)) and not remarks.same_meaning(row["source"], src)}
+
+        def fits(key) -> bool:
+            try:
+                self._check_source(*key, changed[key])
+            except Invalid:
+                return False
+            return True
+        sets: list[set] = []
+        for kind, did in changed:
+            named = remarks.loads(changed[kind, did]).get("screens") if kind == "type" else None
+            both = {("screen", sid) for sid in (named or {}).values()} & set(changed)
+            if both:
+                both.add((kind, did))
+                for other in [s for s in sets if s & both]:
+                    sets.remove(other)
+                    both |= other
+                sets.append(both)
+        together = [(newid.new("set-"), s) for s in sets if not all(map(fits, sorted(s)))]
+        return {key: tid for tid, s in together for key in s}
 
     def upgrade_module(self, actor: dict, name: str, alone: str = "", seen: str = "") -> dict:
         """Move an installed module to the version offered (``offered_module``). Its new code runs from now on (signed into the
@@ -3835,6 +3881,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     else:
                         self._retire_now(actor, kind, did, f"The {new.id} module {new.version} no longer has it", by_module=True)
                 defs = list(self._module_definitions(new))
+                self._new_screens_in(actor, defs, f"Installed with the {new.id} module {new.version}", new.id, root)
                 # its new types all go in, then each is checked, as on install: they may point at each other
                 fresh = [(did, src) for kind, did, src in defs if kind == "type" and f"type {did}" in plan["new"]]
                 for did, src in fresh:
@@ -3842,11 +3889,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       new.id, root, "type.installed")
                 self._defs_reset()
                 needed = self._types_new_ones_need(actor, new, defs, plan, fresh, root)
+                sets = self._screens_with_types(defs, plan["kept"])
                 for kind, did, src in defs:
                     label = f"{kind} {did}"
-                    if label in plan["new"] and kind == "type":
+                    if label in plan["new"] and kind in ("type", "screen"):
                         continue
-                    if kind == "type" and did in needed:
+                    if label in needed:
                         continue
                     if label in plan["new"]:
                         self._check_source(kind, did, src)
@@ -3863,7 +3911,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 (" (the organization had changed this: compare before approving)"
                                  if label in plan["kept"] else ""))
                         proposed.append({"kind": kind, "id": did,
-                                         **self._propose(kind, actor, did, src, note,
+                                         **self._propose(kind, actor, did, src, note, together=sets.get((kind, did)),
                                                          module=None if (kind, did) in new.extensions else new.id)})
                 retyped = self._retype_upgrade(actor, new, root) if new.replaces_types else {}
                 self.module_problems.pop(new.id, None)
@@ -3921,11 +3969,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {name} module has not been upgraded here")
         mark = f"The {name} module {(up.get('data') or {}).get('version')}"
         withdrawn, proposed = [], []
+        found = {kind: list(self.db[table].find({"note": {"$regex": "^" + re.escape(mark)}}, sort=[(col, ASC)]))
+                 for kind, (table, col) in self.KINDS.items()}
         for kind, (table, col) in self.KINDS.items():
-            for row in self.db[table].find({"note": {"$regex": "^" + re.escape(mark)}}, sort=[(col, ASC)]):
+            for row in found[kind]:
                 did, v = row[col], row["version"]
                 if row["status"] == "proposed":
-                    self._withdraw(kind, actor, did, v, reason or f"Rolling back the {name} module upgrade")
+                    if self.db[table].get(row["_id"])["status"] == "proposed":   # (not closed with one it was proposed with)
+                        self._withdraw(kind, actor, did, v, reason or f"Rolling back the {name} module upgrade")
                     withdrawn.append({"kind": kind, "id": did, "version": v})
                     continue
                 prev = self.db[table].find_one({col: did, "version": {"$lt": v}, "approved_at": {"$nin": [None]}},
@@ -4053,7 +4104,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
-            for kind in ("view", "workflow", "gate", "block", "skill", "type"):
+            for kind in ("view", "workflow", "gate", "block", "skill", "type", "screen"):
                 table, col = self.KINDS[kind]
                 for did in owned[kind]:
                     if self.db[table].exists({col: did, "status": "active"}):
@@ -4189,9 +4240,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 "source_sha256": hashlib.sha256(src.encode()).hexdigest(), **(extra or {})})
 
     def _install_types(self, installer: dict, parts: list, root: int) -> None:
-        """The record types of each part (``(pack, module id)``), all put in, then each checked: types point at each
-        other, and a type may extend one of another part's."""
+        """The shared screens and the record types of each part (``(pack, module id)``), all put in, then each checked: types
+        point at each other and name screens, and a type may extend one of another part's."""
         for p, module in parts:
+            for sid, src in p.screen_sources.items():
+                try:
+                    sc = self._def_parse("screen", src, None)
+                except wfmod.DefinitionError as exc:
+                    raise Invalid(f"the screen {sid} in {p.id} has problems", exc.problems) from None
+                self._install_put(installer, module, root, "screen", sid, src, sc.title)
             for tid, src in p.type_sources.items():
                 self._install_put(installer, module, root, "type", tid, src, tid)
         self._defs_reset()
@@ -4208,7 +4265,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _install_definitions(self, installer: dict, p: packmod.Pack, module: str, root: int, *,
                              types: bool = True) -> None:
-        """Version 1 of each definition, active, in dependency order: types (unless ``types=False``: they are in
+        """Version 1 of each definition, active, in dependency order: screens and types (unless ``types=False``: they are in
         already), skills, gates, blocks, workflows, views."""
         def put(kind, did, src, title, extra=None):
             self._install_put(installer, module, root, kind, did, src, title, extra)

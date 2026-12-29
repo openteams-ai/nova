@@ -243,6 +243,21 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
     assert h.records.read("Room", room["id"])["quiet"] is True
 
 
+def test_a_shared_screen_goes_with_the_type_that_names_it(tmp_path, modules_dir):
+    intake = {"id": "{d}intake", "title": "Ticket intake", "tab": [{"fields": ["what", "room"]}]}
+    ticket = {**TICKET, "screens": {"create": "{d}intake"}}
+    d = overlay(tmp_path, 1, OLD, ["rooms"])
+    put(d, "types", ticket, OLD)
+    put(d, "screens", intake, OLD)
+    h = Hub(tmp_path / "state", pack=str(d))
+    h.install(str(d))
+    put(the_desk(modules_dir, ticket=ticket), "screens", intake, NEW)
+    h, out = hand_over(tmp_path, modules_dir, tmp_path / "state", desk=True)
+    assert out["handed_over"]["modules"]["desk"]["took"][0] == "screen desk-intake" and out["proposed"] == [] and out["added"] == []
+    assert h.record_type("Ticket").shared_screens == {"create": "desk-intake"} and h._owner_of("screen", "desk-intake") == "desk"
+    assert h.screen_for(h.record_type("Ticket"), "create").fields == ["what", "room"] and h.verify()["problems"] == []
+
+
 def test_what_was_handed_over_is_the_module_s_from_then_on(tmp_path, modules_dir, state):
     h, _ = hand_over(tmp_path, modules_dir, state)
     assert {k: h._owner_of(*k) for k in (("type", "Ticket"), ("workflow", "desk-ticket"), ("skill", "desk-read"), ("view", "desk-board"),
