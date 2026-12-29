@@ -80,7 +80,7 @@ def rows_of(rec: dict | None) -> list[dict]:
 def structure(hub, space: dict) -> tuple[Entry, ...]:
     """The sections of the panel inside the space ``space``."""
     from . import specifications as specs
-    if hub.in_setup(f"{space['resourceType']}/{space['id']}"):
+    if hub.ruled_by_setup(f"{space['resourceType']}/{space['id']}"):
         return entries(SETUP)
     ref, usual = specs.followed(hub, specs.SCREENS, space), specs.default(hub, specs.SCREENS)
     said = [rows for r in dict.fromkeys((ref, usual)) if hub.record_type(specs.SCREENS) is not None and (rows := rows_of(specs.says(hub, r)))]

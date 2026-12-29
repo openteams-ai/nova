@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 
 from . import schema, space_panel, specifications
 from .drawings import DRAWING_TYPE
-from .groups import GROUP_TYPE
 from .natural import natural_key
 from .people import is_member_type
 from .setup_space import SETUP_REF, SETUP_TYPE
@@ -110,13 +109,13 @@ class PanelMixin:
     def _panel_setup_kinds(self, member: dict) -> list[str]:
         """The types of what Setup holds that the member may read, by name."""
         views = self.view_type()   # (the views of the whole organization are how it works too)
-        kept = {t: rt for t, rt in {**self.setup_types(), **({views: self.record_type(views)} if views else {})}.items()
-                if t != SETUP_TYPE and not rt.abstract and self.may_read(member, t)}
+        kept = {t: rt for t, rt in {**self.types_found_in_setup(), **({views: self.record_type(views)} if views else {})}.items()
+                if not rt.abstract and self.may_read(member, t)}
         return sorted((t for t, rt in kept.items() if not any(a in kept for a in rt.ancestors)), key=lambda t: natural_key(kept[t].plural))
 
     def panel_elsewhere(self, member: dict) -> list[str]:
         """The types whose records no space holds, which the member may read, by name: agencies, watched pages, an organization's own types."""
-        kept, spaces = self.kept_in_any_space(), {*self.space_types(), *self.setup_types(), *self.definition_types(), *self.fixed_types(), self.view_type(), GROUP_TYPE, DRAWING_TYPE}
+        kept, spaces = self.kept_in_any_space(), {*self.space_types(), *self.types_found_in_setup(), *self.fixed_types(), self.view_type(), DRAWING_TYPE}
         types = {t: rt for t, rt in self.record_types().items() if t not in kept and t not in spaces and not (rt.abstract or rt.part_of or is_member_type(rt))
                  and self.may_read(member, t)}
         return sorted((t for t, rt in types.items() if not any(a in types for a in rt.ancestors)), key=lambda t: natural_key(types[t].plural))
@@ -186,7 +185,7 @@ class PanelMixin:
         if here.page:
             return [f"{SETUP_REF}#page:{here.page}", SETUP_REF]
         if here.type:
-            up = SETUP_REF if here.type in self.setup_types() or here.type in self.definition_types() or here.type == self.view_type() else here.space
+            up = SETUP_REF if here.type in (*self.types_found_in_setup(), self.view_type()) else here.space
             if not up and here.type in (*self.kept_in_any_space(), *self.space_types()):
                 return []   # all there are, wherever they are kept: that is no one line of the panel
             up = up or ELSEWHERE
@@ -196,7 +195,7 @@ class PanelMixin:
             return []
         if (home := schema.ref_of(rec.get("space")) if rec["resourceType"] == self.view_type() else None):   # the record of a space's view
             return [f"{home}#view:{rec['id']}", home] if self._may_open_space(member, home) else []
-        if ref != SETUP_REF and (self.in_setup(ref) or rec["resourceType"] == self.view_type()):
+        if ref != SETUP_REF and (self.found_in_setup(ref) or rec["resourceType"] == self.view_type()):
             return [*(f"{SETUP_REF}#{t}" for t in self._panel_names(rec["resourceType"])), SETUP_REF]
         path = [(ref, rec), *((r, o) for r, o in self.owners_up(rec) if o is not None)]
         spaces = {*self.space_types(), SETUP_TYPE}

@@ -90,7 +90,7 @@ def test_the_panel_is_open_to_the_record_of_the_page_and_marks_it(hub, y):
     (lambda y: Here(), "")])
 def test_the_line_a_page_is_on(hub, y, here, line):
     if line.endswith("#Workflow"):
-        here = lambda y: Here(type=next(t for t in hub.setup_types() if t.startswith("Workflow")))   # noqa: E731
+        here = lambda y: Here(type=next(t for t in hub.types_found_in_setup() if t.startswith("Workflow")))   # noqa: E731
         line = f"{SETUP_REF}#{here(y).type}"
     assert hub.panel(M(hub, "una"), here(y)).current == line.format(**y)
 
@@ -113,7 +113,7 @@ def test_records_that_no_space_holds_are_under_a_line_of_their_own(hub, y):
     got = hub.panel(M(hub, "una"), Here(type="Space"))
     assert got.elsewhere is None or got.elsewhere.id == "-"
     names = set(hub.panel_elsewhere(M(hub, "una")))
-    assert not names & {*hub.space_types(), *hub.kept_in_any_space(), *hub.setup_types(), *hub.fixed_types(), "UserGroup", "Drawing", hub.view_type()}
+    assert not names & {*hub.space_types(), *hub.kept_in_any_space(), *hub.types_found_in_setup(), *hub.fixed_types(), "Drawing", hub.view_type()}
     assert not [t for t in names if hub.record_type(t).is_a("Member") or not hub.may_read(M(hub, "una"), t)]
 
 
