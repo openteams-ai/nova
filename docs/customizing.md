@@ -1193,8 +1193,8 @@ You can then say what should be different, or save it.
 
 #### Pictures from your own chat
 
-A chat connected over MCP draws too, with three tools of the `core` server. They are there once a type of picture that a record owns is in
-force, for people only: an agent has none of them.
+A chat connected over MCP draws too, with three tools of the `core` server. A person has them who may make a picture of some type, or
+change one. An agent has none of them.
 
 - `what_can_be_drawn`: at a place, the types you may read with their fields, and how a picture is asked for; of a picture, what it is now.
 - `draw_picture`: draws at a place and saves. The answer has the numbers, a link to the page and what still waits for a person.

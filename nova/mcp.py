@@ -585,7 +585,7 @@ def tools(hub, sid: str, member: dict) -> list[dict]:
 
 def _tools(hub, sid: str, member: dict) -> list[dict]:
     if sid == CORE:
-        return [*_core_tools(member), *(mcp_pictures.tools(hub, _obj, READ, WRITE, mcp_names.RECORD) if member.get("kind") == "person" else [])]
+        return [*_core_tools(member), *mcp_pictures.tools(hub, member, _obj, READ, WRITE, mcp_names.RECORD)]
     if sid == SETUP:
         from . import mcp_setup
         return mcp_setup.tools(hub, member)

@@ -1,7 +1,9 @@
 """A drawing: the code a picture is drawn with, as a record a policy owner approves (``nova/drawings.py``, issue #511). Which code runs for
 whom is what matters here, so most of these ask ``drawings.runs`` what each person is given. The pictures are posters of a workshop's own
 (invented); the core's own type for a picture comes with its page."""
+import json
 import types
+from contextlib import nullcontext
 
 import pytest
 
@@ -78,15 +80,15 @@ def wall(hub):
 
 
 # ------------------------------------------------------------------------------------------------ the type
-def test_the_type_is_made_when_something_is_drawn_with_a_drawing_and_not_before(hub):
-    hub.keep_groups()
-    assert hub.record_type(DRAWING_TYPE) is None
-    Wall(hub)
-    rt = hub.record_type(DRAWING_TYPE)
+def test_the_type_is_made_once_where_something_is_drawn_with_a_drawing_and_nowhere_else(hub):
+    walls = {"Wall": schema.parse(json.dumps({"id": "Wall", "scheme": "x", "field": [{"name": "name"}]}))}
+    assert drawings.keep(types.SimpleNamespace(pack=hub.pack, db=nullcontext(), record_types=lambda: walls)) is False   # nothing is: nothing is written
+    rt = hub.record_type(DRAWING_TYPE)   # a space's pictures are, in every organization
     assert rt.states() == ["draft", "review", "in-force", "retired"] and rt.lifecycle["in_use"] == "in-force"
     table, col = hub.KINDS["type"]
     assert hub.db[table].count({col: DRAWING_TYPE}) == 1
-    hub.keep_groups()
+    Wall(hub)   # one more
+    hub.keep_own_types()
     assert hub.db[table].count({col: DRAWING_TYPE}) == 1
 
 

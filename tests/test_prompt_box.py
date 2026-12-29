@@ -101,10 +101,14 @@ def test_it_is_offered_the_fields_the_asker_may_read_as_a_person_reads_them(box)
     assert '"points"' in box.sent[0] and '"cost"' not in box.sent[0]   # the agent itself may read a cost
 
 
-def test_types_past_the_room_are_given_by_name_alone(box, monkeypatch):
-    monkeypatch.setattr(drawing_agent, "MOST_OFFERED", 2000)
-    got = drawing_agent.offer(box.hub, M(box.hub, "amara"), box.open)
-    assert "fields" in got[0] and "fields" not in got[-1] and set(got[-1]) == {"type", "label"}
+def test_types_past_the_room_are_given_by_name_alone(box):
+    offer = lambda most: drawing_agent.offer(box.hub, M(box.hub, "amara"), box.open, most=most)  # noqa: E731
+    whole = offer(10**9)
+    sizes = [len(json.dumps(t)) for t in whole]
+    n = max(range(1, len(whole) - 1), key=lambda i: sizes[i])   # the longest one doesn't fit, by a character: each after it would, and has none either
+    got = offer(sum(sizes[:n + 1]) - 1)
+    assert got[:n] == whole[:n] and all("fields" in t for t in whole)
+    assert got[n:] == [{"type": t["type"], "label": t["label"]} for t in whole[n:]]
 
 
 # ------------------------------------------------------------------------------------------------ what it answers

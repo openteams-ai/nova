@@ -8,6 +8,7 @@ import pytest
 from conftest import M
 from mcp_yard import CLIENT, call, ok, refused
 from nova import acting, data_request, drawings, mcp
+from nova.hub import member_ref
 from test_mcp_model import SECRET, harbour  # noqa: F401 - a fixture
 from test_pictures import CODE, Plans
 from yard_world import at
@@ -112,9 +113,16 @@ def test_no_model_is_shown_what_only_people_are(harbour):  # noqa: F811
     assert "Tide table" in got and SECRET not in got and "Dispute" not in got
 
 
-def test_the_tools_are_a_persons_and_only_where_a_picture_can_be_kept(hub):
+def test_the_tools_are_a_person_s_who_may_make_or_change_a_picture(hub, monkeypatch):
     drawn = {"what_can_be_drawn", "draw_picture", "change_picture"}
-    names = lambda who: {t["name"] for t in mcp.tools(hub, "core", M(hub, who))}
-    assert not drawn & names("liam")
+    names = lambda who: {t["name"] for t in mcp.tools(hub, "core", M(hub, who))} & drawn
+    assert hub.record_type("SpacePicture") and names("liam") == names("rana") == set()   # a type of picture is there, and neither may make one
     Plans(hub)
-    assert drawn <= names("liam") and not drawn & names("scribe-agent")
+    assert names("liam") == drawn and hub.may_read(M(hub, "rana"), "Plan") and names("rana") == set()
+    hub.authz.write([("group:document-controller", "member", member_ref("rana"))])   # who makes spaces makes their pictures
+    assert names("rana") == drawn
+    may = hub.may_create
+    monkeypatch.setattr(hub, "may_create", lambda who, t: t not in ("Plan", "SpacePicture") and may(who, t))
+    assert names("liam") == drawn - {"draw_picture"}   # who may only change one
+    monkeypatch.undo()
+    assert names("scribe-agent") == set()
