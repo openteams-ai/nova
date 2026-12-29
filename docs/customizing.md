@@ -1395,7 +1395,11 @@ records/Checklist/visitors-arrival.json
 
 Once the module is installed it is a record like any other: people read it, change it, comment on it and delete it, by its
 type's own lists. A module can bring records of its own types and of the types of the modules it requires. A field may point at
-another record the module brings, never at one of the organization's.
+another record the module brings or at one Nova makes itself, never at one of the organization's. Nova's own are there first, so a
+space a module brings can name the first specifications: `{"reference": "RecordSpecification/standard"}`.
+
+A module can't bring a record of what is kept in Setup. A workflow or a record type comes as its own file, and has its record there
+once it is in force. What a space is set up by comes into force only when a second person approves it.
 
 **When the module is upgraded**, and its new version says something else:
 

@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import pytest
 
 from conftest import M, remove_module
-from nova import definitions, shipped
+from nova import definitions, shipped, specifications
 from nova import pack as packmod
 from nova.contract import CORE_CONTRACT
 from nova.hub import Denied, Hub, Invalid
@@ -289,6 +289,121 @@ def test_the_organizations_own_file_stands_over_the_modules(tmp_path, modules):
     h = Hub(tmp_path / "state", pack=str(d))
     h.install(str(d))
     assert the(h)["name"] == "The yard's own" and h.shipped_from(LAUNCH)["module"] == ""
+
+
+# ------------------------------------------------------------------ beside what Nova keeps itself
+DOCK = "Dock/yard-north"
+STANDARD = {"rules": {"reference": f"RecordSpecification/{specifications.STANDARD}"}}
+
+
+def docks(modules: Path, **more) -> None:
+    """The yard's docks are spaces, set up by the kinds of records they take, and it ships the first of them, set up by Nova's own first
+    specification of that kind; and it has a gate."""
+    write(modules / "yard" / "types" / "Dock.json", {
+        "id": "Dock", "key": "DOCK", "label": "Dock", "plural": "Docks", "scheme": "yard-data", "title": "{name}", "space": True,
+        "field": [{"name": "name", "type": "string", "required": True}, *([
+            {"name": "rules", "label": "What it takes", "type": "reference", "target": ["RecordSpecification"], "required": True}] if more else [])]})
+    write(modules / "yard" / "gates" / "yard-noted.json", {
+        "id": "yard-noted", "title": "It has a note", "about": "record", "types": ["Checklist"], "must": "record.note != ''", "message": "Write a note first."})
+    if more:
+        write(modules / "yard" / "records" / f"{DOCK}.json", {"name": "North dock", **more})
+
+
+@pytest.fixture
+def bare(tmp_path, modules, monkeypatch):
+    """The same organization with nothing in it that has spaces, so without a specification either, until the yard brings its docks."""
+    doc = json.loads((Path(packmod.BASE_DIR) / "base.json").read_text())
+    write(tmp_path / "base" / "base.json", {**doc, "requires": []})
+    monkeypatch.setattr(packmod, "BASE_DIR", tmp_path / "base")
+    d = the_yard(tmp_path)
+    h = Hub(tmp_path / "state", pack=str(d))
+    h.install(str(d))
+    assert h.space_types() == [] and h.record_type("RecordSpecification") is None
+    return h
+
+
+def written_once(hub) -> bool:
+    """The dock, the specification it is set up by and the records of the module's definitions: one version of each."""
+    assert the(hub, DOCK)["rules"] == STANDARD["rules"] and hub.shipped_waiting("yard") == []
+    assert hub.db.events.count({"action": "record.created", "subject": DOCK}) == 1
+    return [versions(hub, r) for r in (DOCK, STANDARD["rules"]["reference"], "TypeDefinition/Dock", "GateDefinition/yard-noted")] == [1] * 4
+
+
+def test_what_nova_keeps_itself_is_there_before_what_an_organization_starts_with(tmp_path, modules):
+    docks(modules, **STANDARD)
+    d = the_yard(tmp_path)
+    h = Hub(tmp_path / "state", pack=str(d))
+    h.install(str(d))
+    assert written_once(h) and written_once(Hub(tmp_path / "state"))
+
+
+def test_and_before_what_a_module_ships_that_is_upgraded(bare, modules):
+    docks(modules, **STANDARD)
+    version(modules, "yard", "2")
+    upgrade(bare)
+    assert written_once(bare)
+
+
+def test_and_before_what_one_that_is_put_in_later_ships(bare, modules):
+    """The paint shop's shed is the first space there is."""
+    write(modules / "paint" / "types" / "Shed.json", {
+        "id": "Shed", "key": "SHED", "label": "Shed", "plural": "Sheds", "scheme": "yard-data", "title": "{name}", "space": True,
+        "field": [{"name": "name", "type": "string", "required": True},
+                  {"name": "rules", "label": "What it takes", "type": "reference", "target": ["RecordSpecification"], "required": True}]})
+    write(modules / "paint" / "records" / "Shed" / "paint-shed.json", {"name": "Paint shed", **STANDARD})
+    upgrade(bare, "paint")
+    assert the(bare, "Shed/paint-shed")["rules"] == STANDARD["rules"] and bare.shipped_waiting("paint") == []
+    assert [versions(bare, r) for r in ("Shed/paint-shed", STANDARD["rules"]["reference"])] == [1, 1]
+
+
+def test_and_before_one_that_waited_for_an_approval(bare, modules):
+    hub = bare
+    docks(modules)
+    version(modules, "yard", "2")
+    upgrade(hub)
+    here = {**json.loads(hub._active_row("type", "Dock")["source"]), "plural": "Our docks"}
+    hub.approve(M(hub, "kai"), "type", "Dock", hub.propose("type", M(hub, "lee"), json.dumps(here))["version"])
+    assert hub.record_type("RecordSpecification") is None
+    docks(modules, **STANDARD)
+    version(modules, "yard", "3")
+    [p] = [p for p in upgrade(hub)["proposed"] if p["kind"] == "type"]
+    assert the(hub, DOCK) is None and [r for r, _ in hub.shipped_waiting("yard")] == [DOCK]
+    hub.approve(M(hub, "lee"), "type", "Dock", p["version"])
+    assert the(hub, DOCK)["rules"] == STANDARD["rules"] and versions(hub, DOCK) == 1
+
+
+@pytest.mark.parametrize("ref", ["GateDefinition/yard-noted", "TypeDefinition/yard-new", "Setup/yard-setup", "RecordSpecification/yard-all"])
+def test_nobody_ships_what_is_kept_in_setup(hub, modules, ref):
+    """A definition comes as its own file and is a record because it is in force; what else is kept there comes into force by an approval."""
+    docks(modules, **STANDARD)
+    version(modules, "yard", "2")
+    upgrade(hub)
+    before = the(hub, ref)
+    write(modules / "yard" / "records" / f"{ref}.json", {"name": "Ours", "status": "in-force"})
+    version(modules, "yard", "3")
+    upgrade(hub)
+    [(waits, why)] = hub.shipped_waiting("yard")
+    assert waits == ref and "they change only by a proposal that a second policy owner approves" in why
+    assert the(hub, ref) == before and hub.shipped_offer(ref) is None and hub.shipped_from(ref) is None
+    (modules / "yard" / "records" / f"{ref}.json").unlink()
+    version(modules, "yard", "4")
+    upgrade(hub)
+    assert the(hub, ref) == before and not hub.db.shipped_records.exists({"_id": ref})
+
+
+def test_a_record_that_was_there_before_the_module_stays_when_it_goes(hub, modules):
+    hub.create_record(M(hub, "lee"), "Checklist", {"id": "paint-coat", "name": "Ours"})
+    upgrade(hub, "paint")
+    assert the(hub, "Checklist/paint-coat")["name"] == "Ours" and hub.shipped_offer("Checklist/paint-coat")["data"]["name"] == "Before a coat"
+    remove_module(hub, M(hub, "lee"), "paint")
+    assert "paint-coat" in lists(hub) and not hub.db.shipped_records.exists({"_id": "Checklist/paint-coat"})
+
+
+def test_a_module_that_ships_one_does_not_go_in(hub, modules):
+    write(modules / "paint" / "records" / "WorkflowDefinition" / "paint-first.json", {"name": "Ours"})
+    with pytest.raises(Invalid) as no:
+        upgrade(hub, "paint")
+    assert "nobody ships workflows" in no.value.problems[0] and "paint" not in hub.installed_modules()
 
 
 # ------------------------------------------------------------------ the pages

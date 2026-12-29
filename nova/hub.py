@@ -1721,6 +1721,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             unread = web_access.unread_list(self.pack)
             self._runs_as_upgraded(p)
             self.keep_groups()
+            for m, *_ in handed.install if handed is not None else []:
+                self.keep_shipped(strict=m.id, cause=root)
         if handed is not None:
             defs["proposed"] = [*handed.proposed, *defs["proposed"]]
         return {"pack": p.id, "version": p.version, **defs,
@@ -3114,9 +3116,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._defs_reset()
             self._check_codes([*ordered, *p.connectors, p])
             self._modules_changed()
-            self.keep_shipped(strict=True, cause=root)   # the records its files and its modules' ship
+            self.keep_groups()   # one record for each group the organization and its modules define, and what else Nova keeps itself
+            self.keep_shipped(strict=True, cause=root)   # then the records its files and its modules' ship, which may point at those
         self._modules_noted()
-        self.keep_groups()   # one record for each group the organization and its modules define
 
     def _modules_taken(self, overlay: Path) -> dict[str, tuple[list, Path]]:
         """One snapshot of each module an overlay names, for its installation: ``{id: (its files, where they are unpacked)}``.
@@ -3453,10 +3455,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(m, self.pack.left_out)
         with self._definitions_change():
-            reach = self._put_module_in(actor, m, offered, extra)
+            root, reach = self._put_module_in(actor, m, offered, extra)
             self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
             self._modules_noted(m.id)
             self.keep_groups()   # the groups it brings
+            self.keep_shipped(strict=m.id, cause=root)
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
 
     def _module_ready(self, m: packmod.Pack) -> None:
@@ -3482,9 +3485,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           + "; ".join(f"{r}: {', '.join(w)}" for r, w in waiting.items())
                           + f"): approve them first, then install {m.id}")
 
-    def _put_module_in(self, actor: dict, m: packmod.Pack, offered: OfferedModule, extra: dict) -> dict:
+    def _put_module_in(self, actor: dict, m: packmod.Pack, offered: OfferedModule, extra: dict) -> tuple[int, dict]:
         """A module, read, reviewed and its code run, goes in, with the files it was read from (``offered``) kept: within the
-        caller's change (``install_module``, or the upgrade of an overlay that hands definitions over to it)."""
+        caller's change (``install_module``, or the upgrade of an overlay that hands definitions over to it), which then has the
+        records it ships written (``keep_shipped``). Returns the event it came in with, and what ``reach_sweep`` says."""
         self._module_goes_in(m)
         mods = list(self.db.get_setting("modules", []) or [])
         self.db.set_setting("modules", mods + [m.id])
@@ -3515,8 +3519,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_codes([m])
         self._scopes_ready()
         self._modules_changed()
-        self.keep_shipped(strict=m.id, cause=root)
-        return self.reach_sweep(actor, f"the {m.id} module was installed")
+        return root, self.reach_sweep(actor, f"the {m.id} module was installed")
 
     def _module_goes_in(self, m: packmod.Pack) -> None:
         """A module's code runs in the organization as this change has it; refused in words where it does not fit."""
@@ -3978,10 +3981,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     with_it = self.upgrade_module(actor, mid, alone)
                     defs = {k: [*v, *with_it[k]] for k, v in defs.items()}
             self.retire_undefined_role_assignments(actor, f"the {new.id} module {new.version}")
-            self.keep_shipped(cause=root)   # one that needs what is only proposed waits for its approval
             reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
             self._modules_noted(new.id)
             self.keep_groups()
+            self.keep_shipped(cause=root)   # one that needs what is only proposed waits for its approval
         return {"module": new.id, "version": new.version, **defs, "plan": plan,
                 **({"retyped": retyped} if retyped else {}), "along": given.along if given else [],
                 "unread": web_access.unread_list(new), **reach}

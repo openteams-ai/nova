@@ -2766,9 +2766,9 @@ class CatalogMixin:
             if kind == "type":
                 self._scopes_given(before, did)
                 self._assignees_ready()
-        if kind == "type":  # a pack upgrade that waited for this type (records of a merged type become this one)
-            self._upgrades_after(actor)
+        if kind == "type":
             self.keep_own_types()
+            self._upgrades_after(actor)   # what waited for this type: a pack upgrade (records of a merged type become this one), a shipped record
         return {f"{kind}_id": did, "version": version}
 
     def keep_own_types(self, actor: dict | None = None) -> None:
@@ -3349,9 +3349,9 @@ class CatalogMixin:
                 self._sync_starters(wf)
             for did in types:
                 self._scopes_given(before[did], did)
-        self._upgrades_after(actor)  # once, for all of them
         if types:
             self.keep_own_types()
+        self._upgrades_after(actor)  # once, for all of them
         return {"together": tid, "definitions": [{k: x[k] for k in ("kind", "id", "version")} for x in whole["definitions"]]}
 
     def _read_to_sign(self, kind: str, source: str):

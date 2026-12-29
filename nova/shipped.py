@@ -19,6 +19,11 @@ one that could not be done yet (the type it needs is still proposed) is done the
 * One the module's new version no longer has is put aside if nobody changed it here, and is the organization's own if somebody did.
 * When its module is removed the record is put aside, whoever changed it; it comes back with the module, or by hand.
 
+Nova's own come first: what it keeps itself (``Hub.keep_groups``: the groups, the members and the definitions as records, the types it
+makes, the first specifications of spaces) is there before any of these is written, so one may point at it. None of these is kept in
+Setup: a definition is shipped as its own file, and what comes into force there does so by an approval, which nobody gives by
+installing something.
+
 ``shipped_records`` keeps, for each, what was offered last (``text``), what the record last took of that (``took``), and what the record
 said right after (``content``): a record is unchanged here while it still says that. Nova writes them, never whoever
 installed the module: nobody gains a right to these records by installing something.
@@ -30,9 +35,10 @@ import copy
 import hashlib
 import json
 
-from . import schema
+from . import schema, specifications
 from .db import utcnow
 from .people import is_member_type
+from .setup_space import RULE
 
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
 
@@ -184,6 +190,8 @@ class ShippedRecordsMixin:
         rt = self.record_type(rtype)
         if rt is None or rt.abstract or is_member_type(rt):
             raise Invalid(f"there is no record type {rtype} here a module can ship a record of")
+        if rt.id in self.types_not_automated() or rt.id in specifications.KINDS:
+            raise Invalid(f"nobody ships {self.records_words(rt.id)}: {RULE}")
         text, added = w["text"], {p: r for p, r in w["added"].items() if r}
         for part, rows in added.items():
             if bad := [k for k in rows if not isinstance(text.get(k, []), list)]:
@@ -251,7 +259,7 @@ class ShippedRecordsMixin:
                 self.db.shipped_records.delete({"_id": ref})
             return None   # (its type left with the module, and its records stay to be read; or it was deleted here)
         says = canonical(self._said_by_record(rt, rec))
-        if not removed and says != canonical(row["content"]):
+        if row["content"] is None or not removed and says != canonical(row["content"]):   # (None: nothing of the module's was written in it)
             self.db.shipped_records.delete({"_id": ref})   # changed here: the organization's own from now on
             return None
         why = f"The {row['module']} module was removed" if removed else f"{self._ships_words(row['module']).capitalize()} no longer has it"
