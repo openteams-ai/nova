@@ -192,6 +192,22 @@ def test_no_export_says_what_is_under_a_limit_and_more_of_it_changes_none(yard, 
     assert (told, differ) == ({}, {}), json.dumps({"told": told, "differ": differ}, indent=1)
 
 
+def test_what_a_record_is_made_of_is_told_to_be_more_only_by_what_no_limit_keeps(yard, monkeypatch):
+    """Where the kind of a part is not somebody's to read, how many there are is said: not those a limit keeps from them."""
+    hub = yard.hub
+    in_force(hub, KIT)
+    may_limit(hub, "Kit", AUTHORS)
+    made = lambda name, *of: ref(yard.by("sam", "create_record", "Kit", {"name": name, "bom": [{"part": link(r), "said": name} for r in of]}))   # noqa: E731
+    plate, drawer = made("A plate"), made("A drawer")
+    bench = made("A bench", plate, drawer)
+    may = hub.may_read
+    monkeypatch.setattr(hub, "may_read", lambda member, rtype: rtype != "Kit" and may(member, rtype))
+    told = lambda: hub.graph_reach(M(hub, "jo"), bench, "made-of")   # noqa: E731
+    assert (told()["rows"], told()["hidden"]) == ([], 2)
+    yard.by("sam", "set_limit", drawer, SEE, people=["sam", "rana"], why="Not for everybody")
+    assert (told()["rows"], told()["hidden"]) == ([], 1)
+
+
 def test_the_file_of_a_customer_leaves_out_a_limited_record_and_does_not_count_it(hub):
     """The file somebody is handed of a customer: the records it leaves out are counted, but for those a limit keeps from them."""
     ellen, jo = _ellen(hub), M(hub, "jo")
