@@ -1,4 +1,7 @@
+import contextlib
 import copy
+import functools
+import json
 import os
 import re
 import signal
@@ -12,6 +15,8 @@ import pymongo
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if str(Path(__file__).resolve().parent) not in sys.path:   # (pytest puts it there, but not for one that imports tests.conftest)
+    sys.path.append(str(Path(__file__).resolve().parent))
 
 # scripts/test-parallel.sh and scripts/ci-shards.sh stop the other shards of a run with SIGTERM when one fails. Python
 # would end at once and leave fixtures (docker containers, databases) behind; as a KeyboardInterrupt, pytest tears them down.
@@ -28,6 +33,13 @@ os.environ["NOVA_DEFAULT_MODEL"] = "standin"
 # (a test of the list gives the gateway backends of its own).
 os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 os.environ.pop("LITELLM_URL", None)
+
+# Some test files import this one as tests.conftest: they are given this same module, not a second one with its own databases.
+sys.modules.setdefault("tests.conftest", sys.modules[__name__])
+
+import uses  # noqa: E402
+
+USES: uses.Recorder | None = uses.begin()   # while a run records which test uses which code (tests/uses.py)
 
 from nova import clock, remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
@@ -499,7 +511,6 @@ def _test_files(make) -> set:
     functions and modules of tests/ its code names, transitively. Not the files that ask for the hub: a key's hub
     does not depend on its caller (the first process to build it is the one every other reads), and a hub asked for
     from many test files must not be built again for each of them."""
-    import functools
     import types
     found, seen, todo = set(), set(), [make]
     while todo:
@@ -543,13 +554,17 @@ def _fingerprint(make) -> str:
     """Sixteen hex digits that change whenever anything building this hub reads changes: the common part
     (``_common_hash``) and the contents of the test files that define it (``_test_files``)."""
     import hashlib
-    h = hashlib.sha256(_common_hash())
-    _hash_files(h, _test_files(make))
+    with USES.aside() if USES else contextlib.nullcontext():
+        h = hashlib.sha256(_common_hash())
+        _hash_files(h, _test_files(make))
     return h.hexdigest()[:16]
 
 
 def _shared(key: str, make):
     """The copy under ``key``: from memory, else the shared directory, else ``make()`` (and kept)."""
+    if USES:
+        USES.prepared(key)
+        make = _recorded(key, make)
     got = _SNAPSHOTS.get(key)
     if got is not None:
         return got, False
@@ -561,7 +576,7 @@ def _shared(key: str, make):
     import pickle
     from bson.raw_bson import RawBSONDocument
     Path(where).mkdir(parents=True, exist_ok=True)
-    path = Path(where) / f"{key.replace(':', '-')}-{_fingerprint(make)}.pickle"
+    path = Path(where) / f"{key.replace(':', '-')}-{_fingerprint(make)}{'-recorded' if USES else ''}.pickle"
     with open(path.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if path.exists():
@@ -569,14 +584,30 @@ def _shared(key: str, make):
             got = ({n: ([RawBSONDocument(d) for d in docs], idx) for n, (docs, idx) in snap.items()}, out)
             made = False
             _CLOCK.catch_up(built)  # what it wrote is dated by the clock of the process that built it
+            if USES:
+                USES.made.setdefault(key, set()).update(json.loads(path.with_suffix(".uses").read_text()))
         else:
             got, made = make(), True
             snap = {n: ([bytes(d.raw) for d in docs], idx) for n, (docs, idx) in got[0].items()}
             tmp = path.with_suffix(".tmp")
+            if USES:
+                path.with_suffix(".uses").write_text(json.dumps(sorted(USES.made[key])))
             tmp.write_bytes(pickle.dumps((snap, got[1], _CLOCK.read())))
             tmp.replace(path)
     _SNAPSHOTS[key] = got
     return got, made
+
+
+def _recorded(key: str, make):
+    """``make``, with what it uses recorded as what making ``key`` uses (tests/uses.py)."""
+    if make is None:
+        return None
+
+    @functools.wraps(make)
+    def run():
+        with USES.making(key):
+            return make()
+    return run
 
 
 def _snapshot(h) -> dict:
@@ -984,9 +1015,50 @@ def follow_up_run(hub, run):
 
 
 _LEFT_OUT = pytest.StashKey()   # how many integration tests this run left out
+_CHOICE = pytest.StashKey()     # the tests --changed chooses (uses.Choice)
+_SAID = pytest.StashKey()       # what it says of them
+
+
+def pytest_configure(config):
+    if config.getoption("--changed", False):
+        try:
+            config.stash[_CHOICE] = uses.choice(config.getoption("--since"))
+        except ValueError as exc:
+            raise pytest.UsageError(str(exc)) from None
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    if USES is None:
+        return (yield)
+    with USES.test(item):
+        return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector):
+    if USES is None or not isinstance(collector, pytest.Module):
+        return (yield)
+    with USES.file(collector.nodeid):
+        return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(fixturedef):
+    if USES is None or fixturedef.scope == "function":
+        return (yield)
+    with USES.making(uses.fixture_key(fixturedef)):   # made for every test of the file, by the first that asks
+        return (yield)
+
+
+def pytest_sessionfinish(session):
+    if USES is not None and not session.config.option.collectonly:
+        USES.write()
 
 
 def pytest_terminal_summary(terminalreporter, config):
+    for line in config.stash.get(_SAID, ()):
+        terminalreporter.write_line(line)
     if (n := config.stash.get(_LEFT_OUT, 0)):
         terminalreporter.write_line(f"{n} integration test{'s' if n > 1 else ''} left out: --integration runs them too")
 
@@ -994,6 +1066,10 @@ def pytest_terminal_summary(terminalreporter, config):
 def pytest_addoption(parser):
     parser.addoption("--integration", action="store_true",
                      help="run the integration tests too (marked `integration`); without it only the unit tests run")
+    parser.addoption("--changed", action="store_true",
+                     help="run only the tests that use what this branch changed since it left main (tests/uses.py); never decides a merge")
+    parser.addoption("--since", metavar="COMMIT", help="with --changed: what differs from COMMIT instead")
+    parser.addoption("--record", action="store_true", help="record which test uses which code, for --changed (or NOVA_TEST_RECORD=1)")
 
 
 # NOVA_SHARD=i/n runs the i-th of n parts of the tests asked for (scripts/test-parallel.sh and ci-shards.sh run them side by
@@ -1041,10 +1117,20 @@ def _shard() -> tuple[int, int] | None:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection(session):
-    if (shard := _shard()) and (files := _files_asked(session.config.args)):
-        mine = _divide(files, shard[1])[shard[0]]
-        _PIECES.update(mine or {next(iter(files)): (set(), 1)})  # nothing for this part: a file, and none of its tests
-        session.config.args = list(_PIECES)
+    shard, choice = _shard(), session.config.stash.get(_CHOICE, None)
+    if not (shard or choice):
+        return
+    with USES.aside() if USES else contextlib.nullcontext():
+        files = _files_asked(session.config.args)
+    if not files:
+        return
+    a_file = next(iter(files))
+    if choice:   # only the files with a test to run are loaded, and divided
+        files = {str(uses.ROOT / f): n for f, n in choice.of_files({os.path.relpath(f, uses.ROOT): n for f, n in files.items()}).items()}
+    if shard:
+        _PIECES.update((files and _divide(files, shard[1])[shard[0]]) or {a_file: (set(), 1)})  # nothing for this part: a file, and none of its tests
+        files = _PIECES
+    session.config.args = list(files) or [a_file]
 
 
 def pytest_collection_modifyitems(config, items):
@@ -1055,6 +1141,11 @@ def pytest_collection_modifyitems(config, items):
             config.stash[_LEFT_OUT] = len(left)
             config.hook.pytest_deselected(items=left)
             items[:] = [t for t in items if not t.get_closest_marker("integration")]
+    if choice := config.stash.get(_CHOICE, None):
+        chosen = [t for t in items if choice.takes(t.nodeid)]
+        config.stash[_SAID] = choice.said(len(chosen), max(len(items), len(choice.record.tests)))
+        config.hook.pytest_deselected(items=[t for t in items if not choice.takes(t.nodeid)])
+        items[:] = chosen
     if not (shard := _shard()):
         return
     if _PIECES:
