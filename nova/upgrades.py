@@ -1,0 +1,234 @@
+"""What an upgrade of the organization's overlay, of a module or of a connector does to the definitions in force.
+
+An upgrade is one change: the version's code, settings and definitions come into force together, or none of them does
+(``CatalogMixin._definitions_change``). The definitions are the version's as another policy owner reviewed it, and that review
+is their approval: there is no second one for each. Of what the new version ships (``_upgrade_says``):
+
+* a definition the organization never had, and one whose text the version changed, come into force;
+* one the organization changed or retired itself, or whose earlier change it declined, stays as it is, and the version's text
+  is proposed, for a policy owner to compare and approve as any change;
+* a changed one that only fits with such a proposed text waits with it, proposed too, and the upgrade says why (``_fit_beside``):
+  what an organization changed for itself never stands in the way of an upgrade.
+
+All of them are checked as they are once the others are in force too, so a record type, its screen and its workflow may
+change together. A version whose own definitions do not fit one another is refused, and nothing of it stays."""
+
+from __future__ import annotations
+
+from . import ids, remarks
+from . import workflows as wfmod
+from .screens import misfits
+from .store import ASC, DESC
+
+# in the note of a proposal: the text in force is the organization's own (read back by ``_own_here``)
+COMPARE = "the organization had changed this: compare before approving"
+MODULE, CONNECTOR, OVERLAY = "The {} module ", "The {} connector ", "The organization pack "   # what the versions' notes begin with
+
+
+class UpgradesMixin:
+    """Mixed into Hub: the definitions of an upgrade, in its transaction."""
+
+    def _text_last_shipped(self, kind: str, did: str, mid: str) -> str | None:
+        """The text a module or a connector last put into force here, or None. A version the organization made before it handed the
+        definition over (``nova/handover.py``) is the organization's."""
+        table, col = self.KINDS[kind]
+        for row in self.db[table].find({col: did, "module": mid, "approved_by": {"$ne": None}}, sort=[("version", DESC)]):
+            if (row.get("was") or {}).get("module") != "":
+                return row["source"]
+        return None
+
+    def _own_here(self, kind: str, did: str, active: dict, shipped: str | None, mid: str) -> bool:
+        """Whether the version in force is the organization's own choice: it says something else than what was shipped last, or
+        a later text of the part was declined (or waits to be compared with it)."""
+        table, col = self.KINDS[kind]
+        if shipped is not None and not remarks.same_meaning(self._own_text(active["source"], mid), self._own_text(shipped, mid)):
+            return True
+        later = self.db[table].find_one({col: did, "module": mid, "version": {"$gt": active["version"]}}, sort=[("version", DESC)]) if mid else None
+        return later is not None and (later["status"] == "withdrawn" and not later.get("replaced_by")
+                                      or later["status"] == "proposed" and COMPARE in (later.get("note") or ""))
+
+    def _upgrade_says(self, kind: str, did: str, src: str, mid: str, shipped: str | None, *, extends: bool = False,
+                      comes_back: bool = False) -> str:
+        """What an upgrade does with a definition the new version ships as ``src``: ``new`` and ``changed`` come into force with
+        it, and so does ``remarked`` (only its remarks or its layout differ); ``kept`` is the organization's own and stays, the
+        new text is proposed (``pending``: it is already); ``same``. ``shipped``: the text the part put into force last.
+        ``extends``: ``mid`` only adds to a definition of the organization's, whose own text ``src`` has as it is now. One that is
+        retired stays so, unless it ``comes_back``: a module's, which an earlier version of it retired or which has changed since."""
+        table, col = self.KINDS[kind]
+        active = self._active_row(kind, did)
+        waits = self.db[table].exists({col: did, "status": "proposed", "source": src})
+        if active is None:
+            if self._owner_of(kind, did) is None:
+                return "new"
+            if not comes_back or self._stays_retired(kind, did, src, mid):
+                return "stays_retired"
+            return "changed" if not self._retired_by_people(kind, did) else "pending" if waits else "kept"
+        if active["source"] == src:
+            return "same"
+        if remarks.same_meaning(active["source"], src):
+            return "remarked"
+        if not extends and self._own_here(kind, did, active, shipped, mid):
+            return "pending" if waits else "kept"
+        return "changed"
+
+    def _retired_by_people(self, kind: str, did: str) -> bool:
+        """Two policy owners retired it here; an upgrade or a removal of its module did not."""
+        ev = self.track.trusted({"action": f"{kind}.retired", "subject": {"$in": self._subjects_of(kind, did)}}, sort=[("seq", DESC)], limit=1)
+        return bool(ev and (ev[0].get("data") or {}).get("proposed_by"))
+
+    def upgrade_impact(self, p, labels) -> dict[str, list[str]]:
+        """What each of these definitions (``"kind id"``) of the version ``p`` changes from the one in force, in words, for whoever
+        reviews the version: the review is their approval (``impact``, ``agent_impact`` say it of a single proposal)."""
+        out = {}
+        for kind, did, src in self._module_definitions(p):
+            if f"{kind} {did}" not in labels:
+                continue
+            try:
+                if kind == "workflow":
+                    out[f"{kind} {did}"] = self.agent_impact_of(self._workflow_in_force(did), self._parsed_workflow(src))
+                elif kind != "block":
+                    out[f"{kind} {did}"] = self.impact_of(kind, did, self._def_get(kind, did), self._def_parse(kind, src))
+            except wfmod.DefinitionError as exc:   # it needs something else of the version: said when it is put into force
+                out[f"{kind} {did}"] = [f"It cannot be read by itself: {exc}"]
+        return out
+
+    def _new_version_in(self, actor: dict, p, root: int, says: dict[tuple[str, str], str], *, mid: str, name: str,
+                        new_note: str, replaces: dict | None = None) -> dict:
+        """The definitions of the version ``p`` of a part, in the transaction of its upgrade, each as ``says`` has it (``_upgrade_says``).
+        ``name``: the part and its version, which the versions' notes begin with (``roll_back_module`` finds them by it).
+        ``replaces``: ``{(kind, id): module}``, what an overlay puts its own over for the first time. Gives back ``{"added", "changed",
+        "remarked"}``, labels, and ``"proposed"``, ``{kind, id, version}`` each."""
+        defs = list(self._module_definitions(p))
+
+        def of(*what: str) -> list[tuple]:
+            return [d for d in defs if says.get(d[:2]) in what]
+        for kind, did, src in of("remarked"):
+            self._remarked(actor, kind, did, src, f"Remarks and layout only, with {name[:1].lower()}{name[1:]}", self._active_row(kind, did), root)
+        new = of("new")
+        changed, waits = self._fit_beside(name, new, of("changed"), own=bool(of("kept", "pending", "stays_retired", "overridden")))
+        for kind, did, _ in changed:
+            if kind == "type":
+                self.give_workflows(did)   # what is there keeps the workflow it follows, whatever this version names
+        for kind, did, src in new:
+            self._put_version(actor, kind, did, src, new_note, mid, root, f"{kind}.installed")
+        for kind, did, src in changed:
+            if (kind, did) in (replaces or {}):
+                self._replace_by_overlay(actor, kind, did, src, replaces[kind, did], root)
+                continue
+            adds = (kind, did) in p.extensions
+            self._put_version(actor, kind, did, src, name, mid, root, f"{kind}.extended" if adds else f"{kind}.upgraded")
+        self._defs_reset()
+        for kind, did, src in [*new, *changed]:
+            if kind == "workflow":
+                self._sync_starters(self.check_workflow(src, legacy=True))
+        self._close_replaced(actor, changed, name)
+        sets = self._screens_with_types([d for d in defs if d[:2] in waits])
+        proposed = [{"kind": kind, "id": did, **self._propose(
+            kind, actor, did, src, f"{name} ({COMPARE if (kind, did) not in waits else waits[kind, did]})",
+            module=None if (kind, did) in p.extensions else mid or None, together=sets.get((kind, did)))}
+            for kind, did, src in defs if (kind, did) in waits or says.get((kind, did)) == "kept"]
+        return {"added": [f"{k} {d}" for k, d, _ in new], "changed": [f"{k} {d}" for k, d, _ in changed],
+                "remarked": [f"{k} {d}" for k, d, _ in of("remarked")], "proposed": proposed}
+
+    def _fit_beside(self, name: str, new: list, changed: list, own: bool) -> tuple[list, dict]:
+        """Of an upgrade's ``changed`` definitions, those that fit what is in force once they and the ``new`` ones are, and of the
+        others why not, in words: ``{(kind, id): why}``. Refused, with every problem, when a new one does not fit, or when nothing of
+        the organization's ``own`` stands in the way: then the version's definitions do not fit one another."""
+        from .hub import Invalid
+        held = {(k, d): self._workflows_broken_by(k, d) for k, d, _ in changed}   # wrong already: not the upgrade's to answer for
+        flows = {d: self._workflow_in_force(d) for k, d, _ in changed if k == "workflow"}
+        waits: dict[tuple[str, str], str] = {}
+        while True:
+            wrong, breaks = {}, {}
+            coming = {d[:2] for d in [*new, *changed]}
+            with self._as_if_in_force([*new, *changed]):
+                for kind, did, src in [*new, *changed]:
+                    try:
+                        read = self.check_definition(kind, src, legacy=True)
+                        if kind == "workflow":
+                            self._check_hand_over(read, flows.get(did))
+                    except wfmod.DefinitionError as exc:
+                        if theirs := self._shown_by_others(did, coming) if kind == "screen" else \
+                                self._unread_under(src, coming, exc.problems) if kind == "type" else []:
+                            breaks[kind, did] = theirs
+                        else:
+                            wrong[kind, did] = exc.problems
+                    except Invalid as exc:
+                        wrong[kind, did] = [str(exc), *exc.problems]
+                for kind, did, _ in changed:
+                    if (kind, did) not in wrong and (broken := [
+                            p for p in self._workflows_broken_by(kind, did, {d for k, d in coming if k == "workflow"}) if p not in held[kind, did]]):
+                        breaks.setdefault((kind, did), broken)
+            if not wrong and not breaks:
+                return changed, waits
+            own = own or bool(breaks)
+            misfits = {k: v for k, v in {**wrong, **breaks}.items() if any(k == d[:2] for d in changed)}
+            if not own or not misfits:
+                wrong.update(breaks)
+                if len(wrong) == 1:
+                    [((kind, did), problems)] = wrong.items()
+                    raise Invalid(f"the {kind} {did} would have problems", problems)
+                raise Invalid(f"{name[:1].lower()}{name[1:]} is not put into force: its definitions would have problems",
+                              [f"{kind} {did}: {p}" for (kind, did), ps in wrong.items() for p in ps])
+            waits.update({k: f"it does not fit with what the organization has of its own: {v[0]}" for k, v in misfits.items()})
+            changed = [d for d in changed if d[:2] not in misfits]
+
+    def _shown_by_others(self, sid: str, coming: set) -> list[str]:
+        """Why record types that are none of the version's (``coming``) could not show the screen ``sid`` as it changes it."""
+        sc = self.screen(sid)
+        return [p for rt, names in self.shown_as(sid) if ("type", rt.id) not in coming for n in names for p in misfits(rt, n, sc)] if sc is not None else []
+
+    def _unread_under(self, src: str, coming: set, problems: list[str]) -> list[str]:
+        """Why record types that are none of the version's (``coming``) could not be read under the type as ``src`` has it, when that
+        is all there is wrong with it."""
+        try:
+            theirs = self._descendant_problems(self._def_parse("type", src), {d for k, d in coming if k == "type"})
+        except wfmod.DefinitionError:
+            return []
+        return theirs if set(theirs) == set(problems) else []
+
+    def _close_replaced(self, actor: dict, changed: list, name: str) -> None:
+        """A proposal that says what is in force now, or that an earlier version of the same part made, waits for nobody: it is closed.
+        One proposed together with others is closed when all of them are."""
+        begins = OVERLAY if name.startswith(OVERLAY) else name.rpartition(" ")[0] + " "
+        gone = {}
+        for kind, did, src in changed:
+            table, col = self.KINDS[kind]
+            now = self._active_row(kind, did)["version"]
+            for row in self.db[table].find({col: did, "status": "proposed"}, sort=[("version", ASC)]):
+                if (row.get("note") or "").startswith(begins) or remarks.same_meaning(row["source"], src):
+                    gone[kind, row["_id"]] = (did, row, now)
+        for (kind, key), (did, row, now) in gone.items():
+            tid = row.get("together")
+            if tid and any((k, r["_id"]) not in gone for k, r in self.rows_together(tid)):
+                continue
+            self.db[self.KINDS[kind][0]].set(key, {"status": "withdrawn", "replaced_by": now})
+            self._settle_approval(self._waits(kind, row))
+            self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}", data={
+                "version": row["version"], "reason": f"replaced by version {now}", **({"together": tid} if tid else {})})
+
+    def _screens_with_types(self, defs: list) -> dict[tuple[str, str], str]:
+        """Of what an upgrade proposes, the shared screens and the record types naming them that only fit together (a field
+        the type gains, and its screen shows): ``{(kind, id): the id they are proposed together under}``, so they are approved
+        as one. What fits what is in force is proposed alone, as any change is."""
+        from .hub import Invalid
+        changed = {(kind, did): src for kind, did, src in defs if kind in ("type", "screen")}
+
+        def fits(key) -> bool:
+            try:
+                self._check_source(*key, changed[key])
+            except Invalid:
+                return False
+            return True
+        sets: list[set] = []
+        for kind, did in changed:
+            named = remarks.loads(changed[kind, did]).get("screens") if kind == "type" else None
+            both = {("screen", sid) for sid in (named or {}).values()} & set(changed)
+            if both:
+                both.add((kind, did))
+                for other in [s for s in sets if s & both]:
+                    sets.remove(other)
+                    both |= other
+                sets.append(both)
+        together = [(ids.new("set-"), s) for s in sets if not all(map(fits, sorted(s)))]
+        return {key: tid for tid, s in together for key in s}

@@ -1,5 +1,6 @@
 """An upgrade is whole, or it did not happen: whichever of its transactions is lost, the database, the process that made it and one
-that opens after it are all as they were before (``CatalogMixin._definitions_change``), and made again it is whole.
+that opens after it are all as they were before (``CatalogMixin._definitions_change``), and made again it is whole: the definitions it
+changes are in force too.
 
 The organization: "harbour" with the modules kit and pump (tests/test_module_kept.py). Each upgrade brings a type, a group and new
 code; the overlay's attaches a connector too (tests/packs/connectors/beacon)."""
@@ -99,6 +100,7 @@ def test_a_module_upgrade(organization, mods, monkeypatch):  # noqa: F811
     hub.approve_module_code(M(hub, "lee"), "pump")
     hub = whole_or_not_at_all(state, monkeypatch, lambda h: h.upgrade_module(M(h, "kai"), "pump"))
     assert _says(hub) == "version 2" and hub.record_type("Valve") and "Pump hand" in groups(hub)
+    assert hub.record_type("Pump").field("note") and Hub(state).record_type("Pump").field("note")
 
 
 def test_a_module_that_goes(organization, monkeypatch):

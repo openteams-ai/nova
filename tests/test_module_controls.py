@@ -212,7 +212,7 @@ def test_a_definition_retired_in_the_browser_stays_retired_unless_the_module_cha
     view = modules_dir / "alpha" / "views" / "alpha-board.toml"
     view.write_text(view.read_text().replace("The module's", "The module's new words"))
     plan = firm.module_plan("alpha")
-    assert "view alpha-board" in plan["changed"] and "view alpha-board" not in plan["stays_retired"]
+    assert "view alpha-board" in plan["kept"] and "view alpha-board" not in plan["stays_retired"]   # proposed, for them to say
 
 
 def test_the_modules_page_offers_install_alone_only_to_the_owner_who_reviewed_it(firm, modules_dir):

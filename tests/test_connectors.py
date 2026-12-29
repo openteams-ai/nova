@@ -440,9 +440,8 @@ def test_a_connector_s_screens_go_in_before_the_types_that_name_them(tmp_path):
     again, out = upgraded("colour")
     assert out["added"] == ["screen beacon-intake", "type BeaconPing"] and out["proposed"] == []
     assert "colour" in again.screen_for(again.record_type("BeaconPing"), "create").fields
-    again, out = upgraded("tone")   # both change, and neither fits the other as it was: they are approved as one
-    [tid] = {again.db[again.KINDS[p["kind"]][0]].get(f"{p['id']}@{p['version']}")["together"] for p in out["proposed"]}
-    again.approve_together(M(again, owners[0]), tid)
+    again, out = upgraded("tone")   # both change, and neither fits the other as it was: they come into force as one
+    assert out["changed"] == ["screen beacon-intake", "type BeaconPing"] and out["proposed"] == []
     assert "tone" in again.screen_for(again.record_type("BeaconPing"), "create").fields
     (d / "screens" / "beacon-intake.json").rename(d / "screens" / "intake.json")
     (d / "screens" / "intake.json").write_text((d / "screens" / "intake.json").read_text().replace("beacon-intake", "intake"))

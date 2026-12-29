@@ -1,6 +1,6 @@
 """Shared screens in files (issue #592): a module, a connector or an organization's overlay ships them in ``screens/*.json``
-beside the record types that name them, and an upgrade treats one as it treats a type: a new one is in force at once, a
-changed one waits for a policy owner, and what the organization changed itself stays as it is, the new one beside it.
+beside the record types that name them, and an upgrade treats one as it treats a type: a new one and a
+changed one are in force with it, and what the organization changed itself stays as it is, the new one proposed beside it.
 
 The organization is "harbour" (``test_module_kept.py``); beside it the module loans, written here: a workshop that lends its
 tools, and mends them."""
@@ -69,7 +69,7 @@ def hub(tmp_path, mods):  # noqa: F811
 
 
 def upgrade(hub, mods, version, types=(LOAN,), screens=(INTAKE,)):  # noqa: F811
-    """What the module's next version waits for a policy owner with, as (kind, id)."""
+    """What the module's next version proposes, as (kind, id): what the organization has of its own is in its way."""
     ship(mods, version, types, screens)
     return {(p["kind"], p["id"]): p["version"] for p in _put_in(hub, "loans")["proposed"]}
 
@@ -122,12 +122,9 @@ def test_a_screen_s_remark_is_no_change_of_the_module(mods):  # noqa: F811
     assert definitions.meaning_digest(d) != before
 
 
-def test_an_upgrade_proposes_a_changed_screen_and_the_organization_s_own_stays(hub, mods):  # noqa: F811
+def test_an_upgrade_puts_a_changed_screen_in_force_and_the_organization_s_own_stays(hub, mods):  # noqa: F811
     wider = named(INTAKE, tab=[{"label": "Tool", "fields": ["item", "borrower", "note"]}])
-    got = upgrade(hub, mods, "2", screens=[wider])
-    assert got == {("screen", "loans-intake"): 2} and shown(hub) == ["item", "borrower"]
-    hub.approve(M(hub, "lee"), "screen", "loans-intake", 2)
-    assert shown(hub) == ["item", "borrower", "note"]
+    assert upgrade(hub, mods, "2", screens=[wider]) == {} and shown(hub) == ["item", "borrower", "note"] and in_force(hub) == 2
     # the organization turns it round for itself: the module's next one waits beside it
     ours = named(INTAKE, tab=[{"label": "Who", "fields": ["borrower", "item"]}])
     hub.approve(M(hub, "lee"), "screen", "loans-intake", hub.propose("screen", M(hub, "kai"), json.dumps(ours))["version"])
@@ -137,22 +134,27 @@ def test_an_upgrade_proposes_a_changed_screen_and_the_organization_s_own_stays(h
     assert shown(hub) == ["borrower", "item"] and in_force(hub) == 3
 
 
-def test_a_screen_and_a_type_that_need_each_other_are_approved_as_one(hub, mods):  # noqa: F811
+def test_a_screen_and_a_type_that_need_each_other_come_into_force_as_one(hub, mods):  # noqa: F811
+    assert upgrade(hub, mods, "2", [with_shelf(LOAN)], [with_shelf(INTAKE)]) == {}
+    assert shown(hub) == ["item", "borrower", "shelf"] and hub.record_type("Loan").field("shelf")
+    assert hub._owner_of("screen", "loans-intake") == "loans" and hub.module_plan("loans")["same"] == ["screen loans-intake", "type Loan"]
+
+
+def test_a_screen_and_a_type_that_need_each_other_and_wait_are_approved_as_one(hub, mods):  # noqa: F811
+    """The organization's own Repair is shown by the same screen, which can't ask for a shelf it doesn't have: the screen waits, and so does
+    the type that needs it."""
+    ours = named(LOAN, id="Repair", key="RP", label="Repair", plural="Repairs")
+    hub.approve(M(hub, "lee"), "type", "Repair", hub.propose("type", M(hub, "kai"), json.dumps(ours))["version"])
     got = upgrade(hub, mods, "2", [with_shelf(LOAN)], [with_shelf(INTAKE)])
-    assert set(got) == {("screen", "loans-intake"), ("type", "Loan")}
+    assert set(got) == {("screen", "loans-intake"), ("type", "Loan")} and shown(hub) == ["item", "borrower"]
+    note = hub.db.screen_versions.get(f"loans-intake@{got['screen', 'loans-intake']}")["note"]
+    assert "it does not fit with what the organization has of its own: Repair has no field 'shelf'" in note
+    hub.approve(M(hub, "lee"), "type", "Repair", hub.propose("type", M(hub, "kai"), json.dumps(named(ours, screens={})))["version"])
     [tid] = {hub.db[hub.KINDS[k][0]].get(f"{did}@{v}")["together"] for (k, did), v in got.items()}
     with pytest.raises(Invalid, match="they are approved together"):
         hub.approve(M(hub, "lee"), "type", "Loan", got["type", "Loan"])
     hub.approve_together(M(hub, "lee"), tid)
     assert shown(hub) == ["item", "borrower", "shelf"] and hub.record_type("Loan").field("shelf")
-    assert hub._owner_of("screen", "loans-intake") == "loans" and hub.module_plan("loans")["same"] == ["screen loans-intake", "type Loan"]
-
-
-def test_a_screen_and_a_type_that_fit_alone_are_approved_alone(hub, mods):  # noqa: F811
-    got = upgrade(hub, mods, "2", [named(LOAN, summary="A tool somebody took home.")], [named(INTAKE, title="Intake")])
-    assert set(got) == {("screen", "loans-intake"), ("type", "Loan")}
-    for (kind, did), v in got.items():
-        assert "together" not in hub.db[hub.KINDS[kind][0]].get(f"{did}@{v}")
 
 
 def test_one_the_organization_changed_is_never_approved_with_the_module_s_type(hub, mods):  # noqa: F811
@@ -164,13 +166,16 @@ def test_one_the_organization_changed_is_never_approved_with_the_module_s_type(h
     assert set(got) == {("screen", "loans-intake"), ("type", "Loan")}
 
 
-def test_going_back_from_an_upgrade_withdraws_what_was_proposed_as_one(hub, mods):  # noqa: F811
+def test_going_back_from_an_upgrade_proposes_as_one_what_came_into_force_as_one(hub, mods):  # noqa: F811
     repair = named(LOAN, id="Repair", key="RP", label="Repair", plural="Repairs")
     upgrade(hub, mods, "2", [LOAN, repair])
     upgrade(hub, mods, "3", [with_shelf(LOAN), with_shelf(repair)], [with_shelf(INTAKE)])
     got = hub.roll_back_module(M(hub, "kai"), "loans")
-    assert sorted((x["kind"], x["id"]) for x in got["withdrawn"]) == [("screen", "loans-intake"), ("type", "Loan"), ("type", "Repair")]
-    assert hub.db.type_versions.count({"status": "proposed"}) == 0 and got["proposed"] == []
+    assert sorted((x["kind"], x["id"]) for x in got["proposed"]) == [("screen", "loans-intake"), ("type", "Loan"), ("type", "Repair")]
+    [tid] = {x["together"] for x in got["proposed"]}
+    assert got["withdrawn"] == [] and shown(hub) == ["item", "borrower", "shelf"]
+    hub.approve_together(M(hub, "lee"), tid)
+    assert shown(hub) == shown(hub, "Repair") == ["item", "borrower"] and hub.record_type("Loan").field("shelf") is None
 
 
 def test_an_upgrade_s_new_types_find_their_screens_new_or_changed(hub, mods):  # noqa: F811
@@ -178,20 +183,15 @@ def test_an_upgrade_s_new_types_find_their_screens_new_or_changed(hub, mods):  #
     repair = named(LOAN, id="Repair", key="RP", label="Repair", plural="Repairs", screens={"create": "loans-bench"})
     assert upgrade(hub, mods, "2", [LOAN, repair], [INTAKE, bench]) == {}
     assert shown(hub, "Repair") == ["item", "note"] and in_force(hub, "loans-bench") == 1
-    # one that needs what the module changed on a screen in force goes in with it, as with a type
+    # one that needs what the module changed on a screen in force
     recall = named(with_shelf(LOAN), id="Recall", key="RC", label="Recall", plural="Recalls")
     assert upgrade(hub, mods, "3", [with_shelf(LOAN), repair, recall], [with_shelf(INTAKE), bench]) == {}
     assert shown(hub, "Recall") == shown(hub) == ["item", "borrower", "shelf"]
 
 
-def test_a_screen_a_new_version_drops_goes_once_no_type_shows_it(hub, mods):  # noqa: F811
+def test_a_screen_a_new_version_drops_goes_with_the_type_that_showed_it(hub, mods):  # noqa: F811
     plain = {k: v for k, v in LOAN.items() if k != "screens"}
-    got = upgrade(hub, mods, "2", [plain], [])
-    assert got == {("type", "Loan"): 2} and shown(hub) == ["item", "borrower"]   # as before, until the change is approved
-    hub.approve(M(hub, "lee"), "type", "Loan", 2)
-    assert shown(hub) is None and in_force(hub) == 1
-    upgrade(hub, mods, "3", [plain], [])
-    assert in_force(hub) is None
+    assert upgrade(hub, mods, "2", [plain], []) == {} and shown(hub) is None and in_force(hub) is None
 
 
 def test_removing_the_module_retires_its_screens_after_its_types(hub):
@@ -223,9 +223,7 @@ def test_an_overlay_ships_screens_and_replaces_a_module_s(tmp_path, mods):  # no
     hub.review_pack(M(hub, "lee"))
     got = hub.upgrade_pack(M(hub, "kai"))
     assert {"screen hand-in", "type Return"} <= set(got["added"]) and shown(hub, "Return") == ["item"]
-    rows = [hub.db[hub.KINDS[p["kind"]][0]].get(f"{p['id']}@{p['version']}") for p in got["proposed"]]
-    assert {p["id"] for p in got["proposed"]} == {"visit-desk", "Visit"} and len({r["together"] for r in rows}) == 1
-    hub.approve_together(M(hub, "lee"), rows[0]["together"])
+    assert got["changed"] == ["screen visit-desk", "type Visit"] and got["proposed"] == []
     assert shown(hub, "Visit") == ["item", "borrower", "shelf"]
 
 

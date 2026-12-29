@@ -5995,8 +5995,8 @@ class RecordPages:
                 ("code_names", "Your organization's own code names what is handed over: change it after the upgrade"),
                 ("new", "Arrive active"),
                 ("remarked", "Only their remarks or layout differ: put in force as they are, with no approval"),
-                ("changed", "Proposed, for another policy owner to approve"),
-                ("kept", "Proposed: the organization had changed these itself, so compare before approving"),
+                ("changed", "Changed: in force with the upgrade"),
+                ("kept", "Stay as the organization has them, for it changed or retired these itself: the module's text is proposed, for another policy owner to compare"),
                 ("pending", "Already proposed, waiting for approval"),
                 ("removed", "Retired: this version no longer has them"),
                 ("stays_retired", "Left retired: a policy owner retired these here, and the module has not changed them"),
@@ -6055,7 +6055,10 @@ class RecordPages:
                 if plan[key]:
                     lines = [self._grant_line(x) if key.startswith('grants_') else ' '.join(x) if isinstance(x, list) else x
                              for x in plan[key]]
-                    items = "".join(f"<li>{e(x)}</li>" for x in dict.fromkeys(lines))   # a writer's four tuples read as one
+                    # what a changed one changes is said here, to whoever reviews the version: the review is its approval
+                    says = hub.upgrade_impact(look, plan[key]) if key == "changed" else {}
+                    items = "".join(f"<li>{e(x)}" + ("<ul class='muted'>" + "".join(f"<li>{e(n)}</li>" for n in says[x]) + "</ul>" if says.get(x) else "")
+                                    + "</li>" for x in dict.fromkeys(lines))   # a writer's four tuples read as one
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
             buttons = ""
             seen = f'<input type="hidden" name="digest" value="{e(look.digest)}">'   # what is read here is what is signed for

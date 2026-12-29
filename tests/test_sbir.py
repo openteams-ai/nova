@@ -3339,7 +3339,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
 # ------------------------------------------------------------------------------- change control of the module's own work
 def test_a_changed_sbir_workflow_and_file_of_code_go_through_the_module_s_review_and_upgrade(tmp_path, monkeypatch):
     """The workflows, types and clock work are the module's: a change on disk is not run until a second policy owner has reviewed
-    it and the module is upgraded, and a changed workflow is then proposed, for the other owner to approve."""
+    it and the module is upgraded, which puts a changed workflow into force too."""
     import shutil
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
@@ -3366,7 +3366,7 @@ def test_a_changed_sbir_workflow_and_file_of_code_go_through_the_module_s_review
         again.upgrade_module(again.member(owners[1]), "sbir")
     again.approve_module_code(again.member(owners[0]), "sbir")
     out = again.upgrade_module(again.member(owners[1]), "sbir")
-    assert {(d["kind"], d["id"]) for d in out["proposed"]} == {("workflow", "sbir-batch")}   # proposed, for the other owner to approve
+    assert out["changed"] == ["workflow sbir-batch"] and out["proposed"] == []
     after = Hub(state)
     assert after.pack_problem is None and not after.module_problems and "sbir.tell" in after.pack.actions
     assert sbir_code(after).tell.REVIEWED_CHANGE is True

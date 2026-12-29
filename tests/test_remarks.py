@@ -302,7 +302,7 @@ def test_a_difference_in_layout_alone_is_no_change_either(hub, modules_dir):  # 
     assert hub.upgrade_module(M(hub, "lee"), "alpha")["proposed"] == []
 
 
-def test_an_upgrade_that_changes_what_a_type_says_is_still_proposed_for_approval(hub, modules_dir):  # noqa: F811
+def test_an_upgrade_that_changes_what_a_type_says_puts_it_in_force(hub, modules_dir):  # noqa: F811
     d = modules_dir / "alpha"
     t = d / "types" / "Alpha.toml"
     t.write_text('remark = "and a new field"\n' + t.read_text() + '\n[[field]]\nname = "size"\ntype = "string"\n')
@@ -311,10 +311,10 @@ def test_an_upgrade_that_changes_what_a_type_says_is_still_proposed_for_approval
     assert plan["changed"] == ["type Alpha"] and plan["remarked"] == []
     hub.approve_module_code(M(hub, "kai"), "alpha")
     out = hub.upgrade_module(M(hub, "lee"), "alpha")
-    assert [(p["kind"], p["id"]) for p in out["proposed"]] == [("type", "Alpha")]
-    assert hub._active_row("type", "Alpha")["version"] == 1                    # not in force until another owner approves
-    assert hub.db.type_versions.exists({"type_id": "Alpha", "status": "proposed"})
-    assert not installed(hub, "type.remarked")
+    assert out["changed"] == ["type Alpha"] and out["proposed"] == []          # its approval is the review of the version
+    assert hub._active_row("type", "Alpha")["version"] == hub.sealed_active("type", "Alpha") == 2 and hub.record_type("Alpha").field("size")
+    [ev] = hub.db.events.find({"action": "type.upgraded", "subject": "type:Alpha"})
+    assert ev["cause"] == hub.db.events.find_one({"action": "module.upgraded"})["seq"] and not installed(hub, "type.remarked")
 
 
 def test_what_the_organization_changed_is_still_held_for_review_when_the_module_only_remarked(hub, modules_dir):  # noqa: F811
@@ -428,7 +428,7 @@ def test_the_converter_turns_each_kind_of_comment_into_a_remark_and_changes_no_d
 
 
 # ------------------------------------------------------ the organization's own definitions, and text kept in step
-def test_an_organization_pack_upgrade_that_changes_only_remarks_puts_them_in_force_and_a_real_change_is_proposed(tmp_path, modules_dir):  # noqa: F811
+def test_an_organization_pack_upgrade_that_changes_only_remarks_puts_them_in_force_as_it_does_a_real_change(tmp_path, modules_dir):  # noqa: F811
     make_module(modules_dir, "alpha")
     root = make_root(tmp_path, ["alpha"], requires=["alpha"])
     (root / "types").mkdir()
@@ -445,8 +445,8 @@ def test_an_organization_pack_upgrade_that_changes_only_remarks_puts_them_in_for
     (root / "types" / "Gamma.toml").write_text('remark = "and one more field"\n' + own + '\n[[field]]\nname = "x"\ntype = "string"\n')
     h.review_pack(M(h, "lee"))
     out = h.upgrade_pack(M(h, "kai"))
-    assert out["remarked"] == [] and [(p["kind"], p["id"]) for p in out["proposed"]] == [("type", "Gamma")]
-    assert h._active_row("type", "Gamma")["version"] == 2
+    assert out["remarked"] == [] and out["changed"] == ["type Gamma"] and out["proposed"] == []
+    assert h._active_row("type", "Gamma")["version"] == 3 and h.record_type("Gamma").field("x")
 
 
 def test_the_words_set_for_a_type_keep_its_remarks_and_what_a_remark_says_is_never_taken_for_a_key():

@@ -835,8 +835,8 @@ titles, mentions, follows and live editing sessions, runs (done ones too), work 
 numbering series. What is history stays as it was (the track's events, the earlier versions of the records that pointed at
 them) and keeps resolving: a record read by the ref it had is found, `Hub.refs_of` lists the refs a record has had, the
 track queries of a record's history ask for all of them, and a type id that no longer exists answers as the type it became
-(the module's workflows, skills and views the version changed are proposed as any change is, for a second policy owner to
-approve; until then the active versions, which name the old type, work for the records they name). The pairs are kept (the
+(a workflow, skill or view the organization changed itself, which names the old type, works for the records it names until its
+new version is approved). The pairs are kept (the
 setting `type_renames`), so a second rename of the same type finds its way.
 
 The upgrade is refused while the old type belongs to another module, or there are records of the new type already. The
@@ -1215,9 +1215,9 @@ It names no record type. Each type that uses it says which of its names mean it,
 
 **In files**, a screen is `screens/<id>.json` in an overlay, a module or a connector (whose screen ids start with its own id and a
 dash); the base organization brings none, as it brings no types. An overlay replaces a module's by its id. When a unit is upgraded,
-a new screen is in force at once, with the types that name it, and a changed one is proposed. One the organization changed itself
-stays as it is, with the new one proposed beside it. A changed screen and a changed type that fit only each other (a new required
-field, and the create screen that shows it) are proposed together and approved as one. A screen the new version no longer has is
+a new screen and a changed one are in force with it, as the types that name them are. One the organization changed itself
+stays as it is, with the new one proposed beside it; a changed one that a type of the organization's own could not show is
+proposed too. A screen the new version no longer has is
 retired by the upgrade, or, while a type in force still shows it, by the next one.
 
 Code asks which screen has a name on a record in one place, `hub.screen_for(rt, name, rec)`; `hub.screens_of(rt, rec)` lists them all.

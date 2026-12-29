@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 
 from . import pack as packmod
 from . import remarks
+from .upgrades import COMPARE
 
 KIND_KEYS = {kind: key for key, (kind, _) in packmod.HAND_OVER.items()}   # "workflow" -> "workflows"
 
@@ -429,7 +430,7 @@ class HandOverMixin:
         elif self._changed_since(h, kind, did, row):
             version = next(m.version for m, *_ in h.install if m.id == mid)
             h.proposed.append({"kind": kind, "id": did, **self._propose(
-                kind, actor, did, src, f"The {mid} module {version} (the organization had changed this: compare before approving)",
+                kind, actor, did, src, f"The {mid} module {version} ({COMPARE})",
                 module=mid)})
         else:
             self._put_version(actor, kind, did, src, f"Installed with the {mid} module", mid, root, f"{kind}.installed")

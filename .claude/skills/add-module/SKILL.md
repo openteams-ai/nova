@@ -230,8 +230,9 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
 
 Raise `version`, add its line to the `remark`, rewrite `changes`. A type that still has records, or a workflow with work
 under way, cannot be removed by an upgrade. What the new version does to records the old one left is an `UPGRADES`
-entry in `pack.py`. Workflow versions already running keep running as they were. An upgrade proposes the changes to what
-was already installed; a module that builds on this one cannot be installed until a policy owner has approved them.
+entry in `pack.py`. Workflow versions already running keep running as they were. The changed definitions come into
+force with the upgrade, but for what the organization changed itself: that is proposed, and a module that builds on this one cannot be
+installed until a policy owner has approved or declined it.
 
 ## 8. Wire it in
 

@@ -4,6 +4,7 @@ lifecycle, one item per run, reassigned at each step; a lifecycle that loops (a 
 scheduled sweep, a reaction) start on their schedule or event and never move a state another workflow owns."""
 
 from builders import dms as dms_data
+import json
 import re
 import shutil
 
@@ -336,7 +337,7 @@ def earlier_dms(hub, tmp_path, monkeypatch):
     """The hub with an earlier version of document control installed, made from the files shipped today: its Document
     type does not name its workflow yet, and that workflow starts itself when a document is made
     (``record.created:Document``), as modules did before types named their workflows. Calling it puts today's files
-    in the modules directory, has them reviewed and upgrades to them: what that proposed, ``{(kind, id): version}``."""
+    in the modules directory, has them reviewed and upgrades to them: what became of its definitions."""
     from nova import pack as packmod
     shipped, d = packmod.MODULES_DIR / "dms", tmp_path / "modules" / "dms"
 
@@ -358,8 +359,7 @@ def earlier_dms(hub, tmp_path, monkeypatch):
     def upgrade():
         copy()
         hub.approve_module_code(M(hub, "amara"), "dms")
-        out = hub.upgrade_module(M(hub, "rana"), "dms")
-        return {(p["kind"], p["id"]): p["version"] for p in out["proposed"]}
+        return hub.upgrade_module(M(hub, "rana"), "dms")
     return upgrade
 
 
@@ -372,36 +372,25 @@ def _versions(hub, wid, ref):
     return [r["version"] for r in runs(hub, wid, ref)]
 
 
-def test_an_upgrade_hands_documents_over_type_first_and_work_under_way_keeps_its_version(hub, earlier_dms):
-    """Rule: an upgrade after which a record type names its workflow proposes both, and they are approved in order:
-    the workflow version that stops starting itself only after the type that names it (``Hub._check_hand_over``).
-    Between the two approvals the earlier version goes on starting itself, once per new record. When the workflow is
-    approved, a record nothing walks (its earlier run ended) is picked up where it is, once (``Hub.walk_unwalked``),
-    and a run under way keeps the version it started on: the version in force walks the record's next pass."""
+def test_an_upgrade_hands_documents_over_and_work_under_way_keeps_its_version(hub, earlier_dms):
+    """Rule: an upgrade after which a record type names its workflow puts both into force at once, for the workflow's version stops
+    starting itself (``Hub._check_hand_over``). A record nothing walks (its earlier run ended) is picked up where it is, once
+    (``Hub.walk_unwalked``), and a run under way keeps the version it started on: the version in force walks the record's next pass."""
     rana, amara = M(hub, "rana"), M(hub, "amara")
     ref, ended = _document(hub, "Cover rota"), _document(hub, "Sharps")
     old = open_run(hub, "dms-document", ref)  # the earlier version: started by its own event when a document is made
     was = open_run(hub, "dms-document", ended)
     hub.engine.cancel(rana, was["id"], "not written yet")  # nothing walks this one when the upgrade comes
-    proposed = earlier_dms()
-    assert set(proposed) == {("type", "Document"), ("workflow", "dms-document")}  # proposed: not in force yet
-    new = proposed[("workflow", "dms-document")]
-    assert not hub.record_type("Document").workflow and hub.workflow("dms-document")[1]["version"] == old["version"]
-    with pytest.raises(Invalid) as no:  # it would stop starting itself before its type starts it
-        hub.approve_workflow(amara, "dms-document", new)
-    assert "record type first" in str(no.value)
-    hub.approve(amara, "type", "Document", proposed[("type", "Document")])
-    # the type names the workflow, whose new version is not approved yet: the earlier one goes on starting itself
-    between = _document(hub, "Interim")
-    assert _versions(hub, "dms-document", between) == [old["version"]]
-    assert not runs(hub, "dms-document", ended, "running")
-    hub.approve_workflow(amara, "dms-document", new)
-    # the document nothing walked is picked up where it is, at the approval and once; work under way is left alone
+    out = earlier_dms()
+    assert out["changed"] == ["type Document", "workflow dms-document"] and out["proposed"] == []
+    new = hub.workflow("dms-document")[1]["version"]
+    assert hub.record_type("Document").workflow["id"] == "dms-document" and new == old["version"] + 1
+    # the document nothing walked is picked up where it is, at the upgrade and once; work under way is left alone
     picked = open_run(hub, "dms-document", ended)
     assert picked["version"] == new and picked["ctx"]["run"]["previous"] == was["id"]
     assert step_state(hub, picked, "revise") == "active"
     assert hub.walk_unwalked() == {}
-    assert _versions(hub, "dms-document", ref) == _versions(hub, "dms-document", between) == [old["version"]]
+    assert _versions(hub, "dms-document", ref) == [old["version"]]
     assert _versions(hub, "dms-document", _document(hub, "Rota")) == [new]  # a new one: started by its type, once
     # the run under way keeps its version, and finishes its review as it began
     hub.update_record(rana, ref, {"status": "review"})
@@ -418,15 +407,13 @@ def test_an_upgrade_hands_documents_over_type_first_and_work_under_way_keeps_its
     assert nxt["version"] == new and nxt["ctx"]["run"]["previous"] == old["id"]
 
 
-def test_rolling_back_an_approved_upgrade_proposes_the_earlier_versions_and_the_newer_runs_go_on(hub, earlier_dms):
-    """Rule: rolling back a module upgrade whose definitions were approved proposes again what was in force before
-    them (``Hub.roll_back_module``), for another policy owner to approve as any change. A document made in between
+def test_rolling_back_an_upgrade_proposes_the_earlier_versions_and_the_newer_runs_go_on(hub, earlier_dms):
+    """Rule: rolling back a module upgrade proposes again what was in force before its definitions
+    (``Hub.roll_back_module``), for another policy owner to approve as any change. A document made in between
     keeps the workflow it was made with, and its open run goes on, once the type in force no longer names it (#577);
     the earlier workflow, approved again, starts itself on new ones as it did."""
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    proposed = earlier_dms()
-    hub.approve(amara, "type", "Document", proposed[("type", "Document")])
-    hub.approve_workflow(amara, "dms-document", proposed[("workflow", "dms-document")])
+    earlier_dms()
     ref = _document(hub, "Cover rota")
     walk = open_run(hub, "dms-document", ref)  # walked by the newer version, started by its type
     for who in (hub.engine.automation_actor(walk), M(hub, "sam")):  # a person who is a policy owner rolls back
@@ -452,16 +439,23 @@ def test_rolling_back_an_approved_upgrade_proposes_the_earlier_versions_and_the_
     assert _versions(hub, "dms-document", _document(hub, "Interim")) == [got[("workflow", "dms-document")]]
 
 
-def test_rolling_back_an_upgrade_not_yet_approved_withdraws_what_it_proposed(hub, earlier_dms):
-    """Rule: rolling back a module upgrade none of whose definitions is approved yet withdraws what it proposed and
-    proposes nothing: the versions in force stay in force, and work under way goes on. A module never upgraded has
-    nothing to roll back."""
+def test_what_the_organization_changed_itself_stays_and_rolling_back_withdraws_what_was_proposed_beside_it(hub, earlier_dms):
+    """Rule: a type the organization changed itself stays as it is, the module's is proposed, and so is the workflow that only
+    fits with it. Rolling back the upgrade withdraws both and proposes nothing: the versions in force stay in force, and work
+    under way goes on. A module never upgraded has nothing to roll back."""
     rana, amara = M(hub, "rana"), M(hub, "amara")
     ref = _document(hub, "Cover rota")
     old = open_run(hub, "dms-document", ref)
     with pytest.raises(Invalid):
         hub.roll_back_module(rana, "dms")
-    proposed = earlier_dms()
+    ours = json.loads(hub._active_row("type", "Document")["source"])
+    ours["field"].append({"name": "shelf", "label": "Shelf"})
+    hub.approve(amara, "type", "Document", hub.propose("type", rana, json.dumps(ours))["version"])
+    out = earlier_dms()
+    proposed = {(p["kind"], p["id"]): p["version"] for p in out["proposed"]}
+    assert set(proposed) == {("type", "Document"), ("workflow", "dms-document")} and out["changed"] == []
+    assert "compare before approving" in hub._def_row("type", "Document", proposed["type", "Document"])["note"]
+    assert "approve the Controlled document record type first" in hub.db.workflow_versions.get(f"dms-document@{proposed['workflow', 'dms-document']}")["note"]
     back = hub.roll_back_module(rana, "dms")
     assert {(w["kind"], w["id"]): w["version"] for w in back["withdrawn"]} == proposed and not back["proposed"]
     for (kind, did), version in proposed.items():
@@ -470,7 +464,8 @@ def test_rolling_back_an_upgrade_not_yet_approved_withdraws_what_it_proposed(hub
         assert not hub.db[table].find_one({col: did, "status": "proposed"})
     with pytest.raises(Invalid):  # withdrawn: no longer there to approve
         hub.approve(amara, "type", "Document", proposed[("type", "Document")])
-    assert not hub.record_type("Document").workflow and hub.workflow("dms-document")[1]["version"] == old["version"]
+    assert not hub.record_type("Document").workflow and hub.record_type("Document").field("shelf")
+    assert hub.workflow("dms-document")[1]["version"] == old["version"]
     assert open_run(hub, "dms-document", ref)["id"] == old["id"]
     assert _versions(hub, "dms-document", _document(hub, "Interim")) == [old["version"]]  # started as it was
 

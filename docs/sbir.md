@@ -5,7 +5,7 @@ month, has an analyst agent measure each new topic against what the company has 
 month's batch, makes a complete submission for each topic the lead assigned: the analyst agent fills it field by field, the SME
 finishes it, management signs it off, document control releases it, and the lead submits it to the agency and records the agency's
 answer. Its types, workflows, skills, views, scheme, settings and code are the module's, held to the review every module is
-(docs/overlays.md); a changed workflow is proposed by the module's upgrade and approved like any other.
+(docs/overlays.md); a changed workflow comes into force with the module's upgrade, unless the organization changed it itself.
 
 ## What an organization brings
 
@@ -581,8 +581,9 @@ module's `sbir-...` and `sbir....`. Records, keys, history and signatures stay a
 document control's own go back to document control: private spaces are its own now, and a solicitation's page that changed is asked about by the module's `sbir-page-changed`
 (`SolicitationPage` says so, `instead_of`), while a watched page of any other kind gets document control's `dms-page-changed`.
 
-An overlay on a version before 52 also has steps of its own that no upgrade takes, because an upgrade adds groups, settings, code and new skills, and proposes changed workflows
-and types, but adds no agent. The versions below are the openteams overlay's.
+An overlay on a version before 52 also has steps of its own that no upgrade takes, because an upgrade adds groups, settings, code and new skills, and changed workflows
+and types, but adds no agent. The versions below are the openteams overlay's. Where a step says to approve what an upgrade proposed: Nova proposes only what the organization
+had changed itself, and puts the rest into force with the upgrade.
 
 What versions 47 to 49 need:
 

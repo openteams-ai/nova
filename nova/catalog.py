@@ -2000,8 +2000,8 @@ class CatalogMixin:
                            f"extend the core's, its own and those of the modules it requires")
         return out
 
-    def _descendant_problems(self, rt: schema.RecordType) -> list[str]:
-        """Each type under this one, read again under it as checked: a new version that one of them would no longer
+    def _descendant_problems(self, rt: schema.RecordType, but=()) -> list[str]:
+        """Each type under this one (``but`` these), read again under it as checked: a new version that one of them would no longer
         hold under is refused. The types under those are read the same way, under them."""
         # per thread: a type being checked in one is no reason for another, checking a text of its own, to pass it unread
         checking = self.__dict__.setdefault("_rechecking", threading.local()).__dict__.setdefault("types", set())
@@ -2012,7 +2012,7 @@ class CatalogMixin:
         try:
             table, col, _ = DEFINITIONS["type"]
             for row in self.db[table].find({"status": "active"}):
-                if row[col] == rt.id or self._extends_of(row["source"]) != rt.id:
+                if row[col] == rt.id or row[col] in but or self._extends_of(row["source"]) != rt.id:
                     continue
                 try:
                     schema.parse(row["source"], self, parent=rt)

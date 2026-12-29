@@ -1257,10 +1257,12 @@ def cmd_overlay_upgrade(args):
         _say_unread(out.get("unread"))
         for label in out.get("added", []):
             print(f"  added, active: {label}")
+        _say_changed(out)
         for new, n in (out.get("retyped") or {}).items():
             print(f"  kept as {new}: {n} record(s) of the type it had before")
         for d in out.get("proposed", []):
-            print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it)")
+            print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (the organization's own stays until a policy "
+                  f"owner other than you compares and approves it)")
     if done["waiting"]:
         print(f"{hub.connectors_wait(done['waiting'])}, then upgrade the overlay again")
 
@@ -1307,6 +1309,18 @@ def cmd_pack_status(args):
         _say_unread(web_access.unread_declared(p))  # what the files name, for whoever reviews or upgrades
         for r in hub.leave_out_plan(p):  # what the upgrade would retire: left out of the modules, still in force here
             print(f"  would {r['words']}")
+        plan = hub.overlay_plan(p)
+        _say_impact("  would put into force, changed: ", hub.upgrade_impact(p, plan.get("changed", [])))
+        for label in plan.get("kept", []):
+            print(f"  would leave the organization's own {label} as it is, and propose this version's")
+
+
+def _say_impact(before: str, impact: dict[str, list[str]]) -> None:
+    """What each changed definition of a version changes (``Hub.upgrade_impact``)."""
+    for label, notes in impact.items():
+        print(f"{before}{label}")
+        for note in notes:
+            print(f"      {note}")
 
 
 def _folder_not_used(state: dict) -> str:
@@ -1363,6 +1377,11 @@ def cmd_pack_upgrade(args):
     _say_pack_upgraded(hub, hub.upgrade_pack(_person(hub, args.as_member), _alone(hub, args)))
 
 
+def _say_changed(out: dict) -> None:
+    for label in out.get("changed", []):
+        print(f"  changed, in force: {label}")
+
+
 def _say_pack_upgraded(hub, out: dict) -> None:
     print(f"the organization pack {out['pack']} {out['version']} is in force. {RUNS_NOW}")
     if hub.overlay_state()["differs"]:
@@ -1382,9 +1401,10 @@ def _say_pack_upgraded(hub, out: dict) -> None:
               f"{given.get('agents', 0)} agent(s) now say the new names")
     for label in out.get("added", []):
         print(f"  added, active: {label}")
+    _say_changed(out)
     for d in out.get("proposed", []):
-        print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it; "
-              f"if the organization had changed it, compare before approving)")
+        print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (the organization's own stays until a policy owner "
+              f"other than you compares and approves it)")
     for label in out.get("retired", []):
         print(f"  retired: {label} (the organization leaves it out)")
     for r in out.get("in_flight", []):
@@ -1414,10 +1434,13 @@ def cmd_module_plan(args):
                       ("along", "upgraded with it: review it too"), ("code_names", "your code names what is handed over"),
                       ("new", "added, active"),
                       ("remarked", "remarks only: put in force, no approval"),
-                      ("changed", "proposed for approval"), ("kept", "proposed: the organization had changed it"),
+                      ("changed", "changed, in force with the upgrade"), ("kept", "stays the organization's own; proposed"),
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"),
                       ("roles", "new group"), ("data_classes", "new scheme"),
                       ("grants_added", "grant added"), ("grants_removed", "grant taken back")):
+        if key == "changed":
+            _say_impact(f"  {what:40} ", hub.upgrade_impact(hub.module_looked_at(args.name), plan[key]))
+            continue
         for x in plan[key]:
             print(f"  {what:40} {' '.join(x) if isinstance(x, list) else x}")
 
@@ -1432,8 +1455,9 @@ def cmd_module_upgrade(args):
     print(LIVE_HINT)
     for new, n in (out.get("retyped") or {}).items():
         print(f"  kept as {new}: {n} record(s) of the type it had before")
+    _say_changed(out)
     for p in out["proposed"]:
-        print(f"  proposed {p['kind']} {p['id']} v{p['version']}: another policy owner approves it")
+        print(f"  proposed {p['kind']} {p['id']} v{p['version']}: the organization's own stays until another policy owner approves this")
 
 
 def cmd_module_remove(args):
@@ -2014,7 +2038,7 @@ def main(argv=None):
     p = mo.add_parser("plan", help="how the version of a module there is to put in force differs from the one in force")
     p.add_argument("name")
     p.set_defaults(fn=cmd_module_plan, reads_only=True)
-    p = mo.add_parser("upgrade", help="run the module's new code; new definitions arrive, changed ones are proposed")
+    p = mo.add_parser("upgrade", help="put the module's new code and definitions into force; what the organization changed itself stays")
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "

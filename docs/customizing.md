@@ -1519,21 +1519,25 @@ nova module review --as rana dms
 nova module upgrade --as dr-amara dms
 ```
 
-New definitions arrive, and changed ones become proposals for a policy owner to approve. Raise `version` in
+The version's definitions, new and changed, come into force with the upgrade: the review of the version is their approval, so
+whoever reviews it reads what each changed one changes (`nova module plan`, the module's page, `nova overlay status`). A definition
+the organization changed or retired itself, or whose earlier change it declined, stays as it is; the version's text for it becomes a proposal, for a policy
+owner to compare and approve. A changed definition that only fits with such a proposal waits with it, and the upgrade says why. A
+version whose own definitions do not fit one another is refused, and nothing of it is left. Raise `version` in
 `pack.json` or `module.json` when you change one, and say what changed.
 
 A change of remarks, layout or format alone says the same thing, so it needs no approval and no new review. An upgrade that
 brings one puts it in force at once (a `<kind>.remarked` event on the track, `type.remarked` for a type), and so does an
 edit by a policy owner in the web editors (the type builder, the view canvas, the workflow editor, the type, view and block
 text editors): it is recorded as a `.remarked` version with no second owner, unless a proposal is already waiting on that
-definition. A real change is a proposal as ever. A review of a module or overlay covers what its definitions say (their data
+definition. A real change made there is a proposal as ever. A review of a module or overlay covers what its definitions say (their data
 without remarks) and the bytes of any other file (code, scripts), so converting a TOML overlay to JSON with `nova overlay
 convert` needs no new review, and earlier sign-offs and installs are still honoured when the files are unchanged or were
 converted with the same meaning.
 
 A module that changes how its records are worked can carry them across. Its `pack.py` may have `UPGRADES = {"id": fn(hub,
 actor)}`, run once as Nova, in batches, as an overlay's `scripts/upgrades.py` are (a function returns `None` while what it needs, such as a
-changed type, is not yet approved, and runs again after each approval); a module's own upgrades run when it is installed too (records an
+type the organization changed itself, is not yet approved, and runs again after each approval); a module's own upgrades run when it is installed too (records an
 earlier install left may be there), so each must be idempotent: it reads what is there and changes only what is not yet as the
 module has it. A workflow the module no longer has is refused while runs of it are
 under way, unless the new version says it replaces it: `"replaces": ["old-workflow"]` in `module` (each id begins with the
@@ -1553,10 +1557,10 @@ To bring a running hub up to an overlay that has gained modules, a connector and
 attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts what the connector brings):
 
 1. For each module the hub already has that moved on (`nova module list` says which wait, and `nova module plan <id>` what
-   each changes; here `dms`): `nova module review`, then `nova module upgrade` by another owner, and approve everything it
-   proposes (the changed types, workflows and views it lists) before going on, each by a policy owner other than the one who
+   each changes; here `dms`): `nova module review`, then `nova module upgrade` by another owner, and approve or decline what it
+   proposes (the types, workflows and views the organization had changed itself) before going on, each by a policy owner other than the one who
    upgraded. (The organization's owner may do both, with `--alone "<reason>"` on the command line or the reason on the page.)
-2. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`, and approve what it proposes the same
+2. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`, and settle what it proposes the same
    way. The overlay comes after those modules: it is read on the modules in force, and one that needs a newer version than
    the one in force is refused, saying which to upgrade first.
 3. For each module the overlay names that the hub does not have (`nova module list` shows what is installed), builds-on
@@ -1599,9 +1603,9 @@ their groups** (the overlay's groups are its own and stay; a removed module's sc
 a search open them (the page says the kind of record was taken out with its module) and nothing is written to them.
 
 A module's page says what installing or upgrading does: what it builds on and whether that runs, what arrives in force (an install
-puts everything in force at once and nothing waits for approval) or is proposed (an upgrade), the groups no one is in (with a form to put
+puts everything in force at once; an upgrade all but what the organization changed itself, which is proposed), what each change changes, the groups no one is in (with a form to put
 someone in each), and who installed it and who reviewed it (the list shows both). A definition two policy owners retired in the browser
-stays retired when a module upgrade comes: it is proposed again only if the module changed it. A module installed here that does not run
+stays retired when a module upgrade comes: it is proposed only if the module changed it. A module installed here that does not run
 is said on the home page, and on the record pages of its kinds.
 
 An overlay names the modules it runs the same way, in `requires` (`"requires": ["dms>=24", "visitors"]`): they are

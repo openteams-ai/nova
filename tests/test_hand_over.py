@@ -272,7 +272,7 @@ def test_what_was_handed_over_is_the_module_s_from_then_on(tmp_path, modules_dir
     assert h.overlay_overrides() == []   # Room is the rooms module's again, with what the desk module adds to it
     fields = {f["name"]: f.get("added_by") for f in remarks.loads(h._active_row("type", "Room")["source"])["field"]}
     assert set(fields) == {"name", "quiet"}
-    # the module's next version is an upgrade like any: nothing clashes, and what it changes is proposed
+    # the module's next version is an upgrade like any: nothing clashes, and what it changes comes into force with it
     ticket = {**TICKET, "summary": "What somebody asked the desk."}
     the_desk(modules_dir, ticket=ticket, version="2")
     plan = h.module_plan("desk")

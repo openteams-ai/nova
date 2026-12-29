@@ -1608,7 +1608,7 @@ def test_a_module_is_named_never_given_as_a_path(hub):
         install(hub, "../../tmp/evil")
 
 
-def test_an_upgrade_adds_what_is_new_and_proposes_what_changed(hub, mods):
+def test_an_upgrade_puts_what_is_new_and_what_changed_into_force(hub, mods):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     install(hub, "dms")
     defs.edit(mods / "dms" / "workflows" / "dms-document", lambda d: d.update(title="Reviewed: " + d["title"]))
@@ -1617,17 +1617,12 @@ def test_an_upgrade_adds_what_is_new_and_proposes_what_changed(hub, mods):
     plan = hub.module_plan("dms")
     assert "workflow dms-document" in plan["changed"] and "view dms-new-board" in plan["new"]
     assert plan["needs_review"] and not plan["reviewed_by"]
-    with pytest.raises(Denied):  # new definitions arrive active: someone else reviews the module first
+    with pytest.raises(Denied):  # its definitions come into force with it: someone else reviews the module first
         hub.upgrade_module(rana, "dms")
     hub.approve_module_code(amara, "dms")
     out = hub.upgrade_module(rana, "dms")
     assert hub.view("dms-new-board") is not None
-    assert not hub.workflow("dms-document")[0].title.startswith("Reviewed")  # proposed, not yet in force
-    p = next(x for x in out["proposed"] if x["id"] == "dms-document")
-    with pytest.raises(Denied):  # whoever upgraded does not also approve
-        hub.approve_workflow(rana, "dms-document", p["version"])
-    hub.approve_workflow(amara, "dms-document", p["version"])
-    assert hub.workflow("dms-document")[0].title.startswith("Reviewed")
+    assert hub.workflow("dms-document")[0].title.startswith("Reviewed") and out["proposed"] == []
 
 
 def test_an_upgrades_new_types_may_point_at_each_other_as_on_install(hub, mods):
@@ -1808,10 +1803,8 @@ def test_an_upgrade_retires_what_the_module_no_longer_has_and_keeps_what_others_
     plan = hub.module_plan("dms")
     assert f"view {vid}" in plan["removed"] and "type Document" in plan["changed"]
     hub.approve_module_code(amara, "dms")
-    out = hub.upgrade_module(rana, "dms")
+    hub.upgrade_module(rana, "dms")
     assert hub.view(vid) is None
-    p = next(x for x in out["proposed"] if x["id"] == "Document")
-    hub.approve(amara, "type", "Document", p["version"])
     assert hub.record_type("Document").label.startswith("Controlled")
     assert hub.record_type("Document").field("site")  # dms-site's field stayed on through dms's upgrade
 
@@ -1819,9 +1812,11 @@ def test_an_upgrade_retires_what_the_module_no_longer_has_and_keeps_what_others_
 def test_a_module_is_not_installed_while_one_it_builds_on_has_upgrade_changes_waiting_for_approval(hub, mods):
     """Rule: what a module adds goes on top of the version in force, so a proposal made before it can no longer be
     approved. Installing a module is refused, naming what to approve, while a module it builds on has proposals waiting
-    from its upgrade; once they are approved it installs."""
+    from its upgrade (of what the organization had changed itself); once they are approved it installs."""
     rana, amara = M(hub, "rana"), M(hub, "amara")
     install(hub, "dms")
+    ours = edited(hub._active_row("type", "Document")["source"], lambda d: d.update(label="Paper"))
+    hub.approve(amara, "type", "Document", hub.propose("type", rana, ours)["version"])
     defs.edit(mods / "dms" / "types" / "Document", lambda d: d.update(label="Controlled " + d["label"]))
     hub.approve_module_code(amara, "dms")
     (p,) = [x for x in hub.upgrade_module(rana, "dms")["proposed"] if x["id"] == "Document"]
@@ -2592,11 +2587,13 @@ def _firm_on_disk(tmp_path, monkeypatch, *, version=1, clients=0):
 
 
 def _upgrade_to_version_2(state, copy) -> int:
-    """Version 2 arrives; one partner reviews it and the other upgrades to it. Its changed Client type is proposed
+    """The organization changes its Client type itself; then version 2 arrives; one partner reviews it and the other upgrades to it. Its Client type is proposed
     (returned: the version the first partner may approve), and its scripts run from then on."""
     from nova.hub import Hub
-    _version_2_arrives(copy)
     hub = Hub(state)
+    ours = edited(hub._active_row("type", "Client")["source"], lambda d: d["field"].append({"name": "nickname", "label": "Nickname"}))
+    hub.approve(M(hub, "lee"), "type", "Client", hub.propose("type", M(hub, "pat"), ours)["version"])
+    _version_2_arrives(copy)
     hub.review_pack(M(hub, "lee"))
     (new,) = hub.upgrade_pack(M(hub, "pat"))["proposed"]
     assert (new["kind"], new["id"]) == ("type", "Client")
@@ -3184,9 +3181,8 @@ def test_a_run_names_its_customer_only_to_those_who_may_read_them(hub):
     assert name not in hub.run_title(meter, run) and name not in json.dumps(hub.engine.queue(meter))
 
 
-def test_a_reviewed_pack_change_to_a_screen_is_proposed_not_dropped(tmp_path, monkeypatch):
-    """A field added to a type in the pack is not lost on upgrade: it is proposed, and goes live once a policy
-    owner other than the one who upgraded approves it. A grant the hub held but the pack no longer gives goes."""
+def test_a_reviewed_pack_change_to_a_screen_is_in_force_with_it(tmp_path, monkeypatch):
+    """A field added to a type in the pack is there once the pack is upgraded. A grant the hub held but the pack no longer gives goes."""
     import shutil
     from nova import pack as packmod
     from nova.hub import Hub
@@ -3209,12 +3205,7 @@ def test_a_reviewed_pack_change_to_a_screen_is_proposed_not_dropped(tmp_path, mo
     hub.authz.write([("scheme:workshop-service", "viewer", "group:workshop-scheduler#member")])  # held, granted by nothing
     hub.review_pack(M(hub, "rana"))
     out = hub.upgrade_pack(M(hub, "amara"))
-    prop = next(d for d in out["proposed"] if d["kind"] == "type" and d["id"] == "Supplier")
-    hub = Hub(state)
-    assert "email" not in [f["name"] for f in hub.record_type("Supplier").fields]
-    with pytest.raises(Denied):
-        hub.approve(M(hub, "amara"), "type", "Supplier", prop["version"])
-    hub.approve(M(hub, "rana"), "type", "Supplier", prop["version"])
+    assert "type Supplier" in out["changed"] and out["proposed"] == []
     assert "email" in [f["name"] for f in Hub(state).record_type("Supplier").fields]
     assert not hub.can(M(hub, "scheduling-agent"), "viewer", "scheme:workshop-service")
 

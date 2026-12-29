@@ -798,10 +798,12 @@ def test_a_directive_that_says_the_old_names_still_withholds(hub):
 
 
 def test_a_module_s_own_rename_keeps_what_is_private_private(tmp_path, mods):
-    """The module renames the type itself (``replaces_types``): its papers' own types, which still name the old one until their new text
-    is approved, are under the new one meanwhile."""
+    """The module renames the type itself (``replaces_types``): a type of its papers that the organization changed, which still names the
+    old one until the module's text is approved, is under the new one meanwhile."""
     h = organization(tmp_path)
     refs = fill(h)
+    ours = {**remarks.loads(h._active_row("type", "Paper")["source"]), "summary": "What is written down."}
+    h.approve(M(h, "kai"), "type", "Paper", h.propose("type", M(h, "lee"), remarks.dumps(ours))["version"])
     was = may(h, refs.values())
     module(mods, "files", 2, schemes=[("dens", ["Room"]), ("papers", ["Box", "Paper"])],
            types=[place("Room", "Room", "RM", "dens"), box("Room"), paper("Room")], workflows=[flow("Room")], views=[view("Room")])
@@ -809,7 +811,8 @@ def test_a_module_s_own_rename_keeps_what_is_private_private(tmp_path, mods):
     doc = json.loads(path.read_text())
     path.write_text(json.dumps({**doc, "module": {**doc["module"], "replaces_types": {"Room": "Den"}}}))
     h.approve_module_code(M(h, "kai"), "files")
-    h.upgrade_module(M(h, "lee"), "files")
+    out = h.upgrade_module(M(h, "lee"), "files")
+    assert [p["id"] for p in out["proposed"]] == ["Paper"] and "type Box" in out["changed"]
     assert remarks.loads(h._active_row("type", "Paper")["source"])["owner"] == ["Den", "Box"]
     assert may(h, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
 
