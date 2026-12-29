@@ -269,7 +269,8 @@ def test_an_office_file_is_framed_when_collabora_is_set_up_for_who_may_edit_it_t
     content = _content(page)
     frame = f"/records/{ref}/office/file/{blob}?embed=1"   # a draft the person may edit: the embedded view is the editable one
     assert f'<iframe class="doc-frame doc-office" src="{frame.replace("&", "&amp;")}" title="Visitors.odt"' in content
-    assert "Open" in content and "Edit together" in content  # the buttons beside it stay
+    assert ">Full screen</a>" in content and ">Download</a>" in content and ">Edit document</a>" not in content  # beside it; the way in is at the top
+    assert f'href="/records/{ref}/office/file/{blob}">Edit document</a>' in page
     assert content.count("<b>Visitors.odt</b>") == 1  # the file is listed once
     details = page.split('class="rec-tab"', 1)[1]
     assert "Visitors.odt" not in details.split("</table>", 1)[0]  # and not again among the values
@@ -287,7 +288,7 @@ def test_an_office_file_is_framed_when_collabora_is_set_up_for_who_may_edit_it_t
     # one who may only read it sees it framed too, read only, without the editing button
     reader = _page(app, f"/records/{ref}", "jo")[2].decode()
     seen = _content(reader)
-    assert "doc-office" in seen and "Edit together" not in seen
+    assert "doc-office" in seen and "Edit document" not in reader and ">Read full screen</a>" in reader
     assert f"/office/file/{blob}?view=1&amp;embed=1" in seen
     assert "permission=readonly" in _page(app, f"/records/{ref}/office/file/{blob}?view=1&embed=1", "jo")[2].decode()
 
@@ -315,7 +316,7 @@ def test_the_frame_is_kept_from_taking_focus_and_skip_links_stand_before_and_aft
 
 def test_back_from_the_editor_the_embedded_view_opens_the_file_as_it_is_now(docs, mock_cool, monkeypatch):
     """An address drawn before the editor saved names the file as it was: it is sent to the record's file now, whichever
-    way it came (a page left open, the way back from "Edit together")."""
+    way it came (a page left open, the way back from its own page)."""
     from dmslib import collabora as cool
     hub, ref, blob = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)

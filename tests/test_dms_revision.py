@@ -503,7 +503,7 @@ def test_an_earlier_revision_s_page_shows_its_office_file_in_the_read_only_viewe
     code, _, page = _page(app, f"/records/{d}/revisions/{older}", "sam")
     page = page.decode()
     viewer = f"/records/{d}/office/file/{first}?view=1&amp;revision={older}"
-    assert code == 200 and viewer in page and f"{viewer}&amp;embed=1" in page and "Edit together" not in page
+    assert code == 200 and viewer in page and f"{viewer}&amp;embed=1" in page and "Edit document" not in page
     code, _, editor = _page(app, f"/records/{d}/office/file/{first}?revision={older}", "sam")   # no view=1 asked
     editor = editor.decode()
     assert code == 200 and "permission=readonly" in editor and "Revision 1: read only." in editor

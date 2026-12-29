@@ -1089,7 +1089,7 @@ class RecordPages:
             href = f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}/files/{a['blob']}"
             viewer = hooks.viewer_for(self.hub.pack, name, str(a.get("contentType") or ""))  # a module's, or the office editor
             office = hooks.ask(viewer[0], "buttons", "", self, rec, a, kind=str) if viewer else ""
-            return f'<a href="{e(href)}">{e(name)}</a>{kb}{office}'
+            return f'<a href="{e(href)}">{e(name)}</a>{kb}{self._ways_html(self.file_ways(rec, a))}{office}'
         url = str(a.get("url") or "")
         if re.match(r"https?://", url):
             return f'<a href="{e(url)}" rel="noopener noreferrer">{e(name if a.get("name") else url)}</a>'
@@ -3626,7 +3626,7 @@ class RecordPages:
         return rows
 
     def _draft_beside(self, me, rt, rec: dict, ref: str, st, unseen, name: str, writes: bool,
-                      used: dict | None = None, changes: bool = False) -> str:
+                      used: dict | None = None, changes: bool = False, main: tuple | None = None) -> str:
         """The revision being written, beside the one in force (a released document's draft): what is changing and who
         keeps it, and its own file for the people who write it: they work on that file. A reader is given the file of the
         revision in force above (``Hub.read_file``). ``changes`` (they write it, or have work on it, as the approver
@@ -3639,7 +3639,7 @@ class RecordPages:
         rows += self._draft_changes(rt, rec, used, unseen, values) if changes and used else ""
         note = ("" if writes else f'<p class="muted">Until it is {e(lc["in_use"])}, everyone works from the '
                                   f'{e(lc["in_use"])} revision above.</p>')
-        file = self.files_html(me, rt, rec, ref, unseen) if writes else ""
+        file = self.files_html(me, rt, rec, ref, unseen, main=main) if writes else ""
         said = f'<p class="muted">Saved {self._at((rec.get("meta") or {}).get("lastUpdated", ""))}.</p>'
         return (f'<section class="card draft-beside" aria-label="{e(name)}"><h3>{e(name)}</h3>{said}{note}'
                 + (f'<table class="kv">{rows}</table>' if rows else "") + file + '</section>')
@@ -3660,33 +3660,66 @@ class RecordPages:
         return [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"]) and f.get("show", True) is not False
                 and f.get("attach", True) and schema.written_by(rt, f) == "anyone"]
 
+    # the ways into a file, best first: what its button at the top of the page says, and what a link beside the file says
+    WAYS = {"edit": ("Edit document", "Edit document"), "comment": ("Comment in the document", "Comment in the document"),
+            "read": ("Read full screen", "Full screen")}
+
+    def file_ways(self, rec: dict, a: dict) -> dict[str, str]:
+        """The ways into a file of a record this reader has, on a page of its own: what its viewer gives (``"ways"`` in
+        nova/hooks.py: "edit", "comment", "read"), each an address of Nova's; a PDF is read at its own address."""
+        name, ctype = str(a.get("name") or a.get("title") or "file"), str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
+        found = hooks.viewer_for(self.hub.pack, name, ctype)
+        got = (hooks.ask(found[0], "ways", {}, self, rec, a, kind=dict) if found else {"read": self._file_href(rec, a)} if ctype == "application/pdf" else {})
+        return {k: got[k] for k in self.WAYS if isinstance(got.get(k), str) and re.match(r"/(?!/)", got[k])}
+
+    @staticmethod
+    def _file_href(rec: dict, a: dict) -> str:
+        return f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}/files/{a['blob']}"
+
+    def _ways_html(self, ways: dict[str, str], but: str = "") -> str:
+        """The ways into a file, as links beside it (``but``: the one at the top of the page, said there)."""
+        return "".join(f' <a href="{e(at)}">{self.WAYS[k][1]}</a>' for k, at in ways.items() if k != but)
+
+    def main_file(self, rt, recs: list[dict], unseen=()) -> tuple[str, str, str] | None:
+        """The one way into a record's file its page offers at its top: (the file, the way, its address), or None. Of its files,
+        in the order they are shown (``recs``: a draft before the revision in force), the first the reader may edit, else
+        comment in, else read full screen."""
+        held = [(a["blob"], self.file_ways(rec, a)) for rec in recs for _, a in self._files_of(rt, rec, unseen)]
+        return next(((blob, k, ways[k]) for k in self.WAYS for blob, ways in held if k in ways), None)
+
+    def _files_of(self, rt, rec: dict, unseen=()):
+        """(field, attachment) for each file a record holds, in the order its page shows them (but for one Details links: ``_linked_file``)."""
+        for f in rt.fields:
+            if f["type"] != "attachment" or f.get("show", True) is False or f in unseen or self._linked_file(rt, f):
+                continue
+            for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))):
+                for a in (v if isinstance(v, list) else [v]):
+                    if isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{64}", str(a.get("blob") or "")):
+                        yield f, a
+
     IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
     def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None,
-                   attach_below: bool = False) -> str:
+                   attach_below: bool = False, main: tuple | None = None, said: str = "") -> str:
         """The record's files, shown in its page (but for one Details links: ``_linked_file``): a PDF in a frame (the file's own address, which serves a PDF inline),
         an image as an image, an office file in its viewer's frame (``VIEWERS`` in nova/hooks.py: the one the person may edit when they may
         edit it, else a read only one; where there is a viewer and it can show the file, else a box with its name, its size and
-        a link to download it, with the viewer's ``without`` words), any other file as such a box. Each file once. Nothing for a
+        a link to download it, with the viewer's ``without`` words), any other file as such a box. Each file once, with the ways
+        into it but the one at the top of the page (``main``: ``main_file``); ``said`` (why it is not edited) beside the first
+        one's name. Nothing for a
         record that holds none, unless ``waiting`` is given (a sentence on who it waits for, "" for none: the record
         page gives none, as its workflow strip says who it waits for once): then a box in place of its main file (the
         first of its attachment fields) says it is not here yet, and where the person attaches it (``attach_below``: the
         Attach form is under the page's Details tab, which is the only place a file is attached from)."""
-        out = []
-        main = None
-        for f in rt.fields:
-            if f["type"] != "attachment" or f.get("show", True) is False or f in unseen or self._linked_file(rt, f):
-                continue
-            main = main or f
-            for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))):
-                for a in (v if isinstance(v, list) else [v]):
-                    if isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{64}", str(a.get("blob") or "")):
-                        out.append(self._file_slot(rec, a) + self._unread_html(rec, a))
-        if not out and waiting is not None and main is not None:
+        out = [self._file_slot(rec, a, main[1] if main and main[0] == a["blob"] else "", "" if n else said) + self._unread_html(rec, a)
+               for n, (_, a) in enumerate(self._files_of(rt, rec, unseen))]
+        field = next((f for f in rt.fields if f["type"] == "attachment" and f.get("show", True) is not False and f not in unseen
+                      and not self._linked_file(rt, f)), None)
+        if not out and waiting is not None and field is not None:
             who = (f'<p>{waiting}</p>' if waiting else
                    '<p class="muted">Whoever may edit it attaches the file with Attach, on the Details tab below.</p>'
                    if attach_below and self._may_write_rec(me, rt, rec)
                    else '<p class="muted">Nobody has attached it yet.</p>')
-            out.append(f'<figure class="rec-file rec-file-box rec-file-wait"><p><b>{e(main["label"])}</b></p>'
+            out.append(f'<figure class="rec-file rec-file-box rec-file-wait"><p><b>{e(field["label"])}</b></p>'
                        f'<p class="muted">It is not here yet.</p>{who}</figure>')
         return f'<section class="rec-files" aria-label="Its file">{"".join(out)}</section>' if out else ""
 
@@ -3707,17 +3740,19 @@ class RecordPages:
                 f"search and agents don't see them. Last tried {e(clock.shown(note['at'], self.hub.engine.zone()))}.</p>"
                 f'<button class="btn secondary small">Try again</button></form>')
 
-    def _file_slot(self, rec: dict, a: dict) -> str:
-        """One file of the record, shown (``files_html``)."""
+    def _file_slot(self, rec: dict, a: dict, top: str = "", said: str = "") -> str:
+        """One file of the record, shown (``files_html``). ``top``: the way into it that is the button at the top of the page. ``said``:
+        a sentence beside its name."""
         name = str(a.get("name") or a.get("title") or "file")
         ctype = str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
-        href = (f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}"
-                f"/files/{a['blob']}")
+        href = self._file_href(rec, a)
         size = a.get("size")
         kb = f' <span class="muted">{max(1, round(size / 1024))} KB</span>' if isinstance(size, int) else ""
         found = hooks.viewer_for(self.hub.pack, name, ctype)  # what shows this kind of file in a frame: a module's viewer
         viewer = found[0] if found and found[1] in (found[0].get("shown") or found[0]["extensions"]) else None
-        head = (f'<p class="rec-file-head"><b>{e(name)}</b>{kb} <a href="{e(href)}" download>Download</a>')
+        note = hooks.ask(found[0], "buttons", "", self, rec, a, kind=str) if found else ""
+        head = (f'<p class="rec-file-head"><span><b>{e(name)}</b>{kb}</span>{note}{said and f"<span>{said}</span>"}<span class="rec-file-ways">'
+                f'{self._ways_html(self.file_ways(rec, a), top)} <a href="{e(href)}" download>Download</a></span>')
         if ctype == "application/pdf":
             return (f'<figure class="rec-file">{head}</p><iframe class="doc-frame" src="{e(href)}" title="{e(name)}" '
                     f'loading="lazy"></iframe></figure>')
@@ -3728,12 +3763,11 @@ class RecordPages:
             if src is None:  # the viewer failed: the file is there to download
                 return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
             if src:
-                buttons = hooks.ask(viewer, "buttons", "", self, rec, a, kind=str)
                 n = next(_IDS)
                 # the frame takes focus only on a click, or on Enter on "Work in the document" (the page's script holds it
-                # inert until then); a link before it and one after it skip it
+                # inert until then); a link before it and one after it skip it, all of them seen only when the keyboard is on them
                 refused = hooks.ask(viewer, "refused", "", self, rec, a, kind=str)
-                return (f'<figure class="rec-file" data-doc>{head}{buttons}</p>{refused}'
+                return (f'<figure class="rec-file" data-doc>{head}</p>{refused}'
                         f'<p class="doc-skip"><a href="#doc-end-{n}">Skip the document</a> '
                         f'<button type="button" class="btn secondary" data-doc-work hidden>Work in the document</button></p>'
                         f'<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(src)}" '
@@ -3741,9 +3775,8 @@ class RecordPages:
                         f'</div><p class="doc-skip"><a href="#tabs">Skip the document</a></p><span id="doc-end-{n}"></span></figure>')
             return (f'<figure class="rec-file rec-file-box">{head}</p><p class="muted">'
                     f'{e(viewer.get("without") or "Download the file to read it.")}</p></figure>')
-        if found:  # a kind its viewer does not frame here (an old .ppt, .doc or .xls): only its buttons, to open it on its own page
-            buttons, refused = (hooks.ask(found[0], k, "", self, rec, a, kind=str) for k in ("buttons", "refused"))
-            return f'<figure class="rec-file rec-file-box">{head}{buttons}</p>{refused}</figure>'
+        if found:  # a kind its viewer does not frame here (an old .ppt, .doc or .xls): only the ways to open it on its own page
+            return f'<figure class="rec-file rec-file-box">{head}</p>{hooks.ask(found[0], "refused", "", self, rec, a, kind=str)}</figure>'
         return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
 
     def post_override(self, req, rtype, rid):
@@ -4067,6 +4100,7 @@ class RecordPages:
         edit_btn = ""  # the header's one action row (``header_actions``)
         rail: list = []
         notes: list[str] = []  # what it is, as it stands: under the workflow strip, where it is read first
+        not_edited = ""  # why its state keeps it from being edited
         graphs = self._graph_panels(me, rt, rec, ref) if rt.graphs and not (gone and gone.get("whole")) else ""
         final = locked and schema.sealed(rt, st)
         if final and not editing:
@@ -4081,8 +4115,7 @@ class RecordPages:
                          + f'{reverse}</p></div>')
         elif locked and not editing and not lock_said:  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
-            notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
-                         f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}</p></div>')  # the status's words
+            not_edited = f'{e(self._a_label(rt))} that is <b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}'  # the status's words
         stopped = hub.modules_not_running()
         owning = hub._owner_of("type", rtype) if stopped else None
         if owning in stopped:  # the module this kind of record comes from does not run: its work and actions are stopped
@@ -4214,9 +4247,19 @@ class RecordPages:
 
         # the workflow strip, with the moves a person may make on it
         strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if rt.stages else ""
+        # who writes or works on a revision is given its file first, then the one in force (``Hub.sees_draft``)
+        drafted = bool(used) and (may_write or self._holds_work_on(me, ref))
+        main = self.main_file(rt, [rec, face] if drafted and not editing else [face], unseen)
+        holds_file = bool(main) or any(True for _ in self._files_of(rt, face, unseen))
+        if not_edited and (is_page or not holds_file or used and drafted):  # said beside its file, where the file is what the page shows
+            notes.insert(1 if gone_note else 0, f'<div class="flash info"><p>{not_edited}</p></div>')
+            not_edited = ""
+        if main and main[1] == "read" and (editable or lp.get("edit")):  # there is more to do here than read it: that is beside the file
+            main = None
         edit_btn = self.header_actions(me, rt, ref, rec, url, parts, editable=editable, change_kind=change_kind,
                                        aside=parts["set_aside"], edit_live=lp.get("edit"), add=self.add_control(adds, also=also),
-                                       sign=not sigs and not retired and self.may_sign(me, rt, rec, ref, st))
+                                       sign=not sigs and not retired and self.may_sign(me, rt, rec, ref, st),
+                                       file=main, holds_file=holds_file)
         if someone:
             edit_btn = member["settings"] + edit_btn
         if says:
@@ -4250,17 +4293,16 @@ class RecordPages:
         # a record with no file yet gets a box saying so (a page's text is its content); who it waits for is said once,
         # in the strip (or beside the title where there is none), never again in the box
         waiting = None if is_page else ""
-        drafted = bool(used) and (may_write or self._holds_work_on(me, ref))  # ``Hub.sees_draft``: theirs is the draft's file too
         if used and not editing and drafted:  # writing or working on the revision: its file leads, the one in force is folded under it
-            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted))
-            in_force_file = self.files_html(me, rt, face, ref, unseen)
+            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted, main=main))
+            in_force_file = self.files_html(me, rt, face, ref, unseen, main=main)
             if in_force_file:
                 content.append(f'<details class="in-force-file"><summary>The {e(lc["in_use"])} revision, in force now'
                                f'</summary>{in_force_file}</details>')
         else:
-            content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting, attach_below=bool(attach)))
+            content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting, attach_below=bool(attach), main=main, said=not_edited))
             if used and not editing:  # the revision being written, beside the one in force
-                content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted))
+                content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted, main=main))
         if lead:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')

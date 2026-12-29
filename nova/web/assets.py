@@ -7944,12 +7944,15 @@ ol.wfs-stages{margin:12px 0}
 .rec-page>.prose{max-width:820px}
 .rec-toc{border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px;max-width:820px}.rec-toc>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .rec-files{display:flex;flex-direction:column;gap:16px}
-.rec-file{margin:0}.rec-file-unread{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:8px}.rec-file-unread p{margin:0}
-.rec-file-head{margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.rec-file{margin:0;position:relative}.rec-file-unread{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:8px}.rec-file-unread p{margin:0}
+.rec-file-head{margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;color:var(--subtle)}.rec-file-ways{display:flex;flex-wrap:wrap;gap:4px 16px;margin-left:auto}
+.rec-file-head b{font-weight:400}.rec-file-ways a{color:var(--subtle);text-decoration:none}.rec-file-ways a:hover{color:var(--fg);text-decoration:underline}
 .doc-frame{display:block;width:100%;height:78vh;min-height:420px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
 .doc-image{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius-sm)}
 .rec-file-box{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sunken);padding:12px 16px}.rec-file-box p{margin:0}.rec-file-box p+p{margin-top:4px}
-.doc-skip{margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:var(--fs-2,14px)}
+/* the ways past the frame, and into it, are for the keyboard: over the frame while one has the focus, and out of sight else */
+.doc-skip{position:absolute;z-index:3;margin:8px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:var(--fs-2,14px);background:var(--surface);border-radius:8px;box-shadow:inset 0 0 0 1px var(--border),var(--shadow-overlay)}
+.doc-skip:not(:focus-within){width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}
 .doc-wrap{position:relative}.doc-wrap:not(.active) .doc-frame{cursor:pointer}
 .doc-wrap:not(.active)::after{content:"Click to work in the document";position:absolute;right:12px;bottom:12px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--sunken);border:1px solid var(--border);font-size:var(--fs-1,12px);color:var(--subtle);pointer-events:none}
 .in-force-file{border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px}.in-force-file>summary{cursor:pointer;color:var(--subtle);font-size:var(--fs-2,14px)}.in-force-file[open]>summary{margin-bottom:8px}
@@ -7981,7 +7984,9 @@ RECHEAD_CSS = r"""
 .rl-more>summary:hover{color:var(--fg)}.rl-more[open]{flex-basis:100%}
 .rl-rest{display:flex;flex-wrap:wrap;gap:4px 24px;margin:4px 0 0}.rl-rest>div{display:inline-flex;gap:4px;min-width:0}.rl-rest dd{margin:0;overflow-wrap:anywhere}
 .rec-alert{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0 0}
-.record .pagehead~.restriction{margin:12px 0 0}.record .rec-page:empty{margin:0 0 24px}
+.record .pagehead~.restriction{margin:12px 0 0}.record .rec-page:empty{margin:0 0 8px}
+/* what is so and asks nothing of anyone (it is in review, so not edited) is plain text: colour is for what needs attention */
+.record>.flash.info{margin:0 0 4px;padding:0;background:none;color:var(--subtle)}.record>.flash.info::before{content:none}
 .record :is(.wf-strip,.rec-line,.rec-alert,.pagehead,.waiting-now)+*{margin-top:16px}
 /* a badge is a pill in plain words; a state that needs nothing is plain text, on a record's page only */
 :is(.record,.held) :is(.loz,.flag,.risk-low,.risk-medium,.risk-high,.flag-normal,.flag-abnormal,.flag-critical,.badge){padding:0 8px;border-radius:999px;font-weight:500;text-transform:none;letter-spacing:0}

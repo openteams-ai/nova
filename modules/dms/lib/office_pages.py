@@ -1,4 +1,4 @@
-"""Office documents in Collabora Online: the record page's Open and Edit together buttons, the editor page, blank
+"""Office documents in Collabora Online: the record page's ways into a file, the editor page, blank
 documents, and the WOPI endpoints Collabora calls (``wopi.py`` does the work). ``editor.py`` registers them.
 
 Nothing here shows unless ``NOVA_COLLABORA_URL`` is set and Collabora's discovery answers.
@@ -218,35 +218,39 @@ class OfficePages:
                 return f
         return None
 
-    def office_buttons(self, rec: dict, a: dict) -> str:
-        """Open and Edit together beside an office attachment on its record's page; nothing when Collabora is not
+    def _office_at(self, rec: dict, a: dict) -> tuple[dict, str, str] | None:
+        """(the field an office attachment is in, its extension, the address of its editor page), or None: Collabora is not
         configured, cannot be reached, or does not open this kind of file."""
-        if not self.wopi or not rec.get("id") or not rec.get("resourceType"):
-            return ""
-        me = self.app.reader()
+        if not self.wopi or not rec.get("id") or not rec.get("resourceType") or not self.app.reader():
+            return None
         ext = lib.collabora.extension(str(a.get("name") or ""), str(a.get("contentType") or ""))
-        if not me or not ext or not self.office_ready():
-            return ""
-        view, edit = self.collabora.action(ext, "view"), self.collabora.action(ext, "edit")
-        if not view and not edit:
-            return ""
+        if not ext or not self.office_ready() or not (self.collabora.action(ext, "view") or self.collabora.action(ext, "edit")):
+            return None
         rt = self.hub.record_type(rec["resourceType"])
         f = self._office_field_of(rt, rec, a["blob"]) if rt else None
-        if not f:
-            return ""
-        ref = f"{rec['resourceType']}/{rec['id']}"
-        self.wopi.settle(ref)
-        base = f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}/office/{f['name']}/{a['blob']}"
-        out = [f'<a class="btn secondary" href="{e(base)}?view=1">Open</a>']
-        if edit and self.wopi.may_edit(me, rec, f["name"], name=str(a.get("name") or ""), ctype=str(a.get("contentType") or "")):
-            out.append(f'<a class="btn primary" href="{e(base)}">Edit together</a>')
-        note = self._unsigned_note(me, ref, f, a["blob"])
-        return (' <span class="office-actions" style="display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle">'
-                + "".join(out) + "</span>" + (f' <span class="lozenge">{e(note)}</span>' if note else ""))
+        return (f, ext, f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}/office/{f['name']}/{a['blob']}") if f else None
+
+    def office_ways(self, rec: dict, a: dict) -> dict[str, str]:
+        """The ways into an office file on its own page, by what the reader does there: "edit" it, "comment" in it (a document
+        in review, for whoever has the review: only comments are kept) and "read" it."""
+        at = self._office_at(rec, a)
+        if not at:
+            return {}
+        f, ext, base = at
+        self.wopi.settle(f"{rec['resourceType']}/{rec['id']}")
+        edits = self.collabora.action(ext, "edit") and self.wopi.may_edit(
+            self.app.reader(), rec, f["name"], name=str(a.get("name") or ""), ctype=str(a.get("contentType") or ""))
+        return {**({"comment" if self.wopi.comment_state(rec) else "edit": base} if edits else {}), "read": f"{base}?view=1"}
+
+    def office_note(self, rec: dict, a: dict) -> str:
+        """What is said beside an office file's name: that it was edited since it was signed."""
+        at = self._office_at(rec, a)
+        note = self._unsigned_note(self.app.reader(), f"{rec['resourceType']}/{rec['id']}", at[0], a["blob"]) if at else ""
+        return f' <span class="lozenge">{e(note)}</span>' if note else ""
 
     def office_embed_src(self, rec: dict, a: dict) -> str:
         """Where a record's page frames an office file (its editor page with only the document in it: ``?embed=1``).
-        The frame is the editable one when the reader may edit this file (the same check as Edit together: the
+        The frame is the editable one when the reader may edit this file (the same check as ``office_ways``: the
         permission, the record not locked, the field an office one, and the file the record holds now), else a read only
         one (``&view=1``); empty when Collabora is not configured, cannot be reached, or does not open this kind of
         file."""

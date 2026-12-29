@@ -2691,7 +2691,7 @@ def web(firm):
 
 
 def test_the_word_document_is_shown_and_edited_on_the_page_and_no_topics_table_is_left_to_edit(firm, monkeypatch):
-    """With Collabora set up, the batch's page frames its Word document (the table of topics is in it) with Open and Edit together while
+    """With Collabora set up, the batch's page frames its Word document (the table of topics is in it) with Edit document at its top while
     the batch is a draft, and no second file; Nova's own topics table is on no page and in no form. Once released it is read only."""
     import test_office
     acts = "".join(f'<action ext="{x}" name="{n}" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/>'
@@ -2706,8 +2706,8 @@ def test_the_word_document_is_shown_and_edited_on_the_page_and_no_topics_table_i
         page = test_office._page(app, f"/records/{ref}", "priya")[2].decode()
         docx = b["file"]
         base = f"/records/{ref}/office/file/{docx['blob']}"
-        assert f"{base}?embed=1" in page and f"{base}?view=1&amp;embed=1" not in page and f'href="{base}">Edit together<' in page   # the lead may edit: the frame is the editable one
-        assert "/office/workbook/" not in page and ".xlsx" not in page and page.count("Edit together") == 1                       # one document, no second file
+        assert f"{base}?embed=1" in page and f"{base}?view=1&amp;embed=1" not in page and f'href="{base}">Edit document<' in page   # the lead may edit: the frame is the editable one
+        assert "/office/workbook/" not in page and ".xlsx" not in page and page.count("Edit document") == 1                       # one document, no second file
         assert 'data-grid="topics"' not in page and ">New topics<" not in page and 'class="page-body"' not in page
         edit = test_office._page(app, f"/records/{ref}?tab=details&edit=1", "priya")[2].decode()
         assert 'data-grid="topics"' not in edit and 'name="topics' not in edit                     # no second place to assign in
@@ -2715,7 +2715,7 @@ def test_the_word_document_is_shown_and_edited_on_the_page_and_no_topics_table_i
         accept(firm, ref)
         b = read(firm, ref)
         sealed = test_office._page(app, f"/records/{ref}", "priya")[2].decode()
-        assert f"/records/{ref}/office/file/{b['file']['blob']}?view=1&amp;embed=1" in sealed and "Edit together" not in sealed
+        assert f"/records/{ref}/office/file/{b['file']['blob']}?view=1&amp;embed=1" in sealed and "Edit document" not in sealed
     finally:
         httpd.shutdown()
         httpd.server_close()

@@ -471,7 +471,7 @@ with the columns Topic (the topic's number, a link to its page), Title, Agency, 
 Submission, in small type. Fit, Recommended and Reason come from the kept review. The analyst reads the topics from Nova's own copy, never
 from the table.
 
-The lead opens the Word document in the office editor (**Edit together**, with others at once) while the batch is a draft. For each
+The lead opens the Word document in the office editor (**Edit document**, at the top of its page, with others at once) while the batch is a draft. For each
 topic worth pursuing, the lead picks a person in its Assignee drop-down: the active people who hold `sbir-sme`, as they were when the
 table was written, shown by name (with **Not assigned** first); each drop-down is tagged `assignee:<topic's number>`, so a topic is found
 by its number and never by its place in the table. Then the lead chooses **Accept the batch**. Before the lead's decision is taken, and

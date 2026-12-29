@@ -504,8 +504,7 @@ def test_a_draft_is_read_only_in_the_office_suite_for_someone_who_may_not_edit_i
     got = w.open(sam, d, "file", a["blob"])
     assert w.get_file(sam, got)[2] == h.db.get_file(a["blob"])[0]   # the keeper opens the file as stored
     page = page_of(h, "noor", d)
-    assert "Edit together" not in page and "Only its owner" in page
-    assert "Edit together" in page_of(h, "sam", d) or True   # (shown only when Collabora is set up)
+    assert "Edit document" not in page and "Only its owner" in page
 
 
 def test_an_approval_is_never_stuck_with_one_who_is_away_a_policy_owner_moves_it_when_no_controller_is_left(dms):

@@ -1153,9 +1153,12 @@ names it, or a menu), the reference to this record filled in, and the links made
 said to be, in one line. A view Nova makes for the records of one kind isn't a tab, as they are a list of the page already; its
 address (`?tab=view-…`) still opens.
 
-An office file on a draft its reader may edit is framed
-editable and listed once. The frame takes the keyboard only on a click, or on Enter on "Work in the document", with a
-"Skip the document" link before and after it. Back from the editor, the embedded view opens the record's file as it is now
+A file has one way in at the top of the page, in Edit's place, named for what the reader may do there: **Edit document**,
+**Comment in the document** (its approver, in review) or **Read full screen**. **Edit details**, which changes the record's fields, is
+then first in the "…" menu; where the file opens nowhere to be edited (a PDF), it stays at the top. Beside the file are **Full
+screen** and **Download**. An office file on a draft its reader may edit is framed
+editable and listed once. The frame takes the keyboard only on a click, or on Enter on "Work in the document"; that button, and a
+"Skip the document" link before and after the frame, show only while the keyboard is on them. Back from the editor, the embedded view opens the record's file as it is now
 (an old address redirects to the current file).
 
 ### Reassigning, taking over and switching off

@@ -3,6 +3,7 @@ tables of ``nova/hooks.py``, that it comes and goes with the module, that a file
 anew, and what an organization without it sees. What the editor does is in tests/test_office*.py and tests/test_coedit*.py."""
 
 import json
+import re
 import shutil
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -129,7 +130,8 @@ def test_without_document_control_a_file_is_a_box_to_download_and_no_address_of_
     code, _, body = _page(app, f"/records/{ref}", "lee")
     page = body.decode()
     assert code == 200 and h.editor is None
-    assert f'<b>Rota.docx</b> <span class="muted">1 KB</span> <a href="/records/{ref}/files/{att["blob"]}" download>Download</a>' in page
+    line = page.split('<p class="rec-file-head">', 1)[1].split("</p>", 1)[0]
+    assert "<b>Rota.docx</b>" in line and "1 KB" in line and re.findall(r'href="([^"]*)"', line) == [f"/records/{ref}/files/{att['blob']}"]   # Download, and no other way in
     assert "Collabora" not in page and "Edit together" not in page and "/office/" not in page and "<iframe" not in page
     for path in ("/wopi/files/x?access_token=y", "/cool/browser/x/cool.html", SCRIPT, "/static/office.js",
                  f"/records/{ref}/office/file/{att['blob']}"):
@@ -228,7 +230,7 @@ def test_between_novas_update_and_the_review_of_the_module_nothing_is_edited_and
     h.approve_module_code(M(h, "amara"), "dms")
     h.upgrade_module(M(h, "rana"), "dms")
     assert not h.module_problems and type(h.editor) is of(h).wopi.Wopi
-    assert f'href="/records/{ref}/office/file/{file["blob"]}">Edit together</a>' in _page(app, f"/records/{ref}")[2].decode()
+    assert f'href="/records/{ref}/office/file/{file["blob"]}">Edit document</a>' in _page(app, f"/records/{ref}")[2].decode()
     code, _, body = app.handle("GET", f"/wopi/files/{fid}?access_token={token}", {}, b"")
     assert code == 200 and json.loads(body)["UserCanWrite"] is True
     h.editor.commit_pending(M(h, "rana"), ref)

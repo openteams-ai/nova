@@ -499,18 +499,18 @@ def test_office_buttons_only_when_collabora_is_set_up(docs, mock_cool, monkeypat
     path = "/records/" + ref
     monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
     page = _page(App(hub, dev=True), path)[2].decode()
-    assert "Visitors.odt" in page and ">Edit together<" not in page and "data-office-new" not in page
+    assert "Visitors.odt" in page and ">Edit document<" not in page and "data-office-new" not in page
     assert _page(App(hub, dev=True), f"/wopi/files/{'0' * 40}?access_token=x")[0] == 404
 
     monkeypatch.setenv("NOVA_COLLABORA_URL", "http://127.0.0.1:9")  # set, but unreachable
-    assert ">Edit together<" not in _page(App(hub, dev=True), path)[2].decode()
+    assert ">Edit document<" not in _page(App(hub, dev=True), path)[2].decode()
 
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
     app = App(hub, dev=True)
     page = _page(app, path)[2].decode()
-    assert ">Edit together<" in page and ">Open<" in page
-    assert ">Edit together<" not in _page(app, path, "jo")[2].decode()  # a reader only opens it
+    assert ">Edit document<" in page and ">Full screen<" in page
+    assert ">Edit document<" not in _page(app, path, "jo")[2].decode()  # a reader only opens it
     code, headers, editor = _page(app, f"{path}/office/file/{blob}")
     editor = editor.decode()
     assert code == 200 and f"frame-src {mock_cool}" in headers["Content-Security-Policy"]
@@ -521,7 +521,7 @@ def test_office_buttons_only_when_collabora_is_set_up(docs, mock_cool, monkeypat
 
 def test_an_office_template_is_viewed_in_the_page_like_a_document(docs, monkeypatch):
     """A .dotx (Collabora's discovery offers it a view) shows in the record's page in the embedded office frame, with
-    the Open button; without a view action it is only a download box."""
+    the link that opens it alone; without a view action it is only a download box."""
     hub, _, _ = docs
     extra = '<app name="writer-template"><action ext="dotx" name="view" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>'
     monkeypatch.setattr(sys.modules[__name__], "DISCOVERY", DISCOVERY.replace("</net-zone>", extra + "</net-zone>"))
@@ -534,7 +534,7 @@ def test_an_office_template_is_viewed_in_the_page_like_a_document(docs, monkeypa
         rec = make_doc(hub, rana, {"title": "Letter template", "keeper": "rana", "file": att, "template": True})
         page = _page(App(hub, dev=True), f"/records/Document/{rec['id']}")[2].decode()
         assert 'class="doc-frame doc-office"' in page and f"/office/file/{att['blob']}?view=1&amp;embed=1" in page
-        assert ">Open<" in page and "comes with Collabora" not in page
+        assert ">Full screen<" in page and "comes with Collabora" not in page
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -624,8 +624,8 @@ def test_an_old_powerpoint_word_or_excel_file_has_its_buttons_on_the_page_and_op
         path = f"/records/Document/{rec['id']}"
         page, reader = (_page(app, path, who)[2].decode() for who in ("rana", "jo"))
         at = f"{path}/office/file/{att['blob']}"
-        assert f'href="{at}?view=1">Open<' in page and f'href="{at}">Edit together<' in page and "<iframe" not in page, ext
-        assert f'href="{at}?view=1">Open<' in reader and "Edit together" not in reader, ext
+        assert f'href="{at}?view=1">Full screen<' in page and f'href="{at}">Edit document<' in page and "<iframe" not in page, ext
+        assert f'href="{at}?view=1">Read full screen<' in reader and "Edit document" not in reader, ext
         assert _page(app, at)[0] == 200
         html = app._revision_files(hub.record_type("Document"), "Document", rec["id"], hub.read_record(rana, f"Document/{rec['id']}"), [], 3)
         assert f"{at}?view=1&amp;revision=3" in html and "Open read only" in html and "<iframe" not in html, ext
@@ -913,9 +913,9 @@ def test_someone_who_may_not_edit_a_draft_is_given_a_read_only_frame_on_its_page
         hub.approve_roles(M(hub, "amara"), "noor")
     assert hub.may_write(M(hub, "noor"), "Document")
     theirs = _page(app, f"/records/{ref}", "noor")[2].decode()
-    assert ">Edit together<" not in theirs and "view=1&amp;embed=1" in theirs and "you can comment" in theirs
+    assert ">Edit document<" not in theirs and "view=1&amp;embed=1" in theirs and "you can comment" in theirs
     mine = _page(app, f"/records/{ref}", "rana")[2].decode()
-    assert ">Edit together<" in mine and "view=1&amp;embed=1" not in mine
+    assert ">Edit document<" in mine and "view=1&amp;embed=1" not in mine
 
 
 def _version_of(hub, ref):

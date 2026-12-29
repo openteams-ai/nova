@@ -174,16 +174,25 @@ class RecordHead:
                 f'{"Unfollow" if on else "Follow"}</button></form>')
 
     def header_actions(self, me, rt, ref: str, rec: dict, url: str, parts: dict, *, editable: bool, change_kind: bool,
-                       aside: str = "", edit_live: str | None = None, add: str = "", sign: bool = False) -> str:
+                       aside: str = "", edit_live: str | None = None, add: str = "", sign: bool = False,
+                       file: tuple | None = None, holds_file: bool = False) -> str:
         """The actions of a record's header, the same for every kind: Edit, when the member may edit (outlined: the page's
         filled button is the main way on, in the workflow strip), before it ``add``, the page's one "Add" (``add_control``), and a "…"
-        menu with what is done now and then, signing it among them (``sign``) while no one has. ``edit_live``:
+        menu with what is done now and then, signing it among them (``sign``) while no one has. Where the page shows a file, Edit is
+        "Edit details"; and where the file opens on a page of its own (``file``: ``main_file``), the way into it has Edit's place,
+        named for what the reader may do there, and "Edit details" is first in the menu. ``edit_live``:
         the page's own Edit (a page edited together in the live editor), in the place of the plain one. ``parts``:
         ``record_work_parts``; ``aside``: the buttons of the moves that set the record aside."""
         edit = (edit_live or "").replace('class="btn primary"', 'class="btn secondary"') or (
-            f'<a class="btn secondary" href="{url}?edit=1#edit" accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>' if editable else "")
+            f'<a class="btn secondary" href="{url}?edit=1#edit" accesskey="e" aria-keyshortcuts="Alt+E">{"Edit details" if holds_file else "Edit"}</a>'
+            if editable else "")
         many = len({h["step"] for h in parts["hand"]}) > 1  # two pieces of work of theirs: each names its own
-        more = [f'<a href="{h["href"]}" data-modal>{e(h["label"])}{f" ({e(h["title"])})" if many else ""}</a>' for h in parts["hand"]]
+        more = []
+        if file:
+            if edit:
+                more.append(edit.replace(' class="btn secondary"', "", 1))
+            edit = f'<a class="btn secondary rec-file-way" href="{e(file[2])}">{self.WAYS[file[1]][0]}</a>'
+        more += [f'<a href="{h["href"]}" data-modal>{e(h["label"])}{f" ({e(h["title"])})" if many else ""}</a>' for h in parts["hand"]]
         if editable and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
             more.append(f'<a href="{url}/reschedule" data-modal>Move to another time…</a>')
         more.append(self.draw_link(me, rt, rec))

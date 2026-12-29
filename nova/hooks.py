@@ -23,8 +23,10 @@ no id starts with ``core.``, which is no module's. Routes are looked up for each
 while Nova runs.
 
 ``VIEWERS``  ``{"<module>.<name>": spec}``, how a kind of file is shown in a record's page: ``"extensions"`` (each
-claimed by one viewer), ``"embed"(app, rec, attachment) -> frame address or ""``, and optionally ``"buttons"(app, rec,
-attachment) -> html``, ``"refused"(app, rec, attachment) -> html``, ``"without"`` (words for a file the viewer cannot
+claimed by one viewer), ``"embed"(app, rec, attachment) -> frame address or ""``, and optionally ``"ways"(app, rec, attachment) ->
+{"edit" | "comment" | "read": address}`` (the page of its own it opens in, by what the reader may do there: the record's page
+names the first of them they have, "Edit document", "Comment in the document" or "Read full screen", at its top, and the others
+beside the file), ``"buttons"(app, rec, attachment) -> html`` (said beside the file's name), ``"refused"(app, rec, attachment) -> html``, ``"without"`` (words for a file the viewer cannot
 show now), ``"revision"(app, base, field, attachment, version) -> (link, frame address) or None`` (a released
 revision, read only), ``"extension"(name, content_type) -> extension`` (when the name does not say it), ``"shown"`` (the extensions
 among ``extensions`` it frames in the page, default all of them: the others only get its ``buttons``),
@@ -310,7 +312,8 @@ def read_viewers(table, module: str | None, where: str) -> dict:
         if not isinstance(exts, (list, tuple)) or not exts or not all(isinstance(x, str) and _EXT.match(x) for x in exts):
             raise ValueError(f"{where}: VIEWERS {key}: extensions is a list of file extensions, lower case, no dot")
         _need_fn(spec, "embed", "fn(app, record, attachment) giving the address of its frame, or \"\"", where, key, "VIEWERS")
-        for name, what in (("buttons", "fn(app, record, attachment) giving html"),
+        for name, what in (("ways", 'fn(app, record, attachment) giving {"edit", "comment" or "read": address}'),
+                           ("buttons", "fn(app, record, attachment) giving html"),
                            ("refused", "fn(app, record, attachment) giving html"),
                            ("revision", "fn(app, base, field, attachment, version) giving (link, frame) or None"),
                            ("extension", "fn(name, content_type) giving an extension"),
@@ -320,7 +323,7 @@ def read_viewers(table, module: str | None, where: str) -> dict:
             v = spec.get(name)
             if v is not None and not (isinstance(v, str) or (name == "edited_by" and callable(v))):
                 raise ValueError(f"{where}: VIEWERS {key}: {name} is words")
-        out[key] = {k: v for k, v in spec.items() if k in {"extensions", "embed", "buttons", "refused", "revision",
+        out[key] = {k: v for k, v in spec.items() if k in {"extensions", "embed", "ways", "buttons", "refused", "revision",
                                                            "extension", "commit", "without", "edited_by", "shown"}}
         out[key]["extensions"] = list(exts)
         if "shown" in out[key] and not set(out[key]["shown"]) <= set(exts):

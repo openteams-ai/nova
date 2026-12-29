@@ -274,7 +274,7 @@ def _broken(*args):
     raise RuntimeError("the stage is broken")
 
 
-@pytest.mark.parametrize("name", ["extension", "embed", "buttons", "refused"])
+@pytest.mark.parametrize("name", ["extension", "embed", "ways", "buttons", "refused"])
 def test_a_viewer_that_raises_does_not_take_the_record_page_down(pier, web, monkeypatch, name):
     ref = plate(pier, file=(b"x", "light.nvw", "application/octet-stream"))
     monkeypatch.setitem(pier.pack.viewers["stage.viewer"], name, _broken)
