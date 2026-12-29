@@ -146,6 +146,7 @@
         "<a class=\"wfs-open\" href=\"/records/Job/8a71ffb1cb03f587913d/workflow\" data-modal tabindex=\"-1\" aria-hidden=\"true\"></a></li></ol>",
         "<p class=\"wfs-waits\"><span class=\"muted\">Waiting for</span> Staff: <b>Do the job</b>. <form method=\"post\" action=\"/items/item-bbc06d6a1291ecb14987/claim\" class=\"inline\">",
         "<input type=\"hidden\" name=\"_back\" value=\"/records/Job/8a71ffb1cb03f587913d#work\">",
+        "<input type=\"hidden\" name=\"_step\" value=\"do.1\">",
         "<button class=\"secondary\" title=\"Optional: tells the others you are on it. Finishing it assigns it to you anyway.\">Assign to me</button></form></p></div>",
         "<div class=\"wfs-acts\">",
         "<div class=\"wfs-act\" role=\"group\" aria-label=\"Do the job\"><span class=\"wfs-do\">",
@@ -183,7 +184,7 @@
       "step": 3,
       "method": "POST",
       "path": "/items/item-bbc06d6a1291ecb14987/claim",
-      "body": "_back=%2Frecords%2FJob%2F8a71ffb1cb03f587913d%23work",
+      "body": "_back=%2Frecords%2FJob%2F8a71ffb1cb03f587913d%23work&_step=do.1",
       "status": 303,
       "sent": true
     },
@@ -327,6 +328,7 @@
         "<li>Check the job</li></ul></div>",
         "<form method=\"post\" action=\"/items/item-bbc06d6a1291ecb14987/complete\" class=\"card stack\">",
         "<input type=\"hidden\" name=\"_back\" value=\"/records/Job/8a71ffb1cb03f587913d#work\">",
+        "<input type=\"hidden\" name=\"_step\" value=\"do.1\">",
         "<input type=\"hidden\" name=\"_dialog\" value=\"1\">",
         "<label>How did it go?<span class=\"req\" aria-hidden=\"true\"> *</span>",
         "<textarea name=\"how\" id=\"f-how-1\" rows=\"5\" required></textarea></label>",
@@ -344,7 +346,7 @@
       "method": "POST",
       "path": "/items/item-bbc06d6a1291ecb14987/complete",
       "dialog": true,
-      "body": "_back=%2Frecords%2FJob%2F8a71ffb1cb03f587913d%23work&_dialog=1&how=All+forty+are+out&assign%3Ajob%2Flook=david",
+      "body": "_back=%2Frecords%2FJob%2F8a71ffb1cb03f587913d%23work&_step=do.1&_dialog=1&how=All+forty+are+out&assign%3Ajob%2Flook=david",
       "status": 204,
       "headers": {
         "X-Redirect": "/records/Job/8a71ffb1cb03f587913d#work"

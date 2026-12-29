@@ -216,6 +216,7 @@
         "<a class=\"wfs-open\" href=\"/records/Document/6f9a48800d2f3095e8a3/workflow\" data-modal tabindex=\"-1\" aria-hidden=\"true\"></a></li></ol>",
         "<p class=\"wfs-waits\"><span class=\"muted\">Waiting for</span> Document controllers: <b>Approve the document for use</b>, due <span class=\"nobr\">2026-10-08 09:00</span>. <form method=\"post\" action=\"/items/item-924a6abb691da4a57797/claim\" class=\"inline\">",
         "<input type=\"hidden\" name=\"_back\" value=\"/records/Document/6f9a48800d2f3095e8a3#work\">",
+        "<input type=\"hidden\" name=\"_step\" value=\"approve.1\">",
         "<button class=\"secondary\" title=\"Optional: tells the others you are on it. Finishing it assigns it to you anyway.\">Assign to me</button></form></p>",
         "<details class=\"wfs-how\"><summary>How this step works</summary>",
         "<p class=\"wfs-about\">Read the document in full: what you sign is the text shown here, at this revision. Approve it for use,\n",
@@ -290,6 +291,7 @@
         "<li>In force until revised or superseded</li></ul></div>",
         "<form method=\"post\" action=\"/items/item-924a6abb691da4a57797/decide\" class=\"card stack\">",
         "<input type=\"hidden\" name=\"_back\" value=\"/records/Document/6f9a48800d2f3095e8a3#work\">",
+        "<input type=\"hidden\" name=\"_step\" value=\"approve.1\">",
         "<input type=\"hidden\" name=\"outcome\" value=\"approve\">",
         "<input type=\"hidden\" name=\"_dialog\" value=\"1\">",
         "<label>Comment<textarea name=\"comment\" rows=\"3\"></textarea><small>Kept with your decision in the record's history.</small></label>",
@@ -306,7 +308,7 @@
       "method": "POST",
       "path": "/items/item-924a6abb691da4a57797/decide",
       "dialog": true,
-      "body": "_back=%2Frecords%2FDocument%2F6f9a48800d2f3095e8a3%23work&outcome=approve&_dialog=1&comment=&passphrase=maple+street+hall&seen=4e09ce27abc973b8462475004a2a56da48939eef7fa1fff0f65268fad370c349",
+      "body": "_back=%2Frecords%2FDocument%2F6f9a48800d2f3095e8a3%23work&_step=approve.1&outcome=approve&_dialog=1&comment=&passphrase=maple+street+hall&seen=4e09ce27abc973b8462475004a2a56da48939eef7fa1fff0f65268fad370c349",
       "status": 204,
       "headers": {
         "X-Redirect": "/records/Document/6f9a48800d2f3095e8a3#work"
