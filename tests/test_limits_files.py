@@ -20,7 +20,6 @@ from test_limits import AUTHORS, may_limit
 from test_limits_everywhere import WORD, Yard, differs, limited, plain, tells, yard  # noqa: F401 - yard is a fixture
 from test_office import _call, mock_cool  # noqa: F401 - mock_cool is a fixture
 from test_record_page import _ellen
-from test_sbir import firm  # noqa: F401 - a fixture
 
 pytestmark = pytest.mark.usefixtures("at_a_page")
 
@@ -234,20 +233,3 @@ def test_an_export_of_all_there_is_stays_whole_for_who_is_on_the_limits(yard):  
     files, _ = export.everything(yard.hub, M(yard.hub, "rana"), "ndjson")
     text = b"\n".join(files.values()).decode()
     assert [k for k, r in yard.kept.items() if k != "gone 1" and r.partition("/")[2] not in text] == []
-
-
-# ------------------------------------------------------------------------------------------------ what the modules show and give
-ASKED = {  # every page, panel and provider of the modules, and the test that asks it as somebody a limit keeps out (or why none does)
-    "test_limits_packages.py": {"dms.fields-to-fill", "dms.left-blank", "dms.left-blank-in-package", "dms.score", "dms.suggestions", "dms.open-changes", "dms-still-to-fill", "dms-package-left",
-                                "dms-next-to-fill", "dms-left-to-fill", "dms-left-blank", "dms-figures-drawn", "dms-package-score", "dms-template-undefined"},
-    "test_limits_sbir.py": {"sbir.month", "sbir.still-open", "sbir-asks", "sbir-scoring-documents", "sbir-kept-review", "sbir-before-approval", "sbir-facts"},
-    "of the run's own record alone": {"dms.page-watch", "dms-document-fields", "sbir-batch", "sbir-topic", "sbir-research-topics", "sbir-research-areas", "sbir-dossier", "sbir-dossier-notes", "sbir-solicitation"},
-    "of the assessment of the run's own record, which leaves limited documents out as it is written": {"sbir-changes", "sbir-scoring-next", "sbir-left-to-score", "sbir-left-to-check"},
-}
-
-
-def test_every_page_panel_and_provider_of_the_modules_is_asked_as_somebody_a_limit_keeps_out(firm):  # noqa: F811
-    """A new one is asked in one of these tests, and named here."""
-    pack = firm.pack
-    there = {n for n in (*pack.pages, *pack.panels, *pack.providers) if n.startswith(("dms", "sbir"))}
-    assert there == {n for some in ASKED.values() for n in some}

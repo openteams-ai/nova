@@ -314,3 +314,20 @@ def test_a_new_template_in_a_limited_space_is_said_on_the_submission_with_no_nam
     new = schema.ref_of(read(h, sub)["new_template"])
     said = " ".join(str(c) for c in comments_on(h, sub))
     assert "A new template, which fewer people may open, was made for Phase I" in said and h.key_of(new) not in said
+
+
+# ------------------------------------------------------------------------------------------------ what the modules show and give
+ASKED = {  # every page, panel and provider of the modules, and the test that asks it as somebody a limit keeps out (or why none does)
+    "test_limits_packages.py": {"dms.fields-to-fill", "dms.left-blank", "dms.left-blank-in-package", "dms.score", "dms.suggestions", "dms.open-changes", "dms-still-to-fill", "dms-package-left",
+                                "dms-next-to-fill", "dms-left-to-fill", "dms-left-blank", "dms-figures-drawn", "dms-package-score", "dms-template-undefined"},
+    "test_sbir_limits.py": {"sbir.month", "sbir.still-open", "sbir-asks", "sbir-scoring-documents", "sbir-kept-review", "sbir-before-approval", "sbir-facts"},
+    "of the run's own record alone": {"dms.page-watch", "dms-document-fields", "sbir-batch", "sbir-topic", "sbir-research-topics", "sbir-research-areas", "sbir-dossier", "sbir-dossier-notes", "sbir-solicitation"},
+    "of the assessment of the run's own record, which leaves limited documents out as it is written": {"sbir-changes", "sbir-scoring-next", "sbir-left-to-score", "sbir-left-to-check"},
+}
+
+
+def test_every_page_panel_and_provider_of_the_modules_is_asked_as_somebody_a_limit_keeps_out(firm):
+    """A new one is asked in one of these tests, and named here."""
+    pack = firm.pack
+    there = {n for n in (*pack.pages, *pack.panels, *pack.providers) if n.startswith(("dms", "sbir"))}
+    assert there == {n for some in ASKED.values() for n in some}

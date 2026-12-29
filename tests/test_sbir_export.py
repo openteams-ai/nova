@@ -112,7 +112,7 @@ def test_a_submission_of_a_topic_of_both_phases_is_a_phase_i_proposal_in_its_doc
     assert known(program="STTR", phase="Phase II") == "STTR Phase II" and known(program="SBIR") == "SBIR"
     asks = [{"phase": "I", "order": 1, "heading": "Problem"}, {"phase": "II", "order": 1, "heading": "Results"}]
     monkeypatch.setattr(lib.solicitation, "profile_for", lambda *a: {"sections": asks})
-    assert [lib.dossier._required(firm, {"phase": p}) for p in ("BOTH", "Phase II")] == [["Problem:"], ["Results:"]]
+    assert [lib.dossier._required(firm, {"resourceType": "SbirPackage", "id": "x", "phase": p}) for p in ("BOTH", "Phase II")] == [["Problem:"], ["Results:"]]
 
 
 def test_the_agency_s_address_and_the_close_date_reach_the_rows_and_a_topic_number_two_agencies_share_stays_two_rows(firm):

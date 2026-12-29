@@ -56,7 +56,7 @@ def test_a_second_start_changes_nothing(run, tmp_path, capsys):
     (["init", "--name", "Northside Station"], 2),
     (["init", "--timezone", "UTC"], 2),
     (["init", "--name", "Northside Station", "--timezone", "Mars/One"], "is not a time zone name"),
-    (["init", "--overlay", "openteams", "--name", "Northside Station"], "an overlay or a seed says its own")])
+    (["init", "--overlay", "workshop", "--name", "Northside Station"], "an overlay or a seed says its own")])
 def test_what_is_missing_or_too_much_is_refused_in_words(run, args, says, capsys):
     with pytest.raises(SystemExit) as stopped:
         run(*args)

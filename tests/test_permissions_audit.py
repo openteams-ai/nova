@@ -32,7 +32,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/hub.py", "readable_family"), ("nova/hub.py", "_counted"), ("nova/hub.py", "_space_navigator"), ("nova/owners.py", "outline"),
         ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),
         ("nova/views_access.py", "kind"), ("nova/views_access.py", "reads"), ("nova/web/records_pages.py", "page_saved_filters"),
-        ("nova/web/records_pages.py", "shortcuts"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
+        ("nova/web/records_pages.py", "shortcuts"), ("nova/web/server.py", "_sidebar"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
         ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered")],
     "which types someone can name while they write an action, a workflow or a group: definitions, and no record of them": [
         ("nova/web/action_pages.py", "_action_new_form"), ("nova/web/action_pages.py", "_type_for"),
@@ -51,7 +51,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/records_pages.py", "_outline_page"), ("nova/web/records_pages.py", "_tree_page"),
         ("nova/web/records_pages.py", "_view_add"), ("nova/web/records_pages.py", "navigator"),
         ("nova/web/records_pages.py", "page_records"), ("nova/web/records_pages.py", "page_record_new"),
-        ("nova/web/records_pages.py", "may_import"), ("nova/web/server.py", "_register_form"), ("nova/web/server.py", "page_subjects"),
+        ("nova/web/records_pages.py", "may_import"), ("nova/web/server.py", "_register_form"), ("nova/web/server.py", "page_subjects"), ("nova/web/server.py", "next_steps"),
         ("nova/web/empty_tree.py", "_one"), ("nova/web/empty_tree.py", "_who_may"), ("nova/mcp.py", "_tools"),
         ("nova/portal.py", "asks"), ("nova/web/add_here.py", "post_add_here")],
     "whether someone makes records of a type anywhere, before what is given says where this one is kept: the same write asks about the place next": [
