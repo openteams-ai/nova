@@ -328,13 +328,16 @@ def test_any_other_class_in_a_pattern_names_its_attribute(cls, named):
 
 def test_every_block_and_action_that_ships_passes_the_check():
     """The modules', the base's, the overlays' and the test organizations' own, and what a person starts a new one from."""
-    from nova import actions, remarks
+    from nova import actions, gates, remarks
     from nova.web import action_pages, server
     python = []
     for top in ("modules", "base", "connectors", "overlays", "tests/packs"):
         for path in sorted((ROOT / top).rglob("*.json")):
             text = path.read_text()
             doc = remarks.loads(text) if '"code"' in text else {}
+            if path.parent.name == "gates":   # its ``code`` is the name of a check its module's own code has: nothing the sandbox runs
+                assert gates.parse(text).id == path.stem
+                continue
             if isinstance(doc.get("code"), str) and doc["code"].strip():
                 block = blocks.parse(text) if "runtime" in doc else actions.parse(text)   # refuses what the check refuses
                 assert sandbox.check_code(block.code) == [], path
