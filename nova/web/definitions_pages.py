@@ -850,12 +850,16 @@ class DefinitionPages:
                     return self.page_definition_edit(req, "types", did, source=source, note=note, problems=problems)
                 return self._builder(req, did, doc, note=note)
         else:
-            doc = doc_from_form(f)
+            doc = doc_from_form(f, self._parent_of)
             if verb == "form":
                 return self._builder(req, did, doc, note=note)
+            if arg[:1].isdigit() and len(doc.get("field") or []) < _count(f, "f.n"):
+                return self._builder(req, did, doc, note=note)  # a field went with its place: the button's number is of the rows before
             parent = self._parent_of(doc)
             if apply_op(doc, verb, arg, parent):
                 return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg, parent))
+            if verb in ("check", "propose") and (why := _no_first_one(doc)):
+                return self._builder(req, did, doc, note=note, problems=[why])
             source = json_dumps(doc)
         if verb == "preview":
             return self._type_draft(req, did, source, note)
@@ -909,7 +913,7 @@ class DefinitionPages:
         body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
                               problems=problems or [], note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force,
-                              above=schema.fields_above(doc, parent),
+                              above=schema.fields_above(doc, parent), spaces=hub.space_types(),
                               kinds_of=lambda ups: [t for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None
                                                     and any(rt.is_a(up) for up in ups)])
         return body, additions, labels
@@ -1065,8 +1069,9 @@ def not_for_form(doc: dict) -> list[str]:
         if node.get(key) and not (isinstance(node[key], list) and not any(isinstance(x, (dict, list)) for x in node[key]))]
 
 
-def doc_from_form(f: dict) -> dict:
-    """The builder's form, read into a record type's document (what ``remarks.raw`` would read from its text)."""
+def doc_from_form(f: dict, parent_of=None) -> dict:
+    """The builder's form, read into a record type's document (what ``remarks.raw`` would read from its text). ``parent_of``: the
+    organization's type that a document extends, if any (``DefinitionPages._parent_of``)."""
     s = lambda k: _one(f, k).strip()  # noqa: E731
     doc: dict = {}
     for k in ("id", "extends", "label", "plural", "summary", "scheme"):
@@ -1103,7 +1108,7 @@ def doc_from_form(f: dict) -> dict:
         for k, v in _json(_one(f, p + "more")).items():
             fd.setdefault(k, v)
         fields.append(fd)
-    owner, pf = s("t.owner"), s("t.part_field")
+    owner, pf = (s("t.owner"), s("t.part_field")) if s("t.kept") == "part" else ("", "")
     if owner:  # part of a record of the owner type: through a required reference to it
         name = pf or owner[:1].lower() + re.sub(r"\W", "_", owner[1:])
         fd = next((x for x in fields if x["name"] == name), None)
@@ -1118,6 +1123,7 @@ def doc_from_form(f: dict) -> dict:
         doc["part_of"] = name
     elif pf:
         doc["part_of"] = pf
+    gone = _kept_where(f, doc, fields, parent_of(doc) if parent_of else None)
     if fields:
         doc["field"] = fields
     if s("lc.narrow"):  # a type under another: only the moves it narrows are its own (the states are its parent's)
@@ -1214,7 +1220,93 @@ def doc_from_form(f: dict) -> dict:
         screens.append(sc)
     if screens:
         doc["screen"] = screens
+    for name in gone:
+        _without_field(doc, name)
     return doc
+
+
+def _kept_where(f: dict, doc: dict, fields: list, parent) -> list[str]:
+    """Where a type's records are kept, as the form's question says it (``render_builder``, "Where its records are kept"), written into
+    ``doc`` and its ``fields``: ``owner``, the types that may own one, its own kind among them, and with that one what makes owner and
+    parent one place (``places.moves_by_place``): the ``parent`` field of its tree narrowed to itself, else ``"parent": "owned_by"``. What
+    the text says of these stays as it was written while the answer is the same. Returns the names of the fields that went with a
+    place taken away."""
+    s = lambda k: _one(f, k).strip()  # noqa: E731
+    me, kept, was, places = doc.get("id", ""), s("t.kept"), s("t.in_was"), _many(f, "t.in")
+    if kept == "above":  # its parent's owners, or some of them: all of them is what it has without a word
+        if set(places) != set(_many(f, "t.in_above")) or s("t.in_said"):
+            doc["owner"] = places[0] if len(places) == 1 and not s("t.in_list") else places
+        return []
+    if not kept:
+        return []
+    itself, says_parent = kept == "in" and bool(s("t.in_own")), "parent" in doc  # (over a field of its own: it stays)
+    if kept != "in":
+        places = []
+    if itself:
+        places.insert(int(was) if was.isdigit() else len(places), me)
+    tree = "" if says_parent else _tree_field(doc, parent)
+    row = next((x for x in fields if x["name"] == tree), None) if tree else None
+    on = (row or {}).get("target") or []
+    on = [on] if isinstance(on, str) else list(on)
+    if places:
+        doc["owner"] = places[0] if len(places) == 1 and not s("t.in_list") else places
+        if s("t.hidden"):
+            doc["hidden"] = True
+        if s("t.owner_is_parent") and (itself or not was) or itself and not was and not tree and not says_parent:
+            doc["parent"] = schema.OWNER_FIELD
+    if itself and not was and tree and me not in on:  # newly under its own kind: the field that names the one it is under
+        if row is None:
+            fields.append(row := {"name": tree})
+        row["target"] = [*on, me]
+    elif was and not itself and me in on:
+        row["target"] = [t for t in on if t != me]
+        if not row["target"]:  # as the type above has it again
+            for k in ("target", "type", "rel"):
+                row.pop(k, None)
+            if set(row) == {"name"}:
+                fields.remove(row)
+    gone = [schema.OWNER_FIELD] if s("t.in_had") and not places else []
+    was_part = {"name": s("t.part_field"), "type": "reference", "required": True, "target": s("t.owner")}
+    if s("t.part_had") and kept != "part" and was_part in fields:  # the field the form added for it, with nothing else said of it
+        gone.append(was_part["name"])
+    fields[:] = [x for x in fields if x["name"] not in gone]
+    return gone
+
+
+def _tree_field(doc: dict, parent) -> str:
+    """The field by which a type sits under its own kind that it has from the type above it (``Page``'s ``parent``); empty for a type
+    that has none, whose owner is then what it sits under."""
+    rt = parent or schema.bases().get(str(doc.get("extends") or ""))
+    held = (doc.get("base") if isinstance(doc.get("base"), dict) else {}).get("parent")
+    if rt is None or not rt.parent or held is False or rt.owner and rt.parent == rt.owner["path"]:
+        return ""
+    return held if isinstance(held, str) else next((x["name"] for x in rt.fields if x["path"] == rt.parent), "")
+
+
+def _without_field(doc: dict, name: str) -> None:
+    """Takes a field that is gone out of the places of a type that name fields: its unique keys, moves and screens."""
+    if isinstance(doc.get("unique"), list):
+        keys = [[n for n in ([k] if isinstance(k, str) else k) if n != name] if name in k else k for k in doc["unique"]]
+        doc["unique"] = [k for k in keys if k]
+        if not doc["unique"]:
+            doc.pop("unique")
+    for t in (doc.get("lifecycle") or {}).get("transition") or []:
+        if name in (t.get("requires") or []):
+            t["requires"] = [n for n in t["requires"] if n != name]
+            if not t["requires"]:
+                t.pop("requires")
+    for sc in doc.get("screen") or []:
+        for tab in sc.get("tab") or []:
+            tab["fields"] = [n for n in tab.get("fields") or [] if n != name]
+
+
+def _no_first_one(doc: dict) -> str:
+    """Why no record of the type could ever be made, when it says its records are kept only under one another."""
+    own = doc.get("owner")
+    if not doc.get("id") or own not in (doc["id"], [doc["id"]]):
+        return ""
+    label = schema.mid_sentence(str(doc.get("label") or doc["id"]))
+    return f"owner: {schema.a_an(label)} kept only under another {label} would have no first one: tick another place for it too"
 
 
 def _written_defaults(s, p: str, fd: dict) -> None:
@@ -1487,6 +1579,8 @@ def locate(problem: str, doc: dict) -> str | None:
             return f"b-{k}"
     if problem.startswith("part_of:"):
         return "b-owner"
+    if problem.startswith(("owner:", "hidden:")):
+        return "b-in"
     return None
 
 
@@ -1613,12 +1707,12 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
 
 
 def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
-                   parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None) -> str:
+                   parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None, spaces=()) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
     it extends, when that is one of the organization's (its lifecycle is its own: the form edits only the moves it
     narrows). ``above``: the fields it has without writing them (``schema.fields_above``), which are listed, each with a
     button to change it for this type, and may be ticked wherever a field is named. ``kinds_of``: which of ``types`` stand where
-    one of some types is asked for."""
+    one of some types is asked for. ``spaces``: those of ``types`` whose records are spaces."""
     fields = [x for x in doc.get("field") or [] if isinstance(x, dict)]
     names = [str(x.get("name", "")) for x in fields]
     parent_words = str((labels or {}).get(parent.id) or parent.id) if parent is not None else ""
@@ -1646,7 +1740,15 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     lcfd = next((x for x in fields if x.get("name") == lcf), None)
     lc_owns = lc is not None and not narrow and lcfd is not None and lcfd.get("type") == "choice"
     states = [str(x) for x in ((lc or {}).get("states") or (lcfd or {}).get("choices") or [])] if lc else []
-    po = doc.get("part_of")
+    # where its records are kept: asked here, but for a type under one that says it, which only names some of its parent's owners
+    asks_kept = parent is None or not parent.owner
+    held = doc.get("owner")
+    held = [held] if isinstance(held, str) else held
+    held = held if isinstance(held, list) and held and all(isinstance(t, str) for t in held) else []
+    in_keys = [k for k, on in (("owner", held and not (parent is not None and parent.part_of)), ("hidden", asks_kept and held and doc.get("hidden") is True),
+                               ("parent", asks_kept and held and doc.get("parent") == schema.OWNER_FIELD),
+                               ("part_of", asks_kept and isinstance(doc.get("part_of"), str))) if on]
+    po = doc.get("part_of") if "part_of" in in_keys else None
     pofd = next((x for x in fields if x.get("name") == po and x.get("type") == "reference"), None)
     owner = ""
     if pofd is not None:
@@ -1655,7 +1757,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     from_record = isinstance(doc.get("key"), dict)  # keyed from a record: its code starts each key
     keep = {k: v for k, v in doc.items() if (k not in TOP_FORM or k == "key" and from_record
                                              or k == "unique" and not uniq_ok or k == "check" and not checks_ok)
-            and not (k == "part_of" and pofd is not None)}
+            and k not in in_keys}
     errs: dict = {}
     loose = []
     for p in problems:
@@ -1673,7 +1775,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
 
     def text(a, name, label, value, *, help_="", req=False, extra=""):
         hid = f"{a}-help" if help_ else ""
-        ctl = (f'<input name="{name}" value="{e(str(value or ""))}"{at(a, hid)}{" required" if req else ""}{extra}>')
+        ctl = (f'<input name="{name}" value="{e("" if value is None or value is False else str(value))}"{at(a, hid)}{" required" if req else ""}{extra}>')
         return (f'<div class="field"><label>{e(label)}{" *" if req else ""}{ctl}</label>'
                 + (f'<small class="help" id="{hid}">{help_}</small>' if help_ else "") + f'{err(a)}</div>')
 
@@ -1726,6 +1828,47 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 f'<p class="fb-more muted">Also in its text (change it under Text): '
                 + " · ".join(f"<code>{e(_tk(str(k)))} = {e(_tv(v))}</code>" for k, v in rest.items()) + "</p>")
 
+    def where_kept():
+        """The question of where the type's records are kept, with the answer its text gives (``_kept_where`` reads it back)."""
+        opts = _type_options([t for t in [*(t for t in types if t in spaces), *(t for t in types if t not in spaces)] if t != tid], labels)
+        listed = '<input type="hidden" name="t.in_list" value="1">' if isinstance(doc.get("owner"), list) else ""
+        top = '<fieldset class="fb-part fb-kept"><legend>Where its records are kept</legend>'
+        if not asks_kept:
+            theirs = parent.owner["target"]
+            named = ", ".join(w for _, w in _type_options(theirs, labels))
+            if parent.part_of:
+                return f'{top}<p class="muted">Only as a part of another record, as {e(from_words)} has it: {e(named)}.</p></fieldset>'
+            return (f'{top}<input type="hidden" name="t.kept" value="above">{listed}'
+                    + "".join(f'<input type="hidden" name="t.in_above" value="{e(t)}">' for t in theirs)
+                    + ('<input type="hidden" name="t.in_said" value="1">' if set(held) == set(theirs) else "")
+                    + chips("b-in", "t.in", f"In any of these, as {from_words} has it", _type_options(theirs, labels),
+                            held if "owner" in doc else theirs, help_="Untick those this type is not kept in.") + '</fieldset>')
+        now = "part" if po else "in" if held else "own"
+        itself = held.index(tid) if tid in held else None
+        tree = _tree_field(doc, parent)
+
+        def answer(v, words, more_=""):
+            return (f'<label class="radio"><input type="radio" name="t.kept" value="{v}"{at("b-kept") if v == now else ""}'
+                    f'{" checked" if v == now else ""}> {words}</label>' + (f'<div data-kept="{v}">{more_}</div>' if more_ else ""))
+        own_kind = (f'<label class="switch-row"><input type="checkbox" class="switch" name="t.in_own" value="1"'
+                    f'{at("b-in-own", "b-in-own-help")}{" checked" if itself is not None else ""}> Under another of its own kind</label>'
+                    '<small class="help" id="b-in-own-help">Its records then nest, one under another, and are dragged from place to place.</small>'
+                    ) if parent is None or tree or itself is not None else ""
+        return (top + "".join(f'<input type="hidden" name="{k}" value="{v}">' for k, v, on in (
+            ("t.in_had", 1, held), ("t.in_was", itself, itself is not None), ("t.owner_is_parent", 1, "parent" in in_keys),
+            ("t.part_had", 1, po)) if on) + listed
+            + answer("own", "On their own")
+            + answer("in", "In any of these", chips("b-in", "t.in", "Kept in", opts, [t for t in held if t != tid],
+                     help_="A record is always kept in one of them. Which spaces offer the type is said by each space, not here.") + own_kind
+                     + ('<label class="switch-row"><input type="checkbox" class="switch" name="t.hidden" value="1" checked> Reached only through '
+                        'the record it is kept in: not listed on its own</label>' if "hidden" in in_keys else ""))
+            + answer("part", "Only as a part of another record", '<div class="fb-grid">'
+                     + select("b-owner", "t.owner", "Part of", _type_options(types, labels), owner, blank="Choose…",
+                              help_="A record that exists only inside one record of this type, and is reached through it.")
+                     + text("b-part-field", "t.part_field", "Through the field", po or "",
+                            help_="A required reference to that record; added if it has none.") + '</div>')
+            + '</fieldset>')
+
     out = []
     if notice:
         out.append(f'<div class="flash {"success" if ok else "warning"}" role="status"><p>{e(notice)}</p></div>')
@@ -1775,13 +1918,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 + '</div></fieldset>')
     form.append(f'<div class="field"><label>Summary<textarea name="t.summary" rows="2"{at("b-summary")}>'
                 f'{e(str(doc.get("summary", "")))}</textarea></label>{err("b-summary")}</div>')
-    form.append('<fieldset class="fb-part"><legend>Part of</legend><div class="fb-grid">'
-                + select("b-owner", "t.owner", "Owner type", _type_options(types, labels), owner,
-                         blank="Nothing: its records stand on their own",
-                         help_="A record that exists only inside one record of this type.")
-                + text("b-part-field", "t.part_field", "Through the field", po if pofd is not None else "",
-                       help_="A required reference to the owner; added if it has none.")
-                + '</div></fieldset>')
+    form.append(where_kept())
     # ---- fields
     form.append(f'<h2 class="fb-h">Fields</h2><input type="hidden" name="f.n" value="{len(fields)}">')
     ftypes = sorted(((t, schema.field_type_words(t)) for t in schema.FIELD_TYPES), key=lambda o: o[1].casefold())

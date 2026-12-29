@@ -10,11 +10,14 @@ import pytest
 
 from nova import remarks, schema
 from nova.hub import Invalid
+from nova.places import moves_by_place
 from nova.web import definitions_pages as pages
 from nova.workflows import DefinitionError
 
-from conftest import M
+from conftest import M, tree_org
+from dmstree import target
 from test_web import _BuilderForm, _modules, _textarea, call, server, token  # noqa: F401 (server: a fixture)
+from type_desk import controls, placed
 
 JOB = {
     "id": "Job", "key": "JOB", "label": "Work order", "plural": "Work orders", "scheme": "documents",
@@ -414,3 +417,21 @@ def test_a_new_create_screen_leaves_out_the_state():
         assert pages.apply_op(doc, "add-screen", "", above)
         assert doc["screen"] == [{"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": want}]}]
         assert schema.parse(remarks.dumps(doc), parent=above).own_screen("create")
+
+
+# ---- where a type's records are kept (issue #549, phase 1; what the form says of it: tests/test_type_form_desk.py)
+@pytest.mark.parametrize("doc", [{"field": [{"name": "title", "required": True}]}, {"extends": "Page"}], ids=["of-its-own", "a-kind-of-page"])
+def test_records_of_a_type_the_form_keeps_in_a_space_or_under_its_own_kind_are_moved_from_place_to_place(hub, server, doc):
+    tree_org(hub)
+    rana, me = token(hub, "rana"), M(hub, "rana")
+    form = controls(_shown(server, rana, {"id": "Chore", "label": "Chore", "plural": "Chores", "key": "CHOR", "scheme": "documents", **doc}))
+    code, _ = call(server, "POST", "/define/types/build", rana,
+                   form=placed(form, "in", "DocumentSpace", own=True) + [("op", "propose"), ("note", "chores")])
+    assert code == 303
+    hub.approve(M(hub, "amara"), "type", "Chore", hub.definition_versions("type", "Chore")[0]["version"])
+    assert moves_by_place(hub, hub.record_type("Chore"))
+    space = f"DocumentSpace/{hub.create_record(me, 'DocumentSpace', {'name': 'Yard'})['id']}"
+    top = hub.create_record(me, "Chore", {"title": "Paint", "owned_by": {"reference": space}})
+    low = hub.create_record(me, "Chore", {"title": "Sand", "owned_by": {"reference": f"Chore/{top['id']}"}})
+    hub.place(me, f"Chore/{low['id']}", space)
+    assert target(hub.records.read("Chore", low["id"])["owned_by"]) == space
