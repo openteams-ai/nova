@@ -119,6 +119,16 @@ def test_a_bad_portal_is_refused_with_a_clear_problem(hub, change, says):
     assert problems and any(says in p for p in problems), problems
 
 
+def test_a_portal_with_no_subject_named_is_refused_in_words_whatever_else_it_says(hub):
+    """An organization that names no subject has nobody to sign in: that is what is said, and nothing of whom its workflows are about."""
+    pack, says = _pack(hub), "intake_workflow: workshop-visit-claim is about a ChargeItem, not a Customer"
+    pack.portal["intake_workflow"] = "workshop-visit-claim"
+    assert any(p.startswith(says) for p in check_config(pack))
+    problems = check_config(dataclasses.replace(pack, subjects=[]))
+    assert any("names no [[subjects]]: it cannot have a portal yet" in p for p in problems), problems
+    assert not any("workshop-visit-claim is about" in p for p in problems), problems
+
+
 def test_a_bad_portal_stops_the_pack_loading(tmp_path):
     from nova.pack import load as load_pack
     dst = Path(workshop_overlay(tmp_path))

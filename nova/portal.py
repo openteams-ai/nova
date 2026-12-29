@@ -358,7 +358,7 @@ def check_config(pack) -> list[str]:
         if portal_roles and not set(((pack.access or {}).get("workflows") or {}).get(wid, {}).get("start") or []) & portal_roles:
             problems.append(f"{where}: {mid} may not start {wid} (the workflow's Start list in the overlay's access names none "
                             f"of its groups)")
-        if record is not None and wf.record not in record and not wf.new_record:
+        if record and wf.record not in record and not wf.new_record:   # (with no subject named there is no type to hold it to: said above)
             # a workflow about another type is started on the person only when it makes its own record ([new_record]);
             # one about a type above theirs runs on them as on any of its kinds
             problems.append(f"{where}: {wid} is about {schema.a_an(wf.record)}, not {schema.a_an(record[0])}, and makes no record of its "
