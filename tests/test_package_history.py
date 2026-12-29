@@ -239,6 +239,16 @@ def test_both_views_say_what_came_through_the_package_and_link_to_it(dms):
     assert "Amara" in text(rows[1]) and "the Release a document package workflow" in text(rows[4])
 
 
+def test_a_document_whose_work_opens_again_after_its_package_came_back_is_not_said_to_have_begun_again(dms):
+    """Its workflow is taken up in the state the document is in, so nothing of its start was done."""
+    h = dms
+    p, _ = reviewed(h)
+    assert len(list(h.db.runs.find({"record": p["two"], "workflow_id": "dms-document"}))) > 1
+    for who in ("sam", "noor"):                                        # who is told every step, and who is not
+        staged = text(panel(h, who, p["two"], hv="stages"))
+        assert "Walk it from" not in staged and "Taken under control" not in staged and "you may not see" not in staged, who
+
+
 def test_the_list_filters_what_came_through_the_package_like_any_other_change(dms):
     h = dms
     p, name = reviewed(h)

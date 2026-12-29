@@ -372,6 +372,8 @@ class _Journey:
             if not any(state_of(s) in ("done", "failed", *_GOING) for s in every):
                 continue
             evs = sorted((e for s in every for e in self.by_step.get((run["id"], s)) or []), key=lambda e: e["seq"])
+            if not evs and not edge.get("from") and all(state_of(s) not in ("failed", *_GOING) for s in every):
+                continue  # the run was taken up in a state the record was in already: its start is marked done, and none of it was
             first = evs[0] if evs else None
             going = first
             if first is not None and first.get("cause") in self.by_seq:
