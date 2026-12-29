@@ -6,6 +6,7 @@ type (a view's query, a run, a link, a saved filter) is rewritten or still finds
 Neutral fixtures: a module ``alpha`` that has Alpha records (and Notes that point at them) in version 1, and Beta in
 version 2, where Beta is what Alpha was."""
 
+import json
 import shutil
 
 import pytest
@@ -196,6 +197,21 @@ def test_work_under_way_and_a_members_saved_filter_follow(old_hub, modules_dir):
     assert old_hub.db.runs.get("run-x")["record"] == f"Beta/{old_hub.alpha[0]['id']}"
     assert old_hub.db.members.get("lee")["prefs"]["filters"][0]["type"] == "Beta"
     assert lee
+
+
+def test_a_view_lists_the_new_type_wherever_it_named_the_old(old_hub, modules_dir):  # noqa: F811
+    from nova import views as viewmod
+    lee = M(old_hub, "lee")
+    old_hub.save_view(lee, json.dumps({"id": "alphas", "title": "Alphas", "widget": [
+        {"kind": "table", "title": "Of the type", "type": "Alpha", "add": "Alpha"},
+        {"kind": "table", "title": "Of any", "type": "Record", "where": "record.type == 'Alpha'"},
+        {"kind": "table", "title": "Searched", "type": "Record", "query": "type = Alpha ORDER BY updated"}]}))
+    before = [w["total"] for w in viewmod.compute(old_hub, lee, old_hub.view("alphas"))]
+    upgrade(old_hub, modules_dir)
+    shown = viewmod.compute(old_hub, lee, old_hub.view("alphas"))
+    assert before == [w["total"] for w in shown] == [3, 3, 3] and [w["note"] for w in shown] == [None] * 3
+    assert {r["resourceType"] for w in shown for r in w["rows"]} == {"Beta"} and shown[0]["add"] == "Beta"
+    old_hub.save_view(lee, old_hub.view("alphas").source, "nothing wrong with it")
 
 
 def test_a_signature_given_before_the_rename_still_covers_the_record(old_hub, modules_dir):  # noqa: F811

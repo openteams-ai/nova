@@ -2528,6 +2528,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `source` | `records` (the default), `items`, `runs` or `signatures` |
 | `type` | the record type (for records: required, and `"Record"` is records of any type, below; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
+| `query` | an advanced search, as it is typed on the Search page (`type = Task AND status = open ORDER BY due`), for a widget of records with `"type": "Record"`. It says the types and the order, so `sort` and `descending` are refused beside it; `where` narrows it. A column may then be any field that every type it names has. Whoever may not read a type it names finds nothing of it |
 | `columns`, `sort`, `descending`, `limit` | a table's or list's columns (a column's heading is its `label`, else the field's own label, else its path in words), its order, and at most how many rows (25, up to 1000). A choice sorts in the order its field lists its values (a lifecycle's in the lifecycle's), never alphabetically; the rows with no value come last |
 | `edit` | `true`, for a table, list or tree of records: a value is changed where it is read, by whoever may change it, and a state opens the record's moves (see Change in place, below). Left out, the list only shows |
 | `group_by` | a board's columns, a chart's bars, a timeline's bands. A choice's columns and bars follow its own order too, the group with no value last (a board names it "Not set") |

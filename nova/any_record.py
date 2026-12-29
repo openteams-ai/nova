@@ -132,8 +132,10 @@ def _known(hub, n) -> None:
 
 
 def _type(hub, text):
+    """The record type a condition or a search calls ``text``: by its id, its label or its plural, or by the id it had."""
     low = str(text or "").strip().lower()
-    return next((rt for t, rt in hub.record_types().items() if low in (t.lower(), str(rt.label).lower(), str(rt.plural).lower())), None)
+    return next((rt for t, rt in hub.record_types().items() if low in (t.lower(), str(rt.label).lower(), str(rt.plural).lower())), None) \
+        or hub.record_type(hub.renamed_type(str(text or "").strip()))
 
 
 def _states(types, text) -> list[str]:

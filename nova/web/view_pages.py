@@ -183,18 +183,25 @@ class ViewPages:
         name, cols = str(f.get("name") or "").strip(), [c for c in str(f.get("cols") or "").split(",") if c.strip()]
         if not name:
             raise Invalid("Give the view a name.")
-        table = {"kind": "table", "title": name, "type": schema.ROOT, "query": str(f.get("q") or "").strip()}
-        columns = ["title", *(["type"] if self._several_types(table["query"]) else []), "state", *(c for c in cols if c not in ("title", "type", "state", "key"))]
+        src, one = self._types_by_id(req["me"], str(f.get("q") or "").strip())
+        table = {"kind": "table", "title": name, "type": schema.ROOT, "query": src}
+        columns = ["title", *([] if one else ["type"]), "state", *(c for c in cols if c not in ("title", "type", "state", "key"))]
         out = hub.save_view(req["me"], remarks.dumps({"id": hub.free_view_id(name), "title": name, "widget": [{**table, "columns": columns}]}),
                             "Saved from a search", space=str(f.get("space") or "") or None)
         raise self._redirect(self.view_href(out["view_id"], out["ref"]))
 
-    @staticmethod
-    def _several_types(src: str) -> bool:
+    def _types_by_id(self, me, src: str) -> tuple[str, bool]:
+        """A search with the types it names said by their ids, which a type keeps when its label changes; and whether it names one alone."""
         try:
-            return len(query.parse(src).types) != 1
+            types = query.parse(src).types
         except query.QueryError:
-            return True   # (saving says what is wrong with it)
+            return src, False   # (saving says what is wrong with it)
+        at = {t[2]: len(t[3]) for t in query.tokens(src)}
+        for text, start in sorted(types, key=lambda x: -x[1]):
+            rt = query.find_type(self.hub, me, text)
+            if rt is not None and start in at:
+                src = src[:start] + rt.id + src[start + at[start]:]
+        return src, len(types) == 1
 
     def older_versions(self, rt, ref: str) -> str:
         """Under a view's history: its versions from before views were records, each approved then. Nothing for any other record."""

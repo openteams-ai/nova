@@ -960,6 +960,14 @@ and a module's newer text is offered on the page of one that was changed here.
 - **Saving is all there is to it.** Every save is checked, and each problem is said in words. When somebody saved the view since you
   opened it, nothing is saved over theirs. A view of a new record type is made once the type is in force.
 - **Where it is found.** On the Views page, on its space's page, and by a search for its words. It is in no list or total of records.
+- **A view of a space** is a tab of the space's page, and lists what is kept in the space at any depth, without saying so: a condition
+  narrows that, it can't widen it. So a view says nothing of which space it is in, and *Copy* puts the same view in another space,
+  where it lists what is there. It holds widgets of records only (not work, runs or sign-offs), and a type that is kept in no space is
+  refused. Whoever may edit the space has *New view* beside the tabs, and *Change*, *Move left*, *Move right*, *Copy* and *Delete* under
+  each. A deleted space takes its views out of sight, and they are back when it is.
+- **From a search.** *Save as a view* under the results of an advanced search makes a table of it, for a space or, for those who may,
+  the whole organization. The widget keeps the search as it was typed (`"type": "Record", "query": "type = Task ORDER BY due"`), so
+  the view lists what the search lists, for whoever opens it.
 - **As a file.** *Save as a file* on a view's page gives the file a module or an overlay ships, and *From a file* on the Views page reads
   one in as a new view. A file can't point at one organization's records: a condition or a link that names a record or a person is
   refused, with the widget it is in, and is changed first.

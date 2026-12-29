@@ -32,7 +32,7 @@ FIELDS = {"title": "name", "summary": "summary", "of": "of", "roles": "groups", 
           "default_for": "default_for", "widget": "widgets", "remark": "remark"}   # a file's key -> the record's field
 
 
-TYPE_KEYS = ("type", "types", "of", "default_for")   # what names a record type in a view, at any depth of it
+TYPE_KEYS = ("type", "types", "of", "default_for", "add")   # what names a record type in a view, at any depth of it
 
 
 def is_view_type(rt) -> bool:
