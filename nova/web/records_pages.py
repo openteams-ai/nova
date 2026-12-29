@@ -1185,7 +1185,7 @@ class RecordPages:
                                                f"those suggested" if not hits else
                                                f"{len(hits)} records are called {typed!r}: type its key, or pick it "
                                                f"from those suggested"))
-        if " › " in typed and self._is_place_field(f) and (placed := self._place_by_path(f, typed)):
+        if " › " in typed and not f.get("list") and not str(f.get("path") or "").endswith(".*") and (placed := self._place_by_path(f, typed)):
             return placed   # a place typed by its path
         hits = []
         if " · " in typed:  # picked from the suggestions: the id after the dot decides
@@ -1223,7 +1223,8 @@ class RecordPages:
         is preset) is offered, as its parent, only its owner and what is owned inside it, down the owner chain; one
         already made, where it is kept and its place in the tree, only the root it is kept under (its space) and what
         is inside that (``_home_root``). Either way each is named by its path (``_path_label``). A field that names a
-        place (a space or a folder, ``_is_place_field``) offers only the places the record may go (``_place_options``)."""
+        place (a space or a folder, ``_is_place_field``), or that says where its record is kept (``_is_location``), offers only
+        the places the record may go (``_place_options``)."""
         if self._is_place_field(f):
             return self._place_options(me, f, refs, rec)
         options, many = [], False
@@ -1284,9 +1285,26 @@ class RecordPages:
         # records that still share a name are told apart by the end of their address
         return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
 
+    def _sits_below(self, rt, ref: str) -> set[str]:
+        """Every record that sits under ``ref`` in the tree of the type ``rt``, at any depth: one search for each type of it."""
+        kids: dict[str, list[str]] = {}
+        for t in self.hub.tree_types(rt.id):
+            tt = self.hub.record_type(t)
+            for r in self.hub.records.search(t, limit=None):
+                if up := self.hub.parent_of(tt, r):
+                    kids.setdefault(up, []).append(f"{t}/{r['id']}")
+        found, layer = set(), [ref]
+        while layer:
+            layer = [k for up in layer for k in kids.get(up, ()) if k not in found]
+            found.update(layer)
+        return found
+
     def _is_place_field(self, f: dict) -> bool:
         """Whether a reference field names a place: only spaces and folders (a document control space, a folder, a
-        template or a package, which are kinds of folder), one value."""
+        template or a package, which are kinds of folder), one value; or the field a form asks its record's Location with
+        (``_form_input`` marks it)."""
+        if f.get("_place"):
+            return True
         if f.get("list") or f["path"].endswith(".*") or f.get("_plain"):
             return False
         kinds = self.hub.concrete(f["target"]) if "*" not in f["target"] else []
@@ -1299,16 +1317,16 @@ class RecordPages:
         each named by its path, in path order, except those the record may not go into (``Places.problem``, the one question
         the start guards and the server ask too: the record itself and what is inside it, a folder a package locks or keeps
         as it was, a closed one, a package inside a package). The place the record is in now is always one. A record already
-        made stays in the space it is kept in; a new one that has its owner (a "+" on a folder) goes only in it or inside
-        it. ``f["_source"]``: the record a start form's work is about; ``f["makes"]``: the type it keeps there. Past
+        made stays in the space it is kept in, when it sits in a tree of folders; a new one that has its owner (a "+" on a folder) goes
+        only in it or inside it. ``f["_source"]``: the record a start form's work is about; ``f["makes"]``: the type it keeps there. Past
         ``PICK`` places the list is the first of them and the rest are found by typing their path. Read once: the places are
         indexed, and paths, owners and locks follow from memory."""
-        from nova.places import is_folder_tree
+        from nova.places import is_folder_tree, moves_by_place
         hub = self.hub
         rt = hub.record_type((rec or {}).get("resourceType") or "")
         making = rt or hub.record_type(f.get("makes") or "")
-        own = rt is not None and is_folder_tree(hub, rt) and f["path"] in (rt.owner["path"], rt.parent)
         mine = rec if rec and rec.get("id") and rt is not None else None
+        own = rt is not None and (is_folder_tree if mine else moves_by_place)(hub, rt) and f["path"] in (rt.owner["path"], rt.parent)
         top = None
         if own and rec:
             top = (hub.owner_chain(rec, rt) or [None])[-1] if rec.get("id") else hub.direct_owner(rec, rt)
@@ -1366,6 +1384,25 @@ class RecordPages:
         from nova.places import moves_by_place
         return bool(rt is not None and moves_by_place(self.hub, rt) and rt.id in self.hub.side_tree_types()
                     and f["path"] in (rt.owner["path"], (rt.field(rt.parent) or {}).get("path"), rt.parent))
+
+    def _is_location(self, rt, f: dict) -> bool:
+        """Whether ``f`` is where a record of ``rt`` is kept and a choice among places: its owner, when a type that may own it is
+        a space, a kind of folder or a type that is itself owned (a task under a task), so that a path tells one from another.
+        Not an owner that is no place (a visit's client), nor a part's, which is asked first."""
+        if rt is None or not rt.owner or rt.part_of or f["path"] != rt.owner["path"] or f.get("same") or "*" in f["target"]:
+            return False
+        kinds, members = self.hub.concrete(f["target"]), self.hub.member_types()
+        return not any(t in members for t in kinds) and any(
+            t in self.hub.space_types() or ((k := self.hub.record_type(t)) is not None and (k.owner or k.is_a("Folder"))) for t in kinds)
+
+    def _one_place(self, rt, rec: dict | None) -> bool:
+        """Whether a record of ``rt`` has one place, which a form asks once, by its owner: the parent field says the same again
+        (``places.moves_by_place``). One whose two fields were given apart keeps both, so that neither is changed unseen."""
+        from nova.places import moves_by_place
+        if rt is None or not moves_by_place(self.hub, rt):
+            return False
+        up = self.hub.parent_of(rt, rec) if rec else None
+        return self._folder_tree(rt) or not up or up == self.hub.direct_owner(rec, rt)
 
     def _folder_tree(self, rt) -> bool:
         """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its parent
@@ -1485,6 +1522,9 @@ class RecordPages:
             if own and rec.get("id") and (own.parent == f["path"] or any(self.hub.is_a(own.id, t) for t in f["target"])):
                 # a record is never its own parent, nor the one that replaces it (a reference to its own kind)
                 options = [(v, lbl) for v, lbl in options if v != f"{own.id}/{rec['id']}"]
+                if own.parent == f["path"]:   # nor under what is under it
+                    below = self._sits_below(own, f"{own.id}/{rec['id']}")
+                    options = [(v, lbl) for v, lbl in options if v in refs or v not in below]
             if many and not multi:  # too many to list: type a name; the store is searched when the form is saved
                 dl = f"dl-{abs(hash(name)) % 10**8}"
                 cur = refs[0] if refs else ""
@@ -1651,7 +1691,7 @@ class RecordPages:
         screen = self.hub.screen_for(rt, op, rec)
         tabs = screen.tabs if screen is not None else None
         if tabs is None and op in ("create", "edit"):  # none of its own: one built from its fields (``nova/defaults.py``)
-            tabs = defaults.screen(self.hub, rt, list(editable.values()))
+            tabs = defaults.screen(self.hub, rt, self._named_first(rt))
         if tabs is None:
             return None
         return [{"label": t["label"], "fields": [editable[n] for n in t["fields"] if n in editable]} for t in tabs]
@@ -1773,24 +1813,31 @@ class RecordPages:
                 if adv:
                     out += f'<details class="advanced"><summary>All values, as JSON</summary>{adv}</details>'
             return out
-        plain = "".join(draw(f) for f in self._editable(rt) if not f.get("advanced"))
+        plain = "".join(draw(f) for f in self._named_first(rt) if not f.get("advanced"))
         adv = "".join(draw(f) for f in self._editable(rt) if f.get("advanced"))
         if adv:
             plain += (f'<details class="advanced"><summary>All values, as JSON</summary><p class="muted">Only for what '
                       f'the fields above do not cover (a second phone, an old address).</p>{adv}</details>')
         return plain + files
 
+    def _named_first(self, rt) -> list[dict]:
+        """The fields of a form no screen arranges: what the record is called, then where it is kept, then the rest in the type's
+        order (a type under another says its own fields first, so what it is called would come after them)."""
+        base = schema.bases().get(rt.base or "")
+        named = set(re.findall(r"\{(\w+)", rt.title or (base.title if base is not None else "") or ""))
+        return sorted(self._editable(rt), key=lambda f: 0 if f["name"] in named else 1 if self._is_location(rt, f) else 2)
+
     def _form_input(self, rt, f, rec, me) -> str:
-        """``_input`` for a field of the form of the type ``rt``. In a tree of folders that is one with its owners
-        (``_folder_tree``) a record's place is one choice, its Location (the owner field: a space, or a folder in it);
-        the parent field says the same thing again and is not asked, the record's owner and parent following each other
-        (``Hub.owner_follows_parent``)."""
-        if rt.parent and f["path"] == rt.parent and self._folder_tree(rt):
+        """``_input`` for a field of the form of the type ``rt``. Where a record's owner and its parent are one place
+        (``_one_place``: a tree of folders, a task under a task) it is one choice, its Location (the owner field: a space, a folder
+        or a record in it, each by its path); the parent field says the same thing again and is not asked, the record's owner
+        and parent following each other (``Hub.owner_follows_parent``)."""
+        if rt.parent and f["path"] == rt.field(rt.parent)["path"] != (rt.owner or {}).get("path") and self._one_place(rt, rec):
             return ""
         if (rec or {}).get("id") and self._is_moved_field(rt, f):
             return ""   # a record already made is moved, not edited: dragging it, "Move to…" or ``Hub.place`` (no new version)
-        if rt.owner and f["path"] == rt.owner["path"] and self._folder_tree(rt) and not (rec or {}).get("resourceType"):
-            f = {**f, "makes": rt.id}   # a form that has no record yet: the type its place is for
+        if self._is_location(rt, f):   # ``makes``: the type its place is for, on a form that has no record yet
+            f = {**f, "_place": True, **({} if (rec or {}).get("resourceType") else {"makes": rt.id})}
         elif f["type"] == "reference" and f["path"] not in ((rt.owner or {}).get("path"), rt.parent):
             f = {**f, "_plain": True}   # a link to a folder or template, not where this record is kept: a plain reference
         return self._input(f, rec, me)
@@ -4252,7 +4299,7 @@ class RecordPages:
                 f'<input type="hidden" name="_version" value="{ver}">{extra}{bar}{graphs}'
                 + (f'<div class="page-title-field">{self._input(title_f, rec, me)}</div>' if title_f else "")
                 + (f'<details class="page-details"{" open" if need else ""}><summary>Page details</summary>'
-                   f'<div class="page-details-grid">{"".join(self._input(f, rec, me) for f in others)}</div></details>'
+                   f'<div class="page-details-grid">{"".join(self._form_input(rt, f, rec, me) for f in others)}</div></details>'
                    if others else "")
                 + f'<div class="page-text">{"".join(self._input(f, rec, me) for f in texts)}</div></form>')
 

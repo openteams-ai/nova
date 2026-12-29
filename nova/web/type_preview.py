@@ -171,7 +171,7 @@ class TypePreview:
                 notes = [f"Asked for in: {', '.join(labels)}" if labels else "No move asks for it yet"]
             else:
                 group = "Kept, not shown"
-                notes = ["Follows from where the record is kept" if f["path"] == rt.parent and self._folder_tree(rt)
+                notes = ["Follows from where the record is kept" if f["path"] == rt.parent and self._one_place(rt, None)
                          else "Shown on no page" if unseen else "Filled in when the record is edited" if f["name"] in edited
                          else "Not on this form"]
             groups[group].append(self._input(field(f, "kept", *notes), None, None))
