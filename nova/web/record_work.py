@@ -321,6 +321,7 @@ class RecordWork:
         if status and beside:
             status.append(f'<span class="rs-item">{e(beside)}</span>')
         waits: list[str] = []  # what the record waits for and who (the strip's sentence), one for each piece of work
+        given_up: list[str] = []  # the mark of each piece an agent gave to people, for a strip put into a page without that piece's card
         told: list[str] = [str(((rec or {}).get("meta") or {}).get("versionId", ""))]  # what the page around the strip goes by
         hand: list[dict] = []  # the ways to hand on the open steps (``hand_on_ways``): in the header's "…" menu
         meta: list[str] = []  # beside the title: what it came from
@@ -430,7 +431,9 @@ class RecordWork:
                 work = hub.agent_work_state(item) if visible else None
                 told.append(f'{item["id"]}.{item.get("step_id")}.{int(may_do)}.{int(bool(item.get("persons_only")))}')  # (passed to people: with why)
                 # (whoever may do what an agent passed up reads why on its card, ``_passed_up_html``)
-                says = self._waits_for(item, where, visible, me, None if may_do and work and work["state"] in ("passed", "failed") else work)
+                on_card = bool(may_do and work and work["state"] in ("passed", "failed"))
+                given_up += [f"{where}: {self.work_mark(item)}"] if on_card else []
+                says = self._waits_for(item, where, visible, me, None if on_card else work)
                 if (visible and not may_do and item["status"] == "open" and item["kind"] in ("task", "gate") and not holder(item)["member"]
                         and hub.takes_work(me, step, item["role"])):   # it waits for a group of theirs: why not for them
                     bars = "; ".join(eng.bars(me, item))
@@ -608,7 +611,7 @@ class RecordWork:
                 "moves": moves, "later": later, "set_aside": "".join(dict.fromkeys([back, *set_aside, *put_aside, drop])), "act": act, "acts": acts, "screen": screen,
                 "quiet": quiet, "at": at, "pieces": steps[-1] if pieces else "", "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
                 "asks": theirs or to_approve or any("<button" in x or 'class="btn' in x for x in steps),  # something here is theirs to do
-                "stop_at": stopped_at, "waits": waits, "aside": aside, "hand": hand, "scratch": "".join(scratch)}
+                "stop_at": stopped_at, "waits": waits, "given_up": given_up, "aside": aside, "hand": hand, "scratch": "".join(scratch)}
 
     def _child_work_html(self, me, run: dict, wf, item: dict, again: dict, back: str) -> str:
         """The run's work done side by side with other work (or once per person): one line for each piece in the
@@ -1286,6 +1289,8 @@ class RecordWork:
         if parts.get("starts"):
             groups.insert(0, f'<div class="wfs-act wfs-starts" role="group" aria-label="Start work on it"><span class="wfs-do">{parts["starts"]}</span></div>')
         now = parts.get("now", "")
+        if stale:  # why it is theirs now is on that page's card, not on this one
+            now += "".join(f'<p class="wfs-waits">{x}</p>' for x in parts.get("given_up", ()))
         if not groups and not ends and not parts.get("asks") and "<button" not in now:
             now += '<p class="wfs-nothing">Nothing is waiting for you.</p>'
         how = "".join(f'<details class="wfs-how"><summary>{"How “" + e(a["title"]) + "” works" if multi else "How this step works"}</summary>'

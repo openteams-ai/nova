@@ -126,6 +126,7 @@ def test_the_strip_alone_is_the_page_s_own_and_gives_no_step_to_do_that_the_page
     assert f"/items/{item}/" in anew and "data-as-now" not in anew
     alone = get(hub, url, "jo")[2]
     assert "data-as-now" in alone and "Show what is yours to do" in alone and "/items/" not in alone
+    assert "Passed to people: no slot fits what was asked" in alone and "aw-mark" not in anew    # why it is theirs now is on the page's own card
 
 
 def test_a_part_asked_for_again_is_a_304_until_it_says_something_else_and_builds_nothing_while_nothing_is_written(asked, monkeypatch):

@@ -1117,8 +1117,8 @@ names an agent, its comment thread. On a record in a package, the strip has a li
 as a whole. Each part of a page with a mark that may still change fetches itself again (`nova/web/part_pages.py`), so the mark
 goes from queued to done without a reload; what a person is typing there is never replaced. A question asked in a comment inside
 an open office file has its mark above the comments as soon as the file is saved. When the work ends in a step that is this
-reader's, the refreshed strip has the one button **Show what is yours to do**, which opens the page anew: what the step is to be
-read with is not on the old one.
+reader's, the refreshed strip says so (and, when an agent gave it up, why) and has the one button **Show what is yours to do**,
+which opens the page anew: what the step is to be read with is not on the old one.
 
 **Behind the record** are the stages it really was in, from its own history (`Hub.states_been`, `way_taken` in
 `nova/states.py`), up to when it first came to the one it is at: a record sent back has what follows ahead of it again.
