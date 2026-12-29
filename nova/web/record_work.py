@@ -567,7 +567,7 @@ class RecordWork:
         if head:
             live = f' id="strip" data-version="{at}"{live_attrs(head, f"/records/{ref}/strip?at={at}")}' if not strip_says else ""
             head = f'<div class="rec-status"{live}>{head}</div>'
-        now, (version_waits, to_approve) = "", self.definition_waits(me, ref)
+        now, (version_waits, to_approve) = "", self.module_waits(me, ref) if self.hub.module_at(ref) else self.definition_waits(me, ref)
         if strip_says:  # under the strip's stages: what it waits for and who, then the rest of where it is
             now = "".join(f'<p class="wfs-waits">{w}</p>' for w in waits) + (f'<p class="wfs-package">{whole}</p>' if whole else "")
             if not waits and rec and not editing:

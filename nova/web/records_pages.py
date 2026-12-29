@@ -27,6 +27,7 @@ from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, MoveAsks, 
 from .. import clock, decimals
 from ..people import MEMBER_KINDS, is_member_type, kind_of_type, names_all
 from ..records import fold
+from .draft_pages import Says
 from .empty_tree import empty_tree
 from .record_head import unsaid
 from .record_held import Held, to_add
@@ -2132,7 +2133,7 @@ class RecordPages:
     def page_record_types(self, req):
         me, hub = req["me"], self.hub
         rows: list[str] = []
-        novas = hub.definition_types()   # they are on Setup's own page, which is listed
+        novas = {*hub.fixed_types()} - {SETUP_TYPE}   # they are on Setup's own page, which is listed
         rts = {t: rt for t, rt in hub.record_types().items() if t not in novas}
         under: dict[str | None, list[str]] = {}  # each type under the nearest of the hub's types above it
         for t, rt in rts.items():
@@ -4104,7 +4105,7 @@ class RecordPages:
             stored = hub.read_record(me, ref, stored=True)
         except NotFound:   # missing, or out of their reach (told alike): said by its type, never as the address
             raise NotFound(f"That {schema.mid_sentence(rt.label)} is not there.") from None
-        says = self.definition_said(req, ref)   # of the record of a definition: what it says, and what may be done with it
+        says = self.definition_said(req, ref) or self.module_said(req, ref)   # of the record of a definition or a module: what it says, and what may be done with it
         rec = keep.framed_for(hub, me, stored)  # an agent reads a kept-outside page's text framed; the draft is drawn beside the revision in force
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         lc = rt.lifecycle
@@ -4314,7 +4315,7 @@ class RecordPages:
             if someone:
                 notes.insert(0, member["told"])
                 belongs.insert(0, card + self.member_section(member, me, who))
-            if says:   # a definition's record: what it says is its content
+            if says and says.body:   # a definition's record, or a module's: what it says is its content
                 belongs.insert(0, f'<section class="definition-says" id="definition" aria-label="What it says">{says.body}</section>')
             walk = hub.under(me, ref)
             under = Beneath(self.setup_contents(me), set(walk.refs), set(), self.setup_adds(me), set(), []) if ref == SETUP_REF else self.under_section(
@@ -6236,10 +6237,22 @@ class RecordPages:
         return f"<div class='card module-changes'><h3>What changed in version {e(plan['version'])}</h3>{paras}</div>"
 
     def page_module(self, req, mid):
-        from ..hub import Denied, NotFound
-        me, hub = req["me"], self.hub
-        if not (me["kind"] == "person" and hub.is_policy_owner(me)):
+        """The page of a module, for a policy owner: its record's, where it has one (``nova/module_records.py``); a module that came with Nova
+        and was never installed has none."""
+        from ..hub import Denied
+        me = req["me"]
+        if not self._owner(me):
             raise Denied("a policy owner manages modules")
+        if (ref := self.hub.module_ref(mid)) and self._may_read(me, ref.partition("/")[0]) and not self.hub.kept_from(me, ref):
+            return self.page_record(req, *ref.split("/", 1))
+        says = self._module_says(req, mid)
+        return self.layout(req, says.title, says.body, crumbs=[says.among])
+
+    def _module_says(self, req, mid: str, recorded: bool = False) -> Says:
+        """What a policy owner reads of a module and does with it: what there is to put into force, its review, and its removal. ``recorded``: on
+        the page of its record, which is there when nothing else of the module is, and has the removal last (``InstalledPages.module_said``)."""
+        from ..hub import NotFound
+        me, hub, among = req["me"], self.hub, ("/modules", "Modules")
         st = hub.module_status(mid)
         installed = st["installed"]
         out = [self._upgrade_failed_html()]
@@ -6251,6 +6264,9 @@ class RecordPages:
         try:
             look = hub.module_looked_at(mid)
         except FileNotFoundError:
+            if not installed and not package and recorded:
+                return Says(f"Module {mid}", "".join(out) + '<p class="muted">There is nothing of it here to install: add its file to have it '
+                            'again.</p>', among)
             if not installed and not package:
                 raise NotFound(f"there is no module {mid} in the modules directory, and no package of it waits") from None
         except ValueError as exc:
@@ -6270,8 +6286,7 @@ class RecordPages:
         if installed:
             out.append(self._left_out_html(hub.shipped_waiting(mid), "Records it ships that could not be written yet"))
         if look is None:   # nothing to say of it but that; an installed one can still be removed
-            return self.layout(req, f"Module {mid}", "".join(out) + (self._module_removal_html(me, mid) if installed else ""),
-                               crumbs=[("/modules", "Modules")])
+            return Says(f"Module {mid}", "".join(out) + (self._module_removal_html(me, mid) if installed and not recorded else ""), among)
         plan = hub.module_plan(mid, look)
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
                 ("asks", "It asks to reach these. No agent does until the organization approves it, on Settings under Where data goes"),
@@ -6390,9 +6405,9 @@ class RecordPages:
                 out.append("<div class='section'><h2>Groups it brings</h2><p class='muted'>No one is in these yet: give them "
                            "from this page once it is installed.</p><ul>" + "".join(
                                f"<li>{e(r['name'])}</li>" for r in unheld) + "</ul></div>")
-        if installed:
+        if installed and not recorded:
             out.append(self._module_removal_html(me, mid))
-        return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
+        return Says(f"Module {mid}", "".join(out), among)
 
     def _module_other_html(self, mid: str) -> str:
         """Which version runs, and what became of the one that waits or came with Nova."""
@@ -6414,7 +6429,7 @@ class RecordPages:
         hub, asked = self.hub, self.hub.module_removal_request(mid)
         if asked:
             mine = asked["by"] == me["id"]
-            return (f'<div class="section"><h2>Removal is asked for</h2><p>{e(self.who(asked["by"]))} asked to remove '
+            return (f'<div class="section"><h2>Removal is asked for</h2><p>{self.who(asked["by"])} asked to remove '
                     f'this module ({e(asked.get("reason") or "no reason given")}). A second policy owner approves it.</p>'
                     + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
@@ -6423,6 +6438,8 @@ class RecordPages:
                        if mine and hub.may_approve_alone(me, "you asked for it") else "")
                     + f'<form method="post" action="/modules/{e(mid)}/withdraw-removal" class="inline">'
                       f'<button class="secondary">Withdraw the ask</button></form></div>')
+        if kept := hub.module_kept_by(mid):   # (it would be refused so)
+            return f'<div class="section"><h2>Remove</h2><p class="muted">{e(schema.sentence(kept))}.</p></div>'
         return (f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
                 f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
                 f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their groups, and '

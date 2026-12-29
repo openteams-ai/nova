@@ -249,7 +249,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states)
                 + f'<th scope="col"><span class="visually-hidden">Make one</span></th></tr></thead><tbody>{rows}</tbody></table></div>'
                 '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '
-                'Nothing the organization automates runs on one or changes one.</p></section>' + self.spaces_overview(me))
+                'Nothing the organization automates runs on one or changes one.</p></section>' + self.modules_section(me) + self.spaces_overview(me))
 
     # ------------------------------------------------------------------------------------------ one definition
     def page_definition(self, req, kinds, did):

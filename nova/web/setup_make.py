@@ -27,7 +27,7 @@ from .settings_pages import Held
 
 e = html.escape
 HOME = f"/records/{SETUP_REF}"
-OF_ONE = re.compile(rf"/(?:define/)?(?:{'|'.join(k for k in KINDS if k != 'views')})/[\w-]+(?:/|$)")   # a definition, one of its pages, or a new one
+OF_ONE = re.compile(rf"/(?:define/)?(?:{'|'.join(k for k in KINDS if k != 'views')}|modules)/[\w-]+(?:/|$)")   # a definition, one of its pages, or a new one; or a module
 OF_RECORD = re.compile(r"/records/(\w+)/([\w-]+)(?:/|$)")   # one record, or one of its pages
 OF_TEAM = re.compile(r"/(?:team|settings/groups/new)(?:/|$)")   # everyone together, the forms that add one, and the older address of a person's page
 BESIDE = 300   # the most names in the list beside one of them
@@ -130,6 +130,8 @@ class SetupMake:
     def setup_crumbs(self, crumbs) -> list:
         """A page's path, begun at Setup: the list of its kind there, in place of the settings' list of them."""
         lists = {OWN_PAGES.get(at) or f"/define/{at}": t for at, (kind, _, _) in KINDS.items() if (t := type_of(kind)) in self.hub.definition_types()}
+        if (modules := self.hub.module_record_type()) is not None:
+            lists["/modules"] = modules.id
         first, rest = crumbs[0], list(crumbs[1:])
         if first[0] in lists:
             return [(HOME, "Setup"), (f"/records/{lists[first[0]]}", first[1]), *rest]
