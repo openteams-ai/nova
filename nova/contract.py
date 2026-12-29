@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.120"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.123"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -166,6 +166,7 @@ CORE_CONTRACT = "1.120"  # 1.1: a decimal field (exact text) and a table field (
 # 1.118: ``move_<type>`` over MCP makes the record's own move with its page's checks (#510): the moves by hand and, for a person and a model acting for one, the ways out of the open task of its workflow (``answer`` and ``assign``: the task's fields, and who does the work it sets going). What it still needs is listed and nothing changes (``isError``, ``error: "missing"``, ``missing``: each with its ``argument``, its choices or the people who may be chosen). A decision, a signed move and one that puts the record into force are refused for every credential, a person's own token too, with the ``link`` to the record's page. ``destructiveHint`` is true only of a deletion, a change of kind and a move no way leads back from: an update and a move to another place no longer say so. ``Hub.move_record`` takes ``cause``.
 # 1.119: a person, and a model acting for one, comments over MCP (#510): the ``core`` server's ``add_comment`` (``tell``: people by name, among those the page's @ list offers for the record; ``thread``: the comment it answers) and ``read_comments``; ``change_several`` takes ``add_comment`` beside changes. Agents get neither: they answer a mention, as before. A comment or reply a model wrote is marked ``model`` (the page says "in a chat", an agent is given it framed as content) and never sets an agent to work. ``Live.comment`` and ``Live.reply`` take ``cause``.
 # 1.120: a module, a connector and an overlay may ship ready-made prompts (#510): ``prompts/<id>.json`` (``id``, ``title``, ``summary``, ``argument``: ``name``, ``summary``, ``required``; ``prompt``: the words, with ``{name}`` where an argument goes), read, checked and put into force with the unit's other files (``Pack.prompts``, ``nova/prompts.py``, ``docs/schema/prompt.json``). A module's ids start with ``<module id>-``; an overlay's prompt of the same id replaces it. Its MCP server lists them (``prompts/list``) and fills one in (``prompts/get``); on ``all``, each under its server's name. A module that ships some says ``requires_core`` 1.117.
+# 1.123: a type under another may narrow a field of the core base that none of its parents writes (a Bug under Task under ``Page`` relabels ``keeper``, #571), held to what holds for any field it narrows (``schema._narrows``); before, it was refused. A field a type narrows stands where its parent has it (``RecordType.base_last``), and a type may point a reference it narrows at itself before it is in force.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

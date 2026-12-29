@@ -588,7 +588,6 @@ def test_a_type_under_another_names_a_workflow_of_its_own_and_its_siblings_keep_
     ('[[field]]\nname = "weight"\nmax = 101\n', "field weight: max is 100 at Kit"),
     ('[[field]]\nname = "lead"\nroles = ["technician", "admin"]\n', "field lead: Kit lets members of technician, workshop-assistant"),
     ('[[field]]\nname = "status"\nchoices = ["open"]\n', "its choices are the states of Kit's lifecycle"),
-    ('[[field]]\nname = "name"\nlabel = "Kit name"\n', "field name: it is Subject's, as Kit has it"),
     ('[[signature]]\nmeaning = "Checked"\nroles = ["workshop-assistant"]\n', "signature 'Checked' is Kit's"),
 ])
 def test_a_type_under_another_narrows_and_never_changes_it(src, want):
@@ -697,6 +696,62 @@ def test_narrowing_a_field_keeps_what_it_does_not_say():
     fewer = schema.parse(UNDER + '[[field]]\nname = "grade"\nchoices = ["a", "b"]\n', parent=toned)
     assert (toned.field("grade")["tones"], fewer.field("grade")["tones"]) == ({"a": "done", "c": "attention"},
                                                                              {"a": "done"})
+
+
+class _Known:
+    """What a hub answers of its types: each one's own chain."""
+
+    def __init__(self, *types):
+        self.types = {t.id: t for t in types}
+
+    def is_a(self, tid, base):
+        return tid == base or tid in self.types and self.types[tid].is_a(base)
+
+
+TASK = {"id": "Task", "extends": "Page", "scheme": "workshop-service", "owner": ["Dock", "Task"],
+        "base": {"body": False}, "field": [{"name": "due", "type": "date"}]}
+
+
+def _bug(*fields, **more) -> schema.RecordType:
+    """A type under Task, which is under Page and writes none of Page's fields."""
+    task = schema.parse(remarks.dumps(TASK))
+    return schema.parse(remarks.dumps({"id": "Bug", "extends": "Task", **more, "field": list(fields)}), _Known(task), parent=task)
+
+
+def test_a_kind_of_a_kind_narrows_a_field_of_the_core_base_its_parent_does_not_write():
+    """Task has Page's keeper and parent without writing them. A Bug under it gives only what it changes, and each field stands
+    where Task has it."""
+    bug = _bug({"name": "seen_in"}, {"name": "keeper", "label": "Assignee"}, {"name": "parent", "required": True})
+    keeper, up = bug.field("keeper"), bug.field("parent")
+    assert (keeper["type"], keeper["label"], keeper["help"]) == ("member", "Assignee", "who answers for it")
+    assert (up["type"], up["target"], up["required"]) == ("reference", ["Page"], True)
+    assert [f["name"] for f in bug.fields] == ["due", "seen_in", "owned_by", "title", "parent", "keeper"]
+    # and one under Bug: what Bug changed holds there, in the same place
+    crash = schema.parse(remarks.dumps({"id": "Crash", "extends": "Bug", "field": [{"name": "title", "label": "What broke"}]}), parent=bug)
+    assert [f["name"] for f in crash.fields] == [f["name"] for f in bug.fields]
+    assert (crash.field("keeper")["label"], crash.field("title")["label"], crash.field("title")["required"]) == ("Assignee", "What broke", True)
+
+
+@pytest.mark.parametrize("field, want", [
+    ({"name": "title", "required": False}, "field title: Task requires it, and so does every type under it"),
+    ({"name": "keeper", "type": "string"}, "field keeper: its type is Task's"),
+    ({"name": "keeper", "list": True}, "field keeper: its list is Task's"),
+    ({"name": "parent", "target": ["Dock"]}, "Dock is not one"),
+])
+def test_a_kind_of_a_kind_changes_nothing_of_a_base_field_that_stays(field, want):
+    with pytest.raises(DefinitionError) as e:
+        _bug(field)
+    assert any(want in p for p in e.value.problems), e.value.problems
+
+
+def test_a_new_type_may_point_a_reference_it_narrows_at_itself():
+    """Nothing knows the type yet: it is under what the type above it is."""
+    assert _bug({"name": "parent", "target": ["Bug"]}).field("parent")["target"] == ["Bug"]
+
+
+def test_a_base_field_the_parent_dropped_does_not_come_back_by_narrowing_it():
+    bug = _bug({"name": "body", "label": "What happened"})
+    assert bug.field("body") is None and bug.layout == "record"
 
 
 def test_types_read_together_resolve_their_own_chains():
