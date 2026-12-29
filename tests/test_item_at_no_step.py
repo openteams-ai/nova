@@ -41,7 +41,7 @@ def test_it_is_read_under_the_same_checks(hub):
     for who in ("jo", "amara"):                                       # it is rana's
         for what in ("context", "scratch"):
             code, said = read(hub, who, f"/api/items/{iid}/{what}")
-            assert code == 403 and "context" not in said, (who, what)
+            assert code == 404 and "context" not in said, (who, what)
         assert mcp.call_tool(hub, "core", M(hub, who), "read_item", {"item": iid})["isError"]
     agent = next(m for m in hub.members("agent") if m["status"] == "active")
     with pytest.raises(Denied):
