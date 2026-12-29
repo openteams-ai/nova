@@ -20,6 +20,8 @@ from nova import decimals, remarks, schema, screens
 from nova.hub import Denied, Invalid
 from nova.web.server import App, Redirect, make_handler
 from notes import notes  # noqa: F401 - a fixture
+from panel_lines import lines, panel_of
+from panel_yard import marked
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -667,11 +669,13 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
     assert '"added_by": "dms-site"' in prop and '"name": "site"' in prop
 
 
-def test_views_show_in_the_sidebar(hub, server):
-    rana = _modules(hub, server)
+def test_a_view_of_the_organization_is_listed_among_the_views_in_setup_and_opens_at_its_address(hub, server):
+    _modules(hub, server)
     who = token(hub, "rana")
     code, page = call(server, "GET", "/views/dms-documents", who)
-    assert code == 200 and 'href="/views/dms-documents"' in page and "By status" in page
+    assert code == 200 and "By status" in page and "/dms-documents" not in panel_of(page)
+    listed = call(server, "GET", f"/records/{hub.view_type()}", who)[1]
+    assert marked(listed) == [f"/records/{hub.view_type()}"] and "/dms-documents" in listed[listed.index('<main id="main"'):]
     assert call(server, "GET", "/views/no-such-view", who)[0] == 404
 
 
@@ -1299,8 +1303,9 @@ def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
     form = call(server, "GET", f"/records/Note/new?parent=Note/{oncall['id']}", sam)[1]
     assert f'value="Note/{oncall["id"]}" selected' in form
     under = call(server, "GET", f"/records/Note/{oncall['id']}", sam)[1]
-    under_nav = re.search(r'<nav class="subnav".*?</nav>', under, re.S).group(0)   # the tree beside it draws what is under it
-    assert "Scratch" in under_nav and f'href="/records/Note/new?owned_by=Note/{oncall["id"]}" data-modal>New note</a>' in under_nav
+    assert f'href="/records/Note/new?owned_by=Note/{oncall["id"]}" data-modal>New note</a>' in panel_of(under)
+    code, inside = call(server, "GET", f"/panel/in?node=Note/{oncall['id']}", sam)   # what is under it is on its line in the left panel, once that is opened
+    assert code == 200 and f'href="/records/Note/{new["id"]}"' in inside and "Scratch" in inside
     links = call(server, "GET", f"/records/Note/{oncall['id']}?tab=links", sam)[1]
     assert f"/records/Note/{new['id']}" in links and "mentions" in links
 
@@ -1376,7 +1381,7 @@ def test_the_member_menu_and_settings(hub, server):
     assert any("member.preferences_set" in ev.values() for ev in hub.track.list(actor="sam"))
 
 
-def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_tree(notes):
+def test_a_page_has_every_space_beside_it_and_its_own_open_to_it(notes):
     hub, server = notes
     amara = token(hub, "amara")
     sam = token(hub, "sam")
@@ -1391,45 +1396,47 @@ def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_t
     hub.update_record(hub.member("sam"), f"Note/{old['id']}", {**old, "status": "archived"})
 
     page = call(server, "GET", f"/records/Note/{oncall['id']}", sam)[1]
-    nav = re.search(r'<nav class="subnav".*?</nav>', page, re.S).group(0)
-    assert 'class="shell has-subnav"' in page and 'aria-label="Notebooks and pages"' in nav
+    nav = panel_of(page)
+    assert 'class="shell"' in page and '<nav class="subnav"' not in page   # the first column has them: there is no second
     title = lambda t: f'<span class="ot-title">{t}</span>'
     assert title("Workshop") in nav and title("Meetings") in nav and title("IT") in nav            # every space
-    assert re.search(rf'href="/records/Note/{oncall["id"]}"[^>]* aria-current=page>', nav)  # this page, in its space's tree
+    assert marked(page) == [f"/records/Note/{oncall['id']}"]                                    # this page, in its space's tree
     assert '<ul class="ot-list ot-top"' in nav and 'aria-label="Add to Workshop"' in nav and "pagetree" not in nav
     # a page with pages under it is listed by its title, folded or not: only what is under it folds away
     how = pages["How we work"]
-    folded = nav.split(f'<details data-id="Note/{how["id"]}"', 1)[1].split('</ul></details><details class="menu-pop ot-add">', 1)[0]
+    folded = nav.split(f'<details data-id="Note/{how["id"]}">', 1)[1].split("</details>", 1)[0]
     assert re.search(r'<summary class="ot-row"[^>]*>.*?<span class="ot-title">How we work</span>', folded, re.S)
-    assert title("Hand hygiene") in folded.split("</summary>", 1)[1]
+    assert title("Hand hygiene") not in nav and title("Hand hygiene") in call(server, "GET", f"/panel/in?node=Note/{how['id']}", sam)[1]
+    hub.panel_fold(hub.member("sam"), [f"Note/{how['id']}"])
+    opened = panel_of(call(server, "GET", f"/records/Note/{oncall['id']}", sam)[1])
+    assert f'<details data-id="Note/{how["id"]}" open>' in opened and title("Hand hygiene") in opened
+    assert lines(hub, hub.member("sam"))[f"Note/{pages['Hand hygiene']['id']}"] == f"Note/{how['id']}"
     # the key comes before the title, as in the outline, so a page can still be told apart and found again; a space has none
     assert re.search(r'<span class="key">[A-Z]+-\d+</span> <span class="ot-title">How we work</span>', nav)
     assert not any('class="key' in a for a in re.findall(r'<a class="ot-name ot-space".*?</a>', nav, re.S))
-    assert "Old rota" not in nav                                              # archived pages are left out
+    assert "Old rota" not in nav and f"Note/{old['id']}" not in lines(hub, hub.member("sam"))   # archived pages are left out, however far it is opened
     archived = call(server, "GET", f"/records/Note/{old['id']}", sam)[1]  # unless it is the one open
-    assert re.search(r'aria-current=page>.*?<span class="key">[A-Z]+-\d+</span> <span class="ot-title">Old rota</span>',
-                     re.search(r'<nav class="subnav".*?</nav>', archived, re.S).group(0), re.S)
-    # the list of pages and the tree view show the spaces too; a type without a navigator has none
-    assert '<nav class="subnav"' in call(server, "GET", "/records/Note", sam)[1]
-    assert '<nav class="subnav"' in call(server, "GET", "/views/base-page-tree", sam)[1]
-    assert '<nav class="subnav"' in call(server, "GET", "/records/Document", amara)[1]  # a document is a page: the tree's
-    # the columns can be resized: a handle on each border (the sidebar's, and the navigator's when there is one)
+    assert marked(archived) == [f"/records/Note/{old['id']}"]
+    assert re.search(r'aria-current=page>.*?<span class="key">[A-Z]+-\d+</span> <span class="ot-title">Old rota</span>', panel_of(archived), re.S)
+    # the list of pages, the tree view and the list of the documents have the spaces beside them too, and no second column
+    for path, who in (("/records/Note", sam), ("/views/base-page-tree", sam), ("/records/Document", amara)):
+        there = call(server, "GET", path, who)[1]
+        assert '<nav class="subnav"' not in there and title("Workshop") in panel_of(there) and title("IT") in panel_of(there), path
+    # the column can be resized: a handle on its border (a second one where there is a second column: test_page_tree.py)
     seps = lambda html: re.findall(r'<div class="col-resizer"[^>]*>', html)
-    two = seps(page)
-    assert len(two) == 2 and all('role="separator"' in x and 'aria-orientation="vertical"' in x and "tabindex=\"0\"" in x
-                                 and all(f"aria-value{k}=" in x for k in ("now", "min", "max")) for x in two)
-    assert 'data-col="side"' in two[0] and 'aria-label="Resize the sidebar"' in two[0]
-    assert 'aria-valuemin="56"' in two[0]     # the sidebar's resizer ranges from the rail (56) up: dragging it narrow folds it to the rail
+    (one,) = seps(page)
+    assert 'role="separator"' in one and 'aria-orientation="vertical"' in one and 'tabindex="0"' in one and all(f"aria-value{k}=" in one for k in ("now", "min", "max"))
+    assert 'data-col="side"' in one and 'aria-label="Resize the sidebar"' in one
+    assert 'aria-valuemin="56"' in one     # the sidebar's resizer ranges from the rail (56) up: dragging it narrow folds it to the rail
     assert 'class="pane-toggle" data-col="side" aria-label="Collapse the sidebar"' in page   # its button collapses it, not hides it
-    assert 'data-col="nav"' in two[1] and 'aria-label="Resize the navigator"' in two[1]
-    assert "NovaCols" in page and "var P=" in page and "HAS_NAV=true" in page  # the saved widths are set before first paint
+    assert "NovaCols" in page and "var P=" in page and "HAS_NAV=false" in page  # the saved widths are set before first paint
     home = call(server, "GET", "/", sam)[1]
     assert 'class="shell"' in home and len(seps(home)) == 1 and 'data-col="side"' in seps(home)[0] and "HAS_NAV=false" in home
 
 
 def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_menu(hub, server):
     """Start work opens one choice: a record type (its create screen opens in the same dialog) or a workflow. The
-    organization's settings are in its menu, top left, and on /settings; the sidebar keeps to the work."""
+    organization's settings are in its menu, top left, and on /settings; the first column keeps to the work."""
     rana = _modules(hub, server)
     code, page = call(server, "GET", "/start", rana)
     assert code == 200 and "Create a record" in page and 'href="/records/Document/new?from=start" data-modal' in page
@@ -1441,7 +1448,7 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     assert 'class="avatar-menu organization-menu"' in home and 'href="/define/types">Record types</a>' not in home
     side = home.split('<aside class="side"')[1].split("</aside>")[0]
     assert "Set up" not in side and "/define/types" not in side and "/workflows" not in side
-    assert 'href="/records/Space"' in side                    # a module's shortcut is in the sidebar
+    assert '<a href="/records/Space">Spaces</a>' in side      # over the spaces, the way to all of them
     assert 'href="/start" data-modal accesskey="c"' in home
     code, page = call(server, "GET", "/settings", rana)
     assert code == 200 and "Record types" in page and "Track" in page and 'action="/settings/organization"' in page
@@ -1499,7 +1506,7 @@ def test_forms_mark_required_fields_and_tie_help_to_its_control(hub):
     assert 'maxlength="120"' in short and 'maxlength="500"' in plain   # the box stops where the hub would refuse
 
 
-def test_words_states_and_the_sidebar(hub):
+def test_words_states_and_what_the_first_column_marks(hub):
     from nova.web.records_pages import a_an
     assert [a_an(w) for w in ("appointment", "customer", "SOP", "CAPA", "unit", "hour")] == [
         "an appointment", "a customer", "an SOP", "a CAPA", "a unit", "an hour"]
@@ -1508,11 +1515,12 @@ def test_words_states_and_the_sidebar(hub):
     for st in ("released", "published", "stocked", "posted", "completed", "closed"):
         assert 'class="loz success"' in app._state_loz(st)
     assert 'class="loz removed"' in app._state_loz("cancelled")
-    me = M(hub, "rana")
-    side = app._sidebar({"path": "/records/Customer/x"}, me)
-    assert side.count('aria-current="page"') <= 1
-    side = app._sidebar({"path": "/records"}, me)
-    assert side.count('aria-current="page"') == 1 and 'href="/records" aria-current="page"' in side
+    me, customer = M(hub, "rana"), hub.records.search("Customer", limit=1)[0]["id"]
+    on = lambda path: re.findall(r'<a [^>]*?href="([^"]+)"[^>]*? aria-current="?page', app._sidebar({"path": path}, me))   # noqa: E731
+    # the one line a page is on: a tab of Your work, a list, a record; none for the list of all types
+    assert {path: on(path) for path in ("/", "/board", "/records/Space", "/customers", f"/customers/{customer}", "/customers/x", "/records")} == {
+        "/": ["/"], "/board": ["/"], "/records/Space": ["/records/Space"], "/customers": ["/customers"], f"/customers/{customer}": ["/customers"],
+        "/customers/x": ["/customers"], "/records": []}
 
 
 ERRAND = 'id = "Errand"\nkey = "ERR"\nscheme = "workshop-service"\n[[field]]\nname = "what"\nrequired = true\n'
@@ -1731,6 +1739,8 @@ def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, serve
     page = html.unescape(call(server, "GET", "/settings/organization", rana)[1])
     assert _settings_column(page) and "Who the organization is" in page and "PIPEDA" in page
     assert 'name="data_residency"' not in page and 'name="privacy_law"' not in page
+    quick = 'class="btn quick" href="/start/workshop-appointment-request"'   # a shortcut that starts work: a button on the top bar
+    assert quick in page
     form = {"name": "Fairhaven Repair Shop", "code": "HFH", "phone": "902-555-0100", "email": "front@example.org",
             "address": "1 Harbour St", "website": "https://example.org", "timezone": "America/Halifax",
             "escalation_role": "workshop-manager", "_shortcuts": "1", "shortcuts": "Reading"}
@@ -1739,7 +1749,7 @@ def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, serve
     assert hub.organization["name"] == "Fairhaven Repair Shop" and hub.organization["shortcuts"] == ["Reading"]
     home = call(server, "GET", "/", rana)[1]
     assert "Fairhaven Repair Shop" in home and '<span class="mark">HFH</span>' in home
-    assert 'href="/records/Visit"' not in home.split('<nav class="sidebar"')[-1].split("</nav>")[0]
+    assert quick not in home and App(hub, dev=False).shortcuts(M(hub, "rana")) == ["Reading"]   # the overlay's own are not there any more
     status, page = call(server, "POST", "/settings/organization", rana, form={**form, "timezone": "Mars/Base",
                                                                           "name": "Kept while refused"})
     assert status == 422 and "Mars/Base" in page and "Kept while refused" in page and "time zone" in page
@@ -1866,7 +1876,9 @@ def test_every_member_opens_the_calendar(hub, server, frozen_clock):
     for mid in ("rana", "amara", "jo", "noor", "sam"):
         status, page = call(server, "GET", f"/schedule?date={DAY}", token(hub, mid))
         assert status == 200, (mid, page)
-        assert 'href="/schedule"' in page.split('<aside class="side"')[1].split("</aside>")[0]
+        tabs = page.split('<nav class="tabs work-tabs"', 1)[1].split("</nav>", 1)[0]
+        assert 'href="/schedule"' in tabs and 'href="/schedule"' in call(server, "GET", "/", token(hub, mid))[1], mid   # a tab of Your work
+        assert '<a class="nav on" href="/" aria-current="page">' in page
         assert page.count('class="cal-who-h"') == 2 and "Amara Okafor" in page and "Liam Fraser" in page
         assert "Monday January 7, 2030" in page and f"date=2030-01-08" in page and f"date=2030-01-06" in page
     week = call(server, "GET", f"/schedule?view=week&date={DAY}", token(hub, "noor"))[1]

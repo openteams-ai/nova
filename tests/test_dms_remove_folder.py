@@ -12,6 +12,8 @@ from dmstree import (decide, doc, folder, from_folder, lib, link, package, propo
                      space, status, template, tree_of, use)
 from nova import mcp
 from nova.hub import Denied, Invalid
+from nova.panel import Here
+from panel_lines import lines
 from test_module_workflows import open_run
 from test_seed_export import restore, target  # noqa: F401 - target is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -193,19 +195,20 @@ def test_who_removed_a_folder_of_a_released_template_does_not_release_the_next_r
 
 
 # ------------------------------------------------------------------------------------------------ gone from everywhere it is listed
-def test_a_removed_folder_is_out_of_the_tree_the_navigator_the_lists_the_search_and_the_places_offered(dms, server):
+def test_a_removed_folder_is_out_of_the_tree_the_left_panel_the_lists_the_search_and_the_places_offered(dms, server):
     h = dms
     t = layout(h)
     rana, who = M(h, "rana"), token(h, "rana")
     title = "Quarterly outtakes"
     gone = ref(folder(h, "sam", title, t["outer"]))
     listed = lambda **k: {ref(r) for r in h.search_records(rana, "DocumentFolder", **k)}
-    assert gone in shown(h) and gone in listed() and gone in listed(text="outtakes")
+    beside = lambda: lines(h, rana, Here(ref=t["doc"]))
+    assert gone in shown(h) and beside()[gone] == t["outer"] and gone in listed() and gone in listed(text="outtakes")
     n = h.count_records(rana, "DocumentFolder")
     remove(h, gone)
     assert gone not in shown(h) and t["final"] in shown(h)
-    nav = h.navigator(rana, "Document", t["doc"])
-    assert gone not in {ref(r) for rows in nav["branches"].values() for _d, r in rows}
+    assert gone not in beside() and beside()[t["final"]] == t["outer"]   # nor in the left panel, however far it is opened
+    assert gone not in lines(h, rana, Here(ref=gone))                    # nor on its own page
     assert gone not in listed() and gone not in listed(text="outtakes") and h.count_records(rana, "DocumentFolder") == n - 1
     assert gone not in {ref(r) for r in h.search_records(rana, None, text="outtakes")}
     assert gone in listed(aside=True)                                    # asked for, it is there
@@ -291,6 +294,9 @@ def test_the_button_is_on_the_page_and_the_row_only_when_it_may_be_pressed(dms, 
     sam, liam = token(h, "sam"), token(h, "liam")
     page = lambda r, who=sam: call(server, "GET", f"/records/{r}", who)[1]
     row = lambda html, r: f'class="ot-away" href="/records/{r}/delete' in html
+    assert not row(page(t["final"]), t["final"])   # a folder that is closed in the left panel may hold something: its line says it once it is open
+    for who in ("sam", "liam"):
+        h.panel_fold(M(h, who), [t["final"], t["working"]])
     html = page(t["final"])
     assert "Remove folder…</a>" in html and row(html, t["final"])
     assert 'class="wf-strip"' not in html and "Active" not in re.sub(r"<script.*?</script>", "", html, flags=re.S)
@@ -300,6 +306,7 @@ def test_the_button_is_on_the_page_and_the_row_only_when_it_may_be_pressed(dms, 
     html = page(t["final"], liam)                 # he may not
     assert "Remove folder…</a>" not in html and "ot-away" not in html
     loose = ref(folder(h, "sam", "Loose", space(h, "Manual")))
+    h.panel_fold(M(h, "sam"), [h.owner_chain(read(h, loose))[-1], loose])
     html = page(loose)                            # in no template: removed as any empty folder is
     assert "Remove folder…</a>" in html and row(html, loose)
     # pressed in the tree: its dialog asks why, and comes back to where the folder was
@@ -316,7 +323,7 @@ def test_the_button_is_on_the_page_and_the_row_only_when_it_may_be_pressed(dms, 
     assert went.value.code == 303 and went.value.headers["Location"].endswith(f"/records/{t['outer']}")
     assert read(h, t["final"])["status"] == "removed"
     release(h, t["template"])
-    html = page(t["working"])                     # released: nothing is offered in it (the loose folder is in the tree beside it)
+    html = page(t["working"])                     # released: nothing is offered in it (the loose folder is in the panel beside it)
     assert "Remove folder…</a>" not in html
     assert row(html, loose) and html.count('class="ot-away"') == 1
 

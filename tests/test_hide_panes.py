@@ -1,4 +1,4 @@
-"""The two left panes (the sidebar, and a record page's navigator) can each be narrowed: a button on each, the "[" key for
+"""The two left panes (the sidebar, and the navigator beside a page of a tree that no space holds) can each be narrowed: a button on each, the "[" key for
 the sidebar, and the state kept per browser the way the widths are, applied before first paint. The navigator hides to a thin
 strip; the sidebar collapses to the rail of icons (and widens again), never to an empty strip."""
 
@@ -6,10 +6,9 @@ import pytest
 import json
 import re
 
-from notes import notes  # noqa: F401 - a fixture: dms and its test data, with a few notes
-from test_web import call, server, token  # noqa: F401 - server is a fixture the notes use
 from chrome_helper import find_chrome as _chrome
 from test_page_editor import _run_in_chrome
+from test_page_tree import page, pages  # noqa: F401 - pages is a fixture: notices and bulletins, in a tree that no space holds
 from nova.web import assets
 
 pytestmark = pytest.mark.integration   # a browser
@@ -19,12 +18,9 @@ def _buttons(page):
     return {m.group(1): m.group(0) for m in re.finditer(r'<button type="button" class="pane-toggle" data-col="(\w+)"[^>]*>', page)}
 
 
-def test_each_left_pane_has_its_own_toggle_and_the_saved_state_is_drawn_before_first_paint(notes):  # noqa: F811
-    hub, srv = notes
-    page_ = hub.records.search("Document", limit=None)[0]
-    sam = token(hub, "sam")
-    two = call(srv, "GET", f"/records/Document/{page_['id']}", sam)[1]
-    one = call(srv, "GET", "/", sam)[1]
+def test_each_left_pane_has_its_own_toggle_and_the_saved_state_is_drawn_before_first_paint(pages):  # noqa: F811
+    hub, ids = pages
+    two, one = page(hub, f"/records/{ids['crane_b']}"), page(hub, "/")
     # a button on each pane, with its name, state, what it controls, and a tooltip; the key only on the sidebar's
     b = _buttons(two)
     assert set(b) == {"side", "nav"}

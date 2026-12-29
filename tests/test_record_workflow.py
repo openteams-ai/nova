@@ -7,6 +7,7 @@ import pytest
 
 from nova import schema
 from tests.conftest import M, item_for, quiet, run_all_local
+from panel_yard import marked
 
 
 TRANSCRIPT = "\n".join([
@@ -847,7 +848,7 @@ def test_a_visit_marked_entered_in_error_stops_its_run_on_the_track(hub):
 # ------------------------------------------------------------------------------------ visit: part of its customer
 def test_a_visit_is_part_of_its_customer(hub):
     """A visit is a part of its customer (``part_of = "subject"``): reached through their chart (Customer > Visits >
-    Visit, the sidebar lit on the customers), listed once in the chart's Visits section, never moved to another
+    Visit, the line of the customers marked in the left panel), listed once in the chart's Visits section, never moved to another
     customer, and with no Create of its own; its note, a part of the visit, is reached through both."""
     import re as _re
     from nova.hub import Invalid
@@ -862,9 +863,7 @@ def test_a_visit_is_part_of_its_customer(hub):
     page = app.page_record(req("/records/" + ref), *ref.split("/", 1))
     crumbs = _re.findall(r">([^<>]+)</a>", page.split('class="crumbs"', 1)[1].split("</nav>", 1)[0])
     assert crumbs == ["Visits", hub.key_of(ref)] and f'<a class="rl-name" href="{app.record_href(pat)}">' in page   # whose it is: in the line
-    side = page.split('<aside class="side"', 1)[1].split("</nav>", 1)[0]
-    lit = _re.findall(r'<a class="nav on" href="([^"]+)"', side)
-    assert lit == [f"/{hub.pack.subject['path']}"], lit
+    assert marked(page) == [f"/{hub.pack.subject['path']}"] and 'class="nav on"' not in page
     chart = app.page_subject(req(app.record_href(pat)), "customers", pat.split("/", 1)[1])
     assert chart.count('id="part-Visit"') == 1 and 'id="link-Visit"' not in chart
     assert ref.split("/", 1)[1] in chart.split('id="part-Visit"', 1)[1]
@@ -873,8 +872,7 @@ def test_a_visit_is_part_of_its_customer(hub):
     npage = app.page_record(req(f"/records/Composition/{note['id']}"), "Composition", note["id"])
     ncrumbs = _re.findall(r">([^<>]+)</a>", npage.split('class="crumbs"', 1)[1].split("</nav>", 1)[0])
     assert ncrumbs == ["Visits", hub.key_of(ref), "Notes", hub.key_of(f"Composition/{note['id']}")]
-    nside = npage.split('<aside class="side"', 1)[1].split("</nav>", 1)[0]
-    assert _re.findall(r'<a class="nav on" href="([^"]+)"', nside) == [f"/{hub.pack.subject['path']}"]
+    assert marked(npage) == [f"/{hub.pack.subject['path']}"] and 'class="nav on"' not in npage
     other = _pat(hub, "Rahimi")
     with pytest.raises(Invalid, match="stays part of"):
         hub.update_record(amara, ref, {"subject": {"reference": other}})

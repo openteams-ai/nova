@@ -1,10 +1,11 @@
 """Types under the core's ``Page`` share one tree, whatever their scheme: the tree, a record's children and
-ancestors, the navigator, ``[[Title]]`` links, searches and counts run across the kinds, and a reader who lacks a kind's
+ancestors, the second column, ``[[Title]]`` links, searches and counts run across the kinds, and a reader who lacks a kind's
 scheme finds that kind nowhere (no row, no gap, no count, no link).
 
 Two kinds of page on the neutral organization (a boatyard): a Notice, in the berths class, and a Bulletin, in the yard-work
 class. Bo reads both; the berth holders' portal reads yard work only."""
 
+import re
 from unittest import mock
 
 import pytest
@@ -12,6 +13,8 @@ import pytest
 from conftest import snapshot_hub
 from nova import records
 from nova.hub import Denied
+from nova.panel import Here
+from nova.web.server import App
 from test_core_is_neutral import NEUTRAL
 
 NOTICE = '''
@@ -146,6 +149,9 @@ def test_a_reader_who_lacks_a_kind_s_class_sees_that_kind_nowhere(pages):
     assert h.ancestors(portal, ids["rules"]) == []
     # the navigator: the tops are the notices', which they may not read, so there is none
     assert h.navigator(portal, "Bulletin", ids["crane_b"]) is None and h.navigator(portal, "Notice") is None
+    # no space holds either kind, so each has a line under "Not in a space" in the left panel: for the portal the bulletins' alone
+    kinds = lambda who: {n.type for _, rows in h.panel(who, Here(ref=ids["crane_b"])).elsewhere.parts for n in rows}  # noqa: E731
+    assert {"Notice", "Bulletin"} <= kinds(h.member("bo")) and "Bulletin" in kinds(portal) and "Notice" not in kinds(portal)
     # a key names nothing for them, as a key nothing has does
     notice_key = h.key_of(ids["home"])
     assert h.find_key(portal, notice_key) is None and h.find_key(h.member("bo"), notice_key)["ref"] == ids["home"]
@@ -173,6 +179,34 @@ def test_the_navigator_takes_its_tops_from_the_one_type_that_gives_them_and_each
     assert "old" not in h.record_type("Notice").navigator["hide"]
 
 
+def page(h, path, who="una") -> str:
+    code, _, body = App(h, dev=True).handle("GET", path, {"cookie": f"nova_as={who}"}, b"")
+    assert code == 200, path
+    return body.decode()
+
+
+def test_the_page_of_a_type_no_space_holds_is_its_record_pages_layout_with_the_content_pane_empty(pages):
+    h, ids = pages
+    landing, record = page(h, "/records/Notice"), page(h, f"/records/{ids['home']}")
+    nav = lambda text: re.search(r'<nav class="subnav"[^>]* id="subnav">.*?</nav>', text, re.S)[0]   # noqa: E731
+    bar = lambda text: re.search(r'<div class="ot-bar">.*?</div>\s*<ul', nav(text), re.S)[0]   # noqa: E731
+    main = landing[landing.index('<main id="main"'):]
+    for text in (landing, record):   # the second column with its handle and its hide button, and the same tree in it
+        assert 'class="shell has-subnav"' in text and 'data-col="nav"' in text and "HAS_NAV=true" in text and "Haul-out schedule" in nav(text)
+        assert "Expand all" in bar(text) and "Collapse all" in bar(text) and 'aria-label="Notebooks and pages"' in nav(text)
+        seps = re.findall(r'<div class="col-resizer"[^>]*>', text)
+        assert [re.search(r'aria-label="([^"]+)"', x)[1] for x in seps] == ["Resize the sidebar", "Resize the navigator"]
+        assert all('role="separator"' in x and 'aria-orientation="vertical"' in x and 'tabindex="0"' in x and all(f"aria-value{k}=" in x for k in ("now", "min", "max")) for x in seps)
+    # an open page's "+ New" offers what goes in it; with none open there is no such menu, and the button is in the content
+    assert '<li class="nav-head">In Handbook</li>' in bar(record) and "nav-new" not in bar(landing)
+    assert "New notice</a>" in main and main.count("/records/Notice/new") == 1
+    assert not re.search(r'<details data-id="[^"]*" open', nav(landing)) and f'<details data-id="{ids["home"]}" open>' in nav(record)
+    assert "Pick something in the tree" in main and "<table" not in main
+    assert '<p class="muted tree-pick-folded">Open Navigator to pick one.</p>' in main   # said where it is, folded away
+    assert 'href="/records/Notice?as=list"' in main and "<table" in page(h, "/records/Notice?as=list")
+    assert "Notices" in re.search(r"<h1>(.*?)</h1>", main)[1]   # the landing is titled, in view
+
+
 def test_a_title_link_finds_a_page_of_any_kind_its_own_kind_first_then_the_oldest(pages):
     h, ids = pages
     bulletin, notice = h.record_type("Bulletin"), h.record_type("Notice")
@@ -190,7 +224,6 @@ def test_a_title_link_finds_a_page_of_any_kind_its_own_kind_first_then_the_oldes
 
 
 def test_a_link_is_shown_only_to_a_reader_of_its_target_in_the_text_and_the_link_box(pages):
-    from nova.web.server import App
     h, ids = pages
     app = App(h, dev=True)
     bo, portal = h.member("bo"), h.member("dock-portal")
@@ -215,7 +248,6 @@ def test_a_link_is_shown_only_to_a_reader_of_its_target_in_the_text_and_the_link
 
 
 def test_the_link_box_lists_a_title_that_starts_with_the_words_before_other_titles_and_before_a_body(pages):
-    from nova.web.server import App
     h, ids = pages
     app, una = App(h, dev=True), h.member("una")
     home = {"reference": ids["home"]}

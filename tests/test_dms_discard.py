@@ -1,5 +1,5 @@
 """dms 16, Discard draft (core 1.22, a lifecycle's ``gone``): a draft that was never released is put aside by its keeper or a
-document controller, with a reason. It is locked, out of the outline, the navigator and a package's contents and counts, and not
+document controller, with a reason. It is locked, out of the outline, the left panel and a package's contents and counts, and not
 made again by Use this template or Make a template from this folder. It is still on record. A document released once is never
 discarded. Everything is invented and built in code (tests/dmstree.py)."""
 import pytest
@@ -7,6 +7,9 @@ import pytest
 from conftest import M, tree_org
 from dmstree import (decide, doc, from_folder, pdf, proposal_template, read, ref, release, space, status, tree_of, use)
 from nova.hub import Denied, Invalid
+from nova.panel import Here
+from panel_lines import lines, panel_of
+from panel_yard import marked
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -40,9 +43,9 @@ def test_a_draft_never_released_is_discarded_by_its_keeper_and_leaves_the_tree_t
     with pytest.raises(Invalid):
         h.update_record(amara, t["notes"], {"status": "draft"})
     assert t["notes"] not in shown(rana) and t["cost"] in shown(rana)   # out of the outline
-    nav = h.navigator(rana, "Document", t["cost"])
-    in_nav = {ref(r) for rows in nav["branches"].values() for _d, r in rows}
-    assert t["cost"] in in_nav and t["notes"] not in in_nav             # and of the navigator
+    beside = lines(h, rana, Here(ref=t["cost"]))
+    assert beside[t["cost"]] == t["vol2"] and t["notes"] not in beside    # and of the left panel, however far it is opened
+    assert t["notes"] not in lines(h, rana, Here(ref=t["notes"]))         # on its own page too
     assert len(h.package_contents(t["template"])) == contents - 1
     assert sum(r.startswith("Document/") for r in h.package_contents(t["template"])) == 4
     # still on record: it reads by its reference and its history shows
@@ -89,12 +92,17 @@ def test_a_discarded_draft_is_not_in_the_tree_or_its_counts_on_its_own_page_eith
     def column(at):
         code, html = call(server, "GET", f"/records/{at}", token(h, "rana"))
         assert code == 200
-        return re.search(r'<nav class="subnav".*?</nav>', html, re.S).group(0)
-    other = column(t["cost"])
+        return panel_of(html)
+
+    def below() -> int:
+        """How many records the outline of the spaces says are below the folder."""
+        html = call(server, "GET", "/records/Space", token(h, "rana"))[1]
+        row = re.search(rf'<summary[^>]*>(?:(?!</summary>).)*?href="/records/{re.escape(t["vol2"])}".*?</summary>', html[html.index("<main"):], re.S)[0]
+        return int(re.search(r'class="ot-n"[^>]*>([^<]*)<', row)[1])
+    other, n = column(t["cost"]), below()
     assert f'href="/records/{t["notes"]}"' in other
     h.move_record(sam, t["notes"], "discarded", {"discarded_because": "Folded into the cost volume"})
     elsewhere, own = column(t["cost"]), column(t["notes"])
     assert f'href="/records/{t["notes"]}"' not in elsewhere and f'href="/records/{t["notes"]}"' not in own
-    assert "DISCARDED" not in own.upper() and "aria-current=page" not in own
-    folder = lambda col: re.search(rf'href="/records/{re.escape(t["vol2"])}".*?</summary>', col, re.S).group(0)
-    assert re.findall(r'class="ot-n"[^>]*>([^<]*)<', folder(own)) == re.findall(r'class="ot-n"[^>]*>([^<]*)<', folder(elsewhere))
+    assert "DISCARDED" not in own.upper() and marked(own) == [f"/records/{t['vol2']}"]   # its page is in the folder it is kept in
+    assert below() == n - 1

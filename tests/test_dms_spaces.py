@@ -8,7 +8,11 @@ import pytest
 
 from conftest import M, make_doc
 from nova.hub import Denied, Invalid, member_ref
+from nova.natural import natural_key
+from nova.setup_space import SETUP_REF
 from notes import notes  # noqa: F401 - a fixture: dms and its test data, with a few notes (another kind of page)
+from panel_lines import panel_of
+from panel_yard import entries, marked, spaces_in
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -189,89 +193,85 @@ def test_the_upgrade_makes_no_space_when_every_document_is_kept_already(dms):
     assert not any(s["name"] == "Controlled documents" for s in hub.records.search("Space", limit=None))
 
 
-def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays_under_views(dms, server):
-    from nova.web.server import App
+def test_the_first_column_has_the_spaces_and_no_list_of_documents_and_the_documents_view_is_in_setup(dms, server):
     hub = dms
-    app = App(hub, dev=False)
-    rana = hub.member("rana")
-    shown = {v.id: v for v in app._sidebar_views(rana)}
-    assert "dms-documents" in shown and shown["dms-documents"].title == "Documents"
-    listed = {v.id for v in hub.views_for(rana)}
-    for left_out in ("base-documentfolder-list", "base-document-list", "base-space-list"):
-        assert left_out not in shown and (left_out in listed or hub.view(left_out) is not None)
     tok = token(hub, "rana")
-    side = call(server, "GET", "/", tok)[1]
-    assert 'href="/records/Space"' in side and 'href="/records/Document"' not in side
-    assert 'href="/records/DocumentFolder"' not in side and 'href="/views/dms-documents"' in side
-    assert "Controlled documents</a>" not in side and "Document folders</a>" not in side
+    home = call(server, "GET", "/", tok)[1]
+    assert entries(home) == ["Your work"]
+    names = [hub.title(r) for t in hub.space_types() for r in hub.search_records(M(hub, "rana"), t, limit=None)]
+    assert [x for x in spaces_in(home) if x != "Not in a space"] == ["Setup", *sorted(names, key=natural_key)] and "Quality manual" in names
+    assert '<a href="/records/Space">Spaces</a>' in panel_of(home)   # over them, the way to all of them as an outline
+    assert 'href="/records/Document"' not in home and 'href="/records/DocumentFolder"' not in home
+    assert 'href="/views/dms-documents"' not in home
+    # the module's own view is not one of the generated lists, is found among the views in Setup, and opens
+    listed = {v.id: v for v in hub.views_for(hub.member("rana"))}
+    assert listed["dms-documents"].title == "Documents" and not listed["dms-documents"].generated
+    assert f'href="/records/{hub.view_type()}"' in panel_of(call(server, "GET", f"/records/{SETUP_REF}", tok)[1])
+    views = call(server, "GET", f"/records/{hub.view_type()}", tok)[1]
+    assert "/dms-documents" in views[views.index('<main id="main"'):]
+    assert call(server, "GET", "/views/dms-documents", tok)[0] == 200
     assert call(server, "GET", "/records/DocumentFolder", tok)[0] == 200    # still open by its address
     space = hub.records.search("Space", limit=1)[0]
     page = call(server, "GET", f"/records/Space/{space['id']}", tok)
     tabs = re.search(r'<nav class="tabs".*?</nav>', page[1], re.S)
-    assert page[0] == 200 and not (tabs and "Controlled documents" in tabs.group(0))   # what it holds is in the tree beside it
+    assert page[0] == 200 and not (tabs and "Controlled documents" in tabs.group(0))   # what it holds is in the panel beside it
     form = call(server, "GET", "/records/DocumentFolder/new", tok)[1]
     assert 'name="title"' in form
     # neither a folder nor a document has text of its own: no body box (a document's words are its file)
     assert form.count('name="body"') == 0 == call(server, "GET", "/records/Document/new", tok)[1].count('name="body"')
 
 
-def _nav(html):
-    """The second navigation column of a page, as html ("" when it has none)."""
-    i = html.find('<nav class="subnav"')
-    return html[i:html.find("</nav>", i)] if i >= 0 else ""
+def _makes(panel: str, name: str) -> set[tuple[str, str]]:
+    """What the "+" on the line of a space or folder offers, with where each leads."""
+    menu = panel.split(f'aria-label="Add to {name}"', 1)[1].split("</ul>", 1)[0]
+    return {(m.group(2), m.group(1)) for m in re.finditer(r'<a href="([^"]+)" data-modal>(New [^<]+)</a>', menu)}
 
 
-def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks_never_the_other_s(dms, server):
+def test_a_documents_page_lists_what_its_space_holds_and_a_notes_what_its_notebook_holds_never_what_is_in_the_other(dms, server):
     hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
-    space = _space(hub, "Quality manual")
+    space = _space(hub, "Quality binder")
     sref = f"Space/{space['id']}"
     folder = _folder(hub, rana, "Infection control", sref)
     fref = f"DocumentFolder/{folder['id']}"
     doc = make_doc(hub, rana, {"title": "Hand hygiene policy", "parent": fref})
     top = make_doc(hub, rana, {"title": "Quality policy", "owned_by": {"reference": sref}})
     other = _space(hub, "Forms")
+    away = make_doc(hub, rana, {"title": "Request form", "owned_by": {"reference": f"Space/{other['id']}"}})
     note = _named(hub, "Note", "Workshop handbook")
     book = hub.records.search("Notebook", limit=1)[0]
+    bref = f"Notebook/{hub.ancestors(rana, 'Note/' + note['id'])[0]['id']}"
 
-    def column(path):
+    def beside(path):
         code, html = call(server, "GET", path, tok)
-        assert code == 200
-        return _nav(html)
-    for path in (f"/records/Document/{doc['id']}", f"/records/DocumentFolder/{folder['id']}", f"/records/{sref}"):
-        nav = column(path)
-        assert "Spaces" in nav, path
-        assert f'href="/records/{sref}"' in nav and f'href="/records/Space/{other["id"]}"' in nav
-        assert fref in nav and f"Document/{doc['id']}" in nav and f"Document/{top['id']}" in nav   # the open space's folders and documents
-        assert "Notebook" not in nav and "Note/" not in nav and note["title"] not in nav
-        menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the top menu makes a space, and what the open space or folder takes
-        assert re.findall(r">(New [^<]+)</a>", menu)[-1] == "New space", menu
-        if path.endswith(sref) or "DocumentFolder" in path:   # a space or a folder is open: its own "+" is in the menu, under its name
-            name = "Quality manual" if path.endswith(sref) else "Infection control"
-            assert f"In {name}</li>" in menu and "New document folder" in menu and "New controlled document" in menu, menu
-            assert menu.index(f"In {name}") < menu.index("New document folder") < menu.index("New space")
-            opened = nav.split(f'aria-label="Add to {name}"', 1)[1].split("</ul>", 1)[0]
-            links = lambda part: {(m.group(2), m.group(1)) for m in re.finditer(r'<a href="([^"]+)" data-modal>(New [^<]+)</a>', part)}
-            assert links(menu) - {("New space", "/records/Space/new")} == links(opened) != set()   # the very links of the row's "+"
-        else:   # a document holds nothing: only a space may be made
-            assert re.findall(r">(New [^<]+)</a>", menu) == ["New space"] and "In " not in menu, menu
-        mine = nav.split(f'aria-label="Add to Quality manual"', 1)[1].split("</ul>", 1)[0]   # what a space takes is its own "+"
-        assert sorted(re.findall(r">(New [^<]+)</a>", mine)) == ["New controlled document", "New document folder",
-                                                                 "New document package", "New picture", "New template"], mine
-        assert f'href="/records/Document/new?owned_by={sref}"' in mine and "pagetree" not in nav and "+ Add under" not in nav
-    nav = column(f"/records/Note/{note['id']}")      # and a note's lists notebooks and notes only
-    assert f"Notebook/{book['id']}" in nav and note["title"] in nav
-    assert "Space" not in nav and "DocumentFolder" not in nav and "Document/" not in nav
-    assert "Quality manual" not in nav and "Infection control" not in nav and "Hand hygiene policy" not in nav
-    assert "New controlled document" not in nav and "New document folder" not in nav
-    assert "Spaces" not in nav
+        assert code == 200 and '<nav class="subnav"' not in html, path   # no second column
+        return panel_of(html)
+    listed = lambda nav: re.sub(r'<ul class="ot-menu">.*?</ul>', "", nav, flags=re.S)   # noqa: E731 - without what each "+" offers
+    spaces = [f'href="/records/{r}"' for r in (sref, f"Space/{other['id']}", f"Notebook/{book['id']}", bref)]
+    made = [("New controlled document", f"/records/Document/new?owned_by={sref}"), ("New document folder", f"/records/DocumentFolder/new?owned_by={sref}"),
+            ("New document package", f"/records/DocumentPackage/new?owned_by={sref}"), ("New picture", f"/records/SpacePicture/new?owned_by={sref}"),
+            ("New template", f"/records/Template/new?owned_by={sref}")]
+    for path in (f"/records/Document/{doc['id']}", f"/records/{fref}", f"/records/{sref}"):
+        nav = beside(path)
+        assert all(s in nav for s in spaces), path   # every space there is
+        assert f'href="/records/{fref}"' in nav and f'href="/records/Document/{top["id"]}"' in nav   # what the open one holds
+        assert (f'href="/records/Document/{doc["id"]}"' in nav) is ("Document/" in path), path   # and what is in a folder, where the page is in it
+        assert away["id"] not in nav and "/Note/" not in listed(nav) and note["title"] not in nav, path   # nothing of what is in a closed one
+        assert 'href="/records/Space/new" data-modal title="New space"' in nav
+        assert _makes(nav, "Quality binder") == set(made), path
+        assert {words for words, _ in _makes(nav, "Infection control")} >= {"New controlled document", "New document folder"}
+        assert _makes(nav, hub.title(book)) == {("New note", f"/records/Note/new?owned_by=Notebook/{book['id']}")}   # a notebook takes notes
+    nav = beside(f"/records/Note/{note['id']}")      # and beside a note, its notebook is the open one
+    assert all(s in nav for s in spaces) and f'href="/records/Note/{note["id"]}"' in nav
+    assert "/DocumentFolder/" not in listed(nav) and "/Document/" not in listed(nav)
+    assert "Infection control" not in nav and "Hand hygiene policy" not in nav and "Quality policy" not in nav
 
 
-def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_the_current_record_marked(dms, server):
-    """One tree style: the record page's column draws with the outline's classes (``ot-*``), the way down to the open
-    record is open, the record is marked, titles come first with the key quiet (hover, tooltip), the state is a dot with
-    its words, and the whole column reads with no script (``<details>``)."""
+def test_the_panel_beside_a_record_draws_the_same_tree_as_the_outline_with_the_current_record_marked(dms, server):
+    """One tree style: the panel draws with the outline's classes (``ot-*``), the way down to the open record is open, the record is
+    marked, titles come first with the key quiet (hover, tooltip), the state is a dot with its words, and the whole of it reads with
+    no script (``<details>``)."""
     hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
@@ -284,16 +284,16 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     doc = make_doc(hub, rana, {"title": "Hand hygiene policy and the long title of it that a narrow column must cut", "parent": bref})
     code, html = call(server, "GET", f"/records/Document/{doc['id']}", tok)
     assert code == 200
-    nav = _nav(html)
-    assert 'class="subnav"' in nav and "pagetree" not in nav and 'class="branch"' not in nav
+    nav = panel_of(html)
+    assert "pagetree" not in nav and 'class="branch"' not in nav
     assert nav.count("<script") == 0 and nav.count("<details") >= 5   # a toggle for each space and folder, and the "+" menus
     # the way to the open record is open, the record is the one marked, and a folder beside the path stays folded
     for ref in (sref, aref, bref):
-        assert f'<details data-id="{ref}" open>' in nav, ref
+        assert f'<details data-id="{ref}" open data-now>' in nav, ref
     assert f'<details data-id="DocumentFolder/{other["id"]}">' in nav
-    marked = re.findall(r'<div class="ot-row on">.*?</div>', nav, re.S)
-    assert len(marked) == 1 and nav.count("aria-current=page") == 1   # the record in the tree
-    here = marked[0]
+    lit = re.findall(r'<div class="ot-row on">.*?</div>', nav, re.S)
+    assert len(lit) == 1 and marked(html) == [f'/records/Document/{doc["id"]}'] and nav.count("aria-current=page") == 1   # the record in the tree
+    here = lit[0]
     assert f'href="/records/Document/{doc["id"]}"' in here and "aria-current=page" in here and "Hand hygiene policy" in here
     # a row reads as the outline's: the key first and always there, then the title, whose whole words and state are in the tooltip
     key = hub.key_shown(hub.records.read("Document", doc["id"]))
@@ -301,17 +301,15 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     assert f'title="{key} Hand hygiene policy and the long title of it that a narrow column must cut (Draft) · ' in nav   # the key too: a narrow column leaves it out
     # a draft is the same lozenge as the outline's, with its words; no kind badge on a row of another type
     assert re.search(r'<span class="ot-dot [a-z]+" role="img" title="Draft" aria-label="Draft"></span>', nav) and "badge" not in nav
-    # a folder holds one below it, and says so on the right as the outline does
-    assert re.search(r'<span class="ot-n" title="1 [a-z ]+" aria-label="1 [a-z ]+">1</span>', nav)
     # the same pieces as the outline: its icons and row classes, so one stylesheet draws both
     assert 'class="ot-name ot-document"' in nav and 'class="ot-name ot-folder"' in nav and 'class="ot-name ot-space"' in nav
     # folders before documents in a folder, as the outline has them
-    top = make_doc(hub, rana, {"title": "Aardvark policy", "parent": aref})
+    make_doc(hub, rana, {"title": "Aardvark policy", "parent": aref})
     code, html = call(server, "GET", f"/records/Document/{doc['id']}", tok)
-    inside = _nav(html).split(f'data-id="{aref}"', 1)[1]
+    inside = panel_of(html).split(f'data-id="{aref}"', 1)[1]
     assert inside.index("Infection control") < inside.index("Aardvark policy")
-    # the top "+ New" menu makes a space; each row that takes something has its own "+"; links go through record_href (the prefix)
-    assert nav.count('class="menu-pop nav-new"') == 1 and f'href="/records/Document/new?owned_by={sref}"' in nav
+    # the "+" over them makes a space; each row that takes something has its own "+"; links go through record_href (the prefix)
+    assert nav.count('aria-label="New space"') == 1 and f'href="/records/Document/new?owned_by={sref}"' in nav
     assert f'href="/records/DocumentFolder/new?owned_by={bref}" data-modal' in nav
 
 

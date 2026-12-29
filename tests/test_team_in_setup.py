@@ -17,6 +17,7 @@ from nova.people import KIND_TYPES, MEMBER_TYPE, MEMBERS_SEEN
 from nova.setup_space import SETUP_REF, SETUP_TYPE
 from nova.store import Collection
 from nova.web.server import App, make_handler
+from panel_yard import marked
 from test_core_is_neutral import yard  # noqa: F401  (una and finn manage members and own policy; bo and mel do not)
 from test_definition_records import JOB, flow, refused
 from yardspace import shown, view_of
@@ -135,7 +136,8 @@ def test_a_customer_of_the_portal_reaches_none_of_it(hub):
     ("/team/bo", ["Setup", "People"], "Mel Tanner"), ("/team", ["Setup", "Team"], "Mel Tanner")])
 def test_the_page_of_each_stands_in_setup_with_the_others_of_its_kind_beside_it(team, path, trail, beside):
     code, text = page(team, "una", path)
-    assert code == 200 and crumbs(text) == trail and '<a class="nav on" href="/records/Setup/setup"' in text and "Back to work" not in text
+    assert code == 200 and crumbs(text) == trail and "Back to work" not in text
+    assert marked(text) == [f"/records/{GROUP_TYPE if trail[1] == 'Groups' else MEMBER_TYPE}"]   # the line of its type under Setup, in the left panel
     listed = names(team, "una", path)
     assert listed and (beside is None or beside in listed)
     if path != "/team":   # (which has everyone)

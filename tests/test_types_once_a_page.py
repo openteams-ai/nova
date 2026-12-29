@@ -1,4 +1,4 @@
-"""A page works each record type out once or twice, however much it draws (#577): the tree beside it asks for every place it shows which
+"""A page works each record type out once or twice, however much it draws (#577): the left panel beside it asks for every place it shows which
 space that is in, and which types that space offers, so what costs a reading of all the types is kept. Counted, never timed: how often
 each type is worked out from its text, its workflow and its lists while one page is drawn, and how often the owners of a tree are."""
 from collections import Counter
@@ -44,6 +44,7 @@ def grown(hub, home: str) -> None:
 def pages(hub, home: str) -> dict[str, str]:
     document, customer = (hub.records.search(t, limit=1)[0] for t in ("Document", "Customer"))
     return {"a document": f"/records/{ref(document)}", "its space": f"/records/{home}", "the documents": "/records/Document", "your work": "/",
+            "all spaces": "/records/Space",
             "a record in no space": f"/records/{ref(customer)}", "their list": "/records/Customer"}
 
 
@@ -66,8 +67,12 @@ def worked_out(hub, monkeypatch, path: str) -> tuple[Counter, int]:
 
 def test_a_page_works_each_type_out_once_or_twice_however_much_it_draws(kept, monkeypatch):
     hub, home = kept
+    hub.panel_fold(M(hub, "amara"), [home])   # what is in it is in the left panel of every page
     few = {name: worked_out(hub, monkeypatch, path) for name, path in pages(hub, home).items()}
     grown(hub, home)
+    hub.panel_fold(M(hub, "amara"), [ref(r) for t in ("Space", "DocumentFolder") for r in hub.records.search(t, limit=None)])
+    drawn = App(hub, dev=False).panel_html({"path": "/"}, M(hub, "amara"))
+    assert all(title in drawn for title in ("Folder 2", "Form 2", "Sheet 2"))   # all of it is, on every page
     many = {name: worked_out(hub, monkeypatch, path) for name, path in pages(hub, home).items()}
     assert "SketchA" in many["a document"][0] and "SketchA" not in few["a document"][0]
     for drawn in (few, many):

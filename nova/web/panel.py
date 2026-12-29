@@ -193,6 +193,7 @@ class PanelPages:
             return Here(type=tid)   # everyone together, and the forms that add one
         if key := next((k for k, p in self.setup_pages(me).items() if path == p["href"] or path.startswith(p["href"] + "/")), ""):
             return Here(page=key)
+        path = re.sub(r"^/team/(?!new(?:/|$))", f"/records/{MEMBER_TYPE}/", path)   # one page, two addresses
         if (at := re.match(r"/records/([A-Za-z]\w*/[\w.-]+)", path)) and at[1].partition("/")[2] not in ("new", "export", "import"):
             ref, rec = self.hub.resolve_record(at[1])
             if rec is None or not self.hub._panel_reads(me, [rec]):

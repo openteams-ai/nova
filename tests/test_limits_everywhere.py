@@ -23,6 +23,7 @@ from nova.mentions import mentions_of
 from nova.views_access import NOT_SHOWN
 from nova.visibility import Viewer
 from nova.web.server import App
+from panel_lines import said as panel_said
 from test_core_is_neutral import _urls
 from test_limits import AUTHORS, groups, may_limit
 from test_one_access_answer import html, shown
@@ -127,8 +128,9 @@ def queries(y: Yard, refs, names) -> list[str]:
         q = urllib.parse.quote(r, safe="")
         out += [f"/records/Document?linked={q}", f"/records/Slip?linked={q}", f"/api/mentions/candidates?ref={q}", f"/api/places?ref={q}", f"/create?at={q}",
                 f"/api/links/suggest?ref={q}&q=", f"/api/links/suggest?type=Document&ref={q}&q=plan", f"/records/Document/new?owned_by={q}",
-                f"/search?q={q}", f"/api/sources/suggest?ref={q}&q="]
+                f"/search?q={q}", f"/api/sources/suggest?ref={q}&q=", f"/panel/in?node={q}"]
         t = r.partition("/")[0]
+        out += [f"/panel/in?node={q}%23{k}" for k in ("Document", "Note", "Slip")] if t in ("Space", "Notebook") else []
         out += [f"/records/{r}?tab={x}" for x in ("links", "history", "work", "signatures", "revisions", "comments")]
         out += [f"/api/live/{r}/{f}/{x}" for f in ("body", "words") for x in ("state", "poll?since=0&wait=0")] if t in ("Note", "Slip") else []
     for w in names:
@@ -169,7 +171,7 @@ def asked(app, who: str, url: str) -> tuple[int, str]:
 
 
 def tools_asked(y: Yard, who: str, refs, names, chats=("", "a-chat")) -> dict[str, tuple[int, str]]:
-    """Every reading tool of every MCP server, by the person and by a chat of theirs; what waits for them; the tree beside a page.
+    """Every reading tool of every MCP server, by the person and by a chat of theirs; what waits for them; the left panel of each page.
     A call finds the tools listed and the definitions as they are, as one that comes over the net does."""
     hub, out = y.hub, {}
     for chat in chats:
@@ -185,7 +187,7 @@ def tools_asked(y: Yard, who: str, refs, names, chats=("", "a-chat")) -> dict[st
                         out[f"{chat or 'mcp'} {sid} {t['name']} {json.dumps(args, sort_keys=True)}"] = said(lambda: mcp.call_tool(hub, sid, me, t["name"], args, ts=listed))
                 out[f"{chat or 'mcp'} {sid} resources"] = said(lambda: mcp.resources(hub, sid, me))
             for r in refs:
-                out[f"{chat or 'mcp'} tree {r}"] = said(lambda: hub.navigator(me, r.split("/")[0], r))
+                out[f"{chat or 'mcp'} left panel {r}"] = said(lambda: json.loads(panel_said(hub, me, r)))
             out[f"{chat or 'mcp'} inbox"] = said(lambda: hub.engine.inbox(me))
             out[f"{chat or 'mcp'} messages"] = said(lambda: hub.outbox_pending(me))
         finally:
@@ -220,12 +222,12 @@ PARTS = (0, 1, 2, 3, "", "a-chat")   # of a walk, each a test of its own: every 
 
 
 def side_column_kept(app) -> None:
-    """Half of a page's time is its side column, which says the same on every page of one person but for the link that is lit: ``app`` draws it
-    once for each of the places a link leads to (``/records/Document``), and gives every page of that place the one it drew."""
+    """Half of a page's time is its side column, which says the same on every page of one person but for what the page is of, to which the left panel
+    opens: ``app`` draws it once for each place a link leads to (``/records/Document``) and each thing a page is of, and gives it to every such page."""
     drawn, draw = {}, app._sidebar
 
     def kept(req, me) -> str:
-        place = (me and me["id"], *req["path"].split("/")[1:3])
+        place = (me and me["id"], me and app.panel_here(req, me), *req["path"].split("/")[1:3])
         if place not in drawn:
             drawn[place] = draw(req, me)
         return drawn[place]

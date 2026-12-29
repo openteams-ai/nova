@@ -13,6 +13,7 @@ from dmstree import doc, folder, in_force, link, package, ref, space
 from nova import acting, mcp
 from nova.hub import Denied
 from nova.web.server import App
+from panel_lines import lines, said
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 QUOTE = {"id": "Quote", "key": "QTE", "label": "Quote", "plural": "Quotes", "scheme": "workshop-billing", "title": "{title}",
@@ -61,7 +62,7 @@ def everything(hub, base, who: str, at: str) -> dict[str, tuple[int, str]]:
     out = {f"page {x}": call(base, "GET", f"/records/{at}{x}", tk) for x in TABS}
     for x in (f"/records/Quote?linked={at}", f"/search?q={WORDS.split()[0]}", "/records", f"/api/records/{at}", f"/api/records/{at}/links",
               f"/api/records/{at}/%24everything", "/api/records/Quote/%24export", f"/api/places?q={WORDS.split()[0]}", f"/api/places?ref={at}",
-              f"/api/links/suggest?type=Document&q={WORDS.split()[0]}"):
+              f"/api/links/suggest?type=Document&q={WORDS.split()[0]}", f"/panel/in?node={at}", f"/panel/in?node={at}%23Quote"):
         out[x] = call(base, "GET", x, tk)
     status, got = call(base, "GET", "/api/events?limit=500", tk)   # (their own calls say what they asked for: the key looked for)
     out["/api/events"] = (status, json.dumps([x for x in json.loads(got)["events"] if x["actor"] != who]))
@@ -72,8 +73,7 @@ def everything(hub, base, who: str, at: str) -> dict[str, tuple[int, str]]:
             for tool, args in asks:
                 got = mcp.call_tool(hub, "core", me, tool, args)
                 out[f"{chat or 'mcp'} {tool} {json.dumps(args)}"] = (200, json.dumps(got, sort_keys=True))
-            tree = hub.navigator(me, at.split("/")[0], at)
-            out[f"{chat or 'mcp'} navigator"] = (200, json.dumps(tree, sort_keys=True, default=str))
+            out[f"{chat or 'mcp'} left panel"] = (200, said(hub, me, at))
     return out
 
 
@@ -122,6 +122,8 @@ def test_a_record_of_a_type_the_reader_may_not_read_is_not_told_by_the_place_it_
     # somebody who reads both is told of it there, by its title and its key
     page = call(server, "GET", f"/records/{at}", token(hub, "rana"))[1]
     assert f"{WORDS} {at.split('/')[0].lower()}" in page and key in page and kept in page
+    rana, jo = (lines(hub, M(hub, who)) for who in ("rana", "jo"))
+    assert kept in rana and at in jo and kept not in jo
 
 
 def test_what_happens_to_a_record_is_told_to_who_may_open_it(places, server):  # noqa: F811

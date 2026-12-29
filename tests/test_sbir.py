@@ -33,6 +33,7 @@ from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App, make_handler
 from oldhub import lose_copies
+from panel_lines import panel_of
 from test_dms_templates import fake as collabora  # noqa: F401  (a fake Collabora, to fill the batch's Monthly summary)
 from test_web import call, token
 
@@ -3219,17 +3220,18 @@ def test_a_tree_item_says_its_full_title_and_where_it_stands_to_whoever_may_read
     space = "Space/" + space_page(firm)["id"]
     open_space = "Space/" + space_page(firm, COMPANY)["id"]
     lee_tok, wes_tok = token(firm, "priya"), token(firm, "wes")
-    page = call(web, "GET", f"/records/{space}", lee_tok)[1]
-    for b in batches(firm):
-        state = firm.record_type("SbirBatch").state_label(b["status"])
-        assert f'{b["title"]} ({state})' in page and f'title="{firm.key_shown(b)} {b["title"]} ({state})' in page   # in the page's tree
-    assert re.search(r'title="[^"]*Team handbook \(Draft\)', call(web, "GET", f"/records/{open_space}", lee_tok)[1])
-    prop = submissions(firm)[0]
-    assert f'{firm.title(prop)} (' in call(web, "GET", f"/records/SbirBatch/{batches(firm)[-1]['id']}", lee_tok)[1]
-    only = call(web, "GET", f"/records/{open_space}", wes_tok)[1]
-    assert re.search(r'title="[^"]*Team handbook \(Draft\)', only)
-    assert "SBIR topics" not in only and "DEMO-" not in only
-    assert "SBIR topics" not in call(web, "GET", f"/records/{space}", wes_tok)[1]   # the private space itself is not his to open
+    page = lambda at, who: call(web, "GET", f"/records/{at}", who)[1]   # noqa: E731
+    every = page("Space", lee_tok)   # all spaces, as an outline
+    every, prop = every[every.index('<main id="main"'):], submissions(firm)[0]
+    for r in (*batches(firm), prop):
+        tip = f'title="{firm.key_shown(r)} {html.escape(firm.title(r))} ({firm.record_type(r["resourceType"]).state_label(r["status"])})'
+        assert tip in every and tip in panel_of(page(ref_of(r["resourceType"], r), lee_tok)), tip   # there, and on its line in the left panel
+    handbook = r'title="[^"]*Team handbook \(Draft\)'
+    assert re.search(handbook, panel_of(page(open_space, lee_tok)))
+    only = page(open_space, wes_tok)
+    assert re.search(handbook, panel_of(only))
+    for said in (only, page("Space", wes_tok), page(space, wes_tok), page(ref_of("SbirBatch", batches(firm)[-1]), wes_tok)):   # the private space itself is not his to open
+        assert "SBIR topics" not in said and "DEMO-" not in said and prop["title"] not in said
 
 
 def test_every_kind_is_for_a_widget_of_records_of_a_type_in_a_tree_of_kinds(firm):

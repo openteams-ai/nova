@@ -12,6 +12,7 @@ from conftest import workshop_overlay, snapshot_hub
 from nova import workflows as wfmod
 from nova import schema
 from nova.web.server import App, make_handler
+from panel_yard import marked
 from test_web import call, token
 
 WHEN = "2026-11-20T09:30"
@@ -272,17 +273,16 @@ def test_a_note_from_a_visit_starts_with_its_customer_and_the_writer_as_author(w
     assert not re.search(r'name="author" value="Practitioner/(?!amara)[^"]*" checked', form)
 
 
-def test_a_part_page_lights_its_owner_in_the_sidebar(workshop):
+def test_a_part_page_marks_the_line_of_its_owners_kind_in_the_left_panel(workshop):
     hub, base, customer, visit = workshop
     allergy = hub.records.create("Hazard", {"customer": {"reference": customer},
                                                         "code": {"text": "Solvent X"}})
     owners = f'/{hub.pack.subject["path"]}'
     amara = token(hub, "amara")
-    lit = lambda page: page.split('class="nav on" href="', 1)[1].split('"', 1)[0]
-    assert lit(call(base, "GET", f"/records/Hazard/{allergy['id']}", amara)[1]) == owners
+    assert marked(call(base, "GET", f"/records/Hazard/{allergy['id']}", amara)[1]) == [owners]
     q = urllib.parse.urlencode({"customer": customer})
-    assert lit(call(base, "GET", f"/records/Hazard/new?{q}", amara)[1]) == owners
+    assert marked(call(base, "GET", f"/records/Hazard/new?{q}", amara)[1]) == [owners]
     note = hub.records.create("Composition", {"status": "preliminary", "title": "Call", "subject": {"reference": customer},
                                               "encounter": {"reference": visit}})
-    page = call(base, "GET", f"/records/Composition/{note['id']}", amara)[1]  # a visit's note: lit as the visit is
-    assert lit(page) == lit(call(base, "GET", f"/records/{visit}", amara)[1]) != "/records"
+    page = call(base, "GET", f"/records/Composition/{note['id']}", amara)[1]  # a visit's note: marked as the visit is
+    assert marked(page) == marked(call(base, "GET", f"/records/{visit}", amara)[1]) == [owners]
