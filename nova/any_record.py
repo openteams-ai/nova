@@ -30,8 +30,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from functools import partial
 
-from . import clock, expr, query, schema
-from .views_query import NoPlace, named_refs, places_of, under_problem
+from . import clock, expr, query, schema, views_query  # (a circle: ``views_query`` reads this module, so its names are asked for when used)
 
 DAY = re.compile(r"\d{4}-\d\d-\d\d(T.*)?")
 SAME = ("==", "!=", "in")
@@ -95,7 +94,7 @@ def _asks(hub, cond: str | None, of: str | None) -> list[str]:
     try:
         node = expr.Parser(cond).parse() if cond else None
         if node is not None:
-            why = under_problem(hub, None, node, of)
+            why = views_query.under_problem(hub, None, node, of)
             if why:
                 raise ValueError(why)
             _known(hub, asked(node, {"today": "2000-01-01", "zone": timezone.utc, "me": "", "of": {"resourceType": "Record", "id": "x"}}, lambda *_: frozenset()))
@@ -192,10 +191,10 @@ def _places(hub, member: dict, fixed: dict, sym: str, right) -> frozenset[str]:
     the member may open them."""
     kinds = hub.place_types()
     if sym == "under":
-        return places_of(hub, member, right, kinds, fixed)
+        return views_query.places_of(hub, member, right, kinds, fixed)
     v = expr._comparable(expr.evaluate(right, fixed))
     texts = [x.strip() for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and x.strip()]
-    refs = [r for x in texts for r in ([x] if schema.REF_TEXT.fullmatch(x) else named_refs(hub, member, {"target": kinds}, x))]
+    refs = [r for x in texts for r in ([x] if schema.REF_TEXT.fullmatch(x) else views_query.named_refs(hub, member, {"target": kinds}, x))]
     return hub.place_names(member, refs)
 
 
@@ -314,7 +313,7 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
         if w.get("sort"):
             q.order = [(w["sort"], bool(w.get("descending")), 0)]
         c = query.compile(hub, member, q, by=partial(_Condition, kinds=seen.kinds))
-    except NoPlace as exc:
+    except views_query.NoPlace as exc:
         return [], 0, str(exc)
     except (ValueError, expr.ExprError) as exc:  # a type retired since, or a condition nothing reads any more
         return [], 0, f"its condition can't be read: {exc}"
