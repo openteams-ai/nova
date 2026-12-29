@@ -221,6 +221,15 @@ def program_matches(wanted: list[str], program: str) -> bool:
     return bool(names & {w.upper() for w in wanted})
 
 
+BOTH = {"program": "SBIR and STTR", "phase": "Phase I and II"}
+
+
+def said(row: dict, key: str) -> str:
+    """A topic's or solicitation's ``program`` or ``phase`` as a person reads it: SBIR.gov's file writes ``BOTH`` for either."""
+    value = " ".join(str(row.get(key) or "").split())
+    return BOTH[key] if value.casefold() == "both" else value
+
+
 def topic_matches(keywords: list[str], topic: dict) -> bool:
     if not keywords:
         return True
@@ -276,7 +285,8 @@ def narrow(cfg: dict, solicitations: list[dict], *, by_agency: bool) -> list[dic
             out.append({k: (cf.plain(s.get(k), 300) if k != "solicitation_agency_url" else cf.web(s.get(k)))
                         for k in ("solicitation_title", "solicitation_number", "program", "phase", "agency", "branch",
                                   "solicitation_year", "release_date", "open_date", "close_date", "application_due_date",
-                                  "occurrence_number", "solicitation_agency_url", "current_status")} | {"solicitation_topics": topics})
+                                  "occurrence_number", "solicitation_agency_url", "current_status")}
+                       | {k: cf.plain(said(s, k), 300) for k in BOTH} | {"solicitation_topics": topics})
     return out
 
 

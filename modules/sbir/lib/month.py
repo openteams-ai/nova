@@ -229,7 +229,8 @@ def _topic(words: Words, row: dict, batch: dict, at: str, today: date) -> dict:
     review, tone = review_of(row, batch, at)
     given = (f"Assigned to {words.name(row['assignee'])}" if row.get("assignee")
              else "Nobody was assigned" if batch.get("status") == "released" else "Not assigned yet")
-    of = " ".join(str(row.get(k) or "") for k in ("agency", "program", "phase")).strip()
+    src = _lb().source
+    of = " ".join(x for x in (str(row.get("agency") or ""), src.said(row, "program"), src.said(row, "phase")) if x)
     return {"text": " ".join(x for x in (str(row.get("topic_number") or ""), str(row.get("title") or "")) if x), "ref": _ref(batch),
             "tags": [{"text": review, "tone": tone}],
             "detail": " · ".join(x for x in (closes(_day(row.get("close_date")), today), given, of, cf.batch_label(batch.get("period"), batch.get("run"))) if x),

@@ -181,6 +181,8 @@ it is known by its solicitation's number and its own, and by its page on SBIR.go
 come back as new. Runs of a month started close together are collected one after the other, in the order they were opened: the first holds
 the topics, and a later one what is new since (none: it closes by itself, as No new topics). A batch whose work was cancelled is not collected.
 
+SBIR.gov's file writes `BOTH` for a topic open to both programs, or to both phases. Nova says "SBIR and STTR" and "Phase I and II" wherever a person or an agent reads it, and counts the topic for each program.
+
 A lead who has the topics already attaches the file to the batch's Export field **before** they are collected: the batch then holds what the file holds, and SBIR.gov is not asked.
 It is the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, which then waits for another.
 
@@ -648,6 +650,7 @@ To see the price on the page of what is still open, name the two cells in each t
 
 ## Changes
 
+- 2026-12-29 (a topic open to both, #125; module version 27): "SBIR and STTR" and "Phase I and II" where it said BOTH, see "Where the topics come from" above. It changes nothing by itself.
 - 2026-12-28 (each document of a template approved by itself, #76; module version 24, needs core 1.186 and the dms module at version 108): a submission template is
   released once each of its documents is, one by one. A submission's own documents are released together, as before.
 - 2026-12-28 (pulling back, #602; module version 19, needs core 1.183): a submission withdrawn before its release has **Pull back** on its page, with a reason: it is With the SME again, with its documents as they were left. One withdrawn in Template missing, or after it was submitted, stays withdrawn.

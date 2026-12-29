@@ -85,6 +85,13 @@ def test_a_topic_with_no_closing_date_says_so_and_comes_last(firm):
     assert numbers([last]) == [held[0]["topic_number"]] and last["detail"].startswith("No closing date given · ")
 
 
+def test_a_topic_collected_as_both_reads_as_both_programs_and_both_phases(firm):
+    ref = opened(firm)
+    topics = read(firm, ref)["topics"]
+    store(firm, ref, topics=[{**topics[0], "agency": "NSF", "program": "BOTH", "phase": "BOTH"}, *topics[1:]])
+    assert " · NSF SBIR and STTR Phase I and II · " in row(firm, "Open topics", topics[0]["topic_number"])["detail"]
+
+
 @pytest.mark.parametrize("days, said", [(-2, "Closed 2026-12-24, 2 days ago"), (-1, "Closed 2026-12-25, 1 day ago"), (0, "Closes 2026-12-26, today"),
                                         (1, "Closes 2026-12-27, tomorrow"), (2, "Closes 2026-12-28, 2 days left")])
 def test_when_a_topic_closes_is_said_with_the_days_left(firm, days, said):

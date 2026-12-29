@@ -79,15 +79,29 @@ def test_headers_are_read_without_regard_to_case_or_spacing_and_a_file_with_no_t
 def test_a_program_naming_both_programs_survives_the_filter_and_a_program_the_organization_does_not_follow_is_dropped(firm):
     both = {t["topic_number"] for s in narrowed(firm, programs=["SBIR"]) for t in s["solicitation_topics"]}
     programs = lambda sols: {(s["agency"], s["program"]) for s in sols}   # noqa: E731
-    assert programs(narrowed(firm, programs=["SBIR"])) == {("NSF", "BOTH"), ("DOE", "SBIR"), ("NSF", "SBIR")}   # STTR alone is dropped
-    assert programs(narrowed(firm, programs=["STTR"])) == {("NSF", "BOTH"), ("DOD", "STTR")}                   # SBIR alone is dropped
-    assert programs(narrowed(firm, programs=["SBIR", "STTR"])) == {("NSF", "BOTH"), ("DOE", "SBIR"), ("NSF", "SBIR"), ("DOD", "STTR")}
+    nsf = ("NSF", "SBIR and STTR")   # the file says BOTH
+    assert programs(narrowed(firm, programs=["SBIR"])) == {nsf, ("DOE", "SBIR"), ("NSF", "SBIR")}   # STTR alone is dropped
+    assert programs(narrowed(firm, programs=["STTR"])) == {nsf, ("DOD", "STTR")}                   # SBIR alone is dropped
+    assert programs(narrowed(firm, programs=["SBIR", "STTR"])) == {nsf, ("DOE", "SBIR"), ("NSF", "SBIR"), ("DOD", "STTR")}
     assert programs(narrowed(firm, programs=[])) == programs(narrowed(firm, programs=["SBIR", "STTR"]))   # nothing listed follows all
     assert both == {"T-100", "T-101", "T-102", "T-300"}
     match = firm._lib.source.program_matches
     assert match(["SBIR"], "BOTH") and match(["STTR"], "both") and match(["STTR"], "SBIR/STTR") and match(["SBIR"], "SBIR / STTR")
     assert match(["SBIR"], "SBIR") and not match(["SBIR"], "STTR") and not match(["SBIR", "STTR"], "Other") and not match(["SBIR"], "")
     assert not match(["SBIR"], "SBIRX") and match([], "Anything")
+
+
+def test_a_topic_open_to_both_programs_and_both_phases_says_so_in_words_and_counts_for_each_program(firm):
+    """SBIR.gov's file writes BOTH for either, and most of its topics were so in December 2026."""
+    lib = firm._lib
+    made = [["Tidal sensors (invented)", "Sensors.", "T-1", "BOTH", "BOTH", "NSF", "", "July 7, 2027", "", "", NSF_URL, "Open", "2027", ""],
+            ["Harbour tools (invented)", "Tools.", "T-2", "Phase I", "SBIR", "NASA", "", "July 7, 2027", "", "", NSF_URL, "Open", "2027", ""]]
+    cfg = {**lib.config.settings(firm), "keywords": [], "agencies": []}
+    rows = lib.source.rows_of(lib.source.narrow(cfg, lib.source.parse_export(website_csv(made)), by_agency=True))
+    assert [(r["program"], r["phase"]) for r in rows] == [("SBIR and STTR", "Phase I and II"), ("SBIR", "Phase I")]
+    assert rows[0]["solicitation_number"] == "NSF BOTH 2027-07-07"     # what names a topic is as it was: none comes back as new
+    assert lib.summary.programs_of(rows) == "SBIR, STTR"
+    assert lib.summary.programs_of([{"program": "BOTH"}]) == "SBIR, STTR"   # a batch that was collected before
 
 
 def test_the_agency_s_address_and_the_close_date_reach_the_rows_and_a_topic_number_two_agencies_share_stays_two_rows(firm):
@@ -97,7 +111,7 @@ def test_the_agency_s_address_and_the_close_date_reach_the_rows_and_a_topic_numb
     rows = src.rows_of(sols)
     assert len(rows) == 7
     t100 = [r for r in rows if r["topic_number"] == "T-100"]
-    assert [(r["agency"], r["program"], r["close_date"]) for r in t100] == [("NSF", "BOTH", "2027-01-20"), ("DOE", "SBIR", "2027-02-03")]
+    assert [(r["agency"], r["program"], r["close_date"]) for r in t100] == [("NSF", "SBIR and STTR", "2027-01-20"), ("DOE", "SBIR", "2027-02-03")]
     t102 = [r for r in rows if r["topic_number"] == "T-102"]
     assert [(r["agency"], r["close_date"]) for r in t102] == [("DOE", "2027-02-03"), ("NSF", "2027-06-02")]
     assert [r["link"] for r in t100] == ["https://topics.example/t-100-nsf", "https://topics.example/t-100-doe"]

@@ -54,9 +54,9 @@ def programs_of(rows: list[dict]) -> str:
     """The distinct programs of the batch's topics, in the order they first appear: ``SBIR, STTR``."""
     seen: dict[str, str] = {}
     for r in rows:
-        p = " ".join(str(r.get("program") or "").split())
-        if p:
-            seen.setdefault(p.casefold(), p)
+        for p in _lb().source.said(r, "program").split(" and "):   # a topic of both programs counts for each
+            if p:
+                seen.setdefault(p.casefold(), p)
     return ", ".join(seen.values())
 
 
