@@ -5,8 +5,8 @@ import re
 
 import pytest
 
-from conftest import M, tree_org
-from dmstree import doc, folder, package, pdf, proposal_template, read, ref, space, template
+from conftest import M, item_for, tree_org
+from dmstree import doc, folder, open_run, package, pdf, proposal_template, read, ref, space, template
 from test_dms_revision import _released_then_revised
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -58,6 +58,17 @@ def test_the_step_the_viewer_does_is_under_the_content_and_the_header_has_no_sta
     d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", pdf("one")), keeper="sam"))
     page = _page(server, h, "sam", d)
     assert page.index('class="wf-strip"') < page.index('id="content"') < page.index('id="work"') < page.index('<nav class="tabs"')
+
+
+def test_a_step_that_reads_only_the_record_it_is_about_has_no_box_of_what_it_reads_on_that_records_page(dms, server):
+    h = dms
+    d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", pdf("one")), keeper="sam"))
+    h.update_record(M(h, "sam"), d, {"status": "review", "change_summary": "Written"})
+    item = item_for(h, open_run(h, "dms-document", d), "approve")
+    read_by_it = h.engine.context(M(h, "amara"), item)["context"]
+    assert [ref(x) for v in read_by_it.values() for x in v] == [d]   # all it is given is the document
+    page = _page(server, h, "amara", d)
+    assert f"/items/{item}/decide" in page and "What this step reads" not in page   # which is the page itself
 
 
 KINDS = (("Space", "space"), ("DocumentFolder", "folder"), ("Template", "template"),

@@ -3802,6 +3802,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if note:  # the step says in a line where the earlier work's answers are (the record's own file, say)
             worked = {s.id for s in wf.steps}
             rest = {k: v for k, v in rest.items() if k.split(".", 1)[0] not in worked}
+        if on_record:   # the record itself is the page this stands on: said once
+            others = {k: [r for r in v if f'{r.get("resourceType")}/{r.get("id")}' != run["record"]]
+                      for k, v in rest.items() if k.startswith("record:") and isinstance(v, list) and v}
+            rest = {k: others.get(k, v) for k, v in rest.items() if others.get(k) != []}
         off = (ctx.get("internet") or {}).get("off") or ""   # the step can be done without the web, and is now
         if rest or note or off:  # an earlier step's answer, said in words as its draft would be
             said = {k: eng.said_fields(run, wf, k) for k, v in rest.items() if isinstance(v, dict)
