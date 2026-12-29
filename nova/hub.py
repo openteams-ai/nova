@@ -2749,8 +2749,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not isinstance(ref, str) or "/" not in ref:
             return None, None
         t, rid = ref.split("/", 1)
-        for k in (t, *(x for x in self.family(t) if x != t)):
-            rec = self.records.read(k, rid)
+        if (rec := self.records.read(t, rid)) is not None:   # almost always: only one that isn't there needs the types under it
+            return ref, rec
+        for k in self.family(t):
+            rec = self.records.read(k, rid) if k != t else None
             if rec is not None:
                 return f"{k}/{rid}", rec
         return None, None

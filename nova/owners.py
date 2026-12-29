@@ -678,12 +678,15 @@ class OwnersMixin:
         kept in one yet. The list of a space type is drawn as an outline (``outline``). So are the owners of a tree of pages that are not in
         the tree themselves, as a type's ``navigator`` says them (``_navigator_spaces``): a type written before there was the
         key. No type is named here."""
-        out = [t for t, rt in self.record_types().items() if rt.space and not rt.abstract]
-        for t, rt in self.record_types().items():
-            if rt.abstract or rt.part_of or not rt.owner or not (rt.navigator or {}).get("says_tops"):
-                continue
-            out += [s for s in self._navigator_spaces(rt, t) if s not in out]
-        return out
+        def work():
+            types = self.record_types()
+            out = [t for t, rt in types.items() if rt.space and not rt.abstract]
+            for t, rt in types.items():
+                if rt.abstract or rt.part_of or not rt.owner or not (rt.navigator or {}).get("says_tops"):
+                    continue
+                out += [s for s in self._navigator_spaces(rt, t) if s not in out]
+            return tuple(out)
+        return list(self._worked_out(("space types",), work))   # (asked for each place a tree draws, and for each type offered there)
 
     def space_defaults(self, space_type: str) -> dict:
         """What code that makes a space of the type gives it beside its name and its people: Nova's own first specifications

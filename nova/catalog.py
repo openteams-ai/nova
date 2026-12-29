@@ -890,8 +890,10 @@ class CatalogMixin:
         return any(isinstance(said, list) for t in (rt.lifecycle or {}).get("transition") or () for said in t.get("screens") or ())
 
     def _asks_by_space(self, rt) -> bool:
-        """Whether some space gives the type another screen under a name a move may ask it by."""
-        return bool(rt.owner and specifications.names_given(self, rt.id))
+        """Whether some space gives the type another screen under a name a move may ask it by. A type whose moves ask no screen by name has
+        none (asked for every place a picker offers, most of which are such: the specifications are not read for them)."""
+        asks = any(screensmod.named_by(t) for t in (rt.lifecycle or {}).get("transition") or ())
+        return bool(rt.owner and asks and specifications.names_given(self, rt.id))
 
     def screen_conditions(self, rtype: str, rec: dict):
         """Whether a condition a screen is chosen by holds, as a function of it: asked of the record as it is kept, whatever its reader
@@ -1066,6 +1068,12 @@ class CatalogMixin:
         return self._def_get("type", tid, row["version"]) if row else None
 
     def record_types(self) -> dict[str, schema.RecordType]:
+        """Every record type the organization uses now, by id, in the order lists show them. Worked out once for a request, as each one is
+        (``record_type``): a page asks for all of them for each row it draws, and for each type a row offers. Apart from those, the types
+        without their lists, for a provider that is working one out."""
+        return self._row_once(("record types", self._choices_asked()), self._record_types_read)
+
+    def _record_types_read(self) -> dict[str, schema.RecordType]:
         table, col, _ = DEFINITIONS["type"]
         active, ever = {}, set()  # one read of every type's rows, not one per type (this runs on every record write)
         rows = self._row_once(("rows", "type"), lambda: list(self.db[table].find({"status": {"$in": ["active", "retired"]}})))
@@ -2170,9 +2178,11 @@ class CatalogMixin:
     def kept_screen_names(self) -> list[dict]:
         """What a space may give a screen for, as choices (``{value, label}``): the actions, then each other name that a type it may hold
         has a screen under."""
-        said = specifications.ACTIONS
-        more = {n for t in self.kept_in_spaces() for n in self.record_type(t).screen_names if n not in said}
-        return [{"value": n, "label": f"{w[:1].upper()}{w[1:]}"} for n, w in said.items()] + [{"value": n, "label": n} for n in sorted(more)]
+        def work():
+            said = specifications.ACTIONS
+            more = {n for t in self.kept_in_spaces() for n in self.record_type(t).screen_names if n not in said}
+            return [{"value": n, "label": f"{w[:1].upper()}{w[1:]}"} for n, w in said.items()] + [{"value": n, "label": n} for n in sorted(more)]
+        return self._worked_out(("kept screen names",), work)   # (asked with every reading of the types, as the types a space may hold are)
 
     def given_as(self, sid: str) -> list[str]:
         """The screen specifications in force that give some type the shared screen ``sid``, by reference."""
