@@ -48,6 +48,14 @@ def test_the_indexes_are_the_ones_nova_makes_and_each_is_asked_for_once(name, co
     assert commands == []
 
 
+def test_an_open_through_another_address_asks_for_every_index_itself(name, commands):
+    """An address names a database user, and MongoDB may refuse one what it let another do."""
+    _index(_db(name), _nova())
+    commands.clear()
+    Store(conftest.TEST_URI + "&appName=another", name).ensure_indexes(INDEXES)
+    assert sorted(commands) == sorted(INDEXES)
+
+
 def test_a_collection_dropped_and_made_again_gets_its_indexes_again(name, commands):
     db = _db(name)
     _index(db, _nova())
