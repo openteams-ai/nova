@@ -116,7 +116,7 @@ def test_start_offers_what_the_sidebar_lists_so_no_drawing_until_a_view_lists_th
     assert may("amara", drawings.DRAWING_TYPE) and not apart & (started(hub, "rana") | started(hub, "amara"))
     assert _get(hub, "lee", "/records/Drawing/new")   # (its own address opens as it did)
     listed = {"id": "drawings", "title": "Drawings", "widget": [{"kind": "table", "type": "Drawing", "columns": [{"path": "title", "label": "Drawing"}]}]}
-    hub.approve(M(hub, "amara"), "view", "drawings", hub.propose("view", M(hub, "rana"), json.dumps(listed))["version"])
+    hub.save_view(M(hub, "rana"), json.dumps(listed))
     assert "drawings" in {v.id for v in App(hub, dev=False)._sidebar_views(M(hub, "lee"))}
     assert started(hub, "lee") == {"Drawing"} and App(hub, dev=False).has_start({"me": M(hub, "lee")})
 

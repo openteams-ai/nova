@@ -228,11 +228,13 @@ class RetypeMixin:
             self._forget_renames()
             if not todo:
                 self._rename_what_is_not_records(pairs)
+                self._views_say_types(pairs)
                 return counted
             swap_ref = _swap_fn({o: n for n, o in todo.items()})
             for new, old in sorted(todo.items()):
                 counted[new] = self._retype_type(actor, new, old, swap_ref, cause)
             self._rename_what_is_not_records({o: n for n, o in todo.items()})
+            self._views_say_types(pairs)   # (one may be of a type that has no record yet)
         return counted
 
     def _retype_type(self, actor: dict, new: str, old: str, swap, cause: int | None) -> int:

@@ -44,3 +44,8 @@ reason = "the browser's own name of the space bar (KeyboardEvent.code)"
 file = "web/search_pages.py"
 words = ["Space"]
 reason = "the space bar, in the hint that says which keys do what"
+
+[[allow]]
+file = "base/SavedView.json"
+words = ["Space"]
+reason = "the label of the field that says which space a view is of, whichever type an organization keeps its spaces in"

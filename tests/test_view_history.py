@@ -381,7 +381,7 @@ group_by = "status"
 stack = true
 days = 4
 '''
-    hub.approve(M(hub, "amara"), "view", "shipment-flow", hub.propose("view", M(hub, "rana"), src)["version"])
+    hub.save_view(M(hub, "rana"), src)
     amara = token(hub, "amara")
     code, page = call(server, "GET", f"/views/shipment-flow?of={s}", amara)
     assert code == 200 and page.count('<svg class="line-chart"') == 2 and "Left to deliver" in page

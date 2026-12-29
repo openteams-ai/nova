@@ -9,7 +9,6 @@ import pytest
 
 from conftest import M
 from nova import views as viewmod
-from nova.hub import Denied
 from nova.workflows import DefinitionError
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -167,28 +166,33 @@ def test_a_draft_is_written_checked_and_previewed_with_the_member_s_own_data(hub
     assert o["problems"] and o["widgets"][0]["problems"]
 
 
-def test_saving_from_the_canvas_proposes_and_never_activates(hub, server):
+def test_saving_from_the_canvas_puts_the_view_in_force(hub, server):
     rana, amara = token(hub, "rana"), token(hub, "amara")
     source = viewmod.to_text(DOC)
     code, page = call(server, "POST", "/define/views/design", rana, form={"source": source, "note": "for the desk"})
-    assert code == 303
-    assert hub.view("front-desk-day") is None  # proposed, not in force
-    assert [v["status"] for v in hub.definition_versions("view", "front-desk-day")] == ["proposed"]
-    with pytest.raises(Denied):  # whoever wrote it does not approve it
-        hub.approve(M(hub, "rana"), "view", "front-desk-day", 1)
-    hub.approve(M(hub, "amara"), "view", "front-desk-day", 1)
-    assert hub.view("front-desk-day") is not None
+    assert code == 303 and hub.view("front-desk-day").title == "Front desk day"
     # the view is laid out on its grid, and opens on the canvas again with its widgets placed
     code, page = call(server, "GET", "/views/front-desk-day", amara)
     assert code == 200 and 'class="dash-grid"' in page and "grid-column:4/span 9" in page
     code, page = call(server, "GET", "/define/views/front-desk-day/edit", rana)
     boot = json.loads(re.search(r'id="dz-boot">(.*?)</script>', page, re.S).group(1))
     assert boot["locked_id"] and len(boot["doc"]["widget"]) == 6
-    # a change from the canvas is a new proposal; the version in force stays until it is approved
-    changed = viewmod.to_text({**DOC, "title": "Desk"})
-    code, _ = call(server, "POST", "/define/views/design", rana,
-                   form={"source": changed, "note": "shorter", "did": "front-desk-day"})
-    assert code == 303 and hub.view("front-desk-day").title == "Front desk day"
+    # a change from the canvas is its next version, and the one before is kept
+    assert (version := re.search(r'name="_version" value="(\d+)"', page).group(1)) == "1"
+    changed = {"source": viewmod.to_text({**DOC, "title": "Desk"}), "note": "shorter", "did": "front-desk-day", "_version": version}
+    assert call(server, "POST", "/define/views/design", rana, form=changed)[0] == 303 and hub.view("front-desk-day").title == "Desk"
+    assert [(v["version"], v["status"], v["note"]) for v in hub.definition_versions("view", "front-desk-day")] == [
+        (2, "active", "shorter"), (1, "retired", "")]
+
+
+def test_two_people_changing_a_view_at_once_lose_nothing(hub, server):
+    rana, amara = token(hub, "rana"), token(hub, "amara")
+    call(server, "POST", "/define/views/design", rana, form={"source": viewmod.to_text(DOC), "note": ""})
+    form = {"note": "", "did": "front-desk-day", "_version": "1"}
+    assert call(server, "POST", "/define/views/design", rana, form={**form, "source": viewmod.to_text({**DOC, "title": "Desk"})})[0] == 303
+    code, page = call(server, "POST", "/define/views/design", amara, form={**form, "source": viewmod.to_text({**DOC, "title": "Counter"})})
+    assert code == 409 and "changed this record while you were editing it" in page and "Counter" in page   # what Amara typed is still there
+    assert hub.view("front-desk-day").title == "Desk"
 
 
 def test_a_draft_that_is_not_a_view_is_refused_in_plain_words(hub, server):

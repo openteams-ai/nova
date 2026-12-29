@@ -60,6 +60,7 @@ class Plan:
     falls: dict[str, tuple] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)   # scoped type -> its scope type's label, lower case
     access: dict[str, dict] = field(default_factory=dict)  # type -> {"path": where its scope ref is} for [access]
+    views: str | None = None  # the type of the organization's views: one of a space falls under what the space falls under
 
 
 def plan_of(hub) -> Plan:
@@ -77,7 +78,7 @@ def plan_stamp(hub) -> str:
     p = plan_of(hub)
     if not p.scoped:
         return ""
-    body = {"scoped": p.scoped, "access": p.access,
+    body = {"scoped": {t: f for t, f in p.scoped.items() if t != p.views}, "access": p.access,
             "scopes": {t: [m.field, m.path, m.restricted_path, m.roles_path] for t, m in p.scopes.items()}}
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -122,6 +123,9 @@ def _plan(rts: dict, renames: dict | None = None) -> Plan:
                 p.falls[t] = tuple(dict.fromkeys(r for o in owners for r in p.falls[o]))
                 p.labels[t] = p.labels[owners[0]]
                 grew = True
+    p.views = next((t for t, rt in rts.items() if rt.is_a(schema.VIEW_BASE)), None)
+    if p.views:   # (nova/view_records.py)
+        p.scoped[p.views], p.falls[p.views], p.labels[p.views] = "space", tuple(dict.fromkeys(p.roots.values())), "space"
     return p
 
 
@@ -141,7 +145,8 @@ def scope_ref(hub, rec: dict | None, plan: Plan | None = None, _depth: int = 0, 
         ref = schema.ref_of(schema.first(rec, plan.access[t]["path"]))
         return ref if ref and ref.partition("/")[0] in plan.scopes else None
     rt = hub.record_type_for_reading(t)
-    owner = schema.ref_of(schema.first(rec, rt.owner["path"])) if rt is not None and rt.owner else None
+    owner = schema.ref_of(rec.get("space")) if t == plan.views else \
+        schema.ref_of(schema.first(rec, rt.owner["path"])) if rt is not None and rt.owner else None
     if not owner or _depth > 20:
         return None
     row = hub.db.records.get(owner) or hub.db.records.get(hub.resolve_ref(owner) or "")   # (a deleted record names an owner as it was then)
@@ -283,6 +288,8 @@ class Reach:
 
     def keeps_from(self, ref_or_rec) -> bool:
         """True when the record (a ref ``Type/id``, or the record) is out of reach."""
+        if ref_or_rec and self.hub.view_kept_from(self.member, ref_or_rec):
+            return True
         if self.sees_all or not ref_or_rec:
             return False
         if isinstance(ref_or_rec, str):

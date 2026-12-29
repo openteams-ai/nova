@@ -27,7 +27,7 @@ class BackToDefaultMixin:
 
     def _novas_text(self, kind: str, did: str) -> str | None:
         """Nova's own text of what it keeps itself, made here by it; None for everything else."""
-        from . import drawing_agent, drawings, groups, people
+        from . import drawing_agent, drawings, groups, people, view_records
         table, col = self.KINDS[kind]
         first = self.db[table].find_one({col: did, "version": 1})
         by = self.db.members.get(first["author"]) if first and first["author"] else None
@@ -42,6 +42,8 @@ class BackToDefaultMixin:
             return None
         if did in specifications.KINDS:
             return specifications.KINDS[did].source(rt.key, self.setup_type() is not None, self.setup_flow())
+        if did == self.view_type():
+            return view_records.type_source(did, rt.data_class, rt.key)
         return {groups.GROUP_TYPE: groups.group_type_source, drawings.DRAWING_TYPE: drawings.type_source,
                 people.MEMBER_TYPE: lambda: people.member_type_source(rt.key)}.get(did, lambda: None)()
 

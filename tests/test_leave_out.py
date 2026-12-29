@@ -100,6 +100,8 @@ def modules(tmp_path, monkeypatch):
 
 
 def ids(hub, kind: str) -> set:
+    if kind == "view":
+        return {r["id"] for r in hub.db.records.find({"type": "View"}, fields=["id"])}
     table, col = hub.KINDS[kind]
     return set(hub.db[table].distinct(col))
 
@@ -251,6 +253,9 @@ def test_an_overlay_upgrade_that_leaves_a_workflow_out_retires_it_and_keeps_its_
     assert [r["id"] for r in out["in_flight"]] == ["yard-survey", "Note"] and out["in_flight"][0]["runs"] == 1
     for kind, did in (("workflow", "yard-survey"), ("view", "yard-notes"), ("type", "Note")):
         assert hub._active_row(kind, did) is None                    # no active version
+        if kind == "view":                                           # a record: put aside, with its history
+            assert hub.is_gone(hub.records.read(*hub.view_ref(did).split("/"))) and hub.db.record_versions.exists({"type": "View", "id": did})
+            continue
         table, col = hub.KINDS[kind]
         assert [r["status"] for r in hub.db[table].find({col: did})] == ["retired"]   # and the history is still there
     assert hub.db.events.find_one({"action": "workflow.retired", "subject": "workflow:yard-survey"})

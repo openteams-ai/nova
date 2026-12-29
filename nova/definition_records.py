@@ -13,8 +13,8 @@ automation or an own action. No event says that Nova wrote one: the definition's
 the record's history shows those (``_history_definition``). So no workflow of the organization starts by one either.
 
 Each kind of ``Hub.KINDS`` has a type of its own under the core's ``Definition`` base (:func:`type_of`), so a new kind has its records
-with no change here. The types are Nova's and nobody changes them. A view is not one of them: it belongs to the space or the record it is
-shown on, not to how the organization works (``NOT_KEPT``).
+with no change here. The types are Nova's and nobody changes them. A view is not one of them: it is a record itself
+(``nova/view_records.py``), of its space, not of how the organization works.
 
 ``sync_definition_records`` makes the types and the records an organization does not have yet, whenever the hub starts and after an
 install or an upgrade, and writes nothing when nothing changed.
@@ -28,7 +28,6 @@ from .store import ASC, DESC
 
 BASE = "Definition"                # the core base type of them all
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
-NOT_KEPT = ("view",)
 WORDS = {"type": ("Record type", "Record types"), "action": ("Own action", "Own actions"),   # a kind whose id is not what it is called
          "setup": ("Workflow of Setup", "Workflows of Setup")}
 KEPT = ("status", "name", "about", "version", "proposed", "module")   # what the versions say
@@ -108,7 +107,7 @@ def called(kind: str, did: str, source: str) -> dict:
 
 class DefinitionRecordsMixin:
     def _kinds_kept(self) -> list[str]:
-        return [k for k in self.KINDS if k not in NOT_KEPT]
+        return list(self.KINDS)
 
     def definition_types(self) -> dict[str, str]:
         """The types the definitions' records are of, each with its kind. Not one that isn't made yet (an organization being installed),

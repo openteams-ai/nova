@@ -25,6 +25,7 @@ import re
 from . import acting, hooks, reach as reachmod, schema, shown as shownmod, visibility
 from .db import utcnow
 from .store import ASC, DESC
+from .view_records import is_view_type
 
 
 class DeletionMixin:
@@ -193,7 +194,7 @@ class DeletionMixin:
         rt = self.type_for(self._type(rec["resourceType"]), rec)
         if why := self.kept_record_refusal(rt, "deleted"):
             return _sentence(why)
-        if not self.may_delete(member, rt.id):
+        if not self.may_on(member, rt, rec, "delete") and not is_view_type(rt):   # (a view: ``_check_deletable`` says why)
             return _sentence(self._who_words("delete", rt.data_class,
                                              f"deleting {schema.with_article(schema.mid_sentence(rt.label))}"))
         if self.is_gone(rec, rt):
@@ -218,6 +219,7 @@ class DeletionMixin:
         from .hub import Denied, Invalid
         if why := self.kept_record_refusal(rt, "deleted") or self.automation_refusal(rt, member, None):   # whichever way it is asked: the Delete list does not matter
             raise Denied(why)
+        self._check_view_write(member, rt, rec, None)
         lc = rt.lifecycle or {}
         st = rt.state_of(rec) if lc else None
         if st is not None and (schema.sealed(rt, st) or st in (lc.get("locked") or []) or st == lc.get("in_use")
@@ -270,7 +272,8 @@ class DeletionMixin:
         why = " ".join(str(why or "").split())
         if kept := self.kept_record_refusal(rt, "deleted"):   # the same for everybody, so said before who may delete
             raise Denied(kept)
-        self.require_writer(member, rt, f"delete {self.records_words(rtype)}", action="delete")
+        if not is_view_type(rt):   # (a view's own answer is asked once it is read: its space, or the lists)
+            self.require_writer(member, rt, f"delete {self.records_words(rtype)}", action="delete")
         rec = self.read_record(member, ref, raw=True)
         rt = self.type_for(rt, rec)
         if self.is_gone(rec, rt):
@@ -280,6 +283,7 @@ class DeletionMixin:
         if len(why) > self.DELETE_WHY_MAX:
             raise Invalid(f"The reason is at most {self.DELETE_WHY_MAX} characters.")
         if (rt.lifecycle or {}).get("gone"):
+            self._check_view_write(member, rt, rec, None)
             return self._delete_by_move(member, rt, ref, rec, why, values, signature, expected_version)
         self._check_deletable(member, rt, ref, rec)   # before an office editor is asked to save anything
         if any(f["type"] == "attachment" for f in rt.fields):

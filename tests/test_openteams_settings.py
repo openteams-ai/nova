@@ -51,7 +51,8 @@ def firm(monkeypatch):
 
 
 def test_the_openteams_overlay_installs_without_the_six_and_keeps_the_review_and_release_of_documents(firm):
-    ids = lambda kind: {r[f"{kind}_id"] for r in getattr(firm.db, f"{kind}_versions").find({})}   # noqa: E731
+    ids = lambda kind: {r["id"] for r in firm.db.records.find({"type": "View"})} if kind == "view" else \
+        {r[f"{kind}_id"] for r in getattr(firm.db, f"{kind}_versions").find({})}   # noqa: E731
     assert firm.pack.left_out["workflows"] == sorted(LEFT_OUT)
     for wid in LEFT_OUT:
         assert not firm.db.workflow_versions.exists({"workflow_id": wid}), wid

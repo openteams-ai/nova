@@ -490,7 +490,7 @@ sections = "crate"
 unsectioned = "Loose parcels"
 limit = 50
 {extra}'''
-    hub.approve(M(hub, "amara"), "view", "parcels", hub.propose("view", M(hub, "rana"), body)["version"])
+    hub.save_view(M(hub, "rana"), body)
 
 
 def test_the_list_page_offers_each_row_to_those_who_may_edit_it_and_the_place_endpoint_writes_it(hub, server):
@@ -568,7 +568,7 @@ group_by = "weight"
 columns = ["name"]
 order = "rank"
 '''
-    hub.approve(amara, "view", "crates", hub.propose("view", M(hub, "rana"), body)["version"])
+    hub.save_view(M(hub, "rana"), body)
     page = call(server, "GET", "/views/crates", token(hub, "amara"))[1]
     assert "data-ranked='" in page and 'data-slot' in page
     assert page.index(f'data-place="{c}"') < page.index(f'data-place="{a}"') < page.index(f'data-place="{b}"')
@@ -651,7 +651,7 @@ limit = 50
 def _depots(hub):
     """Two depots; each has an open bin (north, south) and a sealed one (old-north); a carton of the first."""
     _types(hub, DEPOT, BIN, CARTON)
-    hub.approve(M(hub, "amara"), "view", "depot-cartons", hub.propose("view", M(hub, "rana"), BINS_VIEW)["version"])
+    hub.save_view(M(hub, "rana"), BINS_VIEW)
     amara = M(hub, "amara")
     one, two = (f"Depot/{hub.create_record(amara, 'Depot', {'name': n})['id']}" for n in ("one", "two"))
     bins = {}

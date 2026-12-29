@@ -134,9 +134,6 @@ def test_every_definition_in_force_has_a_record_with_its_id(yard):  # noqa: F811
     for kind, (table, col) in hub.KINDS.items():
         ids = {r[col] for r in hub.db[table].find({})}
         tid = type_of(kind)
-        if kind == "view":
-            assert hub.record_type(tid) is None and ids
-            continue
         have = {r["id"] for r in hub.search_records(M(hub, "mel"), tid, limit=500)}
         assert have == ids - set(hub.fixed_types()), kind
     assert says(hub) == ("in-force", 1, None, "Yard job") and says(hub, "TypeDefinition/Haulout")[0] == "in-force"

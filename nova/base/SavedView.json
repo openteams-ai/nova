@@ -1,0 +1,98 @@
+{
+  "remark": [
+    "Core base type: a view, a page of widgets (``nova/views.py``) that a record holds (``nova/view_records.py``). Nova keeps one type under",
+    "it in every organization, and the sidebar, a record's tabs and ``/views/<id>`` read its records.",
+    "space: the space it belongs to: whoever may open that sees it, and whoever may edit that changes it. None: the whole organization's.",
+    "groups: whom it is for, of the whole organization's own; a plain list, asked in one place (``ViewRecordsMixin.view_refusal``).",
+    "widgets: the widgets, as the list a view's file has; every save checks them (``views.parse``)."
+  ],
+  "id": "SavedView",
+  "label": "View",
+  "plural": "Views",
+  "abstract": true,
+  "extends": "Record",
+  "summary": "A page of lists, boards, numbers and charts, worked out for whoever opens it.",
+  "title": "{name}",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "summary",
+      "label": "What it is for",
+      "type": "text",
+      "max_length": 2000
+    },
+    {
+      "name": "space",
+      "label": "Space",
+      "type": "reference",
+      "target": [
+        "Record"
+      ],
+      "help": "whoever may open the space sees the view; empty for a view of the whole organization"
+    },
+    {
+      "name": "of",
+      "label": "Tab on every",
+      "type": "string",
+      "help": "the record type each of whose records has this view as a tab"
+    },
+    {
+      "name": "groups",
+      "label": "For the groups",
+      "type": "string",
+      "list": true,
+      "help": "empty for everyone"
+    },
+    {
+      "name": "sidebar",
+      "label": "In the sidebar",
+      "type": "boolean"
+    },
+    {
+      "name": "tab",
+      "label": "Place among the tabs",
+      "type": "number",
+      "show": false
+    },
+    {
+      "name": "period",
+      "label": "Asks for a period",
+      "type": "boolean",
+      "show": false
+    },
+    {
+      "name": "lead",
+      "label": "First on the record's page",
+      "type": "boolean",
+      "show": false
+    },
+    {
+      "name": "default_for",
+      "label": "In place of the generated list of",
+      "type": "string",
+      "list": true,
+      "show": false
+    },
+    {
+      "name": "widgets",
+      "label": "Widgets",
+      "type": "list",
+      "required": true,
+      "show": false,
+      "help": "the widgets, as a view's file has them"
+    },
+    {
+      "name": "remark",
+      "label": "Remark",
+      "type": "text",
+      "show": false,
+      "help": "a note to whoever changes the view; no page shows it"
+    }
+  ]
+}

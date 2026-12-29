@@ -1373,6 +1373,8 @@ def cmd_pack_status(args):
             print(f"  would {r['words']}")
         plan = hub.overlay_plan(p)
         _say_impact("  would put into force, changed: ", hub.upgrade_impact(p, plan.get("changed", [])))
+        for line in hub.shipped_plan(p, ""):
+            print(f"  would change a record it ships: {line}")
         for label in plan.get("kept", []):
             print(f"  would leave the organization's own {label} as it is, and propose this version's")
 
@@ -1497,7 +1499,7 @@ def cmd_module_plan(args):
                       ("new", "added, active"),
                       ("remarked", "remarks only: put in force, no approval"),
                       ("changed", "changed, in force with the upgrade"), ("kept", "stays the organization's own; proposed"),
-                      ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"),
+                      ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"), ("records", "a record it ships"),
                       ("roles", "new group"), ("data_classes", "new scheme"),
                       ("grants_added", "grant added"), ("grants_removed", "grant taken back")):
         if key == "changed":

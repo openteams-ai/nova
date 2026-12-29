@@ -184,7 +184,7 @@ to the JSON Schema in `docs/schema/`.
 
 **A change of remarks, layout or format alone needs no approval.** It says the same thing, so an upgrade that brings one
 puts it in force (a `<kind>.remarked` event on the track, `type.remarked` for a type). The same holds for an edit by a
-policy owner through the web editor, the type builder, the view canvas or the workflow editor: it is recorded at once as a
+policy owner through the web editor, the type builder or the workflow editor: it is recorded at once as a
 `.remarked` version, with no second owner, unless a proposal is already waiting on that definition. Any real change is a
 proposal as ever. The editors, the type builder, the view canvas, BPMN import work on the
 parsed data and keep every remark.
@@ -863,11 +863,11 @@ it says changes, so nothing is signed again, and what a person signed on it stil
 is written for each record, on its new ref, naming the one it had (`data.from`). The old type is retired at once (the module
 change was reviewed by two people); what names it is rewritten where it stands now: the records that point at one, their links,
 titles, mentions, follows and live editing sessions, runs (done ones too), work under way, a member's saved filters, a
-numbering series. What is history stays as it was (the track's events, the earlier versions of the records that pointed at
-them) and keeps resolving: a record read by the ref it had is found, `Hub.refs_of` lists the refs a record has had, the
-track queries of a record's history ask for all of them, and a type id that no longer exists answers as the type it became
-(a workflow, skill or view the organization changed itself, which names the old type, works for the records it names until its
-new version is approved). The pairs are kept (the
+numbering series, and every view (its types, conditions and links; its words for people stay). What is history stays as it was
+(the track's events, the earlier versions of the records that pointed at them) and keeps resolving: a record read by the ref it
+had is found, `Hub.refs_of` lists the refs a record has had, the track queries of a record's history ask for all of them, and a
+type id that no longer exists answers as the type it became (a workflow or skill the organization changed itself, which names the
+old type, works for the records it names until its new version is approved). The pairs are kept (the
 setting `type_renames`), so a second rename of the same type finds its way.
 
 The upgrade is refused while the old type belongs to another module, or there are records of the new type already. The

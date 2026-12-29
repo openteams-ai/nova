@@ -240,6 +240,60 @@ def everything(h):
             if not c.startswith("_") and c not in ("fs.files", "fs.chunks")}
 
 
+# ---------------------------------------------------------------------------------------------- the views
+def widgets(den, tid="Den") -> list[dict]:
+    """A widget for each place where a view can name the type ``tid``, or a record of it (``den``)."""
+    return [{"kind": "count", "title": "Dens, each a Den", "type": tid, "where": "record.colour == 'red'"},
+            {"kind": "table", "title": "In it", "type": "Paper", "where": f"record.owned_by under '{den}'", "columns": ["title"], "empty": "No Den here."},
+            {"kind": "table", "title": "Of its type", "type": "Record", "where": f"record.type == '{tid}'", "columns": ["title", "type"]},
+            {"kind": "list", "title": "Two types", "type": "Record", "where": f"record.type in ['{tid}', 'Tag']", "columns": ["title"]},
+            {"kind": "board", "title": "To add to", "type": tid, "group_by": "colour", "add": tid},
+            {"kind": "links", "title": "Go to", "links": [{"label": "The Den", "href": f"/records/{den}"}, {"label": "Dens", "href": f"/records/{tid}"}]}]
+
+
+def kept(h, vid, asked, **more) -> dict:
+    """The view saved, and its text as a file says it."""
+    try:
+        h.save_view(M(h, "lee"), json.dumps({"id": vid, "title": "Every Den", "summary": "Each Den there is.", "widget": asked, **more}))
+    except Invalid as no:
+        raise AssertionError(no.problems) from no
+    return json.loads(h.view(vid).source)
+
+
+@pytest.mark.parametrize("records", [True, False], ids=["with records", "of a type that has no record yet"])
+def test_a_view_says_the_new_name_wherever_it_named_the_type_and_shows_the_same(tmp_path, mods, records):
+    h = organization(tmp_path)
+    den = fill(h)["open"] if records else "Den/none-yet"
+    asked = [w for w in widgets(den) if records or " under " not in w.get("where", "")]
+    whose = {"kind": "table", "title": "What is in it", "type": "Paper", "where": "record.owned_by under of", "columns": ["title"]}
+    text, of_one = kept(h, "seen", asked), kept(h, "of-one", [whose], of="Den")
+
+    def seen(hub, who, vid="seen") -> list:
+        return [(w["title"], w["total"], w.get("note"), sorted((r["id"], hub.title(r)) for r in w.get("rows") or []))
+                for w in views.compute(hub, M(hub, who), hub.view(vid))]
+    was = {who: seen(h, who) for who in ("lee", "mia", "ann")}
+    assert [w[1] for w in was["lee"]] == ([3, 3, 3, 4, 3, 2] if records else [0, 0, 0, 0, 2]), was["lee"]
+    to_two(mods)
+    upgrade(h)
+    for hub in (h, Hub(tmp_path / "state")):
+        assert {who: seen(hub, who) for who in was} == was
+        says = [w for w in widgets(now(den), "Room") if w["title"] in [x["title"] for x in asked]]
+        assert json.loads(hub.view("seen").source) == {**text, "widget": says}   # the words in it stay a person's
+        assert json.loads(hub.view("of-one").source) == {**of_one, "of": "Room"}
+        assert hub.verify()["problems"] == []
+        kept(hub, "seen", json.loads(hub.view("seen").source)["widget"])   # and it may be saved again as it is
+
+
+def test_a_view_of_a_renamed_type_with_no_record_says_the_new_name_though_another_type_has_some(tmp_path, mods):
+    h = organization(tmp_path)
+    lee = M(h, "lee")
+    fill(h)
+    h.db.records.delete({"type": "Tag"})
+    h.save_view(lee, json.dumps({"id": "words", "title": "Words", "widget": [{"kind": "count", "title": "Tags", "type": "Tag"}]}))
+    h.retype_records(lee, {"Room": "Den", "Label": "Tag"})
+    assert json.loads(h._view_row("words")["source"])["widget"][0]["type"] == "Label"
+
+
 # ---------------------------------------------------------------------------------------------- the records
 def test_the_records_are_the_other_module_s_with_their_keys_links_and_history(tmp_path, mods):
     h = organization(tmp_path)
@@ -389,9 +443,8 @@ def test_a_query_or_a_view_somebody_kept_finds_the_type_by_what_it_was_called(tm
     fill(h)
     names = ("Den", "dens")
 
-    v = h.propose("view", M(h, "lee"), remarks.dumps({"id": "all-dens", "title": "Dens", "widget": [
-        {"kind": "count", "title": "Dens", "type": "Record", "where": "record.type in ['Dens']"}]}))["version"]
-    h.approve(M(h, "kai"), "view", "all-dens", v)
+    h.save_view(M(h, "lee"), remarks.dumps({"id": "all-dens", "title": "Dens", "widget": [
+        {"kind": "count", "title": "Dens", "type": "Record", "where": "record.type in ['Dens']"}]}))
 
     def found():
         [count] = views.compute(h, M(h, "lee"), h.view("all-dens"))
@@ -607,7 +660,7 @@ def test_the_records_the_new_versions_ship_are_made_and_change_nobody_s_reach(tm
         at.write_text(remarks.dumps(said))
     assert upgrade(h)["along"] == ["tags"]
     assert may(h, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
-    assert {r["_id"]: r["waiting"] for r in h.db.shipped_records.find({})} == {"Room/files-hall": None, "Tag/tags-first": None}
+    assert {r["_id"]: r["waiting"] for r in h.db.shipped_records.find({})} == {"Room/files-hall": None, "Tag/tags-first": None, "View/files-places": None}
     for ref in ("Room/files-hall", "Tag/tags-first"):
         assert h.records.read(*ref.split("/"))["meta"]["versionId"] == "1"
 

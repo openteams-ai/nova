@@ -75,10 +75,10 @@ def test_the_workflows_picture_has_its_script_at_both_addresses(yard, pages):  #
         assert ("data-wf-view" in page) == bool(re.search(r'<script src="/static/[^"]*nodegraph\.js', page)) is True
 
 
-def test_what_has_no_record_is_read_as_before(yard, pages):  # noqa: F811
+def test_what_has_no_definition_record_is_read_by_itself(yard, pages):  # noqa: F811
     hub, _ = yard
     view = pages("una", "/define/views/yard-board")
-    assert view[0] == 200 and "Versions</h2>" in view[2] and 'id="definition"' not in view[2] and "Propose a change" in view[2]
+    assert view[0] == 200 and "Versions</h2>" in view[2] and 'id="definition"' not in view[2] and "Change this view" in view[2]
     hub.db.records.delete({"_id": JOB})
     page = pages("una", "/workflows/yard-job")
     assert page[0] == 200 and "Versions</h2>" in page[2] and 'id="definition"' not in page[2] and "Edit workflow" in page[2]

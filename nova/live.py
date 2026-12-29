@@ -30,6 +30,7 @@ from . import ids as newid
 from . import acting, keep, ot, schema, visibility
 from .hub import Conflict, Denied, Invalid, NotFound
 from .store import DuplicateKey, utcnow
+from .view_records import is_view_type
 from .workflows import Step, Workflow
 
 PRESENCE_TIMEOUT = 60      # seconds without a word from an editor before they are taken out of the session
@@ -185,7 +186,7 @@ class Live:
         if self._framed(member, f"{rt.id}/{rec['id']}", rec):  # it would be editing a view it is given framed
             return ("it holds words an agent wrote after reading the web, which an agent is given framed as content "
                     "to read: a person edits it")
-        if not self.hub.may_write(member, rt.id):
+        if not self.hub.may_on(member, rt, rec):
             return f"you may read {schema.mid_sentence(rt.plural)} but not change them"
         # refused whenever the save would refuse it for a lock (its own locked state, a package that holds it), in the
         # save's own words: what reopens it is the workflow it follows's
@@ -751,7 +752,8 @@ class Live:
         if member["kind"] != "person":
             raise Denied("a person accepts or rejects a suggestion")
         rtype = ref.split("/", 1)[0]
-        self.hub.require_allowed(member, "edit", ("type", rtype), f"change {self.hub.records_words(rtype)}")
+        if not is_view_type(self.hub.record_type(rtype)):   # (a view: its own answer is asked as it is written)
+            self.hub.require_allowed(member, "edit", ("type", rtype), f"change {self.hub.records_words(rtype)}")
         sug = r["suggestion"]
         if sug["status"] != "open":
             raise Invalid(f"this suggestion was {sug['status']} already")
@@ -809,7 +811,11 @@ class Live:
         reads the internet. ``writes``: whether they may write the record, where it was asked already."""
         if self.hub.is_web_agent(member):
             return False
-        return c["by"] == member["id"] or (self.hub.may_write(member, ref.split("/", 1)[0]) if writes is None else writes)
+        return c["by"] == member["id"] or (self._writes(member, ref) if writes is None else writes)
+
+    def _writes(self, member: dict, ref: str) -> bool:
+        rt = self.hub.record_type(ref.split("/", 1)[0])
+        return rt is not None and self.hub.may_on(member, rt, self._record(ref))
 
     def move(self, member: dict, ref: str, cid: str, edge: str) -> dict:
         """Take ``edge`` of a comment's workflow (:data:`COMMENT_SHAPE`): ``resolve`` or ``reopen``. One that does not leave
@@ -897,7 +903,8 @@ class Live:
         rt = self.hub.record_type(rtype)
         if not rt:
             raise NotFound(f"there is no record type {rtype}")
-        self.hub.require_allowed(member, "edit", ("scheme", rt.data_class), f"write {self.hub.records_words(rtype)}")
+        if not is_view_type(rt):   # (a view: its own answer is asked as the version is written)
+            self.hub.require_allowed(member, "edit", ("scheme", rt.data_class), f"write {self.hub.records_words(rtype)}")
         self.hub.require_reach(member, ref)
         if self.editing(ref):
             raise Invalid("people are editing it now: restore a version once they are done")

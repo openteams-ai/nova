@@ -214,7 +214,8 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
     finished, run2 = start(h, "Too loud")
     do(h, run2, "answer", "lee", {"note": "Moved"})
     room = h.create_record(lee, "Room", {"name": "Blue", "quiet": True})
-    ours = lambda rows: {r["_id"]: r for r in rows if r["type"] not in h.definition_types()}  # noqa: E731 - all but the definitions' own records
+    # all but the definitions' own records, and the view, which has another id afterwards and so is made again under it
+    ours = lambda rows: {r["_id"]: r for r in rows if r["type"] not in {*h.definition_types(), "View"}}  # noqa: E731
     records = ours(h.db.records.find({}))
     for t in (first, finished):   # which workflow a ticket follows is all that is written of it: the same one, by the name it has now
         r = records[f"Ticket/{t['id']}"]
@@ -238,6 +239,7 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
                  "SkillDefinition/desk-read": ("in-force", "desk"), "TypeDefinition/Room": ("in-force", "rooms"),
                  "WorkflowDefinition/north-weekly": ("in-force", None), **dict.fromkeys(OLDER_NAMES, ("retired", None))}
         assert {r["_id"]: (r["data"]["status"], r["data"].get("module")) for r in h.db.records.find({"_id": {"$in": list(named)}})} == named
+        assert [v.id for v in h.views_for(M(h, "lee")) if not v.generated] == ["desk-board"]
         assert h.db.runs.count(tickets) == runs == 2   # and nothing started again on a finished one
         assert h.verify()["problems"] == []
     [installed] = h.db.events.find({"action": "module.installed", "subject": "module:desk"})   # with its files kept, as any
@@ -310,8 +312,10 @@ def test_every_place_the_organization_works_with_says_the_new_names(tmp_path, mo
     # nothing is left but history: the track, what each version was before, and the retired records of the older names, kept in Setup (#623)
     left = {(c, str(r["_id"])) for c in h.db.collections() for r in h.db[c].find({}) if "north-desk-" in json.dumps(
         {k: v for k, v in r.items() if k not in ("was", "prefs")}, default=str)}
-    assert {c for c, _ in left} <= {"events", "overlay_files", "agent_profile_versions", "settings", "record_versions", "records", "links"}
-    assert {i for c, i in left if c in ("records", "links")} == OLDER_NAMES | {f"{r}|owned_by|Setup/setup" for r in OLDER_NAMES}
+    assert {c for c, _ in left} <= {"events", "overlay_files", "agent_profile_versions", "settings", "record_versions", "records", "links", "shipped_records"}
+    assert {i for c, i in left if c in ("records", "links", "shipped_records")} == {
+        *OLDER_NAMES, *(f"{r}|owned_by|Setup/setup" for r in OLDER_NAMES), "View/north-desk-board"}   # and the view put aside, which has its new id now
+    assert not Hub(state).db.shipped_records.exists({"_id": "View/north-desk-board"})   # nor is it the overlay's once that has started again
     assert {i for c, i in left if c in ("settings", "agent_profile_versions")} == {"definition_renames", "reader@1"}
 
 
@@ -369,18 +373,41 @@ def test_an_export_after_it_gives_the_same_organization_back(tmp_path, modules_d
         client_for(TEST_URI).drop_database(other)
 
 
-def test_what_the_organization_retired_stays_retired(tmp_path, modules_dir, state):
-    h = Hub(state)
-    h.retire(M(h, "lee"), "view", "north-desk-board", "Nobody reads it")
-    h.approve_retirement(M(h, "kai"), "view", "north-desk-board")
-    h, out = hand_over(tmp_path, modules_dir, state)
-    assert out["handed_over"]["retired"] == ["view desk-board"] and out["proposed"] == []
-    assert h._active_row("view", "desk-board") is None and h.sealed_active("view", "desk-board") is None
-    assert h.db.view_versions.count({"view_id": "desk-board"}) == 1 and h._owner_of("view", "desk-board") == "desk"
+def test_what_the_organization_retired_or_deleted_stays_so(tmp_path, modules_dir):
+    spare = {**SKILL, "id": "{d}spare", "title": "Another one"}
+    d = overlay(tmp_path, 1, OLD, ["rooms"])
+    put(d, "skills", spare, OLD)
+    h = Hub(tmp_path / "state", pack=str(d))
+    h.install(str(d))
+    h.retire(M(h, "lee"), "skill", "north-desk-spare", "Nobody uses it")
+    h.approve_retirement(M(h, "kai"), "skill", "north-desk-spare")
+    h.delete_record(M(h, "lee"), h.view_ref("north-desk-board"), "Nobody looks at it")
+    put(the_desk(modules_dir), "skills", spare, NEW)
+    h, out = hand_over(tmp_path, modules_dir, tmp_path / "state", desk=True)
+    assert sorted(out["handed_over"]["retired"]) == ["skill desk-spare", "view desk-board"] and out["proposed"] == []
+    assert h._active_row("skill", "desk-spare") is None and h.sealed_active("skill", "desk-spare") is None
+    assert h.db.skill_versions.count({"skill_id": "desk-spare"}) == 1
+    assert h._owner_of("skill", "desk-spare") == h._owner_of("view", "desk-board") == "desk"
+    for h in (h, Hub(tmp_path / "state")):
+        assert h.view("desk-board") is None and h.view("north-desk-board") is None
     # and one retired version switched on in the database is in force for nobody
-    h.db.view_versions.set("desk-board@1", {"status": "active"})
+    h.db.skill_versions.set("desk-spare@1", {"status": "active"})
     h._defs_reset()
-    assert any("desk-board version 1" in p for p in h.verify()["problems"])
+    assert any("desk-spare version 1" in p for p in h.verify()["problems"])
+
+
+def test_a_view_the_organization_changed_or_that_names_an_old_name_says_the_new_one(tmp_path, modules_dir, state):
+    h = Hub(state)
+    lee = M(h, "lee")
+    src = remarks.loads(h._active_row("view", "north-desk-board")["source"])
+    h.save_view(lee, remarks.dumps({**src, "title": "What was asked"}), "our word for it")
+    links = {"id": "ways-in", "title": "Ways in", "widget": [
+        {"kind": "table", "title": "Under way", "source": "items", "workflow": "north-desk-ticket"}]}
+    h.save_view(lee, remarks.dumps(links))
+    h, _ = hand_over(tmp_path, modules_dir, state)
+    assert h.view("desk-board").title == h.view("north-desk-board").title == "What was asked"   # by its older name too
+    assert h.view("ways-in").widgets[0]["workflow"] == "desk-ticket" and h.shipped_offer(h.view_ref("desk-board")) is None
+    assert h.is_gone(h.records.read("View", "north-desk-board")) and h.db.record_versions.exists({"type": "View", "id": "north-desk-board"})
 
 
 def test_a_record_that_says_which_workflow_it_follows_says_the_new_name(tmp_path, modules_dir, state):
@@ -440,7 +467,7 @@ def test_the_retired_versions_of_a_renamed_definition_are_not_in_force(tmp_path,
 
 @pytest.mark.parametrize("waits, says", [
     ("workflow", "version 2 of the workflow north-desk-ticket waits for approval"),
-    ("retire", "retiring the view north-desk-board waits for approval"),
+    ("retire", "retiring the skill north-desk-read waits for approval"),
     ("profile", "a change to Reading agent's profile waits for approval"),
     ("access", "waits for approval: approve or decline it first")])
 def test_a_change_that_waits_under_an_old_name_is_settled_first(tmp_path, modules_dir, state, waits, says):
@@ -449,7 +476,7 @@ def test_a_change_that_waits_under_an_old_name_is_settled_first(tmp_path, module
     if waits == "workflow":
         h.propose_workflow(lee, h._active_row("workflow", "north-desk-ticket")["source"].replace("Answer it", "Answer them"), "Words")
     elif waits == "retire":
-        h.retire(lee, "view", "north-desk-board", "Not used")
+        h.db.set_setting("retire_request:skill:north-desk-read", {"by": "lee", "reason": "Not used"})
     elif waits == "profile":
         h.propose_agent_profile(lee, "reader", {"max_risk": "medium"})
     else:

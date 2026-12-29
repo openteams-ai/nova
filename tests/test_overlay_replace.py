@@ -117,7 +117,8 @@ def test_the_overlay_s_definition_wins_over_the_module_s_for_each_kind(hub):
     assert hub.workflow("alpha-flow")[0].title == "The overlay's"
     assert hub._def_get("view", "alpha-board").title == "The overlay's"
     assert active(hub, "skill", "alpha-read")["source"].count("The overlay's") == 1
-    for kind, did in (("type", "Alpha"), ("workflow", "alpha-flow"), ("view", "alpha-board"), ("skill", "alpha-read")):
+    assert hub.shipped_from(hub.view_ref("alpha-board"))["module"] == ""   # a view is a record: the overlay's own file is the one it is made of
+    for kind, did in (("type", "Alpha"), ("workflow", "alpha-flow"), ("skill", "alpha-read")):
         table, col = hub.KINDS[kind]
         rows = sorted(hub.db[table].find({col: did}), key=lambda r: r["version"])
         assert [(r["version"], r["module"]) for r in rows] == [(1, "alpha"), (2, "")]  # the module's, then the overlay's
@@ -133,10 +134,10 @@ def test_what_the_overlay_s_definition_goes_back_to_is_the_overlay_s(hub):
 
 def test_what_the_overlay_replaced_is_recorded_and_is_not_newer_yet(hub):
     got = {(o["kind"], o["id"]): o for o in hub.overlay_overrides()}
-    assert set(got) == {("type", "Alpha"), ("workflow", "alpha-flow"), ("view", "alpha-board"), ("skill", "alpha-read")}
+    assert set(got) == {("type", "Alpha"), ("workflow", "alpha-flow"), ("skill", "alpha-read")}
     assert all(o["module"] == "alpha" and o["module_version"] == "1" and not o["newer"] for o in got.values())
     plan = hub.module_plan("alpha")
-    assert sorted(plan["overridden"]) == ["skill alpha-read", "type Alpha", "view alpha-board", "workflow alpha-flow"]
+    assert sorted(plan["overridden"]) == ["skill alpha-read", "type Alpha", "workflow alpha-flow"]
     assert plan["overridden_newer"] == [] and plan["clashes"] == [] and plan["changed"] == [] and plan["removed"] == []
 
 
@@ -157,18 +158,17 @@ def test_a_module_upgrade_leaves_the_replacement_and_says_the_module_has_a_newer
     (d / "types" / "Alpha.toml").write_text((d / "types" / "Alpha.toml").read_text() + '\n[[field]]\nname = "size"\ntype = "string"\n')
     plan = hub.module_plan("alpha")
     assert plan["clashes"] == [] and plan["changed"] == [] and plan["kept"] == [] and plan["new"] == []
-    assert sorted(plan["overridden"]) == ["skill alpha-read", "type Alpha", "view alpha-board", "workflow alpha-flow"]
-    assert sorted(plan["overridden_newer"]) == ["type Alpha", "view alpha-board", "workflow alpha-flow"]
+    assert sorted(plan["overridden"]) == ["skill alpha-read", "type Alpha", "workflow alpha-flow"]
+    assert sorted(plan["overridden_newer"]) == ["type Alpha", "workflow alpha-flow"]
     hub.approve_module_code(M(hub, "kai"), "alpha")
     out = hub.upgrade_module(M(hub, "lee"), "alpha")
     assert out["proposed"] == []  # nothing is proposed over the overlay's text
-    assert hub.workflow("alpha-flow")[0].title == "The overlay's"
+    assert hub.workflow("alpha-flow")[0].title == hub.view("alpha-board").title == "The overlay's"
     assert any(f["name"] == "colour" for f in hub.record_type("Alpha").fields)
     assert not any(f["name"] == "size" for f in hub.record_type("Alpha").fields)
     assert hub.db.workflow_versions.count({"workflow_id": "alpha-flow"}) == 2  # no new version either
     flags = {(o["kind"], o["id"]): o["newer"] for o in hub.overlay_overrides()}
-    assert flags == {("type", "Alpha"): True, ("workflow", "alpha-flow"): True, ("view", "alpha-board"): True,
-                     ("skill", "alpha-read"): False}
+    assert flags == {("type", "Alpha"): True, ("workflow", "alpha-flow"): True, ("skill", "alpha-read"): False}
     assert "newer version" in next(o for o in hub.overlay_overrides() if o["id"] == "Alpha")["note"]
     # a policy owner compares and keeps the overlay's: the flag clears
     hub.acknowledge_override(M(hub, "lee"), "type", "Alpha")

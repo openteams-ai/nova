@@ -2490,7 +2490,7 @@ class RecordPages:
         rt = hub.record_type(rtype)
         if not rt or rtype in hub.member_types():
             raise Invalid(f"there is no record type {rtype}")
-        if not hub.may_write(me, rtype):
+        if not hub.may_on_some(me, rtype):
             raise Denied(f"{me['name']} may not add {schema.mid_sentence(rt.plural)}")
         lc = rt.lifecycle
         q = req["query"]
@@ -2753,9 +2753,9 @@ class RecordPages:
             return False
 
     def _may_create(self, me, rtype) -> bool:
-        """Whether a page offers this member New (Create, Add) for the type: ``Hub.may_create``."""
+        """Whether a page offers this member New (Create, Add) for the type: ``Hub.may_create``, and for a view its space (``Hub.may_on_some``)."""
         try:
-            return bool(self.hub.may_create(me, rtype))
+            return bool(self.hub.may_on_some(me, rtype, "create"))
         except (Denied, Invalid):
             return False
 
@@ -3740,7 +3740,7 @@ class RecordPages:
         """Whether the member may change this record now (the permission, and the state it is in: a locked one is
         not edited)."""
         lc = rt.lifecycle
-        return self.hub.may_write(me, rt.id) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
+        return self.hub.may_on(me, rt, rec) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
 
     def _unread_html(self, rec: dict, a: dict) -> str:
         """Under a file whose words could not be read when they were last asked for: that, when, and Try again."""
@@ -3997,7 +3997,7 @@ class RecordPages:
         force = hub.in_use_version(me, ref) if lc and lc.get("in_use") and st in lc.get("revising", ()) and not hub.sees_draft(me, ref) else None
         told = {**force["data"], "meta": {**(rec.get("meta") or {}), "rows_left_out": schema.rows_left_out(force["data"])}} if force else rec
         deleted = hub.deleted_mark(rec) is not None   # deleted: read, never written, until it is restored
-        may_write = False if retired or deleted else hub.may_change_members(me, ref) if someone else hub.may_write(me, rtype)
+        may_write = False if retired or deleted else hub.may_change_members(me, ref) if someone else hub.may_on(me, rt, rec)
         # a draft only some people edit (its lifecycle's ``edit_by``): to the others no Edit, no live editing, no file or
         # link to add, and a line that they can comment
         barred = hub.edit_by_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec) if may_write else None
@@ -4141,8 +4141,10 @@ class RecordPages:
                          + '</p></div>')
         if (gone_note := self.deleted_note(me, rt, rec, ref)) and not editing:
             notes.insert(0, gone_note)
-        elif not editing and not retired and may_write and (offered := self.offered_note(me, rt, ref)):
+        elif not editing and not retired and may_write and (offered := self.offered_note(ref)):
             notes.append(offered)
+        if not editing and not gone_note and (about := self.view_note(me, rt, rec)):
+            notes.insert(0, about)
         if retired:
             notes.append(f'<div class="flash info"><p>This {e(self._lower(rt.label))} belongs to a module that was removed: '
                          f'it stays here to read, with its history and signatures, and can no longer be changed. A policy '
@@ -5317,24 +5319,17 @@ class RecordPages:
     # ------------------------------------------------------------------------------------------ views
     def page_view(self, req, vid):
         """A view or dashboard the organization defined: each widget computed for the member looking at it."""
-        from ..hub import NotFound
-        me, hub = req["me"], self.hub
-        v = hub.view(vid)
-        if v is None:
-            raise NotFound(f"there is no view {vid}")
-        why = hub.view_refusal(me, v)  # its roles keep it from others by its address too, not only in the sidebar
-        if why:
-            raise Denied(why)
+        me = req["me"]
+        v = self._view_here(me, vid)  # its groups, or its space, keep it from others by its address too, not only in the sidebar
         out = [f"<p class='muted'>{e(v.summary)}</p>"] if v.summary else []
         if v.of:  # a view of one record: which one, and over what days
             out.append(self.view_of_html(req, me, v, req["query"].get("of") or None))
         else:
             out.append(self.view_widgets(req, me, v) or "<p class='muted'>There is nothing here that you may see.</p>")
-        owner = me["kind"] == "person" and hub.is_policy_owner(me)
         tree = next((w.get("type") for w in v.widgets if w.get("kind") == "tree"), None) if hasattr(v, "widgets") else None
         return self.pictured(req, self.layout(
             req, v.title, "".join(out) + self.picture_scripts(req), subnav=self.navigator(me, tree) if tree else "",
-            actions=f'<a class="btn" href="/define/views/{e(vid)}">Change this view</a>' if owner and not v.generated else ""))
+            actions=self.view_buttons(me, v)))
 
     def view_of_html(self, req, me, v, ref: str | None, *, keep: dict | None = None) -> str:
         """A view of one record over a period: on the record's page (``keep``: what its address keeps, the tab),

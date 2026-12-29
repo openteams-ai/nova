@@ -527,9 +527,10 @@ def table(hub) -> dict:
     out = {}
     from nova.groups import GROUP_TYPE
     from nova.people import MEMBER_TYPE
-    # what there was before: not Nova's own later types, nor a space, which every organization has since #555, nor Setup and what it holds
+    # what there was before: not Nova's own later types, nor a space, which every organization has since #555, nor Setup and what it holds,
+    # nor views, records since #554
     types = sorted(t for t, rt in hub.record_types().items() if t not in (GROUP_TYPE, MEMBER_TYPE)
-                   and rt.data_class not in {*LATER, "spaces", setup_space.SCHEME})
+                   and rt.data_class not in {*LATER, "spaces", "views", setup_space.SCHEME})
     flows = sorted(w["workflow"].id for w in hub.workflows())
     for m in sorted(hub.members(), key=lambda x: x["id"]):
         row = {"roles": sorted(m["roles"]), "status": m["status"], "kind": m["kind"]}

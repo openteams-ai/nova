@@ -12,7 +12,7 @@ from conftest import M
 from nova import actions, blocks, typecheck
 from nova.hub import Denied, Invalid
 from test_check_together import FLOW, LOAN, item, kept
-from test_propose_together import VIEW, events, notices, proposed, statuses
+from test_propose_together import events, notices, proposed, statuses
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 SCREEN = {"id": "loan-desk", "title": "Loan desk", "tab": [{"label": "Loan", "fields": ["item", "due"]}]}
@@ -39,12 +39,11 @@ def flow():
 
 # in the order they are put in force, which is not the one they are given in below
 KEYS = [("type", "EquipmentLoan"), ("screen", "loan-desk"), ("skill", "loan-letter"), ("gate", "loan-dated"), ("block", "loan-days"),
-        ("action", "loan-note"), ("workflow", "equipment-loan"), ("view", "loans-out")]
+        ("action", "loan-note"), ("workflow", "equipment-loan")]
 
 
 def every(**instead):
-    docs = {"type": TYPE, "screen": SCREEN, "skill": SKILL, "gate": GATE, "block": BLOCK, "action": ACTION, "workflow": flow(),
-            "view": VIEW, **instead}
+    docs = {"type": TYPE, "screen": SCREEN, "skill": SKILL, "gate": GATE, "block": BLOCK, "action": ACTION, "workflow": flow(), **instead}
     return [item(kind, doc) for kind, doc in reversed(docs.items()) if doc]
 
 
@@ -80,7 +79,7 @@ def test_when_one_cannot_come_into_force_none_does(hub, monkeypatch):
     before, real = kept(hub), hub._activate
 
     def fails(kind, *a, **kw):
-        if kind == "view":   # the last of them, once the others are in force within the transaction
+        if kind == "workflow":   # the last of them, once the others are in force within the transaction
             raise Invalid("it cannot be put in force")
         return real(kind, *a, **kw)
     monkeypatch.setattr(hub, "_activate", fails)
@@ -151,7 +150,8 @@ def test_an_agent_proposes_no_code_with_others_either(hub, kind, doc, said):
     with pytest.raises(Denied, match=said):
         alone(hub, kind, doc, by="scribe-agent")
     with pytest.raises(Denied, match=said):
-        proposed(hub, every(), by="scribe-agent") if kind == "action" else proposed(hub, [item(kind, doc), item("view", VIEW)], by="scribe-agent")
+        proposed(hub, every(), by="scribe-agent") if kind == "action" else proposed(
+            hub, [item(kind, doc), item("gate", {**GATE, "types": ["Customer"], "must": "record.id != null"})], by="scribe-agent")
     assert kept(hub) == before
 
 
@@ -237,7 +237,7 @@ def test_the_page_of_the_change_shows_all_the_code_its_approval_signs(hub, serve
     code, _ = call(server, "POST", f"/define/together/{tid}/approve", token(hub, "amara"), form={})
     html = page(hub, server, f"/define/together/{tid}")
     own = {"type": "/define/types/", "screen": "/define/screens/", "skill": "/define/skills/", "gate": "/define/gates/", "block": "/blocks/",
-           "action": "/actions/", "workflow": "/workflows/", "view": "/define/views/"}
+           "action": "/actions/", "workflow": "/workflows/"}
     assert code == 303 and all(f'href="{own[k]}{d}#v1"' in html for k, d in KEYS)
 
 

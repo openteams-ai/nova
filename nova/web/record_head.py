@@ -213,7 +213,7 @@ class RecordHead:
         if change_kind:
             more.append(f'<a href="{url}/kind" data-modal>Change type</a>')
         last = [aside, parts["aside"]]
-        if self.hub.may_delete(me, rt.id) and not self.hub.is_gone(rec, rt) and not parts["aside"]:   # (its dialog says why one is not deleted now)
+        if self.hub.may_on(me, rt, rec, "delete") and not self.hub.is_gone(rec, rt) and not parts["aside"]:   # (its dialog says why one is not deleted now)
             last.append(f'<a class="danger" href="{url}/delete" data-modal>Delete…</a>')
         items = "".join(f"<li>{x}</li>" for x in more if x)
         end = "".join(f"<li>{x}</li>" for x in last if x)

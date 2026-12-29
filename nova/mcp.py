@@ -49,6 +49,7 @@ from .hub import Conflict, Denied, HubError, Invalid, NotFound
 from .people import is_member_type
 from .places import moves_by_place
 from .store import Shut, Transient
+from .view_records import is_view_type
 from . import decimals
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")  # newest first; what initialize may agree on
@@ -325,9 +326,9 @@ def issue_token(hub, actor: dict, mid: str, *, servers_: list[str], client: str,
 def _owned(hub, kind: str, sid: str) -> list[str]:
     """The ids of the active definitions of a kind that this server's owner brought in."""
     owner = "" if sid == ORGANIZATION else sid
-    table, col = hub.KINDS[kind]
+    table, col = hub.KINDS.get(kind, ("", ""))
     out = []
-    for did in sorted(hub.db[table].distinct(col, {"status": "active"})):
+    for did in sorted(hub.db[table].distinct(col, {"status": "active"}) if table else hub._def_ids(kind)):   # (a view is a record)
         if (hub._owner_of(kind, did) or "") == owner:
             out.append(did)
     return out
@@ -538,11 +539,13 @@ def record_schema(hub, rt: schema.RecordType) -> dict:
     return out
 
 
-def _fields_props(hub, fs: list[dict], *, all_optional: bool = False) -> tuple[dict, list[str]]:
+def _fields_props(hub, fs: list[dict], *, all_optional: bool = False, view: bool = False) -> tuple[dict, list[str]]:
     props, req = {}, []
     for f in fs:  # a table's columns but those only a workflow writes
         props[f["name"]] = field_schema(hub, {**f, "columns": [c for c in f["columns"] if c.get("by") != "workflow"]}
                                         if f["type"] == "table" else f, named=True)
+        if view and f["name"] == "widgets":   # each is a set of keys, as a view's file has them, not words
+            props["widgets"]["items"] = {"type": "object"}
         if f["required"] and not all_optional:
             req.append(f["name"])
     return props, req
@@ -619,7 +622,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
              "description": f"Read one {lab.lower()}, whole (the read is recorded, as on its page).",
              "inputSchema": _obj({"id": ID_PROP}, ["id"]), "annotations": {**READ, "title": f"Read {schema.a_an(lab.lower())}"},
              "_call": ("read", rt.id)})
-        if hub.may_delete(member, rt.id) and not rt.abstract:   # the Delete list alone: who writes none may be on it
+        if hub.may_on_some(member, rt.id, "delete") and not rt.abstract:   # the Delete list alone: who writes none may be on it
             add({"name": f"delete_{n}", "title": f"Delete {schema.a_an(lab.lower())}",
                  "description": f"Delete {schema.a_an(lab.lower())}, saying why. It is put aside, never erased: it leaves every list, "
                                 f"search and tree, keeps its history, and an administrator can restore it. Refused, in words, for "
@@ -630,14 +633,14 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                      ["id", "version", "reason"]),
                  "annotations": {**CHANGE, "title": f"Delete {schema.a_an(lab.lower())}"}, "_call": ("delete", rt.id)})
         someone = is_member_type(rt)   # a person: changed field by field, each by whom it is for (``people.py``)
-        if not (hub.may_change_members(member) if someone else hub.may_write(member, rt.id)) or rt.abstract:  # an abstract type's records are its subtypes'
+        if not (hub.may_change_members(member) if someone else hub.may_on_some(member, rt.id)) or rt.abstract:  # an abstract type's records are its subtypes'
             continue
         unset = visibility.hidden_fields(hub, member, rt, write=True)  # a field of a class they may not write
         kept = hub.member_fields_kept(member, None, rt) if someone else ()
         fs = [f for f in editable(rt) if f not in unset and f["name"] not in kept]
-        props, req = _fields_props(hub, fs)
+        props, req = _fields_props(hub, fs, view=is_view_type(rt))
         start = f" It starts as {rt.lifecycle['initial']!r}." if rt.lifecycle and rt.lifecycle.get("initial") else ""
-        if hub.may_create(member, rt.id):  # not a type only a workflow makes (schema.made_only_by_workflow)
+        if hub.may_on_some(member, rt.id, "create"):  # not a type only a workflow makes (schema.made_only_by_workflow)
             for f in hub.space_defaults(rt.id):   # what the page's form starts with is asked of nobody here either
                 req = [r for r in req if r != f]
                 if f in props:
@@ -646,7 +649,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                  "description": f"Make {schema.a_an(lab.lower())}.{start}", "inputSchema": _obj(props, req),
                  "annotations": {**WRITE, "title": f"New {lab.lower()}"}, "_call": ("create", rt.id)})
         if fs:
-            uprops, _ = _fields_props(hub, [f for f in fs if not _is_place_field(hub, rt, f)], all_optional=True)
+            uprops, _ = _fields_props(hub, [f for f in fs if not _is_place_field(hub, rt, f)], all_optional=True, view=is_view_type(rt))
             uprops = {"id": ID_PROP, "version": VERSION_PROP, **uprops,
                       "comment": {"type": "string", "description": "why (kept with the version)"}}
             add({"name": f"update_{n}", "title": f"Change {schema.a_an(lab.lower())}",

@@ -49,7 +49,7 @@ class HistoryPages:
             self.hub.note_view(me, ref, how="history")
             out = self._journey_html(me, rt, ref, url)
         else:
-            out = self._history_table(me, rt, ref, url, q)
+            out = self._history_table(me, rt, ref, url, q) + self.older_versions(rt, ref)
         if self.hub.is_policy_owner(me):  # the privacy officer answers "who looked at my chart?"
             seen = self.hub.views_of(me, ref)
             vrows = "".join(f'<tr><td>{self.who(v["actor"])}</td><td>{self._how((v.get("data") or {}).get("how"), me)}</td>'

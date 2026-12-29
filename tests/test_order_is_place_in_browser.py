@@ -32,8 +32,9 @@ def quay(monkeypatch, tmp_path):
     una, finn = hub.member("una"), hub.member("finn")
     view = {"id": "quay", "title": "On the quay", "of": "Basin", "widget": [
         {"kind": "list", "type": "Parcel", "title": "Parcels", "where": "record.owned_by under of", "order": "rank", "sections": "pallet"}]}
-    for kind, doc in (("type", CRATE), ("type", PARCEL), ("view", view)):
-        hub.approve(finn, kind, doc["id"], hub.propose(kind, una, json.dumps(doc), "for the quay")["version"])
+    for doc in (CRATE, PARCEL):
+        hub.approve(finn, "type", doc["id"], hub.propose("type", una, json.dumps(doc), "for the quay")["version"])
+    hub.save_view(una, json.dumps(view), "for the quay")
     for name in ("North", "South"):
         ids[name] = f"Pallet/{hub.create_record(una, 'Pallet', {'name': name})['id']}"
     for name, pallet in (("Rope", "North"), ("Paint", "North"), ("Shackles", "North"), ("Lamp", "South")):

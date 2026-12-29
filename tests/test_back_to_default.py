@@ -51,9 +51,10 @@ def test_a_definition_of_the_overlays_goes_back_by_an_approval(yard):  # noqa: F
 def test_a_type_nova_keeps_itself_goes_back_and_what_the_organization_wrote_does_not(yard):  # noqa: F811
     hub, _ = yard
     una = M(hub, "una")
-    change(hub, "una", "finn", "type", RECORDS, summary="Our own words.")
-    assert hub.default_differs("type", RECORDS) == "Nova"
-    hub.propose_default(una, "type", RECORDS)
+    for kept in (RECORDS, hub.view_type()):
+        change(hub, "una", "finn", "type", kept, summary="Our own words.")
+        assert hub.default_differs("type", kept) == "Nova"
+        hub.propose_default(una, "type", kept)
     n = hub.propose_workflow(una, flow())["version"]
     hub.approve_workflow(M(hub, "finn"), "tidy", n)
     change(hub, "una", "finn", "workflow", "tidy", title="Tidier")

@@ -34,7 +34,7 @@ def shelf(monkeypatch, tmp_path):
     for doc in (ERRAND, WARRANT):
         hub.approve(finn, "type", doc["id"], hub.propose("type", una, json.dumps(doc), "to add")["version"])
     view = {"id": "shelf", "title": "On the shelf", "of": "Locker", "widget": PAGE}
-    hub.approve(finn, "view", "shelf", hub.propose("view", una, json.dumps(view), "to add in")["version"])
+    hub.save_view(una, json.dumps(view), "to add in")
     return hub, ids["Shelf"]
 
 

@@ -25,7 +25,7 @@ LINES = "[...document.querySelectorAll('.sm-open [role=menuitem]')].map((x) => x
 
 @contextlib.contextmanager
 def opened(hub, window=(1280, 900)):  # noqa: F811
-    hub.approve(hub.member("finn"), "view", "yard", hub.propose("view", hub.member("una"), json.dumps(VIEW), "the repairs")["version"])
+    hub.save_view(hub.member("una"), json.dumps(VIEW), "the repairs")
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     with contextlib.ExitStack() as stack:

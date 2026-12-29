@@ -1,4 +1,4 @@
-"""A picture on a view (the widget kind ``picture``, issue #511). What matters: a view keeps the version it was approved with, whatever the
+"""A picture on a view (the widget kind ``picture``, issue #511). What matters: a view keeps the version it was saved with, whatever the
 picture says later; and someone who may not open the picture is not told that there is one, by a box, a tab, a gap or a line of the log."""
 import html
 import json
@@ -19,13 +19,11 @@ COUNT = {"kind": "count", "title": "All jobs", "type": "Job"}
 
 
 class Boards(Plans):
-    """The yard with its plans, and views that Rana writes and Amara approves."""
+    """The yard with its plans, and views that Rana writes."""
 
     def view(self, vid: str, *widgets: dict, **more) -> int:
         text = json.dumps({"id": vid, "title": vid.capitalize(), "nav": True, **more, "widget": list(widgets)})
-        v = self.hub.propose("view", M(self.hub, "rana"), text)["version"]
-        self.hub.approve(M(self.hub, "amara"), "view", vid, v)
-        return v
+        return self.hub.save_view(M(self.hub, "rana"), text)["version"]
 
     def widget(self, ref: str, **more) -> dict:
         return {"kind": "picture", "picture": ref, "version": self.hub.record_version(ref), **more}
@@ -41,7 +39,7 @@ def boards(hub):
     return Boards(hub)
 
 
-def test_a_view_keeps_the_version_of_a_picture_it_was_approved_with(boards):
+def test_a_view_keeps_the_version_of_a_picture_it_was_saved_with(boards):
     hub, plan = boards.hub, boards.plan(chart="bars", data=[{"query": "type = Job AND status = done", "by": "status", "totals": "count as n"}])
     boards.view("morning", boards.widget(plan))
     hub.update_record(M(hub, "liam"), plan, {"title": "Something else", "data": [{"query": "type = Job AND status = in-hand", "by": "status", "totals": "count as n"}]})
@@ -126,3 +124,11 @@ def test_a_chat_is_told_where_a_picture_is_and_nothing_of_one_out_of_sight(board
     got = {who: ok(call(boards.hub, who, "view_mixed", {}, sid="organization"))["widgets"] for who in ("amara", "liam")}
     assert got["amara"][0] == {"title": "Load", "kind": "picture", "picture": plan, "version": 1, "link": f"/records/{plan}"}
     assert [w["kind"] for w in got["liam"]] == ["count"]
+
+
+def test_a_view_still_shows_a_picture_whose_type_has_another_name(boards):
+    plan = boards.plan(chart="bars")
+    boards.view("morning", boards.widget(plan), {**COUNT, "title": plan})
+    kind, rid = plan.split("/")
+    boards.hub._views_say_types({kind: "Figure", "Job": "Task"})   # what a module's upgrade does after it has moved the records
+    assert [w.get("picture") or (w["type"], w["title"]) for w in boards.hub.records.read("View", "morning")["widgets"]] == [f"Figure/{rid}", ("Task", plan)]

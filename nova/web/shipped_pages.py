@@ -23,9 +23,9 @@ class ShippedPages:
         part = next((p for p in self.hub.pack.all_parts() if p.id == module and p is not self.hub.pack), None) if module else None
         return f"the {part.organization.get('name') or module} module" if part else f"the {module} module" if module else "the organization's own files"
 
-    def offered_note(self, me, rt, ref: str) -> str:
-        """The note on a record's page for whoever may edit it: its module has a newer text."""
-        offer = self.hub.shipped_offer(ref) if self.hub.may_write(me, rt.id) else None
+    def offered_note(self, ref: str) -> str:
+        """The note that a record's module has a newer text for it, for the page to show whoever may edit the record."""
+        offer = self.hub.shipped_offer(ref)
         if offer is None:
             return ""
         name = self._part_named(offer["module"])
@@ -37,7 +37,7 @@ class ShippedPages:
         me, hub, ref = req["me"], self.hub, f"{rtype}/{rid}"
         rec = hub.read_record(me, ref)
         rt = hub.type_for(hub._type(rtype), rec)
-        if not hub.may_write(me, rtype):
+        if not hub.may_on(me, rt, rec):
             raise Denied(f"only someone who may edit {hub.records_words(rtype)} sees what its module offers")
         href, name, offer = self.record_href(ref), hub.short_title(rec), hub.shipped_offer(ref)
         crumbs = [*self.location_crumbs(me, rt, ref), (href, name), (None, "Newer text")]

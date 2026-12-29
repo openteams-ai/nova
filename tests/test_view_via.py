@@ -108,8 +108,7 @@ def _type(hub, src, tid):
 
 
 def _view(hub, src):
-    vid = re.search(r'^id = "([^"]+)"', src, re.M).group(1)
-    hub.approve(M(hub, "amara"), "view", vid, hub.propose("view", M(hub, "rana"), src)["version"])
+    hub.save_view(M(hub, "rana"), src)
 
 
 def _types(hub):

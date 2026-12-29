@@ -130,9 +130,9 @@ class MovesMixin:
         elif to in ((rt.lifecycle or {}).get("gone") or ()):
             # putting a record aside is deleting it: the Delete list's (and, below, the move's own ``only_by``), whether or not
             # who asks is on the Move list
-            if not self.may_delete(actor, rt.id):
+            if not self.may_on(actor, rt, rec, "delete"):
                 return self._who_words("delete", rt.data_class, f"putting {schema.with_article(label)} aside")
-        elif not self.may_move(actor, rt.id):
+        elif not self.may_on(actor, rt, rec, "move"):
             return self._who_words("move", rt.data_class, f"moving {schema.with_article(label)}")
         why = (self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
         if why:

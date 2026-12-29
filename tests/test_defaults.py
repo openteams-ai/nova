@@ -26,9 +26,7 @@ def _get(app, path, who=MEL):
 
 
 def _own_view(hub, source):
-    una, finn = hub.member("una"), hub.member("finn")
-    vid = __import__("tomllib").loads(source)["id"]
-    hub.approve(finn, "view", vid, hub.propose("view", una, source, "mine")["version"])
+    hub.save_view(hub.member("una"), source, "mine")
 
 
 def test_every_concrete_type_has_a_list_view_computed_live(yard):  # noqa: F811
@@ -50,7 +48,8 @@ def test_a_generated_list_view_opens_on_the_web_with_its_count_and_rows(yard):  
     app = _app(hub)
     code, page = _get(app, "/views/base-holder-list")
     assert code == 200 and "Ida Rafuse" in page and "Berth holders" in page
-    assert "Change this view" not in _get(app, "/views/base-job-list", UNA)[1]   # nothing stored to change
+    said = _get(app, "/views/base-job-list", UNA)[1]
+    assert "Change this view" in said and "/define/views/base-job-list\">History" not in said   # a change makes a record in its place
     code, page = _get(app, "/views/base-job-list", UNA)
     assert code == 200 and "Replace the bilge pump" in page and "Antifoul the hull" in page
     assert _get(app, "/views/base-nothing-list")[0] == 404

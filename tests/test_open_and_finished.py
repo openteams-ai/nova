@@ -161,7 +161,6 @@ def test_the_view_is_accepted_and_its_editor_offers_the_condition(yard):
     hub, _ = yard
     doc = {"id": "still-open", "title": "Still open", "widget": [{"kind": "table", "type": "Record", "where": "record is open"},
                                                                  {"kind": "count", "type": "Chore", "where": "record is open"}]}
-    v = hub.propose("view", hub.member("una"), json.dumps(doc), "what is left")["version"]
-    hub.approve(hub.member("finn"), "view", "still-open", v)
+    hub.save_view(hub.member("una"), json.dumps(doc), "what is left")
     offers = {t["id"]: t["work"] for t in App(hub, dev=False)._dashboard_catalog()["types"]}
     assert offers["Record"] == offers["Chore"] and offers["Chore"]["choices"] == ["open", "finished"] and offers["YardNote"] is None

@@ -125,7 +125,7 @@ class RecordStore(Protocol):
 
 
 _AS_IT_IS = object()   # an argument not given, where None says something
-_SCOPE_COLUMNS = ("scope", "scope_members", "scope_roles", "scope_closed")
+_SCOPE_COLUMNS = ("scope", "scope_members", "scope_roles", "scope_closed", "view_in")   # what ``scope_fn`` gives
 
 
 class LocalRecordStore:

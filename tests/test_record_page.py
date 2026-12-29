@@ -797,8 +797,7 @@ def test_every_record_page_has_its_comments_and_a_comment_comes_back_to_that_pag
 def test_a_view_of_one_customer_is_a_tab_on_their_file_and_its_own_page_asks_which(hub, server):
     from test_view_numbers import BOOKS_OF, _books
     p1, p2, cash, sales = _books(hub)
-    p = hub.propose("view", M(hub, "rana"), BOOKS_OF)
-    hub.approve(M(hub, "amara"), "view", "customer-books", p["version"])
+    hub.save_view(M(hub, "rana"), BOOKS_OF)
     amara, pid = token(hub, "amara"), p2.split("/")[1]
     page = call(server, "GET", f"/customers/{pid}", amara)[1]
     assert 'href="?view=customer-books"' in page and ">Books</a>" in page  # a tab on the file

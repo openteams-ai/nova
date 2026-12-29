@@ -44,7 +44,7 @@ from . import remarks
 from .handover import value_swap, who_sees
 
 # keys of a definition whose value is words for people, or a value records hold: never a type's id, whatever they read
-WORDS = {*remarks.PROSE, "label", "plural", "title", "labels", "words", "message", "placeholder", "choices"}
+WORDS = {*remarks.PROSE, "label", "plural", "title", "labels", "words", "message", "placeholder", "choices", "empty"}
 
 
 def _rx(ids) -> re.Pattern | None:

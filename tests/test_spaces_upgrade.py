@@ -310,3 +310,31 @@ def test_an_organization_that_had_private_spaces_of_its_own_keeps_them_private_w
         assert hub.overlay_overrides() == [] and hub.record_type("Space").checks   # the module's own text
         as_before(hub, *now)
         assert [columns(hub, rs) for rs in now] == kept
+
+
+def test_a_view_that_names_the_type_of_space_there_was_names_the_one_there_is_and_shows_the_same(tmp_path, nova):
+    """Views are records (#554), and the upgrade changes what they say of spaces: a type, a condition, what is added, a link."""
+    from nova import views as viewmod
+    nova.before()
+    h = organization(tmp_path, old_spaces.overlay(workshop_overlay(), tmp_path / "overlays"))
+    h.authz.write([(f"group:{g}", "member", member_ref("rana")) for g in ("document-controller", "document-author") if g not in h.member("rana")["roles"]])
+    rana = M(h, "rana")
+    site = h.create_record(rana, "DocumentSpace", {"name": "Site plans"})["id"]
+    fill(h, h.records.read("DocumentSpace", site))
+    says = lambda t: [  # noqa: E731
+        {"kind": "table", "title": "Each one", "type": t, "where": "record.name == 'Site plans'", "columns": ["name"], "add": t},
+        {"kind": "count", "title": "How many", "type": t},
+        {"kind": "table", "title": "By its type", "type": "Record", "where": f"record.type in ['{t}', 'Document']", "columns": ["title", "type"]},
+        {"kind": "list", "title": "In one", "type": "Document", "where": f"record.owned_by under '{t}/{site}'", "columns": ["title"]},
+        {"kind": "links", "title": "Go to", "links": [{"label": "The site", "href": f"/records/{t}/{site}"}]}]
+    h.save_view(rana, json.dumps({"id": "places", "title": "Places", "widget": says("DocumentSpace")}))
+
+    def shown(h) -> dict:
+        return {who: [(w["title"], w["total"], w.get("note"), sorted(h.title(r) for r in w.get("rows") or []))
+                      for w in viewmod.compute(h, M(h, who), h.view("places"))] for who in ("rana", "amara", "sam")}
+    was = shown(h)
+    assert all(w[1] for w in was["rana"]), was["rana"]
+    nova.after()
+    take_it(Hub(tmp_path / "state"), tmp_path, "rana", "amara")
+    h = Hub(tmp_path / "state")
+    assert json.loads(h.view("places").source)["widget"] == says("Space") and shown(h) == was and h.verify()["problems"] == []

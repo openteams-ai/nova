@@ -27,7 +27,7 @@ VIEW = {"id": "chores", "title": "Chores", "widget": [
 
 @contextlib.contextmanager
 def opened(hub, window=(1280, 900), who="amara", path="/views/chores"):
-    hub.approve(M(hub, "amara"), "view", "chores", hub.propose("view", M(hub, "rana"), json.dumps(VIEW))["version"])
+    hub.save_view(M(hub, "rana"), json.dumps(VIEW))
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:

@@ -64,7 +64,7 @@ def told_from_database(hub, liam, acme) -> dict:
 def test_another_thread_is_told_only_what_is_approved_while_definitions_are_tried(hub, other):
     acme = _world(hub)["acme"]
     in_force(hub, ("type", LOAN), ("workflow", FLOW))
-    hub.approve(M(hub, "amara"), "view", "clients", hub.propose("view", M(hub, "rana"), json.dumps(CLIENTS))["version"])
+    hub.save_view(M(hub, "rana"), json.dumps(CLIENTS))
     liam = M(hub, "liam")  # in no scope of Acme's
     memory, database = told_from_memory(hub, liam), told_from_database(hub, liam, acme)
     assert memory["scoped"]["Client"] == "people" and memory["clients are closed off"] and not memory["unreadable"]
@@ -72,8 +72,7 @@ def test_another_thread_is_told_only_what_is_approved_while_definitions_are_trie
     texts = tried(item("type", changed(CLIENT, members=None)), item("type", changed(ENGAGEMENT, access=None)),
                   *pair(with_field(LOAN, "item", "thing"), {**with_field(FLOW, "item", "thing"), "edge": [
                       {**e, "label": "Tried"} for e in FLOW["edge"]]}),
-                  item("type", {**LOAN, "id": "ToolLoan", "label": "Tool loan", "key": "TOOL", "title": "{gone}"}),
-                  item("view", {**CLIENTS, "title": "Tried"}))
+                  item("type", {**LOAN, "id": "ToolLoan", "label": "Tool loan", "key": "TOOL", "title": "{gone}"}))
     with hub._as_if_in_force(texts):
         # this thread has them in force, whatever it asks: nobody's reach is limited any more
         assert hub.record_type("ToolLoan") is None  # it cannot be read

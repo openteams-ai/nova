@@ -1046,10 +1046,11 @@ def compile(hub, member, q: Query | str, place: frozenset | None = None, *, by=N
                 match = {"$and": [match, {"$or": [{"$not": [{"$or": is_aside}]}, where.cond(asked)]}]}
         except vq.Untranslatable as exc:
             raise QueryError(str(exc), 0) from None
-    kin = [r.id for r in c.scope] if c.scope else c.readable_types()
+    words = " ".join(t for t, _ in q.text) or None
+    # a view is no part of what a list or a total of records holds: it is found by its words, or when its type is asked for
+    kin = [r.id for r in c.scope] if c.scope else [t for t in c.readable_types() if words or t != hub.view_type()]
     if not c.scope and MEMBER_TYPE not in c.named and hub.member_record_type() is not None:
         kin = [t for t in kin if t != MEMBER_TYPE]   # a member's own record is asked for by its type, as in any search of everything
-    words = " ".join(t for t, _ in q.text) or None
     if words and len(words) > 200:
         raise QueryError("the words to search for are longer than 200 characters", q.text[0][1])
     held = [] if q.ast is not None and _contains(q.ast, "folder") else hub.held_by_patterns()

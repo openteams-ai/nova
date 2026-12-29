@@ -172,11 +172,17 @@ def test_a_text_that_is_no_definition_or_says_another_id_is_all_that_is_said(hub
     assert flow["problems"] == ["the text's id is 'equipment-loan', not 'lend'"] and loan["problems"] == []
 
 
-def test_a_view_of_the_new_type_is_checked_with_it(hub):
+def test_a_view_is_checked_and_saved_by_itself(hub):
+    """A view is a record that nobody approves (#554): it is made once the types it shows are in force."""
     view = {"id": "loans-out", "title": "Loans out", "widget": [
         {"title": "Out", "kind": "table", "source": "records", "type": "EquipmentLoan", "columns": ["item", "due"]}]}
-    assert hub.check_together([item("view", view)])[0]["problems"]
-    assert [g["problems"] for g in hub.check_together([*pair(), item("view", view)])] == [[], [], []]
+    with pytest.raises(Invalid, match="a view is not checked with definitions"):
+        hub.check_together([*pair(), item("view", view)])
+    with pytest.raises(Invalid) as no:
+        hub.save_view(M(hub, "rana"), json.dumps(view))
+    assert "EquipmentLoan" in str(no.value.problems)
+    loans(hub)
+    assert hub.save_view(M(hub, "rana"), json.dumps(view))["version"] == 1 and hub.view("loans-out").title == "Loans out"
 
 
 def test_a_check_against_the_type_in_force_still_finds_that_one(hub):

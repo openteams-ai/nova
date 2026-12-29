@@ -347,7 +347,7 @@ class LivePages:
         plain = " ".join(markup.plain(v, 10 ** 7) for f in rt.fields if f["type"] == "markdown"
                          for v in schema.get(rec, f["path"]) if isinstance(v, str))
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
-        may_write = self.hub.may_write(me, rt.id)
+        may_write = self.hub.may_on(me, rt, rec)
         closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
         asked, loose = self._asked(me, ref, cs)
 
@@ -737,7 +737,7 @@ class LivePages:
         diff = self.fields_diff(me, rt, va["data"], vb["data"])
         out.append(diff or "<p class='muted'>These two versions say the same.</p>")
         out.insert(0, '<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>')
-        if hub.may_write(me, rtype) and a != versions[0]["version"]:
+        if hub.may_on(me, rt, hub.records.read(rtype, rid) or {}) and a != versions[0]["version"]:
             out.append(f'<form method="post" action="{url}/restore" class="card stack"><input type="hidden" '
                        f'name="version" value="{a}"><p>Make version {a} the page’s text again. It is saved as a new '
                        f'version; nothing in between is lost.</p><button class="secondary" '

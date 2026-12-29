@@ -22,13 +22,15 @@ from .definition_records import type_of
 from .store import DESC
 from .workflows import ID, DefinitionError, no_comments
 
-DRAFTED = ("workflow", "type", "screen", "skill", "gate", "block", "action", "setup")   # the kinds drafts are kept of: all but views
+DRAFTED = ("workflow", "type", "screen", "skill", "gate", "block", "action", "setup")   # the kinds drafts are kept of
 IDS = {"type": schema.TYPE_ID, "screen": schema.SCREEN_ID, "action": actions.ID}   # what an id looks like, where it isn't a workflow's
 
 
 class DefinitionDraftsMixin:
     def drafts(self, kind: str, did: str | None = None, author: str | None = None) -> list[dict]:
         """The drafts of a kind that are being written, the last one kept first: of one definition, by one member, or all."""
+        if kind not in DRAFTED:
+            return []
         table, col = self.KINDS[kind]
         return self.db[table].find({"status": "draft", **({col: did} if did else {}), **({"author": author} if author else {})},
                                    sort=[("kept_at", DESC), ("version", DESC)])

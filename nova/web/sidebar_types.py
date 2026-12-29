@@ -6,6 +6,7 @@ from __future__ import annotations
 from functools import cached_property
 
 from .. import defaults, drawings, pictures, schema, specifications, views_access
+from ..view_records import is_view_type
 
 
 class SidebarTypes:
@@ -45,10 +46,10 @@ class SidebarTypes:
         """Something else in the sidebar gives its records already: its entry, the entry it hangs under, or a written view."""
         return any(self.hub.is_a(t, h) for h in self.entries) or self.hangs(t) or any(self.hub.is_a(s, t) for s in self.shown)
 
-    @staticmethod
-    def elsewhere(t: str) -> bool:
-        """Its place is not in the sidebar: a drawing is reached from the picture it draws, and Settings lists the specifications."""
-        return t == drawings.DRAWING_TYPE or t in specifications.KINDS
+    def elsewhere(self, t: str) -> bool:
+        """Its place is not in the sidebar: a drawing is reached from the picture it draws, Settings lists the specifications, and the
+        Views page the views."""
+        return t == drawings.DRAWING_TYPE or t in specifications.KINDS or is_view_type(self.hub.record_type(t))
 
     def reads(self, t: str) -> bool:
         return views_access.reads(self.hub, self.me, t)

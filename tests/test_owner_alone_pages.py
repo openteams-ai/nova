@@ -197,7 +197,7 @@ def _posts(hub, control):
     from test_owner_alone_every_approval import own_action, together
     agent = hub.members("agent")[0]["id"]
     if control is together:
-        tid = hub.db.view_versions.find_one({"view_id": "loans-out"})["together"]
+        tid = hub.db.screen_versions.find_one({"screen_id": "loan-short"})["together"]
         return [(f"/define/together/{tid}/approve", {})]
     if control is own_action:
         return [("/actions/tidy-note/1/approve", {})]
@@ -213,7 +213,6 @@ def _posts(hub, control):
                             (f"/team/{agent}/approve-profile", f"/api/members/{agent}/approve-profile")],
         "mcp_access": lambda: [("/settings/connections/organization/approve", {})],
         "record_type": lambda: [("/define/types/Widget/1/approve", {})],
-        "view": lambda: [("/define/views/mine/1/approve", {})],
         "skill": lambda: [(f"/define/skills/workshop-intake-review/{newest('skill_versions', skill_id='workshop-intake-review')}"
                            "/approve", {})],
         "workflow": lambda: [(f"{p}/{intake}/{newest('workflow_versions', workflow_id=intake)}/approve", {})
@@ -295,8 +294,9 @@ def test_a_change_to_a_setting_says_to_its_proposer_who_may_approve_it(hub, serv
 def test_what_an_approval_was_about_reads_as_a_sentence_and_keeps_its_name_when_it_is_gone(hub):
     from nova.web.server import App
     app = App(hub, dev=False)
-    hub.propose("view", M(hub, "rana"), '{"id": "slip", "title": "The slipway", "widget": [{"title": "All", "kind": "table", '
-                                        '"source": "records", "type": "Task", "columns": ["what"]}]}')
+    # a view that was approved, before views were records
+    hub.db.view_versions.insert({"_id": "slip@1", "view_id": "slip", "version": 1, "status": "retired", "author": "rana",
+                                 "source": '{"id": "slip", "title": "The slipway", "widget": []}'})
     assert app._subject_words("view:slip", 1) == "The slipway view, version 1"
     assert app._subject_words("type:Task") == f"The {hub.record_type('Task').label} record type"
     assert app._subject_words("member:liam") == M(hub, "liam")["name"] and app._subject_words("member:gone") == "gone"

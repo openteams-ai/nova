@@ -129,6 +129,7 @@ from .reporter_pages import ReporterPages
 from .space_list_pages import SpaceListPages
 from .deletion_pages import DeletionPages
 from .shipped_pages import ShippedPages
+from .view_pages import ViewPages
 from .pull_back_pages import PullBackPages
 from .under_pages import UnderPages
 from .revision_pages import RevisionPages
@@ -209,7 +210,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, UsedPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -365,6 +366,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         self.space_list_routes(R)
         self.deletion_routes(R)
         self.shipped_routes(R)
+        self.view_routes(R)
         self.revision_routes(R)
         self.pull_back_routes(R)
         self.dashboard_routes(R)
@@ -1338,8 +1340,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
         # listed apart, marked view only, so each page does not have to say so; the team stays readable to all, and the
         # organization, which the settings open on, is first for everyone (its page says who changes it)
-        view = [] if owner else [x for x in setup if x[0] not in ("/settings", "/team")]
-        setup = setup if owner else [x for x in setup if x[0] in ("/settings", "/team")]
+        theirs = ("/settings", "/team", *(["/define/views"] if me and self.hub.view_change_refusal(me, None, "create") is None else []))
+        view = [] if owner else [x for x in setup if x[0] not in theirs]
+        setup = setup if owner else [x for x in setup if x[0] in theirs]
         return [g for g in (("Set up", setup), ("View only", view), ("Audit", audit)) if g[1]]
 
     # the settings pages: the sidebar lists the settings there, in place of the work
@@ -2343,8 +2346,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         hub, (kind, _, rest) = self.hub, str(subject).partition(":")
         if kind == "member":
             return (hub.db.members.get(rest) or {}).get("name") or rest
-        if kind in hub.KINDS:
-            table, col = hub.KINDS[kind]
+        if kind in hub.KINDS or kind == "view":   # (a view's approval is from before views were records)
+            table, col = hub.KINDS.get(kind, ("view_versions", "view_id"))
             row = hub.db[table].find_one({col: rest}, sort=[("version", -1)], fields=["source"])
             name = hub._definition_name(kind, rest, row["source"]) if row else rest
             return (f"The {name.removeprefix('The ')} {'record type' if kind == 'type' else kind}"
