@@ -172,6 +172,8 @@ FUNCTIONS = {
                                             "(``context``, ``read_tool``); the answer is one fixed sentence or none",
     ("nova/specifications.py", "read"): "the core's own list of what the specifications in force give each type, to choose a workflow or a screen and to "
                                         "check one; what is said of it to anybody is ``called``'s to answer for",
+    ("nova/upgrades.py", "_in_one_step"): "how many records the types a change would touch have, to say that it needs everyone locked "
+                                          "out: a number for whoever makes the upgrade, nothing of a record",
     ("nova/views.py", "walks"): "whether a piece of work is the one on where its record stands, of work the member may see already "
                                 "(kept_by_reach, may_see_run); a yes or no that leaves rows out",
     ("nova/web/records_pages.py", "_screens_row"): "part of the page of a record that read_record opened, for a policy owner: which of its type's screens "

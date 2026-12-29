@@ -513,6 +513,25 @@ def test_who_may_not_open_the_package_is_not_told_what_made_the_document_with_it
     assert not [w for w in ("Merger", h.key_of(made["package"]), "Board papers", "Amara") if w in whole]
 
 
+def test_a_template_being_revised_is_called_in_its_document_s_history_what_the_reader_s_own_page_of_it_says(dms):
+    """Undo: ``redact`` in place of ``face_of`` in ``_moves_of_package``. A template is a package that is revised in place."""
+    h = dms
+    t = proposal_template(h)
+    release(h, t["template"])
+    was = {how: panel(h, "liam", t["annex"], hv=how) for how in ("stages", "list")}
+    sheets = export.history(h, M(h, "liam"), t["annex"], {}).body
+    name = f"{h.key_of(t['template'])} Proposal pack"
+    assert all(name in x for x in was.values())
+    h.move_record(M(h, "sam"), t["template"], "draft", comment="Another name")
+    h.update_record(M(h, "sam"), t["template"], {"title": "Merger pack"})
+    assert "Merger pack" in panel(h, "sam", t["annex"], hv="stages")          # who writes templates is shown the draft
+    for how in was:
+        now = panel(h, "liam", t["annex"], hv=how)
+        assert name in now and "Merger" not in now, how
+    assert export.history(h, M(h, "liam"), t["annex"], {}).body == sheets
+    assert {ln["package"]["name"] for _, ln in told(h, "liam", t["annex"])} == {name}
+
+
 def worked(h, monkeypatch) -> tuple[str, dict[str, str], dict[str, str]]:
     """A pack whose workflow writes what its agent answers into its documents, and may ask the agent again. The agent looked for the
     shoreline and answered the Technical volume's field, then was asked again, looked for the rates and answered the Cost volume's:

@@ -73,10 +73,10 @@ class PackageHistoryMixin:
 
     def _moves_of_package(self, viewer: dict, pkg: str, names: list[str]) -> list[dict]:
         """Every move of the package ``pkg`` as its own journey tells the viewer, and every signature over it that names one of
-        ``names`` (the refs a record it held has had)."""
+        ``names`` (the refs a record it held has had). The package is called what its own page calls it to them."""
         ptype, pid = pkg.split("/", 1)
         rt = self.type_at(self._type(ptype), pkg)
-        said = {"ref": pkg, "name": self.labelled(self.redact(viewer, self.records.read(ptype, pid)), short=True), "label": rt.label}
+        said = {"ref": pkg, "name": self.labelled(self.face_of(viewer, self.records.read(ptype, pid)), short=True), "label": rt.label}
         journey = _Journey(self, viewer, rt, pkg)
         covering = self._signatures_naming(viewer, pkg, names)
         out = []
