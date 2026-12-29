@@ -11,6 +11,7 @@ import pytest
 from nova import any_record, clock
 from nova import mcp
 from nova import views as viewmod
+from test_list_in_a_space import ask
 from test_web import token  # noqa: F401
 from yardspace import basins, html, make, names, shown, view_of
 
@@ -164,13 +165,15 @@ def test_a_condition_a_view_kept_after_its_type_went_says_so(yard):
     assert d["note"] == "its condition can't be read: there is no record type 'Raft'" and d["refused"] and not d["rows"]
 
 
-def test_a_view_of_only_such_lists_is_in_the_sidebar_and_read_over_mcp(yard):
+def test_a_view_of_only_such_lists_is_everybody_s_and_read_over_mcp(yard):
     hub, ids = yard
     una = hub.member("una")
     doc = {"id": "lately", "title": "Changed lately", "nav": True, "widget": [{"kind": "table", "type": "Record", "where": WORK, "limit": 3}]}
     hub.save_view(una, json.dumps(doc), "what changed")
-    from nova.web.server import App
-    assert "lately" in [v.id for v in App(hub, dev=False)._sidebar_views(hub.member("kit"))]
+    assert "lately" in [v.id for v in hub.views_for(hub.member("kit"))]
+    for page in ("/views/lately", f"/records/{hub.view_type()}"):   # its page, and Setup's list of the organization's views
+        code, said = ask(hub, "kit", page)
+        assert code == 200 and "Changed lately" in said, page
     d = shown(hub, "kit", where="record.key == 'FLT-1'")
     assert mcp._row(hub, d, d["rows"][0])["ref"] == ids["Bent cleat"]
 

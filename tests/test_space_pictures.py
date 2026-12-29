@@ -10,6 +10,7 @@ from conftest import M, private
 import specs
 from nova import data_request, drawing_agent, drawings, pictures, specifications
 from nova.hub import Denied, Invalid, member_ref
+from nova.panel import Here
 from nova.web.server import App
 from test_module_added_pages import _get
 from test_pictures import CODE
@@ -84,15 +85,21 @@ def test_a_picture_s_path_leads_back_to_its_space_and_names_none_that_is_not_ope
     assert [hub.short_title(r) for r in hub.ancestors(M(hub, "rana"), here)] == ["Website"] and hub.ancestors(M(hub, "rana"), quiet) == []
 
 
-def test_pictures_are_seen_from_their_space_and_are_no_entry_of_the_sidebar(spaces):
-    """As documents are. One kept in something the sidebar has no entry for is still listed there; a drawing is reached from what it draws."""
+def test_pictures_are_a_line_of_their_space_and_none_of_the_kinds_no_space_holds(spaces):
+    """As documents are. One kept in something no space holds is listed by its kind; a drawing is reached from what it draws."""
     hub, rana = spaces.hub, M(spaces.hub, "rana")
-    approved(hub, 'id = "Sketch"\nlabel = "Sketch"\nplural = "Sketches"\nkey = "SKE"\nscheme = "workshop-visits"\n'
-                  'extends = "Visualization"\nowner = ["Errand"]\ntitle = "{title}"\n')
-    kinds = {f"base-{x}-list" for x in ("spacepicture", "drawing", "sketch")}
-    assert kinds <= {v.id for v in hub.views_for(rana)}
-    assert kinds & {v.id for v in App(hub, dev=True)._sidebar_views(rana)} == {"base-sketch-list"}
+    for tid, owner in (("Sketch", "Errand"), ("Poster", "Customer")):   # (an errand is in a space, a customer in none)
+        approved(hub, f'id = "{tid}"\nlabel = "{tid}"\nplural = "{tid}s"\nkey = "{tid[:3].upper()}"\nscheme = "workshop-visits"\n'
+                      f'extends = "Visualization"\nowner = ["{owner}"]\ntitle = "{{title}}"\n')
+    assert {f"base-{x}-list" for x in ("spacepicture", "drawing", "sketch", "poster")} <= {v.id for v in hub.views_for(rana)}
+    assert {"SpacePicture", drawings.DRAWING_TYPE, "Sketch", "Poster"} & set(hub.panel_elsewhere(rana)) == {"Poster"}
+    under = lambda who, space: [hub.title(n.rec) if n.rec else hub.record_type(n.type).plural for part in hub.panel(M(hub, who), Here(ref=space)).spaces   # noqa: E731
+                                if part.id == space for _, lines in part.parts for n in lines if n.what in ("record", "kind")]
+    assert under("rana", spaces.website) == ["Write the pages"]   # what there is none of has no line
     ref = spaces.picture(spaces.website)
+    assert under("rana", spaces.website) == under("liam", spaces.website) == ["Write the pages", hub.record_type("SpacePicture").plural]
+    spaces.picture(spaces.quiet, by="amara")
+    assert under("rana", spaces.fair) == ["Book the hall"] and under("rana", spaces.quiet) == [] and len(under("amara", spaces.quiet)) == 2   # only for whom it is
     assert all(f'href="/records/{ref}"' in spaces.form("rana", at) for at in (f"/records/{spaces.website}", "/views/base-spacepicture-list"))
 
 
@@ -113,7 +120,7 @@ def started(hub, who: str) -> set[str]:
     return set(re.findall(r'href="/records/(\w+)/new\?from=start"', _get(hub, who, "/start")))
 
 
-def test_start_offers_what_the_sidebar_lists_so_no_drawing_until_a_view_lists_them(spaces):
+def test_start_offers_what_somebody_has_a_list_of_so_no_drawing_until_a_view_lists_them(spaces):
     """Everyone may make a drawing, and it is made for its picture. Undo: ``and side.listed(t)`` in ``RecordPages._start_types``."""
     hub = spaces.hub
     hub._create_member(M(hub, "amara"), {"id": "lee", "kind": "person", "name": "Lee Baker", "roles": []})   # may make a drawing, and nothing else
@@ -127,7 +134,7 @@ def test_start_offers_what_the_sidebar_lists_so_no_drawing_until_a_view_lists_th
     assert _get(hub, "lee", "/records/Drawing/new")   # (its own address opens as it did)
     listed = {"id": "drawings", "title": "Drawings", "widget": [{"kind": "table", "type": "Drawing", "columns": [{"path": "title", "label": "Drawing"}]}]}
     hub.save_view(M(hub, "rana"), json.dumps(listed))
-    assert "drawings" in {v.id for v in App(hub, dev=False)._sidebar_views(M(hub, "lee"))}
+    assert "drawings" in {v.id for v in hub.views_for(M(hub, "lee"))}
     assert started(hub, "lee") == {"Drawing"} and App(hub, dev=False).has_start({"me": M(hub, "lee")})
 
 
