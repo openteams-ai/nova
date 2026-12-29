@@ -10,7 +10,7 @@ for each type, and one more as the member for what they reach) and the owner, th
 path follow from those, with no read for each place or each ancestor. A place not loaded is read once when it is asked for."""
 from __future__ import annotations
 
-from . import schema
+from . import schema, specifications
 from .owners import MAX_OWNER_DEPTH, Package
 
 
@@ -27,6 +27,7 @@ class Places:
         self._reach: dict[str, bool] = {}            # a place of another type, asked one by one: ref -> reached
         self._chain: dict[str, list[str]] = {}
         self._holds_package: dict[str, bool] = {}
+        self._not_offered: dict[tuple, str] = {}
 
     # ------------------------------------------------------------------ reading
     def load(self, kinds) -> "Places":
@@ -180,6 +181,9 @@ class Places:
         if rt is not None and rt.owner and not may_hold(pt, rt):
             return not_a_place(rt, name)
         mine = f"{rec['resourceType']}/{rec['id']}" if rec and rec.get("id") and rec.get("resourceType") else None
+        why = self.not_offered(rt, ref, mine)
+        if why:
+            return why
         for src in (s for s in (source, mine) if s):
             if ref == src or src in self.chain(ref):
                 return f"{name} is {hub.key_of(src) or src} itself, or inside it."
@@ -199,6 +203,22 @@ class Places:
             return (f"{hub.key_of(mine) or mine} holds a template or document package, so it is not kept in "
                     f"{hub._package_name(self.any_package_at(ref))}: a package never holds another.")
         return ""
+
+    def space(self, ref: str) -> str | None:
+        """The space a place is in: the nearest at or above it, or None."""
+        spaces = self.hub.space_types()
+        return next((r for r in [ref, *self.chain(ref)] if r.partition("/")[0] in spaces), None)
+
+    def not_offered(self, rt, ref: str, mine: str | None = None) -> str:
+        """Why the space ``ref`` is in does not offer the type ``rt`` (``specifications.refusal``), in words, or "". ``mine``: a record
+        already made, which may stay in the space it is in, and brings what it holds to another."""
+        space = self.space(ref) if rt is not None else None
+        if space is None or mine and self.space(mine) == space:
+            return ""
+        if (key := (rt.id, space, mine)) not in self._not_offered:
+            self._not_offered[key] = specifications.refusal(self.hub, rt, self.get(space),
+                                                            specifications.held_types(self.hub, mine) if mine else ())
+        return self._not_offered[key]
 
     def _holds_a_package(self, ref: str) -> bool:
         if ref not in self._holds_package:

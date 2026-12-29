@@ -710,8 +710,8 @@ class CatalogMixin:
 
     def _said_of_workflow(self, rt, wid: str) -> dict:
         """The ``when`` and ``again`` a type (or one above it) gave the workflow ``wid`` in the newest of its approved
-        versions that named it, else in the newest that let a scope record choose: a record that goes on with it starts it
-        as it did then."""
+        versions that named it, else in the newest that let a scope record choose, else as the type starts the one it names (a space's
+        workflow specification gave the record this one): a record that goes on with it starts it as it did then."""
         scoped = None
         for tid in (rt.id, *rt.ancestors):
             for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}},
@@ -727,7 +727,7 @@ class CatalogMixin:
                     return said
                 if scoped is None and w.get("from"):
                     scoped = said
-        return scoped or {}
+        return scoped or {k: w[k] for k in ("when", "again") if isinstance((w := rt.workflow or {}).get(k), str)}
 
     def _on_run_version(self, rt, rec: dict | None):
         """``rt`` with the moves of the version of its workflow that ``rec``'s run is on, when a run of it is under
@@ -812,11 +812,11 @@ class CatalogMixin:
                 kept[(wid, ref)] = found.get(ref)
 
     def own_workflows(self, rt) -> set[str]:
-        """The workflows that are the type's own: the one it names, each one its scope record may choose, and those its
-        records carry (one it named before). What is not one of them is work about the record, not its moves."""
+        """The workflows that are the type's own: the one it names, each one its scope record may choose, each a workflow specification
+        in force gives it, and those its records carry (one it named before). What is not one of them is work about the record, not its moves."""
         w = rt.workflow or {}
         return {x for x in (w.get("id"), w.get("default")) if x} | set(self._scope_choices(rt, {})[0] if w.get("from") else []) \
-            | self.carried_workflows(rt)
+            | {g["workflow"] for g in specifications.workflows_given(self) if g["type"] == rt.id} | self.carried_workflows(rt)
 
     def carried_workflows(self, rt) -> set[str]:
         """The workflows the records of the type carry (``records.workflow``, by the ``(type, workflow)`` index)."""
@@ -1596,6 +1596,10 @@ class CatalogMixin:
         if wf is not None:
             problems += lifecycle_fit(rt, wf)
         problems += self._from_problems(rt)  # the workflows its scope record chooses between
+        for g in specifications.workflows_given(self):   # and those a workflow specification gives it
+            if g["type"] == rt.id and (wf := self._active_workflow(g["workflow"])) is not None:
+                problems += [f"the workflow {wf.title}, which {specifications.called(self, g['by'])} gives it: {p}"
+                             for p in self._unlike(rt, wf) or lifecycle_fit(rt, wf)]
         if not getattr(self.__dict__.get("_rechecking"), "types", None):   # not a type read again under its parent's new version
             problems += self._instead_of_problems(rt)
         for other in self.from_types():  # and a scope type's own change: the workflows it lists are still sound
@@ -3296,6 +3300,8 @@ class CatalogMixin:
                 where = ", ".join(sorted({self.record_type(t).label for t in self.workflow_scope_types(rt)
                                           if t != "*" and self.record_type(t)}))
                 out.append((f"the {rt.label} record type's scope ({where}) names it", f"/define/types/{rt.id}"))
+        out += [(f"{specifications.called(self, by)} names it: change that first", f"/records/{by}")
+                for by in dict.fromkeys(g["by"] for g in specifications.workflows_given(self) if g["workflow"] == wid)]
         # a module's own change deals with its types' records, but for those of a type whose workflow a scope record chooses
         n = self.db.records.count({"workflow": wid, **({} if own else {"type": {"$in": [rt.id for rt in self.from_types()]}})})
         if n:

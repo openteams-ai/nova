@@ -34,6 +34,7 @@ APPROVED = "I approve this specification for the spaces that use it"
 STANDARD = "standard"   # the id of Nova's own first one of each kind
 EVERY, LISTED = "every", "listed"
 MAX_ROWS = 200
+RECORDS, WORKFLOWS = "RecordSpecification", "WorkflowSpecification"
 
 
 @dataclass(frozen=True)
@@ -123,14 +124,14 @@ def _workflows_problems(hub, rec: dict) -> list[str]:
 
 
 KINDS: dict[str, Kind] = {k.type: k for k in (
-    Kind("RecordSpecification", ("RSPEC", "RSPC", "RSPX"), "Record specification", "Which types of record a space offers.", (
+    Kind(RECORDS, ("RSPEC", "RSPC", "RSPX"), "Record specification", "Which types of record a space offers.", (
         {"name": "offers", "type": "choice", "label": "Offers", "required": True, "choices": [EVERY, LISTED], "default": LISTED,
          "labels": {EVERY: "Every type a space may hold", LISTED: "Only the types listed"}},
         {"name": "types", "type": "table", "label": "Types", "max_rows": MAX_ROWS,
          "help": "in the order they are offered; where it offers every type, those listed come first",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True}]},
     ), _records_problems, lambda hub: {"about": "Every type of record a space may hold.", "offers": EVERY}, 920),
-    Kind("WorkflowSpecification", ("WSPEC", "WSPC", "WSPX"), "Workflow specification", "Which workflow each type of record follows in a space.", (
+    Kind(WORKFLOWS, ("WSPEC", "WSPC", "WSPX"), "Workflow specification", "Which workflow each type of record follows in a space.", (
         {"name": "workflows", "type": "table", "label": "Workflows", "max_rows": MAX_ROWS,
          "help": "a type that is not listed follows its usual workflow",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
@@ -228,6 +229,85 @@ def problems(hub, rt, rec: dict, before: dict | None = None) -> list[str]:
         if ref and (before is None or ref != schema.ref_of(schema.first(before, f["path"]))) and approved.in_force(hub, ref) is None:
             out.append(f"{f['label']}: it is not in force: a space follows one that was approved")
     return out
+
+
+# ------------------------------------------------------------------------------------------------ what a space follows
+def refusal(hub, rt, space: dict | None, holds=()) -> str:
+    """Why a space does not take a record of ``rt`` that is new to it, holding records of the types ``holds``, in words, or "": its record
+    specification does not list one of the types. Not asked of a type that is not chosen for a space (``Hub.kept_in_spaces``: a part of
+    a record, what only a workflow makes), nor in a space whose type names no such specification."""
+    if space is None or RECORDS not in fields_of(hub.record_type(space["resourceType"])) or hub.record_type(RECORDS) is None:
+        return ""
+    name, said = hub.title(space), says(hub, followed(hub, RECORDS, space))
+    if said is None:
+        return f"{name} takes nothing new: its record specification is not in force."
+    if said.get("offers") != LISTED:
+        return ""
+    listed, asked = [r["type"] for r in _rows(said, "types")], set(hub.kept_in_spaces())
+    many = lambda t: schema.mid_sentence((hub.record_type(t).plural if hub.record_type(t) else None) or label(hub, t))   # noqa: E731
+    for t in dict.fromkeys([rt.id, *holds]):
+        if t in asked and t not in listed:
+            what = f"{name} does not offer {many(t)}" if t == rt.id else f"it holds {many(t)}, which {name} does not offer"
+            return f"{what[0].upper()}{what[1:]}: its record specification, {said.get('name')}, lists {_and([many(x) for x in listed])}."
+    return ""
+
+
+def _and(words: list[str]) -> str:
+    few = words[:12]
+    more = [f"{len(words) - len(few)} more"] if len(words) > len(few) else []
+    *most, last = [*few, *more]
+    return f"{', '.join(most)} and {last}" if most else f"only {last}"
+
+
+def not_taken(hub, rt, rec: dict, before: dict | None = None) -> str:
+    """``refusal`` for a record as it would be written: a new one, one of another type before, or one that comes from another space (with
+    all it holds, at any depth). One that stays in its space is not asked about, whatever its specification says since."""
+    owner = hub.direct_owner(rec, rt)
+    if before is not None and before.get("resourceType") != rt.id:
+        before = None
+    if not owner or before is not None and hub.direct_owner(before, rt) == owner:
+        return ""
+    space, was = space_of(hub, rec), space_of(hub, before)
+    if space is None or was is not None and (was["resourceType"], was["id"]) == (space["resourceType"], space["id"]):
+        return ""
+    return refusal(hub, rt, space, held_types(hub, f"{rt.id}/{before['id']}") if before is not None else ())
+
+
+def held_types(hub, ref: str) -> list[str]:
+    """The types of what a record holds, at any depth."""
+    return list(dict.fromkeys(r.partition("/")[0] for r in hub.owned_below(ref)))
+
+
+def in_order(hub, space: dict | None, kinds: list[str]) -> list[str]:
+    """``kinds`` in the order a space offers them: those its record specification lists first, in its order."""
+    said = says(hub, followed(hub, RECORDS, space)) if space is not None else None
+    listed = [r["type"] for r in _rows(said or {}, "types")]
+    return sorted(kinds, key=lambda t: listed.index(t) if t in listed else len(listed))
+
+
+def workflow_of(hub, rt, rec: dict) -> str | None:
+    """The workflow the specification that holds for ``rec`` gives a new record of ``rt``, or None: its usual one. A type whose workflow
+    a scope record chooses keeps to that choice."""
+    if not rt.owner or not rt.lifecycle or schema.scope_of(rt):
+        return None
+    said = says(hub, followed(hub, WORKFLOWS, rec)) or {}
+    given = next((r.get("workflow") for r in _rows(said, "workflows") if r["type"] == rt.id), None)
+    return given if given and hub._active_workflow(given) is not None else None
+
+
+def called(hub, ref: str) -> str:
+    """A specification as a sentence names it: "the workflow specification Yard work"."""
+    kind, _, rid = ref.partition("/")
+    return f"the {schema.mid_sentence(KINDS[kind].label)} {(hub.records.read(kind, rid) or {}).get('name') or rid}"
+
+
+def workflows_given(hub) -> list[dict]:
+    """Every row of the workflow specifications in force, whether or not a space uses one: ``{type, workflow, by}``, ``by`` its reference.
+    A workflow, and a type, stay such that the two fit."""
+    def read():
+        refs = [f"{WORKFLOWS}/{r['id']}" for r in hub.records.search(WORKFLOWS, limit=None, aside=True)] if hub.record_type(WORKFLOWS) else []
+        return [{"type": r["type"], "workflow": r.get("workflow"), "by": ref} for ref in refs for r in _rows(says(hub, ref) or {}, "workflows")]
+    return hub._row_once(("workflows given",), read)
 
 
 # ------------------------------------------------------------------------------------------------ what Nova keeps

@@ -17,7 +17,7 @@ import re
 import urllib.parse
 from html import escape as e
 
-from .. import ranks, schema
+from .. import ranks, schema, specifications
 from ..places import may_hold, moves_by_place, not_a_place
 from .assets import ICONS
 from .empty_tree import empty_tree
@@ -342,6 +342,7 @@ def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
     the record page's own buttons make."""
     hub = pages.hub
     makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
+    places = hub.places()   # the spaces the nodes are in, each record read once
     locks: dict[tuple, object] = {}   # the package that locks what is below an owner, asked once for each owner and type
 
     def lock_of(host, rec: dict):
@@ -359,11 +360,12 @@ def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
         host = hub.type_for(hub.record_type(node["rec"]["resourceType"]), node["rec"])
         if host is not None and not pages.open_to_add(host, node["rec"], lock=lock_of(host, node["rec"])):  # a sealed or closed record takes nothing new
             return out
-        for t in kinds:
+        places.recs.setdefault(node["ref"], node["rec"])
+        for t in specifications.in_order(hub, places.get(places.space(node["ref"])), kinds):
             rt = hub.record_type(t)
             if rt is None or not (pages._owned_in(rt, node["rec"]) if by_owner else pages._sits_under(rt, node["rec"])):
                 continue
-            if rt.doc.get("offered_in") and not pages.offered_in(rt, node["rec"]):   # a kind that belongs to some places only
+            if not pages.offered_in(rt, node["rec"], places):   # a kind that belongs to some places only, or that the space does not offer
                 continue
             if t not in makers:
                 makers[t] = pages._may_create(me, t)

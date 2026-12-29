@@ -41,8 +41,17 @@ share one, and two spaces can share one and differ in another:
 
 Every space has one of each: the form asks for them, and a space is not saved without them.
 
-> A space keeps them now, and what is offered in a space, and the workflow a new record there starts on, are still what the types say.
-> That spaces follow them is the next step of [#577](https://github.com/openteams-ai/nova/issues/577).
+What follows from them:
+
+- **Only the types the space offers can be made there**, at any depth: the "+" in its tree and the buttons on a page offer no others, in
+  the order the specification lists them, and a form's list of places leaves the space out. Anything else that would put one there (a
+  move, an import, the chat, an agent, a workflow) is refused in words: "Shed does not offer sketches: its record specification, Loans,
+  lists only equipment loans." A part of a record, and what only its workflow makes, are not asked about: they come with what makes them.
+- **A new record starts on the workflow the space gives its type**, and keeps it, as any record keeps the one it was made with.
+- **A record that is there stays.** When a specification no longer offers its type it is still read, changed and finished.
+- **A record moved to another space** goes with all it holds, or not at all where the space does not offer one of the types. It keeps the
+  workflow it has.
+- **A workflow that a specification gives is not retired**, and neither it nor the type is changed so that the two no longer fit.
 
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow. It names no
   types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were

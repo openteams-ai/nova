@@ -1899,8 +1899,10 @@ class RecordPages:
             return ""
         if (rec or {}).get("id") and self._is_moved_field(rt, f):
             return ""   # a record already made is moved, not edited: dragging it, "Move to…" or ``Hub.place`` (no new version)
-        if self._is_location(rt, f):   # ``makes``: the type its place is for, on a form that has no record yet
-            f = {**f, "_place": True, **({} if (rec or {}).get("resourceType") else {"makes": rt.id})}
+        if rt.owner and f["path"] == rt.owner["path"] and not (rec or {}).get("resourceType"):
+            f = {**f, "makes": rt.id}   # a form that has no record yet: the type its place is for, which not every space takes
+        if self._is_location(rt, f):
+            f = {**f, "_place": True}
         elif f["type"] == "reference" and f["path"] not in ((rt.owner or {}).get("path"), rt.parent):
             f = {**f, "_plain": True}   # a link to a folder or template, not where this record is kept: a plain reference
         return self._input(f, rec, me)
@@ -3125,14 +3127,16 @@ class RecordPages:
         hub = self.hub
         rtype = ref.split("/", 1)[0]
         out: dict[str, list[tuple[str, str]]] = {}
-        if not self._owner_open(hub.records.read(*ref.split("/", 1))):
+        here = hub.records.read(*ref.split("/", 1))
+        if not self._owner_open(here):
             return out
         for t, rt in hub.record_types().items():
             if rt.abstract or t in hub.member_types() or rt.part_of or not self._may_create(me, t):
                 continue
             for f in rt.fields:
                 if (f["type"] == "reference" and f.get("back") and not f["path"].endswith(".*") and not f.get("list")
-                        and schema.written_by(rt, f) == "anyone" and any(hub.is_a(rtype, x) for x in f["target"])):
+                        and schema.written_by(rt, f) == "anyone" and any(hub.is_a(rtype, x) for x in f["target"])
+                        and not (rt.owner and f["name"] == rt.owner["field"] and not self.offered_in(rt, here))):
                     out.setdefault(f["back"], []).append((t, f["name"]))
         return out
 
@@ -3157,7 +3161,7 @@ class RecordPages:
             recs = sorted(recs, key=lambda r: schema.record_date(rt, r), reverse=True)  # by when, latest first
             f = self._owner_field(rt)
             add = (f'<a class="btn secondary" href="/records/{e(t)}/new?{e(f["name"])}={e(q)}" data-modal>'
-                   f'Add {e(self._lower(rt.label))}</a>' if takes and self._may_create(me, t) else "")
+                   f'Add {e(self._lower(rt.label))}</a>' if takes and self._may_create(me, t) and (owned is None or self.offered_in(rt, owned)) else "")
             none = "" if recs else f'<span class="muted none">None recorded</span>'
             out.append(f'<section class="chart-section{"" if recs else " empty-part"}" id="part-{e(t)}" '
                        f'aria-labelledby="part-{e(t)}-h"><header>'
@@ -3218,7 +3222,8 @@ class RecordPages:
             how = (f' <span class="muted via">{e(self._lower(via[0]["label"]))}</span>'
                    if len(via) == 1 and not about else "")  # why it is linked, in the field's own words
             new = (f'<a class="btn subtle" href="/records/{e(t)}/new?{e(fld["name"])}={e(q)}" data-modal>'
-                   f'New {e(self._lower(rt.label))}</a>' if takes and fld and self._may_create(me, t) else "")
+                   f'New {e(self._lower(rt.label))}</a>' if takes and fld and self._may_create(me, t)
+                   and not (owned and rt.owner and fld["name"] == rt.owner["field"] and not self.offered_in(rt, owned)) else "")
             hn = "h2" if about else "h3"
             (own if about else links).append(
                          f'<section class="chart-section" id="link-{e(t)}" aria-labelledby="link-{e(t)}-h"><header>'
@@ -4437,10 +4442,13 @@ class RecordPages:
                 return found
         return None
 
-    def offered_in(self, rt, place: dict) -> bool:
-        """Whether a record of the type ``rt`` is offered in ``place`` (a record that may own it, or a folder in one): the type's
-        ``offered_in`` holds for the record at the top of the place's owners (the place itself when it has none). An offer only; the
-        check that refuses a record is not this."""
+    def offered_in(self, rt, place: dict, places=None) -> bool:
+        """Whether a record of the type ``rt`` is offered in ``place`` (a record that may own it, or a folder in one): the space it is in
+        offers the type (``Places.not_offered``, which the server asks too), and the type's ``offered_in`` holds for the record at the
+        top of the place's owners (the place itself when it has none), which is an offer only: the server does not refuse for it.
+        ``places``: an index for a page that asks of many."""
+        if (places or self.hub.places()).not_offered(rt, f"{place['resourceType']}/{place['id']}"):
+            return False
         cond = rt.doc.get("offered_in")
         if not cond:
             return True
@@ -5379,6 +5387,8 @@ class RecordPages:
         of = w.get("add_of")
         host = self.hub.record_type(of.split("/", 1)[0]) if of else None
         name = w.get("via") or ((places.home_field(at, host) or {}).get("name") if host is not None else None)
+        if host is not None and at.owner and name == at.owner["field"] and not self.offered_in(at, self.hub.records.read(*of.split("/", 1))):
+            return ""   # the space it is in does not take one
         q = f"?{urllib.parse.urlencode({name: of})}" if name and of else ""
         return (f'<div class="filters child-add"><a class="btn secondary" href="/records/{e(at.id)}/new{e(q)}" '
                 f'data-modal>Add {e(a_an(self._lower(at.label)))}</a></div>')

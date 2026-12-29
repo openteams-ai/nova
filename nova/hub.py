@@ -9271,6 +9271,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [f"{rt.label}: {p}" for p in pictures.problems(self, member, rt, rec, before)]
         if (rt.space or rt.id in specifications.KINDS) and not problems and not getattr(self, "_upgrading", False):
             problems += [f"{rt.label}: {p}" for p in specifications.problems(self, rt, rec, before)]
+        if rt.owner and not problems and not getattr(self, "_upgrading", False) \
+                and (why := specifications.not_taken(self, rt, rec, before)):
+            raise Invalid(why)
         if rt.checks and not problems and not getattr(self, "_upgrading", False):
             # the type's own rules ([[check]]), whoever writes it: a person, the API, an agent, a workflow, a convert;
             # records a pack upgrade carries over are taken as they were, as for unique
@@ -10312,13 +10315,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ a record's workflow chosen by its scope record
     def _chosen_workflow(self, rt, rec: dict) -> str | None:
-        """The workflow a new record of ``rt`` is given, and carries from then on: the one its type names, or, where a scope
-        record chooses (``workflow.from``), the one that record's choice field holds, else the type's default, when the
-        record names no scope, the scope has no choice or holds one it no longer lists. None for a type that names none,
-        and in a store of another kind, which keeps none (its records follow what their type names)."""
+        """The workflow a new record of ``rt`` is given, and carries from then on: the one its space's workflow specification gives the
+        type (``specifications.workflow_of``), else the one its type names, or, where a scope record chooses (``workflow.from``), the
+        one that record's choice field holds, else the type's default, when the record names no scope, the scope has no choice or holds
+        one it no longer lists. None for a type that names none, and in a store of another kind, which keeps none (its records follow
+        what their type names)."""
         scope = schema.scope_of(rt)
         if not scope:
-            return (rt.workflow or {}).get("id") if hasattr(self.records, "give_workflow") else None
+            if not hasattr(self.records, "give_workflow"):
+                return None
+            return specifications.workflow_of(self, rt, rec) or (rt.workflow or {}).get("id")
         default = rt.workflow.get("default") or rt.workflow["id"]
         if rt.workflow.get("owner"):  # the nearest owner up the chain that lists workflows chooses
             return self._owner_workflow_choice(rt, rec) or default
@@ -10804,8 +10810,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return self.redact(member, self._write_listed(member, rt, ref, before, after, cause, run_id))
             self._check_said_why(rt, moved, after, comment, member, run_id)
             # a store replaces the record: store what was validated
-            # its type's, when the one it carried was taken away
-            follows = handed[1] if handed else self._chosen_workflow(rt, after) if rt.workflow else None
+            # what it follows already (``rt`` is the type as this record has it), wherever it is kept now: its type's, when the one it
+            # carried was taken away
+            follows = handed[1] if handed else (rt.workflow or {}).get("id") if hasattr(self.records, "give_workflow") else None
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": follows} if follows else {}),
                                       **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause, run_id)),
@@ -13044,6 +13051,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         fit = lifecycle_fit(written, wf) if written and (written.workflow or {}).get("id") == wf.id else []
         if written is not None and schema.scope_of(written) and wf.id in self._scope_choices(written, {})[0]:
             fit = lifecycle_fit(written, wf)  # one its scope lists: it fits the type as its own does
+        for g in specifications.workflows_given(self):   # and each type a specification gives it to
+            if g["workflow"] == wf.id and (t := self._def_get("type", g["type"])) is not None:
+                fit += [f"{specifications.called(self, g['by'])} gives it to {t.label}: {p}" for p in self._unlike(t, wf) or lifecycle_fit(t, wf)]
         if not states:
             # written as states and edges, the run keeps where it is (``run["at"]``, Engine._move_record)
             return made_here + [f"step {s.id}: state: {schema.a_an(wf.record)} has no lifecycle to move" for s in wf.steps
@@ -13638,7 +13648,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         status and by this work's stage, and neither moves the other. Not for one that runs beside the workflow its type names
         (a review the clock starts): that one moves the status, and this one's stage is only named beside it."""
         rt, stages = self.type_not_naming(wf), (wf.shape or {}).get("states") or []
-        if rt is None or rt.workflow or not rt.stages or wf.id in self.carried_workflows(rt):   # (the last: it is the one they go on with)
+        if rt is None or rt.workflow or not rt.stages or wf.id in self.own_workflows(rt):   # (the last: it is the one they go on with)
             return None
         stray = [s.get("label") or s["id"] for s in stages if s["id"] not in rt.states()]
         if not stray:

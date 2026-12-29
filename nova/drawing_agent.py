@@ -102,7 +102,7 @@ def agent_for(hub) -> dict | None:
 # ------------------------------------------------------------------------------------------------ where a picture may be kept
 def kinds(hub, member: dict, rec: dict) -> list[str]:
     """What saving a picture asked for at the record ``rec`` makes: the kinds of picture it can own that ``member`` may make, or, of a picture,
-    its own when they may change it. Empty: none is asked for here."""
+    its own when they may change it. Empty: none is asked for here, or the space it is in offers none."""
     from .hub import HubError
     rt = hub.record_type(rec.get("resourceType") or "")
     if rt is None:
@@ -111,11 +111,12 @@ def kinds(hub, member: dict, rec: dict) -> list[str]:
         return [rt.id] if hub.edit_refusal(member, rt, f"{rt.id}/{rec['id']}", rec) is None else []
     if not hub.open_to_add(rt, rec):
         return []
-    out = []
+    out, places = [], hub.places(member)
     for t in hub.concrete([pictures.PICTURE]):
         kind = hub.record_type(t)
         try:
-            if kind.owner and any(rt.is_a(x) for x in kind.owner["target"]) and hub.may_create(member, t):
+            if (kind.owner and any(rt.is_a(x) for x in kind.owner["target"]) and hub.may_create(member, t)
+                    and not places.not_offered(kind, f"{rt.id}/{rec['id']}")):
                 out.append(t)
         except HubError:   # a type retired meanwhile
             continue

@@ -6,8 +6,9 @@ import re
 import pytest
 
 from conftest import M
-from nova import data_request, drawings, pictures
-from nova.hub import Denied, member_ref
+import specs
+from nova import data_request, drawing_agent, drawings, pictures
+from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App
 from test_module_added_pages import _get
 from test_pictures import CODE
@@ -82,6 +83,18 @@ def test_pictures_are_seen_from_their_space_and_are_no_entry_of_the_sidebar(spac
     assert kinds & {v.id for v in App(hub, dev=True)._sidebar_views(rana)} == {"base-sketch-list"}
     ref = spaces.picture(spaces.website)
     assert all(f'href="/records/{ref}"' in spaces.form("rana", at) for at in (f"/records/{spaces.website}", "/views/base-spacepicture-list"))
+
+
+def test_a_space_that_offers_no_pictures_offers_to_draw_none(spaces):
+    hub = spaces.hub
+    listed = specs.approve(hub, specs.draft(hub, specs.RECORDS, types=specs.offers("Errand")))
+    plain = specs.space(hub, "Errands alone", record_specification=listed)
+    page = spaces.form("rana", f"/records/{plain}")
+    assert "Errand/new" in page and "SpacePicture/new" not in page and "/draw" not in page
+    may = lambda space: drawing_agent.kinds(hub, M(hub, "rana"), hub.read_record(M(hub, "rana"), space))   # noqa: E731
+    assert (may(spaces.website), may(plain)) == (["SpacePicture"], [])
+    with pytest.raises(Invalid, match="Errands alone does not offer pictures"):
+        spaces.picture(plain)
 
 
 def test_a_private_space_s_picture_is_unseen_outside_it(spaces):

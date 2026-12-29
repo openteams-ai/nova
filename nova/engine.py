@@ -49,6 +49,7 @@ from . import schema
 from . import agent_screens
 from . import screens as screensmod
 from . import shown as shownmod
+from . import specifications
 from . import visibility
 from . import sources as srcs
 from . import scratch as pad
@@ -2191,6 +2192,11 @@ class Engine:
         values = self._render(dict(wf.new_record), {"run": ctx["run"], "input": ctx["input"]})
         rec = self._by_field_names(rt, [(subject_field["name"], subject), *values.items()], "new_record")
         actor = self.automation_actor({"workflow_id": wf.id, "version": row["version"], "title": wf.title})
+        given = specifications.workflow_of(hub, rt, {"resourceType": rt.id, **rec})
+        if given not in (None, wf.id) and wf.id in hub.own_workflows(rt):   # it would walk a record that follows another
+            from .hub import Invalid
+            what = schema.a_an(schema.mid_sentence(rt.label))
+            raise Invalid(f"{what[:1].upper()}{what[1:]} there follows {hub.workflow(given)[0].title}, not {wf.title}: start that one instead")
         made = hub.create_record(actor, wf.record, rec, cause=cause, run_id=run_id, start_workflow=False)
         return f"{wf.record}/{made['id']}"
 

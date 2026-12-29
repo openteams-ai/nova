@@ -65,7 +65,7 @@ class UnderPages:
         """What adds a record of each kind the reader may put under this one, at the end of the list: a box that takes a title and Enter
         (``add_here.py``), and a button that opens the form for each kind that is not added by its title. The kinds are those of its
         tree, the ones its type puts first in its order, then those only kept in it of which it has some already. Not those the side
-        tree adds (``drawn``)."""
+        tree adds (``drawn``), nor those the space it is in does not offer."""
         hub = self.hub
         if not self.open_to_add(rt, rec):
             return ""
@@ -75,7 +75,7 @@ class UnderPages:
             krt = hub.record_type(t)
             if t not in types and t not in drawn and self._owned_in(krt, rec) and schema.written_by(krt, krt.field(krt.owner["field"])) == "anyone":
                 types[t] = krt.owner["field"]
-        kinds = sorted((t for t in types if not hub.record_type(t).abstract and self._may_create(me, t)),
+        kinds = sorted((t for t in types if not hub.record_type(t).abstract and self._may_create(me, t) and self.offered_in(hub.record_type(t), rec)),
                        key=lambda t: (first.index(t) if t in first else len(first), hub.record_type(t).label))
         typed = [t for t in kinds if self.add_here(req, me, [t], place=ref)]
         kinds = [t for t in kinds if t not in typed]
