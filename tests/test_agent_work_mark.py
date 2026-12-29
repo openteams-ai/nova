@@ -98,11 +98,9 @@ def test_work_an_agent_gave_to_people_says_whether_it_could_not_or_would_not_and
     hub.engine.think(agent, iid, 1, "No slot fits.", end=end, model="ollama/thinker")
     hub.engine.release(agent, iid, "no slot fits what was asked", escalate=True)
     assert hub.agent_work_state(hub.db.items.get(iid)) == {"state": state, "agent": "scheduling-agent", "why": "no slot fits what was asked"}
-    noor = M(hub, "noor")   # and once a person asks it again, it has it again
-    if not hub.engine.ask_again_refusal(noor, hub.db.items.get(iid)):
-        hub.engine.ask_again(noor, iid, "Try the week after")
-        hub.note_worker("scheduling-agent")
-        assert hub.agent_work_state(hub.db.items.get(iid))["state"] == "queued"
+    hub.engine.ask_agent_again(M(hub, "jo"), iid, "Try the week after")   # asked again by a person, the agent has it again
+    hub.note_worker("scheduling-agent")
+    assert hub.agent_work_state(hub.db.items.get(iid))["state"] == "queued"
 
 
 def test_work_that_waits_for_a_person_has_no_mark(hub):
