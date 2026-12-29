@@ -1007,6 +1007,10 @@ def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
         @staticmethod
         def _lower(s): return s.lower()
         @staticmethod
+        def limits_on(me, refs): return {}
+        @staticmethod
+        def lock_beside(*_, **__): return ""
+        @staticmethod
         def _owned_in(rt, rec): return False
         @staticmethod
         def _may_create(me, t): return False

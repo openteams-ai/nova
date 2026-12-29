@@ -703,8 +703,8 @@ def test_a_record_page_says_each_place_its_workflow_moves_it_once_though_two_way
 
 
 def test_who_viewed_a_record_says_how_in_words_never_an_id(hub, server):
-    """A policy owner reads who opened a record and how: in a piece of work by its title (a link), from a record by
-    its title, never the item's, run's or record's id."""
+    """A policy owner reads who opened a record and how: in a piece of work (by its title and a link where they may
+    open it: ``tests/test_track_subjects.py``), from a record by its title, never the item's, run's or record's id."""
     _jobs(hub)
     ref, run = _job(hub)
     iid = item_for(hub, run, "work")
@@ -714,6 +714,6 @@ def test_who_viewed_a_record_says_how_in_words_never_an_id(hub, server):
     page = call(server, "GET", f"/records/{ref}?tab=history", token(hub, "rana"))[1]
     viewed = page.split("<h3>Who viewed it</h3>", 1)[1].split("</table>", 1)[0]
     title = hub.engine.item(iid)["title"]
-    assert f'In the work item <a href="/items/{iid}">{html.escape(title)}</a>' in viewed
+    assert "<td>In a piece of work you may not see</td>" in viewed and title not in viewed and iid not in viewed   # hers to audit, not to open
     assert "Linked from <a href=" in viewed and f"linked to {other}" not in viewed
     assert "work item item-" not in viewed
