@@ -239,6 +239,16 @@ def thread_by(who: str) -> bytes:
     return _thread(("a", "", PEOPLE[who], "2026-12-15T09:00:00", "Is the time right?", [AGENT]))
 
 
+@pytest.mark.parametrize("html, words", [
+    ('<div><a href="http://hub.test/team/a">@Sam Roy</a> please check<br/>the rate</div>', "@Sam Roy please check the rate"),
+    # since CODE 26.04.7: a link for each letter of the name
+    ("<div>" + "".join(f'<a href="http://hub.test/team/a">{c}</a>' for c in "@Sam Roy") + " please check<br/>the rate</div>",
+     "@Sam Roy please check the rate"),
+    ("<div>one</div><div><b>tw</b><i>o</i> &amp; three</div>", "one two & three")])
+def test_a_comment_s_words_are_read_whole_whatever_marks_its_letters(html, words):
+    assert ce._plain(html) == words
+
+
 def asked_in_file(hub, w, ref, blob, who="rana"):
     """``who`` saved the file with a comment in it that mentions the agent: its mention row, and the file."""
     after = _kept(w, hub, ref, blob, "rana", thread_by(who))
