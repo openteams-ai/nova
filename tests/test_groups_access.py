@@ -93,15 +93,15 @@ def raw_tuples(hub) -> set[tuple]:
 def test_the_model_has_groups_schemes_workflows_exits_and_the_organization_and_no_roles_or_data_classes():
     types = {t["type"]: t for t in model_json()["type_definitions"]}
     assert set(types) == {"member", "group", "organization", "scheme", "workflow", "exit", "channel"}
-    assert set(types["scheme"]["relations"]) == {"viewer", "creator", "editor", "deleter", "mover", "commenter"}
+    assert set(types["scheme"]["relations"]) == {"viewer", "creator", "editor", "deleter", "mover", "commenter", "limiter"}
     assert set(types["organization"]["relations"]) == {"owner", "policy_owner", "member_admin", "break_glass"}
-    for rel in ("viewer", "creator", "editor", "deleter", "mover", "commenter"):   # each takes a member or a group's members
+    for rel in ("viewer", "creator", "editor", "deleter", "mover", "commenter", "limiter"):   # each takes a member or a group's members
         assert {"type": "group", "relation": "member"} in types["scheme"]["metadata"]["relations"][rel]["directly_related_user_types"]
     assert set(types["exit"]["relations"]) == {"taker"} and set(types["workflow"]["relations"]) == {"starter"}
     for rel in ("policy_owner", "member_admin", "break_glass"):
         assert {"type": "group", "relation": "member"} in types["organization"]["metadata"]["relations"][rel]["directly_related_user_types"]
     assert "type role" not in AUTHZ_MODEL_DSL and "data_class" not in AUTHZ_MODEL_DSL and "type group" in AUTHZ_MODEL_DSL
-    assert set(IMPLIED[("scheme", "viewer")]) == {"creator", "editor", "deleter", "mover", "commenter"}   # viewing is implied by the rest
+    assert set(IMPLIED[("scheme", "viewer")]) == {"creator", "editor", "deleter", "mover", "commenter"}   # viewing is implied by the rest, but for limiting
 
 
 def test_every_relation_of_the_model_is_one_the_local_authorizer_walks(hub):
