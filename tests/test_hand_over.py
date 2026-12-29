@@ -212,6 +212,10 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
     do(h, run2, "answer", "lee", {"note": "Moved"})
     room = h.create_record(lee, "Room", {"name": "Blue", "quiet": True})
     records = {r["_id"]: r for r in h.db.records.find({})}
+    for t in (first, finished):   # which workflow a ticket follows is all that is written of it: the same one, by the name it has now
+        r = records[f"Ticket/{t['id']}"]
+        assert r["workflow"] == r["data"]["meta"]["workflow"] == "north-desk-ticket"
+        r["workflow"] = r["data"]["meta"]["workflow"] = "desk-ticket"
     versions = {r["_id"]: r for r in h.db.record_versions.find({})}
     tickets = {"record": {"$regex": "^Ticket/"}}
     runs = h.db.runs.count(tickets)
@@ -223,7 +227,7 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
     for h in (h, Hub(state)):   # in the process that upgraded, and once Nova is started again
         assert h.pack_problem is None and h.module_problems == {} and h.names_not_given() == []
         assert h.installed_modules() == ["rooms", "desk"]
-        assert {r["_id"]: r for r in h.db.records.find({})} == records   # not one record written
+        assert {r["_id"]: r for r in h.db.records.find({})} == records   # nothing else, and no new version
         assert {r["_id"]: r for r in h.db.record_versions.find({})} == versions
         assert h.db.runs.count(tickets) == runs == 2   # and nothing started again on a finished one
         assert h.verify()["problems"] == []
