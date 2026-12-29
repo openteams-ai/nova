@@ -1213,6 +1213,19 @@ class Viewer:
             self._items[item_id] = _sees_all(self.me) or bool(run) and self.hub.engine.open_to(self.me, row, run, self.reach())
         return self._items[item_id]
 
+    def work_ahead(self, evs: list[dict]) -> None:
+        """Before a page of events is told: the work items they are about, the runs of those and of the events, and the records those walk, each
+        read in one query, as every one of them is asked of (``item_open``, ``run``)."""
+        if not self.me or _sees_all(self.me):
+            return
+        db = self.hub.db
+        ids = {s[5:] for e in evs if (s := str(e.get("subject") or "")).startswith("item:")} - self._items.keys()
+        items = db.items.prefetch(sorted(ids)) if ids else []
+        of = {r["run_id"] for r in items or () if r} | {e["run_id"] for e in evs if e.get("run_id")}
+        runs = db.runs.prefetch(sorted(of - self._run_rows.keys())) if of else []
+        if refs := {r["record"] for r in runs or () if r and "/" in str(r.get("record") or "")}:
+            db.records.prefetch(sorted(refs))
+
     def event(self, ev: dict) -> dict:
         """The event with record content replaced by a note when the member may not read it, and a work item it is about that is
         not theirs to open by no more than that it is one (``item_open``)."""
@@ -1425,6 +1438,7 @@ class Viewer:
         event about a record the member may not open (a scope they are not in, a type they do not read) is left out, not
         stubbed; the policy owner, who audits the whole track, is shown them all, with their content (what the data classes, and a
         subject's directive, keep from them is kept all the same)."""
+        self.work_ahead(evs)
         return [self.event(e) for e in evs if self._told(e)]
 
     def _told(self, ev: dict) -> bool:
@@ -1436,6 +1450,7 @@ class Viewer:
         out, before = [], None
         for _ in range(self.LOOKED):
             evs = self.hub.track.list(limit=limit, before=before, **which)
+            self.work_ahead(evs)
             out += [e for e in evs if self._told(e)]
             if len(out) >= limit or len(evs) < limit:
                 break

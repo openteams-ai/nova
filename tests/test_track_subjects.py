@@ -4,12 +4,15 @@ link, on the track, a member's page, an event's causes, the access report and th
 (tests/test_limits.py)."""
 import json
 import re
+from collections import Counter
 
 import pytest
 
 from conftest import M, run_on
+from dmstree import doc, open_run, ref
 from nova.limits import SEE
 from nova.live import live_of
+from nova.visibility import Viewer
 from nova.web.server import App
 from test_limits import NOVA, yard  # noqa: F401 - yard is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -80,3 +83,69 @@ def test_how_a_record_was_reached_names_the_work_only_to_whoever_may_open_it(yar
     for how in hows:
         assert App(h)._how(how, M(h, "rana")) == f"In {HIDDEN}", how
         assert "href=" in App(h)._how(how, sam) and "may not see" not in words(how, sam), how
+
+
+def _queries(h, monkeypatch, ask) -> Counter:
+    """What ``ask`` asks of the database, by collection and kind of question."""
+    from nova import restrictions
+    monkeypatch.setattr(restrictions, "_TTL", float("inf"))   # (read again every couple of seconds of real time: not between two counts)
+    ask()
+    asked, kind = Counter(), type(h.db.items.c)
+    with monkeypatch.context() as m:
+        for name in ("find", "aggregate", "count_documents"):
+            real = getattr(kind, name)
+            m.setattr(kind, name, lambda self, *a, _real=real, _name=name, **k: (asked.update([(self.name, _name)]), _real(self, *a, **k))[1])
+        ask()
+    return asked
+
+
+def _worked_on(h, at, n: int, start: int = 0) -> None:
+    """Sam takes and gives back the work on ``n`` new documents."""
+    sam = M(h, "sam")
+    for k in range(start, start + n):
+        item = open_run(h, "dms-document", ref(doc(h, "sam", f"Zephyr, page {k}", at["level 7"])))["item"]
+        h.engine.claim(sam, item)
+        h.engine.release(sam, item)
+
+
+@pytest.mark.parametrize("path", ["/api/events?actor=sam", "/track?actor=sam"])
+@pytest.mark.parametrize("close", [None, _private])
+def test_a_long_track_asks_the_database_no_more_than_a_short_one(yard, server, monkeypatch, path, close):  # noqa: F811
+    h, at = yard
+    if close:
+        close(h, at)
+    rana = token(h, "rana")
+    _worked_on(h, at, 2)
+    few = _queries(h, monkeypatch, lambda: call(server, "GET", path, rana))
+    _worked_on(h, at, 10, 2)
+    many = _queries(h, monkeypatch, lambda: call(server, "GET", path, rana))
+    assert many.total() <= few.total() + 2, {k: (few[k], n) for k, n in many.items() if n > few[k]}
+
+
+def test_what_the_events_answered_is_read_for_all_of_them_at_once(yard, monkeypatch):  # noqa: F811
+    """Also where that was about other work than the page's own events are."""
+    h, at = yard
+    _worked_on(h, at, 12)
+    took = [e["seq"] for e in h.track.list(actor="sam", limit=200) if e["action"] == "item.claimed"]
+    made = next(e for e in h.track.list(actor="sam", limit=200) if e["action"] == "record.created")
+    page, rana = [{**made, "cause": seq} for seq in took], M(h, "rana")
+    said = App(h)._events(page, rana)
+    assert len(took) == 12 and said.count("<a href=\"/items/") == 12
+
+    def ask(evs):
+        with h.db.reads_once():
+            App(h)._events(evs, rana)
+    few, many = _queries(h, monkeypatch, lambda: ask(page[:2])), _queries(h, monkeypatch, lambda: ask(page))
+    assert many.total() <= few.total() + 2, {k: (few[k], n) for k, n in many.items() if n > few[k]}
+
+
+def test_a_reader_s_events_are_read_ahead_as_they_are_looked_through(yard, monkeypatch):  # noqa: F811
+    """One who does not audit the track is told only of some, so each is asked of first (``Viewer.latest``)."""
+    h, at = yard
+    _worked_on(h, at, 12)
+
+    def ask(limit):
+        with h.db.reads_once():
+            Viewer(h, M(h, "jo")).latest(limit, actor="sam")
+    few, many = _queries(h, monkeypatch, lambda: ask(2)), _queries(h, monkeypatch, lambda: ask(24))
+    assert many.total() <= few.total() + 2, {k: (few[k], n) for k, n in many.items() if n > few[k]}

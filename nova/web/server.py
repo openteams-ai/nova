@@ -4256,13 +4256,14 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def _cause_words(self, me: dict, seq, memo: dict) -> str:
         """The event something answered, in words: what happened and what it was about (a step, a work item, a record),
-        the what linked to that event. Nothing of an event this member may not see."""
+        the what linked to that event. Nothing of an event this member may not see. ``memo``: ``_events``' own, with the ``viewer`` of the
+        page and the ``causes`` of its events, by seq."""
         if not seq:
             return ""
         key = ("cause", seq)
         if key not in memo:
-            row = self.hub.track.get(seq)
-            seen = Viewer(self.hub, me).events([row]) if row else []
+            row = memo["causes"].get(seq)
+            seen = memo["viewer"].events([row]) if row else []
             if not seen:
                 memo[key] = '<span class="muted">something you may not see</span>' if row else ""
             else:
@@ -4290,7 +4291,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if kind == "item" and not rest:   # not theirs to open (``Viewer.event``)
             return f'<span class="muted">{self.NOT_THEIRS}</span>'
         if kind == "item":
-            row = self.hub.db.items.find_one({"_id": rest}, fields=["title"])
+            row = self.hub.db.items.get(rest)
             if row and row.get("title"):
                 return f'<a href="/items/{e(rest)}">{e(row["title"])}</a>'
         ref = self._ref_html(me, subject)
@@ -6287,8 +6288,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     def _events(self, events, me, raw: bool = True) -> str:
         """The track as a table; ``raw`` (policy owners reading the whole track) adds each event's data as written,
         folded under Details: a member's own page tells what each event did in words, never as JSON."""
-        rows, who, memo = [], {}, {}
-        for ev in Viewer(self.hub, me).events(events):
+        viewer = Viewer(self.hub, me)
+        told = viewer.events(events)
+        # what each of them answered, and the work that was about, read in one query each for the page
+        causes = [r for r in self.hub.db.events.get_many({ev["cause"] for ev in told if ev["cause"]}) if r]
+        viewer.work_ahead(causes)
+        rows, who, memo = [], {}, {"viewer": viewer, "causes": {r["seq"]: r for r in causes}}
+        for ev in told:
             if ev["actor"] not in who:  # one look-up per member on the page, not one per event
                 who[ev["actor"]] = self.who(ev["actor"])
             signed = self._signed_badge(ev)
