@@ -5125,7 +5125,8 @@ def reopened_words(rt: RecordType, st) -> str:
     ways = reopened_by(rt, st)
     cancel = f"once its work is cancelled (back to {' or '.join(ways['cancelled'])})" if ways["cancelled"] else ""
     if ways["hand"]:
-        return f"{' or '.join(ways['hand'])} to change it."
+        named = " or ".join(ways["hand"])
+        return f"Select {named} first." if "change" in named.casefold() else f"{named} to change it."   # (a move called Change it)
     if ways["workflow"]:
         # not the move's name: it is the workflow's, and no one is offered it here, so a page that named it would
         # tell a person of something they cannot do

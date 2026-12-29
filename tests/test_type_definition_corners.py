@@ -135,6 +135,8 @@ def test_a_locked_record_that_only_moves_on_says_it_is_not_reopened_and_names_th
     assert schema.reopened_words(rt, "retired") == "It is kept as it is."
     back = LOCKED.replace('from = ["approved"]\nto = "retired"', 'from = ["approved"]\nto = "draft"')
     assert schema.reopened_words(schema.parse(back), "approved") == "Retire to change it."
+    named = schema.parse(back.replace('label = "Retire"', 'label = "Change it"'))
+    assert schema.reopened_words(named, "approved") == "Select Change it first."
 
 
 def test_a_member_field_is_said_to_the_member_it_names_as_they_would_say_it_of_themselves():
