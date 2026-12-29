@@ -2806,9 +2806,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         hub = self.hub
         if not (hub.is_policy_owner(me) or hub.can(me, "member_admin", "organization:main")):
             return ""
+        novas = "|".join([GROUP_TYPE, MEMBER_TYPE, *hub.setup_types()])   # the records an organization has before anyone uses it
         if (len([m for m in hub.members("person") if m["status"] == "active"]) > 1 or hub.db.runs.count({})
-                or hub.db.events.count({"action": "record.created",
-                                        "subject": {"$not": {"$regex": f"^({GROUP_TYPE}|{MEMBER_TYPE})/"}}})):   # the records Nova keeps itself are no use
+                or hub.db.events.count({"action": "record.created", "subject": {"$not": {"$regex": f"^({novas})/"}}})):
             return ""
         return ('<section class="card get-set-up" aria-labelledby="set-up-h"><h2 id="set-up-h">Get set up</h2>'
                 '<p>This organization is new. Start here:</p><ul class="plain">'
