@@ -171,8 +171,8 @@ def release(h, ref, author, controller):
 
 def company_documents(h, author="priya", controller="ethan"):
     """The invented company's documents (``COMPANY_DOCUMENTS``) written and released, unless the firm already has documents of
-    its own: what the analyst draws on, as a person would have loaded them."""
-    if [d for d in h.records.search("Document", limit=None) if d.get("status") == "released"]:
+    its own (what a template holds is released too, and is none of them): what the analyst draws on, as a person would have loaded them."""
+    if [d for d in h.without_patterns(h.records.search("Document", limit=None)) if d.get("status") == "released"]:
         return
     for title, body in COMPANY_DOCUMENTS.items():
         release(h, write_doc(h, author, title, body), author, controller)

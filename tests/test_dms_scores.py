@@ -9,7 +9,7 @@ import pytest
 from conftest import M, tree_org
 from nova import reach as reachmod
 from dmslib import filecomments
-from dmstree import NOVA, decide, doc, in_force, read, ref, release, space, template
+from dmstree import NOVA, decide, doc, in_force, read, ref, release, release_contents, space, template
 from test_dms_fill_comments import attach
 from test_dms_required_fields import dlib, docs_of, file_of
 from test_dms_templates import document_xml, dotx, para, sdt
@@ -453,6 +453,7 @@ def test_the_cards_stay_until_the_type_in_force_has_the_fields_and_an_older_scor
     assert "<h2>Score</h2>" in html and "<h2>Suggestions</h2>" in html
     h.upgrade_state = {}
     assert S.upgrade_fields(h, NOVA) is None                                                              # it waits for the type
+    release_contents(h, pkg)                                                                              # its approval waits for each document in it (#76)
     h.update_record(M(h, "sam"), pkg, {"status": "review"})
     decide(h, pkg, "approve", workflow="dms-package")
     h.records.rank({pkg: {"in": read(h, pkg)["owned_by"]["reference"], "at": "m"}})                       # somebody put it in order where it is
