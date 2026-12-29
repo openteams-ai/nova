@@ -402,6 +402,13 @@ def web_roles_of(pack) -> frozenset:
                      for r in m.get("roles") or [])
 
 
+def groups_for_agents(pack) -> frozenset:
+    """The groups the modules that run here name as for agents only (``needs_groups``). The organization puts its agents in them one at a
+    time, so a step whose group has none yet waits, and nothing is wrong with its workflow."""
+    return frozenset(g["id"] for m in getattr(pack, "modules", None) or () for g in getattr(m, "needs_groups", None) or ()
+                     if g.get("agents_only"))
+
+
 # ``OUTSIDE`` and ``UNREAD`` are tables of a part's pack.py, and its code does not always run where the checks do (a
 # hub opens with the organization's code not run until it is reviewed; a plan reads a module it has not reviewed). So the
 # checks read two kinds of table: those the code made when it ran (``pack.outside``, ``pack.unread``), and those it
@@ -863,8 +870,9 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
             problems.append(f"{at}: an agent reads outside words here, so it is a plain skill step: no block and no "
                             f"for_each")
         # who could take it: a group a web agent is in now, or one the organization's files put a web agent in that is not made
-        # yet (its agents are made one at a time). This sentence alone counts those; what is outside work goes by ``web_roles``
-        if w.internet and not set(w.takers) & (set(web_roles) | web_roles_of(pack)):
+        # yet (its agents are made one at a time), or one a module names for agents. This sentence alone counts those; what is
+        # outside work goes by ``web_roles``
+        if w.internet and not set(w.takers) & (set(web_roles) | web_roles_of(pack) | groups_for_agents(pack)):
             problems.append(f"{at}: names internet, but no agent with internet access is in a group that takes it")
         for name in w.internet:
             if name.startswith("mcp:") and name[4:] not in servers:
@@ -1070,7 +1078,7 @@ def checked(hub, wf, web_roles=None) -> list[str]:
     roles = frozenset(web_roles if web_roles is not None else hub.web_roles())
     states = states_for(hub, wf, roles)   # a type's lifecycle changes by a reviewed version: it is part of the key
     key = (hashlib.sha256((wf.source or f"{wf.id}\n{wf.steps!r}\n"
-                          + json.dumps(wf.shape, sort_keys=True, default=str)).encode()).hexdigest(), roles, web_roles_of(pack), tuple(sorted(outside_of(pack))),
+                          + json.dumps(wf.shape, sort_keys=True, default=str)).encode()).hexdigest(), roles, web_roles_of(pack) | groups_for_agents(pack), tuple(sorted(outside_of(pack))),
            json.dumps(unread_of(pack), sort_keys=True, default=str),
            tuple(m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])), tuple(sorted(states)))
     got = _CHECKED.get(key)

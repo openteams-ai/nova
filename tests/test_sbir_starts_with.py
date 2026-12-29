@@ -2,11 +2,13 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from builders.sbir import sbir_code
 from conftest import M, private_to
+from nova import web_access
 from nova.hub import Invalid
 from test_module_starts_with import INSTALLER, _install, _lists, hub  # noqa: F401 - hub is the fixture
 
@@ -42,3 +44,20 @@ def test_a_group_of_another_kind_than_the_module_needs_is_refused(hub):  # noqa:
     _install(hub, "dms")
     with pytest.raises(Invalid, match="another kind"):
         _install(hub, "sbir")
+
+
+def test_the_agents_are_put_in_their_groups_one_at_a_time(hub):  # noqa: F811
+    """The analyst's group and the researcher's have work that reads the web in one workflow. The first agent finds the other group empty."""
+    _install(hub, "dms", "sbir")
+    names = ("reader", "searcher")
+    with hub.db:
+        for mid in names:
+            hub._create_member(INSTALLER, {"id": mid, "kind": "agent", "name": mid.title() + " agent", "sponsor": "olivia-owner", "roles": []})
+    hub.pack.internet = {"agents": list(names), "allow_domains": [], "search": {"provider": "none"}, "mcp": [
+        {"id": "public-data", "title": "Public data", "transport": "stdio", "command": ["none"], "tools": ["find"], "agents": list(names)}]}
+    batch = hub.workflow("sbir-batch")[0]
+    for mid, group in zip(names, ("sbir-analyst", "sbir-researcher")):
+        hub._refuse_web_roles(M(hub, mid), [group])
+        assert web_access.checked(hub, batch, {group}) == []
+    bare = SimpleNamespace(**{**vars(hub.pack), "modules": []})   # a group no module names for agents, with nobody in it, is still said
+    assert any("no agent with internet access is in a group" in p for p in web_access.work_problems(batch, {"sbir-analyst"}, bare))
