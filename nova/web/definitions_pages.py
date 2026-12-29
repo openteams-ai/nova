@@ -169,10 +169,12 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 f'<th scope="col">{"What it asks" if kind == "gate" else "What it has"}</th>'
                 f'{'<th scope="col">Used on</th>' if kind == "gate" else ""}<th scope="col">Active</th><th scope="col">From</th></tr></thead>'
                 f'<tbody>{"".join(rows)}</tbody></table></div>')
-        body += self._drafts_list(me, kind) + (self.not_used_list(req, kind) if kind in ("type", "view") else "")
+        body += self._drafts_list(me, kind) + (self.views_in_spaces(me) if kind == "view" else "")
+        body += self.not_used_list(req, kind) if kind in ("type", "view") else ""
         structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""
-        new = kind != "view" or hub.view_change_refusal(me, None, "create") is None
-        structure += self.view_file_form() if kind == "view" and new else ""
+        whole = kind == "view" and hub.view_change_refusal(me, None, "create") is None
+        new = kind != "view" or whole or bool(hub.spaces_to_edit(me))   # (who makes none for the organization is asked for a space)
+        structure += self.view_file_form() if whole else ""
         return self.layout(req, title, body, actions=structure + (f'<a class="btn primary" href="/define/{kinds}/new">'
                                                                   f'New {e(noun)}</a>' if new else ""))
 
@@ -845,8 +847,12 @@ class DefinitionPages(DraftPages, SetupFlowPages):
             did = setup_flow.FLOW
             if source is None and req["query"].get("as") != "json":
                 return self.page_setup_flow_edit(req)
+        space = None
         if kind == "view":
-            now = self._view_to_change(req["me"], did)
+            space = self.view_space_asked(req, did)
+            if where := self.view_where(req, did, space):
+                return where
+            now = self._view_to_change(req["me"], did, space)
             in_force = now.source if now else None
         else:
             in_force = self._in_force(kind, did)
@@ -874,7 +880,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                   f'data-check="/api/define/{kinds}/check" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
                   f'data-checked="1">{self._check_status(kind, source)}</div>'
-                  + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "")
+                  + (f'<input type="hidden" name="did" value="{e(did)}">' if did else f'<input type="hidden" name="space" value="{e(space)}">' if space else "")
                   + (self.view_version_field(did) + f'<label>What changes and why<input name="note" value="{e(note)}"></label>' if kind == "view" else
                      f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>') +
                   f'<div class="actions"><button class="primary">{"Save" if kind == "view" else "Propose"}</button>{self._keep_button(kind)}{to_form}</div></form>')

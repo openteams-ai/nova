@@ -1,0 +1,62 @@
+"""A view of a space made where a person is (tests/test_space_views.py), in headless Chrome over the running app: from the space's page to the
+editor and back to the new tab, at a desktop's width and at a phone's.
+
+Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
+
+import contextlib
+import json
+import threading
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from chrome_helper import chrome_tab
+from nova.web.server import App, make_handler
+from test_change_in_place_in_browser import sideways
+from test_view_records import spaces, workshop  # noqa: F401 - fixtures
+from test_workflow_editor_in_browser import Driven
+
+pytestmark = pytest.mark.integration   # it needs a browser
+
+KIND = """(() => { const s = [...document.querySelectorAll("#dz-panel select")].find((s) => [...s.options].some((o) => o.value === "Document"));
+  s.value = "Document"; s.dispatchEvent(new Event("change", { bubbles: true })); })()"""
+MAIN = "document.querySelector('main').textContent"
+
+
+@contextlib.contextmanager
+def opened(hub, path, window):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", "rana"), window=window) as (chrome, tab, _):
+            yield Driven(chrome, tab)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+@pytest.mark.parametrize("window", [(1280, 900), (390, 844)])
+def test_a_view_is_made_from_the_space_s_page_and_is_a_tab_of_it(spaces, window):  # noqa: F811
+    h, manual, _ = spaces
+    with opened(h, f"/records/{manual}", window) as d:
+        d.click("a.tab-new")
+        d.chrome.event("Page.loadEventFired")
+        d.until("document.querySelector('#dz-title') && window.PH")
+        assert "it lists what is kept there" in d.run(MAIN) and not d.run("!!document.querySelector('#dz-nav')")   # it is in no sidebar
+        d.click("#dz-title")
+        d.type("Kept here")
+        d.click('#dz-palette [data-kind="table"]')
+        d.run(KIND)
+        d.until("document.querySelector('#dz-canvas').textContent.includes('In Manual')")   # the preview is of this space already
+        assert "In Hidden plans" not in d.run("document.querySelector('#dz-canvas').textContent") and sideways(d) <= 0
+        d.click("#dz-propose button.primary")
+        d.chrome.event("Page.loadEventFired")
+        assert d.run("location.search") == "?tab=view-kept-here"
+        said = d.run(MAIN)
+        assert "In Manual" in said and "In Hidden plans" not in said and "Some records may not be shown." in said and sideways(d) <= 0
+        assert d.run("document.querySelector('nav.tabs a[aria-current]').textContent").startswith("Kept here")
+        d.click(".view-acts form[action$='/earlier'] button")   # before the one there was
+        d.chrome.event("Page.loadEventFired")
+        assert not d.run("!!document.querySelector(\".view-acts form[action$='/earlier']\")")
+    assert [v.title for v in h.views_of_space(h.member("rana"), manual)] == ["Kept here", "Documents of Manual"]
+    assert json.loads(h.view("kept-here").source)["widget"][0]["type"] == "Document"

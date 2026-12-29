@@ -8585,13 +8585,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def linked(self, member: dict, ref: str) -> list[dict]:
         """Records that point at this one, that the member may read and reach: (rel, ref). One out of their reach
-        under scopes is not among them, nor counted; nor is one put aside."""
+        under scopes is not among them, nor counted; nor is one put aside. A space's views are the tabs of its page
+        (``views_of_space``), not records linked to it."""
         out, reach = [], self.reach(member)
         rows = self.db.links.find({"to_ref": ref}, sort=[("from_ref", ASC), ("rel", ASC)])
         gone = self.gone_among(r["from_ref"] for r in rows)
         for r in rows:
             t = r["from_ref"].split("/")[0]
             rt = self.record_type(t)
+            if t == self.view_type() and r["rel"] == "space":
+                continue
             if rt and r["from_ref"] not in gone and self.allowed(member, "view", ("scheme", rt.data_class)) and not reach.keeps_from(r["from_ref"]):
                 out.append({"rel": r["rel"], "ref": r["from_ref"], "hand": bool(r.get("hand"))})
         return out

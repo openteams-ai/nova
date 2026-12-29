@@ -284,6 +284,25 @@ def test_a_view_says_the_new_name_wherever_it_named_the_type_and_shows_the_same(
         kept(hub, "seen", json.loads(hub.view("seen").source)["widget"])   # and it may be saved again as it is
 
 
+def test_a_search_in_a_view_names_the_type_as_it_is_now(tmp_path, mods):
+    """By its id, which the view's record has rewritten; by its plural it is found as it was written (``Hub.types_called``)."""
+    files_one(mods, plural="Hide-outs")
+    h = organization(tmp_path)
+    fill(h)
+    asks = lambda den: [f"type = {den} AND colour = red ORDER BY name", f'type in ("hide-outs", Tag) AND (key is not empty OR type = {den})']  # noqa: E731
+    kept(h, "asked", [{"kind": "table", "title": f"Den {n}", "type": "Record", "query": q, "columns": ["title"]} for n, q in enumerate(asks("Den"))])
+
+    def seen(hub) -> list:
+        return [(w["title"], w["total"], w.get("note"), sorted(r["id"] for r in w["rows"])) for w in views.compute(hub, M(hub, "lee"), hub.view("asked"))]
+    was = seen(h)
+    assert [w[1] for w in was] == [3, 4]
+    to_two(mods)
+    upgrade(h)
+    for hub in (h, Hub(tmp_path / "state")):
+        assert seen(hub) == was and hub.record_type("Room").plural == "Rooms"
+        assert [w["query"] for w in json.loads(hub.view("asked").source)["widget"]] == asks("Room")
+
+
 def test_a_view_of_a_renamed_type_with_no_record_says_the_new_name_though_another_type_has_some(tmp_path, mods):
     h = organization(tmp_path)
     lee = M(h, "lee")

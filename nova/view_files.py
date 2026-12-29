@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import definitions, expr, person_paths, remarks, schema
+from . import definitions, expr, person_paths, query, remarks, schema
 from .workflows import DefinitionError
 
 MAX_BYTES = 256 * 1024
@@ -37,6 +37,13 @@ def _inside(hub, part, rtype, at: str, out: list[str], key: str = "") -> None:
         out.append(f"{at}: a link leads to {part!r}, the page of one record here")
     elif isinstance(part, str) and key == "picture":
         out.append(f"{at}: it shows the picture {part!r}, which is one record here")
+    elif isinstance(part, str) and key == "query":
+        try:
+            q = query.parse(part)
+        except query.QueryError:
+            return   # said when the view is read
+        kinds = [_kind_called(hub, t) for t, _ in q.types] or [None]
+        out += [f"{at}: query: it names {x!r}, which is one record or person here" for rt in kinds for x in _said(hub, q.ast, rt, search=True)]
     elif isinstance(part, str) and key in CONDITIONS:
         try:
             node = expr.Parser(part).parse()
@@ -45,20 +52,28 @@ def _inside(hub, part, rtype, at: str, out: list[str], key: str = "") -> None:
         out += [f"{at}: {key}: it names {x!r}, which is one record or person here" for x in _said(hub, node, hub.record_type(rtype) if isinstance(rtype, str) else None)]
 
 
-def _said(hub, node, rt) -> list[str]:
-    """The records and people a parsed condition over records of ``rt`` compares with."""
+def _kind_called(hub, text: str):
+    low = text.lower()
+    return next((rt for t, rt in hub.record_types().items() if low in (t.lower(), str(rt.label).lower(), str(rt.plural).lower())), None)
+
+
+def _said(hub, node, rt, search: bool = False) -> list[str]:
+    """The records and people a parsed condition over records of ``rt`` compares with. ``search``: it is a search's, which
+    says a field by its name alone (``who``, not ``record.who``)."""
     if isinstance(node, list):
-        return [x for n in node for x in _said(hub, n, rt)]
+        return [x for n in node for x in _said(hub, n, rt, search)]
     if not isinstance(node, tuple) or not node:
         return []
+    if node[0] == "folder":   # a search's "under" and "in folder"
+        return [node[2]]
     if node[0] != "cmp":
-        return [x for n in node[1:] for x in _said(hub, n, rt)]
+        return [x for n in node[1:] for x in _said(hub, n, rt, search)]
     sym, a, b = node[1:]
     if a[0] == "lit":
         a, b = b, a
     words = [n[1].strip() for n in (b[1] if b[0] == "list" else [b]) if isinstance(n, tuple) and n[0] == "lit" and isinstance(n[1], str) and n[1].strip()]
-    asks = sym == "under" or a[0] == "path" and _points(hub, rt, a[1].partition(".")[2])
-    return [x for x in words if asks or _is_one(hub, x)] + _said(hub, a, rt)
+    asks = sym == "under" or a[0] == "path" and _points(hub, rt, a[1] if search else a[1].partition(".")[2])
+    return [x for x in words if asks or _is_one(hub, x)] + _said(hub, a, rt, search)
 
 
 def _points(hub, rt, path: str) -> bool:

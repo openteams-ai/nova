@@ -164,7 +164,8 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 - `propose_change` takes the same and a short `note`, and proposes it. It answers with the version, the diff and the link
   to the version's page in Nova. `list_my_proposals` gives the person's own, with their status.
 - **A view needs no approval** ([A view](customizing.md#a-view)): `propose_change` saves it, as that person may change it, and it is in
-  force at once. Its history says that a model wrote it in the chat. The tool asks the model to show the diff first.
+  force at once. Its history says that a model wrote it in the chat. The tool asks the model to show the diff first. For a new view of a space,
+  `space` names the space, and the person must be one who may edit it.
 - **Several definitions as one change.** A new record type and the workflow that moves it need each other, and so do a
   type and a workflow when a field both use is renamed. `check_change` and `propose_change` take the others in
   `together_with`: up to five more, each with its own `kind`, `id`, `ops` or `text`, and `based_on`. More than five, or a

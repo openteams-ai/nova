@@ -9,7 +9,7 @@ import pytest
 from conftest import M
 from mcp_yard import call, ok
 from nova import views as viewmod
-from nova.hub import Invalid
+from nova.hub import Invalid, member_ref
 from nova.web.server import App
 from nova.workflows import DefinitionError
 from test_pictures import CODE, Plans
@@ -132,3 +132,15 @@ def test_a_view_still_shows_a_picture_whose_type_has_another_name(boards):
     kind, rid = plan.split("/")
     boards.hub._views_say_types({kind: "Figure", "Job": "Task"})   # what a module's upgrade does after it has moved the records
     assert [w.get("picture") or (w["type"], w["title"]) for w in boards.hub.records.read("View", "morning")["widgets"]] == [f"Figure/{rid}", ("Task", plan)]
+
+
+def test_a_space_s_view_may_show_a_picture_and_is_a_tab_for_who_may_open_one(boards):
+    hub, plan = boards.hub, boards.plan(by="amara", under=boards.shut)
+    hub.authz.write([("group:document-controller", "member", member_ref("amara"))])
+    [kind], amara = hub.space_types(), M(hub, "amara")
+    space = f"{kind}/{hub.create_record(amara, kind, {**hub.space_defaults(kind), 'name': 'Works'})['id']}"
+    for vid, more in (("drawn", ()), ("both", (COUNT,))):
+        hub.save_view(amara, json.dumps({"id": vid, "title": vid.capitalize(), "widget": [boards.widget(plan), *more]}), space=space)
+    tabs = {who: {v.id for v in hub.views_of_space(M(hub, who), space)} & {"drawn", "both"} for who in ("amara", "liam")}
+    assert tabs == {"amara": {"drawn", "both"}, "liam": {"both"}}
+    assert "Load" in boards.get("amara", f"/records/{space}?tab=view-both")[1] and plan not in boards.get("liam", f"/records/{space}?tab=view-both")[1]

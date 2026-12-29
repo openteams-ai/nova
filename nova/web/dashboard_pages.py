@@ -10,6 +10,7 @@ types, workflows and roles come from the hub. Saving puts the text in force at o
 from __future__ import annotations
 
 import json
+import urllib.parse
 from html import escape as e
 
 from .. import any_record, person_paths
@@ -164,7 +165,10 @@ class DashboardPages:
     def page_dashboard_edit(self, req, did=None, *, source=None, note="", problems=None):
         if req["query"].get("as") == "toml":
             return self.page_definition_edit(req, "views", did, source=source, note=note, problems=problems)
-        now = self._view_to_change(req["me"], did)
+        space = self.view_space_asked(req, did)
+        if where := self.view_where(req, did, space):
+            return where
+        now = self._view_to_change(req["me"], did, space)
         in_force = now.source if now else None
         additions = schema.module_additions(in_force or "")
         if source is None:
@@ -180,11 +184,14 @@ class DashboardPages:
                            "locked_id": bool(did), "problems": problems or []}, default=str).replace("</", "<\\/")
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
-        text_link = f'/define/views/{e(did)}/edit?as=toml' if did else "/define/views/new?as=toml"
+        asked = f"&amp;space={e(urllib.parse.quote(space, safe=''))}" if space and not did else ""
+        text_link = f'/define/views/{e(did)}/edit?as=toml' if did else f"/define/views/new?as=toml{asked}"
+        where = (f'<p class="view-space">A view of <a href="{e(self.record_href(space))}">{e(self.hub.short_title(self.hub.records.read(*space.split("/", 1))))}</a>: '
+                 f'it lists what is kept there, at any depth, and is a tab of its page.</p>') if space else ""
         body = (
             f'<p class="muted">Place widgets on the grid and set each one up on the right. The preview uses the '
-            f'records and work you can see. Everyone who sees the view sees the change once it is saved.</p>{probs}'
-            + f'<div id="dash-editor" class="dz" data-text="{text_link}">'
+            f'records and work you can see. Everyone who sees the view sees the change once it is saved.</p>{where}{probs}'
+            + f'<div id="dash-editor" class="dz" data-text="{text_link}"{f' data-space="{e(space)}"' if space else ""}>'
             '<div class="dz-bar">'
             '<div class="seg dz-mode" role="group" aria-label="Show"><button type="button" data-mode="canvas" '
             'aria-pressed="true">Canvas</button><button type="button" data-mode="code" aria-pressed="false">Code'
@@ -203,7 +210,7 @@ class DashboardPages:
             'rows="26" spellcheck="false"></textarea></div>'
             '<form method="post" action="/define/views/design" id="dz-propose" class="dz-foot card">'
             '<input type="hidden" name="source">' + self.view_version_field(did)
-            + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "")
+            + (f'<input type="hidden" name="did" value="{e(did)}">' if did else f'<input type="hidden" name="space" value="{e(space)}">' if space else "")
             + f'<label>What changes and why<input name="note" value="{e(note)}"></label>'
             '<div class="actions"><button class="primary">Save</button>'
             f'<a class="btn subtle" href="{text_link}">Edit as text instead</a></div></form></div>'
@@ -212,7 +219,7 @@ class DashboardPages:
         if additions:
             body += self._module_aside(additions)
         crumbs = [("/define/views", "Views")] + ([(f"/define/views/{did}", did)] if did else [])
-        return self.layout(req, f"Design: {did}" if did else "New view", body, crumbs=crumbs)
+        return self.layout(req, f"Design: {did}" if did else "New view", body, crumbs=crumbs, actions="" if did else self.view_file_form(space or ""))
 
     def post_dashboard_save(self, req):
         self.save_view_from(req, self.page_dashboard_edit)
@@ -231,6 +238,9 @@ class DashboardPages:
         from ..hub import Invalid
         body = self.body_json(req)
         out: dict = {"problems": []}
+        space = body.get("space") if isinstance(body.get("space"), str) else None
+        if space and self.hub.view_change_refusal(req["me"], space, "create"):
+            space = None
         if isinstance(body.get("source"), str):
             source = body["source"]
             try:
@@ -253,19 +263,25 @@ class DashboardPages:
             self.hub.check_definition("view", self.hub.with_module_additions("view", source))
         except Exception as exc:  # noqa: BLE001 - every problem, in plain words
             out["problems"] = list(getattr(exc, "problems", None) or [str(exc)])
-        out["widgets"] = [self._draft_widget(req, raw, i) for i, raw in enumerate(_widgets_of(source))]
+        if space and not out["problems"]:
+            from ..view_records import data_of
+            out["problems"] = self.hub.view_problems({**data_of(source), "sidebar": None, "id": remarks.loads(source).get("id"), "space": {"reference": space}})
+        out["widgets"] = [self._draft_widget(req, raw, i, space) for i, raw in enumerate(_widgets_of(source))]
         return out
 
-    def _draft_widget(self, req, raw, i: int) -> dict:
+    def _draft_widget(self, req, raw, i: int, space: str | None = None) -> dict:
         me, hub = req["me"], self.hub
         one, wrong = viewmod.widget(raw, i)
+        if one and not wrong and space:   # what it lists there: only what is kept in the space
+            one, wrong = viewmod.widget(hub.widget_here(raw), i)
+        view = viewmod.View(id="draft", title="draft", widgets=[one], of=space.partition("/")[0] if space else None, space=space)
         if one and not wrong:
-            wrong = hub.check_view(viewmod.View(id="draft", title="draft", widgets=[one]))
+            wrong = hub.check_view(view)
         where = raw.get("where") if isinstance(raw, dict) and isinstance(raw.get("where"), str) else None
         if wrong:
             return {"problems": wrong, "where": where}
         try:
-            w = viewmod.compute(hub, me, viewmod.View(id="draft", title="draft", widgets=[one]))[0]
+            w = viewmod.compute(hub, me, view)[0]
         except Exception as exc:  # noqa: BLE001 - a draft that cannot be shown says why
             return {"problems": [f"cannot be shown yet: {getattr(exc, 'problems', None) or exc}"]}
         if w.get("absent"):

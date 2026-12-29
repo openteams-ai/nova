@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import difflib
 
-from . import acting, config_ops, mcp, remarks, setup_flow, specifications
+from . import acting, config_ops, mcp, mcp_names, remarks, schema, setup_flow, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
+from .view_records import data_of
 
 KINDS = ("type", "workflow", "view", setup_flow.KIND)
 KIND_WORDS = {"type": "record type", "workflow": "workflow", "view": "view", setup_flow.KIND: "Setup's workflow"}
@@ -54,6 +55,8 @@ CHANGE_PROPS = {"kind": KIND_PROP, "id": ID_PROP,
                              "description": "a version still waiting for approval, to build on instead of the one in force"}}
 MORE = 5  # the definitions ``together_with`` may add to the one given: what one approver can read as one change
 SET_PROPS = {**CHANGE_PROPS,
+             "space": {"type": "string", "description": "for a new view: the space (its key, its name or Type/id) it is a tab of, where it lists what is "
+                                                        "kept there. Left out, it is the whole organization's"},
              "together_with": {"type": "array", "items": mcp._obj(CHANGE_PROPS, ["kind", "id"]),
                                "description": f"up to {MORE} more definitions of the same change, each {{kind, id, ops or "
                                               f"text, based_on}} as above: checked, approved and in force all together, or "
@@ -95,7 +98,7 @@ def tools(hub, member: dict) -> list[dict]:
                         "until a second policy owner, not the person who proposed it, approves it on its page; the "
                         "answer gives the link to that page. Give ops or text, and optionally based_on and a short "
                         "note. A view needs no approval: this saves it, and it is in force at once, so show the person the diff and ask "
-                        "them first. Propose a new record type and its workflow together, in one call: one of them as the "
+                        "them first. A new view of one space (a project's tab) takes its space. Propose a new record type and its workflow together, in one call: one of them as the "
                         "change, the other in together_with, the type's workflow naming the "
                         "workflow so that new records start it. They are stored all or none, wait on one page, whose "
                         "link the answer gives, and are approved once.",
@@ -158,6 +161,10 @@ def _list(hub, member: dict, a: dict) -> dict:
                         hub.db[hub.KINDS[kind][0]].find_one({hub.KINDS[kind][1]: did, "status": "proposed"}, sort=[("version", 1)]))
         out.append({"id": did, "label": _name(hub, kind, did, shown["source"]),
                     "version": row["version"] if row else None, "waiting": _waiting(hub, kind, did)})
+    if kind == "view":   # those of the spaces they may open, each with its space
+        for r in hub.search_records(member, hub.view_type(), limit=500) if hub.view_type() else ():
+            if (space := schema.ref_of(r.get("space"))) and _row(hub, member, kind, r["id"]):
+                out.append({"id": r["id"], "label": r["name"], "version": int(r["meta"]["versionId"]), "waiting": [], "space": space})
     return {"kind": kind, "definitions": out, "_text": f"{len(out)} {KIND_WORDS[kind]}(s)"}
 
 
@@ -194,6 +201,7 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
     if (ops is None) == (text is None):
         raise Invalid("give ops (structural operations on what is in force) or text (the whole definition), one of them")
     active, under = _row(hub, member, kind, did), None
+    space = _space(hub, member, kind, a.get("space"), active)
     if based_on is not None:
         if kind == "view":
             raise Invalid("a view's change is in force once it is saved, and none is built on another: leave based_on out")
@@ -221,7 +229,21 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
         except (remarks.TextError, AttributeError) as exc:
             problems.append(f"the text is not a JSON definition: {exc}")
     return {"kind": kind, "id": did, "text": written, "problems": problems, "impact": [], "refused_at_approval": [],
-            "notes": notes, "based_on": based_on, "ops": ops, "active": active, "under": under}
+            "notes": notes, "based_on": based_on, "ops": ops, "active": active, "under": under, "space": space}
+
+
+def _space(hub, member: dict, kind: str, said, active: dict | None) -> str | None:
+    """The space a view is, or is to be, a view of; None: of the whole organization."""
+    if said and (kind != "view" or active):
+        raise Invalid("space is for a new view, the space it is a tab of: leave it out")
+    if not said:
+        return (active or {}).get("space")
+    names = mcp_names.Names(hub, member, None)
+    ref = names.record("space", str(said), hub.space_types())
+    names.done()
+    if ref.partition("/")[0] not in hub.space_types() or not hub._may_open_space(member, ref):   # (an address is taken as it is given)
+        raise NotFound(f"there is no space {said!r}")
+    return ref
 
 
 def _setup_ops(source: str, ops: list) -> str:
@@ -289,11 +311,13 @@ def _prepare(hub, member: dict, a: dict) -> dict:
         else:
             # (a view of a space the person may not open is, to them, not there)
             now = hub._def_get(kind, did) if kind != "view" or got["active"] else None
-            got["impact"] = hub.impact_of(kind, did, now, hub._def_parse(kind, written))
+            got["impact"] = hub.impact_of(kind, did, now, hub._def_parse(kind, written)) if now or not got.get("space") else \
+                [f"A new tab on the page of {hub.title(hub.records.read(*got['space'].split('/', 1)))}, for whoever may open it."]
         got["refused_at_approval"] = hub.broken_by_text(kind, did, written)
     if kind == "view" and not problems:
-        space = (got["active"] or {}).get("space")
-        problems += [why] if (why := hub.view_change_refusal(member, space, "edit" if got["active"] else "create")) else []
+        why = hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create")
+        problems += [why] if why else \
+            hub.view_problems({**data_of(written), "sidebar": None, "id": did, "space": {"reference": got["space"]}}) if got["space"] else []
     _whole_sets(hub, [got])
     return {**got, "diff": _diff(got)}
 
@@ -390,7 +414,7 @@ def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
     kind, did = got["kind"], got["id"]
     if kind == "view":
         out = hub.save_view(member, got["text"], f"From the {extra['client']} chat, written by a model" + (f": {note}" if note else ""), cause=seq,
-                            expected_version=got["active"]["version"] if got["active"] else None)
+                            expected_version=got["active"]["version"] if got["active"] else None, space=got["space"])
         return {"kind": kind, "id": did, "version": out["version"], "status": "active", "link": VIEW_PAGE.format(did), "diff": got["diff"],
                 "impact": got["impact"], "_text": f"saved the view {did}, version {out['version']}: it is in force ({VIEW_PAGE.format(did)})"}
     # never the same-meaning shortcut, even for a policy owner: whatever a chat proposes waits for a second one

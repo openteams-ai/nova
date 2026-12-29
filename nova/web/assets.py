@@ -370,7 +370,7 @@ details.break-glass{margin-top:8px}details.break-glass>summary{cursor:pointer;fo
 .break-glass-form{margin-top:8px;max-width:560px}.break-glass-form textarea{width:100%;box-sizing:border-box}
 .withheld-panel{border-left:4px solid var(--warning-icon)}tr.withheld td{color:var(--muted)}
 .note{font-size:14px;color:var(--danger-fg)}
-nav.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--border);margin:0 0 16px}nav.tabs a{padding:6px 10px;color:var(--subtle);text-decoration:none;margin-bottom:-2px;border-bottom:2px solid transparent}nav.tabs a:hover{color:var(--fg)}nav.tabs a[aria-current]{color:var(--selected-fg);border-bottom-color:currentColor;font-weight:600}.issue-side h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:16px 0 4px}.sign{font-size:14px}
+nav.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--border);margin:0 0 16px}nav.tabs a{padding:6px 10px;color:var(--subtle);text-decoration:none;margin-bottom:-2px;border-bottom:2px solid transparent}nav.tabs a:hover{color:var(--fg)}nav.tabs a[aria-current]{color:var(--selected-fg);border-bottom-color:currentColor;font-weight:600}nav.tabs .tab-new::before{content:"+ "}.view-acts{margin-top:16px;align-items:center}.q-save{margin-top:16px}.issue-side h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:16px 0 4px}.sign{font-size:14px}
 
 /* ---- tables (wrap wide ones in <div class="tablewrap">) */
 .tablewrap{--cover:var(--bg);overflow-x:auto;position:relative;max-width:100%;margin:0 0 16px;scrollbar-width:thin;
@@ -7137,10 +7137,11 @@ function dashEditor(root) {
       }, { id: "dz-title", required: true })),
       field("Id", idBox, boot.locked_id ? "A view keeps its id." : "Lower case letters, digits and dashes; it is the view's address."),
       field("Summary", input(doc.summary, (v) => set(doc, "summary", v), { id: "dz-summary" }), "A line under the title."),
-      el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-nav", checked: doc.nav !== false,
-        onchange: (ev) => set(doc, "nav", ev.target.checked ? undefined : false) }), "Show it in the sidebar"),
-      chips("Whose sidebar (none chosen: everyone's)", cat.roles.map((r) => [r.id, r.name]), doc.roles,
-        (v) => set(doc, "roles", v)),
+      ...(root.dataset.space ? [] : [  // a space's view is a tab of its page, for whoever may open the space
+        el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-nav", checked: doc.nav !== false,
+          onchange: (ev) => set(doc, "nav", ev.target.checked ? undefined : false) }), "Show it in the sidebar"),
+        chips("Whose sidebar (none chosen: everyone's)", cat.roles.map((r) => [r.id, r.name]), doc.roles,
+          (v) => set(doc, "roles", v))]),
       el("p", { class: "muted small" }, "Whoever opens it sees only the records and work they may see."));
   }
   function drawWidgetPanel(w) {
@@ -7155,7 +7156,7 @@ function dashEditor(root) {
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
       if (v !== "picture") { delete w.picture; delete w.version; } else { w.title = ""; delete w.links; delete w.empty; }
-      if (v === "links" || v === "picture") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) delete w[k];
+      if (v === "links" || v === "picture") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "query", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) delete w[k];
       for (const k of ["group_by", "lanes", "columns", "edit", "add", "sort", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) if (!has(w, k)) delete w[k];
       if (!has(w, "sort")) delete w.descending;
       if (w.kind !== "board") delete w.column;  // a board's own columns (written in the text) go with it
@@ -7165,9 +7166,9 @@ function dashEditor(root) {
     }, undefined), ks.about));
     if (w.kind === "links") return linksPanel(w);
     if (w.kind === "picture") return picturePanel(w);
-    if (ks.sources.length > 1) {
+    if (ks.sources.length > 1 && !root.dataset.space) {  // (a space holds records alone)
       panel.append(field("Shows", select_(ks.sources.map((k) => [k, spec.sources[k]]), s, (v) => {
-        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
+        for (const k of ["type", "workflow", "role", "status", "where", "filter", "query", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
         w.source = v === "records" ? undefined : v;
         if (v === "records") delete w.source;
         defaults(w); changed(); drawCanvas(); drawPanel();
@@ -7175,7 +7176,7 @@ function dashEditor(root) {
     }
     if (s === "records") {
       panel.append(field("Record type", select_(typesFor(w).map((t) => [t.id, t.label]), w.type, (v) => {
-        for (const k of ["where", "filter", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
+        for (const k of ["where", "filter", "query", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
       const tables = (typeOf(w) || {}).tables || [];
@@ -7202,6 +7203,10 @@ function dashEditor(root) {
       if (s === "items") panel.append(field("For the group", select_(cat.roles.map((r) => [r.id, r.name]), w.role,
         (v) => set(w, "role", v), "Any group")));
     }
+    if (s === "records" && (typeOf(w) || {}).kinds) panel.append(field("Advanced search", input(w.query, (v) => {
+      set(w, "query", v.trim() ? v : undefined);
+      if (w.query && w.sort) { delete w.sort; delete w.descending; drawPanel(); }
+    }, { id: "dz-query", spellcheck: "false" }), "As on the Search page: type = Task ORDER BY due. It says its own order."));
     if (has(w, "filter")) filterPanel(w);
     if (has(w, "measure") && s === "records" && !(typeOf(w) || {}).kinds) measurePanel(w);
     if (has(w, "group_by") && !(typeOf(w) || {}).kinds) {  // (a board of any type has its three columns)
@@ -7268,7 +7273,7 @@ function dashEditor(root) {
       el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-add", checked: !!w.add,
         onchange: (ev) => set(w, "add", ev.target.checked ? w.type : undefined) }), "Add records here"),
       el("p", { class: "muted small" }, "By typing a title at the end, for whoever may create one. If more is needed, only that is asked."));
-    if (has(w, "sort")) {
+    if (has(w, "sort") && !w.query) {
       const fs = fieldsOf(w).filter((f) => f.sort ?? f.filter !== false);
       const box = el("div", { class: "dz-row" },
         select_(fs.map((f) => [colKey(w, f), f.label]), w.sort, (v) => { set(w, "sort", v, true); }, "Newest first"));
@@ -7557,7 +7562,8 @@ function dashEditor(root) {
   function clean() { return JSON.parse(JSON.stringify(doc)); }
   async function post(body) {
     const r = await fetch("/api/views/draft", { method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(root.dataset.space ? { ...body, space: root.dataset.space } : body) });   // a view of a space lists what is kept there
     return r.json();
   }
   async function draft() {

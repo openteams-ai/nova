@@ -74,7 +74,7 @@ def text_of(vid: str, data: dict) -> str:
     for k in ("title", "summary", "of", "period", "lead"):
         if data.get(FIELDS[k]):
             doc[k] = data[FIELDS[k]]
-    if not data.get("sidebar") and not data.get("of"):
+    if not data.get("sidebar") and not data.get("of") and not data.get("space"):
         doc["nav"] = False
     for k in ("roles", "default_for", "widget"):
         if data.get(FIELDS[k]):
@@ -212,12 +212,35 @@ class ViewRecordsMixin:
         """The versions of a view from before views were records, newest first: read only, and never changed."""
         return self.db.view_versions.find({"view_id": vid}, sort=[("version", DESC)])
 
+    def as_in_space(self, source: str, space: str | None) -> str:
+        """The text of a space's view as it is worked out: a view of that one record, each of whose widgets lists only what is kept anywhere
+        under it. The view itself names no space, so that it says "here" of whichever it is in, and is copied to another as it is."""
+        if not space:
+            return source
+        doc = definitions.with_marked(source)
+        return remarks.dumps({**doc, "of": space.partition("/")[0], "widget": [self.widget_here(w) for w in doc.get("widget") or []]})
+
+    def widget_here(self, w):
+        """A widget of a space's view, as :meth:`as_in_space` has it."""
+        if not isinstance(w, dict) or w.get("source", "records") != "records" or w.get("kind") in viewmod.UNSOURCED:
+            return w
+        rt = self.record_type(w["type"]) if isinstance(w.get("type"), str) and w["type"] != schema.ROOT else None
+        kept = f"record.{rt.owner['field'] if rt is not None and rt.owner else 'place'} under of"
+        return {**w, "where": f"{kept} and ({w['where']})" if w.get("where") else kept}
+
+    def spaces_to_edit(self, member: dict, limit: int = 200) -> list[dict]:
+        """The spaces a member may edit, and so make views of, by name: the first ``limit`` of each type."""
+        found = [r for t in self.space_types() if self.may_read(member, t) and self.may_write(member, t)
+                 for r in self.search_records(member, t, limit=limit)]
+        return sorted((r for r in found if not self.view_change_refusal(member, f"{r['resourceType']}/{r['id']}", "create")),
+                      key=lambda r: (self.short_title(r).casefold(), r["id"])) if member.get("kind") == "person" else []
+
     def views_of_space(self, member: dict, space: str) -> list[viewmod.View]:
         """The views of one space that the member sees, in the order of its tabs; none where they may not open it."""
         if not self.view_type() or not self._may_open_space(member, space):
             return []
         rows = self.db.records.find({"view_in": space, "data.meta.deleted": None}, fields=["data"])
-        found = [self._def_of_row("view", self._view_row_of(rec)) for r in rows if (rec := self._view_in_force(r["data"]))]
+        found = [v for r in rows if (rec := self._view_in_force(r["data"])) and not viewmod.shows_nothing(self, member, v := self._def_of_row("view", self._view_row_of(rec)))]
         return sorted(found, key=lambda v: (v.tab is None, v.tab or 0, v.title.casefold(), v.id))
 
     # ------------------------------------------------------------------ who sees one, and who changes one
@@ -284,10 +307,11 @@ class ViewRecordsMixin:
         rt = self.record_type(self.view_type()) if self.view_type() else None
         groups = self.scheme_lists(rt.data_class)[action] if rt else []
         does = self.VIEW_ACTS[action]
+        there = ". You may make one in a space you may edit" if action == "create" and self._may_edit_spaces(member) else ""
         if not groups:
-            return f"a policy owner {does} views for the whole organization, until the {action.capitalize()} list of the type View names who does"
+            return f"a policy owner {does} views for the whole organization, until the {action.capitalize()} list of the type View names who does{there}"
         return f"the {self.group_words(groups)} group{'' if len(groups) == 1 else 's'} {does[:-1] if len(groups) > 1 else does} views for the whole organization: " \
-               f"the {action.capitalize()} list of the type View says who"
+               f"the {action.capitalize()} list of the type View says who{there}"
 
     VIEW_ACTS = {"create": "makes", "edit": "changes", "delete": "deletes", "move": "moves"}
 
@@ -314,8 +338,11 @@ class ViewRecordsMixin:
         and for views also when there is a type of space they may edit; each record is asked for itself (:meth:`may_on`)."""
         if rtype != self.view_type():
             return self._by_lists(member, rtype, action)
-        return self.view_change_refusal(member, None, action) is None or member.get("kind") != "agent" and any(
-            self.may_read(member, t) and self.may_write(member, t) for t in self.space_types())
+        return self.view_change_refusal(member, None, action) is None or self._may_edit_spaces(member)
+
+    def _may_edit_spaces(self, member: dict) -> bool:
+        """Whether there is a type of space a member may edit: one of its records may still not be theirs."""
+        return member.get("kind") != "agent" and any(self.may_read(member, t) and self.may_write(member, t) for t in self.space_types())
 
     def _check_view_write(self, member: dict, rt, before: dict | None, after: dict | None, moved: bool = False) -> None:
         """Asked of every write of a view's record, whichever way it comes: a page, the API, a tool, in place of the lists of its type
@@ -352,8 +379,19 @@ class ViewRecordsMixin:
             out.append("space: a view belongs to a space, and that record is none")
         if space and rec.get("of"):
             out.append("of: a view of one space is a tab on the space's own page, not on every record of a type")
+        if space and rec.get("groups"):
+            out.append("roles: whoever may open the space sees its views: they are for no groups of their own")
+        for i, w in enumerate((rec.get("widgets") or []) if space and isinstance(rec.get("widgets"), list) else [], 1):
+            if isinstance(w, dict) and w.get("kind") not in viewmod.UNSOURCED and w.get("source", "records") != "records":
+                out.append(f"widget {w.get('title') or i}: a view of a space lists the records kept in it: work, runs and signatures are for a view of the "
+                           "whole organization")
+            elif isinstance(w, dict) and (rt := self.record_type(w["type"]) if isinstance(w.get("type"), str) else None) and not rt.owner and rt.id != schema.ROOT:
+                out.append(f"widget {w.get('title') or i}: {schema.a_an(schema.mid_sentence(rt.label))} is kept in no space, so a view of one has none to list")
+        text = text_of(str(rec.get("id") or "a-new-view"), rec)
         try:
-            viewmod.parse(text_of(str(rec.get("id") or "a-new-view"), rec), self)
+            if space and not out:   # as it is written first, so that what is wrong is said of that
+                viewmod.parse(text)
+            viewmod.parse(self.as_in_space(text, space if not out else None), self)
         except DefinitionError as exc:
             out += exc.problems
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed
@@ -378,6 +416,8 @@ class ViewRecordsMixin:
             raise Invalid("this organization keeps no views")
         data, ref = data_of(source), self.view_ref(v.id)
         rec = self.records.read(*ref.split("/", 1))
+        if space or rec is not None and rec.get("space"):
+            data.pop("sidebar", None)   # it is found on its space's page
         if rec is not None and (of := schema.ref_of(rec.get("space"))) and not self._may_open_space(member, of):   # nor is there more to say of it
             raise Invalid(f"the id {v.id} is taken: give the view another one")
         if rec is None:
@@ -389,6 +429,34 @@ class ViewRecordsMixin:
             out = self.update_record(member, ref, {**gone, **data}, comment=note or None, cause=cause,
                                      expected_version=None if expected_version is None else str(expected_version))
         return {"view_id": v.id, "version": int(out["meta"]["versionId"]), "ref": ref, "made": rec is None}
+
+    def copy_view(self, member: dict, vid: str, space: str) -> dict:
+        """A view made again in a space: a new view there, that lists what is kept there. The one it came from stays as it is."""
+        from .hub import Denied, NotFound
+        v = self.view(vid)
+        if v is None or self.view_out_of_sight(member, v):
+            raise NotFound(f"there is no view {vid}")
+        if why := self.view_refusal(member, v):
+            raise Denied(why)
+        doc = definitions.own_data(v.source)
+        for k in ("roles", "nav", "of", "lead", "default_for"):   # of the whole organization's own
+            doc.pop(k, None)
+        return self.save_view(member, remarks.dumps({**doc, "id": self.free_view_id(v.id)}), f"A copy of “{v.title}”", space=space)
+
+    def move_view(self, member: dict, vid: str, by: int) -> None:
+        """A space's view goes one place back (-1) or on (1) among the tabs of its space."""
+        from .hub import NotFound
+        v = self.view(vid)
+        if v is None or not v.space or self.view_out_of_sight(member, v):
+            raise NotFound(f"there is no view {vid} of a space")
+        order = [x.id for x in self.views_of_space(member, v.space)]
+        at = order.index(vid)
+        to = min(max(at + by, 0), len(order) - 1)
+        order.insert(to, order.pop(at))
+        with self.db:
+            for n, x in enumerate(order, 1):
+                if (self.records.read(self.view_type(), x) or {}).get("tab") != n:
+                    self.update_record(member, self.view_ref(x), {"tab": n}, comment="Its place among the tabs")
 
     # ------------------------------------------------------------------ what modules ship
     def _view_files(self, part) -> dict[str, dict]:
@@ -446,8 +514,8 @@ class ViewRecordsMixin:
 
     def _views_say_types(self, pairs: dict[str, str]) -> None:
         """Record types a module renamed (``{old: new}``), said by the views where they stand now, by the rule every definition goes by
-        (``type_handover.renamed_data``): wherever one stands as a whole word (a type, a condition, what is added, a link, a picture's
-        address), but not in words for people."""
+        (``type_handover.renamed_data``): wherever one stands as a whole word (a type, a condition, a search, what is added, a link, a
+        picture's address), but not in words for people. (One that a search calls by its label is found by it: ``Hub.types_called``.)"""
         if not (tid := self.view_type()):
             return
         files = {field: k for k, field in FIELDS.items()}   # (a view's file says in ``title`` what its record says in ``name``)

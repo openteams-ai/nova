@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import difflib
 import html
+import urllib.parse
 
-from .. import definitions, remarks
+from .. import definitions, query, remarks, schema
 from ..hub import Conflict, Denied, Invalid, NotFound
 from ..view_records import is_view_type
-from .records_pages import Download, multipart
+from .records_pages import REQ, Download, multipart
 
 e = html.escape
 
@@ -20,6 +21,8 @@ class ViewPages:
 
     def view_routes(self, R):   # before the definitions' own
         R("POST", r"/define/views/(?P<vid>[\w-]+)/(?P<ver>\d{1,9})/(?P<verb>back|take|drop)", self.post_view_version)
+        R("POST", r"/views/from-search", self.post_view_from_search)
+        R("POST", r"/views/(?P<vid>[\w-]+)/(?P<verb>earlier|later|copy)", self.post_space_view)
         R("GET", r"/define/views/(?P<vid>[\w-]+)/file", self.page_view_file)
         R("POST", r"/define/views/from-file", self.post_view_file)
 
@@ -27,11 +30,11 @@ class ViewPages:
         """The view as it is now, for whoever may see it. NotFound for none, and in the same words for one of a space they may not open."""
         return self._view_seen(me, vid, self.hub.view(vid))
 
-    def _view_to_change(self, me, vid: str | None):
+    def _view_to_change(self, me, vid: str | None, space: str | None = None):
         """The view an editor opens, for who may change it: as its record stands (a draft too), or the generated one a change takes the
-        place of. ``vid`` None: a new one, and None is returned."""
+        place of. ``vid`` None: a new one, of ``space`` or of the whole organization, and None is returned."""
         v = self._view_seen(me, vid, self.hub.view_as_written(vid) or self.hub.view(vid)) if vid else None
-        if why := self.hub.view_change_refusal(me, v.space if v else None, "edit" if v and not v.generated else "create"):
+        if why := self.hub.view_change_refusal(me, v.space if v else space, "edit" if v and not v.generated else "create"):
             raise Denied(why)
         return v
 
@@ -96,8 +99,113 @@ class ViewPages:
         raise self._redirect(self.view_href(out["view_id"], out["ref"]))
 
     def view_href(self, vid: str, ref: str) -> str:
-        """Where a view just saved is seen: its page, or its record's while nobody sees it yet."""
-        return f"/views/{vid}" if self.hub._view_row(vid) else self.record_href(ref)
+        """Where a view just saved is seen: its page, its space's tab, or its record's while nobody sees it yet."""
+        row = self.hub._view_row(vid)
+        return self.space_tab_href(row["space"], vid) if row and row.get("space") else f"/views/{vid}" if row else self.record_href(ref)
+
+    # ------------------------------------------------------------------ a space's own views: tabs of its page
+    def space_tab_href(self, space: str, vid: str) -> str:
+        return f"{self.record_href(space)}?tab=view-{vid}#tabs"
+
+    def space_view_tabs(self, me, ref: str) -> dict:
+        """The views of a space, each the tab it is; nothing for a record that is no space."""
+        return {f"view-{v.id}": v for v in self.hub.views_of_space(me, ref)} if ref.partition("/")[0] in self.hub.space_types() else {}
+
+    def space_new_view(self, me, ref: str) -> str:
+        """Beside a space's tabs: the way to one more, for whoever may edit the space."""
+        if ref.partition("/")[0] not in self.hub.space_types() or self.hub.view_change_refusal(me, ref, "create"):
+            return ""
+        return f'<a class="tab-new" href="/define/views/new?space={e(urllib.parse.quote(ref, safe=""))}">New view</a>'
+
+    def space_view_html(self, req, me, v) -> str:
+        """A space's view as its tab: what it lists, and what may be done with it."""
+        base, n = f"/views/{e(v.id)}", [x.id for x in self.hub.views_of_space(me, v.space)]
+
+        def button(verb: str, words: str) -> str:
+            return f'<form method="post" action="{base}/{verb}" class="inline"><button class="secondary">{words}</button></form>'
+        acts = [f'<a class="btn subtle" href="{e(self.record_href(v.ref))}">History and comments</a>', self.view_file_link(v.id)]
+        if self.may_change_view(me, v):
+            acts = [f'<a class="btn" href="/define/views/{e(v.id)}/edit">Change this view</a>',
+                    button("earlier", "Move left") if n and n[0] != v.id else "", button("later", "Move right") if n and n[-1] != v.id else "", *acts,
+                    f'<a class="btn subtle" href="{e(self.delete_href(v.ref, self.record_href(v.space)))}" data-modal>Delete</a>']
+        said = f"<p class='muted'>{e(v.summary)}</p>" if v.summary else ""
+        return (f'{said}{self.view_of_html(req, me, v, v.space, keep={"tab": f"view-{v.id}"})}'
+                f'<p class="muted small">Some records may not be shown.</p>'   # of every space's view, so that the line itself says nothing
+                f'<div class="filters view-acts">{"".join(acts)}{self.copy_view_form(me, v)}</div>')
+
+    def views_in_spaces(self, me, limit: int = 500) -> str:
+        """On the Views page: the views of the spaces the reader may open, by space."""
+        hub, by = self.hub, {}
+        for r in hub.search_records(me, hub.view_type(), limit=limit) if hub.view_type() else ():
+            if (space := schema.ref_of(r.get("space"))) and hub._may_open_space(me, space):
+                by.setdefault(space, []).append(r)
+        if not by:
+            return ""
+        named = sorted((hub.short_title(hub.records.read(*s.split("/", 1))), s) for s in by)
+        rows = "".join(f'<tr><td><a href="{e(self.space_tab_href(s, r["id"]))}">{e(r["name"])}</a></td><td><a href="{e(self.record_href(s))}">{e(name)}</a></td></tr>'
+                       for name, s in named for r in sorted(by[s], key=lambda r: (r["name"].casefold(), r["id"])))
+        return ('<div class="section" id="in-spaces"><h2>In spaces</h2><p class="muted">Each is a tab of its space\'s page, and only those who may open '
+                'the space see it.</p><div class="tablewrap"><table><thead><tr><th scope="col">View</th><th scope="col">Space</th></tr></thead>'
+                f'<tbody>{rows}</tbody></table></div></div>')
+
+    def copy_view_form(self, me, v) -> str:
+        """Making a view again in another space, for whoever may edit one."""
+        to = [r for r in self.hub.spaces_to_edit(me) if f"{r['resourceType']}/{r['id']}" != v.space]
+        if not to:
+            return ""
+        return (f'<details class="view-copy"><summary>Copy to another space</summary><form method="post" action="/views/{e(v.id)}/copy" class="stack">'
+                f'<label>Space {self._space_select(to)}</label><button class="secondary">Copy it there</button></form></details>')
+
+    def _space_select(self, spaces: list[dict], first: str = "") -> str:
+        return ('<select name="space" required>' + first + "".join(
+            f'<option value="{e(r["resourceType"])}/{e(r["id"])}">{e(self.hub.short_title(r))}</option>' for r in spaces) + "</select>")
+
+    def post_space_view(self, req, vid, verb):
+        me, hub = req["me"], self.hub
+        if verb == "copy":
+            out = hub.copy_view(me, vid, str(self.form(req).get("space") or ""))
+            raise self._redirect(self.view_href(out["view_id"], out["ref"]))
+        hub.move_view(me, vid, -1 if verb == "earlier" else 1)
+        raise self._redirect(self.space_tab_href(hub.view(vid).space, vid))
+
+    def save_search_form(self, me, src: str, cols: list[str]) -> str:
+        """On what an advanced search found: keeping it as a view, of a space the person may edit or of the whole organization."""
+        whole = self.hub.view_change_refusal(me, None, "create") is None
+        spaces = self.hub.spaces_to_edit(me)
+        if not spaces and not whole:
+            return ""
+        first = '<option value="">The whole organization</option>' if whole else ""
+        pick = self._space_select(spaces, first).replace(" required", "", 1)
+        return (f'<details class="q-save"><summary>Save as a view</summary><form method="post" action="/views/from-search" class="stack">'
+                f'<input type="hidden" name="q" value="{e(src)}"><input type="hidden" name="cols" value="{e(",".join(cols))}">'
+                f'<label>Name{REQ}<input name="name" required maxlength="200"></label><label>For {pick}</label>'
+                f'<p class="muted small">In a space it lists what is kept there, and is a tab of the space\'s page.</p>'
+                f'<button class="primary">Save</button></form></details>')
+
+    def post_view_from_search(self, req):
+        f, hub = self.form(req), self.hub
+        name, cols = str(f.get("name") or "").strip(), [c for c in str(f.get("cols") or "").split(",") if c.strip()]
+        if not name:
+            raise Invalid("Give the view a name.")
+        src, one = self._types_by_id(req["me"], str(f.get("q") or "").strip())
+        table = {"kind": "table", "title": name, "type": schema.ROOT, "query": src}
+        columns = ["title", *([] if one else ["type"]), "state", *(c for c in cols if c not in ("title", "type", "state", "key"))]
+        out = hub.save_view(req["me"], remarks.dumps({"id": hub.free_view_id(name), "title": name, "widget": [{**table, "columns": columns}]}),
+                            "Saved from a search", space=str(f.get("space") or "") or None)
+        raise self._redirect(self.view_href(out["view_id"], out["ref"]))
+
+    def _types_by_id(self, me, src: str) -> tuple[str, bool]:
+        """A search with the types it names said by their ids, which a type keeps when its label changes; and whether it names one alone."""
+        try:
+            types = query.parse(src).types
+        except query.QueryError:
+            return src, False   # (saving says what is wrong with it)
+        at = {t[2]: len(t[3]) for t in query.tokens(src)}
+        for text, start in sorted(types, key=lambda x: -x[1]):
+            rt = query.find_type(self.hub, me, text)
+            if rt is not None and start in at:
+                src = src[:start] + rt.id + src[start + at[start]:]
+        return src, len(types) == 1
 
     def older_versions(self, rt, ref: str) -> str:
         """Under a view's history: its versions from before views were records, each approved then. Nothing for any other record."""
@@ -181,7 +289,7 @@ class ViewPages:
         source, note = str(f.get("source", "")), str(f.get("note", ""))
         did = str(f.get("did") or "") or None
         try:
-            out = self.hub.save_view(req["me"], source, note, expected_version=f.get("_version") or None)
+            out = self.hub.save_view(req["me"], source, note, expected_version=f.get("_version") or None, space=str(f.get("space") or "") or None)
         except (Invalid, Denied) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 422
             raise Rendered(code, again(req, did if did and (self.hub.view_as_written(did) or self.hub.view(did)) else None, source=source, note=note,
@@ -192,6 +300,29 @@ class ViewPages:
         """The version an editor was opened on: when somebody saved the view since, nothing is saved over it."""
         v = self.hub.view_as_written(did) if did else None
         return f'<input type="hidden" name="_version" value="{v.version}">' if v else ""
+
+    def view_space_asked(self, req, did: str | None) -> str | None:
+        """The space an editor of views is for: that of the view it opens, else the one a new view was asked for in. NotFound, as for a
+        record that is not there, for a space they may make no view of."""
+        if did:
+            v = self.hub.view_as_written(did)
+            return v.space if v else None
+        space = str(req["query"].get("space") or (req.get("_form") or {}).get("space") or "")
+        if space and (space.partition("/")[0] not in self.hub.space_types() or self.hub.view_change_refusal(req["me"], space, "create")):
+            raise NotFound("That space is not there, or you may not edit it.")
+        return space or None
+
+    def view_where(self, req, did: str | None, space: str | None) -> str | None:
+        """A new view asked for by someone who makes none for the whole organization: the spaces they may make it in, to choose one. None when
+        there is nothing to choose."""
+        why = None if did or space or req["method"] != "GET" else self.hub.view_change_refusal(req["me"], None, "create")
+        spaces = self.hub.spaces_to_edit(req["me"]) if why else []
+        if not spaces:
+            return None
+        return self.layout(req, "New view", f'<p class="muted">{e(why[0].upper() + why[1:])}. In a space it is a tab of the space\'s page.</p>'
+                           '<form method="get" action="/define/views/new" class="card stack" id="view-where">'
+                           f'<label>The space it is for{REQ}{self._space_select(spaces)}</label><div class="actions"><button class="primary">Go on</button></div></form>',
+                           crumbs=[("/define/views", "Views")])
 
     def views_waiting_new(self) -> list[str]:
         """The views that are none yet: a first version that waited for approval when views became records."""

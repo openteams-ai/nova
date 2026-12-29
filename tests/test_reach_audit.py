@@ -85,8 +85,12 @@ FUNCTIONS = {
                                           "the old type in place; nothing is returned to a member",
     ("nova/retype.py", "_retype_type"): "moves one type's records to the new type id in batches, for the upgrade; "
                                         "nothing of a record is returned to anyone",
+    ("nova/web/dashboard_pages.py", "page_dashboard_edit"): "the title of the space a view is edited in, once view_space_asked or "
+                                                            "_view_to_change found that the member may open that space",
     ("nova/live.py", "_framed"): "reads only the record's own kept mark to frame its words for an agent the "
                                  "caller already checked for reach; nothing of the record is returned",
+    ("nova/mcp_setup.py", "_prepare"): "the title of the space a new view is proposed for, which _space found by the member's own reach "
+                                       "(Hub._may_open_space)",
     ("nova/owners.py", "_warm_owners"): "reads the owners of a list of records only to put them in the request's memo, so the walk up "
                                         "each chain that follows is served from it; nothing is returned",
     ("nova/sources.py", "_warm"): "puts the records a step's sources name in the step's own memo, in one query; the reads that "

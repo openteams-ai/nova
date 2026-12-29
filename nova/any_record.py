@@ -24,6 +24,9 @@ so this one reads what every record has, by the names advanced search has for th
   ``reporter`` (by the person's name), else newest first.
 - A record whose type names no due date, or keeps it from the viewer, has none: it is on no day, and last in that order.
 
+``"query": "type = Task AND status != done ORDER BY due"`` is a search as it was typed (``/search/advanced``), beside the condition or in place of
+it. It has its own order, and when it names types, a column may also be a field each of them has.
+
 It is an advanced search: the condition becomes that search's (``query.compile``) and the database finds, orders and counts
 the records, so a long list costs what one page of it does. Each is found and shown as its own page shows it to the viewer,
 and read by its own type. The types are the ones the viewer may read (``views_access.seen_by``): a record of any other is
@@ -87,9 +90,17 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
             for key, k in OWN.items() if w.get(key)]
     if w.get("every_kind"):
         out.append(f"{where}: every_kind is for one tree of types: {schema.ROOT} lists every type already")
+    try:
+        kinds = [_type(hub, t) for t, _ in query.parse(w.get("query") or "").types]
+        out += [f"{where}: query: there is no record type {t!r}" for t, _ in query.parse(w.get("query") or "").types if _type(hub, t) is None]
+    except query.QueryError as exc:
+        kinds = []
+        out.append(f"{where}: query: {exc.message} (at character {exc.pos + 1})")
     for c in w["columns"]:
-        if not (BY_NAME.get(c["path"]) or {}).get("column"):
-            out.append(f"{where}: a record of any type has no column {c['path']!r} (its columns: {_names('column')})")
+        if (BY_NAME.get(c["path"]) or {}).get("column") or kinds and all(rt is not None and rt.field(c["path"]) for rt in kinds):
+            continue
+        out.append(f"{where}: a record of any type has no column {c['path']!r} (its columns: {_names('column')}"
+                   + (", and a field each type its query names has)" if w.get("query") else ")"))
     if w.get("sort") and not (BY_NAME.get(w["sort"]) or {}).get("sort"):
         out.append(f"{where}: records of any type are not ordered by {w['sort']!r} (by: {_names('sort')})")
     if w["kind"] == "calendar" and w.get("date") and (BY_NAME.get(w["date"]) or {}).get("type") not in ("date", "datetime"):
@@ -338,6 +349,12 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
             q.ast = ("and", ("column", column), q.ast) if q.ast else ("column", column)
         if w.get("sort"):
             q.order = [(f"{w['sort']}.name" if w["sort"] in PEOPLE else w["sort"], bool(w.get("descending")), 0)]
+        if w.get("query"):
+            typed = query.parse(w["query"])
+            q.ast = ("and", q.ast, typed.ast) if q.ast and typed.ast else q.ast or typed.ast
+            q.types, q.text, q.order = [x for x in typed.types if _reads(hub, x[0], seen.kinds)], typed.text, q.order or typed.order   # (a calendar's own order)
+            if typed.types and not q.types:   # of types they don't read: nothing is found, and nothing is said of it
+                return [], 0, None
         c = query.compile(hub, member, q, by=partial(_Condition, kinds=seen.kinds))
     except NoPlace as exc:
         return [], 0, str(exc)
@@ -350,10 +367,10 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
     if ctx.get("about") and not w.get("under_of"):  # a view of one subject: what is about it, by its own type or one above it
         about = {"$in": ["$subject", {"$literal": list(ctx["about"])}]}
         match = {"$and": [match, about]} if match is not None else about
-    if order and w["sort"] == "type":  # by the words each row says
+    if order and w.get("sort") == "type":  # by the words each row says
         order = {**order, "_k": {"$switch": {"branches": [{"case": {"$eq": ["$type", t]}, "then": hub.record_type(t).label} for t in kin],
                                              "default": None}}}
-    at = {"match": match, "joins": c.joins, "as_seen": True, "aside": c.aside, "max_ms": hub.search_ms()}
+    at = {"text": c.text, "match": match, "joins": c.joins, "as_seen": True, "aside": c.aside, "max_ms": hub.search_ms()}
     try:
         rows = hub.search_records(member, kin, limit=limit, order=order, **at) if limit != 0 else []
         total = len(rows) if limit is None or len(rows) < limit else hub.count_records(member, kin, **at)   # fewer than asked for: all of them
@@ -361,6 +378,12 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
         return [], 0, (f"it took longer than {query.seconds(exc.max_ms or hub.search_ms())} to work out: ask for fewer types, or for what "
                        f"changed lately")
     return rows, total, None
+
+
+def _reads(hub, text: str, kinds) -> bool:
+    """Whether the viewer reads the type a search names, or one under it. A name nothing has any more is left for the search to say."""
+    rt = _type(hub, text)
+    return rt is None or any(t in kinds for t in hub.family(rt.id))
 
 
 def _narrowed(hub, node, kinds) -> list[str]:
@@ -385,8 +408,9 @@ def due_of(hub, row: dict) -> str | None:
 
 def value(hub, member: dict, rows: list[dict]):
     """What a cell of ``rows`` says: ``value(row, name)``, each row read by its own type."""
-    from .views import ref_words
+    from .views import _words_value, ref_words
     in_use, reach, kept, stops = hub.in_force_states(rows), hub.reach(member), {}, hub.stops_of(member, rows)
+    field = _words_value(hub, member, schema.ROOT, True)   # a field of the types a query names, as a list of its own type says it
     hub.db.records.prefetch(ref for r in rows if (ref := hub.direct_owner(r)))
 
     def words(row: dict, name: str):
@@ -416,7 +440,7 @@ def value(hub, member: dict, rows: list[dict]):
             if ref and ref not in kept:
                 kept[ref] = ref_words(hub, member, ref, reach)   # "Not shown" for one they may not open
             return kept.get(ref)
-        return None
+        return field(row, name)
     return words
 
 
