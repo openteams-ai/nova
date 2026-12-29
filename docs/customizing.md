@@ -797,6 +797,11 @@ its `email` field is narrowed here: write only what changes):
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft
   with problems lists them there. A text in a shape the form cannot show stays in **Text**, with the reason.
+- **Where its records are kept** has three answers. *On their own*. *In any of these*: tick the types a record of it may be kept
+  in, kinds of space first, and **Under another of its own kind** for records that nest (a task in a space, or under another
+  task); its records are then dragged from place to place. This says what may own a record; which spaces offer the type is said
+  by each space. *Only as a part of another record*: it exists only inside one record of the type you choose, and is reached
+  through it. A kind of a type that is kept somewhere is kept there too, or in fewer of its places.
 - The builder also holds what a process needs, without going to **Text**: a lifecycle's locked states and, shown as final,
   its end states (a state no move leaves: it is an end by itself, and nothing is written into the type for it); a
   field's decimal places and unit, whether it names a record (`identifier`), what a new record's form starts it with

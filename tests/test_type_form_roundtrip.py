@@ -12,6 +12,7 @@ from nova import remarks, schema
 from nova.web import definitions_pages as pages
 from nova.web.server import App
 from station import OVERLAY, firm  # noqa: F401  (the field station, with the document module it is built on)
+from type_desk import Desk, controls
 
 ROOT = Path(__file__).parent.parent
 SHIPPED = sorted([*(ROOT / "modules" / "dms" / "types").glob("*.json"),
@@ -80,6 +81,20 @@ def test_each_shipped_type_saved_unchanged_in_the_type_form_says_what_it_said(fi
         pytest.skip(f"{did} is not one of this organization's types")
     before, after = _saved_unchanged(firm, did)
     assert remarks.same_meaning(before, after), (did, remarks.meaning(before), remarks.meaning(after))
+
+
+def test_each_type_of_the_test_organization_saved_unchanged_says_what_it_said():
+    """The workshop's own types: parts of a customer, a message reached only through its subject, one that comes first (order 0)."""
+    docs = [remarks.raw(p.read_text()) for p in sorted((ROOT / "tests" / "packs" / "workshop" / "types").glob("*.json"))]
+    desk, changed = Desk(*sorted(docs, key=lambda x: "extends" in x and x["extends"] not in schema.bases())), {}
+    for doc in docs:
+        said, says = (remarks.meaning(remarks.dumps(x)) for x in (doc, desk.text(controls(desk.show(doc)))))
+        for screen in said.get("screen") or []:
+            if "fields" in screen:  # the short way to write a screen of one tab: the form writes the tab
+                screen["tab"] = [{"fields": screen.pop("fields")}]
+        if said != says:
+            changed[doc["id"]] = {k: (said.get(k), says.get(k)) for k in {*said, *says} if said.get(k) != says.get(k)}
+    assert docs and changed == {}
 
 
 def test_a_key_of_one_field_stays_a_list_and_an_explicit_string_type_stays_written():

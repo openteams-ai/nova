@@ -84,3 +84,14 @@ def ticks(page: str, name: str) -> list[tuple[str, str, bool]]:
     """The ticks of one list of the form: each one's value, its words and whether it is on."""
     return [(html.unescape(v), html.unescape(w), bool(on)) for v, on, w in re.findall(
         rf'name="{re.escape(name)}" value="([^"]*)"( checked)?> <span>(.*?)</span>', page)]
+
+
+def kept(page) -> str:
+    """The answer the form shows to where the type's records are kept."""
+    return re.search(r'<input type="radio" name="t\.kept" value="(\w+)"[^>]* checked>', page).group(1)
+
+
+def placed(form, answer, *places, own=False) -> list:
+    """The form's pairs with that question answered."""
+    return [(k, v) for k, v in form if k not in ("t.kept", "t.in", "t.in_own")] + [("t.kept", answer)] + [("t.in", p) for p in places] \
+        + ([("t.in_own", "1")] if own else [])
