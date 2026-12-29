@@ -1,36 +1,57 @@
 """What is under a record, on its page: how far the work below it is, and the records right under it, each opening in place to what is
 under that. Mixed into the web App. What is there for the reader is ``Hub.under``'s (``nova/under.py``).
 
-One section says it, called Contents on a space, a folder or a package and "Under this binder" on any other record, so the page says it
+One list says it, called Contents on a space, a folder or a package and "Under this binder" on any other record, so the page says it
 once: those records are not again among what is linked to this one. A row says what the plan of the work needs: the record's key and
 title, its type (unless they are all of this record's own), its status, who has it and when it is due; a column nobody would find
 anything in isn't drawn. What is open is in the address (``?open=``), so a page is the same when it is loaded again or sent to
-someone, and a row opens without the script too."""
+someone, and a row opens without the script too. It looks as the other lists of the page do (``record_held.py``): no box, a heading
+with its count. A record is added at its end by its title; what takes a form is in the page's one "Add". With nothing under the record
+there is no list, and "Add" has every kind."""
 from __future__ import annotations
 
 import html
 import json
 import urllib.parse
+from typing import NamedTuple
 
 from .. import decimals, schema, visibility
+from .record_held import to_add
 
 e = html.escape
 SHOWN = 200   # how many rows are drawn under one record
 
 
+class Beneath(NamedTuple):
+    """What ``under_section`` finds: the list, what it lists or holds folded (for the rest of the page to leave out), the records it
+    shows with the state each is in, what the page's "Add" offers under the record (``record_held.to_add``), and the types that are
+    added under it, by title or by form (``typed``: those by title)."""
+    html: str
+    said: set
+    shown: set
+    adds: list
+    kinds: set
+    typed: list
+
+
 class UnderPages:
     """Mixed into the web App."""
 
-    def under_section(self, req, me, rt, rec: dict, ref: str, under, *, contents: bool, drawn: tuple, read) -> tuple[str, set[str]]:
-        """The section, and what it lists or holds folded, for the rest of the page to leave out. ``contents``: the record is a place
-        (its section is always there); ``drawn``: the types the side tree beside it draws, with a "+" to add on each row. There is
-        no section for a record of a type with no tree, or one in the side tree, while nothing is under it. All of it is a list that
-        is drawn again after a change made in it (``data-ip-area``), and a change that opens a dialog comes back to this address."""
+    def under_section(self, req, me, rt, rec: dict, ref: str, under, *, contents: bool, drawn: tuple, read) -> Beneath:
+        """The list, and what the rest of the page needs of it. ``contents``: the record is a place (that nothing is in it is said);
+        ``drawn``: the types the side tree beside it draws, with a "+" to add on each row. There is no list while nothing is under the
+        record. All of it is a list that is drawn again after a change made in it (``data-ip-area``), and a change that opens a dialog
+        comes back to this address."""
         query = req["query"]
         kids, open_ = under.kids.get(ref, []), {r for r in str(query.get("open") or "").split(",") if r in under.kids}
-        add = "" if contents else self._add_under(req, me, rt, rec, ref, kids, drawn)
-        if not (kids or contents or rt.parent and not drawn):
-            return "", set()
+        kinds = {} if contents and drawn else self._add_kinds(me, rt, rec, kids, drawn)
+        box, typed = self._add_by_title(req, me, kinds, rec, ref) if kids and not contents else ("", [])   # (in a place it is the tree that adds)
+        adds = [to_add(self._lower(self.hub.record_type(t).label), f"/records/{t}/new?{f}={urllib.parse.quote(ref)}", "under this one")
+                for t, f in kinds.items() if t not in typed]
+        if not kids:
+            gone = contents and self.hub.is_gone(self.hub.records.read(*ref.split("/", 1)))   # put aside itself: nothing is added to it
+            said = "Nothing in it that you can open." if under.hidden else f"Nothing in it{'' if gone else ' yet'}."
+            return Beneath(f"<p class='muted contents'>{said}</p>" if contents else "", set(), set(), adds, set(kinds), typed)
         lists, todo = {}, [ref]   # what is drawn: the rows under it, and under each that is open, in their order
         while todo:
             at = todo.pop()
@@ -39,50 +60,40 @@ class UnderPages:
             todo += [r for r in map(_ref, lists[at][0]) if r in open_ and r not in lists]
         rows = [r for recs, _ in lists.values() for r in recs]
         self.hub.note_list(me, rows, how="under", what=ref)
-        total, more = under.total, len(kids) - len(lists[ref][0])
-        count = "" if not kids or total == len(kids) else f"<span class='count'>{len(kids)}</span>"   # not when the line below says the number
-        head = (f"<div data-ip-area><div class='section'><section class='children contents' id='under' aria-labelledby='contents-h'><h2 id='contents-h'>Contents {count}</h2>" if contents else
-                f"<div data-ip-area><div class='section'><section class='children' id='under' aria-labelledby='under-h'><h2 id='under-h'>Under this {e(self._lower(rt.label))} {count}</h2>")
-        if kids:
-            body = self._how_far_html(under) + self._under_table(me, ref, under, lists, open_, query, f"{self.here(req)}#under") + (
-                f"<p class='muted'>The first {SHOWN} of {len(kids)}. The rest are in the Linked tab.</p>" if more else "") + add
-        elif under.hidden:
-            body = f"<p class='muted'>Nothing {'in it' if contents else 'under this'} that you can open.</p>" + add
-        elif contents:
-            gone = self.hub.is_gone(self.hub.records.read(*ref.split("/", 1)))   # put aside itself: nothing is added to it
-            body = f"<p class='muted'>{'Nothing in it.' if gone else 'Nothing in it yet. Add a document or a folder to start it.'}</p>"
-        else:
-            body = "<p class='muted'>Nothing under this yet.</p>" + add
-        said = set(under.refs) - set(under.kids.get(ref, [])) | {_ref(r) for r in lists[ref][0]}
-        return head + body + "</section></div></div>", said
+        anchor, words = ("contents-h", "Contents") if contents else ("under-h", f"Under this {e(self._lower(rt.label))}")
+        body = self._how_far_html(under) + self._under_table(me, ref, under, lists, open_, query, f"{self.here(req)}#under") + (
+            f"<p class='muted'>The first {SHOWN} of {len(kids)}. The rest are in the Linked tab.</p>" if len(kids) > len(lists[ref][0]) else "") + box
+        shown = {_ref(r) for r in rows}
+        return Beneath(f"<div data-ip-area class='held'><div class='section'><section class='children{' contents' if contents else ''}' id='under' "
+                       f"aria-labelledby='{anchor}'><h2 id='{anchor}'>{words} <span class='count'>{len(kids)}</span></h2>{body}</section></div></div>",
+                       set(under.refs) - set(kids) | {_ref(r) for r in lists[ref][0]}, shown, adds, set(kinds), typed)
 
     def _under_records(self, me, refs, read) -> list[dict]:
         """The records as the reader may see them, in the order somebody put them in, else folders first and by title (``Hub.in_order``)."""
         recs = self.hub.reachable(self.hub.redact_all(me, [r for r in map(read, refs) if r]))
         return self.hub.in_order(recs, lambda r: (*self.hub.folders_first(r), r.get("id") or ""))
 
-    def _add_under(self, req, me, rt, rec: dict, ref: str, kids, drawn: tuple) -> str:
-        """What adds a record of each kind the reader may put under this one, at the end of the list: a box that takes a title and Enter
-        (``add_here.py``), and a button that opens the form for each kind that is not added by its title. The kinds are those of its
-        tree, the ones its type puts first in its order, then those only kept in it of which it has some already. Not those the side
-        tree adds (``drawn``), nor those the space it is in does not offer."""
+    def _add_kinds(self, me, rt, rec: dict, kids, drawn: tuple) -> dict[str, str]:
+        """The kinds of record the reader may put under this one, each with the field that keeps it there, as a new one's form is asked
+        for: those of its tree, the ones its type puts first in its order, then those only kept in it of which it has some already.
+        Not those the side tree adds (``drawn``), nor those the space it is in does not offer (``offered_in``)."""
         hub = self.hub
         if not self.open_to_add(rt, rec):
-            return ""
+            return {}
         first = list(rt.doc.get("adds") or [])
         types = {t: "parent" for t in (hub.tree_types(rt.id) if rt.parent and not drawn else []) if self._sits_under(hub.record_type(t), rec)}
         for t in sorted({r.partition("/")[0] for r in kids}):
             krt = hub.record_type(t)
             if t not in types and t not in drawn and self._owned_in(krt, rec) and schema.written_by(krt, krt.field(krt.owner["field"])) == "anyone":
                 types[t] = krt.owner["field"]
-        kinds = sorted((t for t in types if not hub.record_type(t).abstract and self._may_create(me, t) and self.offered_in(hub.record_type(t), rec)),
-                       key=lambda t: (first.index(t) if t in first else len(first), hub.record_type(t).label))
+        return {t: types[t] for t in sorted((t for t in types if not hub.record_type(t).abstract and self._may_create(me, t)
+                                             and self.offered_in(hub.record_type(t), rec)),
+                                            key=lambda t: (first.index(t) if t in first else len(first), hub.record_type(t).label))}
+
+    def _add_by_title(self, req, me, kinds, rec: dict, ref: str) -> tuple[str, list[str]]:
+        """The end of the list: a box that takes a title and Enter (``add_here.py``), and which of ``kinds`` it adds."""
         typed = [t for t in kinds if self.add_here(req, me, [t], place=ref)]
-        kinds = [t for t in kinds if t not in typed]
-        box = self.add_here(req, me, typed, place=ref, where=self.hub.title(rec)) if typed else ""
-        forms = "".join(f'<a class="btn secondary" href="/records/{e(t)}/new?{e(types[t])}={e(urllib.parse.quote(ref))}" data-modal>'
-                        f'Add {e(schema.a_an(self._lower(hub.record_type(t).label)))} under this one</a>' for t in kinds)
-        return box + (f'<div class="filters child-add">{forms}</div>' if forms else "")
+        return self.add_here(req, me, typed, place=ref, where=self.hub.title(rec)) if typed else "", typed
 
     def _how_far_html(self, under) -> str:
         """How far the work under the record is: a bar, and in words what it shows; then what its type has added up. Nothing where

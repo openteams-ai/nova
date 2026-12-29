@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 
 from .. import schema, visibility
 from ..hub import Denied, Duplicate, Invalid, NotFound
+from .record_held import to_add
 
 e = html.escape
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -713,7 +714,7 @@ class CalendarPages:
 
     # ------------------------------------------------------------------------------------------ on a subject's page
     def upcoming_section(self, me, ref: str) -> str:
-        """A subject's coming bookings, soonest first (the ones this member may read), with a button to book one."""
+        """A subject's coming bookings, soonest first (the ones this member may read); none, no list."""
         kinds = self.hub.of_base("Booking")
         if not kinds:
             return ""
@@ -722,20 +723,18 @@ class CalendarPages:
         mine = [b for b in bookings(self.hub, since=now.date().isoformat(), member=me) if b.get("subject") == ref
                 and self._may_read(me, b["type"]) and not b["cancelled"]]
         mine = [b for b in mine if (self.hub.booking_span(b, self._slot()) or (now,))[-1] >= now]
-        mine.sort(key=lambda b: b["start"])
-        book = (f'<a class="btn secondary" href="/schedule/new?subject={e(urllib.parse.quote(ref, safe=""))}" data-modal>'
-                f'Book</a>' if self.booking_kinds(me, write=True) else "")
-        if not mine and not book:
+        if not mine:
             return ""
-        lis = "".join(
-            f'<li><a href="{e(self.record_href(f"{b["type"]}/{b["record"]["id"]}"))}">'
-            f'{e(datetime.fromisoformat(b["start"][:16]).strftime("%a %b %d, %H:%M"))}</a> '
-            f'<span class="muted">{e(", ".join(self.member_name(m) for m in b["with"]))}'
-            f'{" · " + e(str(b["reason"])) if b["reason"] else ""}</span></li>' for b in mine[:10])
-        return (f'<section class="chart-section upcoming" id="upcoming" aria-labelledby="upcoming-h"><header>'
-                f'<h2 id="upcoming-h">Upcoming <span class="count-badge">{len(mine)}</span></h2>'
-                + ("" if mine else '<span class="muted none">Nothing booked</span>') + f'{book}</header>'
-                + (f'<ul class="plain body">{lis}</ul>' if lis else "") + "</section>")
+        mine.sort(key=lambda b: b["start"])
+        rows = [self.held_row(f'<a href="{e(self.record_href(f"{b["type"]}/{b["record"]["id"]}"))}">'
+                              f'{e(str(b["reason"] or self.hub.record_type(b["type"]).label))}</a>',
+                              e(datetime.fromisoformat(b["start"][:16]).strftime("%a %b %d, %H:%M")),
+                              e(", ".join(self.member_name(m) for m in b["with"]))) for b in mine[:10]]
+        return self.held_list("Upcoming", len(mine), self.held_rows(rows, ("Booking", "Date", "With")), anchor="upcoming")
+
+    def booking_adds(self, me, ref: str) -> list[dict]:
+        """Booking a time for a subject, for the page's "Add"."""
+        return [to_add("a time", f"/schedule/new?subject={urllib.parse.quote(ref, safe='')}", verb="Book")] if self.booking_kinds(me, write=True) else []
 
 
 def a_an_label(label: str) -> str:

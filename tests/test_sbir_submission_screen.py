@@ -179,14 +179,14 @@ def test_the_fields_are_on_tabs_and_every_field_shown_before_is_still_shown(draf
     assert sorted(x for _, labels in got for x in labels) == sorted({x for _, labels in got for x in labels})      # each once
 
 
-def test_all_nine_tabs_of_a_submission_fit_a_phone(drafting):
+def test_all_eight_tabs_of_a_submission_fit_a_phone(drafting):
     """Each tab can be seen and none makes the page wider than the screen. (Undo: ``nav.tabs`` with no ``flex-wrap``.)"""
     h = drafting
     patch(h, **FULL, portal_checklist=[{"name": "Cover page", "guidance": "At most 250 words, with no figures. " * 6}])
     with opened(h, window=(390, 800)) as at:
         at.go(f"/records/{h.ref}", "ethan")
-        tabs = at.run("[...document.querySelectorAll('#tabs a')].map((a) => [a.textContent.replace(/ \\(.*/, ''), a.getAttribute('href')])")
-        assert [name for name, _ in tabs] == ["Submission", "Topic", "Agent review", "Agency", "More", "Signatures", "Linked", "History", "Work"]
+        tabs = at.run("[...document.querySelectorAll('#tabs a')].map((a) => [a.textContent.replace(/ \\d+$/, ''), a.getAttribute('href')])")
+        assert [name for name, _ in tabs] == ["Submission", "Topic", "Agent review", "Agency", "More", "Linked", "History", "Work"]   # (nobody has signed it: no tab for that)
         for name, href in tabs:
             at.go(f"/records/{h.ref}{href}")
             assert at.run("document.documentElement.scrollWidth <= window.innerWidth"), name

@@ -174,9 +174,10 @@ class RecordHead:
                 f'{"Unfollow" if on else "Follow"}</button></form>')
 
     def header_actions(self, me, rt, ref: str, rec: dict, url: str, parts: dict, *, editable: bool, change_kind: bool,
-                       aside: str = "", edit_live: str | None = None) -> str:
+                       aside: str = "", edit_live: str | None = None, add: str = "", sign: bool = False) -> str:
         """The actions of a record's header, the same for every kind: Edit, when the member may edit (outlined: the page's
-        filled button is the main way on, in the workflow strip), and a "…" menu with what is done now and then. ``edit_live``:
+        filled button is the main way on, in the workflow strip), before it ``add``, the page's one "Add" (``add_control``), and a "…"
+        menu with what is done now and then, signing it among them (``sign``) while no one has. ``edit_live``:
         the page's own Edit (a page edited together in the live editor), in the place of the plain one. ``parts``:
         ``record_work_parts``; ``aside``: the buttons of the moves that set the record aside."""
         edit = (edit_live or "").replace('class="btn primary"', 'class="btn secondary"') or (
@@ -191,6 +192,8 @@ class RecordHead:
             more.append(f'<a class="wfs-view" href="{url}/workflow" data-modal>View workflow</a>')
         if parts["quiet"]:
             more.append(f'<a class="rw-not" href="{url}/not-allowed" data-modal>What I can’t do here, and why…</a>')
+        if sign:   # (once someone has, the Signatures tab is there)
+            more.append('<a href="?tab=signatures#tabs">Sign this version…</a>')
         more.append(f'<a href="{url}/export" data-modal>Export</a>')
         more.append(self.reported_link(me, ref))
         if change_kind:
@@ -200,7 +203,7 @@ class RecordHead:
             last.append(f'<a class="danger" href="{url}/delete" data-modal>Delete…</a>')
         items = "".join(f"<li>{x}</li>" for x in more if x)
         end = "".join(f"<li>{x}</li>" for x in last if x)
-        return edit + ('<details class="menu-pop rec-menu"><summary class="btn secondary" aria-label="More actions" title="More actions">…</summary>'
+        return add + edit + ('<details class="menu-pop rec-menu"><summary class="btn secondary" aria-label="More actions" title="More actions">…</summary>'
                        f'<ul class="plain toc">{items}{f"<li class=menu-end><ul class=plain>{end}</ul></li>" if end else ""}</ul></details>')
 
     # ------------------------------------------------------------------------------------------ the menu's own dialogs

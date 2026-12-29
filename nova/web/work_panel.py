@@ -1,13 +1,11 @@
-"""The panel beside a record: where the record is in its lifecycle, and the work under way about it.
+"""The work under way about a record, and how its workflow is drawn.
 
-Like the side panel of an issue tracker: the record's status as a lozenge, the moves the member may make from it (the
-hub's own rules: a member who may write the type, a transition not kept for workflows), a link to the lifecycle
-drawn as a diagram, then each open run about the record (its own record, or one its input or steps carry): where it
-is now, who holds it, when it is due, how far along it is, and the member's own piece of it, if they have one.
+Which open runs are about a record (``open_runs``), the way on its workflow means, when a move opens and what follows it, the
+records made from it and the one it was made for, what comes after a step, and the map of its workflow, for the dialog. What
+waits for someone now is a list of the page (``record_held``); finished runs are on the record's Work tab.
 
-What a member may not see stays out (``visibility.Viewer``): a step whose data they may not read is not named, not
-placed and not dated, and a conditional step they may not see the reason for is shown as "if needed" until it runs
-(that it was skipped would say which way the run went). Finished runs are on the record's Work tab.
+What a member may not see stays out (``visibility.Viewer``): a step whose data they may not read is not named, not placed and not
+dated, and which way a record may go next is told only to who may read all its workflow reads.
 """
 
 from __future__ import annotations
@@ -16,18 +14,13 @@ import html
 import re
 import textwrap
 
-from .. import clock, schema
+from .. import schema
 from .. import states as statesmod
-from .. import workflows as wfmod
-from ..states import made_by_workflow
 from ..visibility import Viewer
 from .holder import agent_work_mark, live_attrs
 
 e = html.escape
-
-STEP_WORDS = {"done": "Done", "active": "Now", "waiting": "Waiting", "failed": "Stopped", "pending": "To come",
-              "queued": "In the queue", "running": "Under way",
-              "if-needed": "If needed", "skipped": "Not needed", "hidden": "Not shown"}
+STEP_WORDS = {"queued": "In the queue", "running": "Under way"}
 
 
 class WorkPanel:
@@ -142,48 +135,10 @@ class WorkPanel:
             return str(v)[:16].replace("T", " ")
         return self._CONFIRM.sub(fill, text)
 
-    def work_panel(self, me, ref: str, *, rt=None, st=None, moves_html: str = "", auto=(), url: str = "",
-                   own: bool = True, block: bool = False, skip=frozenset()) -> str:
-        """The side panel's lifecycle and open-work sections, as HTML (empty when there is neither). ``own``: False on
-        the record's own page, where the work walking it is at the top (``record_work``), not a card beside it.
-        ``block``: for the page's side column, each part comes as a ``side-block`` section, so it is one card under a
-        wide view (a heading never apart from its value); nothing at all when there is no part. ``skip``: records the
-        page lists already ("Linked here"): the family lines do not name them again."""
-        out = []
-        if rt is not None and rt.lifecycle:
-            lc_link = (f'<a class="wf-link" href="{e(url)}/workflow" data-modal>View workflow</a>' if url else "")
-            out.append(f'<section class="wp-status" aria-labelledby="wp-status-h"><h2 id="wp-status-h">Status</h2>'
-                       f'<div class="status">{self._state_loz(st, rt)}{lc_link}</div>')
-            if moves_html:
-                out.append(f'<div class="side-actions" role="group" aria-label="Move it to">{moves_html}</div>')
-            if auto:
-                out.append("<p class='muted small'>A workflow moves it to "
-                           + e(", ".join(rt.state_label(t["to"]) for t in auto)) + ".</p>")
-            out.append("</section>")
-            if block:
-                out = ['<section class="side-block">' + "".join(out) + "</section>"]
-        if work := self.open_work_html(me, ref, own=own):
-            out.append(f'<section class="side-block">{work}</section>' if block else work)
-        out.append(self.family_panel(me, ref, block=block, skip=skip))
-        return "".join(out)
-
-    def open_work_html(self, me, ref: str, *, own: bool) -> str:
-        """The open work about the record, a card each (empty when there is none), which keeps itself current while an agent or an
-        automation has some of it (``page_record_open_work``). ``own``: as ``work_panel`` has it."""
-        runs = [(r, w) for r, w in self.open_runs(me, ref) if own or r.get("record") != ref]
-        if not runs:
-            return ""
-        viewer = Viewer(self.hub, me)
-        cards = "".join(self.run_card(me, run, wf, viewer, ref) for run, wf in runs)
-        live = live_attrs(cards, f"/records/{ref}/open-work{'?own=1' if own else ''}")
-        return (f'<section class="wp-work" id="open-work" aria-labelledby="wp-work-h"{live}><h2 id="wp-work-h">Open work '
-                f'<span class="count">{len(runs)}</span></h2>{cards}</section>')
-
     # ---------------------------------------------------------------------------- sub-records and their parent
-    def family_panel(self, me, ref: str, *, block: bool = False, skip=frozenset()) -> str:
-        """The record a sub-record was made for (a link back), in the side panel. The sub-records made from this one
-        are in the page's main column (``started_from``). ``block``: both lines in one ``side-block`` section (empty
-        when there are none)."""
+    def family_panel(self, me, ref: str, *, skip=frozenset()) -> str:
+        """The record a sub-record was made for (a link back), and whose move started its work. The sub-records made from
+        this one are a list of the page (``started_from``). ``skip``: records the page lists already ("Linked here")."""
         hub = self.hub
         out = []
         parent = hub.engine.parent_record(ref)
@@ -206,7 +161,7 @@ class WorkPanel:
             lead = (f'<span class="muted">Started by</span> “{e(label)}” <span class="muted">on</span> ' if label
                     else '<span class="muted">Started from</span> ')
             out.append(f'<p class="wp-parent wp-started-by">{lead}{self._family_link(src, me=me)}</p>')
-        return ('<section class="side-block">' + "".join(out) + "</section>") if block and out else "".join(out)
+        return "".join(out)
 
     def started_from(self, me, ref: str, rt=None, skip=frozenset()) -> str:
         """The records made from this record, for the main column: its sub-records (``record.child``: a visit's
@@ -243,15 +198,14 @@ class WorkPanel:
             name = self._family_link(kid["ref"], rec) if hub.may_read(me, rtype) else \
                 f'<span class="muted">{e(krt.label if krt else rtype)}</span>'
             work, rank = self._child_work(kid["run"] or {}, viewer, bool(st))
-            rows.append((rank, n, f'<li>{name} {self._state_loz(st, krt) if st else ""} {work}</li>'))
+            rows.append((rank, n, self.held_row(name, work, self._state_loz(st, krt) if st else "")))
         if not rows:
             return ""
         what = schema.mid_sentence(rt.label) if rt is not None else "record"
         rows.sort(key=lambda r: r[:2])
-        lines = "".join(r[2] for r in rows)
-        return (f'<section class="children started-from" id="started-from" aria-labelledby="started-from-h"'
-                f'{live_attrs(lines, f"/records/{ref}/started-from")}><h2 id="started-from-h">'
-                f'Started from this {e(what)} <span class="count">{len(rows)}</span></h2><ul class="plain">{lines}</ul></section>')
+        table = self.held_rows([r[2] for r in rows], ("Record", "Its work", "Status"))
+        return self.held_list(f"Started from this {what}", len(rows), table, anchor="started-from", cls="started-from",
+                              attrs=live_attrs(table, f"/records/{ref}/started-from"))
 
     def _child_work(self, run: dict, viewer, state_shown: bool = False, *, marks: bool = True) -> tuple[str, tuple]:
         """Where a sub-record's own work is, in words, and its rank in the list: stuck first, then urgent, then due
@@ -325,40 +279,13 @@ class WorkPanel:
         except Exception:  # noqa: BLE001 - a role since removed
             return role
 
-    def _step_facts(self, run: dict, s, item: dict | None, rt, wf, viewer: Viewer, *, shaped: bool = False) -> list[str]:
-        """Who holds a step now, when it is due and who is told when it is late, whatever its state: a stopped step
-        keeps its role, its due time and its escalation, and says who is fixing it. ``shaped``: of a workflow of
-        states and edges, where the state it puts the record in is said with the ways on, not here. What went wrong is
-        said as ``viewer`` may know it."""
-        sst = run["steps"].get(s.id) or {}
-        out = []
-        live = item and item.get("status") in ("open", "claimed", "held") and item.get("step_id") == s.id
-        if live:
-            out.append(self._holder(item) + self._urgency(item))
-        elif sst.get("state") == "failed":
-            notes = list(self.hub.db.items.find({"run_id": run["id"], "step_id": s.id, "kind": "notice",
-                                                 "status": {"$in": ["open", "claimed"]}}))
-            fixers = sorted({self.who(n["assignee"]) if n.get("assignee") else self._role_name(n.get("role"))
-                             for n in notes} - {""})
-            role = self._role_name(s.role) if s.role else ""
-            out.append(("for " + e(role) + "; " if role else "")
-                       + ("being fixed by " + e(", ".join(fixers)) if fixers else
-                          '<span class="muted">a policy owner can try it again from its page</span>'))
-            if error := viewer.step_error(wf, run, s.id):
-                out.append(f'<span class="muted small">{e(str(error)[:160])}</span>')
-        elif s.role and sst.get("state") != "waiting":
-            out.append(f'<span class="muted">for</span> {e(self._role_name(s.role))}')
-        if not live and s.due:
-            due = (item or {}).get("due_at") if item and item.get("step_id") == s.id else None
-            when = clock.shown(due, self.hub.engine.zone()) if due else ""  # the track's UTC, in the organization's zone
-            out.append(f'<span class="badge due" title="due {e(when)}">Due {e(when)}</span>'
-                       if due else f'<span class="muted">due {e(re.sub(r"^in ", "within ", wfmod.due_words(
-                           s.due, rt and {f["name"]: f["label"] for f in rt.fields})))}</span>')
-        if s.escalate_to:
-            out.append(f'<span class="muted">late: {e(self._role_name(s.escalate_to))} is told</span>')
-        if s.state and rt is not None and rt.lifecycle and not shaped:
-            out.append(f'<span class="muted">puts it in</span> {e(rt.state_label(s.state))}')
-        return out
+    def comes_next(self, me, run: dict, wf, step) -> list[str]:
+        """What comes after the step a run is at, in words: the ways on from where its record is, or the steps after this one."""
+        viewer, ref = Viewer(self.hub, me), str(run.get("record") or "")
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if "/" in ref else None
+        if (getattr(wf, "shape", None) or {}).get("states"):
+            return self._ways_on(wf, run, rt, viewer)
+        return self._next_steps(wf, run, {step.id}, rt, {s.id for s in wf.steps if viewer.step_state(wf, run, s.id) is not None})
 
     def _next_steps(self, wf, run: dict, now_ids: set, rt, visible: set) -> list[str]:
         """What comes next: the steps waiting on the ones open now, with the state each puts the record in."""
@@ -393,149 +320,6 @@ class WorkPanel:
             label = x.get("label") or to
             out.append(label if label.lower() == to.lower() else f"{label}, to {to}")
         return list(dict.fromkeys(out))
-
-    def _record_state(self, me, run: dict, rt, ref: str) -> str:
-        """The state of the record a run walks, in words, when the card is not on that record's own page (a visit's
-        work on the client's file): the state is not restricted, so whoever may read the type sees it."""
-        rec_ref = str(run.get("record") or "")
-        if rt is None or not rt.lifecycle or rec_ref == ref or "/" not in rec_ref \
-                or not self.hub.may_read(me, rt.id):
-            return ""
-        rec = self.hub.face_of(me, self.hub.records.read(*rec_ref.split("/", 1)))
-        st = schema.first(rec, rt.lifecycle["path"]) if rec else None
-        return f" {self._state_loz(st, rt)}" if st else ""
-
-    def _hidden_now(self, run: dict, hidden: list) -> list[str]:
-        """Where a run is when it is at a step the member may not see: not the step (its title, its branch), but who
-        holds it and when it is due, so the front desk can say "with the assistant, due by 3" without the restricted part."""
-        out = []
-        for s in hidden:
-            sst = run["steps"].get(s.id) or {}
-            if sst.get("state") not in ("active", "waiting", "failed", "queued", "running"):
-                continue
-            item = self.hub.db.items.get(sst["item"]) if sst.get("item") else None
-            bits = ['<span class="muted">At a step you may not see</span>']
-            if sst.get("state") == "failed":
-                bits.append('<span class="loz removed">Stopped</span>')
-            if item and item.get("status") in ("open", "claimed", "held"):
-                bits.append(self._holder(item, mark=False) + self._urgency(item))
-            elif s.role and sst.get("state") != "waiting":
-                bits.append(f'<span class="muted">for</span> {e(self._role_name(s.role))}')
-            out.append(f'<li>{" ".join(bits)}</li>')
-        return list(dict.fromkeys(out))  # two hidden branches at once read as one
-
-    def run_card(self, me, run: dict, wf, viewer: Viewer, ref: str) -> str:
-        """One open run: where it is now, who holds it, its steps in a strip, the viewer's own piece of it."""
-        eng = self.hub.engine
-        title = wf.title if run.get("record") == ref else self.hub.run_title(me, run)
-        try:
-            rt = self.hub.record_type(str(run.get("record") or "").split("/", 1)[0]) if run.get("record") else None
-        except Exception:  # noqa: BLE001 - a type since removed
-            rt = None
-        # written as states and edges: the steps the workflow makes for itself (moving the record along an edge,
-        # choosing a way out) are how the engine works, not work to list; where it can go next is its edges
-        shaped = bool((getattr(wf, "shape", None) or {}).get("states"))
-        cond = viewer.conditional(wf)  # a step under a condition that has not run: if needed, not surely to come
-        states = [(s, "if-needed" if x == "pending" and s.id in cond else x)
-                  for s in wf.steps if not (shaped and made_by_workflow(s.id))
-                  for x in [viewer.step_state(wf, run, s.id)]]
-        seen = [(s, x) for s, x in states if x is not None]
-        hidden = [s for s, x in states if x is None]
-        now_steps = [s for s, x in seen if x in ("active", "waiting", "failed", "queued", "running")]
-        hidden_now = any((run["steps"].get(s.id) or {}).get("state") in ("active", "waiting", "failed", "queued",
-                                                                         "running")
-                         for s in hidden)
-        # where it is now
-        now_html, mine = [], []
-        for s in now_steps:
-            sst = run["steps"].get(s.id) or {}
-            item = None
-            if sst.get("item"):
-                try:
-                    item = eng.item(sst["item"])
-                except Exception:  # noqa: BLE001
-                    item = None
-            bits = [f"<b>{e(s.title)}</b>"]
-            if sst.get("state") == "failed":
-                bits.append('<span class="loz removed">Stopped</span>')
-            elif sst.get("state") == "waiting":
-                bits.append('<span class="muted">waiting</span>')
-            elif sst.get("state") in ("queued", "running"):
-                bits.append(agent_work_mark(sst["state"], words=STEP_WORDS[sst["state"]]))
-            each = ([k for k in (self.hub.db.items.get(i) for i in sst.get("each") or []) if k]
-                    if s.for_each and sst.get("state") == "active" else [])
-            if each:  # done once per person: each person's piece, with them, not the role the step names
-                left = [k for k in each if k.get("status") in ("open", "claimed", "held")]
-                seen_left = [k for k in left if self.may_see_item(me, k, run)]  # the rest are counted, never named
-                unseen = len(left) - len(seen_left)
-                said = [self._holder(k) for k in seen_left]
-                if unseen:
-                    said.append(f'<span class="muted">{unseen} piece{"s" if unseen > 1 else ""} of work you may not '
-                                f'see</span>')
-                bits.append(f'<span class="muted">{len(left)} of {len(each)} still to do:</span> ' + ", ".join(said))
-            else:
-                bits += self._step_facts(run, s, item, rt, wf, viewer, shaped=shaped)
-            if sst.get("state") == "waiting":  # a wait over several records: each, where it is, who has it
-                bits.append(self._wait_records_html(me, run, s))
-            elif item and item.get("step_id") == s.id:  # nobody may take it: who is kept out, and why
-                bits.append(self._blocked_html(item))
-            if item and item.get("status") in ("open", "claimed", "held") and item.get("step_id") == s.id:
-                if item.get("claimed_by") == me["id"] or item.get("assignee") == me["id"] or (
-                        item["status"] == "open" and not item.get("claimed_by") and eng.eligibility(me, item)[0]):
-                    mine.append((s, item))
-            now_html.append(f'<li>{" ".join(bits)}</li>')
-        if hidden_now:
-            now_html += self._hidden_now(run, hidden)
-        if not now_html:
-            now_html.append('<li class="muted">Between steps</li>')
-        ahead = ([] if hidden_now else
-                 self._ways_on(wf, run, rt, viewer) if shaped else
-                 self._next_steps(wf, run, {s.id for s in now_steps}, rt, {s.id for s, _ in seen}))
-        next_html = (f'<div class="wnow"><span class="k">Next</span><ul class="plain">'
-                     + "".join(f"<li>{e(t)}</li>" for t in ahead) + "</ul></div>") if ahead else ""
-        # the strip: each step it shows, in the workflow's order; the ones the member may not see as one
-        segs, rows = [], []
-        n = {"done": 0, "now": 0, "todo": 0, "maybe": 0}
-        hidden_put = False
-        for s, x in states:
-            if x is None:
-                if not hidden_put:
-                    segs.append(f'<li class="seg hidden" title="{len(hidden)} step(s) you may not see"></li>')
-                    rows.append(f'<li><span class="sw hidden">Not shown</span> {len(hidden)} step'
-                                f'{"s" if len(hidden) != 1 else ""} you may not see</li>')
-                    hidden_put = True
-                continue
-            if x == "skipped":
-                continue  # not on this run's path
-            cls = ("done" if x == "done" else "now" if x in ("active", "waiting", "failed", "queued", "running") else
-                   "maybe" if x == "if-needed" else "todo")
-            n[cls] += 1
-            segs.append(f'<li class="seg {cls}" title="{e(STEP_WORDS.get(x, x))}: {e(s.title)}"></li>')
-            rows.append(f'<li><span class="sw {cls}">{e(STEP_WORDS.get(x, x))}</span> {e(s.title)}</li>')
-        summary = " · ".join(p for p in [f"{n['done']} done" if n["done"] else "",
-                                         f"{n['todo']} still to come" if n["todo"] else "",
-                                         f"{n['maybe']} if needed" if n["maybe"] else ""] if p)
-        # a workflow of states and edges is read by where the record is and where it can go (above); its steps,
-        # each automation and branch of every edge, are on the record's own page
-        strip = "" if shaped else (
-            f'<ol class="wstrip" aria-hidden="true">{"".join(segs)}</ol>'
-            f'<details class="wsteps"><summary>{e(summary or "Steps")}</summary><ol class="plain">{"".join(rows)}'
-            f'</ol></details>')
-        # the run's one item: its key, and how many of its parts (child items) are still open
-        key = ""
-        if run.get("item"):
-            kids = list((self.hub.db.items.get(run["item"]) or {}).get("children") or [])
-            left = self.hub.db.items.count({"_id": {"$in": kids}, "status": {"$in": ["open", "claimed", "held"]}}) \
-                if kids else 0
-            key = (f' <a class="key" href="{e(self.item_href(run["item"], run))}">{e(self._key(run["item"]))}</a>'
-                   + (f' <span class="muted">{left} of {len(kids)} parts open</span>' if left else ""))
-        act = "".join(f'<a class="btn primary wp-mine" href="{e(self.item_href(item, run))}">Your turn: {e(s.title)}</a>'
-                      for s, item in mine)
-        state = self._record_state(me, run, rt, ref)
-        return (f'<article class="wcard">'
-                f'<div class="wcard-head"><a href="{e(self.run_href(run))}">{e(title)}</a>{key}{state}</div>'
-                f'<div class="wnow"><span class="k">Now</span><ul class="plain">{"".join(now_html)}</ul></div>'
-                f'{next_html}{strip}{act}</article>')
 
     # ------------------------------------------------------------------------------------------ the lifecycle
     def page_record_workflow(self, req, rtype, rid):

@@ -29,6 +29,8 @@ from ..people import MEMBER_TYPE, is_member_type
 from ..records import fold
 from .empty_tree import empty_tree
 from .record_head import unsaid
+from .record_held import Held, to_add
+from .under_pages import Beneath
 from .sidebar_types import SidebarTypes
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
@@ -3083,34 +3085,35 @@ class RecordPages:
             names.append(self._lower(ot.label if ot else t))
         return " or ".join(names)
 
-    def _part_rows(self, rt, recs, *, peek: bool = True, me=None) -> str:
-        """Records in a compact table: title (it opens it; a peek reads it here), date, status, flag. With ``me``, a
-        record its own work keeps at a stop, or ended at an outcome, says it as its page does (``stop_lozenges``)."""
-        lower = self._lower(rt.label)
-        stops = self.stop_lozenges(me, recs) if me is not None and rt.lifecycle else {}
-        def row(r):
-            ref = f"{rt.id}/{r['id']}"
-            if (visibility.withheld(r) or {}).get("whole"):  # a stub: what it is, never what it says
-                return (f'<tr class="withheld"><td class="t"><a href="{e(self.record_href(ref))}">{e(self.hub.title(r))}'
-                        f'</a></td><td class="muted nowrap"></td><td colspan=2><span class="loz moved">Withheld'
-                        f'</span></td></tr>')
-            look = (f'<details class="peek"><summary><span class="visually-hidden">Read this {e(lower)} here'
-                    f'</span></summary>{self.record_words_html(r)}</details>' if peek else "")
-            name = self.hub.title(r, seen=True)
-            return (f'<tr><td class="t">{self.key_tag_of(r, name, seen=True)}<a href="{e(self.record_href(ref))}">{keep_dates(name)}</a>{look}</td>'
-                    f'<td class="muted nowrap">{e(self._day(schema.record_date(rt, r)) if rt.date else "")}</td>'
-                    f'<td>{stops.get(ref) or self._status_of(rt, r)}</td><td>{self._flag_of(rt, r)}</td></tr>')
-        return ('<div class="tablewrap"><table class="parts"><tr><th>' + e(rt.label) + '</th><th>Date</th>'
-                '<th>Status</th><th><span class="visually-hidden">Flag</span></th></tr>'
-                + "".join(row(r) for r in recs) + "</table></div>")
+    def _held_record(self, rt, r: dict, stops: dict, *, peek: bool = True, more: str = "") -> str:
+        """A record as a row of a list: its title (it opens it; with ``peek``, it is read here too) with its flag and ``more``, when it
+        is dated, and its state: the one its own work keeps it at, as its page says it (``stops``: ``stop_lozenges``)."""
+        ref = f"{rt.id}/{r['id']}"
+        if (visibility.withheld(r) or {}).get("whole"):  # a stub: what it is, never what it says
+            return self.held_row(f'<a href="{e(self.record_href(ref))}">{e(self.hub.title(r))}</a>', "",
+                                 '<span class="loz moved">Withheld</span>', cls="withheld")
+        name = self.hub.title(r, seen=True)
+        state, flag = stops.get(ref) or self._status_of(rt, r), self.held_flag(rt, r, name)
+        if not state:  # a type with no states says its flag there
+            state, flag = self._flag_of(rt, r), ""
+        look = (f'<details class="peek"><summary><span class="visually-hidden">Read this {e(self._lower(rt.label))} here'
+                f'</span></summary>{self.record_words_html(r)}</details>') if peek else ""
+        return self.held_row(f'{self.key_tag_of(r, name, seen=True)}<a href="{e(self.record_href(ref))}">'
+                             f'{keep_dates(self.held_name(rt, r, name, state))}</a>{flag}{more}{look}', self._when_of(rt, r), state)
 
-    def back_sections(self, me, ref: str) -> tuple[str, set[str]]:
+    def _part_rows(self, me, rt, recs) -> str:
+        """Records of one type as the rows of a list."""
+        stops = self.stop_lozenges(me, recs) if rt.lifecycle else {}
+        return self.held_rows([self._held_record(rt, r, stops) for r in recs], (rt.label, "Date", "Status"))
+
+    def back_sections(self, me, ref: str, offered=frozenset()) -> tuple[str, set[str], list[dict]]:
         """The records that name this one in a reference field that says how the link reads from here (its ``back``:
         "Planned from here"), one section for each such heading. Each record with its key, its title and its state,
         and, where records sit under it in its tree, on how many of them the work is finished (``Hub.finished``; one put
         aside is not counted at all). A record whose tree parent is listed too
         is counted under it, not listed again. Only what the member may read and reach (``Hub.linked``). Returns the
-        html and every record shown or counted there."""
+        html, every record shown or counted there, and what the page's "Add" offers of these (``record_held.to_add``): not what is
+        added under the record already (``offered``), by the field that keeps it there."""
         hub, groups = self.hub, {}
         for x in hub.linked(me, ref):
             t = x["ref"].split("/", 1)[0]
@@ -3119,9 +3122,9 @@ class RecordPages:
                 refs = groups.setdefault(link["back"], [])
                 if x["ref"] not in refs:
                     refs.append(x["ref"])
-        adders = self._back_adders(me, ref)  # a section is offered where a record may be made, though none is yet
-        for words in adders:
-            groups.setdefault(words, [])
+        adds = [to_add(self._lower(hub.record_type(t).label), f"/records/{t}/new?{fname}={urllib.parse.quote(ref)}", self._lower(words))
+                for words, kinds in self._back_adders(me, ref).items() for t, fname in kinds
+                if not (t in offered and self._keeps(hub.record_type(t), fname))]
         out, listed = [], set()
         for n, (words, refs) in enumerate(groups.items()):
             rows, seen = [], {r: rec for r in refs for rec in [self._seen(me, r)] if rec}
@@ -3139,16 +3142,20 @@ class RecordPages:
                 progress = (f' <span class="back-progress"><progress max="{len(counted)}" value="{done}" '
                             f'aria-hidden="true"></progress> {done} of {len(counted)} done</span>' if counted else "")
                 loz = stops.get(r) or (self._state_loz(st, rt) if st else "")
-                rows.append(f'<li>{self._family_link(r, rec)} {loz}{progress}</li>')
-            if rows or adders.get(words):
-                new = "".join(f'<a class="btn subtle" href="/records/{e(t)}/new?{e(fname)}={e(urllib.parse.quote(ref))}" '
-                              f'data-modal>+ New {e(self._lower(hub.record_type(t).label))}</a>'
-                              for t, fname in adders.get(words, []))
-                out.append(f'<section class="children back-links" aria-labelledby="back-{n}-h"><h2 id="back-{n}-h">'
-                           f'{e(words)} <span class="count">{len(rows)}</span></h2>{new}'
-                           + (f'<ul class="plain">{"".join(rows)}</ul>' if rows else '<p class="muted">None yet.</p>')
-                           + "</section>")
-        return "".join(out), listed
+                rows.append(self.held_row(self._family_link(r, rec) + progress, self._when_of(rt, rec), loz))
+            if rows:
+                out.append(self.held_list(words, len(rows), self.held_rows(rows, ("Record", "Date", "Status")), anchor=f"back-{n}", cls="back-links"))
+        return "".join(out), listed, adds
+
+    @staticmethod
+    def _keeps(rt, fname: str) -> bool:
+        """Whether a field of a type says where its records are kept: its owner, or its parent in a tree."""
+        f = rt.field(fname) or {}
+        return bool(f and (rt.owner and f["name"] == rt.owner["field"] or f["path"] == rt.parent))
+
+    def _when_of(self, rt, rec: dict) -> str:
+        """When a record is dated, for its row in a list ("" for a type that gives no date)."""
+        return e(self._day(schema.record_date(rt, rec))) if rt is not None and rt.date else ""
 
     def _owner_open(self, rec: dict | None) -> bool:
         """Whether a record takes new records made from it (a New on its page): it is there, not ended (``open_to_add``)
@@ -3179,37 +3186,32 @@ class RecordPages:
                     out.setdefault(f["back"], []).append((t, f["name"]))
         return out
 
-    def owner_sections(self, me, ref: str, drawn: tuple = (), container: bool = False,
-                       listed: set | None = None, beneath=frozenset()) -> tuple[str, list[tuple[str, str, int]], int]:
-        """A record's parts, one section per part type (by ``order``): heading and count, newest first, and an Add
-        button that opens the create dialog with the owner set. Then the records that link to it, grouped by type,
-        each with its own New. ``drawn``: the types the navigator's tree already draws (a tree of spaces): what they
-        own is under this record there, with a "+" to add, so it is not listed a second time. Returns (html, rail
-        entries (anchor, words, count), records hidden from this member). ``listed``: a set that takes the address of
-        every record listed under "Linked here", for what else on the page names a record, to say it once. ``beneath``: what the
-        section of what is under this record has already (``under_section``)."""
+    def owner_sections(self, me, ref: str, drawn: tuple = (), container: bool = False, beneath=frozenset(), offered=frozenset()) -> Held:
+        """A record's parts, one list for each part type that has any (by ``order``), newest first. Then the records that
+        link to it, grouped by type. ``drawn``: the types the navigator's tree already draws (a tree of spaces): what they
+        own is under this record there, with a "+" to add, so it is not listed a second time. ``beneath``: what the section of what
+        is under this record has already (``under_section``), and ``offered`` the types it adds there. A type with none is not drawn:
+        what may be added is for the page's "Add" (``Held.adds``)."""
         hub = self.hub
         rtype = ref.split("/", 1)[0]
         q = urllib.parse.quote(ref)
         parts, hidden = hub.parts(me, ref)
         owned = hub.records.read(*ref.split("/", 1))
         takes = owned is None or self._owner_open(owned)  # an ended or locked owner takes no new part
-        out, rail = [], []
+        out, rail, adds, linked, shown = [], [], [], set(), set()
+        # a client's results run to hundreds: the 50 most recent, and every one on a list of its own
+        more = lambda t, n: (f'<p class="muted">The 50 most recent of {n}. <a href="/records/{e(t)}?linked='  # noqa: E731
+                             f'{e(urllib.parse.quote(ref, safe=""))}">Show all {n}</a></p>' if n > 50 else "")
         for t, recs in parts.items():
             rt = hub.record_type(t)
-            recs = sorted(recs, key=lambda r: schema.record_date(rt, r), reverse=True)  # by when, latest first
             f = self._owner_field(rt)
-            add = (f'<a class="btn secondary" href="/records/{e(t)}/new?{e(f["name"])}={e(q)}" data-modal>'
-                   f'Add {e(self._lower(rt.label))}</a>' if takes and self._may_create(me, t) and (owned is None or self.offered_in(rt, owned)) else "")
-            none = "" if recs else f'<span class="muted none">None recorded</span>'
-            out.append(f'<section class="chart-section{"" if recs else " empty-part"}" id="part-{e(t)}" '
-                       f'aria-labelledby="part-{e(t)}-h"><header>'
-                       f'<h2 id="part-{e(t)}-h">{e(rt.plural)} <span class="count-badge">{len(recs)}</span></h2>'
-                       f'{none}{add}</header>{self._part_rows(rt, recs[:50], me=me) if recs else ""}'
-                       # a client's results run to hundreds: the 50 most recent, and every one on a list of its own
-                       + (f'<p class="muted body">The 50 most recent of {len(recs)}. <a href="/records/{e(t)}?linked='
-                          f'{e(urllib.parse.quote(ref, safe=""))}">Show all {len(recs)}</a></p>' if len(recs) > 50 else "")
-                       + '</section>')
+            if takes and self._may_create(me, t) and (owned is None or self.offered_in(rt, owned)):
+                adds.append(to_add(self._lower(rt.label), f'/records/{t}/new?{f["name"]}={q}'))
+            if not recs:
+                continue
+            recs = sorted(recs, key=lambda r: schema.record_date(rt, r), reverse=True)  # by when, latest first
+            shown.update(f'{t}/{r["id"]}' for r in recs[:50])
+            out.append(self.held_list(rt.plural, len(recs), self._part_rows(me, rt, recs[:50]) + more(t, len(recs)), anchor=f"part-{t}"))
             rail.append((f"part-{t}", rt.plural, len(recs)))
         groups: dict[str, dict] = {}
         tree = hub.tree_types(rtype)  # the types of its tree: their parent links are its tree's, shown above and below
@@ -3250,8 +3252,9 @@ class RecordPages:
                                     and f.get("rel") in g["rels"] and rtype in hub.concrete(f["target"])
                                     for f in rt.fields)
             recs = sorted(g["recs"].values(), key=lambda r: schema.record_date(rt, r), reverse=True)
-            if listed is not None and not about:
-                listed.update(f'{t}/{r["id"]}' for r in recs[:50])
+            shown.update(f'{t}/{r["id"]}' for r in recs[:50])
+            if not about:
+                linked.update(f'{t}/{r["id"]}' for r in recs[:50])
             # the field a new one names this record in: a single reference, of a rel seen, that may point here
             # (not a list, nor what only a workflow fills in: a list of records a workflow wrote is no field to start one by)
             via = [f for f in rt.fields if f["type"] == "reference" and f["rel"] in g["rels"]
@@ -3260,17 +3263,13 @@ class RecordPages:
                         and schema.written_by(rt, f) == "anyone"), None)
             how = (f' <span class="muted via">{e(self._lower(via[0]["label"]))}</span>'
                    if len(via) == 1 and not about else "")  # why it is linked, in the field's own words
-            new = (f'<a class="btn subtle" href="/records/{e(t)}/new?{e(fld["name"])}={e(q)}" data-modal>'
-                   f'New {e(self._lower(rt.label))}</a>' if takes and fld and self._may_create(me, t)
-                   and not (owned and rt.owner and fld["name"] == rt.owner["field"] and not self.offered_in(rt, owned)) else "")
-            hn = "h2" if about else "h3"
+            sits = rt.owner and fld and fld["name"] == rt.owner["field"]   # a new one would be kept in it
+            if (takes and fld and self._may_create(me, t) and not (sits and owned and not self.offered_in(rt, owned))
+                    and not (t in offered and self._keeps(rt, fld["name"]))):
+                adds.append(to_add(self._lower(rt.label), f'/records/{t}/new?{fld["name"]}={q}', self._lower(fld["label"])))
             (own if about else links).append(
-                         f'<section class="chart-section" id="link-{e(t)}" aria-labelledby="link-{e(t)}-h"><header>'
-                         f'<{hn} id="link-{e(t)}-h">{e(rt.plural)} <span class="count-badge">{len(recs)}</span>{how}</{hn}>'
-                         f'{new}</header>{self._part_rows(rt, recs[:50], me=me)}'
-                         + (f'<p class="muted body">The 50 most recent of {len(recs)}. <a href="/records/{e(t)}?linked='
-                            f'{e(urllib.parse.quote(ref, safe=""))}">Show all {len(recs)}</a></p>' if len(recs) > 50 else "")
-                         + '</section>')
+                self.held_list(rt.plural, len(recs), self._part_rows(me, rt, recs[:50]) + more(t, len(recs)), anchor=f"link-{t}",
+                               beside=how, level=2 if about else 3))
             rail.append((f"link-{t}", rt.plural, len(recs), about))  # about them: listed with the chart's own
         out += own
         if links:
@@ -3279,7 +3278,7 @@ class RecordPages:
                 if hub.record_type(x["from_ref"].split("/")[0]) and not self._may_read(me, x["from_ref"].split("/")[0])]
         gone = hub.gone_among(kept)
         hidden += sum(1 for x in kept if x not in gone)
-        return "".join(out), rail, hidden
+        return Held("".join(out), rail, hidden, adds, linked, shown)
 
     def owner_rail(self, title: str, rail: list[tuple[str, str, int]], extra: list | tuple = (), label: str = "record") -> str:
         """The owner page's second column: its part sections, then its link groups, with counts (anchors)."""
@@ -3314,7 +3313,7 @@ class RecordPages:
         return (f'<nav class="subnav owner-rail" aria-label="Sections of {e(otitle)}">'
                 f'<div class="sec">{e(otitle)}</div><ul>'
                 + "".join(a(f"{href}#part-{t}", hub.record_type(t).plural, len(recs), t == rtype)
-                          for t, recs in parts.items()) + "</ul>"
+                          for t, recs in parts.items() if recs) + "</ul>"
                 + (f'<div class="sec">On this {e(self._lower(label))}</div><ul>'
                    + "".join(a(f"#{x[0]}", x[1], x[2]) for x in mine) + "</ul>" if mine else "")
                 + "</nav>")
@@ -4130,13 +4129,16 @@ class RecordPages:
 
         # what belongs to it: what is part of it, what is under it, what points at it, what it started
         belongs: list[str] = []
-        listed_here: set[str] = set()   # the records "Linked here" lists: the family lines of the work panel leave them out
+        adds: list[dict] = []           # what the header's "Add" offers (``record_held.to_add``)
+        also: list[str] = []            # and what is added at the end of the list of what is under it
+        listed_here: set[str] = set()   # the records "Linked here" lists: the lines saying what it was made for leave them out
+        shown_here: set[str] = set()    # every record a list of the page shows, with its state
         read = self._page_reader()  # one read of each record for the whole page: its contents and its Linked panel share it
         beneath: set[str] = set()   # the records the section of what is under it lists, or holds folded: the Linked tab leaves them out
         container = self._holds_others(rt)
-        backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
         if not editing:
-            belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None and not someone))
+            by_hand, link_adds = self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None and not someone)
+            belongs.insert(0, by_hand)
             if rt.is_a("Group"):   # a group's page says who is in it
                 belongs.insert(1, self.group_section(me, rec))
             if someone:
@@ -4144,19 +4146,30 @@ class RecordPages:
                 belongs.insert(0, card + self.member_section(member, me, who))
             if says:   # a definition's record: what it says is its content
                 belongs.insert(0, f'<section class="definition-says" id="definition" aria-label="What it says">{says.body}</section>')
-            under = hub.under(me, ref)
-            section, beneath = (self.setup_contents(me), set(under.refs)) if ref == SETUP_REF else self.under_section(
-                req, me, rt, rec, ref, under, contents=container, drawn=drawn, read=read)
-            belongs.append(section)   # what is under it: for a space, a folder, a template or a package, its content
+            walk = hub.under(me, ref)
+            under = Beneath(self.setup_contents(me), set(walk.refs), set(), [], set(), []) if ref == SETUP_REF else self.under_section(
+                req, me, rt, rec, ref, walk, contents=container, drawn=drawn, read=read)
+            belongs.append(under.html)   # what is under it: for a space, a folder, a template or a package, its content
             belongs.append(self.listed_section(req, me, ref))   # and what a space lists beside that
+            beneath, adds, offered = under.said, [*under.adds], set(under.kinds)
+            if container or drawn:   # what the tree beside it offers on its row, first; each kind once
+                kinds = list(dict.fromkeys(t for s in hub.space_types() for t in hub.outline_kinds(s)))
+                on_row = {href.split("/")[2]: to_add(words.removeprefix("New "), href) for words, href in adder(self, me, kinds)({"ref": ref, "rec": rec})}
+                adds = [*on_row.values(), *(x for x in adds if x["href"].split("/")[2] not in on_row)]
+                offered |= set(on_row)
+            sections, rail, hidden, part_adds, listed_here, held_here = (
+                self.owner_sections(me, ref, drawn, container=container, beneath=beneath, offered=offered) if not is_page
+                else Held("", [], 0, [], set(), set()))
+            backs, listed, back_adds = self.back_sections(me, ref, offered=offered)
+            adds = [*part_adds, *adds, *back_adds, *link_adds]
             listed_here |= beneath
-            sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here, beneath=beneath) if not is_page else ("", [], 0)
-            backs, listed = self.back_sections(me, ref)
+            shown_here |= under.shown | held_here | listed
+            also = [self._lower(hub.record_type(t).label) for t in under.typed]
             belongs.append(backs)
             belongs.append(self.specification_section(me, rt, ref, rec))
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
             belongs.append(sections)
-            if hidden or under.hidden:
+            if hidden or walk.hidden:
                 belongs.append('<p class="muted">Some records are kept from you and are not shown.</p>')
 
         beside = self._draft_name(me, rt, rec, ref, st) if used and not editing else ""
@@ -4202,7 +4215,8 @@ class RecordPages:
         # the workflow strip, with the moves a person may make on it
         strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if rt.stages else ""
         edit_btn = self.header_actions(me, rt, ref, rec, url, parts, editable=editable, change_kind=change_kind,
-                                       aside=parts["set_aside"], edit_live=lp.get("edit"))
+                                       aside=parts["set_aside"], edit_live=lp.get("edit"), add=self.add_control(adds, also=also),
+                                       sign=not sigs and not retired and self.may_sign(me, rt, rec, ref, st))
         if someone:
             edit_btn = member["settings"] + edit_btn
         if says:
@@ -4251,9 +4265,10 @@ class RecordPages:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
         content += belongs
-        cards = self._side_panels(me, ref, rt, told) + [self.work_panel(me, ref, own=False, block=True, skip=listed_here)]
-        cards = [c for c in cards if c]
+        made_for = self.family_panel(me, ref, skip=listed_here)
+        cards = self._side_panels(me, ref, rt, told) + ([f'<section class="side-block">{made_for}</section>'] if made_for else [])
         cards = f'<div class="rec-cards">{"".join(cards)}</div>' if cards else ""
+        waiting_now = self.waiting_now(me, ref, shown_here)
         # a page framing an office file redraws its cards, tabs and file heads when a save changes the file
         # (``redrawOnSave``): the cards' place is there even while it holds none
         watch = not editing and any("doc-office" in c for c in content)
@@ -4265,7 +4280,8 @@ class RecordPages:
 
         # the tabs, at the bottom: Details, Revisions (of a record that has released one), Signatures, Linked, History,
         # Work and the module's other views
-        views_tabs = [(t, v.title) for t, v in of_views.items() if t != lead]
+        # (a view Nova makes up for what the record owns is no tab: those records are a list of the page, or in the tree beside it)
+        views_tabs = [(t, v.title, 0, not v.generated) for t, v in of_views.items() if t != lead]
         # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
         # record), is that person's own, in their Your work: not work about the record, so not listed among its
         # work, whoever reads the tab
@@ -4279,15 +4295,20 @@ class RecordPages:
         revs = hub.revisions(me, ref)
         if not any(x["state"] != "draft" for x in revs):
             revs = []
-        tabs = [("details", on_screen[0]["label"] if on_screen else "Details"), *((t["id"], t["label"]) for t in on_screen[1:]),
-                *([("revisions", f"{self._revision_word(rt)}s ({len(revs)})")] if revs else []),
-                ("signatures", f"Signatures ({len(sigs)})"), ("links", f"Linked ({n_links})"),
-                ("history", f"History ({n_versions})" if n_versions else "History"), ("work", f"Work ({len(runs)})"),
-                *views_tabs]
-        if tab not in dict(tabs):
-            tab = "details"
+        starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
+        first = on_screen[0]["label"] if on_screen else "Details"
+        # one with nothing in it is left out, unless its address was asked for (as a refused unlink does)
+        tabs = [(t, name, n) for t, name, n, on in [
+            ("details", first, 0, True), *((t["id"], t["label"], 0, True) for t in on_screen[1:]),
+            ("revisions", f"{self._revision_word(rt)}s", len(revs), bool(revs)),
+            ("signatures", "Signatures", len(sigs), bool(sigs)), ("links", "Linked", n_links, bool(n_links)),
+            ("history", "History", n_versions, True), ("work", "Work", len(runs), bool(runs or starts or parts["ends"])), *views_tabs]
+            if on or t == tab and (revs or t != "revisions")]
+        tab_name = next((name for t, name, _ in tabs if t == tab), None)
+        if tab_name is None:
+            tab, tab_name = "details", first
         nav_tabs = ('<nav class="tabs" id="tabs" aria-label="Sections">' + "".join(
-            f'<a href="?tab={e(t)}#tabs"{" aria-current=page" if t == tab else ""}>{e(lbl)}</a>' for t, lbl in tabs)
+            f'<a href="?tab={e(t)}#tabs"{" aria-current=page" if t == tab else ""}>{e(name)}{f" {n}" if n else ""}</a>' for t, name, n in tabs)
             + "</nav>")
         if tab == "details":
             panel = details + read_only + attach + parts["scratch"]  # an agent's scratchpad last: long, and folded
@@ -4305,25 +4326,23 @@ class RecordPages:
             panel = parts["recap"] + self._history_panel(me, rt, ref, req["query"])
         else:
             panel = self.work_rows(req, me, ref, runs) if runs else "<p class='muted'>No work about this record yet. Moving it along, or starting work on it, shows up here.</p>"
-            starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
             if starts:
                 panel += f"<div class='starts' role='group' aria-label='Start work'>{starts}</div>"
             if parts["ends"]:
                 panel += f"<div class='rw-ends'>{parts['ends']}</div>"
-        tab_name = re.sub(r" [(]\d+[)]$", "", dict(tabs)[tab])  # the tab's name: its count is said once, on the tab
         tabbed = (f'{nav_tabs}<h2 class="visually-hidden">{e(tab_name)}</h2>'
                   f'<div class="rec-tab" id="tab-{e(tab)}">{panel}</div>')
 
-        # the page: header, strip, open work, content, tabs, comments: one column, no side
+        # the page: header, strip, what waits now on what it holds, content, tabs, comments: one column, no side
         if is_page:
             bar = self._page_bar(rt, body_rec, st, prose, False, url, "")
             head_ = alerts + bar + "".join(notes) + strip + loose + lp.get("banner", "")
         else:
             head_ = alerts + strip + loose + "".join(notes)
-        # the page: a refusal, alerts, the strip with its moves, the content, the step to do under it, the tabs, the comments
+        # a refusal, alerts, the strip with its moves, what waits now, the content, the step to do under it, the tabs, the comments
         watching = (f' data-files-watch="/records/{e(rtype)}/{e(rid)}/files-stamp" '
                     f'data-files-stamp="{e(self.files_stamp(me, ref))}"') if watch else ""
-        body = (refused + head_ + withheld + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
+        body = (refused + head_ + withheld + waiting_now + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
                 + comments + ("" if again else self.picture_scripts(req)))
         heading = unsaid(hub.short_title(rec), [*states, *said]) if is_page else heading
         page = self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn), scripts=says.scripts if says else ())
@@ -4563,6 +4582,19 @@ class RecordPages:
         step = next((x for x in (wf.steps if wf else []) if x.id == s.get("step")), None)
         return self.outcome_word(step, s["outcome"]) if step else self.human(s["outcome"])
 
+    def _signs_now(self, me, rt, ref: str, st) -> tuple[list[dict], list[tuple[dict, str]]]:
+        """The signatures of a type a member may put on a record now, by its state and their roles, and those someone who took
+        part in it is kept from, each with why."""
+        mine = [g for g in rt.signatures if not g.get("power") and (not g["states"] or st in g["states"])
+                and (not g["roles"] or set(g["roles"]) & set(me["roles"]))]
+        kept_off = [(g, why) for g in mine if (why := self.hub.not_by_refusal(g.get("not_by"), me, ref))]
+        return [g for g in mine if g not in [k for k, _ in kept_off]], kept_off
+
+    def may_sign(self, me, rt, rec: dict, ref: str, st) -> bool:
+        """Whether the Signatures tab has its form for a member now: a person, a record that is not deleted, and a signature its
+        type leaves to them (one of a meaning of their own where it names none)."""
+        return me["kind"] == "person" and not self.hub.deleted_mark(rec) and (not rt.signatures or bool(self._signs_now(me, rt, ref, st)[0]))
+
     def _signatures_panel(self, me, rt, rec, ref, st, kept: dict | None = None, error: Exception | None = None) -> str:
         kept = kept or {}
         hub = self.hub
@@ -4598,11 +4630,7 @@ class RecordPages:
                        'complete it.</p><ul class="plain">' + "".join(
                            f'<li><a href="{e(self.run_href(r))}">{e(self.hub.run_title(me, r))}</a></li>' for r in open_work) + "</ul></div>")
         if rt.signatures:
-            open_ = [g for g in rt.signatures if not g.get("power") and (not g["states"] or st in g["states"])
-                     and (not g["roles"] or set(g["roles"]) & set(me["roles"]))]
-            kept_off = [(g, hub.not_by_refusal(g.get("not_by"), me, ref)) for g in open_]  # who may not sign it
-            kept_off = [(g, why) for g, why in kept_off if why]
-            open_ = [g for g in open_ if g not in [k for k, _ in kept_off]]
+            open_, kept_off = self._signs_now(me, rt, ref, st)
             off = "".join(f"<p class='muted'>You do not sign it “{e(g['meaning'])}”: {e(why)}.</p>"
                           for g, why in kept_off)
             if not open_:
@@ -4630,27 +4658,20 @@ class RecordPages:
                    f'<button class="primary">Sign</button></form>')
         return "".join(out)
 
-    def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> str:
-        """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to
-        (and the state that record is in), a Link button while there is room for another, and Unlink on each."""
-        if not rt.links:
-            return ""
-        have = self.hub.hand_links(me, ref)
-        rows = []
+    def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> tuple[str, list[dict]]:
+        """The links a person makes by hand on this record (its type's ``[[link]]``): a list for each that has any, with what it
+        links to (and the state that record is in) and Unlink on each; and, for the page's "Add", a way to link while there is
+        room for another."""
+        have, out, adds = self.hub.hand_links(me, ref) if rt.links else {}, [], []
         for x in rt.links:
             now = have.get(x["rel"], [])
-            add = (f' <a class="btn secondary small" href="{url}/link?rel={e(urllib.parse.quote(x["rel"]))}" '
-                   f'data-modal>Link {e(a_an(self._link_noun(x)))}</a>'
-                   if may and (x["many"] or not now) else "")
-            items = "".join(
-                f'<li>{self.record_link(to)} {self._link_state(me, to)}'
-                + (self._unlink_form(me, f"{url}/unlink", x["rel"], ref, to, x["label"]) if may else "") + "</li>"
-                for to in now)
-            rows.append(f'<div class="hand-link"><h3>{e(x["label"])}{add}</h3>'
-                        + (f'<ul class="plain">{items}</ul>' if items else '<p class="muted small">None linked yet.</p>')
-                        + (f'<p class="muted small">{e(x["help"])}</p>' if x.get("help") and may and not now else "")
-                        + "</div>")
-        return f'<section class="hand-links" id="links"><h2>Links</h2>{"".join(rows)}</section>'
+            if may and (x["many"] or not now):
+                adds.append(to_add(a_an(self._link_noun(x)), f'{html.unescape(url)}/link?rel={urllib.parse.quote(x["rel"])}', self._lower(x["label"]), "Link"))
+            if now:
+                rows = [self.held_row(self.record_link(to), "", self._link_state(me, to)
+                                      + (f' {self._unlink_form(me, f"{url}/unlink", x["rel"], ref, to, x["label"])}' if may else "")) for to in now]
+                out.append(self.held_list(x["label"], len(now), self.held_rows(rows, ("Record", "Date", "Status")), cls="hand-link"))
+        return f'<div class="hand-links" id="links">{"".join(out)}</div>' if out else "", adds
 
     def _link_state(self, me, ref: str, read=None) -> str:
         """The state the record a link points at is in, as a lozenge ("" for one with no lifecycle or out of reach)."""

@@ -186,7 +186,7 @@ def test_a_folder_in_a_space_lists_its_children_once_in_its_contents_and_the_two
     assert f'href="/records/DocumentFolder/new?owned_by={ref_of(procedures)}" data-modal' in html   # and its "+" makes them
     assert "Supplier controls" in re.search(r'<nav class="subnav".*?</nav>', html, re.S).group(0)
     tabs = lambda h: re.search(r'<nav class="tabs".*?</nav>', h, re.S).group(0)
-    assert all(w in tabs(html) for w in ("Details", "Signatures", "Linked", "History", "Work"))
+    assert all(w in tabs(html) for w in ("Details", "Linked", "History")) and "Signatures" not in tabs(html)   # (one with nothing in it is not there)
     assert not any(w in tabs(html) for w in ("Controlled documents", "Document folders", "Document packages", "Templates"))  # the tree draws them
     assert "Linked here" not in re.sub(r'<nav class="subnav".*?</nav>', "", _page(server, hub, "rana", f"/records/{ref_of(space)}"), flags=re.S)
     # one indent for a level, for the outline and the column alike, and a wider column

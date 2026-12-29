@@ -1,5 +1,5 @@
-"""Where the mark of an agent's work is shown (#86): a record's strip, its open work, a package it is in, the item's own page,
-the board, Your work and the comments; each such part of a page keeps itself current while the work goes on
+"""Where the mark of an agent's work is shown (#86): a record's strip, what waits now on the records it holds, a package it
+is in, the item's own page, the board, Your work and the comments; each such part of a page keeps itself current while the work goes on
 (``nova/web/part_pages.py``)."""
 
 import html
@@ -119,7 +119,7 @@ def test_a_part_asked_for_again_is_a_304_until_it_says_something_else_and_builds
     assert code == 200 and AT_IT in words(now)
 
 
-@pytest.mark.parametrize("what", ["strip", "open-work", "pieces", "started-from", "threads"])
+@pytest.mark.parametrize("what", ["strip", "waiting-now", "pieces", "started-from", "threads"])
 def test_a_part_of_a_record_is_refused_to_whoever_may_not_read_it_whatever_they_say_they_have(hub, what):
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub), inputs=dict(LAB))
     kept = hub.engine.run(run["id"])["record"]                              # jo reads no service records

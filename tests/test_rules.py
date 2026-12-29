@@ -8585,7 +8585,7 @@ def test_a_value_reads_as_a_person_writes_it_while_what_leaves_the_hub_stays_exa
     at = "2026-11-30T02:00:29Z"
     assert app._cell_words(at) == clock.shown(at, hub.engine.zone()) == "2026-11-29 22:00"  # Halifax, in November
     assert app._day(at) == "2026-11-29 22:00" and app._day("2026-11-29") == "2026-11-29"
-    rows = app._part_rows(hub.record_type("Account"), [hub.records.read("Account", acc["id"])])
+    rows = app._part_rows(M(hub, "amara"), hub.record_type("Account"), [hub.records.read("Account", acc["id"])])
     assert acc["meta"]["lastUpdated"][:10] not in rows  # an account has no date of its own: none is shown
     app._local.me = M(hub, "amara")  # who reads, as the server sets it per request
     peek = app.record_words_html(hub.records.read("Sale", sale.split("/")[1]))
@@ -8662,11 +8662,11 @@ def test_a_list_field_is_edited_whole_and_each_of_its_references_reads_as_its_re
     assert f'href="/records/Account/{acc["id"]}"' in page
 
 
-def test_a_record_s_open_work_is_its_own_and_a_card_of_states_and_edges_says_the_ways_on(hub):
-    """Rule: a record's open work (``App.open_runs``, its Open work cards and its Signatures tab's word on work under
+def test_a_record_s_open_work_is_its_own_and_its_work_tab_says_the_ways_on(hub):
+    """Rule: a record's open work (``App.open_runs``, what waits now on its page and its Signatures tab's word on work under
     way) is the work walking it, about it as its subject, or started with it; not work that only read it along the
     way (a run's ``refs`` carry every record it read), which is the other record's work, on that record's page. The
-    card of a workflow written as states and edges says the ways on from where the record is, each edge by its label
+    Work tab of a workflow written as states and edges says the ways on from where the record is, each edge by its label
     and the state it leads to, and never a step the workflow makes for itself to move the record
     (``states.made_by_workflow``: ``<edge>--to``, ``<state>--route``, ``<step>--failed``)."""
     from nova import states
@@ -8682,7 +8682,8 @@ def test_a_record_s_open_work_is_its_own_and_a_card_of_states_and_edges_says_the
     app = App(hub, dev=False)
     assert [r["id"] for r, _ in app.open_runs(amara, a)] == [run_a["id"]]
     assert [r["id"] for r, _ in app.open_runs(amara, b)] == [run_b["id"]]
-    card = app.work_panel(amara, a)
+    req = {"me": amara, "query": {"tab": "work"}, "path": f"/records/{a}"}
+    card = app.work_rows(req, amara, a, [hub.engine.run(run_a["id"])])
     assert "Do the work" in card and "Finished, to Done" in card, card
     assert "Move to" not in card and not any(s.id in card for s in hub.workflow("job-flow")[0].steps
                                              if states.made_by_workflow(s.id)), card
@@ -11580,9 +11581,9 @@ def test_a_type_whose_check_only_a_workflow_meets_is_offered_to_nobody_by_hand(h
     """A check that reads only fields a person never gives (``by = "workflow"`` or ``"move"``, stamps, the number)
     and does not hold without them refuses every record made by hand, so only a workflow makes one
     (``schema.made_only_by_workflow``). Nothing offers anyone New for it (``Hub.may_create``): not its list's Create,
-    not New on the page of the record it names, not Create's pick nor MCP's create tool; its create form says who makes
-    one instead of showing an empty form. A check that reads a field a person gives leaves New offered (on the list, in Create's pick, in MCP; New under
-    "Linked here" on the page of the record it names is offered only through a reference field a person writes, which
+    not Add on the page of the record it names, not Create's pick nor MCP's create tool; its create form says who makes
+    one instead of showing an empty form. A check that reads a field a person gives leaves New offered (on the list, in Create's pick, in MCP; in the
+    Add of the page of the record it names it is offered only through a reference field a person writes, which
     Handout's workflow-written ``customer`` is not)."""
     from nova import mcp
     from nova.web.server import App
@@ -11611,7 +11612,7 @@ message = "a handout names who it is for: the intake workflow makes it"
     listed = app.page_records({"me": amara, "query": {}, "path": "/records/Handout"}, "Handout")
     assert "No handouts yet" not in listed and 'href="/records/Handout/new"' not in listed
     page = app.page_record({"me": amara, "query": {}, "path": f"/records/{pref}"}, "Customer", pat["id"])
-    assert "Handout" in page and "/records/Handout/new" not in page and "New handout" not in page
+    assert "Handout" in page and "/records/Handout/new" not in page and "Add handout" not in page
     assert "/records/Handout/new" not in app._create_pick(amara)
     with pytest.raises(Denied) as e:
         app.page_record_new({"me": amara, "query": {"customer": pref}, "path": "/records/Handout/new"}, "Handout")
@@ -11624,9 +11625,9 @@ message = "a handout names who it is for: the intake workflow makes it"
     assert hub.may_create(amara, "Handout")
     assert 'href="/records/Handout/new"' in app.page_records({"me": amara, "query": {}, "path": "/records/Handout"},
                                                              "Handout")
-    # the Customer page offers New under "Linked here" only through a field a person writes (Handout's customer is the
+    # the Customer page's Add offers one only through a field a person writes (Handout's customer is the
     # workflow's), so it stays without one: a New link pre-fills that field and a person could not write it
-    assert "New handout" not in app.page_record({"me": amara, "query": {}, "path": f"/records/{pref}"}, "Customer", pat["id"])
+    assert "/records/Handout/new" not in app.page_record({"me": amara, "query": {}, "path": f"/records/{pref}"}, "Customer", pat["id"])
     assert "Create a handout" in app.page_record_new({"me": amara, "query": {}, "path": "/records/Handout/new"},
                                                      "Handout")
     assert "create_handout" in {t["name"] for sv in mcp.servers(hub) if not sv.get("unavailable")

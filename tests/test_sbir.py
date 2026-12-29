@@ -2981,8 +2981,8 @@ def test_where_a_submission_is_is_told_alike_on_the_records_linked_to_it_on_the_
     rec = read(firm, ref)
     title = html.escape(firm.title(rec))
     page = call(web, "GET", f"/records/{schema.ref_of(rec['batch'])}", tok)[1]
-    li = next(r.split("</li>", 1)[0] for r in page.split("<li>")[1:] if f"{title}</a>" in r)
-    assert lozenges(li) == [said]
+    row = next(r.split("</tr>", 1)[0] for r in page.split("<tr")[1:] if f"{title}</a>" in r)
+    assert lozenges(row) == [said]
     cols, moves = _board(web, firm, "ethan", "sbir-submissions")
     assert cols == ["drafting", "review", "approved", "released", "with-agency", "selected", "not-selected", "withdrawn-after", "withdrawn"], " ".join(cols)   # a column of its own for each stop its status has no value for, the agency's answer and a withdraw after it too
     board = call(web, "GET", "/views/sbir-submissions", tok)[1]

@@ -1747,18 +1747,19 @@ def _part_setup(hub):
 
 
 def test_an_owner_page_shows_its_parts_with_counts_and_adds_one_in_place(hub, server):
-    """A customer's page is sections of what is part of it (heading, count, newest first, Add with the owner set),
-    then what links to it; a left rail lists them; an alert part is also in the banner."""
+    """A customer's page is lists of what is part of it (heading, count, newest first), then what links to it, with one
+    Add for them all, the owner set; a left rail lists them; an alert part is also in the banner."""
     part, owner_t, pat = _part_setup(hub)
     ref = f"{owner_t}/{pat['id']}"
     recs, _ = hub.parts(M(hub, "amara"), ref)
     page = call(server, "GET", f"/customers/{pat['id']}", token(hub, "amara"))[1]
     sec = page.split(f'id="part-{part.id}"')[1].split("</section>")[0]
-    assert f'<span class="count-badge">{len(recs[part.id])}</span>' in sec
+    assert f'<span class="count">{len(recs[part.id])}</span>' in sec
     field = part.part_of["field"]
-    assert f'href="/records/{part.id}/new?{field}={urllib.parse.quote(ref)}" data-modal' in sec
+    add = page.split('class="menu-pop rec-menu rec-add"', 1)[1].split("</details>", 1)[0]
+    assert f'href="/records/{part.id}/new?{field}={urllib.parse.quote(ref)}" data-modal' in add and "/new?" not in sec
     assert 'class="subnav owner-rail"' in page and f'href="#part-{part.id}"' in page
-    assert "id='work'" in page and "Start work" in page
+    assert "Start work" in page and "None." not in page  # and no empty part
     if recs[part.id]:
         assert 'class="alert-banner"' in page
     code, form = call(server, "GET", f"/records/{part.id}/new?{field}={urllib.parse.quote(ref)}",
@@ -2127,12 +2128,16 @@ def test_a_member_who_may_not_read_the_booking_sees_busy(hub, server):
 
 
 def test_a_customers_page_shows_their_upcoming_visits(hub, server):
-    _book(server, hub)
     pid = _ellen(hub).split("/")[1]
+    book = lambda x: f'/schedule/new?subject=Customer%2F{x}" data-modal>Book a time</a>'  # noqa: E731
+    pages = {p["id"]: call(server, "GET", f"/{App(hub).main['path']}/{p['id']}", token(hub, "jo"))[1] for p in hub.records.search("Customer", limit=None)}
+    none = {x: page for x, page in pages.items() if 'id="upcoming"' not in page}
+    assert none and all(book(x) in page and "Nothing booked" not in page for x, page in none.items())  # no list, and a way to book one
+    _book(server, hub)
     page = call(server, "GET", f"/{App(hub).main['path']}/{pid}", token(hub, "jo"))[1]
     up = page.split('id="upcoming"', 1)[1].split("</section>", 1)[0]
     assert "Mon Jan 07, 09:00" in up and "Amara Okafor" in up and "Noisy fan" not in up  # service
-    assert f'/schedule/new?subject=Customer%2F{pid}' in up
+    assert book(pid) in page and "/schedule/new" not in up
     up = call(server, "GET", f"/{App(hub).main['path']}/{pid}", token(hub, "amara"))[1].split(
         'id="upcoming"', 1)[1].split("</section>", 1)[0]
     assert "Noisy fan" in up
@@ -2563,9 +2568,8 @@ def test_the_definition_editor_says_whether_the_hub_accepts_the_text_without_ask
 # ---- the record's own panel: its lifecycle and the open work about it, on its default view
 
 def _panel(page):
-    """The side panel of a record page (status, moves, open work), or a customer's chart's open work (below it)."""
-    m = re.search(r'<div class="wp-inline wp-below".*?</main>|<p class="wp-lifecycle".*?</aside>|'
-                  r'<section class="wp-status".*?</aside>|<section class="wp-work".*?</aside>', page, re.S)
+    """What waits for someone now on the records a page lists ("Waiting now", at its top)."""
+    m = re.search(r'<section class="waiting-now held".*?</section>', page, re.S)
     return m.group(0) if m else ""
 
 
@@ -2594,7 +2598,7 @@ def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     assert [n["title"] for n in drawn["nodes"] if n.get("current")] == [["Note being drafted"]]
     # the chart of the customer lists the same run beside it
     chart = call(server, "GET", f"/customers/{run['subject'].split('/')[1]}", token(hub, "amara"))[1]
-    assert f'href="{addr(hub, visit)}?tab=work#work-item-' in _panel(chart) and "On this customer" in chart
+    assert f'href="{addr(hub, visit)}?tab=work#work-item-' in _panel(chart) and "Waiting now" in chart
 
 
 def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workflow(hub, server):
@@ -3223,7 +3227,7 @@ def test_a_chart_shows_urgent_work_under_its_banner_at_every_width(hub, server):
     page = call(server, "GET", f"/customers/{pid}", token(hub, "noor"))[1]
     assert 'class="urgent-band"' in page and call_ in page.split('class="urgent-band"', 1)[1].split("</section>")[0]
     banner_end = page.index('class="urgent-band"')
-    assert banner_end < page.index("file-tools") and banner_end < page.index('class="wp-inline wp-below')
+    assert banner_end < page.index("file-tools") and banner_end < page.index('class="waiting-now held"')
     from nova.web.assets import CSS
     rule = CSS.split(".urgent-band", 1)[1].split("}", 1)[0]
     assert ".urgent-band" in CSS and not re.search(r"[{;]order:", rule)

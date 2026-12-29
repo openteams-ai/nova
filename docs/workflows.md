@@ -1103,8 +1103,8 @@ reads "Status · Stage" where the record is at it ("Draft · Deciding on the dra
 **Work an agent has** is marked the same way on every page (`agent_work_mark`, `nova/web/holder.py`): an icon and words. It is
 queued for the agent, or the agent is working on it (these two turn, unless the reader asked for less motion); it was done by the
 agent, passed to people, or the agent could not do it, with the agent's reason; or it waits because no agent worker is running.
-The strip says so in place of "Waiting for", and so do the open work, the sub-tasks, the item's own page, the cards of the board, the
-rows of Your work and, for a question that names an agent, its comment thread. On a record in a package, the strip has a line more when
+The strip says so in place of "Waiting for", and so do "Waiting now" (beside who has the work), the sub-tasks, the item's own page,
+the cards of the board, the rows of Your work and, for a question that names an agent, its comment thread. On a record in a package, the strip has a line more when
 an agent is working on the package as a whole. Each part of a page with a mark that may still change fetches itself again
 (`nova/web/part_pages.py`), so the mark goes from queued to done without a reload; what a person is typing there is never
 replaced. When the work ends in a step that is this reader's, the refreshed strip has the one button **Show what is yours to do**,
@@ -1139,10 +1139,21 @@ Every kind of record has the same page. Its top says each thing once: the path t
 state; one line on whom it is about, with the rest under **More**; and any warning, never folded away. **Edit** is beside the
 title, never filled: the one filled button on the page, at most, is the main way on in the strip (see "An edge" above). What is
 done now and then is in the "…" menu: giving the work to someone else or back, Follow, **View workflow**, **What I can't do here,
-and why**, Export, Change type, and last, in red, what sets the record aside. Then the strip;
-then the content (the main file, or a placeholder saying what will come and from whom; a contents table on a
-space, folder, template or package); then the open work; then the tabs (Details as one table, Signatures, Linked, History,
-Work, each with its count) and the comments, as wide as the tabs. An office file on a draft its reader may edit is framed
+and why**, the first signature, Export, Change type, and last, in red, what sets the record aside. Then the strip;
+then **Waiting now**, where work is open on the records this one holds: a row for each step someone has to do or that stopped, with
+who has it and when it is due, what stopped first, then the reader's own (work that only waits for a day to come is said by its
+record's state);
+then the content (the main file, or a placeholder saying what will come and from whom; what a space, folder, template or package
+holds; and a list for each kind of record it holds or that points at it); then the tabs (Details as one table, Signatures, Linked,
+History, Work, each with its count) and the comments, as wide as the tabs.
+
+A list is a heading with its count and a row for each record, its date and its state in the same two columns all down the page. A
+kind with nothing in it isn't drawn, nor is a tab: **Add**, beside the title, has whatever this person may add here (a button that
+names it, or a menu), the reference to this record filled in, and the links made by hand. Records kept from the reader are still
+said to be, in one line. A view Nova makes for the records of one kind isn't a tab, as they are a list of the page already; its
+address (`?tab=view-…`) still opens.
+
+An office file on a draft its reader may edit is framed
 editable and listed once. The frame takes the keyboard only on a click, or on Enter on "Work in the document", with a
 "Skip the document" link before and after it. Back from the editor, the embedded view opens the record's file as it is now
 (an old address redirects to the current file).

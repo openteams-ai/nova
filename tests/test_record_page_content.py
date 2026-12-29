@@ -110,14 +110,14 @@ def test_the_linked_tab_lists_each_record_once_and_not_what_the_page_lists_as_it
     assert _content(folder_page).count(">Technical volume</a>") == 1 and _content(folder_page).count(">Annexes</a>") == 1
 
 
-def test_every_tab_that_lists_things_has_its_count(dms, server):
+def test_every_tab_that_lists_things_has_its_count_and_an_empty_one_is_no_tab(dms, server):
     h = dms
     t = proposal_template(h)
     page = _page(server, h, "sam", t["tech"])
     tabs = page.split('<nav class="tabs"', 1)[1].split("</nav>", 1)[0]
     labels = re.findall(r">([^<]+)</a>", tabs)
-    assert labels[0] == "Details" and all(re.search(r" \(\d+\)$", x) for x in labels[1:5]), labels
-    assert "Linked (1)" in labels                                  # its folder
+    assert labels[0] == "Details" and all(re.search(r"\w [1-9]\d*$", x) for x in labels[1:]), labels
+    assert "Linked 1" in labels and not any(x.startswith("Signatures") for x in labels)   # its folder; nobody signed it
     comments = page.split('id="comments"', 1)[1]
     assert "<h2" in page and "textarea" in comments
 

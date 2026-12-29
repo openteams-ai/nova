@@ -1,5 +1,5 @@
 """The parts of a page that keep themselves current while an agent or an automation has work in them (#86), each fetched alone
-by the page's script (``liveSections``): a record's workflow strip, the open work about it, its comment threads, the board and
+by the page's script (``liveSections``): a record's workflow strip, what waits now on the records it holds, its comment threads, the board and
 Your work. Each is drawn by what draws it on its page and read as its page is; ``holder.live_attrs`` says when one is live."""
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ class PartPages:
     def part_routes(self, R) -> None:
         rec = r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)"
         R("GET", rec + "/strip", self.page_record_strip)
-        R("GET", rec + "/open-work", self.page_record_open_work)
+        R("GET", rec + "/waiting-now", self.page_record_waiting_now)
         R("GET", rec + "/pieces", self.page_record_pieces)
         R("GET", rec + "/started-from", self.page_record_started_from)
         R("GET", rec + "/threads", self.page_record_threads)
@@ -88,11 +88,12 @@ class PartPages:
         return self.part(req, lambda: self.started_from(me, ref, rt, skip=self.back_sections(me, ref)[1])
                          or '<section id="started-from"></section>')
 
-    def page_record_open_work(self, req, rtype, rid):
-        """The open work about the record alone (``WorkPanel.open_work_html``)."""
+    def page_record_waiting_now(self, req, rtype, rid):
+        """What waits now on the records this one holds, alone (``RecordHeld.waiting_now``). ``listed``: those of them the page it goes
+        into lists, whose own rows there say that they wait."""
         ref, _, _ = self._part_record(req, rtype, rid)
-        own = req["query"].get("own") == "1"
-        return self.part(req, lambda: self.open_work_html(req["me"], ref, own=own) or '<section class="wp-work" id="open-work"></section>')
+        listed = {x for x in str(req["query"].get("listed") or "").split(",") if x}
+        return self.part(req, lambda: self.waiting_now(req["me"], ref, listed) or '<section class="waiting-now" id="waiting-now"></section>')
 
     def page_record_threads(self, req, rtype, rid):
         """The comment threads of the record alone (``LivePages.threads_html``)."""

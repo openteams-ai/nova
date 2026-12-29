@@ -221,7 +221,7 @@ def test_the_page_says_how_far_it_is_and_lists_what_is_right_under_it_in_order(y
     assert lines[2] == [f"{key('Sweep the slip')} Sweep the slip", "Chore", "To do", una, "2026-12-10"]
     assert lines[0][4] == "2026-12-01 Overdue" and lines[1][1:] == ["Locker", "", "", ""]
     # said once: not again among what links to it, nor in its Linked tab
-    assert got.count(">Sweep the slip</a>") == 1 and "Linked (0)" in got
+    assert got.count(">Sweep the slip</a>") == 1 and "?tab=links" not in got
     linked = page(hub, "una", ids["Harbour"], "?tab=links")
     assert linked.count(">Sweep the slip</a>") == 1 and "Contains" not in linked
 
@@ -300,10 +300,10 @@ def test_one_may_be_added_of_each_kind_that_is_there_and_that_the_reader_may_mak
     box = got.split('<form method="post" action="/records/', 1)[1].split("</form>", 1)[0]
     assert re.findall(r'<option value="(\w+)">([^<]+)<', box) == [("Chore", "Chore"), ("Fault", "Fault"), ("Claim", "Scrape claim"), ("YardNote", "Yard note")]
     assert f'name="_in" value="{ids["Shelf"]}"' in box and got.index("</table>") < got.index("data-aip=") and "under this one" not in got
-    # one whose title is picked or made of several values is made by its form
+    # one whose title is picked or made of several values is made by its form, from the page's one "Add"
     approve(hub, {**FAULT, "title": "{cause} {name}"})
-    got = section(page(hub, "una", ids["Shelf"]))
-    assert '<option value="Fault">' not in got and re.findall(r'href="/records/(\w+)/new\?owned_by=([^"]+)" data-modal>Add a fault under this one<', got) == [
+    got = page(hub, "una", ids["Shelf"])
+    assert '<option value="Fault">' not in got and re.findall(r'href="/records/(\w+)/new\?owned_by=([^"]+)" data-modal>Add fault<', got) == [
         ("Fault", ids["Shelf"])]
     bo = section(page(hub, "bo", ids["Shelf"]))   # who may make chores and no claims
     assert '<option value="Chore">' in bo and '<option value="Claim">' not in bo

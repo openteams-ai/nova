@@ -139,10 +139,10 @@ def test_what_a_space_offers_no_more_is_not_offered_beside_what_is_kept_there(tw
     for words in ("Bent", "Mended"):
         hub.create_record(M(hub, "amara"), "LoanNote", {"words": words, "owned_by": {"reference": lent}})
     page = lambda: _get(hub, "amara", f"/records/{lent}")   # noqa: E731
-    offered = ("New loan note", 'action="/records/LoanNote/add"', "Add a loan note under this one")
-    assert [x in page() for x in offered] == [True, True, False]
+    offered = 'aria-label="Add a loan note to Ladder"'   # at the end of the list of what is under it, and only there
+    assert page().count(offered) == 1 and "/records/LoanNote/new" not in page()
     approve(hub, change(hub, ref, types=offers("EquipmentLoan")))
-    assert "Bent" in page() and not any(x in page() for x in offered)
+    assert "Bent" in page() and offered not in page() and "/records/LoanNote/new" not in page()
 
 
 def test_a_list_adds_only_what_the_space_it_is_of_offers(two):

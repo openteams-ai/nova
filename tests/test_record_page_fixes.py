@@ -37,7 +37,7 @@ def _tab_panel(page: str) -> str:
 
 
 def _count(label: str, labels: list[str]) -> int:
-    return int(next(re.search(r"\((\d+)\)", x).group(1) for x in labels if x.startswith(label)))
+    return int(next(re.search(r" (\d+)$", x).group(1) for x in labels if x.startswith(label)))
 
 
 def test_a_closed_linked_tab_has_its_count_without_the_panel_being_built_and_the_open_tab_lists_as_many(dms, server, monkeypatch):

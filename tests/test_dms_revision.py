@@ -414,7 +414,7 @@ def test_the_page_lists_the_revisions_and_an_earlier_one_is_read_only(dms, serve
     d, first, second = _released_twice(h)
     older = h.revisions(M(h, "liam"), d)[1]["version"]
     code, page = call(server, "GET", f"/records/{d}", token(h, "liam"))
-    assert code == 200 and "?tab=revisions#tabs" in page and "Revisions (2)" in page
+    assert code == 200 and "?tab=revisions#tabs" in page and ">Revisions 2</a>" in page
     code, page = call(server, "GET", f"/records/{d}?tab=revisions", token(h, "liam"))
     table = _table(page)
     assert "Revision 2" in table and "Revision 1" in table and f"/records/{d}/revisions/{older}" in table

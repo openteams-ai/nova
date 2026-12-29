@@ -109,7 +109,7 @@ def test_a_tab_with_nothing_filled_in_says_so_to_whoever_can_fill_it_in_and_is_n
     assert "Nothing is filled in here yet" in panel(page(hub, server, ref, q="?tab=screen-when-how-long"))
     monkeypatch.setattr(hub, "may_write", lambda member, rtype: False)   # one who only reads it
     got = page(hub, server, ref, q="?tab=screen-when-how-long")
-    assert "screen-job" not in got and [t[0] for t in tabs(got)][:2] == ["details", "signatures"] and tabs(got)[0][2]
+    assert "screen-job" not in got and [t[0] for t in tabs(got)][:2] == ["details", "links"] and tabs(got)[0][2]
     hub.records.update("Job", ref.split("/")[1], {**hub.records.read(*ref.split("/")), "hours": 3})
     assert [t[0] for t in tabs(page(hub, server, ref))][:2] == ["details", "screen-when-how-long"]
 

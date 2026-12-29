@@ -431,8 +431,9 @@ def test_a_part_is_addressed_under_its_owner_layer_by_layer(hub, server):
 
 
 def test_a_referral_is_linked_by_hand_on_its_page_to_its_customers_records_and_unlinked_there(hub, server):
-    """A type's ``[[link]]`` is a section of its page: Link opens a dialog listing what it may link to (the same
-    customer's records), and each linked record has Unlink. The API does the same."""
+    """A type's ``[[link]]`` is a list of its page once one is made, and in its Add until then (and after, where it takes
+    several): it opens a dialog listing what it may link to (the same customer's records), and each linked record has Unlink.
+    The API does the same."""
     amara = token(hub, "amara")
     pat = "Customer/" + next(iter(hub.records.search("Customer", limit=None)))["id"]
     ref = "ServiceRequest/" + hub.create_record(M(hub, "amara"), "ServiceRequest", {
@@ -442,9 +443,8 @@ def test_a_referral_is_linked_by_hand_on_its_page_to_its_customers_records_and_u
         "status": "final", "code": {"text": "Echo"}, "subject": {"reference": pat}})["id"]
     url = addr(hub, ref)
     page = call(server, "GET", url, amara)[1]
-    links = page.split('id="links"', 1)[1].split("</section>", 1)[0]
-    assert "Specialist&#x27;s report" in links and "Sent with the letter" in links and "None linked yet" in links
-    assert f'{url}/link?rel=report' in links
+    adds = page.split('class="menu-pop rec-menu rec-add"', 1)[1].split("</details>", 1)[0]
+    assert f'{url}/link?rel=report' in adds and f'{url}/link?rel=sent-with' in adds and 'id="links"' not in page  # none yet: no list
     code, dialog = call(server, "GET", f"{url}/link?rel=report", amara)
     assert code == 200 and f'value="{rep}"' in dialog                # the customer's report is offered
     other = [r for r in hub.records.search("InspectionReport", limit=None)
@@ -454,8 +454,10 @@ def test_a_referral_is_linked_by_hand_on_its_page_to_its_customers_records_and_u
     assert code == 422
     code, _ = call(server, "POST", f"{url}/link", amara, form={"rel": "report", "to": rep})
     assert code == 303 and hub.hand_links(M(hub, "amara"), ref) == {"report": [rep]}
-    links = call(server, "GET", url, amara)[1].split('id="links"', 1)[1].split("</section>", 1)[0]
-    assert "Echo" in links and f'{url}/link?rel=report' not in links  # a single link, made: no second
+    page = call(server, "GET", url, amara)[1]
+    links = page.split('id="links"', 1)[1].split("</section>", 1)[0]
+    assert "Specialist&#x27;s report" in links and "Echo" in links
+    assert f'{url}/link?rel=report' not in page and f'{url}/link?rel=sent-with' in page  # a single link, made: no second
     code, _ = call(server, "POST", f"{url}/unlink", amara, form={"rel": "report", "to": rep})
     assert code == 303 and hub.hand_links(M(hub, "amara"), ref) == {}
     t, _, rid = ref.partition("/")
@@ -631,7 +633,7 @@ def test_a_record_started_by_a_move_names_that_move_and_is_listed_on_the_record_
     fu = follow_up_run(hub, run)
     tok = token(hub, "noor")
     meter = call(server, "GET", f"/records/{ref}", tok)[1]
-    kids = meter.split('class="children started-from"', 1)[1].split("</section>", 1)[0]
+    kids = meter.split('class="started-from held"', 1)[1].split("</section>", 1)[0]
     assert f'href="{addr(hub, fu["record"])}"' in kids
     code, task = call(server, "GET", f"/records/{fu['record']}", tok)
     assert code == 200
