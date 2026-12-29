@@ -804,7 +804,7 @@ managers", "Ask an analyst to call the client"):
 - **History** is a table of what changed: Date, Actor, Change, Initial value and End value, newest first
   (`Hub.history_rows`, `nova/history.py`). A row is one field changed (a member by name, a choice by its label, a reference
   by its key and title), a move (the states it went between, and its Note), a signature, a file replaced, a comment, reply
-  or deletion, or the record's making; the rows of one save sit together (a move with the signature that made it, the
+  or deletion, a move of the package it is in, or the record's making; the rows of one save sit together (a move with the signature that made it, the
   fields it wrote and what its workflow wrote because of it), each saying its date and its actor in full. The actor is
   marked by what it is: a person or an agent by avatar and name, a workflow or scheduled work by the gear and the
   automation badge ("the Review workflow"), with whose decision or move set it going however many automated steps came
@@ -821,7 +821,7 @@ managers", "Ask an analyst to call the client"):
   is on the track like a trace's. Above the table a band draws the stages the record has been in, each segment as wide as
   the time it was there (never under a small least width) with a tick for each change, shaped by its kind (a diamond for
   its making, a circle for a field, a triangle for a move, a square for a signature, a cross for a file, a ring for a
-  comment; where two kinds fall in one place, each goes on a row of its own under the band); every segment and tick has
+  comment, an open square for what its package did; where two kinds fall in one place, each goes on a row of its own under the band); every segment and tick has
   its words in its title, the stages are written out under it, and under 640 px the band gives way to the same stages as a
   strip (`nova/web/history_band.py`); a type with no lifecycle has none. The form above the table filters by who (a
   member's name finds every row that names them: what they did, wrote with others or set going), what, and the days (in
@@ -833,6 +833,17 @@ managers", "Ask an analyst to call the client"):
   waits for a person is not one, and a reader who may not see the work gets no row. While there is one, the table fetches
   itself again (`GET /records/<Type>/<id>/changes`, with the page's filters, answered `304` until something changes; a
   Refresh link without JavaScript), so the row goes and the change the work made comes without a reload.
+  **What its package did** is part of a record's history: a package (a type with `[package]`) is sent on, returned, approved and
+  let go as one, and its own workflow moves what it holds. Each move the package made while the record was in it, at whatever
+  depth, is told with the package's name as a link, the move's own label, who made it, its Note, and the signature that made it
+  when that covers this record ("Approve, with its document package DPKG-4 March review; signed “I approve these documents for
+  release”, which covers this controlled document"). The list has a row of the kind Package for each, with the package's own stages as its
+  Initial and End value, filtered and exported like any other; By stage has a line, in the stage the record was in then. What the
+  package did before the record was put in, or after it was taken out, is not told (`Hub.package_spans`). It is read when it is
+  asked for (`Hub.package_moves`, `nova/package_history.py`), from the package's own history as this reader may read it, so
+  nothing is stored and old packages have it too. A reader who may not open the package is told nothing of it: no line, no row, no
+  count, no word that something is left out, and what the package's workflow wrote on the record is said to be Nova's, with no
+  workflow and no person named behind it (the versions the API gives name no run there either).
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
   stop is where that run is, not the record (a record another workflow has filed elsewhere is still where it was),

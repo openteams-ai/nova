@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import html
 
+from .. import package_history
 from ..hub import Invalid
 from .holder import SPIN, agent_work_mark
 
@@ -143,8 +144,7 @@ class JourneyPages:
             if ent.get("by") and ent["by"]["kind"] != "automatic":
                 how += f' by {e(ent["by"]["name"])}'
             if ent.get("from"):
-                how += f' from {self.record_link(ent["from"])}' if self.hub.may_read(me, ent["from"].split("/", 1)[0]) \
-                    else " from another record"
+                how += f' from {self.record_link(ent["from"])}'
                 if ent.get("label"):
                     how += f' (“{e(ent["label"])}”)'
             how += "</span>"
@@ -171,7 +171,7 @@ class JourneyPages:
                     + self._move_html(me, rt, m, day)
                 run = []
             if ln is not None:
-                run.append(self._line_html(me, ln, day))
+                run.append(self._line_html(rt, ln, day))
         inner += f'<ul class="plain jr-lines">{"".join(run)}</ul>' if run else ""
         inner += "".join(self._move_html(me, rt, m, day) for m in st["moves"] if m.get("place") is None)
         if not inner:
@@ -181,7 +181,7 @@ class JourneyPages:
                 f'{inner}</details></li>')
 
     # ------------------------------------------------------------------------------------------ lines
-    def _line_html(self, me, ln: dict, day=None) -> str:
+    def _line_html(self, rt, ln: dict, day=None) -> str:
         kind = ln["kind"]
         at = lambda ts: f' <span class="jr-at muted small">{self._clock(ts, day)}</span>' if ts else ""
         if kind == "fold":
@@ -223,6 +223,15 @@ class JourneyPages:
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">✎</span> '
                     f'Signed {e(repr(ln["meaning"]))} by {e((ln["by"] or {}).get("name") or "someone")}'
                     f'{at(ln["at"])}</li>')
+        if kind == "package":
+            m, note = ln["move"], ln["move"]["note"]
+            to = f' <span class="jr-arrow" aria-label="to">→</span> {e(m["to_label"])}' if m["to"] else ""
+            said = package_history.words({**m, "package": ln["package"], "covers": ln["covers"]}, self._lower(rt.label))
+            words = self._through({**ln["package"], "words": said}, to)
+            wrote = (f'<p class="jr-handnote small"><span class="muted">Note from</span> {self._by(note["by"]) or "someone"}: '
+                     f'{e(note["text"])}</p>' if note else "")
+            return (f'<li class="jr-line jr-edit jr-package"><span class="jr-mark" aria-hidden="true">📦</span> <span>{words}</span> '
+                    f'<span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}{wrote}</li>')
         if kind == "note":
             title = f'“{e(ln["title"])}”'
             said = {"began": "began" + (" again" if ln.get("again") else ""), "finished": "finished",

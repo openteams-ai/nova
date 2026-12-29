@@ -557,7 +557,7 @@ def test_what_a_wait_that_ended_set_going_is_said_to_be_no_ones_move(yard):
     waited = told(flow, "step.done", two)     # its time came
     late = told(flow, "action.ran", waited)
     b = _Build(hub, ann(hub), hub.type_at(hub._type("Entry"), ref), ref)
-    begun = b._begun({decided, one, two, waited, late, 10 ** 9})
+    begun = b.others.acts_behind({decided, one, two, waited, late, 10 ** 9})
     assert [(begun[s] or {}).get("seq") for s in (decided, one, two)] == [decided] * 3
     assert begun[waited] is None and begun[late] is None and begun[10 ** 9] is None
 
@@ -577,7 +577,7 @@ def test_whose_move_set_the_automations_going_is_read_once_for_each_step_of_the_
     b = _Build(hub, ann(hub), hub.type_at(hub._type("Entry"), ref), ref)
     asked, find = [], store.Collection.find
     monkeypatch.setattr(store.Collection, "find", lambda self, *a, **k: (asked.append(self.name), find(self, *a, **k))[1])
-    begun = b._begun(vias)
+    begun = b.others.acts_behind(vias)
     assert {e["actor"] for e in begun.values()} == {"ann"} and len({e["seq"] for e in begun.values()}) == 12
     assert asked == ["events"] * 3   # the step, the one before it, and the decision
 
