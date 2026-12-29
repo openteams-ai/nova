@@ -150,6 +150,7 @@ class Mentions:
         a record is there. Those whose name or id starts with ``q`` come first (:func:`match_rank`): ``@han`` and
         Enter picks Hannah, not Ethan; then people before agents, those who may read it, and by name."""
         self.hub.require_listed(member, "view", ref, "read this record")
+        self.hub.require_there(member, ref)
         reach = self.hub.reach(member)
         t = ref.partition("/")[0]
         if reach.hides(t):

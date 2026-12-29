@@ -138,6 +138,7 @@ class Live:
     def _reached(self, member: dict, ref: str, what: str) -> None:
         """The record is in the member's reach (a scope they are in, and no limit that keeps it from them), on every operation of a
         session, as the grant is asked on every one: whoever is kept out is out of the session at once. Denied in words."""
+        self.hub.require_there(member, ref)
         if self.hub.anyone_kept_out():
             rec = self.hub.records.read(*ref.split("/", 1))
             if rec:

@@ -801,6 +801,13 @@ class RecordType:
         return [f for f in self.fields if f.get("search") is False]
 
     @property
+    def id_of_words(self) -> bool:
+        """Whether a record's id is made of what people wrote (a view's, of its title), so that somebody could guess it. One they may not open
+        is then refused as an id that is nobody's is (``Hub.closed_refusal``). Other ids are random, or are everybody's to read (a member's,
+        a group's, a definition's)."""
+        return self.is_a(VIEW_BASE)
+
+    @property
     def code_field(self) -> dict | None:
         """The field marked ``key_code``: the code that starts the keys of the records keyed from this one's."""
         return next((f for f in self.fields if f.get("key_code")), None)

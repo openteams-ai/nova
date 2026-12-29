@@ -7334,6 +7334,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         it that they are not on (``comments``: they only comment, which that says nothing of)."""
         reach = self.reach(member)
         if reach.keeps_from(before):
+            if rt.id_of_words:
+                self._require_reach(member, before, f"change this {schema.mid_sentence(rt.label)}")
             self._refuse_reach(member, ref, rt.id, reach.scope_of(before), f"change {schema.mid_sentence(rt.label)} records",
                                f"change this {schema.mid_sentence(rt.label)}: {self._why_out_of_reach(reach, rt.id)}.")
         if not comments and reach.change_kept_from(before):
@@ -7438,8 +7440,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _require_reach(self, member: dict, rec: dict, what: str) -> None:
         """The record is in the member's reach, or Denied in words (a person who asks for a record by its address
-        is told they are not a member of the scope, never which one it is) and ``access.denied`` on the track with the
-        record and the scope's **type** (never its name)."""
+        is told they are not a member of the scope, never which one it is; ``closed_refusal``) and ``access.denied`` on the track with
+        the record and the scope's **type** (never its name)."""
         reach = self.reach(member)
         if not reach.keeps_from(rec):
             return
@@ -7448,7 +7450,31 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _deny_reach(self, member: dict, ref: str, rtype: str, scope_type: str, what: str) -> None:
         self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"relation": "member", "what": what, "scope": scope_type}))
-        raise Denied(self.out_of_reach_words(member, rtype, what))
+        raise self.closed_refusal(ref, self.out_of_reach_words(member, rtype, what))
+
+    def closed_refusal(self, ref: str, words: str) -> HubError:
+        """How a record somebody may not open is refused: in ``words``, which say whom to ask. Where its id could be guessed
+        (``RecordType.id_of_words``) that would tell them that there is one: it is refused as an id that is nobody's is."""
+        return NotFound(f"there is no {ref}") if self._id_of_words(ref) else Denied(words)
+
+    def _id_of_words(self, ref: str) -> bool:
+        rtype, _, rid = ref.partition("/")
+        rt = self.record_type_for_reading(rtype) if rid else None
+        return rt is not None and rt.id_of_words
+
+    def require_there(self, member: dict, ref: str) -> None:
+        """Of a record whose id could be guessed: NotFound, in the same words, when there is none and when the member may not open it, before
+        anything else is said of it (its versions, its files, what was asked for). It may be named by a type above its own (``Record/x``).
+        Nothing for any other type: its own call answers."""
+        rtype = ref.partition("/")[0]
+        if self._id_of_words(ref):
+            self.require_listed(member, "view", ref, f"read {self.records_words(rtype)}")
+            if self.reached_record(member, ref, f"open this {self._label_of(rtype)}") is None:
+                raise NotFound(f"there is no {ref}")
+        elif any(self._id_of_words(f"{t}/x") for t in self.family(rtype)):
+            now = self.resolve_ref(ref)
+            if now is None or self._id_of_words(now) and not naming.may_be_told(self, member, now):
+                raise NotFound(f"there is no {ref}")
 
     def out_of_reach_words(self, member: dict, rtype: str, what: str) -> str:
         """Why the member may not do ``what`` to a record out of their reach. Where some spaces let them read the type and others do not, the
@@ -7805,6 +7831,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Refuse, as opening the record is refused, when ``ref`` is out of the member's reach under scopes: for what
         reads a record's versions, comments or live text without reading the record (``read_record`` is the one
         that says why, and writes ``access.denied``). Nothing for the hub's own automation or a record they reach."""
+        if member is not None:
+            self.require_there(member, ref)
         if member is not None and self.reach(member).keeps_from(ref):
             self.read_record(member, ref)  # raises the refusal
             raise Denied(f"{member.get('name', 'they')} may not open {ref}")  # (read_record always raises here)

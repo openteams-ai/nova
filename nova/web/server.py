@@ -601,6 +601,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 with self._there(req, method, is_api):
                     if "iid" in got:   # an item's address: for whoever it is not, as an id that never was (``Engine.item_for``)
                         self.hub.engine.item_for(req["me"], got["iid"], handing=got.get("verb") == "take-over")
+                    if got.get("rtype") and got.get("rid"):   # whatever is asked of a record: its page, its files, a post, the API
+                        self.hub.require_there(req["me"], f"{got['rtype']}/{got['rid']}")
                     result = fn(req, **got)
                 if isinstance(result, Download):  # a file, as it is
                     return 200, result[0], result[1]

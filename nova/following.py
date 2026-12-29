@@ -93,6 +93,7 @@ class Following:
     # ------------------------------------------------------------------ following and stopping
     def _require_record(self, member: dict, ref: str) -> None:
         rtype, rid = ref.split("/", 1)
+        self.hub.require_there(member, ref)
         if self.hub.record_type(rtype) is None or self.hub.records.read(rtype, rid) is None:
             raise NotFound(f"there is no record {ref}")
         if not self.may_read(member, ref):

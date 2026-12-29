@@ -1059,9 +1059,10 @@ without an id, by a tool or the API, has one of its title.
 
 - **Whose it is.** A view belongs to a space, or to none: then it is the whole organization's, in the sidebar (`nav`) or a tab on
   every record of a type (`of`). It can belong to one space only.
-- **Who sees it.** One of a space: whoever may open that space. To anyone else its address answers as if there were no such view. One
-  of the whole organization: everyone, or the groups in `roles`. A view gives nobody access: what it shows is worked out for whoever
-  opens it, from the records they may read.
+- **Who sees it.** One of a space: whoever may open that space. To anyone else its address, its record's page, whatever is asked
+  of it and the API answer as if there were no such view, since its id could be guessed from its title. (A record with a random id
+  says that they may not open it, and whom to ask.) One of the whole organization: everyone, or the groups in `roles`. A view
+  gives nobody access: what it shows is worked out for whoever opens it, from the records they may read.
 - **Who makes and changes it.** One of a space: whoever may edit the space. One of the whole organization: whoever the lists of the
   type View name (Settings, Access), and nobody else, a policy owner included. The policy owners' groups are on them at first. A list
   that names nobody leaves it to the policy owners, as in an organization that names those by person. Anyone else who

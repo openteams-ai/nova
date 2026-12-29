@@ -14,11 +14,11 @@ What else is kept in a space has schemes of its own.
 ## Private spaces
 
 A space is open to whoever may read spaces and what is in them, unless it is marked **Private**. A private space, and
-everything kept in it at any depth, is seen only by the people it lists (**Also open to**) and
-by who holds a group it lists (**Groups that may see it**). For everyone else it is not there: not in the tree, a list, a search, a
-count, a link's name, an answer over MCP or what an agent is shown. (A number that must be unique and is used there is still taken: the
-refusal says that and nothing more.) This is the core's scoped access (`members` on the type, `nova/reach.py`), so it is asked in one
-place for all of them.
+everything kept in it at any depth, is seen only by the people it lists (**Also open to**) and by who holds a group it lists (**Groups that
+may see it**). For everyone else it is not there: not in the tree, a list, a search, a count, a link's name, an answer over MCP or what an
+agent is shown. (A number or a name that must be unique and is used there is still taken: the refusal says that and nothing more, and a new
+view with the title of one there gets an address that ends in `-2`.) This is the core's scoped access (`members` on the type,
+`nova/reach.py`), so it is asked in one place for all of them.
 
 - **It only narrows.** Someone it lists still needs the right to read what is in it (the View lists of `spaces` and of each type's
   scheme), and to write, move or approve there, the lists that say so. The form offers people only: an agent is let in by its group.

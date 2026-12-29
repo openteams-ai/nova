@@ -528,7 +528,7 @@ def test_a_view_of_a_space_is_seen_by_whoever_may_open_it_and_answers_the_others
     assert get(app, "/views/docs-0", "liam")[0] == 303 and get(app, "/views/docs-1", "rana")[0] == 303   # to the tab of its space's page
     gone, none = get(app, "/views/docs-1", "liam"), get(app, "/views/docs-9", "liam")
     assert gone[0] == none[0] == 404 and gone[1].replace("docs-1", "docs-9") == none[1]
-    assert get(app, "/records/View/docs-1", "liam")[0] in (403, 404) and get(app, "/define/views/docs-1/edit", "liam")[0] == 404
+    assert get(app, "/records/View/docs-1", "liam")[0] == 404 and get(app, "/define/views/docs-1/edit", "liam")[0] == 404
     for text in ("Hidden", "Documents"):
         assert "docs-1" not in {r["id"] for r in h.search_records(M(h, "liam"), text=text, limit=None)}
     assert "docs-1" not in {r["id"] for r in h.search_records(M(h, "liam"), "View", limit=None)}
@@ -619,7 +619,7 @@ def test_a_view_is_of_a_space_that_is_one_and_opens_with_it_when_it_is_shut(spac
     assert "belongs to a space" in str(no.value.problems)
     h.update_record(rana, manual, {"private": True, "people": ["rana"]})   # shut: its view is out of sight at once
     assert h.views_of_space(liam, manual) == [] and h.view_out_of_sight(liam, h.view("docs-0"))
-    with pytest.raises((Denied, NotFound)):
+    with pytest.raises(NotFound):
         h.read_record(liam, "View/docs-0")
     with pytest.raises(Invalid, match="is taken") as no:   # and one made with its id says nothing of it
         h.save_view(liam, json.dumps({"id": "docs-0", "title": "Mine", "widget": [{"kind": "count", "title": "n", "type": "Document"}]}))
