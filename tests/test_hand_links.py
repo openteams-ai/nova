@@ -2,6 +2,7 @@
 same owner only when the link says so), a link may refuse records in some states, each side of a link shows it in the
 link's own words with its state and an Unlink that asks first, a widget's ``via`` and a check's ``linked`` read hand
 links, and a back section offers a New with the reference filled in, never on an ended owner."""
+import re
 import tomllib
 import urllib.parse
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from nova.hub import Invalid
 from nova.web.records_pages import RecordPages
 from nova.web.server import App
 from test_core_is_neutral import NEUTRAL
+from test_groups_access import a_yard, new_keys
 
 UNA = {"cookie": "nova_as=una", "sec-fetch-site": "same-origin"}
 
@@ -216,6 +218,38 @@ def test_an_empty_picker_names_the_owner_type_and_its_address_pattern_is_valid_u
     assert "of the same vessel" in page and "person" not in page.split('data-modal-body')[1].split("<form")[1]
     pattern = page.split('pattern="', 1)[1].split('"', 1)[0].replace("&#x27;", "'")
     assert pattern == r"[A-Za-z][A-Za-z0-9_]*/[A-Za-z0-9_.\-]+"                # no bare \w or an unescaped hyphen
+
+
+def test_the_picker_finds_a_record_by_what_the_person_may_read_of_it(tmp_path, monkeypatch):
+    """The words of a field with an access list of its own find a record for who is on that list, and for nobody else, and are in no
+    title; and a type's records are offered once each, whatever kinds of it there are."""
+    slip = {"id": "Slip", "label": "Slip", "plural": "Slips", "scheme": "logbooks", "title": "{note} {code}", "part_of": "vessel",
+            "field": [{"name": "note", "type": "string", "required": True}, {"name": "code", "type": "string", "scheme": "private-logbooks"},
+                      {"name": "vessel", "type": "reference", "target": ["Vessel"], "rel": "subject", "required": True}],
+            "link": [{"rel": "beside", "label": "Beside", "to": ["Slip"]}, {"rel": "same-boat", "label": "Of the same boat", "to": ["Slip"], "same_owner": True}]}
+    kind = {"id": "LongSlip", "extends": "Slip", "label": "Long slip", "plural": "Long slips"}
+
+    def edit(doc):
+        new_keys(doc)
+        doc["members"] += [{"id": "sam", "name": "Sam Reid", "groups": ["can-all", "keepers", "shipwright"]}]
+        next(m for m in doc["members"] if m["id"] == "ann")["groups"].append("shipwright")   # (who reads vessels)
+    h, _ = a_yard(tmp_path, monkeypatch, edit, types=(slip, kind))
+    app, sam = App(h, dev=True), h.member("sam")
+    boat = f"Vessel/{h.create_record(h.member('una'), 'Vessel', {'name': 'Wren', 'hull': 'NS 1'})['id']}"
+    made = {what: h.create_record(sam, t, {"note": what, "code": code, "vessel": {"reference": boat}})
+            for t, what, code in (("Slip", "North wall", "alder"), ("Slip", "South wall", "birch"), ("LongSlip", "East wall", "birch"))}
+    refs = {what: f"{r['resourceType']}/{r['id']}" for what, r in made.items()}
+
+    def offered(who, rel, q=""):
+        code, _, body = app.handle("GET", f"{app.record_href(refs['North wall'])}/link?rel={rel}&q={q}", {**UNA, "cookie": f"nova_as={who}"}, b"")
+        assert code == 200
+        return sorted(re.findall(r'<option value="([^"]+)">([^<]*)</option>', body.decode()))
+    both = [refs["South wall"], refs["East wall"]]
+    assert offered("ann", "beside", "birch") == [] and [r for r, _ in offered("sam", "beside", "birch")] == sorted(both)
+    assert offered("sam", "same-boat", "birch") == []   # (those of the same owner are looked for by their titles)
+    for who, rel in (("ann", "beside"), ("sam", "beside"), ("ann", "same-boat"), ("sam", "same-boat")):
+        assert [r for r, _ in offered(who, rel, "wall")] == sorted(both) == [r for r, _ in offered(who, rel)]
+        assert "birch" not in str(offered(who, rel))
 
 
 # ------------------------------------------------------------------------------------ states a link refuses

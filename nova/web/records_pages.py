@@ -4601,6 +4601,7 @@ class RecordPages:
             ort = hub.record_type(t)
             if not ort or not self._may_read(me, t):
                 continue
+            refused = list(x.get("refuse_states") or []) if ort.lifecycle else []
             if owner:
                 refs = [r["from_ref"] for r in hub.db.links.find(
                     {"to_ref": owner, "from_ref": {"$regex": f"^{re.escape(t)}/"}}, fields=["from_ref"])]
@@ -4608,15 +4609,13 @@ class RecordPages:
                                                                          for r in dict.fromkeys(refs)) if r))
                 if q:
                     recs = [r for r in recs if fold(q) in fold(hub.labelled(r))]
-            else:
-                refused = list(x.get("refuse_states") or []) if ort.lifecycle else []
+            else:   # as any search of theirs: by the words of what they may read
                 gone = {"$not": [{"$in": [f"$data.{ort.lifecycle['path']}", refused]}]} if refused else None
-                recs = hub.records.search(t, limit=PICK, text=q or None, match=gone,  # refused states left out in the query
-                                          **hub._reach_arg(me, [t]))
+                recs = hub.search_records(me, t, limit=PICK, text=q or None, match=gone, kinds=False)   # refused states left out in the query
             for r in recs:
                 key = f"{t}/{r['id']}"
                 st = schema.first(r, ort.lifecycle["path"]) if ort.lifecycle else None
-                if key != ref and key not in taken and (st is None or st not in (x.get("refuse_states") or [])):
+                if key != ref and key not in taken and (st is None or st not in refused):
                     out.append((key, f"{ort.label}: {hub.labelled(r)}"))
         return out[:PICK * 2]
 

@@ -7393,7 +7393,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                        limit: int | None = 200, subject: str | None = None, field: str | None = None,
                        since: str | None = None, until: str | None = None, offset: int = 0,
                        match: dict | None = None, order: dict | None = None, joins: list | None = None,
-                       max_ms: int | None = None, aside: bool = False, as_seen: bool = False) -> list[dict]:
+                       max_ms: int | None = None, aside: bool = False, as_seen: bool = False,
+                       kinds: bool = True) -> list[dict]:
         """Records as the member may see them (the store's search, then ``redact``), a page of them (``limit`` from
         ``offset``), counted in the database. A search by words matches only what the member may read of each
         record: the database looks for each word in the parts of the record whose data classes they read, so a
@@ -7410,7 +7411,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         is left out always (``LocalRecordStore._filter``). ``as_seen``: matched, ordered and given as the record's page
         shows each one (``_search_as_seen``): a query's, whose ``match`` is not asked whether it names a state of what is
         put aside (``nova/query.py`` asks for those with ``aside``).
-        A type takes in every type under it (one data class: a type under another keeps its parent's).
+        A type takes in every type under it (one data class: a type under another keeps its parent's); one type with
+        ``kinds`` false, its own records alone.
         ``member`` None (a lookup that sees only what every reader does) and the hub's own automation are not
         checked."""
         checked = member is not None and not visibility._sees_all(member)
@@ -7422,7 +7424,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.require_allowed(member, "view", ("scheme", dc), f"read {self.records_words(rtype)}")
         if field and rtype and isinstance(rtype, str) and visibility.hides_path(self, member, rtype, field):
             raise Denied(f"{member.get('name', '')} may not search {self.records_words(rtype)} by {field}")
-        kin = self._kin_of(member, rtype)
+        kin = self._kin_of(member, rtype) if kinds else [rtype]
         if checked and kin:
             kin = self._readable_kin(member, rtype if isinstance(rtype, str) else None, kin)
             if not kin:
