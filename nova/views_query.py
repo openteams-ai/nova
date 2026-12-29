@@ -708,7 +708,7 @@ def under_problem(hub, rt, node, of: str | None) -> str | None:
         said = a[1].partition(".")[2] if a[0] == "path" else ""
         own = "place" if rt is None else (rt.owner or {}).get("field")
         if rt is not None and not own:
-            return f"under asks where a record is kept, and {schema.a_an(rt.label)} is kept in nothing"
+            return f"under asks where a record is kept, and {f'{rt.plural} are all in Setup' if hub.found_in_setup(f'{rt.id}/') else f'{schema.a_an(rt.label)} is kept in nothing'}"
         if said not in ((own,) if rt is None else (own, rt.owner["path"])):
             return f"under asks where a record is kept: say record.{own} under"
         if b == ("path", "of"):

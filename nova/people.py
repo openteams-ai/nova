@@ -8,6 +8,8 @@ neither does. Nobody else makes, imports, converts or deletes one, whoever they 
 own action. Whoever manages members changes the other fields (the job title, the phone, the manager), and a person those of their
 own record that say ``self_change``: the phone, never who their manager is. A job title changed here is copied to the account.
 
+The records are found in Setup, by kind (``nova/setup_space.py``), and go by none of the rules of what is defined there.
+
 ``sync_member_records`` makes the type and the records an organization does not have yet, whenever the hub starts and after an
 install or an upgrade, and writes nothing when nothing changed.
 """
@@ -22,6 +24,7 @@ MEMBER_SCHEME = "access-members"    # who may view them: everyone, which is peop
 MEMBERS_SEEN = (f"scheme:{MEMBER_SCHEME}", "viewer", "group:everyone#member")   # Nova's own entry: no overlay gives it or takes it away
 KEYS = ("MBR", "MEMB", "MBRS", "NMBR", "MBRX")   # what the records are keyed by: the first no other type of the organization has
 KEPT = ("name", "email", "kind", "status", "sponsor")   # what the account says
+MEMBER_KINDS = {"person": "People", "agent": "Agents", "service": "Services"}   # the kinds of account, each with what several are called
 CHUNK = 100   # records made in one transaction, when many are
 # what the organization's text of the type may say, and what a field of its own may not
 _TYPE_SAYS = frozenset({"id", "label", "plural", "extends", "scheme", "title", "short_title", "key", "summary", "order", "field",

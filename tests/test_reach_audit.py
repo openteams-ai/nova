@@ -304,7 +304,7 @@ FUNCTIONS = {
                                            "(``UsedPages._counts_told``)",
     ("nova/setup_space.py", "_setup_space_ready"): "Nova's own bookkeeping, as the hub: reads the space Setup only to make it, or to put it right",
     ("nova/setup_space.py", "setup_space_problems"): "whether the space Setup says what Nova wrote; only that it doesn't is told",
-    ("nova/setup_space.py", "setup_counts"): "how many definitions are in each state, counted with the condition a list of them is read by for the "
+    ("nova/setup_space.py", "_setup_tally"): "how many definitions are in each state, and how many people and groups there are, counted with the condition a list of them is read by for the "
                                             "member (``Hub._listed_where``, reach in it), of the kinds they may read; only numbers come back",
 }
 

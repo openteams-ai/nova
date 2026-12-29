@@ -481,7 +481,7 @@ def value(hub, member: dict, rows: list[dict]):
             who = hub.db.members.get(str(schema.first(row, PEOPLE[name]["path"]) or ""))
             return who["name"] if who else None
         if name == "place":
-            ref = hub.direct_owner(row)
+            ref = hub.found_where(row)
             if ref and ref not in kept:
                 kept[ref] = ref_words(hub, member, ref, reach)   # "Not shown" for one they may not open
             return kept.get(ref)

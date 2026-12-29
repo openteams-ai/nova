@@ -20,10 +20,10 @@ read of the record; at the top level, joined to the rest by AND, as the database
 ``assignee`` and ``reporter`` (who has the record, and who asked for it), ``me``, ``today``, ``myGroups()``, ``startOfWeek()`` (a Monday), ``startOfMonth()`` and ``endOfMonth()``. A date
 written without a time, compared with a time (``updated <= '2026-01-05'``), is the whole of that day. ``in folder
 "<key or name>"`` keeps the records the folder (or space, or package) holds directly, ``under "<key or name>"`` those at
-any depth below it, found through the owner chain. A field of a reference is followed once (``owner.name``), for one
+any depth below it, found through the owner chain; who works here (people, agents and services, and groups) is found in Setup. A field of a reference is followed once (``owner.name``), for one
 type only, and at most three references are followed in a query. A person a record names is followed to the record Nova keeps of them
 (``assignee.manager = me``, ``reporter.location = Halifax``): ``assignee`` and ``reporter`` over any types, a member field of a type for
-that type. The members' own records are found only by a query that names their type. A value is on the right of an operator; a field
+that type. The members' own records are found only by a query that names their type, or Setup as the place. A value is on the right of an operator; a field
 is never compared with another field.
 
 A record is found, shown and ordered as the reader's own page of it has it. One being revised is, to who has no part in
@@ -68,6 +68,7 @@ from . import visibility
 from .finished import FINISHED, Finished
 from .person_paths import BY_NAME, EVERY, MEMBER_TYPE, members_type, person_field
 from .records import TooCostly  # noqa: F401 - what a caller of ``run`` catches
+from .setup_space import SETUP_REF
 
 MAX_LIMIT = 200
 MAX_HOPS = 3
@@ -897,13 +898,18 @@ class _Compiler:
 
     def kept(self, names):
         """The condition that a record is kept in one of the places ``names`` (None: in none at all), read from its own field for
-        where it is kept, by its type. One whose field the reader may not read says to them that it is kept nowhere."""
+        where it is kept, by its type; a person's, an agent's and a group's are found in Setup, which no field says (``Hub.found_where``). One whose
+        field the reader may not read says to them that it is kept nowhere."""
+        if names and SETUP_REF in names and self.hub.found_in_setup(f"{MEMBER_TYPE}/"):
+            self.named.add(MEMBER_TYPE)   # what is in Setup is asked for, and they are
         if "$place" not in self.exprs:
             said: dict[str, list] = {}   # each way a type says it: most say it in the one field, so the database tries few
             for t in self.placed():
                 rt = self.hub.record_type(t)
                 f = rt.field(rt.owner["field"]) if rt is not None and rt.owner else None
-                if f is not None and not self.columns(rt).hidden(f):
+                if f is None and self.hub.found_in_setup(f"{t}/"):
+                    said.setdefault("setup", [{"$literal": SETUP_REF}, []])[1].append(t)
+                elif f is not None and not self.columns(rt).hidden(f):
                     e = self.columns(rt).column(f)(f["path"])
                     said.setdefault(repr(e), [e, []])[1].append(t)
             self.exprs["$place"] = {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
@@ -1050,6 +1056,7 @@ def compile(hub, member, q: Query | str, place: frozenset | None = None, *, by=N
         except vq.Untranslatable as exc:
             raise QueryError(str(exc), 0) from None
     words = " ".join(t for t, _ in q.text) or None
+    there = c.kept(place) if place is not None else None
     # a view is no part of what a list or a total of records holds: it is found by its words, or when its type is asked for
     kin = [r.id for r in c.scope] if c.scope else [t for t in c.readable_types() if words or t != hub.view_type()]
     if not c.scope and MEMBER_TYPE not in c.named and hub.member_record_type() is not None:
@@ -1061,7 +1068,7 @@ def compile(hub, member, q: Query | str, place: frozenset | None = None, *, by=N
         out = {"$not": [{"$in": ["$_id", {"$literal": held}]}]}
         match = {"$and": [match, out]} if match is not None else out
     if place is not None:
-        there = vq.Where(c.today.isoformat(), lambda path: c.exprs[path]).cond(c.kept(place))
+        there = vq.Where(c.today.isoformat(), lambda path: c.exprs[path]).cond(there)
         match = {"$and": [match, there]} if match is not None else there
     return Compiled(kin, match, order, words, c.joins or None, c.scope, bool(asked), c)
 

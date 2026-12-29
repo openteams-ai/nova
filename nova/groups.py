@@ -9,6 +9,8 @@ stays in tuples (``group:<id>#member``) and is changed on a person's page, and t
 (``group_members``). The records are kept in step with the definitions, not written by hand: ``sync_group_records`` makes
 the type and one record for each group, and brings a record up to date when its group's words change, whenever the hub
 starts and after an install or an upgrade of the organization or a module (it does nothing when nothing changed).
+
+The records are found in Setup, beside the people (``nova/setup_space.py``), and go by none of the rules of what is defined there.
 """
 from __future__ import annotations
 
@@ -16,7 +18,8 @@ import re
 
 from . import remarks
 
-GROUP_TYPE = "UserGroup"          # the type the records are of, under the core's ``Group`` base
+GROUP_BASE = "Group"              # the core base type
+GROUP_TYPE = "UserGroup"          # the type the records are of, under it
 GROUP_SCHEME = "access-groups"    # who may view them: everyone; nobody writes one by hand
 GROUPS_SEEN = (f"scheme:{GROUP_SCHEME}", "viewer", "group:everyone#member")   # Nova's own entry: no overlay gives it or takes it away
 HUB = {"id": "hub", "kind": "automation", "name": "Nova"}
@@ -30,7 +33,7 @@ def group_type_source() -> str:
         "id": GROUP_TYPE,
         "label": "Group",
         "plural": "Groups",
-        "extends": "Group",
+        "extends": GROUP_BASE,
         "scheme": GROUP_SCHEME,
         "title": "{name}",   # the list's title column says it: no Name column beside it
         "key": "GRP",   # its own: a key made from the label (GRO) would clash with a type of the organization's, and refuse it

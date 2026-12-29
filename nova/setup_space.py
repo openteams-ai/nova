@@ -2,13 +2,17 @@
 
 Nova makes it with the organization, and it is always there: one record (``SETUP_REF``) of a type of Nova's own under the core's
 ``SetupSpace`` base. It holds a record of each definition the organization runs by (``nova/definition_records.py``); every other space only
-points at what it uses.
+points at what it uses. The records of who works here, the people, agents and services (``nova/people.py``) and the groups
+(``nova/groups.py``), are found in it too.
 
-There are two questions, and each has a name of its own:
+So there are two questions, and each has a name of its own:
 
-* **Is it found there?** (:meth:`SetupSpaceMixin.types_found_in_setup`, :meth:`SetupSpaceMixin.found_in_setup`): its page stands in Setup, under the
-  list of its kind. It says nothing of who may do what.
-* **Does it go by Setup's rules?** (:meth:`SetupSpaceMixin.types_ruled_by_setup`, :meth:`SetupSpaceMixin.ruled_by_setup`): only the definitions do.
+* **Is it found there?** (:meth:`SetupSpaceMixin.types_found_in_setup`, :meth:`SetupSpaceMixin.found_in_setup`): Setup's page lists it, its own page
+  stands in Setup, and a search of what is under Setup finds it. The definitions are, and so is who works here. It says nothing of who may do what.
+* **Does it go by Setup's rules?** (:meth:`SetupSpaceMixin.types_ruled_by_setup`, :meth:`SetupSpaceMixin.ruled_by_setup`): the definitions do, and
+  nothing else. Who works here does not: who may read, make, change, move, limit and delete a person's or a group's record, and what an automation may
+  do with it, is said where it always was (their access lists, ``nova/people.py``, ``nova/groups.py``). Everybody reads Setup, which gives nobody a
+  name they could not read before.
 
 What holds for everything that goes by Setup's rules, whatever it is:
 
@@ -24,8 +28,11 @@ An organization that has a type of its own called ``Setup`` keeps it, and has th
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from . import remarks, schema
-from .groups import HUB
+from .groups import GROUP_BASE, GROUP_TYPE, HUB
+from .people import MEMBER_KINDS, MEMBER_TYPE
 
 SETUP_BASE = "SetupSpace"          # the core base type
 SETUP_TYPE = "Setup"
@@ -59,8 +66,19 @@ def is_setup_type(rt) -> bool:
 
 def kept_in(rt, tid: str) -> bool:
     """Whether a type's own text says that its records may be kept in one of the type ``tid``. Of Setup: whether they go by its rules, for only a
-    definition's says so (``SetupSpaceMixin.types_ruled_by_setup``)."""
+    definition's says so (who works here is found there and says nothing of it: ``SetupSpaceMixin.types_found_in_setup``)."""
     return rt is not None and tid in ((rt.owner or {}).get("target") or [])
+
+
+@dataclass
+class WorksHere:
+    """A row of who works here on Setup's page: the type of the records and, of the members', the kind of member (``person``, ``agent``,
+    ``service``); what they are called; how many there are, and how many of those are switched off (a group: no longer defined)."""
+    type: str
+    kind: str
+    words: str
+    n: int = 0
+    off: int = 0
 
 
 class SetupSpaceMixin:
@@ -71,14 +89,14 @@ class SetupSpaceMixin:
 
     # ---- does it go by Setup's rules?
     def types_ruled_by_setup(self) -> dict[str, schema.RecordType]:
-        """The type of the space, and those that go by its rules: the definitions'."""
+        """The type of the space, and those that go by its rules: the definitions'. Not who works here, who are only found there."""
         if self.setup_type() is None:
             return {}
         return dict(self._worked_out(("ruled by setup",), lambda: {
             t: rt for t, rt in self.record_types().items() if t == SETUP_TYPE or kept_in(rt, SETUP_TYPE)}))
 
     def ruled_by_setup(self, ref: str | None) -> bool:
-        """Whether a record is the space, or a definition, which goes by its rules (also in an organization that has no such space)."""
+        """Whether a record is the space, or a definition, which goes by its rules (also in an organization that has none)."""
         return (ref or "").partition("/")[0] in self.types_not_automated()
 
     def types_not_automated(self) -> set[str]:
@@ -86,26 +104,58 @@ class SetupSpaceMixin:
         return {*self.types_ruled_by_setup(), *self.definition_types()}
 
     # ---- is it found there?
+    def types_of_who_works_here(self) -> list[str]:
+        """The types of the members' and the groups' records, where they are Nova's: an organization may have a type of its own by such an id."""
+        return [*([MEMBER_TYPE] if self.member_record_type() is not None else []),
+                *([GROUP_TYPE] if (rt := self.record_type(GROUP_TYPE)) is not None and rt.is_a(GROUP_BASE) else [])]
+
     def types_found_in_setup(self) -> dict[str, schema.RecordType]:
-        """The types of what is found in the space, beside its own: the definitions'. Whether somebody may read a record of one is asked of that
-        type, as anywhere."""
-        return {t: rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE}
+        """The types of what is found in the space, beside its own: the definitions', and those of who works here. Whether somebody may read a
+        record of one is asked of that type, as anywhere."""
+        if self.setup_type() is None:
+            return {}
+        return dict(self._worked_out(("found in setup",), lambda: {
+            **{t: rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE},
+            **{t: self.record_type(t) for t in self.types_of_who_works_here()}}))
 
     def found_in_setup(self, ref: str | None) -> bool:
         """Whether a record is one that is found in the space."""
         return (ref or "").partition("/")[0] in self.types_found_in_setup()
 
+    def found_where(self, rec: dict) -> str | None:
+        """Where a reader finds a record: with the one that owns it, or in Setup where that is who works here. It gives no rule: whatever follows
+        an owner (a key, a limit, who may open it) asks ``direct_owner``."""
+        return self.direct_owner(rec) or (SETUP_REF if self.found_in_setup(f"{(rec or {}).get('resourceType')}/") else None)
+
     def setup_counts(self, member: dict) -> list[tuple[schema.RecordType, dict[str, int]]]:
-        """What Setup holds, for the member: each type they may read, with how many of its records are in each state. One read for all."""
+        """The definitions Setup holds, for the member: each type they may read, with how many of its records are in each state. One read for all."""
         types = [rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE and rt.lifecycle and not rt.abstract and self.may_read(member, t)]
         types.sort(key=lambda rt: rt.plural.lower())
         found: dict[str, dict[str, int]] = {rt.id: {} for rt in types}
         for f in {rt.lifecycle["field"] for rt in types}:
             mine = [rt.id for rt in types if rt.lifecycle["field"] == f]
-            here = {"$and": [{"type": {"$in": mine}, "data.meta.deleted": None}, self._listed_where(member, mine, None, False) or {}]}
-            for row in self.db.records.aggregate([{"$match": here}, {"$group": {"_id": {"t": "$type", "s": f"$data.{f}"}, "n": {"$sum": 1}}}]):
+            for row in self._setup_tally(member, mine, {"s": f"$data.{f}"}):
                 found[row["_id"]["t"]][row["_id"].get("s") or ""] = row["n"]
         return [(rt, found[rt.id]) for rt in types]
+
+    def who_works_here(self, member: dict) -> list[WorksHere]:
+        """Who works here, for the member, as Setup lists them: the people, the agents, the services and the groups, of the types they may read,
+        each with how many there are. One read for all, however many there are."""
+        mine = [t for t in self.types_of_who_works_here() if self.may_read(member, t)] if self.setup_type() is not None else []
+        if not mine:
+            return []
+        out = {(t, k): WorksHere(t, k, words) for t in mine for k, words in ((MEMBER_KINDS if t == MEMBER_TYPE else {"": self.record_type(t).plural}).items())}
+        for row in self._setup_tally(member, mine, {"k": "$data.kind", "off": {"$or": [{"$eq": ["$data.status", "disabled"]}, {"$eq": ["$data.retired", True]}]}}):
+            at = row["_id"]
+            if x := out.get((at["t"], at.get("k") or "" if at["t"] == MEMBER_TYPE else "")):
+                x.n += row["n"]
+                x.off += row["n"] if at["off"] else 0
+        return list(out.values())
+
+    def _setup_tally(self, member: dict, types: list[str], by: dict) -> list[dict]:
+        """How many records of the types the member's lists have, by type (``t``) and what else is asked."""
+        here = {"$and": [{"type": {"$in": types}, "data.meta.deleted": None}, self._listed_where(member, types, None, False) or {}]}
+        return list(self.db.records.aggregate([{"$match": here}, {"$group": {"_id": {"t": "$type", **by}, "n": {"$sum": 1}}}]))
 
     # ------------------------------------------------------------------ made once, and there from then on
     def _setup_space_ready(self, actor: dict) -> None:

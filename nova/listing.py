@@ -42,6 +42,7 @@ from . import ids as newid
 from . import schema, visibility
 from . import views_query as vq
 from .person_paths import BY_NAME, every, person_field
+from .setup_space import SAYS, SETUP_REF, SETUP_TYPE
 
 PREFIX = "f."
 MAX_SAVED = 20
@@ -263,6 +264,8 @@ class _Reader:
                 exact.append(ref)
         for t in (t for t in targets if t in members):  # a person: by their id or their name
             exact += [f"{t}/{m['id']}" for m in hub.members("person") if low in (m["id"].lower(), m["name"].lower())]
+        if not exact and anywhere and low == SAYS["name"].lower() and hub.setup_type() is not None and hub.may_read(member, SETUP_TYPE):
+            exact = [SETUP_REF]   # (a search of everything leaves it out; a record of the organization's own by that name is the one meant)
         hits = list(dict.fromkeys(exact if whole else exact or found))
         kinds = {t for t in targets if t != "*"}
         one = hub.record_type(next(iter(kinds))) if len(kinds) == 1 else None
