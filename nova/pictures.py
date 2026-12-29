@@ -48,8 +48,8 @@ def home(rt, rec: dict) -> str | None:
     return next((ref for w in ways if (ref := schema.ref_of(schema.first(rec, w)))), None)
 
 
-def look(hub, member: dict, rt, rec: dict) -> Look:
-    """The picture ``rec`` (as ``member`` may read it), its data answered for them now."""
+def look(hub, member: dict, rt, rec: dict, code: drawings.Code | None = None) -> Look:
+    """The picture ``rec`` (as ``member`` may read it), its data answered for them now. ``code``: what draws it when that is not saved yet."""
     if not rec.get("data"):
         return Look(why="It asks for nothing that you may read.")
     try:
@@ -58,8 +58,8 @@ def look(hub, member: dict, rt, rec: dict) -> Look:
         return Look(why=f"What it asks for cannot be read: {'; '.join(exc.problems)}.")
     out = Look(data_request.run(hub, member, asked, home(rt, rec)))
     ref = schema.ref_of(rec.get("drawing"))
-    if ref:
-        out.code = drawings.runs(hub, member, ref)
+    if ref or code:
+        out.code = code or drawings.runs(hub, member, ref)
     else:
         out.chart = rec.get("chart") if rec.get("chart") in CHARTS else ""
     refused = [f"{a.request.name}: {a.problem}" if len(asked) > 1 else a.problem for a in out.answers if a.problem]
@@ -67,12 +67,12 @@ def look(hub, member: dict, rt, rec: dict) -> Look:
         out.why = f"It cannot be drawn for you: {'; '.join(refused)}."
     elif ref and out.code is None:
         out.why = drawings.why_not(hub, member, ref)
-    elif lacks := _lacks(asked, out.chart, out.code, {a.request.name: a.columns for a in out.answers}):
+    elif lacks := lacking(asked, out.chart, out.code, {a.request.name: a.columns for a in out.answers}):
         out.why = f"It cannot be drawn: {'; '.join(lacks)}."
     return out
 
 
-def _lacks(asked: list[Request], chart: str, code, columns: dict[str, list]) -> list[str]:
+def lacking(asked: list[Request], chart: str, code, columns: dict[str, list]) -> list[str]:
     """What the data does not give the chart or the drawing, in words."""
     if code is not None:
         return drawings.lacking(code.needs, columns)
@@ -118,5 +118,5 @@ def problems(hub, member: dict, rt, rec: dict, before: dict | None = None) -> li
     ref = schema.ref_of(rec.get("drawing"))
     code = drawings.runs(hub, member, ref) if ref else None
     if not out and (code or not ref):   # a drawing that does not run for its writer yet is judged when it does
-        out += _lacks(asked, "" if ref else rec.get("chart") or "", code, columns)
+        out += lacking(asked, "" if ref else rec.get("chart") or "", code, columns)
     return out

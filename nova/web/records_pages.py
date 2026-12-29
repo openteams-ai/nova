@@ -108,7 +108,6 @@ def multipart(req) -> dict:
 
 
 PICK = 300  # options a picker lists; past this it is a search box
-_ASK = object()  # an argument not given: asked of the hub
 REQ = '<span class="req" aria-hidden="true"> *</span>'  # a required field's marker (the control says required)
 REQ_NOTE = f'<p class="muted req-note">{REQ.replace(" *", "*")} required</p>'
 _IDS = itertools.count(1)  # control ids: unique on a page, and against a page a dialog opens over
@@ -173,6 +172,8 @@ class RecordPages:
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/move", self.page_move)
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/place", self.post_place)
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/attach", self.post_attach)
+        R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/draw", self.page_draw)
+        R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/draw", self.post_draw)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/link", self.page_link)
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/(?P<verb>link|unlink)", self.post_link)
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/(?P<verb>follow|unfollow)", self.post_follow)
@@ -4358,17 +4359,9 @@ class RecordPages:
         f = rt.field(rt.parent) if rt is not None and rt.parent else None
         return bool(f and prt is not None and any(prt.is_a(x) for x in f["target"]))
 
-    def open_to_add(self, rt, rec: dict, *, lock=_ASK) -> bool:
-        """Whether a record takes new work under it or in it: not one put aside (``gone``), nor a sealed one (final, or closing a period), nor one its
-        type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record). The record page's own buttons and every "+" of a tree ask this.
-        ``lock``: what ``Hub.package_lock(rec, rt, itself=True)`` says, for a tree that has asked of the same owner already."""
-        lc = rt.lifecycle
-        if self.hub.is_gone(rec, rt) or schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):   # put aside, or settled
-            return False
-        if (self.hub.package_lock(rec, rt, itself=True) if lock is _ASK else lock) is not None:   # a package holding what is below it, or what it holds
-            return False
-        return not rt.doc.get("adds_when") or schema.expr.holds(
-            rt.doc["adds_when"], schema.check_context(rt, rec, self.hub.engine.now().date().isoformat()))
+    def open_to_add(self, rt, rec: dict, **lock) -> bool:
+        """Whether a record takes new work under it or in it (``Hub.open_to_add``): the record page's own buttons and every "+" of a tree ask this."""
+        return self.hub.open_to_add(rt, rec, **lock)
 
     def navigator(self, me, rtype: str, ref: str | None = None, data: dict | None = None) -> str:
         """A tree type's second navigation column: the whole tree, every space the reader may read (or every top page) as

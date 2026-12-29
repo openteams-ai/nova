@@ -27,13 +27,16 @@ def opened(hub, who: str, path: str):
     class Site(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             headers = {**{k.lower(): v for k, v in self.headers.items()}, "cookie": f"nova_as={M(hub, who)['id']}"}
-            status, out, body = app.handle("GET", self.path, headers, b"")
+            sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            status, out, body = app.handle(self.command, self.path, headers, sent)
             body = body if isinstance(body, bytes) else body.encode()
             self.send_response(status)
             for k, v in {**out, "Content-Length": str(len(body))}.items():
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
+
+        do_POST = do_GET  # noqa: N815 - the handler's own name for it
 
         def log_message(self, *a):
             pass
@@ -98,3 +101,17 @@ def test_the_code_of_a_drawing_is_written_in_the_code_editor(plans):
                   "const was = box.editor.get(); box.editor.set('const a = 1;'); return [was, box.value, box.hidden, "
                   "[...document.querySelectorAll('.cm-line span')].map((s) => s.textContent).includes('const')]; })")
         assert got == [CODE, "const a = 1;", True, True], json.dumps(got)
+
+
+def test_code_that_fails_in_the_prompt_box_goes_back_to_the_agent_by_itself(hub, monkeypatch):
+    from test_prompt_box import DRAWN as BOXES
+    from test_prompt_box import Box
+    box = Box(hub, monkeypatch)
+    run = box.ask("Boxes")
+    box.works({**BOXES, "code": "function draw({rows}) {\n  return rows.nothing.more;\n}"})
+    with opened(hub, "liam", f"/records/{box.open}/draw?asked={run['id']}") as (chrome, tab, look):
+        chrome.event("Page.loadEventFired", lambda p: True) if look("!document.querySelector('[data-asked]')") else None
+        look(UNTIL + " 1")
+        assert "putting the code right" in look("until(() => document.querySelector('[data-asked]')).then((p) => p.textContent)")
+    [second] = [r for r in hub.db.runs.find({"workflow_id": "picture-request"}) if r["id"] != run["id"]]
+    assert second["ctx"]["picture"]["failed"] == {"kind": "TypeError", "line": 2}

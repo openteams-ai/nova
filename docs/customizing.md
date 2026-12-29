@@ -1169,6 +1169,25 @@ network, no page, no storage. No library's styles, pictures or pointer events wo
 - **A drawing that took the page down** (code can use all the browser's memory) is not started by itself when the page opens again: it has
   a **Draw it** button.
 
+#### Asking for a picture in words
+
+A record that can own a picture has **Draw a picture…** in its menu, and a picture has **Change it in words…**. You say what you want to
+see, and an agent answers with the request for data and what draws it. You see the picture, its data and its code before anything is kept.
+You can then say what should be different, or save it.
+
+- **Which agent.** An active one with the skill **Draw pictures of data** (`draw-pictures`) in its approved profile, on whatever model that
+  profile names. Nova keeps the skill beside the `Drawing` type; an organization may change its words as it changes any skill. An agent
+  with internet access is not asked. Until one has the skill, the page says so.
+- **What it is given.** Your words, and the types you may read with their fields: each field's name, label, kind, choices and unit. When you
+  change a picture, also that picture's title, requests and code. It is never given a record, a total or a count, nor told which place the
+  picture is for. So it can draw for a place it may not open.
+- **What it may answer.** A title, up to 5 requests, and one of Nova's charts or code. Nova checks it as you: a field you may not read is a
+  field that does not exist. An answer that would not work goes back once with the reason, which names no record. After that you are told.
+- **Code that fails** when your browser draws it goes back once by itself, with the kind of error and its line. The error's message is not
+  sent: it could hold a value.
+- **What is kept.** Nothing until you save. The picture is then yours. Its code is a drawing of its own that says a model wrote it, and it
+  needs a policy owner's approval like any other. Only you and the agent can see what you asked before that.
+
 ## 5. A capability any organization can install: a module
 
 A module adds record types, views, workflows, skills and schemes to whatever organization installs it. Document control

@@ -99,11 +99,12 @@ TOKEN = re.compile(
 
 
 class QueryError(ValueError):
-    """A query that cannot be used, in words, with the character offset in the text (``pos``) of what is wrong."""
+    """A query that cannot be used, in words, with the character offset in the text (``pos``) of what is wrong. ``plain``: the same with
+    no record named."""
 
-    def __init__(self, message: str, pos: int = 0):
+    def __init__(self, message: str, pos: int = 0, plain: str = ""):
         super().__init__(message)
-        self.message, self.pos = message, pos
+        self.message, self.pos, self.plain = message, pos, plain or message
 
 
 class TooMany(QueryError):
@@ -686,7 +687,7 @@ class _Compiler:
         try:
             return ("lit", reader.value(text), at)
         except listing._Bad as exc:
-            raise QueryError(f"{reader.f['label']}: {exc}", at) from None
+            raise QueryError(f"{reader.f['label']}: {exc}", at, f"{reader.f['label']}: {exc.plain}") from None
 
     def _choice(self, info: _Info, text: str) -> str:
         """A choice as it is kept, from the words a page says it in ("In review"); as typed when it is no such words."""
@@ -883,7 +884,7 @@ class _Compiler:
         try:
             names = below(self.hub, self.member, place_of(self.hub, self.member, text), direct=mode == "in")
         except listing._Bad as exc:
-            raise QueryError(f"folder: {exc}", at) from None
+            raise QueryError(f"folder: {exc}", at, f"folder: {exc.plain}") from None
         except TooMany as exc:
             raise QueryError(f"{text!r} {exc.message}", at) from None
         return self.kept(names)

@@ -36,6 +36,7 @@ from . import actions as actionsmod
 from . import acting
 from . import blocks as blockmod
 from . import clock
+from . import drawing_agent
 from . import ids as newid
 from . import protocols
 from . import expr
@@ -1221,11 +1222,12 @@ def home_run(hub, wid: str, *, title: str, started_by: str, cause, record: str |
 
 def notice_workflows() -> list[str]:
     """The hub's own workflows whose runs (``home_run``) each hold one person's notice of a record: they follow it, it was given to them,
-    or they were named in it. It is theirs, and no work about the record."""
+    they were named in it, or they asked for a picture there. It is theirs, and no work about the record."""
+    from .drawing_agent import WORKFLOW as PICTURE_WORKFLOW
     from .following import FOLLOW_WORKFLOW
     from .given import GIVEN_WORKFLOW
     from .mentions import MENTION_WORKFLOW
-    return [FOLLOW_WORKFLOW, GIVEN_WORKFLOW, MENTION_WORKFLOW]
+    return [FOLLOW_WORKFLOW, GIVEN_WORKFLOW, MENTION_WORKFLOW, PICTURE_WORKFLOW]
 
 
 def _own_words(item: dict, step, data: dict) -> dict:
@@ -6493,6 +6495,8 @@ class Engine:
         workflow itself (``record.advance``, as its automation actor, which is not limited by reach or data class)
         builds what a guard on the answer is given from it."""
         hub = self.hub
+        if run["workflow_id"] == drawing_agent.WORKFLOW and run["version"] == 0:   # a picture asked for in words
+            return drawing_agent.given(hub, item, run)
         if shownmod.is_shown(run) and acting.reads_as_model(member):
             step = shownmod.for_a_model(hub, run, step)
         data: dict = {}

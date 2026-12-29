@@ -124,7 +124,11 @@ def _find(rt, name: str) -> dict | None:
 
 # ------------------------------------------------------------------------------------------------ values
 class _Bad(ValueError):
-    pass
+    """A value that cannot be used, in words. ``plain``: the same with no record named, for a reader who is told no record's name."""
+
+    def __init__(self, words: str, plain: str = ""):
+        super().__init__(words)
+        self.plain = plain or words
 
 
 def _day(text: str) -> str:
@@ -264,11 +268,12 @@ class _Reader:
         one = hub.record_type(next(iter(kinds))) if len(kinds) == 1 else None
         what = schema.mid_sentence(one.label) if one is not None else "record"
         many = schema.mid_sentence(one.plural) if one is not None else "records"
+        plain = f"{text!r} is not the name of exactly one {what}"
         if not hits:
-            raise _Bad(f"no {what} is called {text!r}: write its name, its key or its code, or pick one from the list")
+            raise _Bad(f"no {what} is called {text!r}: write its name, its key or its code, or pick one from the list", plain)
         if len(hits) > 1:
             named = ", ".join(self._words(h) for h in hits[:5]) + (f" and {len(hits) - 5} more" if len(hits) > 5 else "")
-            raise _Bad(f"{len(hits)} {many} match {text!r} ({named}): write its key, or pick one from the list")
+            raise _Bad(f"{len(hits)} {many} match {text!r} ({named}): write its key, or pick one from the list", plain)
         return hits[0]
 
     def node(self, text: str):

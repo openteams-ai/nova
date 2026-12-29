@@ -38,9 +38,10 @@ PICTURE_JS = """document.addEventListener("DOMContentLoaded", () => document.que
   if (!given) return;
   const box = sec.querySelector("[data-box]"), mark = "nova-drawing:" + sec.dataset.picture;
   const done = () => sessionStorage.removeItem(mark);
+  const failed = (kind, line) => { done(); sec.dispatchEvent(new CustomEvent("nova-picture-error", { bubbles: true, detail: { kind, line } })); };
   const draw = () => {
     sessionStorage.setItem(mark, "1");
-    NovaViewport.show(box, { ...JSON.parse(given.textContent), onReady: done, onError: done,
+    NovaViewport.show(box, { ...JSON.parse(given.textContent), onReady: done, onError: failed,
       onOpen: (row) => { const a = sec.querySelector('[data-row="' + row + '"] a'); if (a) a.click(); } });
   };
   window.addEventListener("pagehide", done);
@@ -54,9 +55,10 @@ PICTURE_JS = """document.addEventListener("DOMContentLoaded", () => document.que
 
 
 class PicturePages:
-    def picture_html(self, me: dict, rt, rec: dict, ref: str, *, live: bool = True) -> str:
-        """The picture ``rec`` as ``me`` has it. ``live`` False: a page that starts no frame (one shown again after a refusal)."""
-        got = pictures.look(self.hub, me, rt, rec)
+    def picture_html(self, me: dict, rt, rec: dict, ref: str, *, live: bool = True, code: drawings.Code | None = None) -> str:
+        """The picture ``rec`` as ``me`` has it. ``live`` False: a page that starts no frame (one shown again after a refusal). ``code``: what
+        draws it when neither is saved yet (``draw_pages.py``)."""
+        got = pictures.look(self.hub, me, rt, rec, code)
         title = self.hub.title(rec)
         chart = chart_html(got.answers[0], got.chart, title) if got.chart and not got.why else ""
         runs = live and got.code is not None and not got.why
@@ -65,7 +67,7 @@ class PicturePages:
         said = [UNSAID]
         if got.code is not None and got.code.by_model:
             said.append("A model wrote the code that draws it.")
-        if got.code is not None and not got.code.approved:
+        if got.code is not None and got.code.ref and not got.code.approved:
             said.append("This is your draft: others see only its data until a policy owner approves the code.")
         panes = {"picture": drawn, "data": self._picture_data(got.answers) or f'<p class="muted">{e(got.why)}</p>', "code": self._picture_code(me, rec, got)}
         given = ""
@@ -97,10 +99,11 @@ class PicturePages:
 
     def _picture_code(self, me: dict, rec: dict, got) -> str:
         """What draws it: the code that runs for this reader and where it stands, or which of Nova's charts."""
-        ref = schema.ref_of(rec.get("drawing"))
+        ref, code = schema.ref_of(rec.get("drawing")), got.code
+        if code is not None and not code.ref:
+            return f'<pre class="code" tabindex="0">{e(code.code)}</pre>'
         if not ref:
             return "<p>" + ("One of Nova's own charts draws it, so there is no code." if got.chart else "No chart or drawing is chosen for it.") + "</p>"
-        code = got.code
         if code is None:
             return f"<p>{e(drawings.why_not(self.hub, me, ref))}</p>" + (f"<p>{self.record_link(ref)}</p>" if self._seen(me, ref) else "")
         stands = "approved, in force" if code.approved else "your draft, not approved yet"

@@ -57,15 +57,33 @@ def type_source() -> str:
 
 
 def keep(hub, actor: dict | None = None) -> bool:
-    """The type, its access scheme and who may read and write it, in force: made once a type in force points at a drawing, and its text
-    kept in step with Nova's own until the organization changes it. Idempotent; True when there are drawings here."""
+    """The type, its access scheme and who may read and write it, and the skill of an agent that draws (``nova/drawing_agent.py``), in force:
+    made once a type in force points at a drawing, and each text kept in step with Nova's own until the organization changes it.
+    Idempotent; True when there are drawings here."""
     with hub.db:   # in one transaction, so each type, and each workflow and list it names, is read once
         types = hub.record_types()
     if not hub.pack or not any(DRAWING_TYPE in f["target"] for t, rt in types.items() if t != DRAWING_TYPE for f in rt.references):
         return DRAWING_TYPE in types
-    return approved.keep_type(hub, approved.by_nova(actor), DRAWING_TYPE, type_source(), {
-        "id": DRAWING_SCHEME, "name": "Drawings",
-        "description": "The code pictures are drawn with. Whoever may write it, only an approved version runs for others."})
+    actor = approved.by_nova(actor)
+    if not approved.keep_type(hub, actor, DRAWING_TYPE, type_source(), {
+            "id": DRAWING_SCHEME, "name": "Drawings",
+            "description": "The code pictures are drawn with. Whoever may write it, only an approved version runs for others."}):
+        return False
+    _keep_skill(hub, actor)
+    return True
+
+
+def _keep_skill(hub, actor: dict) -> None:
+    """Nova's own skill of drawing, beside the type: put in force once, and its text kept in step with Nova's until the organization changes
+    it. Taken out of force by two policy owners, it stays so."""
+    from .drawing_agent import SKILL, skill_source
+    src, row, (table, col) = skill_source(), hub._active_row("skill", SKILL), hub.KINDS["skill"]
+    if row is None and not hub.db[table].exists({col: SKILL}):
+        with hub._definitions_change():
+            hub._install_put(actor, "", None, "skill", SKILL, src, SKILL)
+    elif row is not None and not row.get("module") and row["source"] != src and row.get("author") == actor["id"]:
+        with hub._definitions_change():
+            hub._put_version(actor, "skill", SKILL, src, "Kept in step with Nova", "", None, "skill.upgraded")
 
 
 # ------------------------------------------------------------------------------------------------ which code runs

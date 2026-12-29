@@ -144,6 +144,7 @@ from .add_here import AddHere
 from .in_place import InPlace
 from .live_pages import LivePages
 from .action_pages import ActionPages
+from .draw_pages import DrawPages
 from .drawing_pages import DrawingPages
 from .block_editor import BlockEditor
 from .model_picks import model_options
@@ -199,7 +200,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, UnderPages, DeletionPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -236,6 +237,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         R("POST", r"/api/items/(?P<iid>[\w-]+)/scratch", self.api_item_scratch)
         R("GET", r"/api/items/(?P<iid>[\w-]+)/scratch", self.api_item_scratchpad)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/parts", self.api_item_parts)
+        R("POST", r"/api/items/(?P<iid>[\w-]+)/drawn", self.api_item_drawn)
+        R("GET", r"/api/pictures/(?P<run>[\w-]+)", self.api_picture_asked)
         R("GET", r"/api/runs", self.api_runs)
         R("POST", r"/api/runs", self.api_start)
         R("GET", r"/api/runs/(?P<rid>[\w-]+)", self.api_run)
@@ -4235,6 +4238,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         "for approval", "item.passed_on": "passed the work on", "item.refused": "refused the work",
         "item.answer_refused": "gave an answer Nova refused",
         "hold.decided": "decided on the held work", "notice.acknowledged": "read a notice",
+        "picture.asked": "asked an agent for a picture", "picture.drawn": "drew a picture that was asked for",
+        "picture.not_drawn": "could not draw a picture that was asked for",
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
         "record.deleted": "deleted", "record.restored": "restored", "record.placed": "put in order",

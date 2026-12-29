@@ -101,6 +101,7 @@ from . import decimals
 from . import expr
 from . import web_access
 
+_ASK = object()  # an argument not given: asked of the hub
 RISK_ORDER = {"low": 0, "medium": 1, "high": 2}
 THINKING_ORDER = {"low": 0, "medium": 1, "high": 2, "max": 3}  # an agent profile's thinking
 APPROVAL_WORKFLOW = "approval-notice"  # the home of a notice that a change waits for a policy owner's approval
@@ -11774,6 +11775,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             pkg = self.package_of(rec, rt)
         return pkg if pkg is not None and pkg.hold in ("locked", "frozen") else None
 
+    def open_to_add(self, rt, rec: dict, *, lock=_ASK) -> bool:
+        """Whether a record takes new work under it or in it: not one put aside (``gone``), nor a sealed one (final, or closing a period), nor one its
+        type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record).
+        ``lock``: what ``package_lock(rec, rt, itself=True)`` says, for a tree that has asked of the same owner already."""
+        lc = rt.lifecycle
+        if self.is_gone(rec, rt) or schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):   # put aside, or settled
+            return False
+        if (self.package_lock(rec, rt, itself=True) if lock is _ASK else lock) is not None:   # a package holding what is below it, or what it holds
+            return False
+        return not rt.doc.get("adds_when") or schema.expr.holds(
+            rt.doc["adds_when"], schema.check_context(rt, rec, self.engine.now().date().isoformat()))
+
     def package_closed_words(self, pkg) -> str:
         """Why a package that let go of what it held (it is released) takes nothing new: ``DPKG-1 is released: it takes
         nothing new.`` The Location pick, a start's guard and the write all say it."""
@@ -12214,8 +12227,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     @staticmethod
     def home_workflows() -> dict[str, str]:
         """The hub's own workflows, id to source: the homes of its notices (an event no workflow took, an emergency access,
-        a member's account, a change waiting for approval, a mention, a record someone follows), and of a screen an automation
+        a member's account, a change waiting for approval, a mention, a record someone follows, a picture asked for), and of a screen an automation
         shows (``nova/shown.py``). Written by the hub (``workflows.acts_only_source``) and read at version 0: never stored among the versions, proposed or edited."""
+        from . import drawing_agent
         from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
         from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
         from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
@@ -12224,7 +12238,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
         return {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE, ACCOUNT_WORKFLOW: ACCOUNT_SOURCE,
                 APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE,
-                GIVEN_WORKFLOW: GIVEN_SOURCE, shownmod.SCREEN_WORKFLOW: shownmod.SCREEN_SOURCE}
+                GIVEN_WORKFLOW: GIVEN_SOURCE, shownmod.SCREEN_WORKFLOW: shownmod.SCREEN_SOURCE,
+                drawing_agent.WORKFLOW: drawing_agent.SOURCE}
 
     def _own_id_problems(self, wid: str) -> list[str]:
         """Why a workflow may not be proposed under ``wid``: Nova's own workflow of that id has a page, and it would become

@@ -58,11 +58,12 @@ BUILTIN = {RECORD: "Name", "key": "Key", "type": "Type", "state": "Status", "due
 
 
 class RequestError(ValueError):
-    """A request that cannot be used, in words: ``problems``, each on its own."""
+    """A request that cannot be used, in words: ``problems``, each on its own. ``plain``: the same with no record named, which is all a
+    model that asks for a person is told (``nova/drawing_agent.py``)."""
 
-    def __init__(self, problems: list[str]):
+    def __init__(self, problems: list[str], plain: list[str] | None = None):
         super().__init__("; ".join(problems))
-        self.problems = problems
+        self.problems, self.plain = problems, plain or problems
 
 
 @dataclass(frozen=True)
@@ -197,13 +198,17 @@ def _items(raw, key: str, most: int) -> tuple[tuple[Item, ...], list[str]]:
     return tuple(out), bad
 
 
-def _query_words(exc: QueryError) -> str:
-    return f"the query, at character {exc.pos + 1}: {exc.message}"
+def _query_words(exc: QueryError, plain: bool = False) -> str:
+    return f"the query, at character {exc.pos + 1}: {exc.plain if plain else exc.message}"
 
 
 # ------------------------------------------------------------------------------------------------ the answer
 class _Refused(Exception):
-    """A request that has no answer for this reader, in words."""
+    """A request that has no answer for this reader, in words. ``plain``: with no record named."""
+
+    def __init__(self, words: str, plain: str = ""):
+        super().__init__(words)
+        self.plain = plain or words
 
 
 class _Names(vq.Labels):
@@ -248,7 +253,7 @@ def _compiled(hub, member, req: Request, place: tuple | None = None):
     try:
         c = query.compile(hub, member, req.query, place)
     except QueryError as exc:
-        raise _Refused(_query_words(exc)) from None
+        raise _Refused(_query_words(exc), _query_words(exc, plain=True)) from None
     fields = []
     for it in (*req.columns, *req.by, *req.totals):
         try:
@@ -303,7 +308,7 @@ def shape(hub, member, req: Request) -> list[Column]:
     try:
         return [c for _, (_, c) in _compiled(hub, member, req)[1]]
     except _Refused as exc:
-        raise RequestError([str(exc)]) from None
+        raise RequestError([str(exc)], [exc.plain]) from None
 
 
 def run(hub, member, requests: list[Request], here: str | None) -> list[Answer]:

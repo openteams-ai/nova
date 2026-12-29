@@ -534,6 +534,10 @@ class LocalClient:
         except NotFound as exc:
             raise Refused(str(exc)) from None
 
+    def drawn(self, item_id, answer):
+        from .. import drawing_agent
+        return self._call(drawing_agent.take, self.hub, self._me(), item_id, answer)
+
     def mention_sources(self, mid, name, args):
         from ..hub import NotFound
         from ..mentions import mentions_of
@@ -622,6 +626,9 @@ class HttpClient:
 
     def mention_sources(self, mid, name, args):
         return self._req("POST", f"/api/mentions/{mid}/sources", {"name": name, "args": args})
+
+    def drawn(self, item_id, answer):
+        return self._req("POST", f"/api/items/{item_id}/drawn", answer)
 
 
 class _Thoughts:
@@ -733,7 +740,13 @@ class AgentRunner:
             self.alive()
             try:
                 with self._step_scope():
-                    if item["kind"] == "notice":
+                    if item["kind"] == "notice" and (item.get("output") or {}).get("drawing_for"):
+                        try:
+                            self.draw_picture(me, item)
+                        except Refused as exc:   # asked in other words meanwhile, or whoever asked is gone
+                            self.log(f"[{me['id']}] skipped {item['id']}: {exc}")
+                            continue
+                    elif item["kind"] == "notice":
                         if not (item.get("output") or {}).get("mention"):
                             continue  # other notices are for people
                         if item["id"] in self.set_aside:
@@ -839,6 +852,40 @@ class AgentRunner:
         why = why.replace("@", "").strip().rstrip(".")  # says why, naming nobody: never refused for a name in it
         self.client.reply_mention(mid, f"I can't answer this: {why}. A person should look.")
         self.log(f"[{me['id']}] could not answer mention {mid}: {why}")
+        return "declined"
+
+    def draw_picture(self, me: dict, item: dict) -> str:
+        """Answer someone who said what they want to see (``nova/drawing_agent.py``): what to ask the data for and what draws it. An answer
+        Nova does not take is tried once more with why; then, as when the model passes it up or fails, the person is told it could not."""
+        iid = item["id"]
+        try:
+            ctx = told = self.client.context(iid)
+        except Refused as exc:   # whoever asked is gone, or may not open where they asked any more
+            self.client.drawn(iid, {"cannot": str(exc)})
+            return "declined"
+        why, sent = "", _Sent(self, me, iid)
+        for attempt in (1, 2):
+            sent.attempt = attempt
+            try:
+                out = self.gateway.answer(me, self._fit_prompt(me, told, []), me.get("organization", "the organization"), audit=sent)
+            except ModelError as exc:
+                self.log(f"[{me['id']}] model failed on the picture {iid}: {exc}")
+                why = "My model did not answer."
+                break
+            if sent.lost or out["escalate"]:
+                why = "What my model was sent could not be written down." if sent.lost else str(out.get("reason") or "") or "I can't draw that."
+                break
+            try:
+                self.client.drawn(iid, out["answer"])
+                self.log(f"[{me['id']}] drew the picture {iid}")
+                return "answered"
+            except Rejected as exc:
+                problems = exc.problems or [str(exc)]
+                self.log(f"[{me['id']}] picture refused (attempt {attempt}): {'; '.join(problems)}")
+                why = "What I drew would not work: " + "; ".join(problems) + "."
+                told = self._also_told(ctx, "\n\nYour previous answer was not accepted: " + "; ".join(problems)
+                                       + f"\nIt was: {json.dumps(out['answer'], ensure_ascii=False)}\nKeep what it had right; change only what was refused.")
+        self.client.drawn(iid, {"cannot": why})
         return "declined"
 
     def _answer_step(self, me: dict, iid: str, mid: str, ctx: dict) -> str:
