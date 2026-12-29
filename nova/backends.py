@@ -53,7 +53,7 @@ class LocalPython:
 
     def run(self, block, inputs: dict, meta: dict) -> dict:
         try:
-            return sandbox.run_code(block.code, inputs)
+            return sandbox.run_code(block.code, inputs, record=meta.get("record"))
         except sandbox.SandboxError as exc:
             raise EngineError(str(exc)) from None
 
@@ -75,6 +75,11 @@ def _send(req: urllib.request.Request, what: str) -> dict:
     if not isinstance(data, dict):
         raise EngineError(f"{what}'s answer is not an object")
     return data
+
+
+def with_record(inputs: dict, meta: dict) -> dict:
+    """What an engine underneath is sent: the block's inputs, and as ``record`` the fields of the record its protocol names."""
+    return inputs if meta.get("record") is None else {**inputs, "record": meta["record"]}
 
 
 _KESTRA_ID = re.compile(r"[A-Za-z0-9._-]+")
@@ -110,6 +115,7 @@ class Webhook:
     def run(self, block, inputs: dict, meta: dict) -> dict:
         if not self.url:
             raise EngineError("the webhook engine is not set up (NOVA_ENGINE_WEBHOOK_URL)")
+        inputs = with_record(inputs, meta)
         body = {"block": block.id, "version": meta.get("version"), "target": block.target, "input": inputs,
                 "run": meta.get("run"), "step": meta.get("step")}
         headers = {"Content-Type": "application/json"}
@@ -155,7 +161,7 @@ class Kestra:
     def run(self, block, inputs: dict, meta: dict) -> dict:
         if not self.url:
             raise EngineError("the Kestra engine is not set up (KESTRA_URL)")
-        ns, flow = kestra_target(block.target)
+        inputs, (ns, flow) = with_record(inputs, meta), kestra_target(block.target)
         if self.tenant and not (_KESTRA_ID.fullmatch(self.tenant) and ".." not in self.tenant):
             raise EngineError("KESTRA_TENANT may hold only letters, digits, '.', '_' and '-'")
         tenant = f"/{self.tenant}" if self.tenant else ""

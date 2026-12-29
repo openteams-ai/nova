@@ -25,7 +25,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import reach, remarks, sandbox, schema
+from . import protocols, reach, remarks, sandbox, schema
 from .fields import FieldError, check_spec, coerce, normalize
 from .sandbox import check_code
 from .workflows import DefinitionError
@@ -147,6 +147,8 @@ def parse(source: str) -> Action:
         problems.append(f"code: the code is at most {MAX_CODE // 1024} KiB")
     else:
         problems += check_code(a.code, "action")
+        if any(protocols.read(a.code)):
+            problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
     if problems:
         raise DefinitionError(problems)
     return a

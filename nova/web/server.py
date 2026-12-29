@@ -4852,7 +4852,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             return {"ok": False, "problems": [f"The workflow is {exc}"], "data": None,
                     "source": source}
         try:
-            self.hub.check_workflow(source)
+            self.hub.check_workflow(source, member=req["me"])
             problems = []
         except wfmod.DefinitionError as exc:
             problems = exc.problems
@@ -6248,8 +6248,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         elif blk.runtime == "prompt":
             what = f'<h2>Prompt given to the agent</h2><pre class="wrap">{e(blk.prompt)}</pre>'
         else:
+            taken = f' and, of the record, {e(", ".join(blk.protocol.names))},' if blk.protocol else ""
             what = (f'<h2>Engine call</h2><p>Runs <code>{e(blk.target)}</code> on <b>{e(blk.engine)}</b>, which receives '
-                    f'the inputs above and nothing else from the run.</p>')
+                    f'the inputs above{taken} and nothing else from the run.</p>')
         return f'{io}<div class="section">{what}</div>'
 
     def _fields_table(self, fields) -> str:
@@ -6286,7 +6287,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             if v["status"] == "proposed":
                 try:
                     pblk, _ = hub.block(bid, v["version"])
-                    impact = hub.block_impact(bid, v["version"])
+                    impact = hub.block_impact(bid, v["version"], me)
                 except wfmod.DefinitionError as exc:
                     pblk, impact = None, exc.problems
                 warn = "".join(f'<div class="warn">{e(n)}</div>' for n in impact) or \

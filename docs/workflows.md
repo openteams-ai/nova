@@ -2146,8 +2146,37 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 |---|---|---|
 | `python` | `def run(input) -> dict`, run in a sandbox: its own process, an empty environment, 5 s wall clock, 2 s CPU, 512 MB, no files, network or processes, a short list of standard modules (what else the code may use is below). Its SHA-256 is in every `action.ran` event | people only |
 | `prompt` | an injected prompt that becomes the agent's instructions; the answer is checked against the block's outputs. An agent takes it only if its profile lists the block (or the skill the block `extends`) | anyone, agents included |
-| `external` | runs on an automation engine under Nova (`"engine": "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs only | people only |
+| `external` | runs on an automation engine under Nova (`"engine": "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs, the record's fields the block names (below), and nothing else | people only |
 
+- **A block may take the record, by what it must have** (its protocol, core contract 1.161, `nova/protocols.py`). A Python
+  block says it as a class, and `run` says it takes one:
+
+  ```python
+  class Record(Protocol):
+      title: str
+      due: date | None
+
+  def run(record: Record, input):
+      return {"message": f"{record.title} is due {record.due}"}
+  ```
+
+  - The block can be used in a workflow about any record type that has these fields, by the same name and of the same kind.
+    There is no list of types, and no way to give a field another name in the step.
+  - `str` is a text, a choice or a person's id; `Literal["low", "high"]` a choice that allows these; `int` and `float` a
+    number; `Decimal`, `bool`, `date`, `datetime` and `list[...]` what they say. A reference, a file or a table can't be
+    asked for: read it from the run in `params`. `| None` says the field may be empty; without it, the type must require
+    the field. A list that holds nothing is an empty list, and a yes or no that was not given is no.
+  - `Protocol`, `Literal`, `Decimal`, `date` and `datetime` need no import. `from typing import Protocol, Literal` is allowed
+    and does nothing. Nova reads the class from the text and never runs it to do so.
+  - A block with no code lists the same fields: `"record": [{"name": "title", "type": "string", "required": true}]`. A
+    prompt points at one with `{{record.title}}`; an engine is sent them as `record`, beside the inputs.
+  - **The code gets the fields it names and nothing else.** What is wrong is said when a workflow, a block or a record type
+    is proposed or approved: *the block 'due-line': a survey has no field 'due'*. A type is held to it for every workflow
+    about it or about a type above it.
+  - **Fitting gives no access.** Somebody who proposes or approves a workflow is told of a field they may not read exactly
+    what they are told of one that is not there. Code and engines never get a field the type keeps in a scheme of its own,
+    because what they answer is read by everyone who reads the record. A prompt's step must name that scheme in its
+    `context`. What a block that takes a record answers, says and fails with is shown only to who may read the record.
 - **What a step gives must be of the kind the input takes** (core contract 1.134; one table, `nova/kinds.py`, for a
   block's inputs and an action's parameters). It is checked when the workflow is proposed: `"n": "{{record.title}}"` for a
   number is refused, naming the step, the input and what the value is.

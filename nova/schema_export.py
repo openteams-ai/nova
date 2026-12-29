@@ -149,9 +149,10 @@ def _gate() -> dict:
 
 
 def _block() -> dict:
-    out = _table({"id", "title", "runtime", "summary", "input", "output", "code", "prompt", "extends", "engine", "target"},
+    out = _table({"id", "title", "runtime", "summary", "input", "output", "code", "prompt", "extends", "engine", "target", "record"},
                  {**_prose("summary", "code", "prompt"), "runtime": {"enum": list(blocks.RUNTIMES)},
-                  "input": {"type": "array"}, "output": {"type": "array"}}, closed=False, top=True, title="A Nova block")
+                  "input": {"type": "array"}, "output": {"type": "array"}, "record": {"type": "array"}},
+                 closed=False, top=True, title="A Nova block")
     out["required"] = ["id", "title", "runtime"]
     return out
 

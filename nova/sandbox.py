@@ -48,7 +48,7 @@ import tempfile
 import threading
 import types
 
-from . import decimals
+from . import decimals, protocols
 
 # Modules a block may import. None of them may be reached *through* another module in block code (``re.enum``,
 # ``statistics.sys``): check_code refuses attributes of a module that are themselves modules.
@@ -156,6 +156,13 @@ def check_code(code: str, what: str = "block") -> list[str]:
     for node in ast.walk(tree):
         line = getattr(node, "lineno", "?")
         if isinstance(node, ast.ImportFrom):
+            if node.module == "typing" and not node.level:   # what Nova provides anyway: the line does nothing
+                for a in node.names:
+                    if a.name not in protocols.TYPING or a.asname:
+                        problems.append(f"code: line {line}: `from typing import {a.name}{f' as {a.asname}' if a.asname else ''}` is not "
+                                        f"allowed: only {' and '.join(protocols.TYPING)}, by their own names, and Nova provides both "
+                                        f"without it")
+                continue
             mod = None if node.level else _module(node.module or "")
             if mod is None:
                 problems.append(f"code: line {line}: `from {node.module} import ...` is not allowed "
@@ -271,6 +278,13 @@ def main():
             lines.append(tb.tb_lineno)
             tb = tb.tb_next
         return {"lines": lines[1:], "what": type(exc).__name__ + ((": " + str(exc)) if str(exc) else "")}
+    def given(record):                             # the record's fields, each as the block's class says it: [kind, value]
+        made = {"date": datetime.date.fromisoformat, "datetime": datetime.datetime.fromisoformat}
+        def one(kind, v):
+            return made[kind](v) if kind in made and v is not None else v
+        # (a plain holder of names with no function of its own, so nothing on it leads anywhere)
+        return types.SimpleNamespace(**{name: [one(kind, x) for x in v] if isinstance(v, list) else one(kind, v)
+                                        for name, (kind, v) in record.items()})
     def exact_in(d):                               # {"$decimal": "12.30"}: an exact number (decimals.tag)
         if len(d) == 1 and isinstance(d.get("$decimal"), str):
             return decimal.Decimal(d["$decimal"])
@@ -287,7 +301,7 @@ def main():
             __import__(m)
         except ImportError:
             pass
-    import datetime, zoneinfo, warnings
+    import datetime, types, zoneinfo, warnings
     warnings.simplefilter("ignore")                # showing a warning reads source files
     datetime.datetime.strptime("2000-01-02", "%%Y-%%m-%%d")
     zones = []                                     # zoneinfo reads files: load the ones the block may ask for
@@ -297,8 +311,27 @@ def main():
         except Exception:
             pass
     write, exit_, dumps = os.write, os._exit, json.dumps
+    lent = {}                                      # what code that writes a protocol uses without importing it
     try:
-        code = compile(req["code"], "<block>", "exec")
+        if req.get("lent"):
+            import ast, __future__
+            class Protocol:                        # a plain class: nothing is asked of it when the code runs
+                pass
+            lent = {"Protocol": Protocol, "Literal": list, "Decimal": decimal.Decimal, "date": datetime.date,
+                    "datetime": datetime.datetime}
+            lent = {name: lent[name] for name in req["lent"]}
+            tree = ast.parse(req["code"], "<block>")
+            class NoTyping(ast.NodeTransformer):   # `from typing import Protocol` is a line that does nothing
+                def visit_ImportFrom(self, node):
+                    return ast.copy_location(ast.Pass(), node) if node.module == "typing" else node
+            # the annotations stay text: they say what the record must have, and nothing runs them
+            code = compile(NoTyping().visit(tree), "<block>", "exec", __future__.annotations.compiler_flag)
+        else:
+            code = compile(req["code"], "<block>", "exec")
+        args = [req["input"]]
+        if req.get("record") is not None:
+            args = [given(req["record"])] + ([] if req["alone"] else args)
+            args = args if req["first"] else args[::-1]
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)
@@ -308,13 +341,13 @@ def main():
     lim(resource.RLIMIT_NOFILE, 3)
     log = io.StringIO()
     sys.stdout = sys.stderr = log
-    ns = {"__name__": "block", "__builtins__": {**vars(builtins), "type": kind_of}}
+    ns = {"__name__": "block", "__builtins__": {**vars(builtins), **lent, "type": kind_of}}
     sys.addaudithook(hook)
     try:
         if code is None:
             raise Plain(error)
         exec(code, ns)
-        result = ns["run"](req["input"])
+        result = ns["run"](*args)
         if not isinstance(result, dict):
             raise Plain("run() returned %%s, not a dict" %% type(result).__name__)
         payload = {"ok": True, "output": result}
@@ -467,13 +500,28 @@ def _traceback(code: str, found) -> str:
     return ("Traceback (most recent call last):\n" + "\n".join(rows) + "\n" if rows else "") + str(found.get("what") or "")
 
 
-def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
-    """Run ``run(inputs)`` in a sandboxed interpreter. Returns ``{"output": dict, "log": str}`` or raises
+def _record(code: str, record: dict | None) -> dict:
+    """What the child is told of the record a block takes (``protocols.values``): each field the block's class names with
+    the kind it says it is, and where ``run`` takes it. The class is read here again, so what the code is given is what it
+    names, whoever calls."""
+    protocol, _ = protocols.read(code)
+    if protocol is None:
+        return {}
+    if record is None:
+        raise SandboxError("the block takes a record, and was given none")
+    return {"record": {w.name: [w.kind, decimals.tag(record.get(w.name))] for w in protocol.fields}, "first": protocol.first,
+            "alone": protocol.alone}
+
+
+def run_code(code: str, inputs: dict, *, record: dict | None = None, timeout: float = TIMEOUT) -> dict:
+    """Run ``run(inputs)`` in a sandboxed interpreter, or ``run(record, inputs)`` when the code's ``run`` takes a record by a
+    protocol (``record``: the values of the fields it names). Returns ``{"output": dict, "log": str}`` or raises
     SandboxError."""
     problems = check_code(code)
     if problems:
         raise SandboxError("; ".join(problems))
-    request = json.dumps({"code": code, "input": decimals.tag(inputs), "zones": _zones(code, inputs)}, default=str)
+    request = json.dumps({"code": code, "input": decimals.tag(inputs), "zones": _zones(code, inputs),
+                          "lent": protocols.provided(code), **_record(code, record)}, default=str)
     if len(request) > MAX_IO:
         raise SandboxError("the block's input is too large")
     child = _CHILD % {"cpu": CPU_SECONDS, "mem": MEMORY, "allowed": ALLOWED_IMPORTS}

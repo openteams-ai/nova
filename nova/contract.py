@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.160"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.161"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -196,6 +196,7 @@ CORE_CONTRACT = "1.160"  # 1.1: a decimal field (exact text) and a table field (
 # 1.148: a group may be made here (#414): one policy owner proposes it with its people, another approves it (a policy change of the kind ``group``, ``Hub.propose_group``); its row says who asked for it (``made_by``), it meets a module's ``needs_groups`` as the overlay's own groups do, and no upgrade changes it or takes it away.
 # 1.149: a way out and a task may name a screen of the record (``screen``, #592), its own or shared, and so may a lifecycle move: whoever ends the work fills it in, ``output["record"]`` holds the values, and they are written into the record with the move (``Engine.screen_view``, ``screen_asked``). A move's row has ``tabs``, and ``screens`` where its way out asks them.
 # 1.160: a record's page says less (#600): on a record that is there for what it holds (a space, a folder, a template, a package) a file only its workflow writes is a link among its details, never a frame at the top nor a box while there is none; Attach is offered only for a file the person can write; an agent's scratchpad is on the Details tab while the step that keeps it is open, then under that work on the Work tab; and ``Hub.package_words`` of a package is only that a signature given no longer covers what it holds (it said what it holds and whether it was signed), naming only what the reader may open.
+# 1.161: a block may take the record, by what it must have and not by its type (``nova/protocols.py``, #597): a class in a Python block's code that ``run`` takes (``class Record(Protocol): due: date | None``; ``run(record: Record, input)``), or the fields a block without code lists in ``record``. It is given those fields and nothing else of the record. A workflow whose record type (or one under it) lacks one of them by name and kind is refused when it is proposed or approved, and so is a type's or a block's change that would break one in force (``Hub.block_lacks``). Fitting gives no access: who asks learns of a field they may not read what they learn of one that is not there, code and engines are never given a field the type keeps in a scheme of its own, a prompt's step names the scheme in its ``context``, and what a block answers is shown to who may read the record. An engine is sent the fields as ``record`` beside its inputs. ``run(input)`` is as before.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -115,8 +115,8 @@ sandbox.CPU_SECONDS = max(sandbox.CPU_SECONDS, 10)
 _run_code = sandbox.run_code
 
 
-def _run_code_unhurried(code, inputs, *, timeout=sandbox.TIMEOUT):
-    return _run_code(code, inputs, timeout=max(timeout, 30.0))
+def _run_code_unhurried(code, inputs, *, timeout=sandbox.TIMEOUT, **given):
+    return _run_code(code, inputs, timeout=max(timeout, 30.0), **given)
 
 
 sandbox.run_code = _run_code_unhurried

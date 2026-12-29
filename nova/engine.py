@@ -37,6 +37,7 @@ from . import acting
 from . import blocks as blockmod
 from . import clock
 from . import ids as newid
+from . import protocols
 from . import expr
 from . import frames
 from . import gates
@@ -4099,7 +4100,24 @@ class Engine:
         block = self.block_of(run, step)
         inputs = self._block_inputs(block, step, params)
         return block, backend_for(block), inputs, {"run": run["id"], "step": step.id,
-                                                   "version": (run["ctx"]["run"].get("blocks") or {}).get(block.id)}
+                                                   "version": (run["ctx"]["run"].get("blocks") or {}).get(block.id),
+                                                   **({"record": self._block_record(run, block)} if block.protocol else {})}
+
+    def _block_record(self, run: dict, block) -> dict:
+        """What a block that takes a record is given of the run's: the fields its protocol names, and nothing else. A field the
+        type keeps in a scheme of its own is never given to code or an engine, whose answer the record's readers see: refused
+        when the workflow is approved (``Hub.block_lacks``), and here for a type changed since."""
+        ref = str(run.get("record") or "")
+        rec = self.hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+        rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
+        if rec is None or rt is None:
+            raise ValueError(f"the block {block.id!r} takes a record, and this run has none")
+        try:
+            if apart := self.hub.block_carries(block, rt):
+                raise ValueError("; ".join(apart))
+            return protocols.values(block.protocol, rt, rec)
+        except ValueError as exc:
+            raise ValueError(f"the block {block.id!r}: {exc}") from None
 
     def _block_result(self, run: dict, block, engine, res: dict, *, step=None, actor: dict | None = None,
                       cause=None) -> tuple[dict, dict]:
@@ -6388,6 +6406,11 @@ class Engine:
             for name, value in inputs.items():
                 if name not in literal:
                     data[f"block-input.{name}"] = value
+            if block.protocol and (rt := hub.record_type_for_reading(str(run.get("record") or "").split("/", 1)[0])) is not None:
+                may = visibility.sees(hub, member, rt)   # of the fields it names, those this member may read
+                for name, value in protocols.held(block.protocol, rt, self._live_ctx(run)["record"] or {})[0].items():
+                    if may(rt.field(name)):
+                        data[f"block-record.{name}"] = value
             instructions = "\n\n".join(p for p in (blockmod.render_prompt(block, inputs, literal), step.instructions) if p)
         if run["workflow_id"] == "mention" and run["version"] == 0 and (item.get("output") or {}).get("mention"):
             from .mentions import mentions_of
