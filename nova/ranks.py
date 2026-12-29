@@ -9,7 +9,7 @@ nothing else rewritten. The strings grow only where a place is split again and a
 This is fractional indexing, as in the well-known write-ups of it. Ranks are kept in two places, and neither writes the other:
 
 * **the order of a list**: a field of a type with ``rank = true`` (``schema.rank_field``), one order over every record of the
-  type's family. It is content, so ``Hub.place_record`` makes a version;
+  type's family (``Hub.place_record``). It is where the record is listed, so writing it makes no version either;
 * **the order under a parent**: every record under another has one, whatever its type, with no field to add. It is part of the
   record's place, beside its owner and parent, so ``Hub.place`` makes no version. It is kept in the record's ``meta``
   (``rank``: ``{"in": the parent, "at": the rank}``), where its version and key are, which no write of the record's own reaches.

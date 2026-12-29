@@ -236,7 +236,7 @@ def test_a_type_with_a_rank_field_keeps_it_for_its_lists_and_neither_order_write
     assert shown(h, where) == ["Charlie", "Alpha", "Bravo"] and [read(h, r)["turn"] for r in (a, b, c)] == turns
     ranked, n = [rank(h, r) for r in (a, b, c)], versions(h, a)
     h.place_record(rana, a, after=b, before=c)
-    assert read(h, a)["turn"] > turns[1] and versions(h, a) == n + 1            # the list's order is content: a version
+    assert read(h, a)["turn"] > turns[1] and versions(h, a) == n                # a place too, so no version (tests/test_manual_order.py)
     assert [rank(h, r) for r in (a, b, c)] == ranked and shown(h, where) == ["Charlie", "Alpha", "Bravo"]
 
 

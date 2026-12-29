@@ -797,6 +797,7 @@ class MovesMixin:
         lc = rt.lifecycle
         top = lambda f: f["path"].split(".")[0]
         fields = [f for f in rt.fields if "*" not in f["path"] and not (lc and f["path"] == lc["path"])]
+        where = schema.place_paths(rt)
         versions = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)])
         events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.created", "record.updated",
                                                                           "record.transitioned", "record.signed",
@@ -842,8 +843,13 @@ class MovesMixin:
             same = lambda a, b: a == b or (a in (None, "", [], {}) and b in (None, "", [], {}))  # noqa: E731
             changed = [f for f in fields if prev is not None
                        and not same(schema.first(data, f["path"]), schema.first(prev, f["path"]))]
+            wrote = (e.get("data") or {}).get("changed")
+            if e["action"] == "record.updated" and wrote is not None:   # where it is may have changed since the version before, by no version
+                changed = [f for f in changed if f["path"] not in where or top(f) in wrote]
+            elif e["action"] != "record.updated":
+                wrote = None
             seen_ = [f for f in changed if top(f) not in gone]
-            row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"), "version": v["version"],
+            row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"), "version": v["version"], "wrote": wrote,
                    "unread": len(seen_) < len(changed), "hide": None,
                    "unread_classes": sorted({f.get("data_class") or rt.data_class for f in changed if top(f) in gone}),
                    "comment": v.get("comment") or None, "comment_links": v.get("comment_links") or None}
@@ -906,14 +912,20 @@ class MovesMixin:
     def _relocations(self, viewer: dict, ref: str, cut) -> list[dict]:
         """Each move of the record to another place (``Hub.place``, ``record.moved``) as ``{"seq", "at", "actor", "kind":
         "relocated", "from", "to", "from_label", "to_label"}``: the places named by where they are, as the viewer may read
-        them; and each time it was put in order where it is (``record.placed``), an ``edit`` that is ``placed``, as a drag in a list
-        is. Neither makes a version, so they have none."""
+        them; and each time it was put in order where it is, or in a list (``record.placed``), an ``edit`` that is ``placed`` (``sections``:
+        the fields that say which section it is in, each ``(field, from, to)``). Neither makes a version, so they have none."""
         events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.moved", "record.placed"]}},
                                      sort=[("seq", ASC)])
         if cut and cut[1] is not None:
             events = [e for e in events if e["seq"] < cut[1]]
-        ordered = [{"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "edit", "placed": True, "version": None, "changed": [],
-                    "unread": False, "hide": None, "comment": None} for e in events if e["action"] == "record.placed"]
+        rt = self.record_type_for_reading(ref.split("/", 1)[0])
+        gone = visibility.hidden_keys(self, viewer, ref.split("/", 1)[0])
+        ordered = []
+        for e in (e for e in events if e["action"] == "record.placed"):
+            put = [(f, *e["data"]["listed"][f["name"]]) for f in (rt.fields if rt else ()) if f.get("section") and f["name"] in (e["data"].get("listed") or {})]
+            seen_ = [x for x in put if x[0]["path"].split(".")[0] not in gone]
+            ordered.append({"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "edit", "placed": True, "version": None,
+                            "changed": [f["label"] for f, _, _ in seen_], "sections": seen_, "unread": len(seen_) < len(put), "hide": None, "comment": None})
         events = [e for e in events if e["action"] == "record.moved"]
         if not events:
             return ordered

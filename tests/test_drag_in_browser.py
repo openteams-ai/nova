@@ -267,9 +267,8 @@ def test_the_manual_order_script_places_a_card_within_its_column_of_its_row(jobs
     bo = page.split("aria-label='Bo Peep'")[1].split("</section></div>")[0] if "aria-label='Bo Peep'" in page else page
     assert re.findall(r'data-place="(Job/[^"]+)"', bo.split('data-col="todo"')[1].split("</section>")[0]) == \
         [made["seven"], made["one"], made["six"]]
-    assert _versions(hub, made["seven"]) == seen[made["seven"]] + 1
-    assert all(_versions(hub, r) == seen[r] for t, r in made.items() if t != "seven")
-    assert [(x["action"], x["subject"]) for x in _writes(hub, seq)] == [("record.updated", made["seven"])]
+    assert all(_versions(hub, r) == seen[r] for r in made.values())                         # its order is no part of what a record says
+    assert [(x["action"], x["subject"]) for x in _writes(hub, seq)] == [("record.placed", made["seven"])]
 
 
 def call_place(hub, post: dict, asked: dict):

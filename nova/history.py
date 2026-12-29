@@ -311,7 +311,7 @@ class HistoryMixin:
         lc = rt.lifecycle or {}
         state_label = (rt.field(lc["field"]) or {}).get("label") if lc.get("field") and rt.field(lc["field"]) else None
         fields = [f for f in rt.fields if "*" not in f["path"] and not (lc and f["path"] == lc.get("path"))]
-        out = []
+        out, where = [], schema.place_paths(rt)
         kept = b.withheld  # what a subject's directive withholds from this viewer: the whole record, or fields it names
         for c in b.changes:
             if c["kind"] == "relocated":   # a move to another place: no version of its own, so no field's value changed
@@ -323,8 +323,11 @@ class HistoryMixin:
                                  kind="field", change="Assignee" if c["kind"] == "assigned" else "Reporter", before=c["from_label"], after=c["to_label"]))
                 continue
             if c.get("placed") and c["version"] is None:   # put in order under its parent: no version either
-                out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
-                                 kind="field", change="Placed", before="", after=""))
+                said = lambda f, ref_: "\n".join(value_lines(  # noqa: E731
+                    self, viewer, schema.put({}, f["path"], {"reference": ref_} if ref_ else None), f, rt, strict=True, reads=b.reads))
+                for i, (label, *at) in enumerate([(f["label"], said(f, x), said(f, y)) for f, x, y in c.get("sections") or ()] or [("Placed", "", "")]):
+                    out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=i,
+                                     kind="field", change=label, before=at[0], after=at[1]))
                 continue
             if c["kind"] in ("deleted", "restored"):   # put aside, and put back: no version of its own either
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0, kind="field",
@@ -364,6 +367,8 @@ class HistoryMixin:
                 for f in fields:
                     if c.get("placed") and f.get("rank"):
                         continue
+                    if c.get("wrote") is not None and f["path"] in where and f["path"].split(".")[0] not in c["wrote"]:
+                        continue   # it was moved or dragged since the version before: a line of its own
                     old = value_lines(self, viewer, prev["data"] if prev else None, f, rt, strict=True, reads=b.reads)
                     new = value_lines(self, viewer, v["data"], f, rt, strict=True, reads=b.reads)
                     files = f.get("type") == "attachment"

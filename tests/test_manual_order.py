@@ -1,8 +1,8 @@
 """Manual order and sections: a field with ``rank = true`` keeps a record's place in a list people arrange by
 dragging; ``Hub.place_record`` (``POST /records/<Type>/<id>/place``) writes a rank halfway between the two records it
-was dropped between, so only the dragged record changes, in one version its History words as "placed". A list
-split by a reference field (``sections``) sets that field in the same write when a row is dropped in another
-section. The view's ``order = "rank"``, ``sections`` and ``unsectioned`` options are checked against the type."""
+was dropped between, so only the dragged record changes. The order is where a record is, not what it says: it makes no version, and
+the History words it as "placed". A list split by a reference field (``sections``) sets that field in the same write when a row is
+dropped in another section: with no version either when it is the type's ``section``, else as content. The view's ``order = "rank"``, ``sections`` and ``unsectioned`` options are checked against the type."""
 
 import html
 import random
@@ -92,7 +92,7 @@ def _versions(hub, ref):
 def _writes(hub, seq):
     """What was written to records since the event ``seq`` (opening a record is noted on the track too)."""
     return [e for e in hub.db.events.find({"seq": {"$gt": seq}})
-            if e["action"] in ("record.created", "record.updated", "record.transitioned")]
+            if e["action"] in ("record.created", "record.updated", "record.transitioned", "record.placed")]
 
 
 def _reader(hub):
@@ -173,7 +173,7 @@ def test_a_rank_the_hub_would_not_write_is_refused_in_words_and_a_new_record_com
 
 
 # ------------------------------------------------------------------------------------------------ placing
-def test_placing_a_record_changes_only_that_record_and_writes_one_version(hub):
+def test_placing_a_record_changes_only_where_that_record_is_and_makes_no_version(hub):
     _types(hub)
     amara = M(hub, "amara")
     a, b, c, d = _parcels(hub, "a", "b", "c", "d")
@@ -183,24 +183,23 @@ def test_placing_a_record_changes_only_that_record_and_writes_one_version(hub):
     assert _order(hub) == ["a", "d", "b", "c"]
     for r in (a, b, c):  # the others: not rewritten, no new version
         assert hub.records.read(*r.split("/")) == before[r][0] and _versions(hub, r) == before[r][1]
-    assert _versions(hub, d) == before[d][1] + 1
+    assert _versions(hub, d) == before[d][1]
     now = hub.records.read(*d.split("/"))
-    assert {k: v for k, v in now.items() if k not in ("place", "meta")} == \
-        {k: v for k, v in before[d][0].items() if k not in ("place", "meta")}
-    events = _writes(hub, seq)
-    assert [e["action"] for e in events] == ["record.updated"] and events[0]["subject"] == d \
-        and events[0]["data"]["placed"] is True
+    assert {k: v for k, v in now.items() if k != "place"} == {k: v for k, v in before[d][0].items() if k != "place"}
+    (event,) = _writes(hub, seq)
+    assert (event["action"], event["subject"], event["actor"]) == ("record.placed", d, "amara")
+    assert event["data"] == {"listed": {"place": [before[d][0]["place"], now["place"]]}}
     # to the top and to the end; ids alone are taken as the same type's
     hub.place_record(amara, c, before=a.split("/")[1])
     hub.place_record(amara, a, after=b)
     assert _order(hub) == ["c", "d", "b", "a"]
     # dropped where it already is: nothing is written
-    versions = _versions(hub, c)
+    seq = hub.db.events.max("seq")
     hub.place_record(amara, c, before=d)
-    assert _versions(hub, c) == versions and _order(hub) == ["c", "d", "b", "a"]
+    assert not _writes(hub, seq) and _order(hub) == ["c", "d", "b", "a"]
 
 
-def test_dropping_a_row_in_another_section_sets_the_field_in_the_same_write(hub):
+def test_dropping_a_row_in_another_section_by_a_field_of_its_content_sets_it_in_the_same_write(hub):
     _types(hub)
     amara = M(hub, "amara")
     c1 = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
@@ -225,6 +224,112 @@ def test_dropping_a_row_in_another_section_sets_the_field_in_the_same_write(hub)
         hub.place_record(amara, c, sections="crate", section="north")
 
 
+SHELVED = PARCEL.replace('target = ["Crate"]\n', 'target = ["Crate"]\nsection = true\n')
+
+
+def test_the_section_a_record_is_listed_in_is_where_it_is_and_makes_no_version(hub):
+    _types(hub, CRATE, SHELVED)
+    amara = M(hub, "amara")
+    north, south = (f"Crate/{hub.create_record(amara, 'Crate', {'title': t})['id']}" for t in ("north", "south"))
+    a, b = _parcels(hub, "a", "b")
+    seq = hub.db.events.max("seq")
+    hub.place_record(amara, b, before=a, sections="crate", section=north)
+    hub.update_record(amara, a, {"crate": {"reference": south}})   # by any other write of nothing else
+    assert _versions(hub, a) == _versions(hub, b) == 1
+    assert [e["action"] for e in _writes(hub, seq)] == ["record.placed"] * 2
+    assert _writes(hub, seq)[0]["data"]["listed"]["crate"] == [None, north]
+    assert {e["from_ref"] for e in hub.db.links.find({"to_ref": north})} == {b}   # and it is linked from there
+    hub.update_record(amara, a, {"crate": {"reference": north}, "weight": 2})   # with what it says: a version, as any edit
+    assert _versions(hub, a) == 2 and _order(hub) == ["b", "a"]
+
+
+def test_a_section_is_one_reference_a_person_gives():
+    for extra in ("list = true", "pin = true", 'by = "workflow"'):
+        with pytest.raises(DefinitionError) as exc:
+            schema.parse(SHELVED.replace("section = true", "section = true\n" + extra))
+        assert any("section is for a reference to one record that a person gives" in p for p in exc.value.problems)
+    with pytest.raises(DefinitionError):
+        schema.parse(PARCEL.replace('type = "number"', 'type = "number"\nsection = true'))
+
+
+def test_two_people_who_drop_rows_between_the_same_two_lose_neither(hub):
+    """Each page was drawn with a above b: the second drop goes between a and what the first put there."""
+    _types(hub)
+    a, b, c, d, e_ = _parcels(hub, "a", "b", "c", "d", "e")
+    hub.place_record(M(hub, "amara"), c, after=a, before=b)
+    second = next(m for m in hub.members("person") if m["id"] != "amara" and hub.may_write(m, "Parcel"))
+    hub.place_record(second, d, after=a, before=b)
+    held = {r["name"]: r["place"] for r in hub.records.search("Parcel", limit=None)}
+    assert _order(hub) == ["a", "d", "c", "b", "e"] and len(set(held.values())) == 5
+    hub.place_record(second, e_, after=d, before=c)   # and there is room between those two again
+    assert _order(hub) == ["a", "d", "e", "c", "b"]
+
+
+def test_a_row_dropped_at_an_end_of_a_list_goes_beside_the_one_there_not_past_what_the_list_leaves_out(hub):
+    _types(hub)
+    amara = M(hub, "amara")
+    a, b, c, d = _parcels(hub, "a", "b", "c", "d")
+    hub.place_record(amara, d, before=b)   # the list shows b, c and d: its first row is b
+    assert _order(hub) == ["a", "d", "b", "c"]
+    hub.place_record(amara, a, after=d)    # and this one shows a and d alone
+    assert _order(hub) == ["d", "a", "b", "c"]
+
+
+def test_many_records_made_one_after_the_other_keep_short_ranks(hub):
+    _types(hub)
+    _parcels(hub, *[f"p{i:02}" for i in range(40)])
+    held = [r["place"] for r in hub.records.search("Parcel", limit=None)]
+    assert len(set(held)) == 40 and max(map(len, held)) <= 3
+
+
+def test_a_signature_and_a_state_that_locks_do_not_mind_where_a_record_is_listed(hub):
+    signed = SHELVED + '''
+[[field]]
+name = "status"
+type = "choice"
+choices = ["open", "sealed", "gone"]
+[[signature]]
+meaning = "Packed"
+[lifecycle]
+terminal = ["gone"]
+field = "status"
+initial = "open"
+locked = ["sealed"]
+final = ["gone"]
+[[lifecycle.transition]]
+from = ["open"]
+to = "sealed"
+[[lifecycle.transition]]
+from = ["sealed"]
+to = "gone"
+'''
+    _types(hub, CRATE, signed)
+    amara = M(hub, "amara")
+    crate = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
+    a, b, c = _parcels(hub, "a", "b", "c")
+    hub.sign_record(amara, a, "Packed")
+    for state in ("sealed", "gone"):
+        hub.move_record(amara, a, state)
+        versions = _versions(hub, a)
+        hub.place_record(amara, a, after=c if state == "sealed" else b, sections="crate", section=crate if state == "sealed" else "")
+        assert _versions(hub, a) == versions and [s["current"] for s in hub.signatures(amara, a)] == [True]
+        with pytest.raises((Invalid, Denied)):
+            hub.update_record(amara, a, {"weight": 9})   # what it says stays locked
+    assert _order(hub) == ["b", "a", "c"]
+
+
+def test_a_signature_from_before_the_rank_was_left_out_of_it_still_covers_the_record(hub, monkeypatch):
+    _types(hub, CRATE, PARCEL + '[[signature]]\nmeaning = "Packed"\n')
+    amara, (a,) = M(hub, "amara"), _parcels(hub, "a")
+    now = type(hub)._own_digest
+    with monkeypatch.context() as then:   # as it was hashed then
+        then.setattr(type(hub), "_own_digest", lambda self, rec, **kw: now(self, rec, **{**kw, "listed": True}))
+        hub.sign_record(amara, a, "Packed")
+    assert [s["current"] for s in hub.signatures(amara, a)] == [True]
+    hub.update_record(amara, a, {"weight": 1})
+    assert [s["current"] for s in hub.signatures(amara, a)] == [False]
+
+
 def test_a_row_that_has_no_place_yet_and_stale_neighbours_are_refused_in_words(hub):
     _types(hub)
     amara = M(hub, "amara")
@@ -243,10 +348,13 @@ def test_a_row_that_has_no_place_yet_and_stale_neighbours_are_refused_in_words(h
         hub.place_record(amara, a, after="nothing")
     with pytest.raises(Invalid, match="is not a parcel"):
         hub.place_record(amara, a, after="Crate/x")
+    crate = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
     stale = str(hub.records.read(*b.split("/"))["meta"]["versionId"])
     hub.update_record(amara, b, {"weight": 3})
-    with pytest.raises(Conflict, match="changed this record while you were editing it"):
-        hub.place_record(amara, b, before=c, expected_version=stale)
+    with pytest.raises(Conflict, match="changed this record while you were editing it"):   # its crate is content, which someone may have changed
+        hub.place_record(amara, b, before=c, sections="crate", section=crate, expected_version=stale)
+    hub.place_record(amara, b, before=c, expected_version=stale)   # its place alone puts nobody's edit away
+    assert _order(hub) == ["b", "c", "a"] and hub.records.read(*b.split("/"))["weight"] == 3
 
 
 def test_placing_is_refused_without_the_right_to_edit_a_field_that_is_not_a_reference_and_a_missing_rank(hub):
@@ -292,6 +400,18 @@ def test_the_history_folds_drags_and_words_them_as_placed(hub):
     journey = hub.record_journey(amara, a)
     lines = [ln for st in journey["stages"] for ln in st["lines"] if ln["kind"] == "edit"]
     assert [(ln.get("placed"), ln["changed"]) for ln in lines] == [(3, []), (None, ["Weight"]), (1, ["Crate"])]
+
+
+def test_the_history_says_which_section_a_record_was_put_in_and_the_next_edit_does_not_say_it_again(hub):
+    _types(hub, CRATE, SHELVED)
+    amara = M(hub, "amara")
+    crate = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
+    a, b = _parcels(hub, "a", "b")
+    hub.place_record(amara, a, after=b, sections="crate", section=crate)
+    hub.update_record(amara, a, {"weight": 4})
+    assert [r["text"] for r in hub.record_timeline(amara, a)] == ["Parcel created", "Placed, changing Crate", "Changed Weight"]
+    rows = [(r["change"], r["full_before"], r["full_after"].split()[-1], r["version"]) for r in hub.history_rows(amara, a) if r["kind"] == "field"]
+    assert rows == [("Crate", "", "north", None), ("Weight", "", "4", 2)]
 
 
 # ------------------------------------------------------------------------------------------------ the view
@@ -414,7 +534,9 @@ def test_a_refused_drop_says_why_in_the_dialog_and_changes_nothing(hub, server):
     code, page = call(server, "POST", f"/records/{b}/place", amara,
                       form={"before": a, "sections": "weight", "section": "", "_back": "/views/parcels"})
     assert code == 422 and "It was not placed: Weight is not a reference to one record" in html.unescape(page)
-    code, page = call(server, "POST", f"/records/{b}/place", amara, form={"before": a, "_version": "0", "_back": "/views/parcels"})
+    north = f"Crate/{hub.create_record(M(hub, 'amara'), 'Crate', {'title': 'north'})['id']}"   # its crate is content: not over another's edit
+    code, page = call(server, "POST", f"/records/{b}/place", amara,
+                      form={"before": a, "sections": "crate", "section": north, "_version": "0", "_back": "/views/parcels"})
     assert code == 409 and "changed this record while you were editing it" in page
     assert _versions(hub, b) == seen and _order(hub) == ["a", "b"]
     # without a page to go back to: the record's own page says why
