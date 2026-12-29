@@ -508,7 +508,7 @@ class RecordWork:
         if moved_err is not None:
             alerts.insert(0, f'<div class="flash error" role="alert">{self.refusal_html(moved_err)}</div>')
         parts = []
-        if steps or theirs:  # given to them and not yet taken, it is still theirs: the Note it came with is read with it
+        if steps or theirs or hand:  # given to them and not yet taken, it is still theirs, as is work they may hand on: the Note it came with is read with it
             parts += [p for p in context if p]
         parts += steps
         recap = ""
