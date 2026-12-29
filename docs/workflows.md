@@ -449,7 +449,7 @@ workflow about a type it is for names it on an edge, with its settings:
 **All of the list must hold.** `{"any": [...]}` holds when one of its own does, `{"all": [...]}` when each does, and they nest, up
 to five deep. (Work of the kind `gate` is something else: a decision a person signs.)
 
-Nova brings five:
+Nova brings six:
 
 | Gate | It holds when | Settings |
 |---|---|---|
@@ -458,8 +458,13 @@ Nova brings five:
 | `not-earlier` | whoever makes the move did none of the work named | `work`: ids of earlier work of this workflow |
 | `field-value` | a field has the value the move needs | `field`; `is`: `filled`, `empty`, `equals`, `not`, `at-least` or `at-most`; `value` for the last four |
 | `been-in` | the record has been in one of the states before | `states`; `"never": true` for in none of them |
+| `under-finished` | the work on every record under this one, at every level, is finished | none |
 
-The first three are about the **person** who makes the move, the other two about the **record**.
+The first three are about the **person** who makes the move, the others about the **record**.
+
+`under-finished` counts what sits under the record in its tree, what it owns, and what is under those. A record is finished in a state
+marked `terminal`. One that is deleted or put aside is not counted, nor one there is no work in, such as a folder; what is under a folder is.
+Whoever is refused is told how many are still open, unless some of them are not theirs to read.
 
 **Your own gate** is a condition with a message, proposed under Settings, Gates, and approved by a second policy owner like any
 definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>.json`):

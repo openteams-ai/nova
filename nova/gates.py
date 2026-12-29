@@ -589,8 +589,17 @@ def _been_there(q: _Asked, x: dict):
     return f"it may not have been in {words}" if x.get("never") else f"it has to have been in {words} before"
 
 
+def _under_finished(q: _Asked, x: dict):
+    left = q.hub.open_under(q.ref)
+    if not left:
+        return True
+    if q.who is None or len(q.hub.reachable([q.hub.redact(q.who, r) for r in left if q.hub.may_read(q.who, r["resourceType"])])) < len(left):
+        return None   # some of it is not theirs to know of
+    return f"{len(left)} record{' under it is' if len(left) == 1 else 's under it are'} still open"
+
+
 _ASKS = {"named-in": _named_in, "in-group": _in_group, "not-earlier": _not_earlier, "field-value": _has_value,
-         "been-in": _been_there}
+         "been-in": _been_there, "under-finished": _under_finished}
 
 
 # ------------------------------------------------------------------------------------------------ a run's way out

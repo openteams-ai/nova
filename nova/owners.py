@@ -232,6 +232,39 @@ class OwnersMixin:
         rt = self.record_type_for_reading(t)
         return [f"{x}/{rid}" for x in dict.fromkeys([t, *(rt.ancestors if rt else ())])]
 
+    def open_under(self, ref: str) -> list[dict]:
+        """The records under ``ref`` whose work is not finished (``finished``), at every level: what sits under it in its tree, what it
+        owns, and what is under those. One that is deleted or put aside is not counted, nor is what is under it, nor one there is
+        no work in (a type with no state in which the work is finished, a folder): what is under that is. Asked for Nova itself, so it
+        holds what a reader may not be told of."""
+        seen, layer, out = {ref}, [ref], []
+        for _ in range(MAX_OWNER_DEPTH):
+            below = [r for r in dict.fromkeys([*self.owned_by_any(layer), *self.sitting_under(layer)]) if r not in seen]
+            if not below:
+                break
+            seen.update(below)
+            recs = [r for r in self.records.read_many(below).values() if not self.is_gone(r)]
+            done = self.finished(recs)
+            for r in recs:
+                rt = self.record_type_for_reading(r["resourceType"])
+                if rt is not None and rt.stages and self.type_for(rt, r).stages.get("terminal") and f"{r['resourceType']}/{r['id']}" not in done:
+                    out.append(r)
+            layer = [f"{r['resourceType']}/{r['id']}" for r in recs]
+        return out
+
+    def sitting_under(self, refs) -> list[str]:
+        """The records whose place in their tree is under one of ``refs``, by reference: as ``owned_by_any``, by ``parent``."""
+        of = {n for r in refs for n in self._names_at(r)}
+        names, found = sorted(of), set()
+        for i in range(0, len(names), 1000):
+            for row in self.db.links.find({"to_ref": {"$in": names[i:i + 1000]}}, fields=["from_ref", "rel"]):
+                rt = self.record_type_for_reading(row["from_ref"].split("/", 1)[0])
+                f = rt.field(rt.parent) if rt is not None and rt.parent else None
+                if f is not None and row["rel"] == (f["rel"] or rt.parent):
+                    found.add(row["from_ref"])
+        return [r for r, rec in self.records.read_many(found).items()
+                if self.parent_of(self.record_type_for_reading(rec["resourceType"]), rec) in of]
+
     def held_by_patterns(self) -> list[str]:
         """The records held by a package that is only a pattern, which :meth:`without_patterns` leaves out of rows in hand:
         by reference, for a search that pages and counts in the database."""
