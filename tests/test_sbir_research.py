@@ -249,7 +249,8 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
             text = getattr(route[1], "pattern", str(route[1]))
             for r in refs:
                 rtype, rid = r.split("/", 1)
-                values = {"rtype": rtype, "iid": iid, "wid": BATCH, "ver": "1", "mid": AGENT, "oid": "1", "pid": rid, "bid": "x", "sid": "organization",
+                values = {"rtype": rtype, "iid": iid, "wid": BATCH, "ver": "1", "mid": AGENT, "oid": "1", "pid": rid, "bid": "x",
+                          "stype": "Space", "sid": space.partition("/")[2] if "<stype>" in text else "organization",   # a space that lists it (#510)
                           "key": team.key_of(r) or rid, "seq": seqs[-1], "name": "file", "field": "file", "version": "1", "vid": "sbir-batches",
                           "aid": "x", "tid": "x", "kinds": "types", "did": rtype, "mod": "dms", "rid": run["id"] if "/runs/" in text else rid,
                           "run": picture or run["id"]}   # a picture somebody asked for in words (#511), by the run of the asking
