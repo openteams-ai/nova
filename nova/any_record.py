@@ -494,7 +494,7 @@ def compute(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
         return _board(hub, member, w, ctx, seen)
     if w["kind"] == "calendar":
         return _calendar(hub, member, w, ctx, seen)
-    w = {**w, "columns": _headed(w["columns"])}
+    w = {**w, "columns": _headed(hub, w)}
     rows, total, note = found(hub, member, w, ctx, seen, limit=0 if w["kind"] == "count" else w["limit"])
     said = value(hub, member, rows)
     rows = keep.framed_all(hub, member, rows)
@@ -502,13 +502,16 @@ def compute(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
             "every_kind": all(c["path"] != "type" for c in w["columns"] or COLUMNS)}  # each row says its type, beside its name if in no column
 
 
-def _headed(columns: list[dict]) -> list[dict]:
-    return [{**c, "label": BY_NAME[c["path"]]["label"] if c["path"] in BY_NAME and _unnamed(c) else c["label"]} for c in columns]
+def _headed(hub, w: dict) -> list[dict]:
+    """The widget's columns, each that has no heading of its own under its field's label: that of every record, or of the first type its
+    query names (a task's "Location", not "Owned by")."""
+    own = {n: f for rt, n in reversed(named(hub, w)) if (f := rt.field(n))}
+    return [{**c, "label": f["label"]} if _unnamed(c) and (f := BY_NAME.get(c["path"]) or own.get(c["path"])) else c for c in w["columns"]]
 
 
-def _with_kind(w: dict) -> list[dict]:
+def _with_kind(hub, w: dict) -> list[dict]:
     """The widget's columns, with the type and the status whatever it names: records of several types are drawn together."""
-    said = _headed(w["columns"]) or COLUMNS
+    said = _headed(hub, w) or COLUMNS
     return said + [c for c in COLUMNS if c["path"] in ("type", "state") and c["path"] not in {x["path"] for x in said}]
 
 
@@ -517,7 +520,7 @@ def _board(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
     the records whose own type puts their state there, and how many there are. A record of a type with no states is on none.
     Each card says its type and its status, whatever other columns the widget names."""
     from . import keep
-    w = {**w, "columns": _with_kind(w)}
+    w = {**w, "columns": _with_kind(hub, w)}
     places = _finder(hub, member, ctx)
     got = {c: found(hub, member, w, ctx, seen, limit=w["limit"], column=c, places=places) for c in schema.PROGRESS}
     note = next((n for _, _, n in got.values() if n), None)
@@ -537,7 +540,7 @@ def _calendar(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
     within = {"where": dated, "sort": w["date"], "descending": False} if w["date"] in BY_NAME else {"between": (w["date"], lo, hi)}
     rows, total, note = found(hub, member, {**w, **within}, ctx, seen, limit=w["limit"])
     said = value(hub, member, rows)
-    return {**w, "columns": _with_kind(w), "note": note, "value": said, "every_kind": True,
+    return {**w, "columns": _with_kind(hub, w), "note": note, "value": said, "every_kind": True,
             **views_calendar.month(hub, w, keep.framed_all(hub, member, rows)), "total": total,
             "undated": 0 if note or w["date"] == "updated" else found(hub, member, {**w, "between": (w["date"],)}, ctx, seen, limit=0)[1],
             **({"refused": True} if note else {})}

@@ -107,6 +107,13 @@ def test_a_list_is_ordered_and_cut_in_the_database_and_its_number_is_all_of_them
         == ["Bent cleat"]   # newest first when it says nothing
 
 
+def test_a_column_is_headed_as_the_type_the_search_names_has_it(yard):
+    hub, _ = yard
+    for kind in ("table", "calendar"):
+        d = shown(hub, "una", kind=kind, query="type = Chore", columns=["title", "owned_by", "updated"], **({"date": "due"} if kind == "calendar" else {}))
+        assert [c["label"] for c in d["columns"]][:3] == ["Name", "Kept in", "Last changed"]
+
+
 def test_a_row_says_its_type_once(yard):
     hub, _ = yard
     one = {"where": "record.key == 'FLT-1'"}
