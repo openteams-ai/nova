@@ -17,10 +17,10 @@ from nova.web.server import App
 
 VENDOR = Path(assets.__file__).parent / "vendor"
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
-BUNDLES = {"codemirror.js": SCRIPTS / "codemirror", "nodegraph.js": SCRIPTS / "nodegraph"}
+BUNDLES = {"codemirror.js": SCRIPTS / "codemirror", "drawing.js": SCRIPTS / "drawing", "nodegraph.js": SCRIPTS / "nodegraph"}
 # the licenses a bundled package may have, each with words its text must hold
 LICENSES = {"MIT": "Permission is hereby granted", "ISC": "Permission to use, copy, modify",
-            "BSD-3-Clause": "Redistribution and use"}
+            "BSD-3-Clause": "Redistribution and use", "Unlicense": "free and unencumbered software released into the public domain"}
 
 
 def locked(folder: Path) -> dict:
