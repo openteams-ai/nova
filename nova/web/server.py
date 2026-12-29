@@ -108,7 +108,7 @@ def client_address(peer: str, headers: dict) -> str:
 from ..given import parts_words
 from ..visibility import Viewer, may_see_run, of_kind_unread, without_kept, workflow_classes as visibility_classes
 from . import prefix as prefixmod
-from .holder import HolderWords, holder, live_attrs
+from .holder import HolderWords, agent_work_mark, holder, live_attrs
 from .analytics_pages import AnalyticsPages
 from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file, vendor_scripts, vendor_url
 from .bpmn_pages import BpmnPages
@@ -2068,13 +2068,16 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         return f'<span class="ki {e(kind)}" role="img" title="{e(label)}" aria-label="{e(label)}">{letter}</span>'
 
     def _board_legend(self) -> str:
-        """What the marks on a card mean: the kind letters and the avatars."""
+        """What the marks on a card mean: the kind letters, the avatars and how far an agent is."""
         kinds = "".join(f'<li><span class="ki {k}" aria-hidden="true">{letter}</span> {e(label)}</li>'
                         for k, (letter, label) in self.KI.items())
+        agents = "".join(f"<li>{agent_work_mark(state, words=said)}</li>" for state, said in (
+            ("queued", "In an agent's queue, or the agent is working on it"), ("no-worker", "It waits: no agent worker is running"),
+            ("passed", "An agent passed it to people"), ("failed", "An agent could not do it")))
         return (f'<details class="board-legend"><summary>What the marks on a card mean</summary>'
                 f'<ul class="plain">{kinds}<li><span class="av empty" aria-hidden="true">?</span> Nobody has taken '
                 f'it yet: anyone it is for may</li><li><span class="badge person">a person must do this</span> No '
-                f'agent may take it</li><li><span class="badge urgent">Urgent</span> Do it first</li></ul></details>')
+                f'agent may take it</li><li><span class="badge urgent">Urgent</span> Do it first</li>{agents}</ul></details>')
 
     def member_name(self, mid):
         if not mid:

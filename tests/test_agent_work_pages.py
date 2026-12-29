@@ -210,6 +210,12 @@ def test_your_work_keeps_itself_current_only_while_an_agent_has_some_of_it(hub):
     assert ("data-live" in mine.split(">", 1)[0]) == (SPIN in mine or "aw-no-worker" in mine)
 
 
+def test_the_board_says_what_the_marks_of_an_agent_s_work_mean(hub):
+    legend = html.unescape(words(part(ask(hub, "GET", "/board")[2].replace('class="board-legend"', 'id="legend"'), "legend", "details")))
+    assert all(x in legend for x in ("In an agent's queue, or the agent is working on it", "no agent worker is running",
+                                     "An agent passed it to people", "An agent could not do it"))
+
+
 # ------------------------------------------------------------------------------------------------ the comments
 @pytest.fixture
 def doc(hub):
