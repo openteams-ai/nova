@@ -120,7 +120,7 @@ def test_opening_the_hub_again_writes_nothing(tmp_path, hub):
 
 
 @pytest.mark.parametrize("bad, why", [
-    ({"steps": STEPS}, "name"),                                  # the type's own checks
+    ({"steps": STEPS}, "Name is required"),                      # the type's own checks
     ({"name": "x", "see": {"reference": "Checklist/nobody"}}, "does not exist")])
 def test_a_record_that_does_not_pass_its_types_checks_refuses_the_whole_install(tmp_path, modules, bad, why):
     write(modules / "yard" / "records" / f"{LAUNCH}.json", bad)
@@ -220,7 +220,7 @@ def test_one_whose_new_field_is_only_proposed_waits_for_its_approval(hub, module
     out = upgrade(hub)
     assert "who" not in the(hub) and [r for r, _ in hub.shipped_waiting("yard")] == [LAUNCH]
     [p] = [p for p in out["proposed"] if p["kind"] == "type"]
-    hub.approve_type(M(hub, "lee"), "Checklist", p["version"])
+    hub.approve(M(hub, "lee"), "type", "Checklist", p["version"])
     assert the(hub)["who"] == "The yard lead" and hub.shipped_waiting("yard") == []
 
 
