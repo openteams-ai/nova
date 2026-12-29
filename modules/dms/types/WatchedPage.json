@@ -26,6 +26,7 @@
   "scheme": "documents",
   "title": "{title}",
   "date": "checked_at",
+  "assignee": "watcher",
   "order": 14,
   "summary": "An outside web page a document or template follows: Nova reads it every day and gives its watcher a task when its text changes.",
   "field": [

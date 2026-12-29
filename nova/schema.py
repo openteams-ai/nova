@@ -141,6 +141,9 @@ answer that becomes a record, an engine calling the API.
     followers = ["owner", "reviewer"]   # member fields: the people in them follow its records without asking
                                   #   (nova/following.py): a move, a comment or a change by someone else sends each
                                   #   one notice, counting repeats, naming the record by its key and never the values
+    assignee = "keeper"           # a member field of one value: the field that says who has the record already, so it is
+                                  #   the record's assignee (nova/assignees.py) and there are never two. A type that names
+                                  #   none loses nothing: every record has an assignee, kept by the core
     change_kind_by = { fields = ["keeper"], roles = ["admin"] }   # only a member named in one of these member fields
                                   #   (as the record stands) or holding one of these roles changes a record's kind
                                   #   (``Hub.change_kind``, to another kind of its family with the same lifecycle,
@@ -660,6 +663,7 @@ class RecordType:
     consent: dict | None = None  # {"kind", "date", "source", "withdrawn": paths, "lasts": {kind: "2y" or ""}}
     contact: dict = field(default_factory=dict)  # {channel or "*": path}: where a message to a record of it goes
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
+    assignee: str | None = None  # the path of the member field that says who has a record, where its type has one for it
     change_kind_by: dict | None = None  # {"fields": paths, "roles": role ids}: who changes a record's kind (``Hub.change_kind``)
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
     made_by: dict | None = None  # {"workflow", "says"}: only that workflow makes a record of it (``_check_made_by``)
@@ -880,7 +884,7 @@ KEYS = {
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
+         "package", "period", "closing", "check", "contact", "followers", "assignee", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -1992,6 +1996,15 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_contact(rt, doc["contact"])
     if doc.get("followers") is not None:
         problems += _check_followers(rt, doc["followers"])
+    if doc.get("assignee") is not None:
+        f, why = _one_field(rt, doc["assignee"], "a member field that names one person", ("member",), "assignee")
+        if f and f.get("data_class"):
+            why = f"assignee: {f['name']} is read on an access scheme of its own; who has a record is said to whoever may open it"
+        problems += [why] if why else []
+        rt.assignee = f["path"] if f else None
+    elif base is not None and base.assignee:   # as its core base says, by whatever field holds it here (none: the type has none)
+        f = rt.base_field(next(x["name"] for x in base.fields if x["path"] == base.assignee))
+        rt.assignee = f["path"] if f and f["type"] == "member" and not f.get("list") and not f.get("data_class") else None
     if doc.get("change_kind_by") is not None:
         problems += _check_change_kind_by(rt, doc["change_kind_by"])
     if doc.get("made_by") is not None:

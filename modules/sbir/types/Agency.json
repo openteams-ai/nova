@@ -13,6 +13,7 @@
   "plural": "Agencies",
   "scheme": "sbir",
   "title": "{name}",
+  "assignee": "responsible",
   "summary": "The agency a solicitation comes from.",
   "field": [
     {

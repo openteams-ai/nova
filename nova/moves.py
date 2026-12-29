@@ -879,6 +879,7 @@ class MovesMixin:
             out.append({"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "signature",
                         "meaning": (e["data"].get("signed") or {}).get("meaning")})
         out += self._relocations(viewer, ref, cut)
+        out += self._assignments(ref, cut)
         out += self._deletions(ref, cut)
         return out
 
@@ -907,6 +908,16 @@ class MovesMixin:
                  "from_label": word((e.get("data") or {}).get("from")), "to_label": word((e.get("data") or {}).get("to")),
                  "unread": False, "hide": None, "comment": None}
                 for e in events]
+
+    def _assignments(self, ref: str, cut) -> list[dict]:
+        """Each change of who has the record (``Hub.assign``, ``record.assigned``), as ``_relocations`` tells a move to another
+        place: ``{"kind": "assigned", "from_label", "to_label"}``, the people by name. ``run``: the run whose step gave it."""
+        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.assigned"}, sort=[("seq", ASC)])
+        name = lambda m: (self.db.members.get(m) or {}).get("name") or m if m else ""  # noqa: E731
+        return [{"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "assigned", "version": None, "run": e.get("run_id"),
+                 "from": e["data"].get("from"), "to": e["data"].get("to"), "from_label": name(e["data"].get("from")),
+                 "to_label": name(e["data"].get("to")), "unread": False, "hide": None, "comment": None}
+                for e in events if not (cut and cut[1] is not None and e["seq"] >= cut[1])]
 
     def record_timeline(self, viewer: dict, ref: str, *, activity: list[dict] | None = None) -> list[dict]:
         """The record's history as one list in words, oldest first: its edits (which fields changed), its moves (who,
@@ -940,6 +951,10 @@ class MovesMixin:
                     text += f"; signed {c['signed']['meaning']!r} by {who(c['signed']['actor'])}"
             elif kind == "relocated":
                 text = f"Moved from {c['from_label']} to {c['to_label']}"
+            elif kind == "assigned":
+                if c["run"]:   # a step gave it to them: the run's own account says so
+                    continue
+                text = f"Given to {c['to_label']}"
             elif kind in ("deleted", "restored"):
                 text = kind.capitalize()
             elif kind == "edit" and c.get("placed"):

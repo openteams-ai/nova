@@ -465,6 +465,9 @@ class DefinitionPages:
             if self.hub.runs_instead(rt, old):
                 out.append(f'<p class="muted">\u201c{e(title(new))}\u201d runs for its records in place of '
                            f'\u201c{e(title(old))}\u201d.</p>')
+        has = next((f["label"] for f in rt.fields if rt.assignee and f["path"] == rt.assignee), "")
+        if has:
+            out.append(f'<p class="muted">Who has a record is the person in <b>{e(has)}</b>.</p>')
         out.append(self.type_preview(rt))
         shared = [f'<li>{e(schema.sentence(name))}: <a href="/define/screens/{e(rt.shared_screens[name])}">{e(sc.title)}</a></li>'
                   for name, sc in self.hub.screens_of(rt).items() if name in rt.shared_screens]
@@ -958,7 +961,7 @@ class DefinitionPages:
 # into the same document the JSON holds (``doc_from_form``), written as JSON (``json_dumps``) and checked by the same
 # validator; what the form does not show (a field's path, a type's signatures...) rides along, unchanged, in hidden
 # inputs and is listed, so nothing is lost on the way through. Every button is a plain submit (``op``).
-TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "scheme", "order", "field",
+TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "scheme", "order", "assignee", "field",
             "lifecycle", "screen", "unique", "check")
 FIELD_FORM = ("name", "label", "type", "required", "choices", "target", "help", "scale", "unit", "default", "identifier",
               "column", "min_rows", "max_rows")
@@ -1063,7 +1066,8 @@ def not_for_form(doc: dict) -> list[str]:
              *((f"lifecycle.transition to {t.get('to')!r}: requires", t, "requires") for t in moves),
              *((f"screen {x.get('id')}: fields", t, "fields") for x in screens for t in [x, *of(x, "tab")])]
     said = "{} is not {}, so the form cannot show it"
-    return ([] if isinstance(doc.get("lifecycle", {}), dict) else [said.format("lifecycle", "one table")]) + [
+    return ([] if isinstance(doc.get("lifecycle", {}), dict) else [said.format("lifecycle", "one table")]) + (
+        [] if isinstance(doc.get("assignee", ""), str) else [said.format("assignee", "the name of one field")]) + [
         said.format(where, "a list of tables") for where, node, key in tables if node.get(key) and not _aot(node[key])] + [
         said.format(where, "a list of words") for where, node, key in lists
         if node.get(key) and not (isinstance(node[key], list) and not any(isinstance(x, (dict, list)) for x in node[key]))]
@@ -1074,7 +1078,7 @@ def doc_from_form(f: dict, parent_of=None) -> dict:
     organization's type that a document extends, if any (``DefinitionPages._parent_of``)."""
     s = lambda k: _one(f, k).strip()  # noqa: E731
     doc: dict = {}
-    for k in ("id", "extends", "label", "plural", "summary", "scheme"):
+    for k in ("id", "extends", "label", "plural", "summary", "scheme", "assignee"):
         if s(f"t.{k}"):
             doc[k] = s(f"t.{k}")
     if s("t.abstract"):
@@ -1574,7 +1578,7 @@ def locate(problem: str, doc: dict) -> str | None:
         i = next((k for k, sc in enumerate(screens) if f" {sc.get('id')} " in f" {problem} "
                   or repr(str(sc.get("id"))) in problem), None)
         return f"b-s{i}" if i is not None else None
-    for k in ("id", "extends", "abstract", "label", "plural", "key", "summary", "scheme", "order"):
+    for k in ("id", "extends", "abstract", "label", "plural", "key", "summary", "scheme", "order", "assignee"):
         if problem.startswith(f"{k}:") or k == "key" and problem.startswith("key.from:"):
             return f"b-{k}"
     if problem.startswith("part_of:"):
@@ -1919,6 +1923,27 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     form.append(f'<div class="field"><label>Summary<textarea name="t.summary" rows="2"{at("b-summary")}>'
                 f'{e(str(doc.get("summary", "")))}</textarea></label>{err("b-summary")}</div>')
     form.append(where_kept())
+
+    def of_types(kinds):   # the fields of one value of these types: its own (one that narrows another's has its type), then the rest
+        own = {}
+        for fd in fields:
+            n = str(fd.get("name") or "")
+            under = (parent.field(n) if parent is not None else schema.repeated_base_field(doc, n)) if n else None
+            own[n] = {**{k: (under or {}).get(k) for k in ("type", "list", "path", "label")}, **fd}
+        every = {**own, **{f["name"]: f for f, _ in above if f["name"] not in own}}
+        return [(n, str(f.get("label") or schema.default_label(n))) for n, f in every.items()
+                if n and f.get("type") in kinds and not f.get("list") and "*" not in str(f.get("path") or "")]
+
+    def as_above(key, none):   # left alone, the type does as the one it is based on
+        up = parent if parent is not None else schema.bases().get(str(doc.get("extends") or ""))
+        fd = next((f for f in up.fields if f["path"] == getattr(up, key)), None) if up is not None and getattr(up, key) else None
+        return f"As its {parent_words or base_words}: {fd['label']}" if fd else none
+    form.append('<fieldset class="fb-part"><legend>Who has it</legend><div class="fb-grid">'
+                + select("b-assignee", "t.assignee", "The field that says who has a record", of_types(("member",)), str(doc.get("assignee") or ""),
+                         blank=as_above("assignee", "No field: the record's own assignee"),
+                         help_="Every record has an assignee. Pick a field only when these records name that person already, "
+                               "such as an owner: it is then the one answer.")
+                + '</div></fieldset>')
     # ---- fields
     form.append(f'<h2 class="fb-h">Fields</h2><input type="hidden" name="f.n" value="{len(fields)}">')
     ftypes = sorted(((t, schema.field_type_words(t)) for t in schema.FIELD_TYPES), key=lambda o: o[1].casefold())

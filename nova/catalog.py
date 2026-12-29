@@ -2321,6 +2321,7 @@ class CatalogMixin:
                 raise Invalid(f"approving this {noun} would break workflows the organization runs", broken)
             if kind == "type":
                 self._scopes_given(before, did)
+                self._assignees_ready()
         if kind == "type":  # a pack upgrade that waited for this type (records of a merged type become this one)
             self._upgrades_after(actor)
             drawings.keep(self)

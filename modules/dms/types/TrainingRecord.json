@@ -18,6 +18,7 @@
   "plural": "Training records",
   "scheme": "documents",
   "date": "due_on",
+  "assignee": "trainee",
   "flag": "status",
   "order": 20,
   "workflow": {

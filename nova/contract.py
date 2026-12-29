@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.135"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.136"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -183,6 +183,7 @@ CORE_CONTRACT = "1.135"  # 1.1: a decimal field (exact text) and a table field (
 # 1.133: the base type ``Visualization``, a picture of data (``nova/pictures.py``): a type under it says what owns its pictures, and gives no page of its own. A text field may say it holds code (``language``: "javascript"): it is shown and edited as code (#511).
 # 1.134: a workflow that gives a block or an action a value of the wrong kind for its input (a title for a number) is refused when it is proposed or approved (``nova/kinds.py``, #597), and so is one that may be empty for a block's or an own action's required input. One in force since before is read and runs as it did.
 # 1.135: every record carries the workflow it was made with (``records.workflow``, ``meta.workflow``, #577): a type that names another one, or none, changes only the records made from then on, and stops no work under way (until then the old workflow's open runs stopped and the new one took the records up). ``Hub.type_for`` is the type as a record has it, for every type. Older records are given the one they follow, with no new version (``Hub.give_workflows``). What a module's upgrade takes away (``replaces``) still stops, and its records follow their type's.
+# 1.136: every record has an assignee, who has it now (#553): ``meta.assignee`` and the column ``records.assignee``, the core's (``nova/assignees.py``). ``Hub.assign`` changes it, with no version, and the track has ``record.assigned``. A type names a field that says it already with ``assignee``; ``Page`` names ``keeper``, ``Subject`` ``responsible``. A record store may offer ``assign`` and ``assignee_fn``, and takes ``assignee`` in ``create`` and ``update``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

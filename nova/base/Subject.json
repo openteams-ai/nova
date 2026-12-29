@@ -11,6 +11,7 @@
   "extends": "Record",
   "summary": "Who or what the work is about.",
   "title": "{name}",
+  "assignee": "responsible",
   "field": [
     {
       "name": "name",

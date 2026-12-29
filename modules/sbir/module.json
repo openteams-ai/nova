@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.130",
+    "requires_core": "1.136",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "13",
+    "version": "14",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "14: who has a record (#553). Every record has an assignee now, and an agency and a solicitation profile name theirs by the field they had for it: Owner. No stored data changes. Needs core 1.136.",
       "13: the month's page asks Nova which batches and submissions are finished (#602), as their workflows mark it, and reads no field for it.",
       "12: each state in which the work is finished says so (#602): a batch that is released, a solicitation in force or superseded, a submission that is selected, not selected, withdrawn or withdrawn after it was submitted (not one that is with the agency), and the two answers to a page that changed. No move, right, work or stored data changes. Needs core 1.127.",
       "11: a cost workbook with fields left for a person still adds up (#483), as document control 94 marks them in the cell's note. The steps that fill or change it name any error value it shows, and Ready in time? says the price is so far, and may be short, while a cell is left empty for a person. Approve dms 94 first. No stored data changes.",

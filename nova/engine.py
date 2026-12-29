@@ -4324,6 +4324,7 @@ class Engine:
             self._nobody_holds(run, step, parent["id"], cause)
         else:
             self._nobody_may_take(run, step, parent["id"], cause)
+        hub.work_given(run["id"], parent["id"], route["assignee"], self.automation_actor(run), cause)
         self._hand_told(run, step, route, cause, parent.get("history") or [])
 
     def _answer_event(self, cause) -> dict | None:
@@ -5192,9 +5193,10 @@ class Engine:
                               and not e.get("done_at")), None)
                 if entry is not None and not entry.get("taken_at"):
                     self._hist_update(item_id, item["step_id"], taken_at=utcnow())
-                self.hub.track.append(member, "item.claimed", f"item:{item_id}", run_id=item["run_id"],
-                                      cause=cause or item["cause"],
-                                      data={"step": item["step_id"], **({"frames": given} if given else {})})
+                seq = self.hub.track.append(member, "item.claimed", f"item:{item_id}", run_id=item["run_id"],
+                                            cause=cause or item["cause"],
+                                            data={"step": item["step_id"], **({"frames": given} if given else {})})
+                self.hub.work_given(item["run_id"], item_id, member["id"], member, seq)
             if broken:   # it was to work with those words or not at all: a person takes the work, and is told why
                 self.release(member, item_id, broken, escalate=True)
         if broken:
@@ -5571,6 +5573,7 @@ class Engine:
                                         cause=item["cause"], data={"from": before, "to": claimed or assignee,
                                                                    "claimed": bool(claimed), "note": note,
                                                                    "step": item["step_id"]})
+            self.hub.work_given(item["run_id"], item_id, claimed or assignee, member, seq)
             self.close_hand_notices(member, seq, item_id=item_id)  # the work it gave them is no longer theirs
             if before and before != member["id"]:
                 who = self.hub.member(before)
@@ -5788,6 +5791,7 @@ class Engine:
                                        cause=row["cause"], data={"from": mid, "to": to, "claimed": False,
                                                                  "note": reason, "step": row["step_id"],
                                                                  "switched_off": off})
+                hub.work_given(row["run_id"], row["id"], to, actor, seq)
                 self.told_of_work(run, step, to, f"{name} cannot do \u201c{self.what(row)}\u201d now ({reason}): "
                                                  f"it is yours", cause=seq, by=actor)
                 released.append(row["id"])
