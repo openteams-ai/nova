@@ -526,10 +526,10 @@ def table(hub) -> dict:
     from nova import visibility
     out = {}
     from nova.groups import GROUP_TYPE
-    from nova.people import MEMBER_TYPE
+    from nova.people import is_member_type
     # what there was before: not Nova's own later types, nor a space, which every organization has since #555, nor Setup and what it holds,
     # nor views, records since #554, nor who may do what, since #682
-    types = sorted(t for t, rt in hub.record_types().items() if t not in (GROUP_TYPE, MEMBER_TYPE)
+    types = sorted(t for t, rt in hub.record_types().items() if t != GROUP_TYPE and not is_member_type(rt)
                    and rt.data_class not in {*LATER, "spaces", "views", setup_space.SCHEME, permission_lines.SCHEME})
     flows = sorted(w["workflow"].id for w in hub.workflows())
     for m in sorted(hub.members(), key=lambda x: x["id"]):
@@ -573,6 +573,18 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
         owns = hub.is_policy_owner(m)
         for t in kept:
             assert (hub.may_read(m, t), hub.may_write(m, t)) == (owns or hub.can(m, "member_admin", "organization:main"), owns and m["kind"] == "person"), m["id"]
+    from nova import visibility
+    # a person's record, an agent's and a service's (#753) are for whom a member's were, field by field
+    kinds = hub.member_kind_types()
+    assert set(kinds) == {"person", "agent", "service"}
+    for m in hub.members():
+        for t in kinds.values():
+            for may in (hub.may_read, hub.may_write, hub.may_create, hub.may_move, hub.may_delete):
+                assert may(m, t) == may(m, "Member"), (m["id"], t, may.__name__)
+            shown = {f["name"] for f in hub.record_type(t).fields}
+            for write in (False, True):
+                hidden = [{f["name"] for f in visibility.hidden_fields(hub, m, hub.record_type(x), write=write)} for x in (t, "Member")]
+                assert hidden[0] & {f["name"] for f in hub.record_type("Member").fields} == hidden[1] & shown, (m["id"], t)
     for m in hub.members():
         for t in ("UserGroup", *own):
             assert hub.may_read(m, t) == (m["status"] == "active" and m["kind"] == "person"), (m["id"], t)

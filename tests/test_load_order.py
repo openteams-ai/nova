@@ -119,7 +119,7 @@ def test_modules_install_after_what_they_require_whatever_the_order_listed(tmp_p
     # then the types Nova keeps (nova/view_records.py, nova/groups.py, nova/drawings.py, nova/specifications.py, nova/people.py, nova/permission_lines.py,
     # nova/definition_records.py), and the space of those that say how the organization works before the first of them (nova/setup_space.py)
     assert types == ["type:Space", "type:SpacePicture", "type:Alpha", "type:Beta", "type:Gamma", "type:View", "type:UserGroup", "type:Drawing", "type:Setup",
-                     *(f"type:{k}" for k, kind in specifications.KINDS.items() if not kind.kept), "type:Member",
+                     *(f"type:{k}" for k, kind in specifications.KINDS.items() if not kind.kept), "type:Member", "type:Person", "type:Agent", "type:Service",
                      *(f"type:{k}" for k, kind in specifications.KINDS.items() if kind.kept), *(f"type:{type_of(k)}" for k in Hub.KINDS if k != "view")]
 
 

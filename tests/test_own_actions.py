@@ -71,7 +71,7 @@ def test_the_record_type_and_its_fields_are_checked(hub):
 def test_a_base_type_has_no_records_for_an_action_to_work_on_or_create(hub, monkeypatch):
     real = hub.record_type
     base = types.SimpleNamespace(abstract=True, label="Base", scheme="s", lifecycle=None, fields=[], number=None,
-                                 field=lambda n: None)
+                                 field=lambda n: None, is_a=lambda t: False)
     monkeypatch.setattr(hub, "record_type", lambda n: base if n in ("Base", "Made") else real(n))
     a_problem(problems(hub, action(record="Base", reads=[], writes={})), "Base is a base type")
     a_problem(problems(hub, action(writes={"create": ["Made"]})), "base type with no records")
