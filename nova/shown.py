@@ -172,8 +172,8 @@ def _first_person(hub, people, ref: str, name: str) -> dict | None:
 
 def _agent_may(hub, m: dict, skill: str, ref: str, name: str) -> bool:
     """Whether ``m`` is an agent that fills the screen in now: switched on, for somebody who is here, with the skill, and free to edit the
-    record. Never one that reads the web: what it writes, a person decides on first."""
-    if m.get("kind") != "agent" or m.get("status") != "active" or hub.is_web_agent(m) or not skill:
+    record (``why_not`` says both the first and the last). Never one that reads the web: what it writes, a person decides on first."""
+    if m.get("kind") != "agent" or hub.is_web_agent(m) or not skill:
         return False
     sponsor = hub.db.members.get(m.get("sponsor") or "") or {}
     m = hub.member(m["id"])

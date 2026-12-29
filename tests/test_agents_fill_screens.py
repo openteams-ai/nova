@@ -207,6 +207,7 @@ def test_a_held_answer_waits_whole_for_its_sponsor_and_the_track_says_which_fiel
 
 def test_what_it_says_of_a_field_only_some_may_read_is_told_to_them_alone(hub, server):  # noqa: F811
     hub.set_roles(M(hub, "una"), AGENT, ["shipwright", "books-desk"])
+    hub.approve_roles(M(hub, "finn"), AGENT)   # (what an agent may read is widened by two people)
     ref, other = to_checking(hub), to_checking(hub)
     works(hub, {"answer": {"outcome": "pass", **SLIP, "record.rate": 41.5}, "escalate": True, "reason": "the slip may be taken"})
     item = the_item(hub, ref)
@@ -222,6 +223,8 @@ def test_what_it_says_of_a_field_only_some_may_read_is_told_to_them_alone(hub, s
         "outcome": "pass", "note": "so", **SLIP, "left_empty": ["record.hours: nobody worked on it", "record.rate: the books have no rate yet"]})
     said = hub.db.live_comments.find_one({"ref": other})["body"]
     assert "nobody worked on it" in said and "the books" not in said
+    ended = [e["data"] for e in hub.db.events.find({"action": "item.completed", "actor": AGENT})]
+    assert [d["left_empty"] for d in ended if "left_empty" in d] == [["hours", "rate"]]   # it was asked both, and gave both reasons
 
 
 def test_an_unapplied_answer_is_shown_without_a_field_its_reader_may_not_read():
@@ -270,12 +273,20 @@ def test_one_it_passes_up_goes_to_the_person_it_would_have_been_and_is_one_piece
     assert told(hub, ref) == [("mel", "lessons")]
 
 
-def test_an_agent_that_cannot_take_it_leaves_it_to_people(hub):
+@pytest.mark.parametrize("why", ["switched off", "nobody answers for it", "no longer works by the skill", "may not change a job"])
+def test_an_agent_that_cannot_take_it_leaves_it_to_people(hub, why):
     use(hub, shows())
-    hub.set_status(M(hub, "una"), AGENT, "disabled")
+    its = hub.db.members.get(AGENT)
+    if why == "switched off":
+        hub.set_status(M(hub, "una"), AGENT, "disabled")
+    elif why == "may not change a job":
+        hub.set_roles(M(hub, "una"), AGENT, [])
+    else:
+        hub.db.members.set(AGENT, {"sponsor": None} if "answers" in why else {"profile": {**its["profile"], "skills": []}})
     ref = to_be_worked(hub)
-    do(hub, "bo", ref, "finish")
-    assert [who for who, _ in told(hub, ref)] not in ([], [AGENT])
+    hub.assign(M(hub, "una"), ref, "mel")
+    do(hub, "mel", ref, "finish")
+    assert told(hub, ref) == [("mel", "lessons")]
 
 
 @pytest.mark.parametrize("to, says", [
