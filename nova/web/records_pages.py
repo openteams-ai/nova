@@ -18,6 +18,7 @@ from .. import pack as packmod
 from .. import module_package
 from .. import export as exportmod
 from .. import defaults, keep, keylinks, listing, pictures, places, schema, visibility
+from .. import screens as screensmod
 from .. import query as querymod, query_help
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
@@ -706,6 +707,18 @@ class RecordPages:
                 else:
                     out.append(e(str(item)))
         return "<br>".join(out) if out else "<span class='muted'>—</span>"
+
+    def _screen_tab(self, rt, tab: dict, rec: dict, row, empty: list, *, filled: bool) -> str:
+        """One tab of a record's view screen (``screens.page_tabs``), read: its long texts, then its fields as Details draws them
+        (``row``, which names in ``empty`` a required one with nothing in it: said below, while the record can be ``filled`` in)."""
+        fields = [rt.field(n) for n in tab["fields"]]
+        texts = [] if rt.layout == "page" else [f for f in fields if f["type"] == "markdown" and f.get("show", True) is not False]   # (a page's are its content)
+        empty.clear()
+        rows = "".join(row(f) for f in fields if f not in texts)
+        if empty and filled:
+            rows += f"<tr><th>Not filled in</th><td class='muted'>{e(', '.join(dict.fromkeys(empty)))}</td></tr>"
+        words = "".join(f"<h2 class='prose-label'>{e(f['label'])}</h2>{self._value_html(f, rec)}" for f in texts if self._has_value(f, rec))
+        return words + (f"<table class='kv'>{rows}</table>" if rows else "") or "<p class='muted'>Nothing is filled in here yet.</p>"
 
     def _prose_html(self, prose, rec) -> str:
         """A page's long-text fields, read: each under its label when the type has two or more. One with nothing in
@@ -3836,8 +3849,13 @@ class RecordPages:
                     if not (drawn and v.generated and v.widgets and all(w.get("type") in drawn for w in v.widgets))
                     } if not gone_whole else {}
         lead = next((t for t, v in of_views.items() if v.lead), None)  # a view that leads: it is the page's content
+        # the tabs of its view screen, those with something this person may read: the first is Details, the others beside it
+        view = hub.screen_for(rt, "view", rec)
+        on_screen = [] if gone_whole or req["query"].get("edit") else \
+            screensmod.page_tabs(view, {f["name"] for f in [*visibility.hidden_fields(hub, me, rt),   # (a file is the record's content, above)
+                                                             *(f for f in rt.fields if f["type"] == "attachment")]})
         tab = req["query"].get("tab") or "details"
-        if tab == lead or tab not in ("details", "revisions", "signatures", "links", "history", "work", *of_views):
+        if tab == lead or tab not in ("details", "revisions", "signatures", "links", "history", "work", *of_views, *(t["id"] for t in on_screen[1:])):
             tab = "details"  # the lead view is above the tabs already
         # a record being revised shows the version in force: its values, status and file are the face everyone reads; the
         # draft is beside it (``_draft_beside``). Editing it is of the draft itself.
@@ -3849,6 +3867,9 @@ class RecordPages:
         unseen = visibility.hidden_fields(hub, me, rt)  # a field of a class they may not read: no row at all
         prose = [f for f in rt.fields if f["type"] == "markdown" and f.get("show", True) is not False
                  and f not in unseen]
+        apart = {n for t in on_screen[1:] for n in t["fields"]}   # what a tab of its own shows is read there
+        if rt.layout != "page":
+            prose = [f for f in prose if f["name"] not in apart]
         empty: list = []  # read, a field with nothing in it is not a row; a required one is named once, below
 
         def same_place(f):  # the parent's row, when the owner's row beside it names that very record: said once, as Location
@@ -3872,8 +3893,9 @@ class RecordPages:
                     empty.append(f["label"])
                 return ""
             return self._kv_row(f, face)
-        view = hub.screen_for(rt, "view", rec)
-        if view is not None:  # the record's view screen: its tabs as headed groups, its fields in its order
+        if on_screen:  # the first tab of its view screen, in its order; the others are tabs of their own (``_screen_tab``)
+            fields = "".join(row(rt.field(n)) for n in on_screen[0]["fields"])
+        elif view is not None:  # a view screen of one tab (or its form's groups, while it is edited)
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(t['label'])}</th></tr>"
                               if t["label"] and len(view.tabs) > 1 else "") + "".join(row(rt.field(n)) for n in t["fields"])
                              for t in view.tabs)
@@ -4137,7 +4159,8 @@ class RecordPages:
         revs = hub.revisions(me, ref)
         if not any(x["state"] != "draft" for x in revs):
             revs = []
-        tabs = [("details", "Details"), *([("revisions", f"{self._revision_word(rt)}s ({len(revs)})")] if revs else []),
+        tabs = [("details", on_screen[0]["label"] if on_screen else "Details"), *((t["id"], t["label"]) for t in on_screen[1:]),
+                *([("revisions", f"{self._revision_word(rt)}s ({len(revs)})")] if revs else []),
                 ("signatures", f"Signatures ({len(sigs)})"), ("links", f"Linked ({n_links})"),
                 ("history", f"History ({n_versions})" if n_versions else "History"), ("work", f"Work ({len(runs)})"),
                 *views_tabs]
@@ -4148,6 +4171,8 @@ class RecordPages:
             + "</nav>")
         if tab == "details":
             panel = details + read_only + attach + parts["scratch"]  # an agent's scratchpad last: long, and folded
+        elif tab in {t["id"] for t in on_screen}:
+            panel = self._screen_tab(rt, next(t for t in on_screen if t["id"] == tab), face, row, empty, filled=not locked and not rt.is_final(st))
         elif tab == "revisions":
             panel = self._revisions_table(rt, ref, html.unescape(url), revs)
         elif tab in of_views:  # a view's tab is the view
