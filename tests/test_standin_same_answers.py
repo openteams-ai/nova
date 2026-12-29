@@ -341,6 +341,22 @@ def test_unique_and_partial_indexes(empty):
          lambda db: sorted(db.v.index_information()))
 
 
+def test_an_index_dropped_by_its_name_or_its_fields(empty):
+    """What it held apart is no longer held apart; one that isn't there is refused, but nothing is said where there is no such collection."""
+    one, pair = pymongo.IndexModel([("k", 1)], unique=True), pymongo.IndexModel([("a", 1), ("b", -1)], unique=True)
+    names = lambda db: sorted(db.u.index_information())   # noqa: E731
+    tell(empty,
+         lambda db: db.nothing.drop_index("k_1"), lambda db: sorted(db.list_collection_names()),
+         lambda db: db.u.create_indexes([one, pair]), lambda db: db.u.insert_one({"_id": 1, "k": 1, "a": 1, "b": 1}).inserted_id,
+         lambda db: db.u.insert_one({"_id": 2, "k": 1, "a": 2, "b": 1}).inserted_id, lambda db: db.u.drop_index("k_1"), names,
+         lambda db: db.u.insert_one({"_id": 2, "k": 1, "a": 2, "b": 1}).inserted_id,                                                    # two with the same k now
+         lambda db: db.u.insert_one({"_id": 3, "k": 1, "a": 2, "b": 1}).inserted_id, lambda db: db.u.drop_index("k_1"),                  # it is gone already
+         lambda db: db.u.create_indexes([one]), lambda db: db.u.drop_index([("a", 1), ("b", -1)]), names,                                # it holds two already
+         lambda db: db.u.delete_one({"_id": 2}).deleted_count, lambda db: db.u.create_indexes([one]),
+         lambda db: db.u.insert_one({"_id": 4, "k": 1}).inserted_id, names,                                                              # it holds them apart again
+         lambda db: db.u.drop_index("_id_"), lambda db: db.u.drop_index("a_1"), names)
+
+
 def test_inserts_in_bulk_and_what_one_that_fails_leaves(empty):
     def many(rows, **k):
         def ask(db):

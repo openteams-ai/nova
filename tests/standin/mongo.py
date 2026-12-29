@@ -964,6 +964,25 @@ class Collection(_Has):
                 have[ix.name] = ix
             return names
 
+    def drop_index(self, index_or_name, session=None, **more) -> None:
+        """Without a word where there is no such collection, as the driver has it; an index that is not there is refused."""
+        _none_of("drop_index", more)
+        name = pymongo.helpers_shared._gen_index_name(index_or_name) if isinstance(index_or_name, list) else index_or_name
+        if session is not None or name == "*":
+            raise NotInStandin("indexes dropped in a session" if session is not None else "every index dropped at once")
+        with self.database.client.lock:
+            held = self._held
+            if any(self.name in t.touched for t in held.open):
+                raise NotInStandin("an index dropped while a transaction that wrote to its collection is open")
+            if self.name not in held.states:
+                return
+            if name == _ID.name:
+                raise bad("cannot drop _id index", 72)
+            if name not in held.indexes[self.name]:
+                raise bad(f"index not found with name [{name}]", 27)
+            _writable(held, self.name).taken.pop(name, None)
+            del held.indexes[self.name][name]
+
     def list_indexes(self, session=None):
         with self.database.client.lock:
             held = self._held
