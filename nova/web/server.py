@@ -809,12 +809,12 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             return eng.claim(me, iid)
         if verb == "complete":  # an agent that reads outside words names no one for what follows: the workflow does
             return eng.complete(me, iid, b.get("output") or {},
-                                assign=None if self.hub.is_web_agent(me) else b.get("assign") or None)
+                                assign=None if self.hub.is_web_agent(me) else b.get("assign") or None, version=b.get("record_version") or None)
         if verb == "decide":
             if eng.decision_signs(iid, b.get("outcome", "")):  # a decline is not signed: no credential asked for it
                 self._confirm_signer(req, b)
             return eng.decide(me, iid, b.get("outcome", ""), b.get("comment", ""), seen=b.get("seen") or "-",
-                              assign=b.get("assign") or None)
+                              assign=b.get("assign") or None, record=b.get("record"), version=b.get("record_version") or None)
         if verb == "release":
             return eng.release(me, iid, b.get("note", ""), escalate=bool(b.get("escalate")),
                                draft=b.get("draft") if isinstance(b.get("draft"), dict) else None)
@@ -3778,7 +3778,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                    if then else '<p class="muted">Nothing else follows from it in this workflow.</p>')
                 + f'<form method="post" action="/items/{e(iid)}/decide" class="card stack">{hidden}'
                 f'<input type="hidden" name="outcome" value="{e(outcome)}"><input type="hidden" name="_dialog" value="1">'
-                f'{self._assign_fields(run, step, outcome, kept, me)}<label>Comment{need}<textarea name="comment" rows="3"{" required" if need else ""}>{e(str(kept.get("comment", "")))}</textarea>'
+                f'{self._work_screen(me, run, step, outcome, kept, error)}{self._assign_fields(run, step, outcome, kept, me)}<label>Comment{need}<textarea name="comment" rows="3"{" required" if need else ""}>{e(str(kept.get("comment", "")))}</textarea>'
                 f'<small>{required}Kept with your decision in the record\'s history.</small></label>'
                 + (f'<p class="sign">Deciding is your electronic signature: <b>“{e(meaning)}”</b>, over exactly what '
                    f'this step shows you. If it changes before you decide, you are asked to read it again.</p>'
@@ -3842,7 +3842,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         body = (f'<div data-modal-body>{err}<p><b>{e(step.title)}</b> <span class="muted">·</span> {e(about)}</p>'
                 f'{self.step_warning(me, run, step)}{self._way_says(run, step, outcome)}{then}'
                 f'<form method="post" action="/items/{e(iid)}/complete" class="card stack">{hidden}'
-                f'<input type="hidden" name="_dialog" value="1">{fields}{self._assign_fields(run, step, outcome, kept, me)}'
+                f'<input type="hidden" name="_dialog" value="1">{self._work_screen(me, run, step, outcome, kept, error)}{fields}'
+                f'{self._assign_fields(run, step, outcome, kept, me)}'
                 f'<div class="filters"><button class="primary">{e(label)}</button>'
                 f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a></div></form></div>')
         return self.layout(req, label, body, crumbs=[(cancel, about), (None, label)])
@@ -5761,15 +5762,18 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 if eng.decision_signs(iid, f.get("outcome", "")):  # a decline is not signed: no passphrase asked
                     self._confirm_signer(req, f)
                 eng.decide(me, iid, f.get("outcome", ""), f.get("comment", ""), seen=f.get("seen") or "-",
-                           assign=assign, assign_required=True)
+                           assign=assign, assign_required=True, record=self._screen_values(me, item, f.get("outcome", ""), f),
+                           version=f.get("_record_version") or None)
             else:
                 lists = ()
                 if item["kind"] == "task":  # its list fields: every value ticked or picked, not the last
                     run, _, step = eng.step_of(item)
                     lists = {x["name"] for x in eng.fields_for(step, run) if x["type"] == "list"}
-                eng.complete(me, iid, {k: v for k, v in self._form_output(f, lists).items()
-                                       if k != "_dialog" and not k.startswith("assign:")},
-                             assign=assign, assign_required=True)
+                typed = self._screen_values(me, item, f.get("outcome", ""), f) if item["kind"] == "task" else None
+                eng.complete(me, iid, {**{k: v for k, v in self._form_output(f, lists).items()
+                                          if k not in ("_dialog", "_record_version") and not k.startswith(("assign:", self.ON_SCREEN))},
+                                       **({"record": typed} if typed is not None else {})},
+                             assign=assign, assign_required=True, version=f.get("_record_version") or None)
         except (Denied, Invalid) as exc:  # the page again, saying what went wrong, with what was typed kept
             if (done := self._already_done(req, iid, back)) is not None:  # finished while this was on its way
                 raise done from None

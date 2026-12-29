@@ -43,6 +43,7 @@ from . import gates
 from . import hooks
 from . import reach as reachmod
 from . import schema
+from . import screens as screensmod
 from . import visibility
 from . import sources as srcs
 from . import scratch as pad
@@ -2295,7 +2296,7 @@ class Engine:
             # a person's step with a state is that move: what its form answered goes in as the fields the move asks
             got = run["ctx"].get(step.id) if step.kind == "task" and isinstance(run["ctx"].get(step.id), dict) else {}
             names = {f["name"] for f in self.fields_for(step, run)} if got else set()
-            for n in (t or {}).get("asks", []):
+            for n in self._own_asks(t):
                 f = rt.field(n)
                 if f and n in names and got.get(n) not in (None, ""):
                     moved = schema.put(moved, f["path"], got[n])
@@ -2403,6 +2404,7 @@ class Engine:
         if rec is None or step.state not in rt.states():
             return None
         rt = self.hub.type_for(rt, rec)
+        rec = self._with_screen(rt, rec, values)
         now = schema.first(rec, rt.lifecycle["path"])
         t = rt.transition(now, step.state) if now != step.state else None
         if not t:
@@ -2415,12 +2417,12 @@ class Engine:
             unknown = lambda n: self._writes_field(rt, n, written) and not self._known_field(rt, n, known)  # noqa: E731
             for path, value in known.items():
                 moved = schema.put(moved, path, value)
-            t = {**t, "asks": [],
+            t = {**t, "asks": [], "screens": None,
                  "requires": [n for n in t.get("requires") or [] if not unknown(n)],
                  "check": [c for c in t.get("check") or [] if not any(
                      p.split(".")[0] == "record" and unknown(p.partition(".")[2].split(".")[0])
                      for src in (c.get("must"), c.get("when")) if src for p in expr.paths(src))]}
-        for n in t.get("asks", []):
+        for n in self._own_asks(t):
             f = rt.field(n)
             if f and values.get(n) not in (None, ""):
                 moved = schema.put(moved, f["path"], values[n])
@@ -5219,16 +5221,29 @@ class Engine:
 
     def _there(self, ref: str, rec: dict, edge: dict, step=None, values: dict | None = None) -> dict:
         """The record as the way out leaves it: in the state it leads to (a stop only the run keeps changes nothing of it), with
-        what the answer ``values`` to ``step`` gives the fields its move asks for."""
+        what the answer ``values`` to ``step`` gives the fields its move asks for and those of the record's screens."""
         rt = self.hub.type_for(self.hub.record_type(ref.split("/", 1)[0]), rec)
+        rec = self._with_screen(rt, rec, values)
         if not rt.lifecycle or edge["to"] not in rt.states():
             return rec
         t = rt.transition(schema.first(rec, rt.lifecycle["path"]), edge["to"]) if step is not None and step.state else None
-        for n in (t or {}).get("asks") or []:
+        for n in self._own_asks(t):
             f = rt.field(n)
             if f and (values or {}).get(n) not in (None, ""):
                 rec = schema.put(rec, f["path"], values[n])
         return schema.put(rec, rt.lifecycle["path"], edge["to"])
+
+    @staticmethod
+    def _own_asks(t: dict | None) -> list[str]:
+        """The fields a move asks that the answer to the step may give by their names: not those of the screens its way out names,
+        which the answer gives apart (``output["record"]``)."""
+        return (t["said"]["asks"] if (t or {}).get("screens") and t.get("said") else (t or {}).get("asks")) or []
+
+    @staticmethod
+    def _with_screen(rt, rec: dict, values: dict | None) -> dict:
+        """The record with what an answer gives its screens (``output["record"]``), as it will be once the answer is taken."""
+        typed = (values or {}).get(screensmod.ANSWER)
+        return Engine._with_typed(rt, rec, {n: v for n, v in typed.items() if rt.field(n)}) if isinstance(typed, dict) else rec
 
     def _ask_answer(self, member: dict, item: dict, run: dict, wf, step, values: dict) -> dict | None:
         """The gates of the way out this answer takes, or chooses while other work of the state is open, asked of who gives it
@@ -5276,7 +5291,8 @@ class Engine:
         kept = any(s.answers == step.id for s in wf.steps)   # a script keeps the answer first: any field may be its to fill
         for e in outs:
             t = rt.transition(rt.state_of(rec), e["to"]) if rt.lifecycle and step.state and e["to"] in rt.states() else None
-            given = [f["name"] for f in rt.fields] if kept else (t or {}).get("asks") or []
+            on = self.screen_asked(run, step, e["id"] if step.outcomes else "")
+            given = [f["name"] for f in rt.fields] if kept else [*((t or {}).get("asks") or []), *(on[2] if on else [])]
             no = self.hub.edge_refusal(member, wf, e, ref, rec, self._there(ref, rec, e), run, given)
             if no is not None:
                 out[e["id"] if step.outcomes else ""] = no
@@ -6088,6 +6104,91 @@ class Engine:
         lands = next((x.get("lands") for x in (wf.shape or {}).get("edges") or [] if x["id"] == (outcome or step.on_edge)), None)
         return next(((rt, rec, t) for to in lands or [] if to != cur and (t := rt.transition(cur, to))), None)
 
+    def screen_asked(self, run: dict, step, outcome: str = "") -> tuple | None:
+        """What whoever ends ``step`` by ``outcome`` (else along its one way on) fills in on the record's own screens (``screen`` on
+        the work, then on the way out): (the type as the record follows it, the record, the fields asked, by name in their order, each
+        ``required`` where the move needs it too, their tabs). None when neither names one, when the record has none of those names
+        (any more), and when the record was moved by hand to do the step: the move asked it."""
+        ref = str(run.get("record") or "")
+        if "/" not in ref or (run["steps"].get(step.id) or {}).get("moved") is True:
+            return None
+        names = screensmod.asked_by(self.hub.workflow(run["workflow_id"], run["version"])[0], step, outcome)
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if names else None
+        rec = self.hub.records.read(*ref.split("/", 1)) if rt is not None else None
+        if rec is None:
+            return None
+        rt = self.hub.type_for(rt, rec)
+        t = screensmod.row_asked(rt, schema.move_row([], "", by="anyone", label="", screens=names),
+                                 {n: self.hub.screen_for(rt, n, rec) for n in names})
+        if not t["asks"]:
+            return None
+        made = self.way_move(run, step, outcome)
+        needs = made[2].get("requires") or () if made else ()
+        return rt, rec, {n: {**(f := rt.field(n)), "required": f["required"] is True or n in needs} for n in t["asks"]}, t["tabs"]
+
+    def screen_view(self, member: dict, run: dict, step, outcome: str = "") -> dict | None:
+        """The record's screens as whoever ends the step this way sees them: ``tabs``, each a label and the fields ``member`` may fill
+        in (each with what the record holds now, ``value``), or None when there is none for them. A screen gives no access: a field
+        they may not read, or may not change, is not on it."""
+        got = self.screen_asked(run, step, outcome)
+        if got is None or self._outside_kind(member, step):   # (what is read from outside goes into no record: ``_typed_on_screen``)
+            return None
+        rt, rec, asked, tabs = got
+        seen = self.hub.redact(member, rec) or {}
+        if not self.hub.may_read(member, rt.id) or (visibility.withheld(seen) or {}).get("whole"):
+            return None
+        tabs = [{"label": tab["label"], "fields": [
+            {**f, "value": schema.first(seen, f["path"])} for n in tab["fields"] if self._may_fill(member, rt, f := asked[n], rec)]} for tab in tabs]
+        return {"tabs": tabs} if any(tab["fields"] for tab in tabs) else None
+
+    def _may_fill(self, member: dict, rt, f: dict, rec: dict) -> bool:
+        return visibility.may_field(self.hub, member, f) and visibility.may_field(self.hub, member, f, write=True) \
+            and not self.hub.change_by_refusal(member, rt, f, rec)
+
+    def _typed_on_screen(self, member: dict, run: dict, step, outcome: str, typed) -> dict | None:
+        """The values ``typed`` for the record's screens as this step ends (field name to value), checked: each is on the screen as
+        ``member`` sees it and is what its field takes, and every field the screen requires holds something afterwards. Refused, it
+        raises in words that name the fields. None when no screen is asked."""
+        from .hub import Invalid
+        got = self.screen_asked(run, step, outcome)
+        if got is None:
+            if typed not in (None, {}):
+                raise Invalid(f"this asks for nothing of the record itself, so the answer has no {screensmod.ANSWER!r}")
+            return None
+        if not isinstance(typed or {}, dict):
+            raise Invalid(f"{screensmod.ANSWER}: the values of the record's fields, by their names")
+        rt, rec, asked, _ = got
+        view = self.screen_view(member, run, step, outcome) or {"tabs": []}
+        mine = [f["name"] for tab in view["tabs"] for f in tab["fields"]]
+        typed = dict(typed or {})
+        if extra := [n for n in typed if n not in mine]:
+            asks = ", ".join(rt.field(n)["label"] for n in mine) or "nothing you may fill in"
+            raise Invalid(f"the screen asks for {asks}, not {', '.join(str(n) for n in extra)}")
+        problems, after = [], self._with_typed(rt, rec, typed)
+        bad = schema.field_problems(rt, schema.exact(rt, after), typed, members=self.hub._member_ids(), is_a=self.hub.is_a)
+        for n, f in asked.items():
+            if f["required"] and self.hub.move_requires_refusal(rt, {"requires": [n], "to": None}, after, bare=True):
+                problems.append(f"{f['label']} is required" + ("" if n in mine else ", and you may not fill it in"))
+        if problems or bad:
+            raise Invalid("the screen has problems", [*problems, *(p for p in bad if p not in problems)])
+        return typed
+
+    @staticmethod
+    def _with_typed(rt, rec: dict, typed: dict) -> dict:
+        for n, v in typed.items():
+            rec = schema.put(rec, rt.field(n)["path"], v)
+        return rec
+
+    def _write_typed(self, member: dict, run: dict, typed: dict, cause: int, version: str | None = None) -> None:
+        """What a person or an agent typed on the record's screens goes into the record, as theirs, in the transaction their answer is
+        taken in: before anything on the way out runs, so its automations and conditions read it. Nothing changed writes nothing."""
+        rec = self.hub.records.read(*run["record"].split("/", 1))
+        rt = self.hub.type_for(self.hub.record_type(run["record"].split("/", 1)[0]), rec)
+        after = {k: v for k, v in schema.exact(rt, self._with_typed(rt, rec, typed)).items() if k != "meta"}
+        changed = {k: after.get(k) for k in {rt.field(n)["path"].split(".", 1)[0] for n in typed} if after.get(k) != rec.get(k)}
+        if changed:
+            self.hub.update_record(member, run["record"], changed, cause=cause, expected_version=version, _screen=(tuple(typed), run["id"]))
+
     def asks_first(self, member: dict, run: dict, step, outcome: str = "") -> bool:
         """Whether whoever ends ``step`` by ``outcome`` (else along its one way on) is asked for anything first: a
         decision always is (its comment, its signature); a task when that way of ending it asks a field, required or
@@ -6096,7 +6197,7 @@ class Engine:
         page ends the step on the press or the drop, with no dialog. What the answer needs is checked as it is given
         (``complete``), whatever a page showed. ``Hub.move_asks`` says the same of a move by hand."""
         if step.kind != "task" or any(f["name"] != "outcome" and field_asked(f, outcome)
-                                      for f in self.fields_for(step, run)):
+                                      for f in self.fields_for(step, run)) or self.screen_view(member, run, step, outcome):
             return True
         made = self.way_move(run, step, outcome)
         if made and (made[2].get("sign") or made[2].get("confirm") or made[2]["to"] in made[0].lifecycle["gone"]):
@@ -6942,15 +7043,18 @@ class Engine:
 
     @_as_reader
     def complete(self, member: dict, item_id: str, output: dict, *, assign: dict | None = None,
-                 assign_required: bool = False, cause: int | None = None) -> dict:
+                 assign_required: bool = False, cause: int | None = None, version: str | None = None) -> dict:
         """Finish a task with its fields. ``assign``: who does each piece of work it sets going (``check_picks``).
+        Where the work, or the way out it takes, asks a screen of the record (``screen_asked``), ``output["record"]`` is what was
+        filled in there, by the names of the record's fields, and ``version`` the record's version it was filled in from: changed
+        since by someone else, nothing is taken.
         An agent's answer refused is on the track (``_answer_refused``). ``cause``: the track event that finished it
         (an MCP call), so what the answer changes follows from it; else the event that made the item."""
         from .hub import Invalid
         out = dict(output or {})
         try:
             with self._picking(item_id, str(out.get("outcome") or ""), assign, assign_required, member):
-                return self._complete(member, item_id, out, cause)
+                return self._complete(member, item_id, out, cause, version)
         except Invalid as exc:
             self._answer_refused(member, item_id, exc)
             raise
@@ -7021,7 +7125,7 @@ class Engine:
             self.pick_problems([], assign)
         return self.holding(picks)
 
-    def _complete(self, member: dict, item_id: str, output: dict, cause: int | None = None) -> dict:
+    def _complete(self, member: dict, item_id: str, output: dict, cause: int | None = None, version: str | None = None) -> dict:
         from .hub import Invalid
         hub = self.hub
         with hub.db:
@@ -7044,6 +7148,10 @@ class Engine:
             picked = self._pick_problems(fields, values)
             if picked:
                 raise Invalid("the answer has problems", picked)
+            if screensmod.ANSWER not in values:   # (a workflow that asks a screen has no field of its own by that name)
+                typed = self._typed_on_screen(member, run, step, values.get("outcome") or "", (output or {}).get(screensmod.ANSWER))
+                if typed is not None:
+                    values[screensmod.ANSWER] = typed
             guard = None
             if hub.pack:
                 block = self.block_of(run, step)
@@ -7089,7 +7197,7 @@ class Engine:
                                                                      **({"frames": given} if given else {})})
             if member["kind"] == "agent" and step.risk == "high":
                 return self._hold(member, item, run, step, values, action="item.completed")
-            return self._finish(member, item, run, step, values, action="item.completed", cause=cause)
+            return self._finish(member, item, run, step, values, action="item.completed", cause=cause, version=version)
 
     def _pick_problems(self, fields: list[dict], values: dict) -> list[str]:
         """A member field with ``roles`` names only someone switched on who holds one of them (a job's lead, a
@@ -7145,18 +7253,20 @@ class Engine:
 
     @_as_reader
     def decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
-               assign: dict | None = None, assign_required: bool = False) -> dict:
-        """Decide a gate (``_decide``). ``assign``: who does each piece of work the decision sets going. A decision
+               assign: dict | None = None, assign_required: bool = False, record: dict | None = None, version: str | None = None) -> dict:
+        """Decide a gate (``_decide``). ``assign``: who does each piece of work the decision sets going. ``record`` and
+        ``version``: what was filled in on the screen its way out asks (``complete``: never a signed one's). A decision
         refused is on the track (``_answer_refused``): an agent's is, always, for a decision is people's alone."""
         from .hub import Invalid
         try:
             with self._picking(item_id, outcome, assign, assign_required, member):
-                return self._decide(member, item_id, outcome, comment, seen=seen)
+                return self._decide(member, item_id, outcome, comment, seen=seen, record=record, version=version)
         except Invalid as exc:
             self._answer_refused(member, item_id, exc, outcome)
             raise
 
-    def _decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None) -> dict:
+    def _decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
+                record: dict | None = None, version: str | None = None) -> dict:
         """Decide a gate. A person's decision is an electronic signature with the step's meaning, by this signer, over
         the hash of what they were shown (``seen``: the hash the page showed them; refused if it no longer matches).
         An outcome the gate leaves unsigned (``unsigned``: a decline, a send-back) is no signature: it is recorded,
@@ -7184,6 +7294,9 @@ class Engine:
             if outcome in step.say_why and not str(comment or "").strip():
                 raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: {step.why_words.get(outcome) or 'say why'}.")
             values = {"outcome": outcome, "comment": comment or ""}
+            typed = self._typed_on_screen(member, run, step, outcome, record)
+            if typed is not None:
+                values[screensmod.ANSWER] = typed
             guard = hub.pack.guards.get(step.skill) if step.checked and hub.pack and step.skill else None
             if guard:  # the skill's guard sees the decision as it sees a task's answer, before anything is signed
                 problems = self._to_refuse(member, item, guard(
@@ -7205,7 +7318,7 @@ class Engine:
                     what.update(version=hub.record_version(run["record"]), record_sha256=hub._record_digest(rec),
                                 **hub._signed_extra(rec))
             return self._finish(member, item, run, step, values, action="gate.decided",
-                                signed={**what, "signer": member["id"]} if signs else None)
+                                signed={**what, "signer": member["id"]} if signs else None, version=version)
 
     # ------------------------------------------------------------------ high risk: held for the sponsor
     def _hold(self, agent, item, run, step, values, *, action) -> dict:
@@ -7260,8 +7373,9 @@ class Engine:
         return self.item(hold["id"])
 
     def _finish(self, member, item, run, step, values, *, action, signed=None, cause=None,
-                approved_by=None, signature=None) -> dict:
-        """Apply a step's answer. ``signed``: a person's signature on it (``signature``: the event of the person who
+                approved_by=None, signature=None, version: str | None = None) -> dict:
+        """Apply a step's answer. What it gives the record's own screens is written into the record, and kept nowhere else: the
+        track says only which fields were filled in there (``version``: ``complete``). ``signed``: a person's signature on it (``signature``: the event of the person who
         signed their approval of an agent's held answer, if any). The engine refuses a signature by anyone but a person, whatever the
         caller passes."""
         from .hub import Denied
@@ -7270,6 +7384,10 @@ class Engine:
             raise Denied("only a person signs: agents never sign")
         way = self._ask_answer(member, item, run, hub.workflow(run["workflow_id"], run["version"])[0], step, values)
         values = self._outside_marked(member, item, run, step, values)
+        typed, outcome = None, values.get("outcome") or ""
+        if screensmod.asked_by(hub.workflow(run["workflow_id"], run["version"])[0], step, outcome) and screensmod.ANSWER in values:
+            typed = self._typed_on_screen(member, run, step, outcome, values[screensmod.ANSWER])   # (held since: the record may differ)
+            values = {k: v for k, v in values.items() if k != screensmod.ANSWER}
         # the run's own item waits for its next step; a child is done
         walks = item["id"] == run.get("item")
         hub.db.items.set(item["id"], {"status": "waiting" if walks else "done", "claimed_by": member["id"],
@@ -7278,9 +7396,12 @@ class Engine:
                                   outcome=values.get("outcome") or "done")
         if entry and item.get("parent_id"):  # a child closes back into the run's item: its history has the step
             hub.db.items.update({"_id": item["parent_id"]}, {"$push": {"history": entry}})
-        data = {"step": step.id, "output": values, **({"approved_by": approved_by} if approved_by else {})}
+        data = {"step": step.id, "output": values, **({"filled": sorted(typed)} if typed else {}),
+                **({"approved_by": approved_by} if approved_by else {})}
         seq = hub.track.append(member, action, f"item:{item['id']}", run_id=run["id"], cause=cause or item["cause"],
                                data=data, signed=signed)
+        if typed:
+            self._write_typed(member, run, typed, seq, version)
         # told it was late: it is done now, by whoever (an agent that reads outside words writes no notice: the workflow does)
         self.close_overdue_notices(self.automation_actor(run) if hub.is_web_agent(member) else member, seq,
                                    item_id=item["id"])

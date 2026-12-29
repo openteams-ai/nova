@@ -1107,7 +1107,9 @@ It names no record type. Each type that uses it says which of its names mean it,
 - **A screen holds no data and gives no access.** A field the reader may not read is not on it, and how a field is asked
   (`required`, `help`, its choices) stays with the field. A base field (a booking's `reason`) is shown as the field of the type
   that holds it.
-- A lifecycle move opens a screen the type draws itself (`screen` on the transition), not one it shares.
+- A lifecycle move (`screen` on the transition), a workflow's way out and a piece of its work open a screen by the same names,
+  the type's own or shared (docs/workflows.md, "A screen on a way out or on work"). A field the move needs and the screen leaves out
+  is refused when either is approved.
 - A screen that a type uses is not retired.
 
 **In files**, a screen is `screens/<id>.json` in an overlay, a module or a connector (whose screen ids start with its own id and a

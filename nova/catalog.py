@@ -510,7 +510,7 @@ class CatalogMixin:
             rt = self._with_workflow_moves(rt, row)
         if any(f.get("choices_from") for f in rt.fields):
             rt = self._with_provided_choices(rt)
-        return rt
+        return self._asking(rt)
 
     def draft_type(self, source: str) -> schema.RecordType:
         """The record type a text would be if it were in force, for a page that shows it (a proposed version, an unsaved
@@ -586,7 +586,7 @@ class CatalogMixin:
             said = w if w.get("from") else self._said_of_workflow(rt, wid)
             base.workflow = {"when": None, **said, "id": wid, "default": w.get("id")}
             self._defs[key] = (rt, self._with_workflow_moves(base, None) if base.lifecycle else base)
-        return self._defs[key][1]
+        return self._asking(self._defs[key][1])
 
     def _walked_by(self, wid: str, rt, rec: dict) -> bool:
         """Whether a run of the workflow ``wid`` is under way on the record."""
@@ -638,7 +638,7 @@ class CatalogMixin:
             base.on_version = run["version"]
             on = self._with_workflow_moves(base, None)
             self._defs[key] = (rt, self._marked_since(on, rt) if on is not base else rt)
-        return self._defs[key][1]
+        return self._asking(self._defs[key][1])
 
     def _marked_since(self, on, rt):
         """The type on an older version of its workflow (``on``). When that version is from before its states said where the work
@@ -726,7 +726,23 @@ class CatalogMixin:
             self._defs[key] = [rt for rt in self.record_types().values() if (rt.workflow or {}).get("from")]
         return self._defs[key]
 
-    def _with_workflow_moves(self, rt, row: dict):
+    def _asking(self, rt, rec: dict | None = None):
+        """The type with each of its moves asking what the screens it names show (``screens.row_asked``), as those screens are now: a
+        shared one that changes is asked as changed from then on. ``rec``: the record whose screens they are, when there is one."""
+        rows = (rt.lifecycle or {}).get("transition") or ()
+        names = list(dict.fromkeys(n for t in rows for n in screensmod.named_by(t)))
+        if not names:
+            return rt
+        got = {n: self.screen_for(rt, n, rec) for n in names}
+        key = ("type asking", id(rt), tuple((n, sc.id, self._sha(sc.source)) if (sc := got[n]) else (n,) for n in names))
+        if key not in self._defs:  # the type it was made from is kept beside it: its id is never another's
+            made = copy.copy(rt)
+            made.bare_lifecycle = rt.bare_lifecycle or rt.lifecycle
+            made.lifecycle = {**rt.lifecycle, "transition": [screensmod.row_asked(rt, t, got) for t in rows]}
+            self._defs[key] = (rt, made)
+        return self._defs[key][1]
+
+    def _with_workflow_moves(self, rt, row: dict | None, wf=None):
         """A type whose workflow is written as states and edges (``nova/states.py``) moves as that workflow
         says: its active version's edges are the type's moves by the workflow (each from the state it leaves to
         every state it can land in, each in its own words, so two edges between the same states are two moves; the
@@ -734,8 +750,9 @@ class CatalogMixin:
         states' labels and tones are the type's. A kind (a type under another with the same states) keeps its family's
         words for a state its workflow names otherwise (``statuses``: ``RecordType.status_label``).
         The type says which values its state field takes, the moves people make by hand and where a record goes
-        when its work is cancelled (``abandoned``); the workflow, the rest."""
-        wf = self._own_workflow(rt)
+        when its work is cancelled (``abandoned``); the workflow, the rest. ``wf``: that workflow, in place of the type's own (one
+        that is being checked)."""
+        wf = wf or self._own_workflow(rt)
         if wf is None:
             return rt
         key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source))
@@ -802,6 +819,7 @@ class CatalogMixin:
             if frm:  # named by its target's words, as its workflow has them
                 moves.append({**t, "from": frm, "label": labels.get(t["to"]) or t["label"]})
         edge_moves(wf.shape["start"])
+        moves = screensmod.on_ways(moves, wf)
         # a kind's workflow may name a state of its family's in its own words (a proposal's Management review is a
         # document In review): the status keeps its family's words, said beside them (``RecordType.status_label``)
         family = self.record_type(rt.chain[1][0]) if len(rt.chain) > 1 and rt.chain[1][0] != rt.id else None
@@ -1897,7 +1915,54 @@ class CatalogMixin:
         for name, sid in rt.shared_screens.items():
             sc = self.screen(sid)
             out += screensmod.misfits(rt, name, sc) if sc is not None else [f"screens: {name}: there is no screen {sid!r}"]
+        if not rt.workflow and not out and rt.shared_screens:   # (else its workflow may ask it: a way out's screen)
+            decided = schema.decided_by_move(self._asking(rt)) if rt.lifecycle else {}
+            out += [schema.UNASKED.format(n) for n, moves in decided.items() if not moves]
         return out
+
+    # ------------------------------------------------------------------ screens a workflow asks
+    def types_walked(self, wf) -> list[schema.RecordType]:
+        """The record types a workflow can be on: those of its ``record``'s family whose own it is (the one a type names, one a scope
+        record may choose for it, one its records carry), or all of them when it is no type's own (work about a record)."""
+        kin = [rt for t in (self.family(wf.record) if wf.record else []) if (rt := self.record_type(t)) is not None and not rt.abstract]
+        return [rt for rt in kin if wf.id in self.own_workflows(rt)] or kin
+
+    def flow_screen_problems(self, wf) -> list[str]:
+        """Why the screens a workflow asks on its ways out and of its work (``screen``) cannot be: for every type it can be on, the
+        record has a screen of that name, which shows something a person gives and whatever the type says the move needs; a field is
+        asked once, on the screen or by the work itself; and no move from any state goes round it."""
+        out: list[str] = []
+        asked = screensmod.flow_names(wf)
+        if not asked:
+            return out
+        if not wf.record:
+            return ["screen: the workflow is about no record, so there is no screen of one to fill in"]
+        for rt in self.types_walked(wf):
+            base = copy.copy(rt)
+            base.lifecycle = rt.bare_lifecycle or rt.lifecycle
+            base.workflow = {**(rt.workflow or {"when": None}), "id": wf.id}
+            on = self._with_workflow_moves(base, None, wf) if base.lifecycle else base
+            for where, e, names in asked:
+                got = {n: self.screen_for(rt, n) for n in names}
+                out += [f"{where}: screen: {rt.label} has no screen {n!r}" + (f" (it has {', '.join(rt.screen_names)})" if rt.screen_names else "")
+                        for n, sc in got.items() if sc is None]
+                if not all(got.values()):
+                    continue
+                shown = screensmod.row_asked(rt, schema.move_row([], "", by="workflow", label="", screens=names), got)["asks"]
+                if not shown:
+                    out.append(f"{where}: screen: nothing on it is a person's to fill in on {rt.label}")
+                for t in (on.lifecycle or {}).get("transition", []):
+                    if t.get("edge") == e["id"] or t.get("screens") and e["from"] in t["from"] and t["to"] == e["to"]:
+                        if gone := screensmod.left_out(rt, t, shown):
+                            out.append(f"{where}: screen: {rt.label} needs {', '.join(gone)} to move to {t['to']!r}: the screen shows "
+                                       f"{'it' if len(gone) == 1 else 'them'}, or the type's own move asks {'it' if len(gone) == 1 else 'them'}")
+                    elif "*" in t["from"] and t["to"] == e["to"] and t["by"] != "workflow":
+                        out.append(f"{where}: screen: {rt.label}'s own move to {t['to']!r} is made from any state, and would not ask it: "
+                                   f"say in the type which states that move leaves")
+                steps = [s for s in wf.steps if s.at_state == e["from"]]
+                out += [f"step {s.id}: field {f['name']}: the screen asks it of the {schema.mid_sentence(rt.label)} itself: take it out of one of them"
+                        for s in steps for f in s.fields if f["name"] in shown or f["name"] == screensmod.ANSWER]
+        return list(dict.fromkeys(out))
 
     # ------------------------------------------------------------------ views
     def check_view(self, v: viewmod.View) -> list[str]:
@@ -2478,16 +2543,18 @@ class CatalogMixin:
         return notes
 
     def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
-        """Active workflows that no longer validate after a change to a skill, record type, block, gate or own action they depend on
+        """Active workflows that no longer validate after a change to a skill, record type, screen, block, gate or own action they depend on
         (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere."""
-        if kind not in ("skill", "type", "block", "action", "gate"):
+        if kind not in ("skill", "type", "block", "action", "gate", "screen"):
             return []
         problems, kin = [], set(self.family(did)) if kind == "type" else set()
         for w in self.workflows():
             wf = w["workflow"]
             if wf.id in apart:
                 continue
-            uses = ((kind == "skill" and any(s.skill == did for s in wf.steps)) or
+            asks = kind in ("type", "screen") and bool(screensmod.flow_names(wf))
+            uses = ((kind == "screen" and asks) or (kind == "type" and asks and kin & {rt.id for rt in self.types_walked(wf)}) or
+                    (kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "gate" and did in gates.named_in(wf)) or
@@ -2503,8 +2570,8 @@ class CatalogMixin:
     def broken_by_text(self, kind: str, did: str, source: str) -> list[str]:
         """Active workflows that approving ``source`` as the next version of this definition would break, said as
         ``approve`` would refuse it, without storing anything: the version is put in force inside a transaction that is
-        undone, and what was already wrong with them is not counted. Only a record type's change can break one."""
-        if kind != "type":
+        undone, and what was already wrong with them is not counted. Only a record type's change, or a shared screen's, can break one."""
+        if kind not in ("type", "screen"):
             return []
         held = self._workflows_broken_by(kind, did)
         with self._as_if_in_force([(kind, did, source)]):

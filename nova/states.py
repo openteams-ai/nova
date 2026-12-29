@@ -221,14 +221,14 @@ KEYS = {
              "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "why_words", "unsigned", "checked", "agent_criteria", "action", "params",
              "persons_only", "block", "due", "escalate_to", "reassign_by", "priority", "assign_to", "default_to", "people_role", "for_each",
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "internet_optional", "sources", "sources_for", "scratch", "in_parts",
-             "fields_from", "warn", "subtasks", "save"},
+             "fields_from", "warn", "subtasks", "save", "screen"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
                    "after", "to", "on_fail", "unread", "run_anyway", "refuses"},
     "save": {"id", "title", "action", "params", "on_fail", "unread"},
 }
 
 
-EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main"}
+EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen"}
 # a key no longer read, with what says it now: refused in those words, not as a typo
 REMOVED_KEY = {
     "trigger": {"starters": "who may start a workflow by hand is its Start list: access.workflows.<workflow id>.start in the "
@@ -681,6 +681,32 @@ def _saved(w: dict, where: str, outs: list, in_turn: bool, known, problems: list
     return a
 
 
+def screen_name(said: dict, where: str, problems: list[str]) -> str | None:
+    """The ``screen`` a way out or a piece of work gives, by its name on the record. Which screen that is, and whether every type the
+    workflow can be on has one, is the hub's to say (``CatalogMixin.flow_screen_problems``)."""
+    if said.get("screen") in (None, ""):
+        return None
+    if isinstance(said["screen"], str) and re.fullmatch(r"[a-z][a-z0-9-]*", said["screen"]):
+        return said["screen"]
+    problems.append(f"{where}: screen is the name its record has a screen under (lower case letters, digits and -)")
+    return None
+
+
+def _no_one_fills(edge: dict, works: list[dict], outs: list[dict], automated: bool) -> str | None:
+    """Why the way out ``edge`` of a state asks nobody a screen, in words, or None: one person's (or agent's) act takes it, once, and
+    signs nothing by it."""
+    if automated or not works:
+        return "nobody takes this way out, so there is nobody to fill it in"
+    if len(outs) == 1 and len(works) > 1:
+        return "the way out is taken once several pieces of work are done, by none of them: give the screen to the piece of work that asks it"
+    if any(w.get("for_each") or w.get("subtasks") for w in works):
+        return "the work before it is done more than once (for_each, subtasks), and a record has one value for each of its fields"
+    if any(w.get("kind") == "gate" and edge["id"] not in (w["unsigned"] if isinstance(w.get("unsigned"), list) else []) for w in works):
+        return ("the decision that takes this way out is signed, over the record as it was read: ask the screen on the work before it, or on "
+                "a way out that is not signed (unsigned)")
+    return None
+
+
 def made_by_workflow(sid) -> bool:
     """Whether a step is one the workflow makes for itself (``<edge>--to``, ``<state>--route``, ``<step>--failed``):
     how the engine moves the record along an edge, not work anyone reads as a step of its own."""
@@ -746,7 +772,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             problems.append(f"{where}: to {to!r} is not one of the workflow's states")
         if set(e) - EDGE_KEYS:
             problems.append(f"{where}: an edge takes id, label, from, to, when (offered only when it holds), gates (what has to "
-                            f"hold), help, main (the way on drawn as the main button) and do (its automations), not {', '.join(sorted(set(e) - EDGE_KEYS))}")
+                            f"hold), screen (the name of the record's screen whoever takes it fills in), help, main (the way on drawn as the main "
+                            f"button) and do (its automations), not {', '.join(sorted(set(e) - EDGE_KEYS))}")
         asks = e.get("gates")
         wrong = gate_shape(asks, f"{where}: gates") if asks not in (None, []) else []
         problems += wrong
@@ -760,6 +787,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         edges.append({"id": eid, "label": str(e.get("label") or eid.replace("-", " ").capitalize()),
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
                       **({"main": True} if main is True else {}),
+                      **({"screen": e["screen"]} if screen_name(e, where, problems) else {}),
                       "do": _automations(e, where, problems), **({"gates": asks} if asks and not wrong else {})})
         placed(problems, since, "edge", edge_at[i])
     if start.get("to") is not None and start["to"] not in known:
@@ -906,6 +934,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             compiled.append(w)
             placed(problems, before, *w["place"])
         placed(problems, since, "state", state_at[si])
+        for ei, e in enumerate(edges):
+            if e.get("screen") and e["from"] == sid and (why := _no_one_fills(e, ws, outs, automated)):
+                problems.append(Problem(f"edge {e['id']}: screen: {why}", ("edge", edge_at[ei])))
         works[sid] = compiled
         shape_states.append({"id": sid, "label": s.get("label"), "tone": s.get("tone"), "help": str(s.get("help") or ""),
                              **({"phase": s["phase"].strip()} if isinstance(s.get("phase"), str) and s["phase"].strip() else {}),

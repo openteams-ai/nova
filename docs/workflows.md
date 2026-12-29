@@ -215,7 +215,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **A state says where the record is.** It is not there to run a script or to go round: a script that has to run before or after someone's
   work, and work that repeats, belong inside the state (see "Work inside one state" below). A record that is being filled is in one state,
   "Being filled", however many parts there are.
-- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `gates` ([below](#gates-what-has-to-hold-before-a-record-takes-a-way-out)), `help`, `main` and `do`. **People
+- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `gates` ([below](#gates-what-has-to-hold-before-a-record-takes-a-way-out)), `help`, `main`, `screen` ([below](#a-screen-on-a-way-out-or-on-work)) and `do`. **People
   choose the edge, never the state it leads to.**
   - From **a person's state** with several edges out, the work's outcomes are the edge ids, in order, shown as one
     button each, labelled with the edge's `label`. Later work reads the choice as `<work>.outcome` (the edge id). An
@@ -1121,7 +1121,7 @@ signature says. It is given by the move and never on its own, and only a person 
 a board, with no dialog and no "Are you sure?". The page stays where it was. A move opens its dialog, and is made when that is
 sent, when any of these holds:
 
-- it asks for a field, a comment or a signature;
+- it asks for a field, of its own or on a screen, a comment or a signature;
 - someone is to be picked for the work it sets going;
 - the step it ends asks for a field for that way out, or warns of something now (`warn`);
 - it is a decision (a gate), whose dialog always offers a comment;
@@ -2313,6 +2313,37 @@ the fields of a group under its name, after the others.
 **A note a type no longer has (`dropped_notes`).** A record type that drops a `note` field says so, `"dropped_notes":
 ["to_fill"]`: a signature covers a record that still holds it as if it did not, and a type under it that still narrows the
 field adds none.
+
+### A screen on a way out or on work
+
+A way out and a task may each give the name of a screen the record has (docs/overlays.md, "Screens"). Whoever ends the work fills it
+in, in the same dialog, and what they type goes into the record itself:
+
+```json
+"state": [{"id": "checking", "work": [{"id": "check", "title": "Check it", "kind": "task", "screen": "findings"}]}],
+"edge": [{"id": "pass", "from": "checking", "to": "working", "screen": "sign-off"}]
+```
+
+- **Which fields.** A task's screen is asked whichever way it ends, a way out's only when it is taken, the task's first. The dialog
+  shows their tabs, then what the work itself asks. A required field on a later tab stops the move and opens that tab. A way out whose
+  screen has nothing for this person still opens no dialog.
+- **By name.** Each record type the workflow can be on opens its own screen of that name, so one workflow asks a tool loan and a tool
+  repair different things. A type that has no screen of that name is refused when the workflow is approved, with the type said, and
+  so is a later change of a type or a screen that would leave one out.
+- **What it writes** is the person's own change of the record, in the same step as the move: refused, nothing is written and the work
+  stays open. It may be written in a state in which the record is otherwise closed to editing, and to a field that only a move gives
+  (`"by": "move"`), for the fields of that screen and no others. Before the way out's conditions, gates and automations read the
+  record, it is there.
+- **It gives no access.** A field the person may not read or change is not on it. A required one they may not fill in is said, and
+  the move refused.
+- **By hand too.** A move a person makes by hand from the same state to the same state asks the same screens. A type's own move from
+  any state (`"from": "*"`) that would go round one is refused.
+- **Not where nobody, or nobody in particular, fills it in:** an automated state's way out, a way out that follows several pieces of
+  work, work done more than once (`for_each`, `subtasks`). And not on a decision that is signed, which signs the record as it was
+  read; one the decision leaves unsigned (`unsigned`, a send-back) may ask one.
+- **In the API,** `record` in the answer holds the values by the names of the record's fields
+  (`{"outcome": "pass", "record": {"due": "2027-03-01"}}`), and `record_version` the version they were filled in from. A field that is not on
+  the screen is refused. The track says which fields were filled in there (`filled`), and the record's history what was written.
 
 **A warning before the work (`warn`).** A task or a decision may name a data provider (`"warn": "dms-still-to-fill"`, a
 module's `PROVIDERS` entry, called as a `provider:` context entry is). What it returns, a line or a list of lines, is shown

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.142"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.143"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -190,6 +190,7 @@ CORE_CONTRACT = "1.142"  # 1.1: a decimal field (exact text) and a table field (
 # 1.140: the records under one parent are put in order by hand (#556): each has a rank there, whatever its type, with no field to add (``meta.rank``, ``nova/order.py``), part of its place, so no version is made. ``Hub.place`` takes ``after`` and ``before``, ``Hub.in_order`` puts records in that order, and ``record.placed`` on the track says who. Until somebody orders a parent's records they are read by title. A field with ``rank`` stays the order of its type's lists.
 # 1.141: a view may hold a calendar (``"kind": "calendar"``, #510): each record on the day its ``date`` falls on in the organization's time zone, a month at a time, the month in the address (``month<n>=2026-12``); over records of any type, by when they last changed (``nova/views_calendar.py``).
 # 1.142: every record has a reporter, who asked for it (#627): ``meta.reporter`` and the column ``records.reporter``, the core's (``nova/reporters.py``), a person always. ``Hub.set_reporter`` changes it, for whoever manages members, with no version, and the track has ``record.reported``. A record store may offer ``report``, and takes ``reporter`` in ``create`` and ``update``. A member's own record is with the person it is about, and an agent's with its owner.
+# 1.143: a way out and a task may name a screen of the record (``screen``, #592), its own or shared, and so may a lifecycle move: whoever ends the work fills it in, ``output["record"]`` holds the values, and they are written into the record with the move (``Engine.screen_view``, ``screen_asked``). A move's row has ``tabs``, and ``screens`` where its way out asks them.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
