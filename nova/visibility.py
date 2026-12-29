@@ -221,6 +221,13 @@ def _open_rows(hub, member: dict | None, rt, rec: dict, reach) -> dict:
     return {**rec, "meta": {**(rec.get("meta") or {}), "rows_left_out": {**schema.rows_left_out(rec), **left}}} if left else rec
 
 
+def rows_where(types: dict) -> dict | None:
+    """The database condition of the records of ``types`` (id to type) that hold rows one of their readers may be handed them without; None
+    when no type has such a field."""
+    some = [{"type": t, "$or": [{f"data.{f['path']}": {"$nin": [None, [], {}]}} for f in fs]} for t, rt in types.items() if (fs := _noted(rt))]
+    return {"$or": some} if some else None
+
+
 def rows_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> dict:
     """``after`` as a member sends it who was handed the record without some rows (:func:`_open_rows`): a field that is as they were
     given it is as it was stored."""

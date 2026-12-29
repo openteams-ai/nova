@@ -2,7 +2,7 @@
 
 A package may hold an **assessment** (its field ``assessment``, a workflow's note: no signature covers it and no person edits it)::
 
-    {"rounds": [{"n": 1, "title": words, "by": name, "at": moment, "closed": bool, "said": whose the weights are, "note": what is missing, "cut": [what the reviewer was not shown],
+    {"rounds": [{"n": 1, "title": words, "by": name, "at": moment, "closed": bool, "said": whose the weights are, "note": what is missing, "cut": [what the reviewer was not shown, in words, or {"document", "said"} where it is about one],
                  "criteria": [{"name", "asks", "weight", "score": 1 to 5 or null, "why", "passages": [{"document", "heading", "quote"}], "dropped": n}],
                  "checks": [{"id", "title", "done": bool}]}],
      "suggestions": [{"n", "round", "document", "place", "heading" or "field", "about", "wrong": bool, "gain", "who", "because", "change",
@@ -32,7 +32,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from nova import clock, filetext, schema
 
 FIELD = "assessment"
-SAID = ("score", "score_about", "score_by_criterion", "score_passages", "suggestions")   # the fields a package's page says it in (:func:`as_fields`)
+SAID = ("score", "score_about", "score_by_criterion", "score_passages", "score_not_read", "suggestions")   # the fields a package's page says it in (:func:`as_fields`)
 LEVELS = {1: "Poor: it does not answer the criterion, or what it says is wrong.",
           2: "Weak: it answers part of the criterion, with large gaps or claims that nothing in the documents supports.",
           3: "Fair: it answers the criterion, and a reader would still have real doubts.",
@@ -259,6 +259,48 @@ def assessment_of(rec: dict) -> dict:
             "suggestions": [dict(s) for s in got.get("suggestions") or []]}
 
 
+_NAMED = re.compile(r"(\b[A-Za-z][A-Za-z0-9]{0,7}-[0-9]{1,9}\b|\b[A-Z][A-Za-z0-9]*/[A-Za-z0-9][A-Za-z0-9_-]*)( \([^()]*(?:\([^()]*\)[^()]*)*\)| \(.*$)?")   # a key, or Type/id, and a title after it
+_READ_PART = re.compile(r"(Only the first .* characters) of (\S+) \(.*\)( were read\.)")   # a line of :func:`shown_package`
+
+
+def _document_of(hub, name: str) -> str | None:
+    """The document a key (or ``Type/id``) names; None when it names no document."""
+    rec = hub.records.read(*name.split("/", 1)) if "/" in name else hub.records.by_key(name.upper())
+    return f"{rec['resourceType']}/{rec['id']}" if rec and hub.is_a(rec["resourceType"], "Document") else None
+
+
+def unnamed(hub, line: str) -> str:
+    """A line without the documents it names (by key, with the title after it): who reads it may not be one who may open them."""
+    return _NAMED.sub(lambda m: "a document" if _document_of(hub, m[1]) else m[1] + unnamed(hub, m[2]), line or "")
+
+
+def tidy(hub, got: dict) -> dict:
+    """An assessment (:func:`assessment_of`) in which no line names a document: what was not read of one is kept with that document, so
+    that it is left out for a reader who may not open it, and any other line says "a document"."""
+    def cut(line):
+        if isinstance(line, dict):
+            return line
+        part = _READ_PART.fullmatch(line)
+        ref = _document_of(hub, part[2]) if part else None
+        return {"document": ref, "said": part[1] + part[3]} if ref else unnamed(hub, line)
+    for r in got.get("rounds") or []:
+        if r.get("cut"):
+            r["cut"] = [cut(c) for c in r["cut"]]
+        if r.get("note"):
+            r["note"] = unnamed(hub, r["note"])
+    if got.get("note"):
+        got["note"] = unnamed(hub, got["note"])
+    return got
+
+
+def cut_lines(one: dict | None, hub=None, member=None) -> list[str]:
+    """What the reviewer was not shown in a round of a :func:`tidy` assessment, as ``member`` may read it."""
+    return list(dict.fromkeys(c if isinstance(c, str) else f"{hub.key_of(c['document']) or c['document']}: {c['said']}"
+                              if hub is not None and member and _may_read(hub, member, c["document"])
+                              else "A document you may not open was not read in full."
+                              for c in (one or {}).get("cut") or []))
+
+
 def open_round(rec: dict) -> dict | None:
     """The round of a package that is being worked on (:func:`assessment_of` of ``rec``), or None."""
     rounds = assessment_of(rec)["rounds"]
@@ -285,7 +327,8 @@ def _has_fields(hub, pkg: str) -> bool:
 
 
 def _write(hub, actor: dict, pkg: str, got: dict, words: str, run_id=None) -> None:
-    hub.update_record(actor, pkg, {FIELD: got, **(as_fields(got) if _has_fields(hub, pkg) else {})}, run_id=run_id, comment=words)
+    got = tidy(hub, got)
+    hub.update_record(actor, pkg, {FIELD: got, **(as_fields(got) if _has_fields(hub, pkg) else {})}, run_id=run_id, comment=unnamed(hub, words))
 
 
 def start_round(hub, actor: dict, pkg: str, *, title: str, criteria=(), checks=(), said: str = "", by: str = "", note: str = "",
@@ -350,7 +393,9 @@ def save_answer(hub, actor: dict, pkg: str, *, score=None, why: str = "", passag
             got["suggestions"].append({**idea, "about": about, "weight": weight, "round": now["n"], "state": "open", "n": 0})
     if by:
         now["by"] = _one(by, 100)
-    now["cut"] = list(dict.fromkeys([*(now.get("cut") or []), *(_one(c, 300) for c in cut)]))[:20]
+    said = tidy(hub, {"rounds": [now, {"cut": [_one(c, 1000) for c in cut]}]})["rounds"]
+    lines = [_one(c, 300) if isinstance(c, str) else c for r in said for c in r.get("cut") or []]
+    now["cut"] = [c for n, c in enumerate(lines) if c not in lines[:n]][:20]
     _write(hub, actor, pkg, got, words, run_id)
     return {"about": about, "score": row.get("score"), "suggestions": len(ideas), "dropped": len(problems)}
 
@@ -456,9 +501,9 @@ def _total_words(one: dict) -> str:
     return f"{value} of 5" + (f" ({scored} of {of} criteria scored)" if scored < of else "")
 
 
-def summary_lines(got: dict) -> list[str]:
+def summary_lines(got: dict, hub=None, member=None) -> list[str]:
     """The assessment in a few lines, for who is about to approve: the total and the one before it, what went down, how many suggestions are open,
-    and that it is an estimate. No word of the reviewer's own is in it. ``[]`` for a package that was never assessed."""
+    and that it is an estimate. No word of the reviewer's own is in it. A document is named only to a ``member`` who may open it. ``[]`` for a package that was never assessed."""
     before, after = compared(got)
     if after is None and not got.get("note"):
         return []
@@ -468,7 +513,7 @@ def summary_lines(got: dict) -> list[str]:
     wrong = sum(1 for s in left if s.get("wrong"))
     if left:
         out.append(f"{len(left)} suggestion{'' if len(left) == 1 else 's'} open" + (f", {wrong} of them about a statement that may be wrong" if wrong else "") + ".")
-    return out + [w for w in (got.get("note"), (after or {}).get("note"), *((after or {}).get("cut") or [])) if w]
+    return out + [w for w in (got.get("note"), (after or {}).get("note"), *cut_lines(after, hub, member)) if w]
 
 
 # ------------------------------------------------------------------------------------------------------------ comments
@@ -508,14 +553,15 @@ def place_comments(hub, actor: dict, pkg: str, *, by: str, run_id=None) -> dict:
 # ------------------------------------------------------------------------------------------------------------ in the package's fields
 def _about(got: dict) -> list[str]:
     """What a reader has to know of a score and its suggestions, a line each: where the scoring stands, what went down, what the reviewer was not
-    shown, whose the weights are, how many suggestions were left out, and that it is all an estimate."""
+    shown, whose the weights are, how many suggestions were left out, and that it is all an estimate. What was not read of a document is a row of
+    its own (:func:`as_fields`)."""
     before, after = compared(got)
     under_way = bool(got["rounds"]) and not got["rounds"][-1].get("closed")
     out = [("It is being scored." if after is None else "Its latest round is still being worked on.") if under_way else "", *went_down(got), got.get("note")]
     if after:
         scored, of = total(after)[1], len(after["criteria"])
         out += [ESTIMATE, f"{before['title']} \u2192 {after['title']}. Before that, {_total_words(before)}." if before else f"{after['title']}.",
-                f"{scored} of {of} criteria scored." if scored < of else "", after.get("said"), after.get("note"), *(after.get("cut") or [])]
+                f"{scored} of {of} criteria scored." if scored < of else "", after.get("said"), after.get("note"), *(c for c in after.get("cut") or [] if isinstance(c, str))]
     if any(s.get("n") for s in got["suggestions"]):
         out += [f"{got['left_out']} more suggestion{'' if got['left_out'] == 1 else 's'} of less worth {'was' if got['left_out'] == 1 else 'were'} left out." if got.get("left_out") else "", IDEAS]
     return [w for w in out if w]
@@ -523,7 +569,8 @@ def _about(got: dict) -> list[str]:
 
 def as_fields(got: dict) -> dict:
     """An assessment as the values of the fields a package's page says it in (:data:`SAID`): the total; what to know of it; a row for each
-    criterion, with the round before beside the latest; the first passage each score rests on; and a row for each suggestion, the open ones first.
+    criterion, with the round before beside the latest; the first passage each score rests on; a row for each document that was not read in full;
+    and a row for each suggestion, the open ones first.
     A review under way has suggestions that are not yet put in order or cut to the ones kept: those are not in it. A row names its document
     (``Type/id``), so that the page leaves it out for a reader who may not open that document."""
     before, after = compared(got)
@@ -544,14 +591,15 @@ def as_fields(got: dict) -> dict:
                       "state": ("Done" if s["state"] == "done" else "Open") + (f": {s['done']}" if s.get("done") else "")})
     rows = lambda table: [{k: v for k, v in row.items() if v not in (None, "")} for row in table] or None   # noqa: E731
     return {"score": total(after)[0] if after else None, "score_about": "\n".join(_about(got)) or None, "score_by_criterion": rows(criteria),
-            "score_passages": rows(passages), "suggestions": rows(ideas)}
+            "score_passages": rows(passages), "suggestions": rows(ideas),
+            "score_not_read": rows([{"document": c["document"], "read": c["said"]} for c in (after or {}).get("cut") or [] if isinstance(c, dict)])}
 
 
 def agrees(rec: dict) -> bool:
     """Whether the fields of a package say what its assessment does: the total, each criterion's score, and each suggestion and whether it was
     done. They do not on one that was scored before its type had them, until the upgrade (:func:`upgrade_fields`) or the next round writes them."""
     main = lambda one: (str(one.get("score") or ""), bool(one.get("score_about")),   # noqa: E731
-                        [(r.get("criterion"), str(r.get("score", ""))) for r in one.get("score_by_criterion") or []],
+                        [(r.get("criterion"), str(r.get("score", ""))) for r in one.get("score_by_criterion") or []], len(one.get("score_not_read") or []),
                         [(str(r.get("n")), str(r.get("state")).split(":")[0]) for r in one.get("suggestions") or []])
     return main(rec) == main(as_fields(assessment_of(rec)))
 
@@ -590,7 +638,9 @@ def upgrade_fields(hub, actor: dict) -> dict | None:
         if rec is None or agrees(rec):
             continue
         kind, rid = row["_id"].split("/", 1)
-        said = {k: v for k, v in as_fields(assessment_of(rec)).items() if v is not None}
+        held = assessment_of(rec)
+        got = tidy(hub, assessment_of(rec))
+        said = {**({FIELD: got} if got != held else {}), **{k: v for k, v in as_fields(got).items() if v is not None}}
         hub.records.place(kind, rid, schema.exact(hub.record_type(kind), {**{k: v for k, v in rec.items() if k not in SAID}, **said}))
         written += 1
         wrong += not agrees(hub.records.read(kind, rid))
@@ -613,7 +663,7 @@ def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
     higher and the first passage it rests on. None for a package that was never assessed, and where the page says it in fields."""
     if _on_page(hub, rec):
         return None
-    got = assessment_of(_whole(hub, rec))
+    got = tidy(hub, assessment_of(_whole(hub, rec)))
     before, after = compared(got)
     if after is None:
         lines = [w for w in (got.get("note"), "It is being scored." if open_round(rec) else "") if w]
@@ -635,7 +685,7 @@ def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
                      "detail": " ".join(x for x in (_short(c.get("why")), rests) if x)})
     return {"title": "Score", "tags": [{"text": f"{_total_words(before)} \u2192 {_total_words(after)}" if before else _total_words(after)}],
             "lines": ["Its latest round is still being worked on."] * bool(open_round(rec)) + went_down(got) + ([got["note"]] if got.get("note") else []), "rows": rows,
-            "note": [w for w in (ESTIMATE, f"{before['title']} \u2192 {after['title']}." if before else f"{after['title']}.", after.get("said"), after.get("note"), *(after.get("cut") or [])) if w]}
+            "note": [w for w in (ESTIMATE, f"{before['title']} \u2192 {after['title']}." if before else f"{after['title']}.", after.get("said"), after.get("note"), *cut_lines(after, hub, member)) if w]}
 
 
 def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
@@ -672,7 +722,7 @@ def provide_summary(engine, run, step, member) -> list[str]:
     """``dms-package-score``: the ``warn`` of a decision on a package: :func:`summary_lines` of the run's record. [] when it has no assessment."""
     ref = str(run.get("record") or "")
     rec = engine.hub.records.read(*ref.split("/", 1)) if "/" in ref and engine.hub.is_a(ref.split("/", 1)[0], "DocumentPackage") else None
-    return summary_lines(assessment_of(rec)) if rec else []
+    return summary_lines(tidy(engine.hub, assessment_of(rec)), engine.hub, member) if rec else []
 
 
 UPGRADES = {"dms-103-score-fields": upgrade_fields}

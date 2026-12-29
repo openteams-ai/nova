@@ -125,6 +125,26 @@ def test_every_reading_of_a_table_only_a_workflow_writes_is_without_the_row_and_
     assert schema.holds({"meta": {"rows_left_out": {"work": 1}}, "work": []}, rt.field("work")) and not schema.holds({"work": []}, rt.field("work"))
 
 
+def test_a_search_and_its_count_do_not_find_a_record_by_a_row_its_reader_is_not_shown(noted):
+    """Undo: ``_found_by_rows_unseen`` gives nothing."""
+    h, b, a, shut = noted
+    other = binder(h, "Named in words on its cover")
+
+    def found(who, text, rtype="Binder", **how):
+        me = M(h, who)
+        got = [r["id"] for r in h.search_records(me, rtype, text=text, **how)]
+        assert rtype is None or h.count_records(me, rtype, text=text, **how) == len(got)
+        return set(got)
+    for how in ({}, {"as_seen": True}):
+        assert found("una", "named words", **how) == {b["id"], other["id"]} and found("finn", "named words", **how) == {other["id"]}
+        assert found("finn", "sweep yard", **how) == {b["id"]} == found("finn", "mend open", **how)   # what it still shows finds it
+    assert b["id"] in found("una", "named words", None) and b["id"] not in found("finn", "named words", None)
+    assert [r["id"] for r in h.search_records(M(h, "finn"), "Binder", text="named words", limit=1)] == [other["id"]]   # a page is full
+    link = {"rel": "beside", "to": ["Binder"]}                                                                       # what a link may point at, found by a word
+    choices = lambda who: {k for k, _ in App(h)._link_choices(M(h, who), h.record_type("Leaf"), ref(a), link, "named words")}   # noqa: E731
+    assert choices("una") == {ref(b), ref(other)} and choices("finn") == {ref(other)}
+
+
 def test_a_record_sent_back_as_it_was_read_keeps_the_rows_its_reader_was_not_shown(noted):
     """Undo: ``rows_put_back`` out of ``Hub.update_record``: the save is refused, as a change only a workflow makes."""
     h, b, a, shut = noted

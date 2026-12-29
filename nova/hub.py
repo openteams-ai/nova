@@ -7612,13 +7612,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         kin = list(kin) if kin else [t for t in self.record_types() if member is None or self.may_read(member, t)]
         swap = self.face_stages(member, kin)
         out: dict = {"joins": [*swap, *(joins or [])]} if swap or joins else {}
-        if not text or not (words or swap):
+        if not text:
             return out
+        no = self._found_by_rows_unseen(member, kin, text)
+        if not (words or swap):
+            return {**out, "by_hand": (set(), no)} if no else out
         faces = self.faces(member, kin) if swap else {}
         from .records import has_words
         self._search_ready(kin)
         yes = {ref for ref, row in faces.items() if has_words(self.redact(member, row["data"]), text)}
-        no = set(faces) - yes
+        no = no - set(faces) | set(faces) - yes
         about, whole = set(), []   # the subjects something is withheld of, and the types whose file words are
         for t in kin if words else ():
             rt = self.record_type_for_reading(t)
@@ -7634,6 +7637,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if yes or no:
             out["by_hand"] = (yes, no)
         return out
+
+    def _found_by_rows_unseen(self, member: dict | None, kin: list[str] | None, text: str) -> set[str]:
+        """The records that hold the words ``text`` only in rows about a record the member may not open: they are handed out without
+        those (``visibility.redact``), so a search and its count do not find them by what those say. Nobody else's search reads more."""
+        if visibility._sees_all(member) or not hasattr(self.records, "reindex"):
+            return set()
+        types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
+        where = visibility.rows_where(types)
+        if where is None:
+            return set()
+        from .records import has_words
+        self._search_ready(types)
+        found = self.redact_all(member, self.records.search(kin, text=text, limit=None, reach=where))
+        return {f"{r['resourceType']}/{r['id']}" for r in found if schema.rows_left_out(r) and not has_words(r, text)}
 
     def _reach_arg(self, member: dict | None, types, aside: bool = False) -> dict:
         """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds, their

@@ -123,7 +123,7 @@
       "remark": [
         "by, note: scores and suggestions on its documents, as a workflow's reviewer left them (lib/scores.py says what it holds): no signature covers them,",
         "they stop no move, and no form or tool edits them",
-        "show: its page shows what it says in the five fields after it"
+        "show: its page shows what it says in the six fields after it"
       ],
       "name": "assessment",
       "label": "Score and suggestions",
@@ -263,6 +263,25 @@
         {
           "name": "quote",
           "label": "Words quoted",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "score_not_read",
+      "label": "Not read in full",
+      "type": "table",
+      "by": "workflow",
+      "note": true,
+      "column": [
+        {
+          "name": "document",
+          "label": "Document",
+          "type": "string"
+        },
+        {
+          "name": "read",
+          "label": "What was read",
           "type": "text"
         }
       ]

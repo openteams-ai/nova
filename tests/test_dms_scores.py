@@ -164,12 +164,54 @@ def test_a_round_is_worked_through_one_at_a_time_and_the_total_is_worked_out_fro
 
 
 def test_what_the_reviewer_was_not_shown_is_said_with_its_score(dms, pkg):
-    h, S, cut = dms, dlib(dms).scores, "Only the first 10 of the 900 characters of DOC-1 (X) were read."
+    h, S, k, at = dms, dlib(dms).scores, key(dms, pkg), docs_of(dms, pkg)["Proposal"][0]
+    cut, rules = f"Only the first 10 of the 900 characters of {k} (Proposal (draft)) were read.", "Only the first part of the rules was read."
     start(h, pkg, ("Merit", 1), ("Team", 1))
-    save(h, pkg, 3, cut=[cut])
-    save(h, pkg, 3, cut=[cut])
+    save(h, pkg, 3, cut=[cut, rules])
+    save(h, pkg, 3, cut=[cut, rules])
     close(h, pkg)
-    assert held(h, pkg)["rounds"][0]["cut"] == [cut] and cut in panel(h, pkg, "dms.score")["note"] and cut in S.summary_lines(held(h, pkg))
+    assert held(h, pkg)["rounds"][0]["cut"] == [{"document": at, "said": "Only the first 10 of the 900 characters were read."}, rules]
+    said, now = f"{k}: Only the first 10 of the 900 characters were read.", read(h, pkg)
+    assert {said, rules} <= set(panel(h, pkg, "dms.score")["note"]) and {said, rules} <= set(S.summary_lines(held(h, pkg), h, M(h, "sam")))
+    assert now["score_not_read"] == [{"document": at, "read": "Only the first 10 of the 900 characters were read."}] and rules in now["score_about"] and k not in now["score_about"]
+
+
+def test_what_was_not_read_of_a_document_is_said_without_its_name_to_who_may_not_open_it(dms, pkg, server, monkeypatch):  # noqa: F811
+    """Undo: keep the line as it was given (``tidy`` out of ``_write``): the text names the document to every reader."""
+    h, S, k, at = dms, dlib(dms).scores, key(dms, pkg), docs_of(dms, pkg)["Proposal"][0]
+    start(h, pkg, ("Merit", 1), ("Team", 1))
+    save(h, pkg, 3, passages=[f"{k} | The Approach {RAIL}"], cut=[f"Only the first 10 of the 900 characters of {k} (Zephyr plan) were read."])
+    S.no_score(h, NOVA, pkg, f"The scoring stopped ({k} (Zephyr plan): it is not a file; see PKG-9 ({at})).")
+    assert read(h, pkg)["assessment"]["note"] == "The scoring stopped (a document: it is not a file; see PKG-9 (a document))."
+    real = reachmod.Reach.keeps_from
+    named = lambda rec: rec if isinstance(rec, str) else f"{(rec or {}).get('resourceType')}/{(rec or {}).get('id')}"   # noqa: E731
+    monkeypatch.setattr(reachmod.Reach, "keeps_from", lambda self, rec: ((self.member or {}).get("id") == "sam" and named(rec) == at) or real(self, rec))
+    seen = h.read_record(M(h, "sam"), pkg)
+    html = call(server, "GET", f"/records/{pkg}", token(h, "sam"))[1]
+    history = str([(r["before"], r["after"], r.get("full_after"), r.get("note")) for r in h.history_rows(M(h, "sam"), pkg)])
+    for words in (str(seen), html, history):
+        assert "Zephyr" not in words and k not in words and "a document: it is not a file" in words, words[:300]
+    lines = S.summary_lines(held(h, pkg), h, M(h, "sam"))
+    assert "A document you may not open was not read in full." in lines and k not in str(lines) and at not in str(lines)
+    assert k in str(S.summary_lines(held(h, pkg), h, M(h, "rana"))) and k not in str(S.summary_lines(held(h, pkg)))
+    monkeypatch.setattr(S, "_on_page", lambda *a: False)
+    card = str(panel(h, pkg, "dms.score"))
+    assert "A document you may not open was not read in full." in card and k not in card
+
+
+def test_a_line_kept_before_is_put_with_its_document_by_the_upgrade(dms, pkg):
+    """Undo: the assessment out of what ``upgrade_fields`` writes."""
+    h, S, k, at = dms, dlib(dms).scores, key(dms, pkg), docs_of(dms, pkg)["Proposal"][0]
+    start(h, pkg, ("Merit", 1))
+    save(h, pkg, 3)
+    close(h, pkg)
+    old = {n: v for n, v in read(h, pkg).items() if n not in S.SAID}
+    old["assessment"]["rounds"][0]["cut"] = [f"Only the first 10 of the 900 characters of {k} (Proposal) were read."]
+    h.records.place(*pkg.split("/", 1), old)
+    h.upgrade_state = {}
+    assert S.upgrade_fields(h, NOVA) == {"packages": 1, "not_the_same": 0, "more": False}
+    now = read(h, pkg)
+    assert now["assessment"]["rounds"][0]["cut"][0]["document"] == at == now["score_not_read"][0]["document"] and k not in now["score_about"]
 
 
 def test_a_document_marked_as_left_blank_is_read_as_that_and_not_as_its_template(dms, pkg, monkeypatch):
@@ -462,6 +504,9 @@ def test_a_document_the_reader_may_not_open_has_no_row_on_the_page(dms, pkg, ser
     read_ = h.read_record(M(h, "sam"), pkg)
     assert read_["meta"]["rows_left_out"] == {"assessment": 2, "suggestions": 1, "score_passages": 1}
     assert "SECRET" not in str(read_) and "so no truck" not in str(read_)
+    found = lambda who, text: ([r["id"] for r in h.search_records(M(h, who), "DocumentPackage", text=text)],   # noqa: E731
+                               h.count_records(M(h, who), "DocumentPackage", text=text))
+    assert found("rana", "secret words")[1] == 1 and found("sam", "secret words") == ([], 0) and found("sam", "name client")[1] == 1
     monkeypatch.setattr(dlib(h).scores, "_on_page", lambda *a: False)                                    # where the cards are still drawn, they count it
     score, ideas = (h.pack.panels[name]["show"](h, M(h, "sam"), pkg, read_) for name in ("dms.score", "dms.suggestions"))
     assert "in a document you may not read" in str(score) and "1 more is on documents you may not read." in ideas["note"] and "SECRET" not in str(ideas)

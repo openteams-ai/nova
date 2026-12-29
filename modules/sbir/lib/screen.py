@@ -418,7 +418,7 @@ def _signatures(hub, member, ref: str, got: dict) -> dict:
 def _score(hub, rec: dict, got: dict) -> dict:
     """The latest total, and how many suggestions are open."""
     scores = _dms(hub).scores
-    held = scores.assessment_of(rec)
+    held = scores.tidy(hub, scores.assessment_of(rec))
     _, after = scores.compared(held)
     ideas = f"{_some(got['ideas'], 'suggestion')} open" + (f", {got['wrong']} about a statement that may be wrong" if got["wrong"] else "") + "." if got["ideas"] else ""
     if after is None:

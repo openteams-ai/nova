@@ -457,9 +457,9 @@ empty when it is marked, and the totals add up what is there:
 
 **A package's score is in its fields (version 103).** Where a workflow's reviewer agent scores a package (the SBIR module's does; no workflow of this module
 does), the package's page has the total (Score), what to know of it (About the score), and a table each of the criteria (Score by criterion), the
-Suggestions and What the score rests on. Only the workflow writes them, and no signature covers them. A row about a document the reader may not
-open is left out, and counted. Before, two cards said this. They stay on a package's page until the changed type is approved, on one whose view screen
-has no place for all five fields, and until its fields are written. The upgrade writes the latest score of each package that has one, once, with no new version.
+Suggestions, What the score rests on, and the documents that were Not read in full. Only the workflow writes them, and no signature covers
+them. A row about a document the reader may not open is left out, and counted. No other line names a document (its key or title). Before, two cards said this. They stay on a package's page until the changed type is approved, on one whose view screen
+has no place for all six fields, and until its fields are written. The upgrade writes the latest score of each package that has one, once, with no new version.
 
 **A filled workbook is calculated once (version 94).** After `dms.fill-package` or `dms.fill-document` (and the SBIR module's fill, and its changes after a score) has written a workbook with formulas, the
 office editor calculates a copy of it, and the result says `checked` and `errors`: each formula that shows an error value, by its sheet and

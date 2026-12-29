@@ -102,6 +102,7 @@
             "score_by_criterion",
             "suggestions",
             "score_passages",
+            "score_not_read",
             "dossier",
             "dossier_note"
           ]

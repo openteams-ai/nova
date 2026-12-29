@@ -310,7 +310,8 @@ def test_what_does_not_fit_the_models_window_is_cut_and_said_on_the_page(filled,
     got = S(h).provide_documents(h.engine, run, step, h.member(REVIEWER))
     assert len(json.dumps(got["documents"], indent=1)) <= 1500 + 200 and got["not_shown"] and all("were read." in w for w in got["not_shown"])
     walk(h)
-    assert set(got["not_shown"]) <= set(held(h)["rounds"][0]["cut"])
+    kept = [c for c in held(h)["rounds"][0]["cut"] if isinstance(c, dict)]                       # each with its document, which only who may open it is told of
+    assert len(kept) >= len(got["not_shown"]) and {c["document"] for c in kept} <= set(package_docs(h, h.ref).values()) and all("were read." in c["said"] for c in kept)
 
 
 def test_what_the_solicitation_asks_is_cut_past_its_cap_and_said(filled, monkeypatch):
