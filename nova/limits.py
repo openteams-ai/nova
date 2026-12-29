@@ -124,6 +124,12 @@ def _any_of(hub, *kinds: str) -> bool:
     return any(hub.db.records.find_one({f"limits.{k}.at": {"$exists": True}}, fields=["_id"]) is not None for k in kinds)
 
 
+def but_on_views(hub) -> bool:
+    """Whether a limit on seeing holds for any record that is no view. Modules bring views that are for some groups, and such a limit keeps
+    nothing else from anybody."""
+    return ever(hub) and hub.db.records.find_one({"limit": {"$gt": ""}, "type": {"$ne": hub.view_type()}}, fields=["_id"]) is not None
+
+
 def open_to(hub, mid: str | None, groups: set[str]) -> frozenset[str]:
     """The marks of what someone may open, by the limits that name them or a group they are in: a limited record is among them only with
     every limit above it. The directives, the specification and the scopes are asked beside this."""

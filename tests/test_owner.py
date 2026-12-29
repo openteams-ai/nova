@@ -6,13 +6,14 @@ Giving a record to another owner is one change on the track. ``part_of`` stays a
 
 The schema is read without a hub; the rest runs on the neutral organization (a boatyard) with a project, its epics, stories,
 bugs and subtasks, and a journal's entries: types defined here, none of any module's."""
+import json
 import tomllib
 
 import pytest
 
 from conftest import M, item_for, snapshot_hub
 from nova import schema
-from nova.hub import Invalid
+from nova.hub import Denied, Invalid
 from nova.schema import DefinitionError
 from test_core_is_neutral import NEUTRAL
 
@@ -361,6 +362,24 @@ def test_a_record_with_no_owner_or_an_owner_of_a_type_not_named_is_refused(owned
             make(h, rtype, data)
         assert any("Belongs to" in p or "owned_by" in p for p in e.value.problems), (rtype, e.value.problems)
     assert [r["title"] for r in h.records.search("Epic", limit=None)] == ["Epic"]
+
+
+@pytest.mark.usefixtures("at_a_page")
+def test_an_owner_that_is_not_there_is_refused_as_a_hidden_one_only_where_something_but_a_view_is_limited(owned):
+    """A view that is for some groups is limited to them, and keeps no story from anybody: one that isn't there is said to be missing."""
+    h = owned
+    _, _, story, *_ = tree(h)
+    una, lost = M(h, "una"), {"title": "Under nothing there", "owned_by": {"reference": "Story/nope"}}
+    h.save_view(una, json.dumps({"id": "for-some", "title": "For some", "roles": una["roles"][:1], "widget": [
+        {"kind": "links", "title": "Go to", "links": [{"label": "Epics", "href": "/records/Epic"}]}]}))
+    reach = h.reach(una)
+    assert reach.limited_somewhere(h.view_type()) and not reach.limited_somewhere("Story") and not reach.hides("Story")
+    with pytest.raises(Invalid):
+        make(h, "Subtask", lost)
+    h.write_limit(una, ref(story), "see", ["una"], [])
+    assert h.reach(una).hides("Story")
+    with pytest.raises(Denied, match="it is limited to other people"):
+        make(h, "Subtask", lost)
 
 
 def test_an_owned_record_stays_listable_and_searchable(owned):

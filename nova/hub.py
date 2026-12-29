@@ -7413,7 +7413,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         it is, so that it tells nobody whether a record is there, or which of these keeps it from them."""
         scoped, scope = rtype in reachmod.plan_of(self).scoped, self._scope_label(rtype)
         words = [*([f"not a member of the {scope}"] if scoped else []), *(["it does not let them"] if reach.differs(rtype) else []),
-                 *(["it is limited to other people"] if reach.limited_somewhere() else [])]
+                 *(["it is limited to other people"] if reach.limited_somewhere(rtype) else [])]
         return ", or ".join(words) or f"not a member of the {scope}"
 
     def _check_reach_after(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict) -> None:
@@ -7423,7 +7423,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         now, reach = self._shut_to(member, rt, {"resourceType": rt.id, **after}), self.reach(member)
         if now and now not in (reach.scope_of(before), *limitsmod.named_above(self, {"resourceType": rt.id, **before})):
             self._refuse_reach(member, ref, rt.id, now, f"move {schema.mid_sentence(rt.label)} records",
-                               f"move this {schema.mid_sentence(rt.label)} there: {self._why_out_of_reach(reach, rt.id)}." if reach.limited_somewhere() else
+                               f"move this {schema.mid_sentence(rt.label)} there: {self._why_out_of_reach(reach, rt.id)}." if reach.limited_somewhere(rt.id) else
                                f"move this {schema.mid_sentence(rt.label)} to another {self._scope_label(rt.id)}: not a member of it.")
         if rt.id in reachmod.plan_of(self).scoped:
             self._check_create_there(member, rt, ref, before, after)
@@ -7457,8 +7457,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         owner = rt.owner and schema.ref_of(schema.first(rec, rt.owner["path"]))
         # (without limits, what it is under is read only where that can say something)
         for up in limitsmod.named_above(self, {**rec, "resourceType": rt.id}) if reach.limited_somewhere() else [owner] if owner and not scope else []:
-            there = self.resolve_record(up)[0]
-            if there is None and not scope and (reach.hides(up.partition("/")[0]) if up == owner and not rt.members else reach.limited_somewhere()):
+            there, t = self.resolve_record(up)[0], up.partition("/")[0]
+            if there is None and not scope and (reach.hides(t) if up == owner and not rt.members else reach.limited_somewhere(t)):
                 return up
             if there is not None and reach.limit_kept_from(there):
                 return up
@@ -7471,7 +7471,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             reach = self.reach(member)
             self._refuse_reach(member, f"{rt.id}/", rt.id, scope, f"add {schema.mid_sentence(rt.label)} records",
                                f"add {schema.with_article(schema.mid_sentence(rt.label))} there: {self._why_out_of_reach(reach, rt.id)}."
-                               if reach.limited_somewhere() else
+                               if reach.limited_somewhere(rt.id) else
                                f"add {schema.with_article(schema.mid_sentence(rt.label))} to {schema.with_article(self._scope_label(rt.id))} "
                                f"they are not a member of.")
 
@@ -7533,7 +7533,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         words are the same for a space they are not in, one that does not let them, and a record that is not there. And where anything
         here is limited, for one that a limit keeps from them."""
         scope, reach = self._scope_label(rtype), self.reach(member)
-        if reach.limited_somewhere():
+        if reach.limited_somewhere(rtype):
             why = [*([f"you are not a member of this {scope}"] if rtype in reachmod.plan_of(self).scoped else []),
                    *(["it does not let you"] if reach.differs(rtype) else []), "it is limited to other people"]
             return f"You may not {what}: {', or '.join(why)}. Ask someone who can open it."

@@ -502,13 +502,16 @@ class Reach:
             else:
                 self._judged.update({m: all(x is not None and self.is_on(x) for x in of) for m, of in limits.stood_for(self.hub, new).items()})
 
-    def limited_somewhere(self) -> bool:
-        """Whether there are limits here at all, for whom they hold: words that refuse something then say that there may be one."""
-        return self._limits_here()
+    def limited_somewhere(self, t: str | None = None) -> bool:
+        """Whether there are limits here at all, for whom they hold: words that refuse something then say that there may be one. ``t``: whether
+        there may be one on a record of this type, which a limit on a view says nothing of when it is no type of views."""
+        if t is None or not self._limits_here() or self.hub.view_type() in self.hub.family(t):
+            return self._limits_here()
+        return self.hub._row_once(("limits", "but on views"), lambda: limits.but_on_views(self.hub))
 
     def hides(self, t: str) -> bool:
         """Whether there may be a record of the type that the member is kept from, so that one that isn't there is refused as those are."""
-        return not self._unscoped and t in self.plan.scoped and not self._all_of(t) or self.limited_somewhere()
+        return not self._unscoped and t in self.plan.scoped and not self._all_of(t) or self.limited_somewhere(t)
 
     def ahead(self, recs) -> None:
         """Read what the rows of these records say of limits, and those limits, in a query each, where anything is limited: before a page of
