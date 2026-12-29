@@ -25,6 +25,7 @@ import re
 
 from .. import workflows as wfmod
 from ..schema import a_an
+from ..states import terminal_states
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 EMPTY = ([], {}, "", None)
@@ -77,12 +78,13 @@ class FlowDetails:
             chips.append(f"in {st['phase']}")
         if st.get("automated"):
             chips.append("automated")
-        elif not st["out"]:
-            chips.append("the record ends here")
+        finished = st["id"] in terminal_states(wf.shape)
+        if finished:
+            chips.append("the work is finished here")
         sections = [{"h": "What it is for", "items": [{"t": st.get("help") or self._state_purpose(ctx, st, works)}]}]
         if not works:
-            sections.append({"h": "Who does the work", "items": [{"t": "No one: the record waits here." if st["out"]
-                                                                   else "No one: it is where the record ends."}]})
+            sections.append({"h": "Who does the work", "items": [{"t": "No one: the work is finished here." if finished
+                                                                   else "No one: the record waits here."}]})
         for w in works:
             sections.append(self._work_section(ctx, st, w))
         ways = []
@@ -93,7 +95,7 @@ class FlowDetails:
         if ways:
             sections.append({"h": "Ways out", "items": ways})
         else:
-            sections.append({"h": "Ways out", "items": [{"t": "None. It ends here."}]})
+            sections.append({"h": "Ways out", "items": [{"t": "None."}]})
         sections.append({"h": "How it is reached", "items": [
             {"t": e["label"], "s": ("where a record enters" if e["id"] == "start" else f"from {ctx.state_name(e['from'])}"),
              "pick": "start" if e["id"] == "start" else f"edge:{e['id']}"} for e in coming]
@@ -106,7 +108,7 @@ class FlowDetails:
             return ("Nothing waits for a person here: the work is done automatically, and the record leaves by "
                     "the first way out whose condition holds.")
         if not works:
-            return "The record waits here." if st["out"] else "Where the record ends."
+            return "The work on the record is finished here." if st["id"] in terminal_states(ctx.wf.shape) else "The record waits here."
         if st.get("in_order"):
             return "The work below is done one piece after the other, in this order. The record leaves once the last is done."
         who = _list(sorted({self._role_name(w.role) for w in works if w.role}))

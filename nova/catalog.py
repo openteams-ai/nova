@@ -23,7 +23,7 @@ from . import acting
 from . import agent_screens
 from . import any_record
 from . import definitions, drawings, gates, hooks, ids, remarks
-from . import defaults, expr, places, schema
+from . import defaults, expr, finished, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
@@ -2161,7 +2161,8 @@ class CatalogMixin:
                                     f"is in no tree of kinds (a type under the core's Page)")
                 for q in ([{"where": w.get("where")}, *(w.get("quick") or [])] if rt else []):
                     try:
-                        why = views_query.under_problem(self, rt, expr.Parser(q["where"]).parse(), v.of) if q["where"] else None
+                        node = expr.Parser(q["where"]).parse() if q["where"] else None
+                        why = node and (views_query.under_problem(self, rt, node, v.of) or finished.problem(self, rt, node))
                     except expr.ExprError:
                         continue  # said when the view is read
                     if why:
@@ -2181,7 +2182,7 @@ class CatalogMixin:
                         continue  # said when the view is read
                     for p in read:
                         root, _, rest = p.partition(".")
-                        if rt and root in ("record", "row") and rest and rest.split(".")[0] not in names:
+                        if rt and root in ("record", "row") and rest and rest != expr.WORK and rest.split(".")[0] not in names:
                             problems.append(f"{where}: quick filter {i}: where: {rt.label} has no field "
                                             f"{rest.split('.')[0]!r} (its fields: "
                                             f"{', '.join(f['name'] for f in rt.fields)})")

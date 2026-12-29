@@ -28,7 +28,7 @@ IDENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,50}$")      # a state's, an edg
 KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,40}$")
 # what an operation may carry beside its name: the model writes them flat, the rest goes in ``set``
 FLAT = ("label", "tone", "type", "required", "help", "choices", "from", "to", "title", "instructions", "role", "final",
-        "value")
+        "terminal", "value")
 OP_NAMES = ("add_field", "remove_field", "set_field", "add_choice", "remove_choice", "add_state", "remove_state",
             "set_state", "add_work", "add_edge", "remove_edge", "set_edge", "add_move", "set_key")
 FOR = {"add_field": ("type",), "remove_field": ("type",), "set_field": ("type",), "add_choice": ("type",),
@@ -49,10 +49,10 @@ TAKES = {   # the arguments each takes (besides op); a stray one is told
     "add_choice": ("name", "value"),
     "remove_choice": ("name", "value"),
     "add_move": ("from", "to", "label", "set"),
-    "add_state:type": ("id", "label", "tone", "final"),
-    "add_state:workflow": ("id", "label", "tone", "work"),
+    "add_state:type": ("id", "label", "tone", "terminal", "final"),
+    "add_state:workflow": ("id", "label", "tone", "terminal", "work"),
     "remove_state": ("id",),
-    "set_state": ("id", "label", "tone", "set"),
+    "set_state": ("id", "label", "tone", "terminal", "set"),
     "add_work": ("id", "title", "role", "instructions"),
     "add_edge": ("id", "label", "from", "to", "set"),
     "remove_edge": ("id",),
@@ -230,9 +230,9 @@ def apply_ops(kind: str, text: str, ops: list, notes: list | None = None) -> str
         if name == "add_state" and isinstance(op.get("id"), str) and (op["id"] in made or _has_state(kind, doc, op["id"])):
             # the state is there (said twice, or by an op before, or already in the text): what this one adds is its words
             if kind == "workflow":
-                words = {k: v for k, v in op.items() if k in ("id", "label", "tone") and v}
+                words = {k: v for k, v in op.items() if k in ("id", "label", "tone") and v or k == "terminal" and v is not None}
                 if len(words) < 2:
-                    raise OpError(f"op {i} ({name}): the state {op['id']!r} is already there; say a label or tone to "
+                    raise OpError(f"op {i} ({name}): the state {op['id']!r} is already there; say a label, a tone or terminal to "
                                   f"change it (set_state), or add_work {{id}} to give it work")
                 op, name = {"op": "set_state", "_gave": op.get("_gave"), **words}, "set_state"
             else:
@@ -334,6 +334,13 @@ def _lifecycle_states(doc, lc: dict, i, opname) -> list:
     return ch if isinstance(ch, list) else []
 
 
+def _finished(op: dict, i: int, name: str) -> bool | None:
+    """What an operation says of whether the work on a record is finished in the state (``terminal``), None for nothing."""
+    if op.get("terminal") not in (None, True, False):
+        raise OpError(f"op {i} ({name}): terminal is true or false: whether the work on a record is finished in the state")
+    return op.get("terminal")
+
+
 def _add_state_type(kind, doc, op, i, name):
     lc = _lifecycle(doc, i, name)
     sid = _ident(op, i, name)
@@ -351,8 +358,12 @@ def _add_state_type(kind, doc, op, i, name):
             table = lc.get(key) if isinstance(lc.get(key), dict) else {}
             table[sid] = clean(op[arg], f"op {i} ({name}): {arg}")
             lc[key] = table
-    if op.get("final") is True and sid not in (lc.get("final") or []):
-        lc["final"] = list(lc.get("final") or []) + [sid]
+    _finished(op, i, name)
+    for key in ("terminal", "final"):
+        if op.get(key) is True and sid not in (lc.get(key) or []):
+            lc[key] = list(lc.get(key) or []) + [sid]
+    if op.get("terminal") is False and sid in (lc.get("terminal") or []):
+        lc["terminal"] = [x for x in lc["terminal"] if x != sid]
 
 
 def _add_move(kind, doc, op, i, name):
@@ -402,6 +413,8 @@ def _add_state_workflow(kind, doc, op, i, name):
     state = {"id": sid, "label": label}
     if op.get("tone"):
         state["tone"] = clean(op["tone"], f"op {i} ({name}): tone")
+    if _finished(op, i, name) is not None:
+        state["terminal"] = op["terminal"]
     work = op.get("work")
     if work is not None:
         if not isinstance(work, dict):
@@ -524,6 +537,7 @@ def _set_in(path: str, doc, op, i, name, ident: str):
 
 
 def _set_state(kind, doc, op, i, name):
+    _finished(op, i, name)
     _set_in("state", doc, op, i, name, "state")
 
 

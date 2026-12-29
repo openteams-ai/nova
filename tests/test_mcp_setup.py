@@ -202,6 +202,26 @@ def test_a_workflow_change_gives_a_diff_and_what_agents_may_do(hub, monkeypatch)
     assert out["impact"][0] == "Agents may now: x." and seen == [("workshop-referral", "workshop-referral")]
 
 
+def test_a_state_says_that_the_work_is_finished_there_in_the_op_that_adds_it(hub):
+    from nova.config_ops import OpError, apply_ops
+    on(hub)
+    add = {"op": "add_state", "id": "on-hold", "label": "On hold"}
+    said = text_of(check(hub, kind="workflow", id="workshop-referral", ops=[add]))
+    assert any("nothing leads out of it: say that the work is finished there" in p for p in said["problems"])
+    assert text_of(check(hub, kind="workflow", id="workshop-referral", ops=[{**add, "terminal": True}]))["problems"] == []
+    # a type lists them; what set_state says is the state's, and false takes it away again
+    kiln = json.dumps({"id": "Kiln", "field": [{"name": "status", "type": "choice", "choices": ["cold"]}], "lifecycle": {"field": "status", "initial": "cold"}})
+    fired = {"op": "add_state", "id": "fired", "terminal": True}
+    typed = lambda *ops: json.loads(apply_ops("type", kiln, list(ops)))["lifecycle"].get("terminal")  # noqa: E731
+    assert typed(fired) == ["fired"] and not typed({**fired, "terminal": False})
+    flow = json.dumps({"id": "f", "state": [{"id": "a", "terminal": True}]})
+    state = lambda op: json.loads(apply_ops("workflow", flow, [op]))["state"][0]  # noqa: E731
+    assert state({"op": "set_state", "id": "a", "terminal": False})["terminal"] is False
+    assert state({"op": "add_state", "id": "a", "terminal": True}) == {"id": "a", "terminal": True}
+    with pytest.raises(OpError, match="terminal is true or false"):
+        state({"op": "set_state", "id": "a", "terminal": "yes"})
+
+
 def test_a_new_workflow_is_not_said_to_have_work_nobody_may_take(hub):
     on(hub)
     doc = json.loads(hub._active_row("workflow", "workshop-referral")["source"])

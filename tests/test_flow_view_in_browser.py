@@ -546,8 +546,8 @@ def test_dms_document_is_read_stage_by_stage_and_opens_with_no_box_cut(monkeypat
     assert alone["at"][1] > max(c["at"][3] for c in rest) and alone["at"][1] > got["wires"]
     assert abs(alone["at"][0] - min(c["at"][0] for c in rest)) < 1
     # a stage with no work and no way out does not also say it waits
-    assert alone["note"] == "ends here" and alone["says"] == ["No work here"] == cards["s:superseded"]["says"]
-    assert not [c for c in got["cards"] if c["note"] == "ends here" and any("waits" in t for t in c["says"])]
+    assert alone["note"] == "finished" and alone["says"] == ["No work here"] == cards["s:superseded"]["says"]
+    assert not [c for c in got["cards"] if c["note"] == "finished" and any("waits" in t for t in c["says"])]
     # the keys' letters
     assert {"T", "D", "A"} <= {k["letter"] for k in got["keys"]}
     assert all(abs(k["off"][0]) <= 1 and abs(k["off"][1]) <= 1.5 for k in got["keys"]), got["keys"]

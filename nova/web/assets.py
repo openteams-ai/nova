@@ -2405,6 +2405,9 @@ function editor(root, boot) {
   const stepTitle = (o) => o.title || human(o.id);
   const allSteps = () => [...wf.start.do, ...wf.state.flatMap((s) => s.work), ...wf.edge.flatMap((e) => e.do)];
   const outOf = (sid) => wf.edge.filter((e) => e.from === sid);
+  // whether the work on a record is finished in a state: its author says so (``terminal``). In a version read as it is in force, one
+  // from before the mark, a state with no way out counts too (``states.terminal_states``)
+  const finishedIn = (s) => s.terminal ?? (ro && !outOf(s.id).length);
   const automated = (s) => s.work.length > 0 && s.work.every((w) => w.kind === "automation" || w.kind === "wait");
   const kindOf = (type, o) => (type === "do" ? "automation" : o.kind || "task");
   // work an agent of this hub could take, as the hub says (Engine.agents_could: an agent holds the role, and may take
@@ -2542,7 +2545,7 @@ function editor(root, boot) {
         const lines = workLines(w, kind, SW - 29 - (ai ? 40 : 10) - (mk("work", w) ? TAG_W : 0));
         return { w, kind, ai, lines, h: lines.length > 1 ? LINE2 : LINE };
       });
-      const note = bad.has(s) ? "! problem" : automated(s) ? "automated" : outOf(s.id).length ? "" : "ends here";
+      const note = bad.has(s) ? "! problem" : automated(s) ? "automated" : finishedIn(s) ? "finished" : "";
       // in the editor a card is only as wide as its words, so a small workflow is seen whole
       const w = ro ? SW : Math.min(SW, Math.ceil(Math.max(130, 32 + textWidth(stateName(s.id), N_FONT) + textWidth(note, S_FONT),
         ...rows.flatMap((r) => r.lines.map((l) => textWidth(l.t, W_FONT) + (r.ai ? 77 : 47))),
@@ -2597,7 +2600,7 @@ function editor(root, boot) {
           tip: `${stepTitle(a)} — done automatically (${doKind(a)})${a.when ? ", only when " + said(a.when) : ""}`,
           label: saidNew(mk("do", a), "Automation: " + stepTitle(a)) + ailing(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner), a) });
       }
-      const s = n.obj, ends = !outOf(s.id).length, note = n.note;
+      const s = n.obj, ends = finishedIn(s) || !outOf(s.id).length, note = n.note;
       const ins = n.ins.map((a, k) => ({  // a record already further on enters here, when its condition holds
         h: LINE + STEP * (n.inLines[k].length - 1), lines: n.inLines[k].map((t) => ({ t, s: true })), on: isSel(a),
         title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`, label: saidNew(mk("do", a), "Enters here: " + stepTitle(a)) + ailing(a),
@@ -2836,7 +2839,7 @@ function editor(root, boot) {
         problemItem("Choose what this workflow is about.", where[0]).firstChild);
     } else if (!problems.length) {
       checked.append(el("span", { class: "loz success" }, "ready"), " Nova accepts this workflow. Say what changes and propose it.");
-      if (ends && ends.length) checked.append(el("div", { class: "muted" }, "Where a record ends: " + ends.join(", ") + ". Nothing starts work there again."));
+      if (ends && ends.length) checked.append(el("div", { class: "muted" }, "The work on a record is finished in: " + ends.join(", ") + "."));
     } else {
       checked.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
         el("ul", { class: "ed-problems" }, problems.map((p, i) => problemItem(p, where[i]))));
@@ -7331,7 +7334,7 @@ function dashEditor(root) {
   function opsFor(f) {
     const o = spec.ops, all = ["under", "==", "!=", "in", "not in", "<", "<=", ">", ">=", "empty", "set"];
     let ks = all;
-    if (f && f.ops) ks = all.filter((k) => f.ops.includes(k.replace("not in", "in")) || (["empty", "set"].includes(k) && f.name !== "type"));
+    if (f && f.ops) ks = all.filter((k) => f.ops.includes(k.replace("not in", "in")) || (["empty", "set"].includes(k) && !["type", "$work"].includes(f.name)));
     else if (f && f.place) ks = ["under", "==", "!=", "in", "not in", "empty", "set"];
     else if (!f) ks = all.slice(1);
     else if (f.choices && f.choices.length || f.type === "role" || f.type === "choice") ks = ["==", "!=", "in", "not in", "empty", "set"];
@@ -7359,7 +7362,8 @@ function dashEditor(root) {
       return;
     }
     const f = w.filter || { match: "all", rules: [] };
-    const fs = fieldsOf(w).filter((x) => x.filter !== false);
+    // (whether the work on a record is finished is asked of one, and is no field of it: ``work``)
+    const work = src(w) === "records" && (typeOf(w) || {}).work, fs = [...fieldsOf(w).filter((x) => x.filter !== false), ...(work ? [work] : [])];
     const commit = (redraw) => { w.filter = f; delete w.where; if (!f.rules.length) { delete w.filter; } changed(); if (redraw) drawPanel(); };
     if (f.rules.length > 1) box.append(field("Match", select_([["all", "all of these"], ["any", "any of these"]], f.match,
       (v) => { f.match = v; commit(); })));

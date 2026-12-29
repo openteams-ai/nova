@@ -110,19 +110,22 @@ def test_a_new_record_of_a_type_with_a_choice_default_starts_at_that_choice(hub,
     assert tag and re.search(r"\b(checked|selected)\b", tag.group(0)), "the form starts at the default choice"
 
 
-def test_the_lifecycle_s_end_states_are_shown_as_final_and_written_nowhere(hub, server):
-    """A state no move leaves is an end by itself (the form says so; nothing is written into the type for it)."""
+def test_the_states_the_work_is_finished_in_are_said_beside_them_and_one_that_is_not_ticked_is_asked_for(hub, server):
+    """"(finished)" is what the type ticks, never worked out from the moves; a state no move leaves that isn't ticked is named."""
     rana = _modules(hub, server)
     _in_force(hub, JOB)
     page = call(server, "GET", "/define/types/Job/edit", rana)[1]
-    assert re.search(r'id="b-lc-final">End states: <b>done</b>\. No move leaves it', page)
-    assert 'done (final)' in page and 'doing (final)' not in page
+    assert 'done (finished)' in page and 'doing (finished)' not in page and 'id="b-lc-ends"' not in page
+    form = _BuilderForm(page).pairs
+    assert ("lc.terminal", "done") in form
+    other = [("lc.terminal", "doing") if x == ("lc.terminal", "done") else x for x in form]
+    page = call(server, "POST", "/define/types/build", rana, form=other + [("op", "check")])[1]
+    assert 'doing (finished)' in page and 'done (finished)' not in page
+    assert re.search(r'id="b-lc-ends">No move leaves <b>done</b>\. Tick it in Finished in when', page)
+    assert "lifecycle.terminal: no move leaves &#x27;done&#x27;" in page
     assert pages.no_move_leaves(["a", "b", "c"], [{"from": "a", "to": "b"}, {"from": ["b"], "to": "c"}]) == ["c"]
     assert pages.no_move_leaves(["a", "b"], [{"to": "b"}]) == []                       # from any state: every one has a way out
     assert pages.no_move_leaves(["a", "b", "c"], [{"from": ["a"], "to": "b"}], final=["c"]) == ["b", "c"]
-    form = _BuilderForm(page).pairs
-    doc = _own(call(server, "POST", "/define/types/build", rana, form=form + [("op", "json")])[1])
-    assert "final" not in doc["lifecycle"]
 
 
 def test_the_form_names_types_by_their_labels_and_a_type_page_is_headed_by_its_label(hub, server):
@@ -154,7 +157,13 @@ def test_a_type_under_another_sends_back_only_its_own_part(hub, server):
     assert not re.search(r'name="f\.\d+\.name" value="keeper"', page), "an inherited field is not a control"
     assert "Not offered: Revise" in page and 'name="lc.narrow"' in page
     assert 'name="lc.states"' not in page and 'name="lc.field"' not in page
+    # its parent's marks are said and are not its own to take back; it may tick others
+    assert "<b>released</b> (finished)" in page and "<b>draft</b> (finished)" not in page
+    ticks = re.findall(r'name="lc.terminal" value="([^"]*)"( checked)?', page)
+    assert ("draft", "") in ticks and not {"released", "superseded"} & {st for st, _ in ticks}
     form = _BuilderForm(page).pairs
+    assert _own(call(server, "POST", "/define/types/build", rana, form=form + [("lc.terminal", "draft"), ("op", "json")])[1])["lifecycle"] == {
+        "transition": memo["lifecycle"]["transition"], "terminal": ["draft"]}
     n = int(dict(form)["f.n"])
     page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "add-field")])[1]
     form = [(k, v) for k, v in _BuilderForm(page).pairs if k not in (f"f.{n}.name", f"f.{n}.type")]

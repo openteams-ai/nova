@@ -57,6 +57,14 @@ class _Asks:
                 return f"needs access to {own} records" if own else "it reads the words of a file, which this model is not given"
         return None
 
+    def status(self, kinds) -> str | None:
+        """Of whether the work on records of these kinds is finished: their status says it."""
+        for t in kinds:
+            lc = getattr(self.hub.record_type_for_reading(t), "lifecycle", None)
+            if lc and (what := self.field([t], lc["path"])):
+                return what
+        return None
+
     def path(self, kinds, rt, text: str | None, rows: dict | None = None) -> str | None:
         """Of a widget's path (a field by its name or path, one reference followed, a date by month). One that can't be
         followed needs nothing here: whoever works the widget out says what is wrong with it."""
@@ -81,7 +89,7 @@ class _Asks:
         of = ((ctx or {}).get("of") or {}).get("resourceType")
         for p in paths:
             root, _, rest = p.partition(".")
-            what = None if not rest else self.field(kinds, rest) if root in ("record", "row") else \
+            what = None if not rest else self.status(kinds) if rest == expr.WORK else self.field(kinds, rest) if root in ("record", "row") else \
                 self.field(kinds, f"{rows['path']}.*.{rest}") if root == "it" and rows else \
                 self.field([of], rest) if root == "of" and of else None
             if what:

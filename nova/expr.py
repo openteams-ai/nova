@@ -27,6 +27,9 @@ condition that says it is refused (``check``).
 field that says where the record is kept. It is asked by a view of records only (``check``), which finds the places first
 (``views_query.reference_words``): a check or a workflow's condition reads the one record in hand, never what lies around it.
 
+``record is open`` and ``record is finished``: whether the work on the record is finished, as its type and its workflow mark their
+states (``nova/finished.py``), whatever those are called. Asked by a view of records only, as ``under`` is.
+
 A path through a list (``*``) is read by a total: ``sum(P)``, ``min(P)``, ``max(P)``, ``count(P)``. Each may take a
 second argument over each item, named ``it``: ``sum(record.lines.*, it.qty * it.price)``, ``count(P, it.done ==
 false)`` (count: a condition; the others: a value). A total skips what is not a number; the sum of nothing is 0, the
@@ -47,6 +50,7 @@ TOKEN = re.compile(r"""\s*(?:(?P<date>\d{4}-\d{2}-\d{2})|(?P<shift>[+-]\s*\d{1,4
 SHIFT = re.compile(r"([+-])\s*(\d{1,4})\s*([dwmy])")
 TOTALS = ("sum", "min", "max", "count")
 CALLS = (*TOTALS, "round")
+WORK = "$work"  # ``record is open``: read as this of the record being ``open``. No condition can name it: ``$`` isn't in the language
 
 
 class ExprError(ValueError):
@@ -123,6 +127,13 @@ class Parser:
         if (kind, val) == ("word", "under"):
             self.take()
             return ("cmp", "under", left, self.sum_())
+        if (kind, val) == ("word", "is") and left in (("path", "record"), ("path", "row")):
+            self.take()
+            said = self.peek()[1]
+            if said not in ("open", "finished"):
+                raise ExprError(f"{left[1]} is open, or {left[1]} is finished: nothing else is asked with is" + (f" ({said})" if said else ""))
+            self.take()
+            return ("cmp", "==", ("path", f"{left[1]}.{WORK}"), ("lit", said))
         return ("truthy", left)
 
     def sum_(self):
@@ -336,6 +347,8 @@ def evaluate(node, ctx: dict):
     if op == "or":
         return bool(evaluate(node[1], ctx)) or bool(evaluate(node[2], ctx))
     if op == "cmp":
+        if of_work(node) and WORK not in (ctx.get(node[2][1].partition(".")[0]) or {}):
+            raise ExprError(NO_WORK)
         a, b = _comparable(evaluate(node[2], ctx)), _comparable(evaluate(node[3], ctx))
         sym = node[1]
         if sym == "==":
@@ -389,16 +402,32 @@ NO_READER = ("me is the member looking at a view (record.assignee == me), and no
 
 NO_PLACES = "under (anywhere under a place) is asked by a view's widget of records, of the records it lists, and by nothing else"
 
+NO_WORK = "record is open and record is finished are asked by a view's widget of records, of the records it lists, and by nothing else"
+
 
 def check(src: str, *, reader: bool = False, places: bool = False) -> None:
     """Whether ``src`` is a condition. ``reader``: one a view reads for the member looking at it, which may say
-    ``me``; anywhere else (a check, a workflow's condition) ``me`` is refused, in words. ``places``: one that may ask what
-    is anywhere under a place."""
+    ``me``; anywhere else (a check, a workflow's condition) ``me`` is refused, in words. ``places``: one of a view of
+    records, which may ask what is anywhere under a place, and whether the work on a record is finished."""
     node = Parser(src).parse()
     if not reader and {"me", "me.groups"} & set(paths(src)):
         raise ExprError(NO_READER)
     if not places and unders(node):
         raise ExprError(NO_PLACES)
+    if not places and asks_work(node):
+        raise ExprError(NO_WORK)
+
+
+def of_work(node) -> bool:
+    """Whether a comparison is ``record is open`` or ``record is finished``."""
+    return node[0] == "cmp" and node[2][0] == "path" and node[2][1].endswith("." + WORK)
+
+
+def asks_work(node) -> bool:
+    """Whether a parsed condition says ``record is open`` or ``record is finished`` anywhere in it."""
+    if isinstance(node, list):
+        return any(asks_work(x) for x in node)
+    return isinstance(node, tuple) and bool(node) and (of_work(node) or any(asks_work(x) for x in node[1:]))
 
 
 def unders(node) -> list[tuple]:
@@ -453,6 +482,8 @@ def words(src: str, name=None, value=None, given=None) -> str:
     reads "Main contact is given" and ``not`` it "is empty". ``a == 'x' or a == 'y'`` reads "a is x or y". A condition
     that cannot be read is "a condition is met"."""
     def say_path(p: str) -> str:
+        if p.endswith("." + WORK):
+            return "the work on it"
         got = name(p) if name else None
         if got:
             return got

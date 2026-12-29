@@ -225,7 +225,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   - `"main": true` marks **the main way on**, the one button a record's page draws filled (core 1.126). It is said of one edge
     out of a state (of more only when each has its own `when`). Without the mark, the only edge that goes forward is the main
     one: not one back round a loop, not one to a side end (tone `ended`), and not a side step from which every way leads back
-    here. Where several go forward and none is marked, or the state is where the record is finished (tone `done`), no button is
+    here. Where several go forward and none is marked, or the work is finished in the state (`terminal`), no button is
     filled: Nova does not guess which is meant. A type whose records people move by hand says the same on its
     `lifecycle.transition` (`"main": true`).
   - From **an automated state**, the record leaves by itself, by the first edge whose `when` holds once the work is
@@ -300,11 +300,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   workflow and those of the type itself: the notices about it, a wait for it (`each_closed`), a count of those done. The state's
   colour is for the eye. A workflow in force since before the mark goes on as it was, and its states with no edge
   out count as marked; the next change to it marks them.
+
+  In the workflow editor it is a tick on the state, **The work is finished here**, and the state's box says "finished". A new
+  state with no way out asks for the tick, or for a way out, before the workflow can be proposed.
 - **A state with no edge out** is where the record ends, by itself: the type need not list it as `lifecycle.final`.
   A run that reaches an end ends for good. No new pass starts there: not when the run ends (a pass walks on only when
   the record is back where the workflow starts or in a state with work of its own), and not when a type starts naming
   the workflow (a record in an end, or in a locked state the workflow has no work in, is left as it is; one in a state
-  with work is taken up there, not sent back to the start). The workflow editor's check lists the end states. Every
+  with work is taken up there, not sent back to the start). The workflow editor's check lists the states the work is finished in. Every
   state with work needs an edge out, and an edge in.
 - **A follow-up that outlives the decision** (calling the client, booking a meeting) is a record of its own, started
   by an edge's `workflow.start`, so the source record can close. Do not keep a record open only because something it

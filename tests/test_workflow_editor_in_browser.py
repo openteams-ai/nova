@@ -367,6 +367,32 @@ def test_add_offers_what_fits_and_the_new_card_is_in_view_without_the_graph_jump
         assert page.run(offered) == ["A stage", "An automation on the way in"]
 
 
+def test_a_stage_says_that_the_work_is_finished_there_by_a_tick_and_a_new_one_with_no_way_out_asks_for_it(hub):
+    tick = "#wf-panel [data-k=terminal] input"
+    ticked = f"document.querySelector({json.dumps(tick)}).checked"
+    with editing(hub) as page:
+        page.until(READY)
+        assert "The work on a record is finished in: Closed." in page.run(STATUS)
+        assert "finished" in page.run(f"document.querySelector({json.dumps(node('s:closed'))}).textContent")
+        page.click(card("s:closed"))
+        assert page.run(ticked)
+        page.click(".ed-add summary")
+        page.click(".ed-add li:nth-child(1) button")                                   # a stage nothing leads out of
+        page.until("document.querySelector('#wf-panel input').value === 'New state'")
+        assert not page.run(ticked)
+        problem = "[...document.querySelectorAll('#wf-status .ed-problems button')].find((b) => b.textContent.includes('say that the work is finished there'))"
+        page.until(f"!!{problem}")
+        page.run(f"{problem}.click()")                                                  # the problem leads to the tick
+        page.until(f"{FOCUS}.matches({json.dumps(tick)})")
+        page.key(" ")
+        page.until(f"!{problem}")
+        assert [s.get("terminal") for s in model(page)["state"]] == [None, None, True, True]
+        page.until(f"document.querySelector({json.dumps(node('s:state-1'))}).textContent.includes('finished')")   # once its problem is off the box
+        page.key(" ")                                                                   # and taken out again, the text says nothing
+        assert not page.run(ticked)
+        page.until(f"!!{problem}")
+
+
 def test_delete_removes_the_card_the_focus_is_on_after_asking_and_never_while_typing(hub):
     with editing(hub) as page:
         start = model(page)

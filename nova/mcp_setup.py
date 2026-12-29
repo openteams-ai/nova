@@ -41,7 +41,8 @@ CHANGE_PROPS = {"kind": KIND_PROP, "id": ID_PROP,
                 "ops": {"type": "array", "items": {"type": "object"},
                         "description": "structural operations, each {op, ...} (see config_ops: add_field, "
                                        "remove_field, set_field, add_choice, remove_choice, add_state, set_state, "
-                                       "add_work, add_edge, set_edge, remove_edge, add_move, set_key)"},
+                                       "add_work, add_edge, set_edge, remove_edge, add_move, set_key). "
+                                       "A state in which the work on a record is finished says terminal: true"},
                 "text": {"type": "string", "description": "the whole definition as JSON, instead of ops"},
                 "based_on": {"type": "integer", "minimum": 1,
                              "description": "a version still waiting for approval, to build on instead of the one in force"}}

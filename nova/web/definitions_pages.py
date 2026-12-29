@@ -932,13 +932,15 @@ class DefinitionPages:
         saved = known.get(did) if did else None
         workflow_moves = [t for t in (saved.lifecycle or {}).get("transition", []) if t.get("by") == "workflow"] \
             if saved is not None and saved.lifecycle else []
+        walked = {x for t in workflow_moves for x in (*t["from"], t["to"])}  # its workflow says where the work is finished in these
+        finished = {x: x in saved.lifecycle["terminal"] and x not in saved.lifecycle["unmarked"] for x in walked}
         classes = [(d["id"], d.get("name") or d["id"]) for d in hub.data_classes()]
         under = saved if saved is not None and saved.lifecycle else parent  # the lifecycle a type under another has
         in_force = list((under.lifecycle or {}).get("transition", [])) if parent is not None and parent.lifecycle \
             and under is not None else []
         body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
                               problems=problems or [], note=note, notice=notice, ok=ok, focus=focus, labels=labels,
-                              parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force,
+                              parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force, finished=finished,
                               above=schema.fields_above(doc, parent), spaces=hub.space_types(),
                               kinds_of=lambda ups: [t for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None
                                                     and any(rt.is_a(up) for up in ups)])
@@ -1162,6 +1164,8 @@ def doc_from_form(f: dict, parent_of=None) -> dict:
             lc_rows.append({"label": s("nr.move"), **({"drop": True} if s("nr.how") == "drop" else {"by": "workflow"})})
         if lc_rows:
             lc["transition"] = lc_rows
+        if _many(f, "lc.terminal"):
+            lc["terminal"] = _many(f, "lc.terminal")
         for k, v in _json(_one(f, "lc.more")).items():
             lc.setdefault(k, v)
         if lc:
@@ -1649,9 +1653,9 @@ def more_hidden(name: str, d: dict, keys) -> str:
 
 
 def _ends_note(ends: list[str]) -> str:
-    return (f'<p class="muted" id="b-lc-final">End states: {", ".join(f"<b>{e(x)}</b>" for x in ends)}. No move leaves '
-            f'{"it" if len(ends) == 1 else "them"}, so {"it is" if len(ends) == 1 else "they are"} final: nothing '
-            f'starts after.</p>')
+    one = len(ends) == 1
+    return (f'<p class="muted" id="b-lc-ends">No move leaves {" or ".join(f"<b>{e(x)}</b>" for x in ends)}. Tick {"it" if one else "them"} in '
+            f'Finished in when the work on a record is finished there, or add a move out.</p>')
 
 
 def _move_words(t: dict) -> str:
@@ -1671,7 +1675,7 @@ def _move_words(t: dict) -> str:
                     if t.get("from") else "")
 
 
-def _narrowing_form(parent, parent_words, lc, in_force, own_note, errs, at, err, select, btn, more) -> str:
+def _narrowing_form(parent, parent_words, lc, in_force, own_note, errs, at, err, select, btn, more, chips) -> str:
     """The lifecycle of a type under another: the states, and the moves, are its parent's; what it says is which of
     those moves it narrows. Each row of its own text is kept exactly as it is (a move its workflow makes with its
     checks included), whatever the form does not understand."""
@@ -1682,13 +1686,17 @@ def _narrowing_form(parent, parent_words, lc, in_force, own_note, errs, at, err,
     moves = [t for t in lc.get("transition") or [] if isinstance(t, dict)]
     said = {t.get("label") for t in moves}
     states = [str(x) for x in parent.states()]
-    ends = no_move_leaves(states, in_force or [], (parent.lifecycle or {}).get("final") or []) if in_force else []
+    plc = parent.lifecycle or {}
+    theirs, own = [x for x in plc.get("terminal") or [] if x not in plc["unmarked"]], [str(x) for x in lc.get("terminal") or []]
+    ends = [x for x in (no_move_leaves(states, in_force, plc.get("final") or []) if in_force else []) if x not in {*theirs, *own}]
     out = [f'<fieldset class="fb-lc fb-narrow"{at("b-lc")}><legend class="visually-hidden">Lifecycle</legend>{err("b-lc")}'
            f'<input type="hidden" name="lc.on" value="1"><input type="hidden" name="lc.narrow" value="1">'
            f'<p>Its lifecycle is {e(parent_words)}&#39;s, read only here: the states '
-           + ", ".join(f"<b>{e(x)}</b>" + (" (final)" if x in ends else "") for x in states)
+           + ", ".join(f"<b>{e(x)}</b>" + (" (finished)" if x in {*theirs, *own} else "") for x in states)
            + f'. A type under it narrows its moves, never changes them.</p>',
-           own_note, more("lc.more", lc, ("transition",)), '</fieldset>']
+           chips("b-lc-terminal", "lc.terminal", "Finished in too", [(x, x) for x in states if x not in theirs or x in own], own,
+                 help_=f"Other states in which the work on one of these records is finished, beside {parent_words}'s."),
+           own_note, more("lc.more", lc, ("transition", "terminal")), '</fieldset>']
     if ends:
         out.insert(-1, _ends_note(ends))
     out.append(f'<h3 class="fb-h3" id="b-lc-trans">Moves it narrows</h3>'
@@ -1739,12 +1747,13 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
 
 
 def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
-                   parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None, spaces=()) -> str:
+                   parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None, spaces=(), finished=None) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
     it extends, when that is one of the organization's (its lifecycle is its own: the form edits only the moves it
     narrows). ``above``: the fields it has without writing them (``schema.fields_above``), which are listed, each with a
     button to change it for this type, and may be ticked wherever a field is named. ``kinds_of``: which of ``types`` stand where
-    one of some types is asked for. ``spaces``: those of ``types`` whose records are spaces."""
+    one of some types is asked for. ``spaces``: those of ``types`` whose records are spaces. ``finished``: for each state its
+    workflow in force has, whether that says the work is finished there."""
     fields = [x for x in doc.get("field") or [] if isinstance(x, dict)]
     names = [str(x.get("name", "")) for x in fields]
     parent_words = str((labels or {}).get(parent.id) or parent.id) if parent is not None else ""
@@ -2157,15 +2166,18 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                     f'listed here are the ones people make by hand.</p>')
     if narrow:
         form.append(_narrowing_form(parent, parent_words, lc or {}, in_force_moves, own_note, errs, at, err, select, btn,
-                                    more))
+                                    more, chips))
     elif lc is None:
         form.append('<p class="muted">No lifecycle: its records have no states to move through.</p>'
                     '<div class="actions">' + btn("add-lifecycle", "Add a lifecycle", cls="secondary") + '</div>')
     else:
         moves = [t for t in lc.get("transition") or [] if isinstance(t, dict)]
-        ends = no_move_leaves(states, [*moves, *workflow_moves], lc.get("final") or []) if (moves or workflow_moves) else []
+        flow = finished or {}  # what its workflow says, beside what it marks itself
+        done = {*(str(x) for x in lc.get("terminal") or []), *(x for x, over in flow.items() if over)}
+        ends = [x for x in (no_move_leaves(states, [*moves, *workflow_moves], lc.get("final") or []) if (moves or workflow_moves) else [])
+                if x not in done and x not in flow]
         st_opts = [(x, x) for x in states]
-        st_chips = [(x, x + (" (final)" if x in ends else "")) for x in states]
+        st_chips = [(x, x + (" (finished)" if x in done else "")) for x in states]
         form.append(f'<fieldset class="fb-lc"{at("b-lc")}><legend class="visually-hidden">Lifecycle</legend>'
                     f'{err("b-lc")}<input type="hidden" name="lc.on" value="1"><div class="fb-grid">'
                     + select("b-lc-field", "lc.field", "State field", pick_opts, lcf,
@@ -2178,7 +2190,8 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                     + chips("b-lc-locked", "lc.locked", "Locked in", st_opts, lc.get("locked") or [],
                             help_="States in which people change nothing but the state.")
                     + chips("b-lc-terminal", "lc.terminal", "Finished in", st_opts, lc.get("terminal") or [],
-                            help_="States in which the work on a record is finished. One that no move leaves is ticked.")
+                            help_="States in which the work on a record is finished. One that no move leaves is ticked. A state of its workflow is "
+                                  "marked there.")
                     + more("lc.more", lc, LC_FORM) + '</fieldset>')
         if ends:
             form.append(_ends_note(ends))

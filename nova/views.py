@@ -260,6 +260,7 @@ from . import schema
 from . import views_access
 from . import views_calendar
 from . import views_query
+from .finished import Finished
 from .natural import natural_key
 from .workflows import DefinitionError
 from . import decimals
@@ -1212,6 +1213,9 @@ def where_of(f: dict, source: str | None = "records") -> str:
         path, op = str(r.get("path") or ""), r.get("op", "==")
         if not path:
             continue
+        if path == expr.WORK and op == "==" and r.get("value") in ("open", "finished"):
+            parts.append(f"{pre[:-1]} is {r['value']}")
+            continue
         if not PATH.fullmatch(path) or op not in OPS:
             raise DefinitionError([f"a filter cannot use {path!r} {op!r}"])
         left = pre + path
@@ -1616,10 +1620,11 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> 
         today = hub.engine.now().date().isoformat()
         rt = hub.record_type(w["type"])
         if w["where"]:  # a reference compared with a key or a title (``owner == 'ENX-12'``) matches the record it names
-            node = views_query.reference_words(hub, member, rt, expr.Parser(w["where"]).parse(), scope(ctx)) if rt else None
-            rows = [r for r in rows if (expr.evaluate(node, {"record": r, "row": r, "today": today, **scope(ctx)})
-                                        if node is not None else
-                                        expr.holds(w["where"], {"record": r, "row": r, "today": today, **scope(ctx)}))]
+            node = expr.Parser(w["where"]).parse()
+            node = views_query.reference_words(hub, member, rt, node, scope(ctx)) if rt else node
+            work = Finished(hub, member, {r["resourceType"]: 1 for r in rows if r.get("resourceType")}) if expr.asks_work(node) else None
+            read = ((r, {**r, expr.WORK: work.of(r)} if work else r) for r in rows)
+            rows = [r for r, said in read if expr.evaluate(node, {"record": said, "row": said, "today": today, **scope(ctx)})]
         rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         if acting.reads_as_model(member):  # an agent is given a kept-outside page's text framed, in a list as on the page
             from . import keep
