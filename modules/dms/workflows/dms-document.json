@@ -183,14 +183,22 @@
       "label": "Send for review",
       "from": "draft",
       "to": "review",
-      "gates": [{"gate": "dms-agent-changes-settled"}]
+      "gates": [
+        {
+          "gate": "dms-agent-changes-settled"
+        }
+      ]
     },
     {
       "id": "approve",
       "label": "Approve",
       "from": "review",
       "to": "released",
-      "gates": [{"gate": "dms-agent-changes-settled"}],
+      "gates": [
+        {
+          "gate": "dms-agent-changes-settled"
+        }
+      ],
       "do": [
         {
           "remark": "a first issue is revision 1; a document that has a number keeps it (each later one is numbered when opened)",

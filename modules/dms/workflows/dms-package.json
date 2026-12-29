@@ -141,14 +141,22 @@
       "label": "Send for review",
       "from": "drafting",
       "to": "review",
-      "gates": [{"gate": "dms-agent-changes-settled"}]
+      "gates": [
+        {
+          "gate": "dms-agent-changes-settled"
+        }
+      ]
     },
     {
       "id": "approve",
       "label": "Approve",
       "from": "review",
       "to": "approved",
-      "gates": [{"gate": "dms-agent-changes-settled"}]
+      "gates": [
+        {
+          "gate": "dms-agent-changes-settled"
+        }
+      ]
     },
     {
       "remark": "to: the next pass is the next run's",
