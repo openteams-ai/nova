@@ -7700,6 +7700,7 @@ border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;ani
 /* the mark of work an agent or an automation has (web/holder.py, agent_work_mark): it turns only while queued or worked on */
 .aw-mark .jr-spin{margin-right:4px}
 .c-asked{margin:0 0 12px}
+.agent-queue h3 .count{font-weight:400;color:var(--subtle)}.agent-queue .aq-rows>li{padding:4px 0}
 .aw-still{width:14px;height:14px;margin-right:4px;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .aw-done .aw-still{color:var(--success-icon)}.aw-failed .aw-still{color:var(--danger-icon)}
 .aw-passed .aw-still,.aw-no-worker .aw-still{color:var(--subtle)}
