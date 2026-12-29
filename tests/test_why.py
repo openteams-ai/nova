@@ -20,6 +20,8 @@ from test_by_space import DESK, all_of, joins, quote, space, specification, two 
 from test_kept_in_a_place import places, words  # noqa: F401 - places is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who limits a record does it on a page of Nova's
+
 
 def asked(h, base, who: str, ref_: str, person: str = "", status: int = 200) -> str:
     """What the page says to ``who`` of what ``person`` may do with the record, as words."""

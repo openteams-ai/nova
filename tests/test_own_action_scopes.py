@@ -153,7 +153,7 @@ def _leaves(h):
     return start
 
 
-def test_what_an_action_makes_from_a_limited_record_is_under_the_same_limits(yard):  # noqa: F811
+def test_what_an_action_makes_from_a_limited_record_is_under_the_same_limits(yard, at_a_page):  # noqa: F811
     """Each of them, its own and every one above it: the leaf is kept in a folder that is limited, and sits under a leaf that has a limit too."""
     h, at = yard
     start = _leaves(h)
@@ -178,7 +178,7 @@ def test_what_an_action_makes_from_a_limited_record_is_under_the_same_limits(yar
     assert step(mine, at=at["level 1"], under=up)["state"] == "failed" and step(mine, at=at["level 1"], under=mine)["state"] == "done"
 
 
-def test_what_an_action_is_given_from_several_limited_records_stays_under_each_of_their_limits(yard):  # noqa: F811
+def test_what_an_action_is_given_from_several_limited_records_stays_under_each_of_their_limits(yard, at_a_page):  # noqa: F811
     """The leaf it works on is open to all; what it is given an earlier step took from one that is in a limited folder, and from one that is
     limited itself. It may say that under both limits alone, and on its own leaf not at all."""
     h, at = yard
@@ -211,7 +211,7 @@ def test_what_an_action_is_given_from_several_limited_records_stays_under_each_o
     assert step(text=words, on="set")["state"] == "done"
 
 
-def test_a_limit_holds_for_what_an_action_read_before_it_was_set_or_the_record_moved(yard):  # noqa: F811
+def test_a_limit_holds_for_what_an_action_read_before_it_was_set_or_the_record_moved(yard, at_a_page):  # noqa: F811
     h, at = yard
     start = _leaves(h)
     h.jobs_async = True

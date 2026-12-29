@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from nova import visibility
+from nova import acting, visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.limits import SEE
 from nova.mentions import mentions_of
@@ -436,7 +436,8 @@ def test_the_work_about_a_record_says_nothing_to_an_agent_of_one_that_a_limit_ke
         ctx = hub.engine.context(agent, item["id"])["context"]
         return {r.get("title") for r in ctx["record:workshop-service"] if r["resourceType"] == "Job"}, "withheld" in ctx
     assert given() == ({"Visit Ellen", "Call Ellen"}, False)
-    hub.set_limit(amara, f"Job/{there['id']}", SEE, people=["amara"], why="Not yet")
+    with acting.at_a_page(amara):
+        hub.set_limit(amara, f"Job/{there['id']}", SEE, people=["amara"], why="Not yet")
     assert given() == ({"Visit Ellen"}, False)
 
 

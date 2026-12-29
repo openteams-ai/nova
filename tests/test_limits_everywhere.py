@@ -55,7 +55,10 @@ class Yard:
         self.hub, self.at, self.kept, self.blobs = hub, {}, {}, []
 
     def by(self, who: str, what: str, *args, **more):
-        return getattr(self.hub, what)(M(self.hub, who), *args, **more)
+        """What somebody does on a page of Nova's (whoever limits a record has to be there)."""
+        me = M(self.hub, who)
+        with acting.at_a_page(me):
+            return getattr(self.hub, what)(me, *args, **more)
 
     def written(self, title: str, at: str) -> str:
         """A document with a file, by Sam."""

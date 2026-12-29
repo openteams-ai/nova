@@ -7,6 +7,7 @@ import pytest
 
 from conftest import M
 from dmstree import ref
+from nova import acting
 from nova import permission_lines as lines
 from nova import specifications
 from nova.access_edit import ACTIONS, LISTS
@@ -54,7 +55,8 @@ def test_the_page_says_who_may_limit_each_type_and_a_line_says_it_in_a_list(two)
     shop = space(h, "The shop", approve(h, spec))
     here, there = quote(h, "jo", shop, "In the shop"), quote(h, "sam", two[1], "In the yard")
     assert limits_it(h, "jo", here) and not limits_it(h, "rana", here) and not limits_it(h, "sam", there)
-    h.set_limit(M(h, "jo"), here, SEE, people=["jo"])
+    with acting.at_a_page(M(h, "jo")):
+        h.set_limit(M(h, "jo"), here, SEE, people=["jo"])
     assert h.kept_from(M(h, "rana"), here)
 
 

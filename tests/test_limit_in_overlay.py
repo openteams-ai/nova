@@ -5,6 +5,7 @@ import json
 import pytest
 
 from conftest import M
+from nova import acting
 from nova.hub import Hub
 from nova.limits import SEE
 from test_shipped_records import modules, the_yard, write  # noqa: F401 - modules: a fixture
@@ -42,7 +43,8 @@ def test_an_overlay_names_who_may_limit_a_schemes_records(tmp_path, modules):  #
     made = h.create_record(M(h, "lee"), "Checklist", {"name": "Before the tide"})
     r = f"Checklist/{made['id']}"
     assert on(h) == LEADS and h.may(M(h, "lee"), "limit", r) and not h.may(M(h, "ada"), "limit", r)
-    h.set_limit(M(h, "lee"), r, SEE, people=["lee"])
+    with acting.at_a_page(M(h, "lee")):
+        h.set_limit(M(h, "lee"), r, SEE, people=["lee"])
     assert h.kept_from(M(h, "ada"), r) and not any("limit" in w for w in h.access_warnings())
     say(folder, limit=[*LEADS, *HANDS])   # Ada is on it then, and edits none: it is the other list that is asked too
     upgraded(h)

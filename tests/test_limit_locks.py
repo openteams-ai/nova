@@ -13,6 +13,8 @@ from test_limits import may_limit
 from test_record_head import ask, words
 from yardspace import basins, view_of
 
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who limits a record does it on a page of Nova's
+
 LOCK = 'class="row-lock"'
 
 

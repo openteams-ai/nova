@@ -13,7 +13,8 @@ from nova.web.server import App
 from test_record_head import KEYS, UNTIL, menu, site, top, visit_run, words  # noqa: F401
 from test_record_on_a_phone import FAINT, SMALL
 from test_limits import may_limit
-from test_web import token
+
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who limits a record does it on a page of Nova's
 
 
 @pytest.fixture()
@@ -33,8 +34,8 @@ def on(hub, at, kind=SEE):
 
 
 def ask(hub, method, path, who="rana", form=()):
-    """(status, where it sends the browser, the page): a field may be there more than once."""
-    head = {"authorization": f"Bearer {token(hub, who)}", "content-type": "application/x-www-form-urlencoded"}
+    """(status, where it sends the browser, the page), for ``who`` signed in there: a field may be there more than once."""
+    head = {"cookie": f"nova_session={hub.start_session(M(hub, who))}", "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded"}
     code, got, page = App(hub, dev=False).handle(method, path, head, urllib.parse.urlencode(list(form)).encode())
     return code, got.get("Location") or got.get("X-Redirect") or "", page.decode()
 

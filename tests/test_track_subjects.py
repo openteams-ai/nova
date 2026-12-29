@@ -10,6 +10,7 @@ import pytest
 
 from conftest import M, run_on
 from dmstree import doc, open_run, ref
+from nova import acting
 from nova.limits import SEE
 from nova.live import live_of
 from nova.visibility import Viewer
@@ -22,7 +23,8 @@ TITLE = "Zephyr at the top"
 
 
 def _limited(h, at):
-    h.set_limit(M(h, "sam"), at["top"], SEE, people=["sam"], why="Not agreed yet")
+    with acting.at_a_page(M(h, "sam")):
+        h.set_limit(M(h, "sam"), at["top"], SEE, people=["sam"], why="Not agreed yet")
 
 
 def _private(h, at):

@@ -4,6 +4,7 @@ import pytest
 
 from conftest import M, tree_org
 from dmstree import doc, folder, ref, space
+from nova import acting
 from nova.limits import CHANGE, SEE
 from nova.web.server import App
 from test_limits import may_limit
@@ -18,14 +19,17 @@ def shut(hub):
     tree_org(hub)
     may_limit(hub, "Document", "document-author")
     at = ref(doc(hub, "sam", "Zephyr", ref(folder(hub, "rana", "Contracts", ref(space(hub, "Website"))))))
-    hub.set_limit(M(hub, "sam"), at, SEE, ["sam", "liam"], why="The Zephyr lease")
+    with acting.at_a_page(M(hub, "sam")):
+        hub.set_limit(M(hub, "sam"), at, SEE, ["sam", "liam"], why="The Zephyr lease")
     for who in ("sam", "liam"):
         hub.set_status(M(hub, "rana"), who, "disabled", stop="all")
     return at
 
 
 def put(hub, at, who="rana", **more):
-    return ask(hub, "POST", PAGE, {"ref": at, "kind": SEE, "person": "jo", "why": "Both have left", **more}, who)
+    """What the page's form sends, signed in there as a person is and not with a token."""
+    return ask(hub, "POST", PAGE, {"ref": at, "kind": SEE, "person": "jo", "why": "Both have left", **more}, who, authorization="",
+               cookie=f"nova_session={hub.start_session(M(hub, who))}", **{"sec-fetch-site": "same-origin"})
 
 
 def test_the_owner_finds_it_in_settings_by_its_key_and_never_by_its_title(hub, shut):
@@ -72,7 +76,8 @@ def test_one_that_somebody_can_open_again_is_refused_above_the_list(hub, shut):
 
 
 def test_a_limit_on_changing_says_change(hub, shut):
-    hub.open_limit(M(hub, "rana"), shut, SEE, "jo", "Both have left")
+    with acting.at_a_page(M(hub, "rana")):
+        hub.open_limit(M(hub, "rana"), shut, SEE, "jo", "Both have left")
     hub.db.records.update({"_id": shut}, {"$set": {f"limits.{CHANGE}": hub.db.records.get(shut)["limits"][SEE] | {"people": ["sam"]}}})
     said = words(ask(hub, "GET", PAGE, who="rana")[2].split("<main", 1)[1])
     assert "may change it" in said and "Who is to change it" in said and "may see it" not in said
