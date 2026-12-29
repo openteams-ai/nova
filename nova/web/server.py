@@ -166,6 +166,7 @@ from .module_pages import ModulePages
 from .record_head import RecordHead
 from .record_details import RecordDetails
 from .record_held import RecordHeld
+from .panel import PanelPages
 from .setup_make import SetupMake
 from .sidebar_types import SidebarTypes
 from .state_menu import StateMenu
@@ -216,7 +217,12 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+# the column is as far down as the last page left it before it is seen (outline_assets.py keeps it)
+SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.top");if(t&&document.querySelector("#side .ot-panel"))'
+            'document.getElementById("side").scrollTop=t}catch(e){}})()</script>')
+
+
+class App(SetupMake, PanelPages, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PermissionPages, UsedPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -375,6 +381,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         self.why_routes(R)
         self.org_key_routes(R)
         self.space_list_routes(R)
+        self.panel_routes(R)
         self.deletion_routes(R)
         self.shipped_routes(R)
         self.view_routes(R)
@@ -1688,6 +1695,9 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                 + '</div></div>')
 
     def _nav_path(self, req, me) -> str:
+        return self._space_path(me, self._whole_path(req, me))
+
+    def _whole_path(self, req, me) -> str:
         """The page the sidebar lights a link for: a part's page (an allergy, a visit's note) is lit as its owner's,
         up to the first owner that is not itself a part."""
         path = req["path"]
@@ -1706,7 +1716,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             if not owner or not schema.REF_TEXT.fullmatch(owner):
                 break
             path = self.record_href(owner)
-        return self._space_path(me, path)
+        return path
 
     def _space_path(self, me, path: str) -> str:
         """A record that lives in a space's tree (a folder, a document) is lit as its space's type when that
@@ -1801,7 +1811,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         """The first column of every page: its links (``name`` is said to a screen reader), then the law line."""
         legal = self._legal_html()
         return (f'<aside class="side" id="side"><nav aria-label="{e(name)}">{"".join(parts)}</nav>'
-                + (f'<p class="legal">{legal}</p>' if legal else "") + "</aside>")
+                + (f'<p class="legal">{legal}</p>' if legal else "") + "</aside>" + SIDE_TOP)
 
     def _has_own(self) -> bool:
         """Whether the organization has something of its own to show: it was set up from an overlay that brings modules or definitions, or
@@ -1843,14 +1853,11 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             org.append(nav("/schedule", "Schedule", "calendar"))
         if org:  # a heading only when it has links under it
             parts += ['<div class="sec">Organization</div>', *org]
-        shorts = self.shortcuts(me) if begun or self._modules_added() else []
+        shorts = [t for t in self.shortcuts(me) if t not in self.hub.space_types()] if begun or self._modules_added() else []
+        if me:
+            parts.append(self.panel_html(req, me))
         if shorts:  # the record types the pack and its modules work in most, under a heading of their own
-            parts.append('<div class="sec">Records</div>')
-        rows = [(t, nav(f"/records/{t}", self.hub.record_type(t).plural, "records")) for t in shorts]
-        if me and self.hub.setup_type() is not None and self._may_read(me, SETUP_TYPE):   # beside the list of the other spaces
-            at = next((n for n, (t, _) in enumerate(rows, 1) if t in self.hub.space_types()), None)
-            rows.insert(at or 0, (SETUP_TYPE, ("" if at else '<div class="sec">Spaces</div>' if not rows else "") + f'<div class="nav-row">{nav(setup, "Setup", "setup")}{self.setup_plus(me)}</div>'))
-        parts += [link for _, link in rows]
+            parts += ['<div class="sec">Records</div>', *(nav(f"/records/{t}", self.hub.record_type(t).plural, "records") for t in shorts)]
         if begun:
             parts.append(nav("/records", "All records", "records"))
         views = self._sidebar_views(me) if shorts or begun else []

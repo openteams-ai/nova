@@ -89,9 +89,9 @@ class SetupMake:
             f'<li><a href="{e(x["href"])}"{"" if x["page"] else " data-modal"}><b>{e(schema.sentence(x["name"]))}</b>'
             f'<span class="muted">{e(x["summary"] or "")}</span></a></li>' for x in rows) + "</ul>" if rows else ""
 
-    def setup_plus(self, me) -> str:
-        """The "+" beside Setup in the sidebar."""
-        return (f'<a class="nav-plus" href="/start?in=setup" data-modal title="New in Setup" aria-label="New in Setup">{PLUS}</a>'
+    def setup_plus_row(self, me) -> str:
+        """The "+" beside Setup in the left panel."""
+        return (f'<span class="ot-add"><a class="ot-plus" href="/start?in=setup" data-modal title="New in Setup" aria-label="New in Setup">{PLUS}</a></span>'
                 if self.setup_makes(me) else "")
 
     def then_approved(self, me, before: str = "the organization uses it") -> str:

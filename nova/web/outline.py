@@ -141,6 +141,7 @@ class Tree:
     the nodes above it open (and it too, when it holds some); ``adds``: given a node, the ways to make a record in it
     (``(words, address)``), drawn as one "+" menu on the row that has any; ``opened``: references open whether or not the
     current one is under them."""
+    picks = True   # a row has a box to select it with others, where it may be moved
 
     def __init__(self, pages, nodes: list[dict], *, current: str | None = None, adds=None, opened: tuple = (),
                  me=None):
@@ -261,7 +262,11 @@ class Tree:
                 f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{drag}{tip}'
                 f'{" aria-current=page" if here else ""}><svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">'
                 f'{ICON[kind]}</svg>{key}<span class="ot-title">{e(title)}</span></a>'
-                f'{_dot(pages, rec, rt, self.stops.get(node['ref']), always=bool(rt is not None and rt.package))}{_hold_mark(gov)}{pages.lock_beside(self.limits, node["ref"], under)}{count}</{tag}>')
+                f'{self.dot(node, rt)}{_hold_mark(gov)}{pages.lock_beside(self.limits, node["ref"], under)}{count}</{tag}>')
+
+    def dot(self, node: dict, rt) -> str:
+        """The state of a row's record, where it helps (``_dot``)."""
+        return _dot(self.pages, node["rec"], rt, self.stops.get(node["ref"]), always=bool(rt is not None and rt.package))
 
     def plus(self, node: dict) -> str:
         """The row's "+": one small menu of what may be made in this node, beside (not inside) the row, so the row's own
@@ -285,7 +290,7 @@ class Tree:
         if not move and not self.orderable(node, gov, under):
             return f'<span class="ot-tools">{put}</span>' if put else ""
         name = e(self.hub.title(node["rec"]))
-        pick = f'<input type="checkbox" class="ot-pick" data-pick="{e(node["ref"])}" aria-label="Select {name}">' if move else ""
+        pick = f'<input type="checkbox" class="ot-pick" data-pick="{e(node["ref"])}" aria-label="Select {name}">' if move and self.picks else ""
         tip, said = ("Move to…", f"Move {name} to…") if move else ("Move up or down", f"Move {name} up or down")
         return (f'<span class="ot-tools">{pick}<button type="button" class="ot-moveto" data-moveto="{e(node["ref"])}" '
                 f'title="{tip}" aria-label="{said}"><svg viewBox="0 0 24 24" aria-hidden="true">'

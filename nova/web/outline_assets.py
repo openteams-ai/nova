@@ -168,6 +168,59 @@ dialog.ot-picker::backdrop{background:rgba(0,0,0,.35)}
 @media (hover:none){.otree .ot-tools{opacity:1}}
 .ot-still .ot-chev::before{transition:none}
 @media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
+/* ---- the left panel (nova/web/panel.py): the same tree, one line to a row, quiet. A key, a count and the headings' lines are not in it: a name is
+   what one looks for, and its tooltip has the rest */
+.side .ot-panel{margin-top:12px;font-size:14px}
+.side .ot-panel>.ot-bar{position:static;display:flex;align-items:center;justify-content:flex-start;gap:2px;margin:0;padding:0 4px 2px 12px;min-height:28px;background:none}
+.ot-panel .ot-sum{flex:1 1 auto;min-width:0}.side .ot-panel .ot-sum a{color:inherit}
+.ot-headplus{display:flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:var(--radius-sm);background:none;
+color:var(--subtle);cursor:pointer}
+.ot-headplus svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ot-headplus:hover{background:var(--neutral);color:var(--fg);text-decoration:none}
+.ot-headplus:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ot-panel button.ot-headplus{opacity:0}.ot-panel>.ot-bar:hover button.ot-headplus,.ot-panel button.ot-headplus:focus-visible{opacity:1}
+/* with no pointer there is no hover: the "+" stays, and a record is moved from its own page */
+@media (hover:none){.ot-panel button.ot-headplus{opacity:1}.ot-panel .ot-tools{display:none}.ot-panel .ot-row::after{display:block!important;--room:var(--ot-plus)!important}}
+.ot-panel .ot-top>.ot-node+.ot-node{margin-top:0}
+.ot-panel .ot-row,.ot-panel .ot-space>details>summary.ot-row{min-height:28px;padding:0 4px 0 0}
+.ot-panel .ot-space>details>summary.ot-row{min-height:32px}
+.ot-panel .ot-name{padding:3px 4px;flex:1 1 auto}
+.ot-panel .ot-grip{display:none}.ot-panel .ot-plus,.ot-panel .ot-moveto,.ot-panel .ot-away{background:none;box-shadow:none}
+.ot-panel :is(.ot-plus,.ot-moveto,.ot-away):hover{background:var(--neutral);color:var(--fg)}.ot-panel .ot-tools{gap:2px;right:28px}
+/* a name has the whole line until the pointer or the keyboard is on it: then it is shortened to the buttons, never under them */
+.ot-panel .ot-node:has(>.ot-tools>*){--ot-move:56px}.ot-panel .ot-node:has(>.ot-tools>.ot-moveto~.ot-away){--ot-move:82px}.ot-panel .ot-node:has(>.ot-add){--ot-plus:28px}
+.ot-panel .ot-row::after{display:none;--room:max(var(--ot-plus),var(--ot-move))}
+.ot-panel .ot-node:has(>details>summary.ot-row:hover,>details>summary.ot-row:focus-within,>.ot-row:hover,>.ot-row:focus-within,>.ot-add:hover,>.ot-add:focus-within,>.ot-add[open],>.ot-tools:hover,>.ot-tools:focus-within)>details>summary.ot-row::after,
+.ot-panel .ot-node:has(>.ot-row:hover,>.ot-row:focus-within,>.ot-add:hover,>.ot-add:focus-within,>.ot-add[open],>.ot-tools:hover,>.ot-tools:focus-within)>.ot-row::after{display:block}
+.ot-panel .ot-row:focus-within .ot-dot,.ot-panel .ot-row:hover .ot-dot{margin-right:0}
+.side .ot-panel a.ot-name{color:var(--subtle)}.side .ot-panel .ot-space>details>summary a.ot-name,.side .ot-panel .ot-row:hover a.ot-name{color:var(--fg)}
+.side .ot-panel a[aria-current=page]{background:none;box-shadow:none;color:var(--selected-fg);font-weight:inherit}
+.ot-panel .ot-title{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.ot-panel .ot-name .key{display:none}
+.ot-panel .ot-node.ot-space>details>summary .ot-title{font-weight:600}
+.ot-panel .ot-line .ot-ico{color:var(--subtlest)}
+.ot-panel .ot-dot{width:7px;height:7px;margin:0 4px 0 0}
+.ot-panel .ot-add,.ot-panel .ot-tools{height:28px}.ot-panel .ot-space>.ot-add{height:32px}
+.ot-panel .ot-sec>ul.ot-list{margin:0;padding:0;border:0}
+.ot-head{display:block;padding:8px 4px 2px 20px;font-size:11px;line-height:16px;font-weight:600;color:var(--subtlest)}
+.ot-panel .ot-sec:first-child .ot-head{padding-top:2px}
+.ot-panel ul[data-lazy]{min-height:4px}
+.ot-panel .ot-empty{padding:4px 8px 4px 20px;font-size:13px}
+.side .ot-panel .ot-more a{padding:3px 4px 3px 20px;font-size:13px;color:var(--subtlest)}
+.ot-again{background:none;border:0;padding:0;font:inherit;color:var(--link,var(--brand));cursor:pointer;text-decoration:underline}
+/* collapsed, it is a tile for each space, with the first letters of its name: nothing opens in a strip of icons */
+html.side-icons .side .ot-panel{margin-top:0;container-type:normal}
+html.side-icons .side .ot-panel>.ot-bar{display:block;min-height:0;height:1px;margin:8px 8px;padding:0;overflow:hidden;background:var(--border)}
+html.side-icons .ot-panel>.ot-bar>*,html.side-icons .ot-panel details[data-id]>ul,html.side-icons .ot-panel .ot-chev,html.side-icons .ot-panel .ot-add,html.side-icons .ot-panel .ot-more,
+html.side-icons .ot-panel .ot-row>:not(.ot-name){display:none}
+html.side-icons .ot-panel .ot-row,html.side-icons .ot-panel .ot-space>details>summary.ot-row{display:block;padding:0;min-height:0}
+html.side-icons .ot-panel .ot-row::after{display:none}
+html.side-icons .side .ot-panel a.ot-name{position:relative;display:flex;justify-content:center;padding:10px 0;font-size:0}
+html.side-icons .ot-panel .ot-ico{width:20px;height:20px}
+html.side-icons .ot-panel .ot-title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+html.side-icons .ot-panel a.ot-name:hover .ot-title,html.side-icons .ot-panel a.ot-name:focus-visible .ot-title{position:fixed;left:60px;top:auto;width:auto;height:auto;clip:auto;
+overflow:visible;margin-top:2px;padding:4px 8px;font-size:var(--fs-2);line-height:20px;font-weight:500;color:var(--fg);background:var(--raised);border:1px solid var(--border-bold);
+border-radius:var(--radius-md);box-shadow:var(--shadow-raised);z-index:30;text-decoration:none}
 """
 
 OUTLINE_JS = r"""
@@ -179,8 +232,10 @@ OUTLINE_JS = r"""
     const key = "nova.tree:" + (NovaPfx.prefix || "") + ":" + (tree.dataset.tree || "");
     const nodes = () => Array.from(tree.querySelectorAll("details[data-id]"));
     let mute = false, saving = 0;
-    const read = () => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (_) { return null; } };
+    const kept = tree.dataset.kept !== undefined;   // the left panel (panel.py): what is open is kept with the person's account, and what is in a closed line is read as it is opened
+    const read = () => { if (kept) return null; try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (_) { return null; } };
     const save = () => {
+      if (kept) return;
       clearTimeout(saving);
       saving = setTimeout(() => {
         try { localStorage.setItem(key, JSON.stringify(nodes().filter((d) => d.open).map((d) => d.dataset.id))); } catch (_) { /* private window */ }
@@ -189,6 +244,7 @@ OUTLINE_JS = r"""
     const was = read();
     if (was) { const set = new Set(was); nodes().forEach((d) => { if (!d.hasAttribute("open")) d.open = set.has(d.dataset.id); }); }
     tree.addEventListener("toggle", () => { if (!mute) save(); }, true);
+    if (kept) keeping(tree, () => fit());
     tree.querySelectorAll("[data-ot]").forEach((b) => b.addEventListener("click", () => {
       const all = b.dataset.ot === "expand";
       nodes().forEach((d) => { d.open = all; });
@@ -203,7 +259,7 @@ OUTLINE_JS = r"""
     const detail = (a) => { const li = a.closest("li"); return li && li.firstElementChild && li.firstElementChild.tagName === "DETAILS" ? li.firstElementChild : null; };
     const parentLink = (a) => { const d = a.closest("ul").closest("details[data-id]"); return d ? d.querySelector("a.ot-name") : null; };
     let stop = tree.querySelector("a.ot-name[aria-current]") || tree.querySelector("a.ot-name");
-    const plus = (a) => { const li = a && a.closest("li"); return li ? li.querySelector(":scope > .ot-add > summary") : null; };
+    const plus = (a) => { const li = a && a.closest("li"); return li ? li.querySelector(":scope > .ot-add > summary, :scope > .ot-add > a") : null; };
     const tools = (a) => { const li = a && a.closest("li"); return li ? Array.from(li.querySelectorAll(":scope > .ot-tools > :not(form), :scope > .ot-tools > form > button")) : []; };
     const mark = (a) => {   // the tab stop: the row's link, and after it that row's box, "Move to…" and what puts it aside, then its "+"
       const p = plus(stop); if (p) p.tabIndex = -1;
@@ -214,8 +270,9 @@ OUTLINE_JS = r"""
       tools(a).forEach((t) => { t.tabIndex = 0; });
     };
     function fit() {   // the tab stop is on a link that can be seen
+      tree.querySelectorAll("a.ot-name[data-order]").forEach((a) => a.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown"));
       links().forEach((a) => { a.tabIndex = -1; });
-      tree.querySelectorAll("summary, .ot-tools > :not(form), .ot-tools > form > button").forEach((s) => { s.tabIndex = -1; });
+      tree.querySelectorAll("summary, .ot-add > a, .ot-tools > :not(form), .ot-tools > form > button").forEach((s) => { s.tabIndex = -1; });
       if (stop && !shown(stop)) { let up = parentLink(stop); while (up && !shown(up)) up = parentLink(up); stop = up || links()[0]; }
       if (stop) { stop.tabIndex = 0; const q = plus(stop); if (q) q.tabIndex = 0; tools(stop).forEach((t) => { t.tabIndex = 0; }); }
     }
@@ -229,7 +286,6 @@ OUTLINE_JS = r"""
     tree.addEventListener("toggle", fit, true);   // open or shut is the <details>' own state: no tree roles to keep in step
     tree.addEventListener("focusin", (ev) => { if (ev.target.matches && ev.target.matches("a.ot-name")) mark(ev.target); });
     const mover = dragging(tree);
-    tree.querySelectorAll("a.ot-name[data-order]").forEach((a) => a.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown"));
     tree.addEventListener("keydown", (ev) => {
       const a = ev.target;
       if (!a.matches || !a.matches("a.ot-name") || ev.ctrlKey || ev.metaKey) return;
@@ -250,6 +306,64 @@ OUTLINE_JS = r"""
       ev.preventDefault();
       if (to) to.focus();
     });
+  }
+  // The left panel (panel.py). A line drawn closed holds only the way to its page (ul[data-lazy]): what is under it is asked for as it is
+  // opened. What is opened and folded is sent a moment later, together, and as the page is left at the latest; so is what the page
+  // opened by itself, the way to its own record (data-now), so that the next page is drawn as this one is.
+  function keeping(tree, drawn) {
+    const boxes = (root) => Array.from(root.querySelectorAll("details[data-id]"));
+    const known = new WeakMap(), queued = { open: new Set(), shut: new Set() };
+    let timer = 0;
+    const flush = () => {
+      clearTimeout(timer);
+      const body = { open: Array.from(queued.open), shut: Array.from(queued.shut) };
+      if (!body.open.length && !body.shut.length) return Promise.resolve();
+      queued.open.clear(); queued.shut.clear();
+      return fetch("/api/panel", { method: "POST", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => { /* it is drawn as it was, next time */ });
+    };
+    const say = (d) => {
+      const [to, from] = d.open ? ["open", "shut"] : ["shut", "open"];
+      queued[from].delete(d.dataset.id); queued[to].delete(d.dataset.id); queued[to].add(d.dataset.id);
+      clearTimeout(timer); timer = setTimeout(flush, 400);
+    };
+    const learn = (root) => {   // the lines as they are drawn: a toggle is told only when it is another state than this
+      boxes(root).forEach((d) => { known.set(d, d.open); if (d.dataset.now !== undefined) { delete d.dataset.now; say(d); } });
+      root.querySelectorAll("ul[data-lazy]").forEach((ul) => { ul.textContent = ""; });
+    };
+    async function fill(d) {
+      const ul = d.querySelector(":scope > ul[data-lazy]");
+      if (!ul || ul.getAttribute("aria-busy")) return;
+      ul.setAttribute("aria-busy", "true"); ul.textContent = "";
+      const line = (words) => { const li = document.createElement("li"); li.className = "ot-empty"; li.textContent = words; ul.replaceChildren(li); return li; };
+      const slow = setTimeout(() => line("Reading\u2026"), 400);
+      try {
+        const res = await fetch("/panel/in?node=" + encodeURIComponent(d.dataset.id), { credentials: "same-origin" });
+        if (!res.ok || res.redirected) throw new Error("not read");
+        const t = document.createElement("template"); t.innerHTML = await res.text();
+        const fresh = document.importNode(t.content, true).firstElementChild;
+        ul.replaceWith(fresh); learn(fresh);
+        if (window.PH && window.PH.wire) window.PH.wire(fresh);
+        drawn();
+      } catch (_) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "ot-again"; b.textContent = "Try again";
+        ul.removeAttribute("aria-busy"); line("It could not be read. ").append(b);
+        b.addEventListener("click", () => fill(d));
+      } finally { clearTimeout(slow); }
+    }
+    learn(tree);
+    tree.addEventListener("toggle", (ev) => {
+      const d = ev.target;
+      if (!d.matches || !d.matches("details[data-id]")) return;
+      if (d.open) fill(d);
+      if (known.get(d) === d.open) return;
+      known.set(d, d.open); say(d);
+    }, true);
+    window.addEventListener("pagehide", flush);
+    tree.settled = flush;
+    // as far down as the last page left it, unless the line this page is on would be out of sight (assets.py, inSight)
+    const side = tree.closest(".side"), here = tree.querySelector("a.ot-name[aria-current]");
+    if (side && window.NovaInSight) window.NovaInSight(side, here);
+    if (side) window.addEventListener("pagehide", () => { try { sessionStorage.setItem("nova.panel.top", String(side.scrollTop)); } catch (_) { /* private window */ } });
   }
   function menus() {   // the "+" of a row and the "+ New" of the column beside a record close on a choice, an outside click or Escape
     const open = () => Array.from(document.querySelectorAll("details.nav-new[open], details.ot-add[open]"));
@@ -353,6 +467,7 @@ OUTLINE_JS = r"""
     });
   }
   async function redraw(tree) {   // the tree drawn again by the server (the counts and the order are its)
+    if (tree.settled) await tree.settled();
     const trees = Array.from(document.querySelectorAll(".otree")), at = trees.indexOf(tree);
     try {
       const res = await fetch(location.href, { credentials: "same-origin" });
@@ -497,8 +612,8 @@ OUTLINE_JS = r"""
       arrange(src, { after: low ? refOf(linkIn(low)) : "", before: high ? refOf(linkIn(high)) : "" }, false);
     }
     async function move(refs, to, at) {   // each row moved and checked on its own (by the page, then by the server); what was refused is said. at: the records they go between there
-      const place = rows().find((r) => r.dataset.place === to);
-      if (!place) return;
+      const place = rows().find((r) => r.dataset.place === to);   // not drawn: a place picked in the dialog of the left panel, which the server judges
+      if (!place && tree.dataset.kept === undefined) return;
       const todo = [], refused = [];
       const order = movers();
       if (at) refs = refs.slice().sort((x, y) => order.indexOf(linkOf(x)) - order.indexOf(linkOf(y)));   // they keep the order they had
@@ -506,13 +621,13 @@ OUTLINE_JS = r"""
         const src = linkOf(ref);
         if (!src) continue;
         if (placeOf(src) === to) { if (at) todo.push(src); continue; }   // already there
-        const no = why(src, place);
+        const no = place ? why(src, place) : "";
         if (no) refused.push("“" + title(src) + "” was not moved: " + no); else todo.push(src);
       }
       if (waiting) await queue;   // what was put in order just before this
       if (lost) return;
       const asks = [], early = {}, agreed = {};   // those of another space are asked about first, together: with a no, nothing moves
-      for (const src of todo.filter((x) => spaceOf(x) !== spaceOf(place))) {
+      for (const src of todo.filter((x) => !place || spaceOf(x) !== spaceOf(place))) {
         const ref = src.dataset.move, got = await send(ref, to, at);
         if (got.ask) asks.push([ref, got.ask]); else early[ref] = got;
       }
@@ -581,8 +696,24 @@ OUTLINE_JS = r"""
         const first = Array.from(sel.options).find((o) => !o.disabled);
         if (first) sel.value = first.value;
       };
-      draw();
-      find.addEventListener("input", draw);
+      let asked = 0, wait = 0;
+      const there = () => {   // in the left panel, which draws some of the places: the server finds them by their words
+        const n = ++asked, q = find.value.trim();
+        fetch("/api/places?type=" + encodeURIComponent(src.dataset.type) + "&q=" + encodeURIComponent(q), { credentials: "same-origin" })
+          .then((r) => (r.ok ? r.json() : { records: [] })).then((got) => {
+            if (n !== asked) return;
+            sel.textContent = "";
+            got.records.filter((r) => !refs.includes(r.target)).forEach((r) => {
+              const o = document.createElement("option"), at = placeOf(src) === r.target;
+              o.value = r.target; o.textContent = r.words + (at ? " (where it is)" : ""); o.disabled = at; sel.appendChild(o);
+            });
+            const first = Array.from(sel.options).find((o) => !o.disabled);
+            if (first) sel.value = first.value;
+          }).catch(() => { /* the list stays as it was */ });
+      };
+      const kept = tree.dataset.kept !== undefined;
+      (kept ? there : draw)();
+      find.addEventListener("input", () => { if (!kept) { draw(); return; } clearTimeout(wait); wait = setTimeout(there, 200); });
       return new Promise((resolve) => {
         let done = false;
         const end = (to) => { if (done) return; done = true; shut = null; try { d.close(); } catch (_) { /* gone */ } d.remove(); resolve(to); };
