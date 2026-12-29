@@ -1,0 +1,19 @@
+{
+  "id": "named-in",
+  "title": "The person is named in a field",
+  "summary": "Whoever makes the move is the person named in one of the fields: its keeper, its reviewer.",
+  "about": "person",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "fields",
+      "label": "Fields",
+      "type": "field",
+      "of": ["member"],
+      "many": true,
+      "required": true
+    }
+  ],
+  "code": "named-in",
+  "message": "Only a person named on the record may make this move."
+}

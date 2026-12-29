@@ -91,7 +91,8 @@ def check_ids(c: packmod.Pack, pack_dir: Path, workflows: dict, blocks: dict) ->
         raise ValueError(f"the connector in {pack_dir.name}/ calls itself {cid}: a connector's id is its directory's "
                          f"name (lower-case letters, digits and dashes), so the overlay finds it again")
     prefix = cid + "-"
-    for what, ids in (("workflow", workflows), ("block", blocks), ("view", c.view_sources), ("skill", c.skills), ("prompt", c.prompts)):
+    for what, ids in (("workflow", workflows), ("block", blocks), ("view", c.view_sources), ("skill", c.skills),
+                      ("prompt", c.prompts), ("gate", c.gate_sources)):
         bad = [i for i in ids if not i.startswith(prefix)]
         if bad:
             raise ValueError(f"connector {cid}: {what} ids start with {prefix!r}: {', '.join(bad)}")
