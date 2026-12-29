@@ -70,7 +70,7 @@ class LimitPages:
         """The word beside a record's title, a link to the panel: how many people a limit leaves, or that changes are limited. Empty when
         nothing limits it."""
         words = "" if self.hub.never_limited(rt) else self.limited_words(self.hub.limits_told(me, ref, reach=self.reach_of(me)), me)
-        return (f'<a class="rec-limit" href="{e(self.record_href(ref))}/limits" data-modal>{lock_svg()}<span>{e(words)}</span></a>' if words else "")
+        return (f'<a class="rec-limit" href="{e(self.limits_href(ref))}" data-modal>{lock_svg()}<span>{e(words)}</span></a>' if words else "")
 
     @staticmethod
     def limited_words(told: Told, me: dict) -> str:
@@ -79,9 +79,14 @@ class LimitPages:
         people = told.people or frozenset()
         return "Limited to you" if people == {me["id"]} else f"Limited to {schema.counted(len(people), 'person', 'people')}"
 
+    @staticmethod
+    def limits_href(ref: str) -> str:
+        """The panel's address, under the one that every record has: a type with pages of its own (``/customers/…``) has none there."""
+        return f"/records/{ref}/limits"
+
     def limit_link(self, rt, ref: str) -> str:
         """The panel, in the record's menu: for whoever may open the record. Not for one that never has a limit."""
-        return "" if self.hub.never_limited(rt) else f'<a href="{e(self.record_href(ref))}/limits" data-modal>{TITLE}…</a>'
+        return "" if self.hub.never_limited(rt) else f'<a href="{e(self.limits_href(ref))}" data-modal>{TITLE}…</a>'
 
     # ------------------------------------------------------------------------------------------ a lock beside a row
     def limits_on(self, me: dict, recs) -> dict[str, str]:
@@ -332,8 +337,8 @@ class LimitPages:
                     f'<div data-told-part="{k}">{parts[k]}</div><small>{COVERS[k]}</small>{self._limit_by(limit)}</fieldset>')
         err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error is not None else (
             '<div class="flash info" role="alert"><p>Not saved yet. Read what changes, below, then save.</p></div>' if look and fine else "")
-        href = e(self.record_href(ref))
-        return (f'{err}<form method="post" action="{href}/limits" class="card stack limit-form" data-told-by="{href}/limits/told">'
+        href, at = e(self.record_href(ref)), e(self.limits_href(ref))
+        return (f'{err}<form method="post" action="{at}" class="card stack limit-form" data-told-by="{at}/told">'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "")
                 + f'{question(SEE)}{question(CHANGE)}'
                 f'<label>Why <span class="muted">(optional)</span><input name="why" maxlength="300" value="{e(asked["why"] if asked else "")}">'

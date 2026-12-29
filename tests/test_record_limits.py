@@ -275,3 +275,29 @@ def test_the_panel_fits_a_phone_and_is_read_in_the_dark(hub, kept, site):  # noq
                 for theme in ("light", "dark"):
                     run(f"document.documentElement.dataset.theme = '{theme}'")
                     assert run(FAINT) == {}, (who, at, theme)
+
+
+def test_a_record_whose_type_has_pages_of_its_own_and_a_view_have_the_panel_and_the_question_too(hub, kept):
+    """Every way there from its page is answered: the menu's two, the word beside its title, what the panel asks as a choice is made, and Save."""
+    _, website, *_ = kept
+    customer = hub.create_record(M(hub, "jo"), "Customer", {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1980-02-03"})
+    table = {"title": "Documents", "kind": "table", "type": "Document", "columns": ["title"]}
+    view = hub.create_record(M(hub, "rana"), "View", {"name": "What there is", "space": {"reference": website}, "widgets": [table]})
+    for who, at in (("jo", ref(customer)), ("rana", ref(view))):
+        def got(path, method="GET", form=()):
+            code, to, page = ask(hub, method, path, who, form)   # noqa: B023
+            assert code in (200, 303, 422), (path, code)
+            return to or page
+        may_limit(hub, at.split("/")[0], hub.roles_of(who)[0])
+        own = f"/records/{at}"   # (a customer's file is at /customers/…, and links here)
+        assert App(hub, dev=False).record_href(at).startswith("/customers/") == (who == "jo")
+        ways = set(re.findall(r'href="([^"]*/(?:limits|why))"', got(own)))
+        assert len(ways) == 2 and all("data-modal-body" in got(way) for way in ways), (at, ways)
+        assert "data-modal-body" in got(re.search(r'<form method="get" action="([^"]*/why)"', got(f"/records/{at}/why")).group(1))
+        said = panel(hub, at, who)
+        asks, save = (re.search(rf' {name}="([^"]*/limits[^"]*)"', said).group(1) for name in ("data-told-by", "action"))
+        assert "Who sees it, once saved" in got(asks, "POST", only(f"member:{who}")), at
+        got(save, "POST", only(f"member:{who}", told=hidden(got(save, "POST", only(f"member:{who}")))["told"]))
+        assert list(hub.limits_told(M(hub, who), at).see.people) == [who], at
+        assert set(re.findall(r'class="rec-limit" href="([^"]*)"', got(own))) <= ways, at
+        assert "rec-limit" in got(own), at

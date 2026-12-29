@@ -46,11 +46,16 @@ class WhyPages:
     def why_routes(self, R):
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/why", self.page_why)
 
+    @staticmethod
+    def why_href(ref: str) -> str:
+        """The question's address, under the one that every record has (``limits_href``)."""
+        return f"/records/{ref}/why"
+
     def why_link(self, me: dict, rec: dict) -> str:
         """The way to the question from a record's menu and from its limits, for whoever may ask it, else nothing. ``rec``: as they read it."""
         if self.hub.why_refusal(me, rec, self.reach_of(me)):
             return ""
-        return f'<a href="{e(self.record_href(f"{rec['resourceType']}/{rec['id']}"))}/why" data-modal>{TITLE}</a>'
+        return f'<a href="{e(self.why_href(f"{rec['resourceType']}/{rec['id']}"))}" data-modal>{TITLE}</a>'
 
     def page_why(self, req, rtype, rid):
         """Pick a person; with one picked (``person``), what they may do with the record and why, above the choice of another."""
@@ -69,7 +74,7 @@ class WhyPages:
                              f'{"" if m["status"] == "active" else " (not switched on)"}</option>' for m in people)
             said = self._why_said(me, rt, rec, ref, picked) if picked else ""
             body = (f'<div data-modal-body><div class="why-said"><p class="muted">{self.key_tag_of(rec)}{e(title)}</p>{said}'
-                    f'<form method="get" action="{e(href)}/why" class="card stack"><label>{"Someone else" if picked else "Who"}'
+                    f'<form method="get" action="{e(self.why_href(ref))}" class="card stack"><label>{"Someone else" if picked else "Who"}'
                     f'<select name="person" required>{"" if picked else "<option value=\"\"></option>"}{choice}</select></label>'
                     f'<div class="filters"><button class="{"btn secondary" if picked else "primary"}">Say why</button>'
                     f'<a class="btn secondary" href="{e(href)}" data-modal-close>Close</a></div></form></div></div>')
@@ -260,7 +265,7 @@ class WhyPages:
         said = f"{schema.sentence(q.a_one)} of a space {verb} by whoever may {does} the space, and {q.name} {'may' if ok else 'may not'} {does} {name}."
         if ok or closed or hub.why_refusal(q.me, space, self.reach_of(q.me)):
             return said, [] if ok else [f"Whoever may edit {name} can say who is in it."]
-        ask = f'{e(self.record_href(space))}/why?{e(urllib.parse.urlencode({"person": q.who["id"]}))}'
+        ask = f'{e(self.why_href(space))}?{e(urllib.parse.urlencode({"person": q.who["id"]}))}'
         return said, [f'What stops them there: <a href="{ask}" data-modal>why {q.name} may not {does} the space</a>.']
 
     def _why_limit(self, q: _Asked, step: Step) -> tuple[str, list[str]]:
@@ -275,4 +280,4 @@ class WhyPages:
                     [] if step.ok else [f"Whoever may limit that can put {q.name} on it. You may not open it, so this page doesn’t say what it is."])
         on = f"this {q.one}" if x.on == q.ref else self.limit_on(x)
         return (f"{on[:1].upper()}{on[1:]} is limited to {self.limit_who(x, links=True)}, and {q.name} {among}.",
-                [] if step.ok else [f'Whoever may limit {on} can put {q.name} <a href="{e(self.record_href(x.on))}/limits" data-modal>on that limit</a>.'])
+                [] if step.ok else [f'Whoever may limit {on} can put {q.name} <a href="{e(self.limits_href(x.on))}" data-modal>on that limit</a>.'])
