@@ -165,6 +165,11 @@ def why_not(hub, member: dict, ref: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ what it needs, and what it reaches
+def offered(hub, member: dict, recs: list[dict]) -> list[dict]:
+    """Of these drawings, those a new picture may be drawn with for ``member``: one in force, or a draft of their own."""
+    return [r for r in recs if r.get("status") != RETIRED and runs(hub, member, f"{DRAWING_TYPE}/{r['id']}") is not None]
+
+
 def lacking(needs: list[dict], columns: dict[str, list]) -> list[str]:
     """Each column a drawing needs that a picture's data does not give, in words. ``columns``: the columns of each request, by the
     request's name, the first being the one a plain name means (``data_request.shape``)."""

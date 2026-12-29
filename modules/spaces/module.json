@@ -3,14 +3,15 @@
     "Spaces: the level above everything an organization keeps. A space is a project, a department, a manual: what belongs together, and who may",
     "see it. The base organization requires this module, so every organization has spaces; it requires no other. It knows nothing of what a",
     "space holds: a module that requires it says so on its own types (\"owner\": [\"Space\"]).",
-    "1: the type Space, which was document control's document space (dms 100 hands it over, with its records and its lists)."
+    "1: the type Space, which was document control's document space (dms 100 hands it over, with its records and its lists).",
+    "2: the type SpacePicture, a picture of what a space holds (#511)."
   ],
   "module": {
-    "requires_core": "1.146",
+    "requires_core": "1.172",
     "id": "spaces",
     "name": "Spaces",
-    "version": "1",
-    "changes": "Spaces are a module of their own, which every organization has: a space is where work of any kind is kept, not documents alone.",
+    "version": "2",
+    "changes": "A space holds pictures: charts and drawings of what is kept in it, each worked out for whoever looks.",
     "summary": "A space is what an organization keeps its work in: a project, a department, a manual. It may be private to the people it lists.",
     "shortcuts": ["Space"]
   },
@@ -18,7 +19,7 @@
     {
       "id": "spaces",
       "name": "Spaces",
-      "description": "The spaces themselves: their names, what each is for, and who may see a private one. What is kept in a space has schemes of its own. The organization says who makes or renames one."
+      "description": "The spaces themselves: their names, what each is for, and who may see a private one; and the pictures of what a space holds. What else is kept in a space has schemes of its own. The organization says who makes or changes one."
     }
   ]
 }

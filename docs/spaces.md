@@ -2,14 +2,14 @@
 
 A space is the level above everything an organization keeps: a project, a department, a manual, with all that belongs to it. Every
 organization has them, because the base organization requires the module (`"requires": ["spaces"]` in `base/base.json`). The module
-needs only the core, and says nothing of what a space holds.
+needs only the core. Of what a space holds it brings one thing, pictures; the rest is other modules' to say.
 
 A `Space` (key `SPACE`) has a name, what it is for, and who may see it when it is private. The sidebar's entry **Spaces** opens as an
 outline: every space folded, each opening to what it holds, to the bottom.
 
 The module names no groups. It declares one **scheme**, `spaces`; the organization's lists (`access`,
-[Overlays and modules](overlays.md#groups-schemes-and-access)) say who may view, create, edit, delete and move a space. What is
-kept in a space has schemes of its own.
+[Overlays and modules](overlays.md#groups-schemes-and-access)) say who may view, create, edit, delete and move a space and its pictures.
+What else is kept in a space has schemes of its own.
 
 ## Private spaces
 
@@ -28,6 +28,20 @@ place for all of them.
 - **At once, both ways.** Someone added sees everything in the space on their next request. Someone taken off, or whose group is
   taken off, sees nothing of it, and the open work they had there goes back to be given to someone else. A record moved into the space
   takes what it holds with it.
+
+## Pictures of what a space holds
+
+A `SpacePicture` (key `PIC`) is a chart or a drawing of what is kept in a space, in the outline beside the rest of it. A space offers **New
+picture**, a form, and **Draw a picture…**, where you say in words what you want to see. How either works, and who approves the code of a
+drawing, is in [Customizing Nova](customizing.md#a-picture-of-your-data-and-the-drawing-it-is-drawn-with).
+
+- **Who.** The lists of the scheme `spaces`: who may make a space makes its pictures, and who may edit one changes them. A private space's
+  pictures are as private as the space.
+- **What it draws.** Everything in its space, at any depth, that whoever looks may read. For another place, choose it in the **Place** of a
+  line of its data: one of the spaces you may open, any record by its key, or everywhere. Someone who may not open that place is told so,
+  and not which it is.
+- **Moved to another space,** it draws what that one holds.
+- **Drawings.** The form offers the drawings in force and your own drafts.
 
 ## Keeping something in a space
 

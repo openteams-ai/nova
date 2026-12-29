@@ -343,7 +343,7 @@ def _place(hub, member, place: str, here: str | None, walked: dict) -> frozenset
     try:
         if place == HERE and not here:
             raise listing._Bad("")
-        ref = query.place_of(hub, member, here if place == HERE else place)
+        ref = query.place_of(hub, member, here if place == HERE else place, whole=True)
         if ref not in walked:
             walked[ref] = query.below(hub, member, ref)
     except listing._Bad:
@@ -358,7 +358,7 @@ def may_open(hub, member, place: str) -> bool:
     if place in (HERE, EVERYWHERE):
         return True
     try:
-        return query.place_of(hub, member, place) is not None
+        return query.place_of(hub, member, place, whole=True) is not None
     except listing._Bad:
         return False
 

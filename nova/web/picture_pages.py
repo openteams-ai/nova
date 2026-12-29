@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from .. import decimals, drawings, pictures, schema
 from .. import views_query as vq
-from ..data_request import RECORD, Answer, Column
+from ..data_request import EVERYWHERE, HERE, RECORD, Answer, Column
 from . import prefix as prefixmod
 from . import viewport
 from .charts import line_chart
@@ -21,6 +21,7 @@ from .drawing_pages import MODEL
 e = html.escape
 MAX_BARS = 60
 STILL = "Its drawing does not run on this page."
+MOST_PLACES = 200   # of one type, offered for a request to be about
 UNSAID = "Some records may not be shown."
 NOTHING = '<p class="muted">Nothing here that you may read.</p>'
 PANES = (("picture", "Picture"), ("data", "Data"), ("code", "Code"))
@@ -88,6 +89,18 @@ class PicturePages:
         ref = w["picture"]
         return (f'<div class="section"><h2><a href="{e(self.record_href(ref))}">{e(w["title"] or fallback)}</a></h2>'
                 + self.picture_html(me, self.hub.record_type(ref.partition("/")[0]), w["rec"], ref, live=live) + "</div>")
+
+    def picture_places(self, f: dict, rec: dict | None, me: dict) -> dict:
+        """A picture's field ``data`` as its form asks for it: the place of a request offers here, everywhere, and the other records such a picture
+        may be kept in that ``me`` may open, by key. Any other field as it is."""
+        rt = self.hub.record_type((rec or {}).get("resourceType") or "")
+        if rt is None or f["path"] != "data" or f.get("_preview") or not rt.is_a(pictures.PICTURE):
+            return f
+        offers = [(HERE, "All that is kept where the picture is"), (EVERYWHERE, "The whole organization")]
+        for t in self.hub.concrete(rt.owner["target"]) if rt.owner else []:
+            if self.hub.may_read(me, t):
+                offers += [((r.get("meta") or {}).get("key") or f"{t}/{r['id']}", self.hub.title(r)) for r in self.hub.search_records(me, t, limit=MOST_PLACES)]
+        return {**f, "columns": [{**c, "_offers": offers} if c["name"] == "place" else c for c in f["columns"]]}
 
     @staticmethod
     def picture_scripts(req: dict | None = None) -> str:

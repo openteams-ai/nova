@@ -40,10 +40,14 @@ FAILED_JS = """document.addEventListener("nova-picture-error", (ev) => {
 
 class DrawPages:
     def draw_link(self, me: dict, rt, rec: dict) -> str:
-        """The way to the box, in the menu of a record that may hold a picture of theirs, and of a picture they may change."""
-        if not drawing_agent.kinds(self.hub, me, rec):
-            return ""
-        return f'<a href="/records/{e(rt.id)}/{e(rec["id"])}/draw">{"Change it in words…" if rt.is_a(pictures.PICTURE) else "Draw a picture…"}</a>'
+        """The way to the box, in the menu of a record that may hold a picture of theirs, and of a picture they may change; and to the form of a
+        new one, for whoever sets it up by hand."""
+        may, ref = drawing_agent.kinds(self.hub, me, rec), f"{rt.id}/{rec['id']}"
+        if not may or rt.is_a(pictures.PICTURE):
+            return f'<a href="/records/{e(ref)}/draw">Change it in words…</a>' if may else ""
+        kinds = [self.hub.record_type(t) for t in may]
+        return f'<a href="/records/{e(ref)}/draw">Draw a picture…</a>' + "".join(
+            f'<a href="/records/{e(k.id)}/new?{e(k.owner["field"])}={e(ref)}" data-modal>New {e(self._lower(k.label))}…</a>' for k in kinds)
 
     def page_draw(self, req, rtype, rid, *, kept: dict | None = None, error: Exception | None = None):
         me, hub, kept = req["me"], self.hub, kept or {}

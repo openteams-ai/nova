@@ -220,11 +220,11 @@ class _Reader:
         except HubError:
             return False
 
-    def _record(self, text: str, listed: bool = False) -> str:
+    def _record(self, text: str, listed: bool = False, whole: bool = False) -> str:
         """The address (``Type/id``) of the one record ``text`` names: that address, a key or an own number (``PRJ-1``),
         a code (``WEB``), or a name, found among the records the reader may read that the field may point at. A name
         that no record has, or that more than one has, is refused in words. No name finds a record that is put aside; its
-        address and its key do, for the records that still name it, unless ``listed``."""
+        address and its key do, for the records that still name it, unless ``listed``. ``whole``: not by a part of its name, or by its other words."""
         from .hub import HubError
         hub, member, f = self.hub, self.member, self.f
         members = hub.member_types()
@@ -263,7 +263,7 @@ class _Reader:
                 exact.append(ref)
         for t in (t for t in targets if t in members):  # a person: by their id or their name
             exact += [f"{t}/{m['id']}" for m in hub.members("person") if low in (m["id"].lower(), m["name"].lower())]
-        hits = list(dict.fromkeys(exact or found))
+        hits = list(dict.fromkeys(exact if whole else exact or found))
         kinds = {t for t in targets if t != "*"}
         one = hub.record_type(next(iter(kinds))) if len(kinds) == 1 else None
         what = schema.mid_sentence(one.label) if one is not None else "record"

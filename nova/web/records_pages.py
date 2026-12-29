@@ -17,7 +17,7 @@ from .. import hooks, markup
 from .. import pack as packmod
 from .. import module_package
 from .. import export as exportmod
-from .. import defaults, keep, keylinks, listing, pictures, places, schema, specifications, visibility
+from .. import defaults, drawings, keep, keylinks, listing, pictures, places, schema, specifications, visibility
 from .. import screens as screensmod
 from .. import query as querymod, query_help
 from .. import naming
@@ -878,7 +878,8 @@ class RecordPages:
             kind = {"number": "number", "date": "date", "datetime": "datetime-local"}.get(c["type"], "text")
             step = ' step="any"' if c["type"] == "number" else ""
             shown = "" if v is None else str(v)[:16] if c["type"] == "datetime" else str(v)
-            return f'<input type="{kind}" name="{e(n)}"{lab}{step} value="{e(shown)}">'
+            known = f' list="{e(name)}-{e(c["name"])}" autocomplete="off"' if c.get("_offers") else ""   # offered, not the only words taken
+            return f'<input type="{kind}" name="{e(n)}"{lab}{step}{known} value="{e(shown)}">'
 
         def unit(c):
             return f" <span class='unit'>({e(c['unit'])})</span>" if c.get("unit") else ""
@@ -903,7 +904,9 @@ class RecordPages:
         return (f'<fieldset class="grid"{grows}><legend>{self._label_words(f)}</legend>'
                 f'<input type="hidden" name="{e(name)}" value="rows">'
                 f'<div class="tablewrap"><table class="rows"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
-                f'</div>{add}' + (f'<small class="help">{e(says)}</small>' if says else "") + '</fieldset>')
+                f'</div>{add}' + (f'<small class="help">{e(says)}</small>' if says else "")
+                + "".join(f'<datalist id="{e(name)}-{e(c["name"])}">' + "".join(f'<option value="{e(v)}">{e(words)}</option>' for v, words in c["_offers"])
+                          + '</datalist>' for c in cols if c.get("_offers")) + '</fieldset>')
 
     def _rows_from_form(self, f, form: dict, before=None) -> list[dict]:
         """A grid's rows as the form sent them, each cell as its column's type; a blank row is dropped. ``before``:
@@ -1282,6 +1285,8 @@ class RecordPages:
                     found = self.hub.records.search(t, limit=PICK + 1, **self.hub._reach_arg(me, [t]))
                 if t in specifications.KINDS:   # a space follows one that was approved: no other is offered
                     found = [r for r in found if specifications.says(self.hub, f"{t}/{r['id']}")]
+                elif t == drawings.DRAWING_TYPE:
+                    found = drawings.offered(self.hub, me, found)
                 many = many or len(found) > PICK
                 # no scope yet: every one, each with the record it is of, to tell them apart
                 options += [(f"{t}/{r['id']}", self._path_label(r) if home or (within and pathed) else
@@ -1518,7 +1523,7 @@ class RecordPages:
                 # a stamp field (who raised it) is not given work, so no team limits it: only who reaches the scope
                 spec["_reach_of" if f.get("form_default") == "me" else "_team_of"] = team
         if f["type"] == "table":
-            return self._table_grid(f, vals[0] if vals else [], me)
+            return self._table_grid(self.picture_places(f, rec, me), vals[0] if vals else [], me)
         people = f["type"] == "list" and bool(f.get("people"))  # people and groups, by id: picked by name
         if preview and (f["type"] in ("member", "reference") or people):
             return self._preview_pick(f, name)

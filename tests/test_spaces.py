@@ -19,9 +19,9 @@ MODULE = Path(__file__).resolve().parent.parent / "modules" / "spaces"
 
 
 def test_an_organization_that_requires_no_module_has_spaces_and_says_who_makes_one(hub):
-    """The workshop: no document control, nothing that could be kept in a space."""
+    """The workshop: no document control, so all a space may hold is the module's own pictures."""
     assert hub.installed_modules() == ["spaces"] and hub._owner_of("type", "Space") == "spaces"
-    assert hub.space_types() == ["Space"] and hub.outline_kinds("Space") == []
+    assert hub.space_types() == ["Space"] and hub.outline_kinds("Space") == ["SpacePicture"]
     assert hub.may_read(M(hub, "liam"), "Space") and not hub.allowed(M(hub, "liam"), "create", ("type", "Space"))   # by its lists
     hub.authz.write([("group:document-controller", "member", member_ref("rana"))])
     made = hub.create_record(M(hub, "rana"), "Space", {"name": "Spring open house", "description": "What we plan for it."})

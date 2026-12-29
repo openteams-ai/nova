@@ -1,0 +1,108 @@
+"""Pictures in spaces (modules/spaces, issue #511): the type the module ships, and what its form offers. What matters: a private space's
+pictures are nobody else's to see, a picture draws what is kept where it is now, and no place is named to who may not open it."""
+import html
+import re
+
+import pytest
+
+from conftest import M
+from nova import data_request, drawings, pictures
+from nova.hub import Denied, member_ref
+from test_module_added_pages import _get
+from test_pictures import CODE
+from yard_world import approved, at
+
+ERRAND = """id = "Errand"
+label = "Errand"
+plural = "Errands"
+key = "ERR"
+scheme = "workshop-visits"
+owner = ["Space"]
+title = "{title}"
+[[field]]
+name = "title"
+required = true
+"""
+LIST = {"query": "type = Errand ORDER BY title", "columns": "record"}
+
+
+class Spaces:
+    """Rana and Amara make spaces and pictures (the lists of ``spaces``), Liam sees them. Two open spaces with an errand each, one Amara keeps private."""
+
+    def __init__(self, hub):
+        self.hub = hub
+        hub.authz.write([("group:document-controller", "member", member_ref(m)) for m in ("rana", "amara")])
+        approved(hub, ERRAND)
+        self.website, self.fair = self.make("Space", name="Website"), self.make("Space", name="Spring fair")
+        self.quiet = self.make("Space", name="Quiet plans", by="amara", private=True, people=["amara"])
+        for title, space in (("Write the pages", self.website), ("Book the hall", self.fair), ("Buy the land", self.quiet)):
+            self.make("Errand", by="amara", title=title, owned_by=at(space))
+
+    def make(self, kind: str, *, by: str = "rana", **data) -> str:
+        r = self.hub.create_record(M(self.hub, by), kind, data)
+        return f"{r['resourceType']}/{r['id']}"
+
+    def picture(self, space: str, *, by: str = "rana", **more) -> str:
+        return self.make("SpacePicture", by=by, title="Errands", owned_by=at(space), data=[{**LIST, **more}])
+
+    def drawn(self, who: str, ref: str) -> list | str:
+        rec = self.hub.read_record(M(self.hub, who), ref)
+        got = pictures.look(self.hub, M(self.hub, who), self.hub.record_type("SpacePicture"), rec)
+        return got.answers[0].problem or [r["record"] for r in got.answers[0].rows]
+
+    def form(self, who: str, path: str) -> str:
+        return html.unescape(_get(self.hub, who, path))
+
+
+@pytest.fixture
+def spaces(hub):
+    return Spaces(hub)
+
+
+def test_a_space_offers_a_new_picture_to_who_may_make_one_and_holds_it(spaces):
+    hub, new = spaces.hub, f"/records/SpacePicture/new?owned_by={spaces.website}"
+    page = {who: spaces.form(who, f"/records/{spaces.website}") for who in ("rana", "liam")}
+    assert new in page["rana"] and "New picture" in page["rana"] and "SpacePicture/new" not in page["liam"]
+    assert f'href="/records/{spaces.website}/draw"' in page["rana"] and "/draw" not in page["liam"]
+    ref = spaces.picture(spaces.website)
+    assert hub.key_of(ref) == "PIC-1" and spaces.drawn("liam", ref) == ["Write the pages"]
+    assert f'href="/records/{ref}"' in spaces.form("liam", f"/records/{spaces.website}")
+    with pytest.raises(Denied):
+        hub.create_record(M(hub, "liam"), "SpacePicture", {"title": "Mine", "owned_by": at(spaces.website), "data": [LIST]})
+
+
+def test_a_private_space_s_picture_is_unseen_outside_it(spaces):
+    hub, ref = spaces.hub, spaces.picture(spaces.quiet, by="amara")
+    assert spaces.drawn("amara", ref) == ["Buy the land"]
+    with pytest.raises(Denied):
+        hub.read_record(M(hub, "rana"), ref)
+    assert hub.search_records(M(hub, "rana"), "SpacePicture", limit=5) == [] and len(hub.search_records(M(hub, "amara"), "SpacePicture", limit=5)) == 1
+
+
+def test_a_picture_that_is_moved_draws_what_its_new_space_holds(spaces):
+    ref = spaces.picture(spaces.website)
+    spaces.hub.update_record(M(spaces.hub, "rana"), ref, {"owned_by": at(spaces.fair)})
+    assert spaces.drawn("liam", ref) == ["Book the hall"]
+
+
+def test_the_form_offers_each_place_its_reader_may_open_and_names_no_other(spaces):
+    page = {who: spaces.form(who, f"/records/SpacePicture/new?owned_by={spaces.website}") for who in ("rana", "amara")}
+    offered = {who: re.findall(r'<option value="([^"]+)">', p[p.index('<datalist id="data-place">'):].split("</datalist>")[0]) for who, p in page.items()}
+    key = spaces.hub.key_of
+    assert offered["rana"][:2] == ["here", "everywhere"] and set(offered["rana"][2:]) == {key(spaces.fair), key(spaces.website)}
+    assert key(spaces.quiet) in offered["amara"] and key(spaces.quiet) not in page["rana"] and "Quiet plans" not in page["rana"]
+    assert 'name="data.0.place"' in page["rana"] and 'list="data-place"' in page["rana"]
+    ref = spaces.picture(spaces.website, place=key(spaces.quiet), by="amara")
+    assert spaces.drawn("amara", ref) == ["Buy the land"] and spaces.drawn("rana", ref) == data_request.NO_PLACE
+
+
+def test_the_form_offers_the_drawings_in_force_and_the_reader_s_own_drafts(spaces):
+    hub = spaces.hub
+    names = {}
+    for name, who in (("Boxes", "liam"), ("Rings", "liam"), ("Dots", "rana")):
+        names[name] = spaces.make("Drawing", by=who, name=name, code=CODE)
+    hub.move_record(M(hub, "liam"), names["Boxes"], "review")
+    boss = M(hub, "amara")
+    hub.move_record(boss, names["Boxes"], "in-force", signature={"meaning": drawings.APPROVED, "seen": hub.record_digest(boss, names["Boxes"])})
+    page = spaces.form("rana", f"/records/SpacePicture/new?owned_by={spaces.website}")
+    assert [n for n, ref in names.items() if f'value="{ref}"' in page] == ["Boxes", "Dots"]

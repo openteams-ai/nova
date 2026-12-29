@@ -1,0 +1,18 @@
+{
+  "remark": [
+    "A picture of what a space holds: the core's picture (nova/pictures.py), kept in a space. What it calls here is that space, and everything",
+    "in it at any depth, as far as whoever looks may read; moved to another space, it draws what that one holds.",
+    "It has no lists of its own: who makes, changes and deletes a picture is who the lists of the scheme spaces say, and a private space's",
+    "pictures are as private as the space is. The code one may be drawn with is approved by a policy owner, as all such code is."
+  ],
+  "id": "SpacePicture",
+  "extends": "Visualization",
+  "key": "PIC",
+  "label": "Picture",
+  "plural": "Pictures",
+  "scheme": "spaces",
+  "owner": ["Space"],
+  "title": "{title}",
+  "order": 10,
+  "summary": "A chart or a drawing of what a space holds, worked out for whoever looks."
+}

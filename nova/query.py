@@ -433,12 +433,13 @@ def find_type(hub, member, text: str):
     return None
 
 
-def place_of(hub, member, text: str) -> str:
+def place_of(hub, member, text: str, whole: bool = False) -> str:
     """The address of the one record ``text`` names (by its address, its key or its name) that ``member`` may open and that is
-    not put aside. Raises ``listing._Bad``, in the same words for one they may not open as for one that is not there."""
+    not put aside; ``whole``: by all of its name, for a place that is kept and found again later. Raises ``listing._Bad``, in the
+    same words for one they may not open as for one that is not there."""
     reader = listing._Reader(hub, member, SimpleNamespace(lifecycle=None),
                              {"type": "reference", "target": ["*"], "path": "folder", "label": "folder"}, "")
-    return reader._record(text, listed=True)
+    return reader._record(text, listed=True, whole=whole)
 
 
 def below(hub, member, ref: str, direct: bool = False) -> frozenset[str]:
