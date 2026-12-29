@@ -3726,17 +3726,16 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                  if w["about"] else "")
         return "".join(w["up"]) + deciding + w["head"] + about + w["tail"]
 
-    @staticmethod
-    def gates_html(said: list) -> str:
+    def gates_html(self, said: list) -> str:
         """The ways out that gates keep from the reader, each with who may take it or what has to hold first."""
-        return "".join(f'<p class="muted gate-note">{e(words)}</p>' for _, words in said)
+        return "".join(f'<p class="muted gate-note">{e(words)}</p>{self.waits_html(no)}' for _, words, no in said)
 
     def work_button_html(self, b: dict) -> str:
         """One of a step's buttons (``_work_parts``): a link that opens the dialog for that outcome, or, for one that asks
         for nothing (``sends``), a button that ends the step at once: the form that dialog would have sent. Grey, with why,
         while a gate keeps that way out shut."""
         if b.get("shut"):
-            return f'<span class="btn {b["kind"]}" role="link" aria-disabled="true" title="{e(b["shut"])}">{e(b["label"])}</span>'
+            return f'<span class="btn {b["kind"]}" role="link" aria-disabled="true" title="{e(b["shut"].words)}">{e(b["label"])}</span>'
         if b.get("sends"):
             hidden = "".join(f'<input type="hidden" name="{e(k)}" value="{e(v)}">' for k, v in b["sends"].items() if v)
             return (f'<form method="post" action="{b["action"]}" class="inline" data-quick>{hidden}'
@@ -3857,9 +3856,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             main["kind"] = "primary"
         ways = set(eng.open_outcomes(run, step)) or {""}   # one whose own condition does not hold is not spoken of
         shut = {o: no for o, no in eng.ways_refused(me, run, step).items() if o in ways}
-        buttons = [{**b, "shut": shut[b["outcome"]].words} if b["outcome"] in shut else b
+        buttons = [{**b, "shut": shut[b["outcome"]]} if b["outcome"] in shut else b
                    for b in buttons if b["outcome"] not in shut or not shut[b["outcome"]].never]
-        said = [(o, f"{self.outcome_word(step, o) if o else step.edge_label or 'Done'}: {no.words}.") for o, no in shut.items()]
+        said = [(o, f"{self.outcome_word(step, o) if o else step.edge_label or 'Done'}: {no.words}.", no) for o, no in shut.items()]
         return {"buttons": buttons, "gates": said, "kind": "gate" if st["kind"] == "gate" else "task", "outcomes": any(b["outcome"] for b in buttons),
                 "about": st.get("instructions") or "", "up": up, "head": "".join(head), "tail": "".join(tail)}
 
@@ -3956,7 +3955,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         hidden = (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") + self.drawn_for(item)
         cancel = back or f"/items/{iid}"
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
-               f'<p>Nothing was decided. What you typed is kept below.</p></div>' if error is not None else "")
+               f'{self.waits_html(getattr(error, "gate", None))}<p>Nothing was decided. What you typed is kept below.</p></div>' if error is not None else "")
         body = (f'<div data-modal-body>{err}<p><b>{e(step.title)}</b> <span class="muted">·</span> {e(about)}</p>'
                 + self.step_warning(me, run, step) + self._way_says(run, step, outcome)
                 + (f'<div class="card"><p class="muted">What follows</p><ul class="plain then">{then}</ul></div>'
@@ -4027,7 +4026,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         err = ""
         if error is not None:
             err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
-                   '<p>Nothing was saved. What you typed is kept below.</p></div>')
+                   f'{self.waits_html(getattr(error, "gate", None))}<p>Nothing was saved. What you typed is kept below.</p></div>')
         body = (f'<div data-modal-body>{err}<p><b>{e(step.title)}</b> <span class="muted">·</span> {e(about)}</p>'
                 f'{self.step_warning(me, run, step)}{self._way_says(run, step, outcome)}{then}'
                 f'<form method="post" action="/items/{e(iid)}/complete" class="card stack">{hidden}'

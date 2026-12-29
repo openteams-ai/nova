@@ -65,9 +65,10 @@ draft (the package: drafting), a document in it, at any depth, follows `dms-docu
 document controller who did not write it releases it, and its page shows that approval. The template writes nothing into its documents.
 
 - **A template is released, and a document package approved, only once every document in it is finished**: released, superseded or
-  discarded. The approval is refused until then and says how many are still open ("2 records under it are still open"); return it, and
-  finish them. This is the gate `under-finished` on the approval ([workflows.md](workflows.md)). An organization that does not want it
-  takes it off in its own version of `dms-template` or `dms-package`; the package's release then releases the drafts with it.
+  discarded. The approval is refused until then and says how many are still open ("2 records under it are still open"), unless some of
+  them are not the reader's to read, and links those they may open; return it, and finish them. This is the gate `under-finished` on
+  the approval ([workflows.md](workflows.md)). An organization that does not want it takes it off in its own version of `dms-template`
+  or `dms-package`; the package's release then releases the drafts with it.
 - **While it is in review its documents are locked and their own work waits**: a document not yet released stays where it is, and its work
   is open again when the template is returned. So release the documents first, then send the template.
 - **A document needs its file to be sent for review**, so a document in a template with no file is given one or discarded.

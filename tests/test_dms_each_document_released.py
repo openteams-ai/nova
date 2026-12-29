@@ -16,7 +16,7 @@ from nova.hub import Invalid
 from test_dms_left_blank import blank
 from test_dms_templates import docx, para, sdt
 from test_module_workflows import open_run, runs, step_state
-from test_web import call, server, token  # noqa: F401 - server is a fixture
+from test_web import call, passphrase, server, token  # noqa: F401 - server is a fixture
 
 APPROVED = "I approve this document for use"
 
@@ -51,12 +51,19 @@ def signers(h, r: str) -> list[tuple[str, str]]:
     return [(s["by"], s["meaning"]) for s in h._signatures_of(r, read(h, r))]
 
 
-def test_a_template_is_released_only_once_every_document_in_it_is(dms):
+def test_a_template_is_released_only_once_every_document_in_it_is(dms, server):
     h, t = dms, a_template(dms)
     for r in (t["letter"], t["form"]):
         assert step_state(h, open_run(h, "dms-document", r), "revise") == "active"     # each is its owner's to finish, at any depth
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     assert "2 records under it are still open" in refused(h, t["template"], "dms-template")
+    item, amara = item_for(h, open_run(h, "dms-template", t["template"]), "approve"), token(h, "amara")
+    seen = re.search(r'name="seen" value="([0-9a-f]{64})"', call(server, "GET", f"/items/{item}/decide?outcome=approve", amara)[1])[1]
+    tried = call(server, "POST", f"/items/{item}/decide", amara, form={"outcome": "approve", "seen": seen, "passphrase": passphrase(h, "amara")})
+    assert tried[0] == 422 and "2 records under it are still open" in tried[1]
+    for page in (call(server, "GET", f"/records/{t['template']}", amara)[1], tried[1]):   # beside the greyed button, and when it is tried all the same
+        line, = re.findall(r'<p class="waits">(.*?)</p>', page)
+        assert line.startswith("Waiting for ") and all(f'href="/records/{t[d]}"' in line for d in ("letter", "form"))
     decide(h, t["template"], "return", note="Its documents first")
     release_document(h, t["form"])
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})

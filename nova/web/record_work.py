@@ -449,7 +449,7 @@ class RecordWork:
                     if not done_by_move and may_do:
                         err = mine.get("error")
                         refused = (f'<div class="flash error" role="alert">'
-                                   f'{self.refusal_html(err, "That did not go through: ")}'
+                                   f'{self.refusal_html(err, "That did not go through: ")}{self.waits_html(getattr(err, "gate", None))}'
                                    f'<p>Nothing was saved. What you typed is kept below.</p></div>' if err else "")
                         if not in_strip:  # no strip to carry the buttons: they lead the step, in its own box
                             form = refused + self._work_form(me, item, item["id"], step, mine.get("kept"), back=back,
@@ -476,8 +476,8 @@ class RecordWork:
                                 acts.append({"title": named, "own": own,  # own: it walks the record's own status (its moves are the record's)
                                        "about": w["about"],
                                        "shut": [(b["label"], why) for b, why in shut],  # in sight, greyed, each with why
-                                       "not_yours": [words for o, words in w["gates"] if o not in drawn],
-                                       "leads": {self._outcome_state(wf, step, o) for o in [b["outcome"] for b in w["buttons"]] + [o for o, _ in w["gates"]]}
+                                       "not_yours": [words for o, words, _ in w["gates"] if o not in drawn],
+                                       "leads": {self._outcome_state(wf, step, o) for o in [b["outcome"] for b in w["buttons"]] + [o for o, *_ in w["gates"]]}
                                        if own else set(),  # every state a way of the step leads to, offered or refused here
                                        "ways": [(self._outcome_state(wf, step, b["outcome"]) if own else None, b)
                                                 for b in w["buttons"] if all(b is not x for x, _ in shut)]})
@@ -649,7 +649,7 @@ class RecordWork:
             return ""
         mine = again if again.get("iid") == kid["id"] else {}
         err = mine.get("error")
-        refused = (f'<div class="flash error" role="alert">{self.refusal_html(err, "That did not go through: ")}'
+        refused = (f'<div class="flash error" role="alert">{self.refusal_html(err, "That did not go through: ")}{self.waits_html(getattr(err, "gate", None))}'
                    f'<p>Nothing was saved. What you typed is kept below.</p></div>' if err else "")
         w = self._work_parts(me, kid, kid["id"], step, mine.get("kept"), back=back, on_record=True)
         for b in w["buttons"] or []:  # a piece among others: the page's filled button is the strip's
@@ -1194,13 +1194,14 @@ class RecordWork:
         first = re.match(r".+?[.!?](?=\s)", said, re.S)
         return (said, "") if len(said) <= 160 or first is None else (first.group(0), said[first.end():].strip())
 
-    def _not_yet_html(self, n: int, label: str, why: str) -> tuple[str, str]:
+    def _not_yet_html(self, n: int, label: str, why) -> tuple[str, str]:
         """A next move that can't be made yet, and why, as the strip has them: its button, greyed but still reached with the
-        keyboard, whose description is the line that says why."""
-        first, rest = self._why_not_yet(label, why)
+        keyboard, whose description is the line that says why. ``why``: in words, or a gate's ``Refusal``, whose records follow."""
+        first, rest = self._why_not_yet(label, why if isinstance(why, str) else why.words)
         return (f'<button type="button" class="secondary" aria-disabled="true" aria-describedby="wfs-why-{n}">{e(label)}</button>',
                 f'<div class="wfs-why"><p id="wfs-why-{n}">{e(first)}</p>'
-                + (f'<details><summary>More</summary><p>{e(rest)}</p></details>' if rest else "") + '</div>')
+                + (f'<details><summary>More</summary><p>{e(rest)}</p></details>' if rest else "")
+                + ("" if isinstance(why, str) else self.waits_html(why)) + '</div>')
 
     def workflow_strip(self, me, ref: str, rt, rec: dict, st, url: str, parts: dict, *, opened: str | None = None) -> str:
         """The record's workflow, above its content: the stage it came from, the one it is at, ringed with a slow pulse, and each

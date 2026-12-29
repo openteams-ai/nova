@@ -517,7 +517,8 @@ one. Work that only waits for one decision needs no gate: that is work of the ki
 
 **`under-finished`** counts what sits under the record in its tree, what it owns, and what is under those. A record is finished in a state
 marked `terminal`. One that is deleted or put aside is not counted, nor one there is no work in, such as a folder; what is under a folder is.
-Whoever is refused is told how many are still open, unless some of them are not theirs to read.
+Whoever is refused is told how many are still open, unless some of them are not theirs to read. The page links those they may open, ten
+at most ("Waiting for DOC-1 Letter and DOC-2 Form"), and says nothing of any other.
 
 **Work lists gates too**, those that say who may take it: `a-person` and `not-earlier`. Whoever they keep back is not given the work
 nor offered it, so nobody holds what they could not finish. Any other gate goes on the ways out.

@@ -595,6 +595,19 @@ class RecordPages:
             return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>{gone}'
         return f'<a href="{e(self.record_href(ref))}">{e(rt.label if rt else ref)}</a>'
 
+    WAITS_FOR = 10   # the most records one refusal names
+
+    def waits_html(self, no) -> str:
+        """The records a way out waits for, beside a gate's words (``gates.Refusal.waits_for``): of those the reader may open, each its key
+        and title, a link, and past the first ten how many more. Nothing says that there are others. "" when there are none, or there
+        was no gate (``no`` None)."""
+        me, refs = self.reader(), tuple(getattr(no, "waits_for", ()))
+        named = sorted((r for r in refs if not self._record_closed(me, r)), key=lambda r: ((k := self.hub.key_of(r) or r).rpartition("-")[0], len(k), k))
+        said = [self.record_link(r) for r in named[:self.WAITS_FOR]]
+        if more := len(named) - len(said):
+            said.append(f"{more} more")
+        return f'<p class="waits">Waiting for {", ".join(said[:-1])}{" and " if len(said) > 1 else ""}{said[-1]}.</p>' if said else ""
+
     def _record_closed(self, me, ref: str) -> bool:
         """Whether a record of a kind this organization has is not for this reader to open: their groups may not read its kind, or
         it is out of their reach under scopes. (``record_link`` and ``linked_words`` both ask it, so they never differ.)"""

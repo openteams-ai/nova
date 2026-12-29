@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import difflib
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -471,7 +471,7 @@ class GatesMixin:
     def _all_hold(self, q: _Asked, listed: list) -> Refusal | None:
         no = [r for x in listed if (r := self._holds(q, x)) is not None]
         no = [r for r in no if r.never] or no   # what is about the person comes first: the rest is not theirs to mend
-        return Refusal("; ".join(dict.fromkeys(r.words for r in no)), no[0].never) if no else None
+        return _with_records(Refusal("; ".join(dict.fromkeys(r.words for r in no)), no[0].never), no) if no else None
 
     def _holds(self, q: _Asked, x: dict) -> Refusal | None:
         if "all" in x:
@@ -481,7 +481,7 @@ class GatesMixin:
             if None in no:
                 return None
             words = list(dict.fromkeys(r.words for r in no))
-            return Refusal(("either " if len(words) > 1 else "") + ", or ".join(words), all(r.never for r in no))
+            return _with_records(Refusal(("either " if len(words) > 1 else "") + ", or ".join(words), all(r.never for r in no)), no)
         g = self._gate_to_ask(x["gate"])
         if g is None:   # never a pass: what cannot be asked has not been answered
             return Refusal(f"the gate {x['gate']!r} on it cannot be asked now")
@@ -498,7 +498,7 @@ class GatesMixin:
         if got is True:
             return None
         if isinstance(got, Refusal):
-            return got
+            return got if got.words else replace(got, words=g.message.rstrip("."))
         return Refusal(got.strip().rstrip(".") if isinstance(got, str) and got.strip() else g.message.rstrip("."), g.about == "person")
 
     def _gate_to_ask(self, gid: str) -> Gate | None:
@@ -678,9 +678,17 @@ _CROSS = {"field-value": _field_value, "been-in": _been_in, "in-group": _which_g
 class Refusal:
     """Why a way out is not open to whoever tries it, as what has to hold ("Due has to be filled in"): never a person, a
     record or what a field holds. ``never``: it is about them, so nothing done to the record opens it to them: the move is
-    not offered, and the page says who may make it."""
+    not offered, and the page says who may make it. ``waits_for``: the records it waits for, by reference, of those whoever tries
+    may know of: apart from the words, which may be kept where others read them, so that only a page they are given names one
+    (``App.waits_html``)."""
     words: str
     never: bool = False
+    waits_for: tuple[str, ...] = ()
+
+
+def _with_records(said: Refusal, of: list[Refusal]) -> Refusal:
+    """``said``, one refusal made of several, with the records each of them waits for."""
+    return replace(said, waits_for=tuple(dict.fromkeys(ref for r in of for ref in r.waits_for)))
 
 
 @dataclass
@@ -915,9 +923,12 @@ def _under_finished(q: _Asked, x: dict):
     left = q.hub.open_under(q.ref)
     if not left:
         return True
-    if q.who is None or len(q.hub.reachable([q.hub.redact(q.who, r) for r in left if q.hub.may_read(q.who, r["resourceType"])])) < len(left):
-        return None   # some of it is not theirs to know of
-    return f"{len(left)} record{' under it is' if len(left) == 1 else 's under it are'} still open"
+    if q.who is None:
+        return None   # nobody is asking, so nobody's reach says what may be told
+    told = tuple(r for r in (f"{x['resourceType']}/{x['id']}" for x in left) if q.hub.may_know_of(q.who, r))
+    if len(told) < len(left):
+        return Refusal("", waits_for=told)   # some of it is not theirs to know of: the gate's own message, and no number
+    return Refusal(f"{len(left)} record{' under it is' if len(left) == 1 else 's under it are'} still open", waits_for=told)
 
 
 _ASKS = {"named-in": _named_in, "in-group": _in_group, "not-earlier": _not_earlier, "a-person": _a_person, "may": _may, ONLY_NOVA: _only_nova,

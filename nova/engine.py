@@ -5727,7 +5727,9 @@ class Engine:
         from .hub import Denied, Invalid
         if no.never and who is not None:
             return Denied(f"{who['name']} may not take {edge['label']!r}: {no.words}")
-        return Invalid(f"Can't take {edge['label']!r}: {no.words}.")
+        refused = Invalid(f"Can't take {edge['label']!r}: {no.words}.")
+        refused.gate = no   # with the records it waits for, for the page of whoever was refused (``App.waits_html``)
+        return refused
 
     def ways_refused(self, member: dict, run: dict | None, step) -> dict:
         """The ways out of the state ``step`` is worked in that their gates keep ``member`` from taking now, by the outcome that
