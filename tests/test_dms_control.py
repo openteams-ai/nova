@@ -39,6 +39,11 @@ def approval(h, d: str) -> dict:
     return h.db.items.get(item_for(h, open_run(h, "dms-document", d), "approve"))
 
 
+def let_go(h, d: str) -> None:
+    """The writing of the document is put back in the queue, so that whoever may do it may send it for review."""
+    h.engine.take_over(M(h, "rana"), item_for(h, open_run(h, "dms-document", d), "revise"), "Somebody else sends it", to="queue")
+
+
 def why_not(h, who: str, item: dict) -> str:
     ok, why = h.engine.eligibility(M(h, who), item)
     assert not ok
@@ -65,6 +70,7 @@ def test_the_keeper_may_approve_a_revision_someone_else_wrote_and_one_who_wrote_
     h = dms
     sp = space(h, "Policies")
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="amara"))   # a controller keeps it, sam wrote it
+    let_go(h, d)
     h.update_record(M(h, "sam"), d, {"status": "review"})   # sam sends it for review
     item = approval(h, d)
     assert h.engine.eligibility(M(h, "amara"), item)[0]   # its keeper wrote none of it and did not send it: she may approve
@@ -73,6 +79,7 @@ def test_the_keeper_may_approve_a_revision_someone_else_wrote_and_one_who_wrote_
     assert status(h, d) == "released"
     kept = ref(doc(h, "sam", "Spills", sp, ("Spills.pdf", real_pdf()), keeper="liam"))   # liam keeps it and writes it
     h.update_record(M(h, "liam"), kept, {"title": "Spill kit"})
+    let_go(h, kept)
     h.update_record(M(h, "sam"), kept, {"status": "review"})
     item = approval(h, kept)
     assert "whoever" in why_not(h, "liam", item)   # the keeper who wrote the revision is barred, as an author is
@@ -109,6 +116,7 @@ def test_a_long_lived_run_does_not_make_its_starter_an_author_of_a_revision_anot
 def test_whoever_sent_a_document_for_review_does_not_approve_it_and_the_refusal_says_so(dms):
     h = dms
     d = ref(doc(h, "sam", "Rota", space(h, "Policies"), ("Rota.pdf", real_pdf())))   # nobody keeps it
+    let_go(h, d)
     h.update_record(M(h, "liam"), d, {"status": "review"})   # a controller sends it for review: no field changes
     item = approval(h, d)
     assert read(h, d).get("editors") is None and h.revision_authors(d) == {"sam"}   # a plain send is no edit
@@ -384,6 +392,9 @@ def test_a_write_that_moves_a_draft_is_held_to_who_may_edit_it_and_a_plain_move_
     h = dms
     sp = space(h, "Policies")
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
+    with pytest.raises(Denied, match="is assigned to Sam Comeau"):   # its writing is with sam: nor is the move alone anyone else's
+        h.update_record(M(h, "noor"), d, {"status": "review"})
+    let_go(h, d)
     with pytest.raises(Denied, match="Only its owner"):   # noor writes documents but neither keeps nor wrote this one
         h.update_record(M(h, "noor"), d, {"status": "review", "title": "Rewritten by noor"})
     assert read(h, d)["title"] == "Sharps" and status(h, d) == "draft"

@@ -1,6 +1,6 @@
-"""A record made in a state other than its first is asked all the move that leads there asks, whoever makes it and however. The
-yard's dock passes have a move from any state for each thing a move can ask; its jobs, walked by a workflow, have the gates. All of it
-is invented."""
+"""A record made in a state other than its first is asked all the move that leads there asks, whoever makes it and however, and so is
+whoever writes the state of a record that is there without a move. The yard's dock passes have a move from any state for each thing a
+move can ask; its jobs, walked by a workflow, have the gates. All of it is invented."""
 import ast
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from conftest import M
 from gates_yard import FIELDS, a_yard, job_flow, job_type
-from test_gates_asked import KEEPER, a_job, api, form, ok, other_flow, stored, use
+from test_gates_asked import KEEPER, a_job, api, form, ok, other_flow, stored, the_item, to_checking, use
 from test_web import server, token  # noqa: F401 - server is a fixture
 
 from nova import importer, mcp
@@ -271,3 +271,46 @@ def test_nothing_else_makes_a_record_beside_the_one_that_asks():
                        and ast.unparse(c.func.value).split(".")[-1] == "records")
     assert callers(makes) == set(STORES)
     assert callers(lambda c: any(k.arg == "as_it_was" for k in c.keywords)) == set(AS_IT_WAS)
+
+
+# ------------------------------------------------------------------------------------- a state written without a move
+def written(hub, base, who, ref, state):
+    hub.update_record(M(hub, who), ref, {"state": state})
+
+
+def written_by_the_api(hub, base, who, ref, state):
+    api(hub, base, None, who, "PATCH", f"/api/records/{ref}", {"state": state, "_version": stored(hub, ref)["meta"]["versionId"]})
+
+
+def written_by_an_import(hub, base, who, ref, state):
+    spec = {"type": "DockPass", "format": "csv", "match": "id", "on_match": "update", "columns": {"id": "id", "state": "state"}}
+    got = importer.run(hub, M(hub, who), json.dumps(spec), f"id,state\n{ref.split('/')[1]},{state}\n".encode())
+    if got["problems"]:
+        raise Invalid("; ".join(got["problems"]))
+
+
+@pytest.mark.parametrize("write", [written, written_by_the_api, written_by_an_import])
+def test_a_state_written_without_a_move_is_the_move_lists_too(hub, server, write):  # noqa: F811
+    ref = f"DockPass/{hub.create_record(M(hub, 'bo'), 'DockPass', {'what': 'Crane'})['id']}"
+    hub.update_record(M(hub, "bo"), ref, {"what": "Crane and slip"})   # who may edit it does
+    before = stored(hub, ref)
+    with pytest.raises((Denied, Invalid)) as e:
+        write(hub, server, "bo", ref, "ready")
+    assert "moving a dock pass" in str(e.value) and stored(hub, ref) == before, str(e.value)
+    write(hub, server, "mel", ref, "ready")
+    assert stored(hub, ref)["state"] == "ready"
+
+
+def test_a_state_written_without_a_move_is_of_who_holds_the_work_that_makes_it(hub):
+    flow = job_flow()
+    flow["state"][1]["work"] = [{"id": "check", "title": "Look it over", "kind": "task", "fields": [{"name": "note", "type": "text"}],
+                                 "moves": ["asked"]}]
+    use(hub, flow)
+    ref = to_checking(hub)
+    it = the_item(hub, ref, "check")
+    if it["status"] != "claimed":
+        hub.engine.claim(M(hub, "bo"), it["id"])
+    for move in (lambda: hub.move_record(M(hub, "mel"), ref, "asked"), lambda: hub.update_record(M(hub, "mel"), ref, {"stage": "asked"})):
+        with pytest.raises(Denied, match="'Look it over' is assigned to Bo Zwicker"):
+            move()
+    assert stored(hub, ref)["stage"] == "checking"

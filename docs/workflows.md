@@ -1278,7 +1278,9 @@ person, a service, an agent, a workflow's step) and however (the API, an import 
 - Where no move leads there from any state, a person is refused. A workflow's step may still make a record there (work that was done
   before the record was), unless every move there is signed.
 
-What a module ships, and what an upgrade writes, is brought in as it is.
+The state of a record that is there is written the same way: a `PATCH`, or an import that updates it, needs the Edit list for the write and
+all that a move by hand needs for the state. What an upgrade writes is brought in as it is. So is a record a module ships, in a state
+that [its file may name](customizing.md#records-a-module-brings).
 
 **A move that asks for nothing is made at once**, on the press of its button on the record's page or the drop of its card on
 a board, with no dialog and no "Are you sure?". The page stays where it was. A move opens its dialog, and is made when that is

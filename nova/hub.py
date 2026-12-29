@@ -10716,8 +10716,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What the move ``t`` asks of whoever puts a record in the state it leads to, whichever way they do: a move by hand, a
         workflow's, a plain write of the state (``update_record``), or a record made there (``create_record``: ``before`` is then the
         record as it would stand in its first state). ``after``: the record as it would be; ``stamp``: gives it as the move stamps it,
-        which is returned, for its checks read that. Refused in words. Who makes a record there by hand is asked all a move by hand
-        is (``move_refusal``: its groups), unless ``asked``: a write of a record that is there already."""
+        which is returned, for its checks read that. Refused in words. Who writes the state by hand is asked all a move by hand is
+        (``move_refusal``: its groups, who holds the open step), unless they were (``asked``: ``_move_record``)."""
         old, new = schema.first(before, rt.lifecycle["path"]), t["to"]
         upgrading = getattr(self, "_upgrading", False)
         by_hand = member.get("kind") != "automation" and run_id is None and not upgrading   # a workflow's own move and Nova's are not limited to some people
@@ -10947,7 +10947,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                      f"{schema.mid_sentence(rt.state_label(new))}")
                     after = self._ask_move(
                         member, rt, ref, t, before, after, lambda rec: self.stamped(rt, t, rec, _mover or member, _stamp_at),
-                        run_id=run_id, along=_along, signature=_signature, asked=True)
+                        run_id=run_id, along=_along, signature=_signature, asked=_moved, comment=comment)
                     moved = (old, new)
             clashes, over = [], None
             if rt.is_a("Booking"):

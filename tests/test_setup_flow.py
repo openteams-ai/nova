@@ -250,6 +250,11 @@ def test_a_specification_goes_by_it_too(yard):  # noqa: F811
         yard.approve_record(amara, under, IN_FORCE)
     with pytest.raises(Invalid, match="asks for a comment"):
         yard.move_record(noor, under, REVIEW)
+    # nor does either go round it by writing the state itself
+    with pytest.raises(Denied, match="Pass on is a move the Assistant group makes"):
+        yard.update_record(amara, under, {approved.STATUS: REVIEW}, comment="fine")
+    with pytest.raises(Invalid, match="asks for a comment"):
+        yard.update_record(noor, under, {approved.STATUS: REVIEW})
     yard.move_record(noor, under, REVIEW, comment="it reads well")
     with pytest.raises((Denied, Invalid), match="comment"):
         yard.approve_record(rana, under, IN_FORCE)

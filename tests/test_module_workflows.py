@@ -90,6 +90,7 @@ def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_forc
     nxt = open_run(hub, "dms-document", ref)
     assert nxt["ctx"]["run"]["previous"] == run["id"] and step_state(hub, nxt, "revise") == "active"
     hub.update_record(amara, ref, {"file": words_file(hub, amara, "Wash for 20 seconds.")})  # amara writes this revision
+    hub.engine.take_over(amara, item_for(hub, nxt, "revise"), "Amara wrote it", to="amara")
     hub.update_record(amara, ref, {"status": "review"})
     i = item_for(hub, nxt, "approve")
     with pytest.raises(Denied):
