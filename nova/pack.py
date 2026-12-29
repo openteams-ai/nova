@@ -355,6 +355,8 @@ class Pack:
         out = []
         if wf.start_guard and wf.start_guard not in self.guards:
             out.append(("its start", "guard", wf.start_guard))
+        if wf.start_note and wf.start_note not in self.guards:
+            out.append(("its start", "guard", wf.start_note))
         for where, steps in (("on_cancel", wf.on_cancel), ("step", wf.steps)):
             for s in steps:
                 if s.action and not self.knows_action(s.action):
@@ -423,6 +425,8 @@ class Pack:
         if getattr(wf, "start_guard", None) and wf.start_guard not in self.guards:
             problems.append(f"trigger.start_guard: there is no guard {wf.start_guard!r} (a pack.py's GUARDS names "
                             f"it)")
+        if getattr(wf, "start_note", None) and wf.start_note not in self.guards:
+            problems.append(f"trigger.start_note: there is no guard {wf.start_note!r} (a pack.py's GUARDS names it)")
         for s in getattr(wf, "on_cancel", None) or []:
             if s.action and not self.knows_action(s.action):
                 problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {self.known_actions()})")

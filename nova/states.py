@@ -230,7 +230,7 @@ KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
                  "cancel_by", "start", "state", "edge"},
     "trigger": {"event", "when", "schedule", "for_each", "where", "one_open_per", "allow_duplicate",
-                "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says", "offer_by_guard"},
+                "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says", "offer_by_guard", "start_note"},
     "start": {"to", "label", "do", "open", "makes"},
     "work": {"id", "title", "kind", "when", "risk", "skill", "instructions", "context", "context_note",
              "own_record_only",

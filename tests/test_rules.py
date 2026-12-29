@@ -437,6 +437,33 @@ def test_a_start_guard_refuses_a_start_in_its_own_words_before_anything_is_writt
     assert len(runs()) == 1
 
 
+def test_what_a_start_note_says_stands_above_the_form_and_refuses_nothing(hub, monkeypatch):
+    from nova.web.server import App
+    jo, rana = M(hub, "jo"), M(hub, "rana")
+    pat, sam = (f"Customer/{p['id']}" for p in hub.records.search("Customer", limit=None)[:2])
+    src = ('id = "greet-noted"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\nstart_note = "greet.say"\n[start]\nto = "greeting"\n[[state]]\nid = "done"\nterminal = true\n'
+           '[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
+           '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
+    for text, says in ((src, "trigger.start_note: there is no guard 'greet.say'"), (src.replace('"greet.say"', "3"), "trigger.start_note: the name of")):
+        with pytest.raises(Invalid) as bad:
+            hub.propose_workflow(jo, text, "greetings")
+        assert any(p.startswith(says) for p in bad.value.problems)
+    monkeypatch.setitem(hub.pack.guards, "greet.say", lambda values, ctx, hub=None: [
+        {"words": "Nobody <has> opened the desk.", "links": [["/records/Customer", "Customers"], ["https://example.org/", "Elsewhere"], ["//example.org", "There"]]},
+        f"Asked by {ctx['by']['id']}"])
+    hub.approve_workflow(rana, "greet-noted", hub.propose_workflow(jo, src, "greetings")["version"])
+    set_lists(hub, "greet-noted", start=["workshop-front-desk"])
+    app = App(hub, dev=True)
+    form = lambda: app.handle("GET", "/start/greet-noted", {"cookie": "nova_as=jo"}, b"")[2].decode()   # noqa: E731
+    said = form()
+    assert "Nobody &lt;has&gt; opened the desk." in said and '<a href="/records/Customer">Customers</a>' in said and "Asked by jo" in said
+    assert "Elsewhere" not in said and "There</a>" not in said   # a link into Nova, and no other
+    assert hub.engine.start(jo, "greet-noted", record=pat)["status"] == "running"
+    monkeypatch.setitem(hub.pack.guards, "greet.say", lambda values, ctx, hub=None: 1 / 0)
+    said = form()
+    assert 'role="note"' not in said and 'value="greet-noted"' in said and hub.engine.start(jo, "greet-noted", record=sam)["status"] == "running"   # one that goes wrong keeps nobody from it
+
+
 # --------------------------------------------------------------------------------------- audit causality
 def test_every_action_links_to_its_cause(worked):
     hub = worked

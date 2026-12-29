@@ -1690,6 +1690,22 @@ class Engine:
             return str(refused)
         return None
 
+    def start_notes(self, wf, actor: dict, record: str | None = None) -> list[dict]:
+        """What the start's form says before it is sent (``trigger.start_note``), as ``[{"words", "links": [(address, words)]}]``. It refuses
+        nothing, so one that is not loaded, or goes wrong, says nothing: the start itself is checked by ``start_guard``."""
+        guard = self.hub.pack.guards.get(wf.start_note) if self.hub.pack and wf.start_note else None
+        if guard is None:
+            return []
+        ctx = {"run": {"record": record, "subject": None, "started_by": actor.get("id"), "workflow": wf.id},
+               "input": {}, "by": {"id": actor.get("id"), "kind": actor.get("kind")}}
+        try:
+            said = guard({}, ctx, **taken(guard, hub=self.hub)) or []
+        except Exception:  # noqa: BLE001 - a note never keeps anybody from the form
+            return []
+        rows = [x if isinstance(x, dict) else {"words": str(x)} for x in said]
+        return [{"words": str(x.get("words") or ""), "links": [(str(a), str(w)) for a, w in x.get("links") or ()
+                                                              if str(a).startswith("/") and not str(a).startswith("//")]} for x in rows]
+
     def _start_guard(self, wf, actor: dict, record: str | None, subject: str | None, values: dict) -> None:
         """``trigger.start_guard``: the guard (a pack's or a module's ``GUARDS``) is given the start's inputs and
         ``{run: {record, subject, started_by, workflow}, input, by}`` (and ``hub``, if it takes it); the problems it

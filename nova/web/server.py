@@ -3348,7 +3348,10 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
         anyway = ('<button class="secondary" name="_anyway" value="1">Start another anyway</button>'
                   if isinstance(error, Duplicate) and error.allowed else "")
-        body = (f'<div data-modal-body>{err}<p class="muted">{e(self._brief(wf.summary))}</p>'
+        notes = "".join(f'<div class="flash warning" role="note"><p>{e(n["words"])}</p>'
+                        + "".join(f'<p><a href="{e(a)}">{e(w)}</a></p>' for a, w in n["links"]) + "</div>"
+                        for n in hub.engine.start_notes(wf, me, about or None))
+        body = (f'<div data-modal-body>{err}<p class="muted">{e(self._brief(wf.summary))}</p>{notes}'
                 f'<form method="post" action="/start" class="card stack"><input type="hidden" name="_workflow" '
                 f'value="{e(wf.id)}">{self._req_note(pick + fields)}{pick}{fields}<div class="filters">'
                 f'<button class="primary">Start</button>{anyway}'

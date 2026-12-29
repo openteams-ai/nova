@@ -50,6 +50,9 @@ start it gives problems for is refused with them, so no run is made (a guard tha
 ``trigger.offer_by_guard = true`` (with a ``start_guard``) makes a record's page offer the start only where the guard would
 let this person start it (``Engine.guard_refusal``): for a start whose condition is in what a record holds in a file, which
 ``trigger.where`` cannot read.
+``trigger.start_note = "<guard>"`` names a guard whose words are shown above the start's form and refuse nothing
+(``Engine.start_notes``): what whoever starts it wants to know first. Each is words, or ``{"words", "links": [[address in
+Nova, its words]]}``.
 
 A ``[deadline]`` table (``within = "5d"``, ``escalate_to = "<group>"``) gives every run a time to be done by: a run still
 open after it is flagged once (``run.deadline_missed``, a notice to that group) and keeps ``deadline_missed_at``.
@@ -556,6 +559,7 @@ class Workflow:
     where_says: str | None = None    # trigger.where_says: the words a start refused by ``where`` gives
     start_guard: str | None = None   # trigger.start_guard: the guard (GUARDS) that may refuse a start in its own words
     offer_by_guard: bool = False     # trigger.offer_by_guard: the guard also decides whether a record's page offers the start
+    start_note: str | None = None    # trigger.start_note: the guard (GUARDS) that says something above the start's form
     deadline: str | None = None      # [deadline] within: a run still open this long after it started is late
     deadline_escalate_to: str | None = None  # [deadline] escalate_to: the group told when it is
     one_open_per: str | None = None  # trigger.one_open_per: "record" or "input.<name>": one open run per value
@@ -696,6 +700,10 @@ def parse(source: str, catalog=None) -> Workflow:
         problems.append("trigger.start_guard: the name of a guard (in a pack.py's GUARDS) that may refuse a start in "
                         "its own words")
         start_guard = None
+    start_note = trig.get("start_note")
+    if start_note is not None and not (isinstance(start_note, str) and start_note.strip()):
+        problems.append("trigger.start_note: the name of a guard (in a pack.py's GUARDS) that says something above the start's form")
+        start_note = None
     if trig.get("offer_by_guard") not in (None, True, False):
         problems.append("trigger.offer_by_guard: true or false")
     elif trig.get("offer_by_guard") is True and not start_guard:
@@ -1101,7 +1109,7 @@ def parse(source: str, catalog=None) -> Workflow:
                   inputs=inputs, steps=steps, source=source, when=trig.get("when"), schedule=trig.get("schedule"),
                   for_each=trig.get("for_each"), where=trig.get("where"),
                   ends_when_not=trig.get("ends_when_not") is True, start_guard=start_guard or None,
-                  offer_by_guard=trig.get("offer_by_guard") is True,
+                  offer_by_guard=trig.get("offer_by_guard") is True, start_note=start_note or None,
                   where_says=says.strip() if says else None,
                   deadline=deadline.get("within") or None, deadline_escalate_to=deadline.get("escalate_to") or None,
                   one_open_per=one or None, allow_duplicate=trig.get("allow_duplicate") is True,

@@ -2284,7 +2284,8 @@ stored: `"where": "scope.review == true"` is for the records whose scope asks fo
 the workflow is not for the record as it is now, unless the trigger gives words of its own (`"trigger": { "where_says": "publish the
 page first" }`, said as a sentence, and the record's page does not offer the start either). A condition `where` cannot read (what a record's file holds) is the start guard's: with `"offer_by_guard": true` (core 1.40) the
 record's page offers the start only where the guard would let this person start it, so a button is never offered that the dialog
-would refuse. With `"trigger": { "ends_when_not":
+would refuse. `"start_note": "<guard>"` (core 1.254) names a guard whose words, with links into Nova, stand above the start's form and refuse nothing:
+what whoever starts it wants to know first. With `"trigger": { "ends_when_not":
 true }` the condition must go on holding while the run is unbegun: each time its record is saved, a run (of this workflow,
 about this record) whose record no longer meets `where` is withdrawn if nobody has begun it: no work of it was claimed,
 held, taken over, passed on, answered or decided, an agent's included (the track has no `item.claimed` still standing,
