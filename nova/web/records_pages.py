@@ -3777,7 +3777,7 @@ class RecordPages:
 
     IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
     def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None,
-                   attach_below: bool = False, main: tuple | None = None, said: str = "") -> str:
+                   attach_below: str = "", main: tuple | None = None, said: str = "") -> str:
         """The record's files, shown in its page (but for one Details links: ``_linked_file``): a PDF in a frame (the file's own address, which serves a PDF inline),
         an image as an image, an office file in its viewer's frame (``VIEWERS`` in nova/hooks.py: the one the person may edit when they may
         edit it, else a read only one; where there is a viewer and it can show the file, else a box with its name, its size and
@@ -3787,14 +3787,14 @@ class RecordPages:
         record that holds none, unless ``waiting`` is given (a sentence on who it waits for, "" for none: the record
         page gives none, as its workflow strip says who it waits for once): then a box in place of its main file (the
         first of its attachment fields) says it is not here yet, and where the person attaches it (``attach_below``: the
-        Attach form is under the page's Details tab, which is the only place a file is attached from)."""
+        name of the page's first tab, which has the Attach form, the only place a file is attached from)."""
         out = [self._file_slot(rec, a, main[1] if main and main[0] == a["blob"] else "", "" if n else said) + self._unread_html(rec, a)
                for n, (_, a) in enumerate(self._files_of(rt, rec, unseen))]
         field = next((f for f in rt.fields if f["type"] == "attachment" and f.get("show", True) is not False and f not in unseen
                       and not self._linked_file(rt, f)), None)
         if not out and waiting is not None and field is not None:
             who = (f'<p>{waiting}</p>' if waiting else
-                   '<p class="muted">Whoever may edit it attaches the file with Attach, on the Details tab below.</p>'
+                   f'<p class="muted">Whoever may edit it attaches the file with Attach, on the {e(attach_below)} tab below.</p>'
                    if attach_below and self._may_write_rec(me, rt, rec)
                    else '<p class="muted">Nobody has attached it yet.</p>')
             out.append(f'<figure class="rec-file rec-file-box rec-file-wait"><p><b>{e(field["label"])}</b></p>'
@@ -4387,7 +4387,8 @@ class RecordPages:
                 content.append(f'<details class="in-force-file"><summary>The {e(lc["in_use"])} revision, in force now'
                                f'</summary>{in_force_file}</details>')
         else:
-            content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting, attach_below=bool(attach), main=main, said=not_edited))
+            content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting,
+                                           attach_below=(on_screen[0]["label"] if on_screen else "Details") if attach else "", main=main, said=not_edited))
             if used and not editing:  # the revision being written, beside the one in force
                 content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted, main=main))
         if lead:

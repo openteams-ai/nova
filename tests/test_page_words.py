@@ -9,6 +9,7 @@ import test_reach_core as reach
 from conftest import M, tree_org
 from dmstree import doc, pdf, read, ref, space
 from nova.hub import Denied
+from test_check_together import in_force
 from test_dms_revision import _released_then_revised
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -64,6 +65,18 @@ def test_the_empty_file_card_names_where_attach_is_not_edit(dms, server):
     box = page.split("rec-file-wait", 1)[1].split("</figure>", 1)[0]
     assert "attaches the file with Attach, on the Details tab below." in box and "from Edit" not in box
     assert "<button>Attach</button>" in page.split('id="tab-details"', 1)[1]      # and it is there, in Details
+
+
+def test_the_empty_file_card_names_the_tab_that_has_attach_by_the_name_the_types_screen_gives_it(hub, server):
+    in_force(hub, ("type", {"id": "Leaflet", "label": "Leaflet", "plural": "Leaflets", "scheme": "workshop-service", "title": "{name}",
+                            "field": [{"name": "name", "label": "Name", "required": True}, {"name": "shelf", "label": "Shelf"},
+                                      {"name": "for_whom", "label": "For whom"}, {"name": "file", "label": "File", "type": "attachment"}],
+                            "screen": [{"id": "view", "tab": [{"label": "Where", "fields": ["shelf"]}, {"label": "Who", "fields": ["for_whom"]}]}]}))
+    r = f"Leaflet/{hub.create_record(M(hub, 'liam'), 'Leaflet', {'name': 'Belts', 'shelf': 'B2'})['id']}"
+    code, page = call(server, "GET", f"/records/{r}", token(hub, "liam"))
+    tabs = page.split('<nav class="tabs"', 1)[1].split("</nav>", 1)[0]
+    assert code == 200 and ">Where</a>" in tabs and ">Details</a>" not in tabs and "<button>Attach</button>" in page.split('<nav class="tabs"', 1)[1]
+    assert "attaches the file with Attach, on the Where tab below." in page.split("rec-file-wait", 1)[1].split("</figure>", 1)[0]
 
 
 def test_a_reader_is_not_told_to_attach(dms, server):
