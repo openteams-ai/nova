@@ -11,9 +11,9 @@ import calendar
 import html
 from datetime import date, timedelta
 
-from ..views_calendar import span
+from ..views_calendar import Week, span
 
-A_DAY = 4   # records a day shows before "3 more"
+A_DAY, A_DAY_OF_A_WEEK = 4, 24   # records a day shows before "3 more"
 
 
 def e(s) -> str:
@@ -21,13 +21,17 @@ def e(s) -> str:
 
 
 def name_of(first: date) -> str:
+    if isinstance(first, Week):
+        return f"Week of {calendar.month_name[first.month]} {first.day}, {first.year}"
     return f"{calendar.month_name[first.month]} {first.year}"
 
 
 def _cell(day: date, first: date, today: date, entries: list[str]) -> str:
-    out = day.month != first.month
-    said = f"{calendar.month_abbr[day.month]} {day.day}" if out or day.day == 1 else str(day.day)
-    room = A_DAY if len(entries) > A_DAY + 1 else A_DAY + 1   # (never "1 more", which takes the room of the one)
+    week = isinstance(first, Week)
+    out = not week and day.month != first.month
+    said = f"{calendar.month_abbr[day.month]} {day.day}" if out or week or day.day == 1 else str(day.day)
+    most = A_DAY_OF_A_WEEK if week else A_DAY
+    room = most if len(entries) > most + 1 else most + 1   # (never "1 more", which takes the room of the one)
     more = len(entries) - room
     kept = "".join(f"<li>{x}</li>" for x in entries[:room])
     rest = (f'<details class="month-more"><summary>{more} more<span class="vh"> on {calendar.month_name[day.month]} {day.day}</span></summary>'
@@ -39,7 +43,7 @@ def _cell(day: date, first: date, today: date, entries: list[str]) -> str:
 
 
 def draw(first: date, days: dict[str, list[str]], today: date, *, title: str, nav: str = "", empty: str = "", cut: str = "") -> str:
-    """The month beginning on ``first``. ``days``: each day's records, as drawn. ``nav``: the links to the months beside it;
+    """The month (or the week) beginning on ``first``. ``days``: each day's records, as drawn. ``nav``: the links to the months beside it;
     ``empty``: what it says when no day holds any; ``cut``: that there are more than it draws."""
     lo, hi = span(first)
     heads = "".join(f'<th scope="col"><abbr title="{calendar.day_name[i]}">{calendar.day_abbr[i]}</abbr></th>' for i in range(7))
