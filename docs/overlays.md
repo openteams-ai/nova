@@ -1720,11 +1720,11 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 }
 ```
 
-`types/Person.json`, a type under it:
+`types/Individual.json`, a type under it:
 
 ```json
 {
-  "id": "Person",
+  "id": "Individual",
   "extends": "Party",
   "field": [
     {
@@ -1823,7 +1823,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   that had records before it became abstract keeps them: they are read and found as before, and change only by
   moving each to a type under it (the approval note counts them).
 - **A parent's change holds for its family.** A new version is checked with every type under it read again under it,
-  and refused if one would no longer hold ("Person would no longer hold: ..."). A type with types under it is not
+  and refused if one would no longer hold ("Individual would no longer hold: ..."). A type with types under it is not
   retired. A chain has no loops.
 - A module's type extends only the core's types, its own and those of the modules it `requires`. A Nova install on a store of another
   kind reads a type under a core base only.

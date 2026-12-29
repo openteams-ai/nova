@@ -12376,7 +12376,7 @@ type = "number"
 min = 0
 max = 100
 '''
-PERSON = '''id = "Person"
+PERSON = '''id = "Individual"
 extends = "Party"
 [[field]]
 name = "birth_date"
@@ -12421,22 +12421,22 @@ def test_a_type_inherits_everything_and_only_adds_or_narrows(hub):
     assert email["required"] and email["label"] == "E-mail" and email["type"] == "string"
     assert tier["choices"] == ["gold", "silver"] and tier["labels"] == {"gold": "Gold", "silver": "Silver"}
     assert score["min"] == 0 and score["max"] == 50
-    assert (person.data_class, person.key, person.unique, person.label) == ("workshop-service", "PTY", [["code"]], "Person")
+    assert (person.data_class, person.key, person.unique, person.label) == ("workshop-service", "PTY", [["code"]], "Individual")
     assert not person.abstract and person.extends == "Party" and person.ancestors == ("Party",)
-    assert person.is_a("Party") and hub.is_a("Person", "Party") and not hub.is_a("Party", "Person")
-    assert hub.family("Party") == ["Party", "Person"] or set(hub.family("Party")) == {"Party", "Person"}
-    assert hub.of_base("Party") == ["Person"] and hub.concrete(["Party", "Customer"]) == ["Person", "Customer"]
-    assert contract.pack_type(person) == {"type": "Person", "extends": "Party", "base": {}}
+    assert person.is_a("Party") and hub.is_a("Individual", "Party") and not hub.is_a("Party", "Individual")
+    assert hub.family("Party") == ["Party", "Individual"] or set(hub.family("Party")) == {"Party", "Individual"}
+    assert hub.of_base("Party") == ["Individual"] and hub.concrete(["Party", "Customer"]) == ["Individual", "Customer"]
+    assert contract.pack_type(person) == {"type": "Individual", "extends": "Party", "base": {}}
     amara = M(hub, "amara")
-    rec = hub.create_record(amara, "Person", {"name": "Ann", "email": "ann@example.org", "tier": "gold"})
+    rec = hub.create_record(amara, "Individual", {"name": "Ann", "email": "ann@example.org", "tier": "gold"})
     assert rec["meta"]["key"].startswith("PTY-")
     with pytest.raises(Invalid):  # the parent's unique key holds for it
-        hub.create_record(amara, "Person", {"name": "Bo", "email": "bo@example.org", "code": "A1"}) and \
-            hub.create_record(amara, "Person", {"name": "Cy", "email": "cy@example.org", "code": "A1"})
+        hub.create_record(amara, "Individual", {"name": "Bo", "email": "bo@example.org", "code": "A1"}) and \
+            hub.create_record(amara, "Individual", {"name": "Cy", "email": "cy@example.org", "code": "A1"})
     with pytest.raises(Invalid):  # narrowed: required, and only its own choices
-        hub.create_record(amara, "Person", {"name": "Di", "tier": "gold"})
+        hub.create_record(amara, "Individual", {"name": "Di", "tier": "gold"})
     with pytest.raises(Invalid):
-        hub.create_record(amara, "Person", {"name": "Ed", "email": "ed@example.org", "tier": "bronze"})
+        hub.create_record(amara, "Individual", {"name": "Ed", "email": "ed@example.org", "tier": "bronze"})
     resident = _in_force(hub, 'id = "Resident"\nextends = "Customer"\n[[field]]\nname = "farm"\n')
     last = resident.own_screen("create").tabs[-1]
     assert (last["label"], last["fields"]) == ("Resident", ["farm"])
@@ -12477,7 +12477,7 @@ def test_a_subtype_never_changes_what_is_its_parent_s(hub):
     lifecycle, number...), a field's type, a requirement dropped, a choice the parent has not, a looser bound, a
     reference to a type not under the parent's target. Its access scheme is not one of them: a kind may name its own."""
     _in_force(hub, PARTY)
-    head = 'id = "Person"\nextends = "Party"\n'
+    head = 'id = "Individual"\nextends = "Party"\n'
     row = hub.propose("type", M(hub, "rana"), head + 'scheme = "workshop-demographics"\n')   # its own scheme: taken
     assert row["version"]
     for bad, says in ((head + '[[field]]\nname = "email"\ntype = "number"\n', "its type is Party's"),
@@ -12489,7 +12489,7 @@ def test_a_subtype_never_changes_what_is_its_parent_s(hub):
     refs = 'id = "Note"\nscheme = "workshop-service"\n[[field]]\nname = "about"\ntype = "reference"\ntarget = ["Party"]\n'
     _in_force(hub, refs)
     _in_force(hub, PERSON)
-    _in_force(hub, 'id = "Memo"\nextends = "Note"\n[[field]]\nname = "about"\ntarget = ["Person"]\n')  # under Party
+    _in_force(hub, 'id = "Memo"\nextends = "Note"\n[[field]]\nname = "about"\ntarget = ["Individual"]\n')  # under Party
     problems = _refused(hub, 'id = "Memo"\nextends = "Note"\n[[field]]\nname = "about"\ntarget = ["Customer"]\n')
     assert any("Customer is not one" in p for p in problems), problems
 
@@ -12537,8 +12537,8 @@ def test_inheritance_has_no_loops(hub):
     """A type is never under itself, however far round, and a chain runs through at most eight types."""
     _in_force(hub, PARTY)
     _in_force(hub, PERSON)
-    problems = _refused(hub, PARTY.replace('abstract = true\n', 'abstract = true\nextends = "Person"\n'))
-    assert any("Party would be under itself (Party → Person → Party)" in p for p in problems), problems
+    problems = _refused(hub, PARTY.replace('abstract = true\n', 'abstract = true\nextends = "Individual"\n'))
+    assert any("Party would be under itself (Party → Individual → Party)" in p for p in problems), problems
     assert any("would be under itself" in p for p in _refused(hub, 'id = "Loop"\nextends = "Loop"\n'))
     _in_force(hub, 'id = "T0"\nscheme = "workshop-service"\n')
     for i in range(1, 8):
@@ -12555,17 +12555,17 @@ def test_an_abstract_type_has_no_records_of_its_own(hub):
     with pytest.raises(Invalid, match="Party is abstract.*it has none yet"):
         hub.create_record(amara, "Party", {"name": "Ann"})
     _in_force(hub, PERSON)
-    with pytest.raises(Invalid, match=r"Party is abstract.*\(Person\)"):
+    with pytest.raises(Invalid, match=r"Party is abstract.*\(Individual\)"):
         hub.create_record(amara, "Party", {"name": "Ann"})
     with pytest.raises(Invalid, match="abstract"):
         hub.create_record({"id": "import", "kind": "automation"}, "Party", {"name": "Ann"})
-    person = hub.create_record(amara, "Person", {"name": "Ann", "email": "ann@example.org"})
+    person = hub.create_record(amara, "Individual", {"name": "Ann", "email": "ann@example.org"})
     with pytest.raises(Invalid, match="abstract"):
-        hub.convert_record(amara, f"Person/{person['id']}", "Party", {"name": "Ann"})
+        hub.convert_record(amara, f"Individual/{person['id']}", "Party", {"name": "Ann"})
     _in_force(hub, 'id = "Note"\nscheme = "workshop-service"\n[[field]]\nname = "about"\ntype = "reference"\n'
                    'target = ["Party"]\n')
-    note = hub.create_record(amara, "Note", {"about": f"Person/{person['id']}"})
-    assert note["about"] == f"Person/{person['id']}"
+    note = hub.create_record(amara, "Note", {"about": f"Individual/{person['id']}"})
+    assert note["about"] == f"Individual/{person['id']}"
 
 
 def test_a_parent_s_change_that_breaks_a_subtype_is_refused(hub):
@@ -12576,10 +12576,10 @@ def test_a_parent_s_change_that_breaks_a_subtype_is_refused(hub):
     _in_force(hub, PERSON)
     problems = _refused(hub, PARTY.replace('choices = ["gold", "silver", "bronze"]', 'choices = ["gold", "bronze"]')
                         .replace(', silver = "Silver"', ''))
-    assert any(p.startswith("Person would no longer hold: field tier") and "'silver'" in p for p in problems), problems
+    assert any(p.startswith("Individual would no longer hold: field tier") and "'silver'" in p for p in problems), problems
     _in_force(hub, PARTY + '[[field]]\nname = "phone"\nlabel = "Phone"\n', "a phone")
-    assert hub.record_type("Person").field("phone") and hub.record_type("Person").field("birth_date")
-    with pytest.raises(Invalid, match=r"record types are under it \(Person\)"):
+    assert hub.record_type("Individual").field("phone") and hub.record_type("Individual").field("birth_date")
+    with pytest.raises(Invalid, match=r"record types are under it \(Individual\)"):
         hub.retire(M(hub, "rana"), "type", "Party")
 
 
@@ -12653,11 +12653,11 @@ def test_naming_a_type_takes_in_every_type_under_it(hub):
     # MCP: the type's tools find and read the family's records; an abstract type's make nothing
     _in_force(hub, PARTY)
     _in_force(hub, PERSON)
-    person = hub.create_record(amara, "Person", {"name": "Ann", "email": "ann@example.org"})
+    person = hub.create_record(amara, "Individual", {"name": "Ann", "email": "ann@example.org"})
     names = {t["name"] for t in mcp.tools(hub, "organization", amara)}
-    assert {"search_party", "read_party", "create_person", "create_refund"} <= names and "create_party" not in names
+    assert {"search_party", "read_party", "create_individual", "create_refund"} <= names and "create_party" not in names
     read = mcp.call_tool(hub, "organization", amara, "read_party", {"id": person["id"]})
-    assert not read["isError"] and read["structuredContent"]["ref"] == f"Person/{person['id']}"
+    assert not read["isError"] and read["structuredContent"]["ref"] == f"Individual/{person['id']}"
     found = mcp.call_tool(hub, "organization", amara, "search_sale", {"text": "refund"})["structuredContent"]["records"]
     assert [r["ref"] for r in found] == [rref]
     # a workflow about an abstract type works on its family's records; it makes none
@@ -12690,31 +12690,31 @@ def test_a_family_shares_its_key_counter_numbers_and_unique_keys(hub):
     _in_force(hub, NUMBERED)
     _in_force(hub, PERSON)
     _in_force(hub, ORG)
-    ann = hub.create_record(amara, "Person", {"name": "Ann", "email": "ann@example.org", "code": "A1"})
+    ann = hub.create_record(amara, "Individual", {"name": "Ann", "email": "ann@example.org", "code": "A1"})
     acme = hub.create_record(amara, "Org", {"name": "Acme", "email": "info@acme.example", "code": "X1"})
-    bob = hub.create_record(amara, "Person", {"name": "Bob", "email": "bob@example.org"})
+    bob = hub.create_record(amara, "Individual", {"name": "Bob", "email": "bob@example.org"})
     assert [(r["meta"]["key"], r["ref_no"]) for r in (ann, acme, bob)] == \
         [("PTY-1", "P-001"), ("PTY-2", "P-002"), ("PTY-3", "P-003")]
     assert hub.db.records.get(f"Org/{acme['id']}")["number_of"] == "Party"
     # a unique key the parent set holds across the family; one a type under it set, across its own records only
     with pytest.raises(Invalid, match="not unique") as e:
-        hub.create_record(amara, "Person", {"name": "Cy", "email": "cy@example.org", "code": "x1"})
+        hub.create_record(amara, "Individual", {"name": "Cy", "email": "cy@example.org", "code": "x1"})
     assert any("another party already has x1 (Acme)" in p for p in e.value.problems), e.value.problems
     with pytest.raises(Invalid, match="not unique"):
         hub.create_record(amara, "Org", {"name": "Acme 2", "email": "INFO@acme.example"})
-    hub.create_record(amara, "Person", {"name": "Info", "email": "info@acme.example"})
+    hub.create_record(amara, "Individual", {"name": "Info", "email": "info@acme.example"})
     # an id is one record's in the family, so a ref naming the parent finds one
-    hub.create_record(amara, "Person", {"id": "same", "name": "Di", "email": "di@example.org"})
-    with pytest.raises(Invalid, match="there is a Person/same already"):
+    hub.create_record(amara, "Individual", {"id": "same", "name": "Di", "email": "di@example.org"})
+    with pytest.raises(Invalid, match="there is an Individual/same already"):
         hub.create_record(amara, "Org", {"id": "same", "name": "Same Ltd", "email": "x@same.example"})
-    assert hub.resolve_ref("Party/same") == "Person/same"
+    assert hub.resolve_ref("Party/same") == "Individual/same"
     # a mention by title finds a record of any type of the family
     memo = hub.create_record(amara, "Org", {"name": "Memo Co", "email": "m@memo.example", "notes": "see [[Ann]]"})
-    assert ("mentions", f"Person/{ann['id']}") in hub.mention_links(hub.record_type("Org"), memo)
-    assert hub.db.links.exists({"from_ref": f"Org/{memo['id']}", "to_ref": f"Person/{ann['id']}"})
+    assert ("mentions", f"Individual/{ann['id']}") in hub.mention_links(hub.record_type("Org"), memo)
+    assert hub.db.links.exists({"from_ref": f"Org/{memo['id']}", "to_ref": f"Individual/{ann['id']}"})
     late = hub.create_record(amara, "Org", {"name": "Late", "email": "l@late.example", "notes": "and [[Eve]]"})
-    eve = hub.create_record(amara, "Person", {"name": "Eve", "email": "eve@example.org"})
-    assert hub.db.links.exists({"from_ref": f"Org/{late['id']}", "to_ref": f"Person/{eve['id']}"}), \
+    eve = hub.create_record(amara, "Individual", {"name": "Eve", "email": "eve@example.org"})
+    assert hub.db.links.exists({"from_ref": f"Org/{late['id']}", "to_ref": f"Individual/{eve['id']}"}), \
         "a record given a title later is linked from the ones that named it"
 
 
@@ -12727,11 +12727,11 @@ def test_a_record_moved_within_its_family_keeps_its_key_and_number(hub):
     _in_force(hub, PERSON)
     _in_force(hub, ORG)
     _in_force(hub, 'id = "Vendor"\nextends = "Party"\nkey = "VND"\n')
-    ann = hub.create_record(amara, "Person", {"name": "Ann", "email": "ann@example.org"})
+    ann = hub.create_record(amara, "Individual", {"name": "Ann", "email": "ann@example.org"})
     body = {k: v for k, v in ann.items() if k not in ("resourceType", "id", "meta", "birth_date")}
-    org = hub.convert_record(amara, f"Person/{ann['id']}", "Org", body)
+    org = hub.convert_record(amara, f"Individual/{ann['id']}", "Org", body)
     assert (org["id"], org["meta"]["key"], org["ref_no"]) == (ann["id"], "PTY-1", "P-001")
-    assert hub.records.read("Person", ann["id"]) is None and hub.resolve_ref(f"Party/{ann['id']}") == f"Org/{ann['id']}"
+    assert hub.records.read("Individual", ann["id"]) is None and hub.resolve_ref(f"Party/{ann['id']}") == f"Org/{ann['id']}"
     assert hub.find_key(None, "PTY-1")["ref"] == f"Org/{ann['id']}"
     ev = hub.db.events.find_one({"action": "record.converted"}, sort=[("seq", -1)])
     assert ev["data"]["key"] == "PTY-1" and "from_key" not in ev["data"]
@@ -12739,12 +12739,12 @@ def test_a_record_moved_within_its_family_keeps_its_key_and_number(hub):
     vendor = hub.convert_record(amara, f"Org/{ann['id']}", "Vendor", {**body, "ref_no": "P-999"})
     assert (vendor["meta"]["key"], vendor["ref_no"]) == ("VND-1", "P-001")
     assert hub.find_key(None, "PTY-1") == {"key": "VND-1", "ref": f"Vendor/{ann['id']}", "was": "PTY-1"}
-    nxt = hub.create_record(amara, "Person", {"name": "Bob", "email": "bob@example.org"})
+    nxt = hub.create_record(amara, "Individual", {"name": "Bob", "email": "bob@example.org"})
     assert (nxt["meta"]["key"], nxt["ref_no"]) == ("PTY-2", "P-002"), "nothing given twice, nothing skipped"
     # out of the family, a numbered record keeps its type
     _in_force(hub, 'id = "Contact"\nscheme = "workshop-service"\n[[field]]\nname = "name"\n')
     with pytest.raises(Invalid, match="has a number of its own"):
-        hub.convert_record(amara, f"Person/{nxt['id']}", "Contact", {"name": "Bob"})
+        hub.convert_record(amara, f"Individual/{nxt['id']}", "Contact", {"name": "Bob"})
 
 
 VOUCHER = '''id = "Voucher"
@@ -12783,9 +12783,9 @@ def test_a_scoped_number_counts_each_scope_from_one(hub):
     amara = M(hub, "amara")
     for src in (PARTY, PERSON, ORG, VOUCHER):
         _in_force(hub, src)
-    ann = hub.create_record(amara, "Person", {"name": "Ann", "email": "ann@example.org"})
+    ann = hub.create_record(amara, "Individual", {"name": "Ann", "email": "ann@example.org"})
     acme = hub.create_record(amara, "Org", {"name": "Acme", "email": "info@acme.example"})
-    a, o = f"Person/{ann['id']}", f"Org/{acme['id']}"
+    a, o = f"Individual/{ann['id']}", f"Org/{acme['id']}"
 
     def v(party, on="2026-03-01"):
         return hub.create_record(amara, "Voucher", {"party": party, "on": on})
