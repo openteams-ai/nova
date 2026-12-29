@@ -10494,6 +10494,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         nothing writes nothing (``schema.sealed``). A record in a locked state is changed by a person only by a move:
         an edit is refused, and a write that changes nothing writes nothing, so its signatures still cover it.
 
+        A write of nothing but where the record is listed (its rank, its section: ``schema.listed_paths``) is no change of what
+        it says, in whatever state it is: it makes no version, and is ``record.placed`` on the track (``_write_listed``).
+
         ``_commented``: the top-level key of an attachment: the one change is that file, a save that only added comments
         (the office host checked that the words are as they were, and that its saver was a member the record's
         ``comment_by`` names, ``may_comment``) while the record is in one of its states. It is made in a locked state, by someone who need not write the record, and the version it
@@ -10569,7 +10572,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} stays part of the record it was made in: "
                               f"make a new one there instead")
             moved, locked = None, False
-            if rt.lifecycle:
+            listed = self._only_listed(rt, before, after)
+            if rt.lifecycle and not listed:
                 old, new = schema.first(before, rt.lifecycle["path"]), schema.first(after, rt.lifecycle["path"])
                 if old is None and rt.lifecycle.get("initial"):
                     old, after, new = self._filed_before_lifecycle(rt, after, new)
@@ -10690,6 +10694,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 # a workflow's write that changes nothing writes nothing; nor does a person's to a locked record (a
                 # new version there would only leave the signatures on it not covering it), a note with it or not
                 return self.redact(member, before)
+            if listed and not (rekey or (handed and handed[0] != handed[1])):
+                return self.redact(member, self._write_listed(member, rt, ref, before, after, cause, run_id))
             self._check_said_why(rt, moved, after, comment, member, run_id)
             # a store replaces the record: store what was validated
             # its type's, when the one it carried was taken away
@@ -10827,7 +10833,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                    sort=[(f"data.{rf['path']}", DESC)], limit=1, fields=["data"])
         try:
             last = schema.first(top[0]["data"], rf["path"]) if top else ""
-            return schema.put(data, rf["path"], ranks.between(last if ranks.valid(last) else "", None))
+            return schema.put(data, rf["path"], ranks.after(last if ranks.valid(last) else ""))
         except ValueError:
             return data  # a rank that cannot be split further: left unplaced, to be dragged
 
@@ -10900,16 +10906,42 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 "from": was, "to": target, "field": rt.owner["field"], **({"rank": rank["at"]} if rank else {})})
         return self.redact(member, rec)
 
+    @staticmethod
+    def _only_listed(rt, before: dict, after: dict) -> bool:
+        """Whether a write changes where the record is listed (``schema.listed_paths``), and nothing else of it."""
+        def rest(r: dict) -> dict:
+            for path in schema.listed_paths(rt):
+                r = schema.put(r, path, None)
+            return {k: v for k, v in r.items() if k != "meta" and v is not None}
+        bare = lambda r: {k: v for k, v in r.items() if k != "meta"}  # noqa: E731
+        return bool(schema.listed_paths(rt)) and bare(before) != bare(after) and rest(before) == rest(after)
+
+    def _write_listed(self, member: dict, rt, ref: str, before: dict, after: dict, cause: int | None, run_id: str | None) -> dict:
+        """Write where a record is listed: no version, and the version, the signatures and the state are as they were, as ``place``
+        leaves them. ``record.placed`` on the track says the fields (``listed``: ``{name: [from, to]}``). Nobody who follows the
+        record is told: nothing they would read has changed."""
+        rec = self.records.place(*ref.split("/", 1), after, rank=(before.get("meta") or {}).get("rank"))
+        self._relink(rt, rec)
+        self._parts_follow_scope(rt, ref, before, rec)
+        value = lambda r, f: schema.ref_of(v) if isinstance(v := schema.first(r, f["path"]), dict) else v  # noqa: E731
+        fields = [f for f in rt.fields if (f.get("rank") or f.get("section")) and value(before, f) != value(rec, f)]
+        self.track.append(member, "record.placed", ref, cause=cause, run_id=run_id,
+                          data={"listed": {f["name"]: [value(before, f), value(rec, f)] for f in fields}})
+        return rec
+
     def place_record(self, member: dict, ref: str, *, after: str | None = None, before: str | None = None,
                      rank: str | None = None, sections: str | None = None, section: str | None = None,
                      expected_version: str | None = None, list_of: tuple[str, int, str] | None = None) -> dict:
         """Put a record in a place in its type's manual order: between the records it was dropped between, ``after``
         (the one above it) and ``before`` (the one below it), each a record's id (or ``Type/id`` of its family), either
-        None at an end of the list. It is given a rank halfway between theirs (``nova/ranks.py``), so it alone changes,
-        in one version that its History words as "placed". ``rank``: the field that keeps the order, when the type's
+        None at an end of the list. It is given a rank halfway between theirs (``nova/ranks.py``), so it alone changes.
+        The order is where the record is, not what it says, so this makes no version (``_write_listed``), and neither does
+        another section where the field that says it is a ``section``; any other field it is dropped by is content, and
+        makes one. The hub's transactions are one after the other: of two people who drop a row between the same two, the second
+        is put between the records as the first left them. ``rank``: the field that keeps the order, when the type's
         is not the only way to say it (None: the type's own). ``sections`` (a reference field) with ``section`` (the
         record it points at, "" for none): the row was dropped in another section, and the field is set in the same
-        write. ``list_of``: the list it was dropped on, ``(view id, the widget's place in it from 1, the record the
+        write. ``expected_version`` is asked only of a write of content: a drag puts nobody's edit away. ``list_of``: the list it was dropped on, ``(view id, the widget's place in it from 1, the record the
         view is of or "")``; a list whose ``sections`` say ``where`` offers only the records that hold it, and a row
         is not moved into another. Refused, in words, to someone who may not edit the record, for a type with no
         field that keeps an order, for a ``sections`` field that is not a reference, for a section the list does not
@@ -10938,6 +10970,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             to = (section or "").strip() or None
             if to and "/" not in to:
                 raise Invalid(f"a section is a record ({'/'.join(sf['target'][:1] or ['Type'])}/id), not {to!r}")
+        with self.db:
+            return self._place_listed(member, rt, ref, rf, sf, to, after, before, expected_version, list_of)
+
+    def _place_listed(self, member: dict, rt, ref: str, rf: dict, sf: dict | None, to: str | None, after: str | None, before: str | None,
+                      expected_version: str | None, list_of: tuple[str, int, str] | None) -> dict:
+        """``place_record`` once it is known by which fields (``rf`` the rank, ``sf`` the section): read and write in one step."""
+        rid = ref.partition("/")[2]
         rec = self.read_record(member, ref, raw=True)
         if sf is not None and to and list_of and list_of[0] and to != schema.ref_of(schema.first(rec, sf["path"])):
             from . import views as viewmod  # moved to a section: one the list offers
@@ -10967,13 +11006,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if low is not None and high is not None and low >= high:
             raise Invalid(f"the two {schema.mid_sentence(rt.plural)} it was dropped between are no longer in that order (someone "
                           f"placed them since this list was drawn): reload the list and drop it again")
+        # what is next to them now, on this list or not: a row put there since the page was read, one its reader is not shown
+        path, kin = f"data.{rf['path']}", self.family(self.root_of(rt))
+
+        def beside(at: dict, way: int) -> str | None:
+            row = self.db.records.find_one({"type": {"$in": kin}, "_id": {"$ne": ref}, path: {"$type": "string", **at}}, sort=[(path, way)], fields=["data"])
+            v = schema.first(row["data"], rf["path"]) if row else None
+            return v if ranks.valid(v) else None
+        floor = low or (beside({"$lt": high}, DESC) if high else None) or ""
+        ceiling = beside({"$gt": low}, ASC) if low else high
         here = schema.first(rec, rf["path"])
-        between_them = isinstance(here, str) and ranks.valid(here) and (low is None or here > low) \
-            and (high is None or here < high)
+        between_them = isinstance(here, str) and ranks.valid(here) and here > floor and (not (high or ceiling) or here < (high or ceiling))
         after_rec = rec
         if not between_them:  # one already between them keeps its rank: only its section may change
             try:
-                after_rec = schema.put(after_rec, rf["path"], ranks.between(low or "", high))
+                after_rec = schema.put(after_rec, rf["path"], ranks.between(floor, ceiling) if ceiling else ranks.after(floor))
             except ValueError:
                 raise Invalid(f"there is no room left in the order between those two {schema.mid_sentence(rt.plural)} (their "
                               f"places were split too many times): move one of them first") from None
@@ -10983,7 +11030,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                   if after_rec.get(k) != rec.get(k)}
         if not change:
             return self.redact(member, rec)  # already there: nothing to write
-        return self.update_record(member, ref, change, expected_version=expected_version, placed=True)
+        only_place = self._only_listed(rt, rec, after_rec)
+        return self.update_record(member, ref, change, expected_version=None if only_place else expected_version, placed=True)
 
     def stamped(self, rt, t: dict, rec: dict, mover: dict, at: datetime | None = None) -> dict:
         """The record as the move ``t`` stamps it (``stamp``): a member field set to who made the move (none, when no
@@ -11156,11 +11204,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          f"{t['sign']!r} by the person who moves it")
 
     # ------------------------------------------------------------------ signatures on any record
-    def _own_digest(self, rec: dict, *, state: bool = False, notes: bool = False) -> str:
+    def _own_digest(self, rec: dict, *, state: bool = False, notes: bool = False, listed: bool = False) -> str:
         """The record's own contents, without its housekeeping (meta) or, unless ``state``, where it is in its
         lifecycle, so the move a signature makes (approved, closed) does not leave it covering nothing; nor, unless
         ``state`` or ``notes``, a workflow's notes on it (``note = true``: what another record's work traces on it, a
-        note column left out of each row), which are not what it says. A record another one pins is hashed whole
+        note column left out of each row), which are not what it says; nor, unless ``listed``, where it is listed (its rank,
+        its section: a drag makes no version). A record another one pins is hashed whole
         (``state``): its moves and notes are changes the pinning record's signature did not see."""
         from .track import canonical
         rt = self.record_type_for_reading(rec.get("resourceType", "")) if rec.get("resourceType") else None
@@ -11173,18 +11222,27 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rec = schema.put(rec, rt.lifecycle["path"], None)
         if rt and not (state or notes):
             rec = schema.unnoted(rt, rec)
+        for path in schema.listed_paths(rt) if not listed else ():
+            rec = schema.put(rec, path, None)
         if rt and not notes and rt.dropped_notes:   # a note the type no longer has: signed without it, then and now
             rec = {k: v for k, v in rec.items() if k not in rt.dropped_notes}
         return hashlib.sha256(canonical(self._first_named({k: v for k, v in rec.items() if k != "meta"})).encode()).hexdigest()
 
-    def _record_digest(self, rec: dict, *, notes: bool = False) -> str:
+    def _record_digests(self, rec: dict) -> set[str]:
+        """Every hash a signature on what ``rec`` says now may have: as it is made now, and as it was before its type marked
+        its notes, and before a record's rank was left out of it."""
+        rt = self.record_type_for_reading(rec.get("resourceType", "")) if rec.get("resourceType") else None
+        noted = (False, True) if rt and schema.notes(rt) else (False,)
+        return {self._record_digest(rec, notes=n, listed=x) for n in noted for x in ((False, True) if schema.listed_paths(rt) else (False,))}
+
+    def _record_digest(self, rec: dict, *, notes: bool = False, listed: bool = False) -> str:
         """What a signature covers: the record's own contents (its notes aside, unless ``notes``: how a signature
-        given before its type marked them was hashed), and, for a type that pins records (``pin = true``) or
+        given before its type marked them was hashed; ``listed``: with its rank, as one given before that was left out), and, for a type that pins records (``pin = true``) or
         covers its parts (``covers``), what each of those says now: a change to a pinned record (a move included) or
         a covered part leaves the signature not current. A record that pins and covers nothing is covered by its own
         digest."""
         from .track import canonical
-        own = self._own_digest(rec, notes=notes)
+        own = self._own_digest(rec, notes=notes, listed=listed)
         rt = self.record_type_for_reading(rec.get("resourceType", "")) if rec.get("resourceType") else None
         if not rt or not (schema.pins(rt) or rt.covers or rt.package):
             return own
@@ -11192,28 +11250,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for f in schema.pins(rt):
             for ref in self._pin_refs(f, rec):
                 there = self.records.read(*ref.split("/", 1))
-                pins[ref] = self._own_digest(there, state=True) if there else None
+                pins[ref] = self._own_digest(there, state=True, listed=listed) if there else None
         parts = {}
         for t in rt.covers:
             prt = self.record_type_for_reading(t)
             if prt and rec.get("id"):
                 for p in self._part_records(f"{rec['resourceType']}/{rec['id']}", prt):
-                    parts[f"{p['resourceType']}/{p['id']}"] = self._own_digest(p, notes=notes)
+                    parts[f"{p['resourceType']}/{p['id']}"] = self._own_digest(p, notes=notes, listed=listed)
         contents = {}
         if rt.package and rec.get("id"):  # a package: what each record it governs says (not where it is in its lifecycle)
-            contents = self._content_digests(f"{rec['resourceType']}/{rec['id']}", notes=notes)
+            contents = self._content_digests(f"{rec['resourceType']}/{rec['id']}", notes=notes, listed=listed)
         if not pins and not parts and not contents:
             return own
         whole = {"own": own, "pins": pins, "parts": parts, **({"contents": contents} if rt.package else {})}
         return hashlib.sha256(canonical(self._first_named(whole)).encode()).hexdigest()
 
-    def _content_digests(self, ref: str, *, notes: bool = False) -> dict[str, str]:
+    def _content_digests(self, ref: str, *, notes: bool = False, listed: bool = False) -> dict[str, str]:
         """What each record a package governs says now, by ref: its own digest (``_own_digest``: not its state)."""
         out = {}
         for c in self.package_contents(ref):
             there = self.records.read(*c.split("/", 1))
             if there is not None:
-                out[c] = self._own_digest(there, notes=notes)
+                out[c] = self._own_digest(there, notes=notes, listed=listed)
         return out
 
     def _manifest(self, rec: dict) -> dict | None:
@@ -11943,11 +12001,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _signatures_of(self, ref: str, rec: dict) -> list[dict]:
         """``signatures`` for the hub, whoever asks: the record is read already."""
         rtype, rid = ref.split("/", 1)
-        now = self._record_digest(rec)
-        rt = self.record_type_for_reading(rtype)
-        # a signature given before its type marked its notes was hashed with them: it covers the record while
-        # nothing at all has changed
-        was = self._record_digest(rec, notes=True) if rt and schema.notes(rt) else now
+        now = self._record_digests(rec)
         out = []
         named = self.refs_of(ref)  # the refs it had before a module renamed its type
         rows = self.db.events.find({"$or": [{"action": "record.signed", "subject": {"$in": named}},
@@ -11963,7 +12017,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not who or who.get("kind") != "person":
                 continue
             gate = e["action"] in ("gate.decided", "hold.decided")
-            current = bool(sg.get("record_sha256")) and sg.get("record_sha256") in (now, was)
+            current = bool(sg.get("record_sha256")) and sg.get("record_sha256") in now
             if gate and not current and sg.get("record_sha256") and sg.get("version"):
                 # A decision's own run carries it out (publishes, dates it): it covers the record as that run left
                 # it, whatever moved it or noted on it since.
@@ -11982,7 +12036,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             gd = g["data"]
             sg = gd.get("signed", {})
             who = self.db.members.get(g["actor"])
-            current = d.get("record_sha256") in (now, was)
+            current = d.get("record_sha256") in now
             if not current:  # changed since filing: covered while every change was the signing run's or covered nothing
                 current = self._covered_since(rec, d.get("version", 1), a["run_id"], d.get("record_sha256"),
                                               d.get("manifest"))
@@ -12038,7 +12092,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not rt or not (schema.pins(rt) or rt.covers):
             return True
         at = carried if last == version else whole(version)
-        return bool(at) and signed in (self._record_digest(at), self._record_digest(at, notes=True))
+        return bool(at) and signed in self._record_digests(at) | {self._record_digest(at, notes=True)}
 
     def signed_covers(self, member: dict, ref: str, sig: dict) -> str:
         """What a signature (``signatures``) covers, in words, so it stays tied to what was signed: "This version",

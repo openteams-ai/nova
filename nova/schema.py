@@ -220,15 +220,18 @@ answer that becomes a record, an engine calling the API.
                                   #   on the create or edit form, refused in a plain edit, and what a signed move
                                   #   decided stays as it was signed. Neither is required
     # note = true                 # with by = "workflow": the workflow's note on the record, not what the record says
+                                  #   (the record whose work traces itself on it, how that ended, a running total). A
+                                  #   signature does not cover it: writing it leaves the signature on this version.
+                                  #   One field, not a pin, a stamp or a path through a list; a table's column only a
+                                  #   workflow writes (its by or its table's) may be one too, left out of each row
     # rank = true                 # a string field that keeps the record's place in a manual order (``nova/ranks.py``):
                                   #   written by dragging (``Hub.place_record``, POST /records/<T>/<id>/place), one
                                   #   record at a time, and read by a view's list or board with ``order = "rank"``.
                                   #   One a type; not required (a record not yet placed comes last); with show = false
                                   #   it is on no page
-                                  #   (the record whose work traces itself on it, how that ended, a running total). A
-                                  #   signature does not cover it: writing it leaves the signature on this version.
-                                  #   One field, not a pin, a stamp or a path through a list; a table's column only a
-                                  #   workflow writes (its by or its table's) may be one too, left out of each row
+    # section = true              # a reference to the record it is listed under (a view's ``sections``). Like the rank
+                                  #   and where it is kept, that is where it is, not what it says: a write of nothing
+                                  #   else makes no version, and no signature covers it (``place_paths``)
     # same = "site"               # a reference to one record whose target must share a scope with this record: the
                                   #   record it names has the same ``site`` (a field of both types, a reference or
                                   #   a plain value) as this one. Checked by every write that adds the reference or
@@ -910,7 +913,7 @@ KEYS = {
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
-              "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
+              "identifier", "agents", "people", "empty", "note", "key_code", "rank", "section", "same", "default", "change_by",
               "back", "row_key", "office", "attach", "accept", "language", "self_change"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "progress", "edit_by", "comment_by", "obsolete", "drop_revision"},
@@ -935,7 +938,7 @@ KEYS = {
                 "request_inputs"},
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
-               "people", "note", "key_code", "rank", "row_key", "office", "attach", "self_change")
+               "people", "note", "key_code", "rank", "section", "row_key", "office", "attach", "self_change")
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
@@ -1047,7 +1050,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     if table is not None:
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
                      ("path", "list", "scheme", "pin", "column", "min_rows", "max_rows", "live", "fact",
-                      "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "rank", "same",
+                      "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "rank", "section", "same",
                       "default", "change_by", "back", "office", "attach", "accept", "self_change")
                      if k in raw]
     scale = raw.get("scale")
@@ -1210,6 +1213,10 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     elif raw.get("rank") is True and (raw.get("required") is True or raw.get("by", "anyone") != "anyone"):
         problems.append(f"{where}: a rank is not required, and no workflow or move writes it: a person's drag does "
                         f"(a record not yet placed comes last)")
+    if raw.get("section") is True and (typ != "reference" or raw.get("list") or "*" in str(raw.get("path") or "")
+                                       or raw.get("pin") is True or raw.get("by", "anyone") != "anyone"):
+        problems.append(f"{where}: section is for a reference to one record that a person gives: the section a list shows the record "
+                        f"in, which a drag changes with no new version")
     if "default" in raw and not (
             (typ in ("date", "datetime") and raw["default"] == "today") or (typ == "member" and raw["default"] == "me")
             or (typ == "boolean" and isinstance(raw["default"], bool))
@@ -1306,7 +1313,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "accept": (sorted({x.lower().lstrip(".") for x in raw["accept"]})
                     if typ == "attachment" and isinstance(raw.get("accept"), list) else []),
          "key_code": raw.get("key_code") is True, "row_key": raw.get("row_key") is True and table is not None,
-         "agents": raw.get("agents") is True, "people": raw.get("people") is True, "rank": raw.get("rank") is True,
+         "agents": raw.get("agents") is True, "people": raw.get("people") is True, "rank": raw.get("rank") is True, "section": raw.get("section") is True,
          "same": raw["same"].strip() if isinstance(raw.get("same"), str) and raw["same"].strip() else None,
          "empty": str(raw.get("empty") or "").strip() or None, "note": raw.get("note") is True,
          "form_default": raw["default"] if raw.get("default") is not None else None,
@@ -3759,7 +3766,7 @@ ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the 
 # A field it narrows keeps these as its parent's field has them.
 FIELD_STAYS = ("type", "path", "list", "data_class",   # (a field's ``scheme``: held in the field as ``data_class``)
                "by", "pin", "note", "rel", "with", "live", "scale", "unit",
-               "required_unless", "columns", "from_file", "graph", "identifier", "people", "key_code", "rank", "same", "change_by",
+               "required_unless", "columns", "from_file", "graph", "identifier", "people", "key_code", "rank", "section", "same", "change_by",
                "office", "self_change")
 
 
@@ -5066,6 +5073,18 @@ def list_columns(rt: RecordType) -> list[dict]:
 def rank_field(rt: RecordType | None) -> dict | None:
     """The field that keeps the type's manual order (``rank = true``), or None."""
     return next((f for f in rt.fields if f.get("rank")), None) if rt is not None else None
+
+
+def listed_paths(rt: RecordType | None) -> list[str]:
+    """Where a record is listed: its place in its type's manual order (``rank``) and the section it is in (``section``). A write of
+    nothing else makes no version (``Hub.update_record``), and no signature covers them (``Hub._own_digest``)."""
+    return [f["path"] for f in rt.fields if f.get("rank") or f.get("section")] if rt is not None else []
+
+
+def place_paths(rt: RecordType) -> set[str]:
+    """Where a record is, and nothing of what it says: where it is kept (its owner, its parent) and where it is listed."""
+    up = rt.field(rt.parent) if rt.parent else None
+    return {p for p in ((rt.owner or {}).get("path"), up and up["path"], *listed_paths(rt)) if p}
 
 
 def shows(rt: RecordType | None, f: dict, rec: dict) -> bool:

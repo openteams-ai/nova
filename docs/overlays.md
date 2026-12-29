@@ -2594,9 +2594,11 @@ pages). A list or board of records with `"order": "rank"` shows its records in t
 `order` and `sort` are not both given), and whoever may edit the type drags a row, or a board's card within its
 column, to a place, or presses Alt with the up or down arrow on it. The drag posts to
 `POST /records/<Type>/<id>/place` (`after` and `before`: the records it was dropped between, by id; `rank`: the field;
-`_version`), which gives it a rank halfway between theirs, so only the dragged record changes, in one version that its
-History folds and words as "Placed". It is refused, in words, to someone who may not edit the type, for a type with no
-rank field, for neighbours that are no longer in that order, and when the version drawn is no longer the record's.
+`_version`), which gives it a rank halfway between theirs, so only the dragged record changes. The order is where a record is,
+not what it says: a drag makes no version, leaves the signatures as they are, is allowed in a state that locks the record, and
+is `record.placed` on the track, which its History folds and words as "Placed". When two people drop rows between the same two,
+the second goes beside the first's. It is refused, in words, to someone who may not edit the type, for a type with no rank field,
+and for neighbours that are no longer in that order.
 A list of a type with kinds under it (a backlog of `Job`: repairs, refits) holds records of those kinds, and each row
 is placed by its own type (`/records/Repair/<id>/place`); a record named by the type above its own (`/records/Job/<id>/place`)
 is placed as the record of that id, as its page opens it. A record is placed beside any record whose type keeps its place
@@ -2608,6 +2610,10 @@ record the field may point at that the reader may read (one in a final state onl
 section for the rows that point at none, called what `unsectioned` says (the module's word: `"Backlog"`). Dropping a
 row in another section sends `sections` (the field) and `section` (the record, or empty for the last section) with its
 place, and the field is set in the same write.
+
+The field it is split by may say `"section": true`: a `reference` to one record that a person gives, and no `pin`. Then the section
+is where the record is too, and changing it, by a drag or by any other write of nothing else, makes no version and is on the track
+as a drag is. Without it the field is part of what the record says, and a drop into another section makes one version.
 
 A list can offer only some of those records as sections: `"sections": {"field": "crate", "where": "record.owner == of and
 record.status != 'closed'"}`. The `where` is read as a widget's `where` is, over each record the field may point at
