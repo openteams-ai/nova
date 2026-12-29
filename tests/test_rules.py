@@ -12082,8 +12082,9 @@ def test_a_view_over_a_tables_rows_counts_each_row_once_and_says_what_it_leaves_
     amara = _show(hub, "amara", kind="chart", group_by="lines.*.account.region", **w)
     assert amara["counts"] == {"East": Decimal("11.50"), "West": Decimal("-11.50")} and amara["aside"] is None
     noor = _show(hub, "noor", kind="chart", group_by="lines.*.account", **w)
-    assert noor["counts"] == {"Not shown": Decimal("0.00")}  # accounts noor can't open are one group
-    assert noor["aside"] == "1 record withheld from you at its subject's request is not counted"
+    assert noor["counts"] == {}  # a row about an account noor can't open is not counted, and it says so
+    assert noor["aside"] == "1 record withheld from you at its subject's request is not counted; " \
+        "rows about records you may not open are not counted"
     assert _show(hub, "noor", kind="chart", group_by="lines.*.account.region", **w)["note"] == \
         "needs access to workshop-billing records"
     assert _show(hub, "rana", kind="count", **w)["note"] == "needs access to workshop-service records"

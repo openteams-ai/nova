@@ -35,7 +35,7 @@ A widget may count a table's rows in place of its records (``rows = "lines"``): 
 fields. Its paths may name the table's columns (``lines.*.account``) and follow one reference from a column
 (``lines.*.account.group``); its measure is a column of the table, or a net of two (``sum(lines.*.amount_in -
 lines.*.amount_out)``, a missing side as 0), and in its ``where`` ``it`` is the row. A record withheld from the reader
-as a whole is not counted, and the widget says how many were not. A net of two fields of a record is summed too
+as a whole is not counted, and the widget says how many were not; nor is a row about a record they may not open. A net of two fields of a record is summed too
 (``sum(paid - refunded)``), the two being decimals or numbers alike.
 """
 
@@ -591,6 +591,19 @@ def _ref(v):
         {"$eq": [{"$type": "$$r"}, "object"]}, {"$getField": {"field": "reference", "input": "$$r"}}, "$$r"]}, None]}}}
 
 
+def _naming(t: dict, link: bool = False) -> list[dict]:
+    """The columns of a table that may name a record its rows are about: a reference, or words that are one's ``Type/id``. ``link``: those
+    that only link to one (``row_link``)."""
+    return [c for c in t["columns"] if c["type"] not in (*NUMERIC, *DATES, "boolean") and bool(c.get("row_link")) == link]
+
+
+def _about(cols: list[dict], row: str):
+    """The records a table's row names in these columns, as ``visibility.row_refs`` has them (with other words, which are no record's address)."""
+    return {"$concatArrays": [{"$let": {"vars": {"v": _walk(row, c["path"])}, "in": {"$map": {
+        "input": {"$cond": [{"$isArray": "$$v"}, "$$v", ["$$v"]]}, "as": "x", "in": _ref("$$x") if c["type"] == "reference" else "$$x"}}}}
+        for c in cols]}
+
+
 def _person(v):
     """A person as their id, however a member field holds them (``member:sam``)."""
     return {"$let": {"vars": {"m": v}, "in": {"$cond": [
@@ -899,6 +912,8 @@ class Pipeline:
         self.hops: dict[str, int] = {}
         self.where_cols: dict[str, tuple[str, dict]] = {}
         self._masks: dict[str, dict] = {}
+        self._base = list(self.stages)   # the records it is of, before anything is followed
+        self._shut: dict[str, tuple[list[str], list[str]]] = {}
 
     # ---------------------------------------------------------------- what a restriction withholds
     def masks(self, rt) -> dict:
@@ -940,6 +955,39 @@ class Pipeline:
             conds.append({"$in": [subj, subs]})
         return {"$cond": [{"$or": conds}, None, v]} if conds else v
 
+    # ---------------------------------------------------------------- a table's rows
+    def table(self, t: dict):
+        """The rows of the table ``t`` in each record as its page shows them (``visibility.row_shown``): without those about a record the
+        member may not open, so nothing counts, adds up or tests what such a row says, and with nothing in a cell that only links to one."""
+        rows, (about, links) = _walk("$data", t["path"]), self.shut(t)
+        kept = "$$t"
+        if about:
+            kept = {"$filter": {"input": kept, "as": "row", "cond": {
+                "$eq": [{"$setIntersection": [_about(_naming(t), "$$row"), {"$literal": about}]}, {"$literal": []}]}}}
+        if links:
+            row = "$$row"
+            for c in _naming(t, True):
+                row = {"$let": {"vars": {"row": row}, "in": {"$cond": [{"$in": [_ref(_walk("$$row", c["path"])), {"$literal": links}]},
+                                                                      {"$unsetField": {"field": {"$literal": c["path"]}, "input": "$$row"}}, "$$row"]}}}
+            kept = {"$map": {"input": kept, "as": "row", "in": row}}
+        return rows if kept == "$$t" else {"$let": {"vars": {"t": rows}, "in": {"$cond": [{"$isArray": "$$t"}, kept, "$$t"]}}}
+
+    def shut(self, t: dict) -> tuple[list[str], list[str]]:
+        """The records the member may not open that rows of the table ``t`` are about, and those that rows only link to: read once, however
+        many rows there are. Not of a record withheld from them, whose rows are said to be nothing (``unwind``, ``masked``)."""
+        if t["path"] not in self._shut:
+            rows, kinds = _walk("$data", t["path"]), [cols for cols in (_naming(t), _naming(t, True))]
+            named = [{"$reduce": {"input": {"$cond": [{"$isArray": rows}, rows, {"$literal": []}]}, "initialValue": {"$literal": []},
+                                  "in": {"$setUnion": ["$$value", _about(cols, "$$this")]}}} if cols else {"$literal": []} for cols in kinds]
+            found = list(self.hub.db.records.aggregate([
+                *self._base, {"$match": {"$expr": {"$not": [self.withheld(self.rt, "$subject", "$_id")]}}},
+                {"$project": {"_id": 0, "r": {"$concatArrays": [{"$map": {"input": x, "as": "r", "in": {"r": "$$r", "link": {"$literal": bool(n)}}}}
+                                                               for n, x in enumerate(named)]}}}, {"$unwind": "$r"},
+                {"$match": {"r.r": {"$regex": f"^{schema.REF_TEXT.pattern}$"}}}, {"$group": {"_id": "$r"}}])) if any(kinds) else []
+            shut = views_access.rows_shut(self.hub, self.member, [x["_id"]["r"] for x in found])
+            self._shut[t["path"]] = tuple(sorted(x["_id"]["r"] for x in found if x["_id"]["link"] == link and x["_id"]["r"] in shut) for link in (False, True))
+        return self._shut[t["path"]]
+
     # ---------------------------------------------------------------- values
     def _hop(self, f: dict, target: str, row: bool = False) -> int:
         """The reference ``f`` followed to a record of ``target`` (a column of the rows counted, ``row``: from each row), or the person a
@@ -962,7 +1010,7 @@ class Pipeline:
     def unwind(self) -> list[dict]:
         """Each of the table's rows as one document, carrying its record (``_rows``); a record withheld from the
         member as a whole is one row of nothing, marked (``_h``) to be said and not counted."""
-        rows = _walk("$data", self.rows["path"])
+        rows = self.table(self.rows)
         return [{"$set": {"_h": self.withheld(self.rt, "$subject", "$_id")}},
                 {"$set": {"_rows": {"$cond": ["$_h", {"$literal": [None]}, {"$let": {"vars": {"t": rows}, "in": {
                     "$cond": [{"$isArray": "$$t"}, "$$t", {"$literal": []}]}}}]}}},
@@ -980,7 +1028,8 @@ class Pipeline:
             base, rt, subj, rid = "$data", self.rt, "$subject", "$_id"
         if col.table:
             tpath, _, name = col.path.rpartition(".*.")
-            rows = _walk(base, tpath)
+            t = next((f for f in self.rt.fields if f["type"] == "table" and f["path"] == tpath), None) if base == "$data" else None
+            rows = self.table(t) if t else _walk(base, tpath)
             v = {"$map": {"input": {"$cond": [{"$isArray": rows}, rows, []]}, "as": "row",
                           "in": _walk("$$row", name)}}
         elif col.row and not col.hop:
@@ -1028,7 +1077,8 @@ class Pipeline:
                 except ValueError as exc:
                     raise Untranslatable(str(exc)) from None
             else:
-                v = self.masked(_walk("$data", path, index=False), self.rt, path, "$subject", "$_id")
+                t = next((f for f in self.rt.fields if f["type"] == "table" and path in (f["name"], f["path"])), None)
+                v = self.masked(self.table(t) if t else _walk("$data", path, index=False), self.rt, path, "$subject", "$_id")
             if self._is_reference(path):  # the record it names, written plainly or with its display, as Python reads it
                 v = _ref(v)
             self.where_cols[path] = (f"w{len(self.where_cols)}", v)
@@ -1405,6 +1455,8 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
         said = (f"{held} record{'' if one else 's'} withheld from you at {'its' if one else 'their'} subject's "
                 f"request {'is' if one else 'are'} not counted")
         out["aside"] = "; ".join(x for x in (out["aside"], said) if x)
+    if any(about for about, _ in p._shut.values()):
+        out["aside"] = "; ".join(x for x in (out["aside"], views_access.ROWS_SHUT) if x)
     out["note"] = None
     return out, labels.seen
 

@@ -524,13 +524,101 @@ def test_the_rows_of_a_record_withheld_are_not_counted_and_the_widget_says_so(hu
     _lockbox(hub, p1, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/amara"}])
     rows = dict(type="Entry", rows="lines", measure="sum(lines.*.amount_in - lines.*.amount_out)")
     assert _show(hub, "amara", kind="count", **rows)["aside"] is None
-    noor = _show(hub, "noor", kind="chart", group_by="lines.*.account", **rows)  # who reads no accounts: they are one group
-    assert noor["counts"] == {"Not shown": Decimal("0.00")} and noor["total"] == 5
-    assert noor["aside"] == "1 record withheld from you at its subject's request is not counted"
+    noor = _show(hub, "noor", kind="chart", group_by="lines.*.account", **rows)  # who reads no accounts, and so none of the rows about one
+    assert noor["counts"] == {} and noor["total"] == 0
+    assert noor["aside"] == "1 record withheld from you at its subject's request is not counted; " \
+        "rows about records you may not open are not counted"
     # what the condition reads of a withheld record is not shown either: it is still said, not counted
     assert _show(hub, "liam", kind="count", where="record.memo == 'first'", **rows)["number"] == Decimal("0.00")
     assert _show(hub, "noor", kind="chart", group_by="lines.*.account.region", **rows)["note"] == \
         "needs access to workshop-billing records"
+
+
+def test_a_view_counts_the_rows_of_a_table_that_the_record_s_page_shows_its_reader(hub, frozen_clock):
+    """A row about a record the reader may not open (one it refers to, or names whole in words) is no part of what a view lists, counts,
+    adds up or tests, however the view is worked out; the rows beside it are."""
+    p1, p2, cash, sales = _books(hub)
+    lines = [{"note": "sundry", "amount_in": "3.00", "count": 1}, {"note": cash, "amount_in": "40.00", "count": 5},
+             {"account": {"reference": sales}, "note": "sundry", "amount_in": "500.00", "count": 7}]
+    mixed = hub.create_record(M(hub, "amara"), "Entry", {"memo": "mixed", "customer": {"reference": p2}, "on": "2026-01-25", "lines": lines})["id"]
+    assert hub.may_read(M(hub, "noor"), "Entry") and not hub.may_read(M(hub, "noor"), "Account")
+    rows, total = dict(type="Entry", rows="lines"), "sum(lines.*.amount_in)"
+
+    def said(who):
+        """Each number a view makes of the rows, and what it tells of the ones it leaves out."""
+        made = [_show(hub, who, **kw) for kw in (
+            dict(kind="count", **rows), dict(kind="count", measure=total, **rows), dict(kind="count", measure=total, type="Entry"),
+            dict(kind="count", where="it.note == 'sundry'", **rows), dict(kind="count", where=f"it.note == '{cash}'", **rows),
+            dict(kind="chart", group_by="lines.*.note", measure="sum(lines.*.count)", **rows))]
+        return [w.get("number", w["counts"]) for w in made], {w["aside"] for w in made}
+    assert said("amara") == ([10, Decimal("556.50"), Decimal("556.50"), 2, 1, {"none": 0, "fix": 0, "sundry": 8, cash: 5}], {None})
+    assert said("noor") == ([1, Decimal("3.00"), Decimal("3.00"), 1, 0, {"sundry": 1}], {"rows about records you may not open are not counted"})
+
+    def finds(who, where):
+        """The records a condition over their rows finds, listed and over time."""
+        listed = _show(hub, who, kind="table", type="Entry", where=where)["rows"]
+        return [r["memo"] for r in listed], _show(hub, who, kind="history", type="Entry", where=where, days=2)["total"]
+    for where, amara, noor in (("sum(record.lines.*.amount_in) > 100", ["mixed"], []), ("count(record.lines.*) == 1", [], ["mixed"]),
+                               ("count(record.lines.*, it.note == 'sundry') == 2", ["mixed"], [])):
+        assert finds("amara", where) == (amara, len(amara)) and finds("noor", where) == (noor, len(noor)), where
+    for kw in (dict(kind="count"), dict(kind="chart", group_by="memo"), dict(kind="history", days=2)):   # said beside a number that goes by them
+        aside = lambda who, where: _show(hub, who, type="Entry", where=where, **kw).get("aside")   # noqa: E731, B023
+        assert aside("noor", "count(record.lines.*) == 1") == "rows about records you may not open are not counted", kw
+        assert aside("noor", "record.memo == 'mixed'") is None and aside("amara", "count(record.lines.*) == 1") is None, kw
+    (row,) = [r for r in _show(hub, "noor", kind="table", type="Entry")["rows"] if r["memo"] == "mixed"]
+    assert [x["note"] for x in row["lines"]] == ["sundry"] and len(hub.records.read("Entry", mixed)["lines"]) == 3
+
+
+def test_a_row_about_a_record_its_subject_keeps_from_the_reader_is_not_counted(hub, frozen_clock):
+    p1, p2, cash, _ = _books(hub)
+    rows = dict(kind="count", type="Entry", rows="lines")
+    assert _show(hub, "liam", **rows)["number"] == _show(hub, "amara", **rows)["number"] == 7
+    _lockbox(hub, p2, withhold_classes=["workshop-billing"], allow_members=[{"reference": "Practitioner/amara"}])
+    assert hub.kept_from(M(hub, "liam"), cash) and not hub.kept_from(M(hub, "amara"), cash)
+    assert _show(hub, "liam", **rows)["number"] == 0 and _show(hub, "amara", **rows)["number"] == 7
+
+
+def test_a_row_that_only_links_to_a_record_is_counted_as_one_without_the_link(hub, frozen_clock):
+    """Undo: ``links`` in ``Pipeline.table``; then ``all_about`` in ``views_access.open_rows``."""
+    p1, p2, cash, sales = _books(hub)
+    _type(hub, ENTRY.replace('name = "account"\n', 'name = "account"\nrow_link = true\n'), "Entry")
+    hub.create_record(M(hub, "amara"), "Entry", {"memo": "plain", "customer": {"reference": p2}, "on": "2026-02-10", "lines": [{"count": 1}]})
+    _lockbox(hub, p2, withhold_classes=["workshop-billing"], allow_members=[{"reference": "Practitioner/amara"}])
+    e, rows = dict(type="Entry"), dict(type="Entry", rows="lines")
+    amara, liam = ({by: _show(hub, who, kind="chart", group_by=f"lines.*.{by}", **rows)["counts"] for by in ("account", "account.region")} for who in ("amara", "liam"))
+    (empty,) = {k for k, n in amara["account.region"].items() if n == 1}   # what a row that has no account is under
+    assert amara["account.region"] == {"East": 3, "West": 4, empty: 1} and sorted(amara["account"].values()) == [1, 3, 4]
+    assert liam == {"account": {empty: 8}, "account.region": {empty: 8}}
+    for who, one, records in (("amara", 3, 3), ("liam", 0, 0)):
+        where = f"count(record.lines.*, it.account == '{cash}') > 0"
+        made = [_show(hub, who, kind="count", **rows), _show(hub, who, kind="count", where=f"it.account == '{cash}'", **rows),
+                _show(hub, who, kind="count", where=where, **e), _show(hub, who, kind="history", days=2, where=where, **e)]
+        assert [w.get("number", w.get("total")) for w in made] == [8, one, records, records], who
+        assert not any(w.get("aside") for w in made), who                                    # nothing says that there is a link
+        listed = _show(hub, who, kind="table", where=where, **e)
+        assert len(listed["rows"]) == records and not listed.get("aside")
+    first = next(r for r in _show(hub, "liam", kind="table", **e)["rows"] if r["memo"] == "first")
+    assert [{k: str(v) for k, v in x.items()} for x in first["lines"]] == [{"amount_in": "10.00"}, {"amount_out": "10.00"}]
+    _type(hub, ENTRY.replace('name = "account"\n', 'name = "account"\nrow_link = true\n').replace('name = "count"', 'name = "of"\ntype = "reference"\ntarget = ["Account"]\n[[field.column]]\nname = "count"'), "Entry")
+    hub.create_record(M(hub, "amara"), "Entry", {"memo": "about", "customer": {"reference": p1}, "on": "2026-02-11",
+                                                 "lines": [{"account": {"reference": cash}, "of": {"reference": cash}, "count": 9}, {"account": {"reference": cash}}]})
+    got = _show(hub, "liam", kind="chart", group_by="lines.*.account", **rows)               # a row that is about the record too goes, and that is said
+    assert got["counts"] == {empty: 9} and got["aside"] == "rows about records you may not open are not counted"
+
+
+def test_what_a_view_asks_to_leave_rows_out_does_not_grow_with_them(hub, monkeypatch):
+    p1, p2, cash, sales = _books(hub)
+    asked, real = [], hub.db.records.aggregate
+    monkeypatch.setattr(hub.db.records, "aggregate", lambda *a, **k: asked.append(1) or real(*a, **k))
+
+    def costs():
+        asked.clear()
+        assert _show(hub, "noor", kind="count", type="Entry", rows="lines", measure="sum(lines.*.amount_in)")["number"] == Decimal("0.00")
+        return len(asked)
+    before = costs()
+    for n in range(12):
+        _entry(hub, p2, "2026-01-21", *[(cash if n % 2 else sales, "1.00", None)] * 4)
+    assert costs() == before
 
 
 def test_a_widget_over_rows_says_what_it_cannot_count(hub):

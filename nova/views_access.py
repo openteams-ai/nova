@@ -13,6 +13,8 @@ so its rows, its number and its chart are of the same records (``seen_by``, ``cl
   hand-made order, a timeline's bands and how far along each bar is.
 - A cell, a group, a lane, a section or a series that points at a record they can't open says ``NOT_SHOWN``. All of those
   are one group, so nothing says how many records they are.
+- A row of a table about a record they can't open is no part of the record: its page leaves it out (``visibility.row_shown``),
+  and nothing here lists it, counts it, adds it up or tests it (``open_rows``, and ``views_query.Pipeline.table`` in the database).
 
 ``views.py``, ``views_query.py`` and ``views_history.py`` ask here, and so do a list's export (``export.py``) and the views
 read over MCP (``mcp.py``).
@@ -277,6 +279,59 @@ def closed(hub, member: dict, refs) -> set[str]:
     if frag:
         out |= {r["_id"] for r in hub.db.records.find({"$and": [{"_id": {"$in": sorted(left)}}, {"$nor": [frag]}]}, fields=["_id"])}
     return out
+
+
+def rows_shut(hub, member: dict | None, refs) -> set[str]:
+    """Those of the records ``refs`` that the viewer is shown no row about, and no link to in one (``visibility.row_shown``), asked together: the ones they can't
+    open (``closed``), and the ones a subject's directive withholds from them."""
+    if visibility._sees_all(member):
+        return set()
+    refs = {r for r in refs if r}
+    out = closed(hub, member, refs)
+    if hub.restrictions.any():
+        kinds = {t for t in {r.partition("/")[0] for r in refs - out} if t not in hub.member_types() and hub.record_type_for_reading(t) is not None}
+        reach = hub.reach(member)
+        out |= {r for r in refs - out if r.partition("/")[0] in kinds and hub.kept_from(member, r, reach=reach)}
+    return out
+
+
+ROWS_SHUT = "rows about records you may not open are not counted"
+
+
+def open_rows(hub, member: dict | None, recs: list[dict], left: set | None = None) -> list[dict]:
+    """``recs``, as the viewer is handed them, with the rows of their tables as they are shown them (``visibility.row_shown``), whoever fills
+    the table in: a view lists, counts and compares a record as its page shows it, and saves none back. ``left`` is given the names and paths
+    of the tables that lose a row (``rows_said``); of a link that a row is without, nothing says so."""
+    tables = {t: [f for f in rt.fields if f["type"] == "table" and "*" not in f["path"]] for t in {r.get("resourceType") or "" for r in recs}
+              if (rt := hub.record_type_for_reading(t)) is not None}
+    if visibility._sees_all(member) or not any(tables.values()):
+        return recs
+    of = [[(f, [x for x in rows if isinstance(x, dict)]) for f in tables.get(r.get("resourceType") or "", ())
+           if isinstance(rows := schema.first(r, f["path"]), list)] for r in recs]
+    shut = rows_shut(hub, member, (x for fs in of for f, rows in fs for row in rows for x in visibility.row_refs(all_about(f["columns"]), row)))
+    if not shut:
+        return recs
+    out = []
+    for rec, fs in zip(recs, of):
+        for f, rows in fs:
+            kept = [x for row in rows if (x := visibility.row_shown(f["columns"], row, shut.__contains__)) is not None]
+            if kept != rows:
+                rec = schema.put(rec, f["path"], kept)
+            if left is not None and len(kept) < len(rows):
+                left |= {f["name"], f["path"]}
+        out.append(rec)
+    return out
+
+
+def all_about(cols: list[dict]) -> list[dict]:
+    """The columns of a table, those that only link to a record (``row_link``) as any others: for every record a row names."""
+    return [{**c, "row_link": False} for c in cols]
+
+
+def rows_said(w: dict, left: set[str]) -> str | None:
+    """That rows were left out, where a widget's condition, group or measure reads one of the tables they were in."""
+    read = [p.removeprefix("record.").removeprefix("row.") for x in (w.get("where"), w.get("measure")) for p in _read_by(x)]
+    return ROWS_SHUT if any(p == t or p.startswith(f"{t}.") for p in [*read, w.get("group_by") or ""] for t in left) else None
 
 
 def once(words: list) -> list:

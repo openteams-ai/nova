@@ -358,6 +358,10 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
             kin, aside=hub.asks_for_gone(rt, w.get("where")))), bounds[-1])
     except ValueError as exc:
         return empty(str(exc)), []
+    read = [r for rows in found.values() for r in rows]
+    left: set[str] = set()
+    for r, data in zip(read, views_access.open_rows(hub, member, [r["data"] for r in read], left)):
+        r["data"] = data
     about_set = set(about or [])
     named_by = None
     if w.get("via") and about_set:  # the records whose field named the viewed record, as each version had it
@@ -458,6 +462,8 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
         one = len(withheld) == 1
         out["aside"] = (f"{len(withheld)} record{'' if one else 's'} withheld from you at "
                         f"{'its' if one else 'their'} subject's request {'is' if one else 'are'} not counted")
+    if said := views_access.rows_said(w, left):
+        out["aside"] = f"{out['aside']}; {said}" if out["aside"] else said
     return out, labels.seen
 
 

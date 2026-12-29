@@ -1643,10 +1643,11 @@ def walks(hub, ref: str | None, wid: str, tid: str) -> bool:
     return rec is not None and (hub.type_for(rt, rec).workflow or {}).get("id") == wid and bool(hub.without_patterns([rec]))
 
 
-def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> tuple[list[dict], str | None]:
+def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, left: set | None = None) -> tuple[list[dict], str | None]:
     """The widget's rows for this member, and a note when some were not shown (``views_query.NoPlace``: it asks what is under a
     place they don't have). In a view of one record (``ctx``,
-    from ``context``): records about it. ``seen``: what they see of it (``views_access.seen_by``), when the caller has it."""
+    from ``context``): records about it. ``seen``: what they see of it (``views_access.seen_by``), when the caller has it.
+    ``left``: as ``views_access.open_rows`` has it."""
     note = None
     if w["source"] == "signatures":
         rows, note, _ = signature_rows(hub, member, w, ctx)
@@ -1667,6 +1668,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> 
         else:
             rows = hub.search_records(member, w["type"], limit=None, aside=aside)  # a filter sees only what the member sees
         rows = hub.without_patterns(rows)  # what a pattern package holds is its own: not among the records in use
+        rows = views_access.open_rows(hub, member, rows, left)
         today = hub.engine.now().date().isoformat()
         rt = hub.record_type(w["type"])
         if w["where"]:  # a reference compared with a key or a title (``owner == 'ENX-12'``) matches the record it names
@@ -2242,9 +2244,10 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 hub.note_list(member, listed, how="view", what=f"view:{view.id}")
             out.append({**w, **d, "value": _value})
             continue
+        left: set[str] = set()
         if w["source"] != "signatures":
             try:
-                rows, note = rows_for(hub, member, w, ctx, seen)
+                rows, note = rows_for(hub, member, w, ctx, seen, left)
             except views_query.NoPlace as exc:
                 out.append(_nothing_of(w, str(exc)))
                 continue
@@ -2280,13 +2283,13 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             else:
                 rows = sorted(filled, key=lambda r: _sort_key(value(r, w["sort"])), reverse=w.get("descending", False))
             rows += empty
-        d = {**w, "note": note, "total": len(rows), **({"in_force": held} if held else {})}
+        d = {**w, "note": note, "total": len(rows), **({"in_force": held} if held else {}), **({"aside": said} if (said := views_access.rows_said(w, left)) else {})}
         if w["kind"] == "tree":
             keep = {r["id"] for r in rows}
             if len(rows) > w["limit"] and views_query.subtree_via(hub, w):  # the walk stops one past it
                 d["total"] = w["limit"]
-                d["aside"] = (f"only the first {w['limit']} records below it are shown, and there are more "
-                              f"(the widget's limit is {w['limit']})")
+                more = f"only the first {w['limit']} records below it are shown, and there are more (the widget's limit is {w['limit']})"
+                d["aside"] = "; ".join(x for x in (more, d.get("aside")) if x)
             d["tree"] = [(dep, r) for dep, r in hub.tree(member, w["type"], where=lambda r: r["id"] in keep)][: w["limit"]]
             if acting.reads_as_model(member):  # a tree reads its rows apart from the list's: framed alike
                 from . import keep as kept_words

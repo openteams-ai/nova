@@ -169,6 +169,8 @@ FUNCTIONS = {
                                        "refused as the write is) before anything is said of it or done with it",
     ("nova/views.py", "_mark_current"): "only for the sign-off rows signature_rows listed, which it made from records "
                                         "redacted for the reader and left out when out of reach",
+    ("nova/views_query.py", "shut"): "which records rows of a table are about, of the records the member reaches (the pipeline's own first "
+                                     "match): only those they can't open are kept, to leave their rows out by, and none is said",
     ("nova/views_query.py", "records_numbers"): "the aggregation is built by Pipeline, whose first match and each "
                                                 "followed reference carry the reader's reach condition",
     ("nova/web/calendar_pages.py", "_run_bookings"): "only the refs of what a run booked and whether they hold a "
