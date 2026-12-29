@@ -103,6 +103,17 @@ def test_a_reader_has_no_way_to_make_or_change_one(spaces):  # noqa: F811
     assert post(app, "/views/more/earlier", "liam")[0] == 403 and h.db.records.count({"type": "View"}) == before + 1
 
 
+def test_a_space_that_is_closed_to_someone_answers_them_as_one_that_is_not_there(spaces):  # noqa: F811
+    h, _, hidden = spaces
+    app, none, said = App(h, dev=True), "DocumentSpace/none", []
+    for space in (hidden, none):
+        asked = {"source": json.dumps({"id": "mine", "title": "Mine", "widget": [TABLE]}), "space": space}
+        said.append([(code, body.replace(space, "").replace(urllib.parse.quote(space, safe=""), "")) for code, body in (
+            get(app, f"/define/views/new?space={urllib.parse.quote(space, safe='')}", "liam"), post(app, "/define/views/design", "liam", **asked),
+            post(app, "/views/from-search", "liam", q="type = Document", name="Mine", space=space), post(app, "/views/docs-0/copy", "liam", space=space))])
+    assert said[0] == said[1] and all(code >= 400 for code, _ in said[0])
+
+
 def test_two_people_changing_one_at_once_lose_nothing(spaces):  # noqa: F811
     h, manual, _ = spaces
     app, asked = App(h, dev=True), {"did": "docs-0", "_version": "1", "note": ""}
@@ -160,13 +171,17 @@ def test_a_space_s_views_are_not_among_what_it_holds(spaces):  # noqa: F811
 
 
 # ------------------------------------------------------------------ a search in a widget, for each who opens it
-def test_a_search_in_a_view_finds_nothing_of_a_type_its_reader_may_not_read(spaces):  # noqa: F811
+def test_a_search_in_a_view_says_nothing_of_a_type_its_reader_may_not_read(spaces, monkeypatch):  # noqa: F811
     from nova import any_record, views_access
     h, _, _ = spaces
-    w = {"kind": "table", "source": "records", "type": schema.ROOT, "query": "type = Document", "limit": 5, "columns": []}
-    assert any_record.found(h, M(h, "rana"), w, None, views_access.seen_by(h, M(h, "rana"), w), limit=5)[1] == 2
-    seen = SimpleNamespace(kinds=[t for t in views_access.seen_by(h, M(h, "rana"), w).kinds if t != "Document"])
-    assert any_record.found(h, M(h, "rana"), w, None, seen, limit=5) == ([], 0, None)
+    rana, may = M(h, "rana"), h.may_read
+    w = {"kind": "table", "source": "records", "type": schema.ROOT, "limit": 5, "columns": []}
+    found = lambda q: any_record.found(h, rana, {**w, "query": q}, None, views_access.seen_by(h, rana, w), limit=5)[1:]  # noqa: E731
+    both, one = 'type in (Document, DocumentSpace) ORDER BY updated', 'type = Document AND status != released ORDER BY number'
+    docs, held = (len(h.search_records(rana, t, limit=None)) for t in ("Document", "DocumentSpace"))
+    assert found(one) == (2, None) and found(both) == (docs + held, None) and docs > 1 and held > 1
+    monkeypatch.setattr(h, "may_read", lambda m, t: t != "Document" and may(m, t))
+    assert found(one) == (0, None) and found(both) == (held, None)
 
 
 @pytest.mark.parametrize("widget, why", [

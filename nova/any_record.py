@@ -323,9 +323,8 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
         if w.get("query"):
             typed = query.parse(w["query"])
             q.ast = ("and", q.ast, typed.ast) if q.ast and typed.ast else q.ast or typed.ast
-            q.types, q.text, q.order = typed.types, typed.text, typed.order
-            named = {k for t, _ in q.types for rt in [_type(hub, t)] if rt for k in hub.family(rt.id)}
-            if q.types and not named & set(seen.kinds):   # of types they don't read: nothing is found, and nothing is said of it
+            q.types, q.text, q.order = [x for x in typed.types if _reads(hub, x[0], seen.kinds)], typed.text, typed.order
+            if typed.types and not q.types:   # of types they don't read: nothing is found, and nothing is said of it
                 return [], 0, None
         c = query.compile(hub, member, q, by=partial(_Condition, kinds=seen.kinds))
     except NoPlace as exc:
@@ -339,7 +338,7 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
     if ctx.get("about") and not w.get("under_of"):  # a view of one subject: what is about it, by its own type or one above it
         about = {"$in": ["$subject", {"$literal": list(ctx["about"])}]}
         match = {"$and": [match, about]} if match is not None else about
-    if order and w["sort"] == "type":  # by the words each row says
+    if order and w.get("sort") == "type":  # by the words each row says
         order = {**order, "_k": {"$switch": {"branches": [{"case": {"$eq": ["$type", t]}, "then": hub.record_type(t).label} for t in kin],
                                              "default": None}}}
     at = {"text": c.text, "match": match, "joins": c.joins, "as_seen": True, "aside": c.aside, "max_ms": hub.search_ms()}
@@ -350,6 +349,12 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
         return [], 0, (f"it took longer than {query.seconds(exc.max_ms or hub.search_ms())} to work out: ask for fewer types, or for what "
                        f"changed lately")
     return rows, total, None
+
+
+def _reads(hub, text: str, kinds) -> bool:
+    """Whether the viewer reads the type a search names, or one under it. A name nothing has any more is left for the search to say."""
+    rt = _type(hub, text)
+    return rt is None or any(t in kinds for t in hub.family(rt.id))
 
 
 def _narrowed(hub, node, kinds) -> list[str]:
