@@ -40,7 +40,9 @@ counter and the read: the rows a snapshot sees are those its counters name, and 
 committed rows are kept: a transaction that wrote a collection neither takes the process's copy of it nor adds to it, and a
 request that only reads adds a read only when the counter is still the one it began with. Each read is given its own copy.
 The last two counters of a collection are kept (``_Shared``), within a bound on the whole. Outside any transaction or request
-every read goes to the database (an agent's step is a request for these only: ``reads_once(cached_only=True)``). A collection with no counter (never written through the store) is never kept, and what
+every read goes to the database (an agent's step is a request for these only: ``reads_once(cached_only=True)``; it goes on for a
+while, so it reads them again once the definitions in force have changed: ``steps_read_anew``). ``counters()`` gives them all in
+one read, by which a process sees that another wrote to any of them. A collection with no counter (never written through the store) is never kept, and what
 writes around the store (``cli`` loads, ``seed``'s drops, a test restoring a snapshot) calls ``forget_cache``.
 
 ``get_many(ids)`` reads several documents by id in one ``$in`` query, through the same memos and process copy as ``get``. A
@@ -568,6 +570,8 @@ class Store:
         self.read_once: set[str] = {"roles", "data_classes", "runs", "items", "links"}  # read once a request, whatever the read (``reads_once``)
         self.read_once_gets: set[str] = {"records", "runs", "members", "items"}  # read once a request by their id
         self._request = threading.local()  # this thread's request: its reads, while a page that only reads is made
+        self._steps = 0  # raised for the steps under way to read anew what they keep (``steps_read_anew``)
+        self.on_begin: list = []  # called when a transaction has begun, before anything is read in it, in its thread
         self.on_write: list = []  # called with the name of each collection written (or put back by a rollback), in the writing thread
         self._memo: dict[str, dict] | None = None  # the open transaction's reads of them: {collection: {read: rows}}
         self.cached: set[str] = set()  # collections kept for the whole process, by their counters (``cache``)
@@ -575,6 +579,8 @@ class Store:
         self._txn_gens: dict | None = None  # the counters the open transaction's snapshot has, read at its first need
         self._dirty: set[str] = set()  # cached collections the open transaction wrote: read as it has them, kept nowhere
         self._bumped: set[str] = set()  # ... whose counter it has raised
+        self._raised: dict[str, tuple] = {}  # ... from what to what, told once it is committed (``_tell_raised``)
+        self.on_raised: list = []  # called with {collection: (its counter before, after)} once a write of this store's is so
         self._gens_made = False  # every cached collection has its counter (made at the first transaction)
         self.grouped: set[str] = {"events", "runs", "items", "tuples"}  # collections whose plain inserts a transaction sends together
         self.dup_lost: set[str] = {"events"}  # ... of which a duplicate _id is another writer's append: the transaction is lost (Transient)
@@ -636,12 +642,33 @@ class Store:
             self.db[GENS].update_one({"_id": name}, {"$setOnInsert": {"gen": 0, "tok": secrets.token_hex(6)}}, upsert=True)
         self._gens_made = True
 
+    def write_counters(self) -> dict:
+        """The counter of every collection kept for the process, as the database has them now (in a transaction: as its snapshot
+        does, with what it raised itself): one small read. One that is not what it was says that its collection was written
+        since, whichever process did it and whatever for."""
+        with self.lock:
+            got = self._load_gens(self.session())
+            if self.in_transaction() and not self._bumped:
+                self._txn_gens = got  # what the transaction's first read of a cached collection asks
+            return got
+
     def _load_gens(self, session) -> dict:
         return {d["_id"]: (d.get("gen"), d.get("tok")) for d in self.db[GENS].find({}, session=session)}
 
     def _bump(self, coll: str, session) -> None:
-        self.db[GENS].update_one({"_id": coll}, {"$inc": {"gen": 1}, "$set": {"tok": secrets.token_hex(6)}},
-                                 upsert=True, session=session)
+        tok = secrets.token_hex(6)
+        was = self.db[GENS].find_one_and_update({"_id": coll}, {"$inc": {"gen": 1}, "$set": {"tok": tok}},
+                                                upsert=True, session=session)
+        self._raised[coll] = (was and (was.get("gen"), was.get("tok")), ((was or {}).get("gen", 0) + 1, tok))
+        if session is None:
+            self._tell_raised()
+
+    def _tell_raised(self) -> None:
+        """What this store wrote is so: which counters it raised, from what to what, for a process that knows its own writes
+        from another's (``on_raised``)."""
+        raised, self._raised = self._raised, {}
+        for fn in self.on_raised if raised else ():
+            fn(raised)
 
     def _cache_ver(self, coll: str):
         """The counter that names what this read may take from the process's copy of ``coll`` (and add to), read from the
@@ -657,7 +684,7 @@ class Store:
                 self._txn_gens = self._load_gens(self._session)
             return self._txn_gens.get(coll)
         req = self._request
-        if getattr(req, "reads", None) is None or coll in req.dirty:
+        if self._reads() is None or coll in req.dirty:
             return None
         if req.gens is None:
             req.gens = self._load_gens(None)
@@ -743,7 +770,7 @@ class Store:
             if not (coll in self.memoized or (gets and coll in self.memoized_gets)):
                 return None
             return self._memo.setdefault("get:" + coll if gets else coll, {})
-        once = getattr(self._request, "reads", None)
+        once = self._reads()
         if once is None or not (coll in self.memoized or coll in self.read_once or (gets and coll in self.read_once_gets)):
             return None
         if getattr(self._request, "cached_only", False) and coll not in self.cached:
@@ -761,13 +788,31 @@ class Store:
         if getattr(self._request, "reads", None) is not None:
             yield
             return
-        self._request.reads = {}
         self._request.cached_only = cached_only
-        self._request.gens, self._request.dirty = None, set()
+        self._reads_begin()
         try:
             yield
         finally:
             self._request.reads = None
+
+    def _reads_begin(self) -> None:
+        self._request.step = self._steps
+        self._request.reads, self._request.gens, self._request.dirty = {}, None, set()
+
+    def _reads(self) -> dict | None:
+        """What the request in this thread has read and keeps; None outside one."""
+        if getattr(self._request, "reads", None) is not None and self._request.cached_only and self._request.step != self._steps:
+            self._reads_begin()
+        return getattr(self._request, "reads", None)
+
+    def only_reads(self) -> bool:
+        """Whether this thread is in a request that only reads (a page), which keeps the definitions it began with."""
+        return self._reads() is not None and not self._request.cached_only
+
+    def steps_read_anew(self) -> None:
+        """A stretch of work under way in any thread (``reads_once(cached_only=True)``) reads what it kept again at its next
+        read. A page's request keeps what it began with."""
+        self._steps += 1
 
     @staticmethod
     def _forget(memo: dict, coll: str, ids) -> None:
@@ -969,6 +1014,13 @@ class Store:
             self.lock.release()
             raise
         self._depth += 1
+        if self._depth == 1:
+            try:
+                for fn in self.on_begin:
+                    fn()
+            except BaseException as exc:
+                self.__exit__(type(exc), exc, exc.__traceback__)
+                raise
         return self
 
     def _commit(self, s) -> None:
@@ -1018,7 +1070,9 @@ class Store:
                             flush_failed = Transient(str(e)) if isinstance(e, PyMongoError) and is_transient(e) else e
                         else:
                             self._commit(s)
+                            self._tell_raised()
                 finally:
+                    self._raised = {}
                     s.end_session()
                     self._owner = None
                     self._undo = []

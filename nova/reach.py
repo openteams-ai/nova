@@ -64,12 +64,7 @@ class Plan:
 
 def plan_of(hub) -> Plan:
     """The hub's :class:`Plan` (kept with its definitions, so a change of a type makes it anew)."""
-    key = ("reach plan",)
-    defs = hub._defs  # a change meanwhile puts others in their place: a plan of the types before it is not kept with those
-    got = defs.get(key)
-    if got is None:
-        got = defs[key] = _plan(hub.record_types())
-    return got
+    return hub._worked_out(("reach plan",), lambda: _plan(hub.record_types()))
 
 
 def plan_stamp(hub) -> str:

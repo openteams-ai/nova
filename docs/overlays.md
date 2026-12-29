@@ -60,6 +60,10 @@ nova overlay upgrade --as dr-amara                  # another policy owner puts 
 nova overlay export /somewhere/<folder name>        # the copy in force, written out; `nova init --overlay` installs it
 ```
 
+A Nova that runs beside the command line takes up what this put into force of the definitions (types, workflows, views,
+groups, who may do what) at its next request, as it does an approval or a module from there. The overlay's scripts and its
+settings run once it is started again: `nova overlay upgrade` ends by saying so.
+
 Without a folder, `review` reads the folder the overlay came from when it differs from the copy in force, else the copy in
 force itself (Nova's base organization, which the signed digest also covers, may have changed under it). An export holds
 the files **as they were reviewed**: what the organization changed in the web since (types, workflows, views) is not in

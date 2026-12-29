@@ -326,7 +326,7 @@ def start_clock(hub, interval: float = 60.0):
         while True:
             time.sleep(interval)
             try:
-                hub.sync_modules()  # modules the command line installed, upgraded or removed meanwhile
+                hub.sync_modules()  # what the command line changed meanwhile: modules, definitions in force
                 hub.engine.tick()
                 hub.outbox_tick()
                 portal_sweep(hub)
@@ -352,7 +352,6 @@ def start_agent_loop(hub, interval: float = 30.0):
             hub.agents_wanted.clear()
             time.sleep(0.2)  # let the request that made the work finish its transaction
             try:
-                hub.sync_modules()
                 n = run_all_local(hub, rounds=10, log=lambda m: print(f"[agents] {m}", flush=True), interval=interval)
                 if n:
                     print(f"[agents] handled {n} item(s)", flush=True)

@@ -179,26 +179,42 @@ class _KeptOfDefinitions:
     """An attribute of the hub that holds what was worked out from the definitions in force. Every thread of the process
     shares it, but a thread that has others than those (``CatalogMixin._definitions_apart``: it tries texts nobody has
     approved, or its approval is not committed yet) has its own for as long as it does: no other thread reads what comes
-    of them, and none of it is there afterwards unless they came into force."""
+    of them, and none of it is there afterwards unless they came into force.
+
+    A request goes on with the set there was when it began (``CatalogMixin.definitions_read_once``), as it does with the rows it
+    has read: when a change puts another in its place meanwhile, what the request works out from its own rows is not put into the
+    new one, where every other thread would read it."""
 
     def __set_name__(self, owner, name):
         self.name = name
 
     @staticmethod
-    def _held(hub) -> dict:
-        kept = getattr(hub.__dict__.get("_trial"), "kept", None)
-        return hub.__dict__ if kept is None else kept
+    def _apart(hub) -> dict | None:
+        return getattr(hub.__dict__.get("_trial"), "kept", None)
+
+    @staticmethod
+    def _of_request(hub) -> dict | None:
+        return getattr(hub.__dict__.get("_once"), "kept", None)
 
     def __get__(self, hub, owner=None):
         if hub is None:
             return self
+        held = self._apart(hub)
+        if held is None and (held := self._of_request(hub)) is None:
+            held = hub.__dict__
         try:
-            return self._held(hub)[self.name]
+            return held[self.name]
         except KeyError:
             raise AttributeError(self.name) from None
 
     def __set__(self, hub, value) -> None:
-        self._held(hub)[self.name] = value
+        apart = self._apart(hub)
+        if apart is not None:
+            apart[self.name] = value
+            return
+        if (mine := self._of_request(hub)) is not None:  # the request that makes the change goes on with what it made
+            mine[self.name] = value
+        hub.__dict__[self.name] = value
 
 
 class CatalogMixin:
@@ -209,6 +225,8 @@ class CatalogMixin:
     _sealed_ok = _KeptOfDefinitions()     # the versions found to be as the track sealed them
     broken_types = _KeptOfDefinitions()   # the types that cannot be read, and why
     restrictions = _KeptOfDefinitions()   # what a subject's directives withhold, read by the types in force
+    KEPT = ("_defs", "_sealed_ok", "broken_types", "restrictions")
+    _defs_seen: dict | None = None        # the counters they were worked out under (``_definitions_mark``)
 
     def _defs_reset(self) -> None:
         """What is kept of the definitions is worked out anew. A transaction that changes them is made in
@@ -217,11 +235,69 @@ class CatalogMixin:
         with no transaction open needs no set of its own: a hub that opens serves nobody yet; ``sync_modules`` takes up what
         another process has committed; and where the running organization (``pack``) is changed after a commit, or put back
         after a change that failed, every thread is to read it anew."""
+        if _KeptOfDefinitions._apart(self) is None:
+            self.db.steps_read_anew()  # first: what a step under way in another thread works out next is from the rows as they are
         self._defs = {}
         self._request_forgets()
-        if hasattr(self, "restrictions"):
-            self.restrictions.reset()
+        self._directives_reset()
         hooks.editor_follows(self)
+
+    def _directives_reset(self) -> None:
+        """A subject's directives are read anew. Another object, not this one emptied: one a thread is filling as this is
+        called would be filled with what was so before."""
+        if hasattr(self, "restrictions"):
+            from .restrictions import Restrictions
+            self.restrictions = Restrictions(self)
+
+    def _worked_out(self, key: tuple, work):
+        """``work()``, kept with the definitions in force until one changes. It goes with those that were in force when it was
+        begun: a change meanwhile puts others in their place, and what comes of the ones before is not kept with them."""
+        defs = self._defs
+        got = defs.get(key, defs)
+        if got is defs:
+            got = defs[key] = work()
+        return got
+
+    @staticmethod
+    def _definitions_mark(counters: dict) -> dict:
+        """What says that a definition, a group, an access class or a list of who may do what was written: the store's counter
+        of every collection it keeps for the process, which every write raises in its own transaction, whichever process makes
+        it and whatever for. All of them, so that a new one is minded without being named here; not the settings, which are
+        written all day (the clock's places) and name no definition."""
+        return {coll: count for coll, count in counters.items() if coll != "settings"}
+
+    def _definitions_followed(self) -> dict:
+        """Whatever this process worked out from the definitions in force is worked out anew where another one wrote them since
+        (what this one changes it minds where it does: ``_definitions_change``, ``_defs_reset``). Asked where a unit of work begins
+        (``sync_modules``) and where a transaction does (``_transaction_begun``), so that a write is checked, and what is worked
+        out of a record is stored, by the definitions its own transaction sees, however long the work before it took. The store's
+        counters, as read here."""
+        counters = self.db.write_counters()
+        if self._definitions_mark(counters) != self._defs_seen:
+            if _KeptOfDefinitions._apart(self) is None:
+                self._definitions_anew()
+            else:  # the transaction of a change or of a trial has just begun: its own set is worked out from what it finds
+                self._sealed_ok, self.broken_types = set(), {}
+                self._defs_reset()
+        return counters
+
+    def _transaction_begun(self) -> None:
+        if not self.db.only_reads():  # a page has one set of definitions to its end, whatever it notes down on the way
+            self._definitions_followed()
+
+    def _counters_raised(self, raised: dict) -> None:
+        """This process wrote what raised these counters: they say nothing of another's."""
+        mine = {coll: after for coll, (before, after) in self._definitions_mark(raised).items() if self._defs_seen.get(coll) == before}
+        self._defs_seen = {**self._defs_seen, **mine}
+
+    def _definitions_anew(self) -> None:
+        with self.db.lock:  # a change made here is whole: its commit, and what it kept in place of what there was
+            now = self._definitions_mark(self.db.write_counters())
+            if now == self._defs_seen:
+                return
+            self._sealed_ok, self.broken_types = set(), {}
+            self._defs_reset()
+            self._defs_seen = now  # last: a thread that finds it so reads what is there
 
     def _request_forgets(self) -> None:
         """A definition changed in this very request: it reads the database, and works out what its reader reaches, from
@@ -237,17 +313,19 @@ class CatalogMixin:
         a hundred records asked the database for the same few rows thousands of times. Only the rows are kept, and
         only in the thread that asked; what is parsed from them is kept as always (``_defs``, by the row's text). Each
         request starts from the database as it is then, so a change made elsewhere is in force for the next one;
-        a change made in this request (``_defs_reset``) ends the keeping for the rest of it."""
+        a change made in this request (``_defs_reset``) ends the keeping for the rest of it. What is worked out from the rows
+        goes with them: the request has one set of definitions to its end (``_KeptOfDefinitions``)."""
         once = self.__dict__.setdefault("_once", threading.local())
         if getattr(once, "rows", None) is not None:  # already inside one
             yield
             return
+        around, once.kept = getattr(once, "kept", None), {k: self.__dict__[k] for k in self.KEPT if k in self.__dict__}
         once.rows = {}
         once.reader, once.titles, once.reach, once.running = None, {}, None, {}  # who the page is for (``read_as``), what it named, the runs it asked of
         try:
             yield
         finally:
-            once.rows = None
+            once.rows, once.kept = None, around
             once.reader, once.titles, once.reach, once.running = None, None, None, None
 
     def read_as(self, member: dict | None) -> None:
@@ -403,14 +481,13 @@ class CatalogMixin:
 
     def _extends_of(self, source: str) -> str | None:
         """What a type's text says it extends (read before the type is: its parent is read first)."""
-        key = ("extends", self._sha(source))
-        if key not in self._defs:
+        def work():
             try:
                 ext = remarks.loads(source).get("extends")
             except remarks.TextError:
                 ext = None
-            self._defs[key] = ext if isinstance(ext, str) else None
-        return self._defs[key]
+            return ext if isinstance(ext, str) else None
+        return self._worked_out(("extends", self._sha(source)), work)
 
     def _parent_read(self, source: str, did: str | None = None) -> schema.RecordType | None:
         """The type a type's text extends, as in force, when that is one of the hub's types (not a core base type);
@@ -498,10 +575,8 @@ class CatalogMixin:
         dc = self.pack.class_of(tid) if self.pack else None
         if not dc:
             return None
-        key = ("type", tid, "permissive", dc)
-        if key not in self._defs:
-            self._defs[key] = schema.permissive(tid, dc, (self.pack.record_labels or {}).get(tid))
-        return self._defs[key]
+        return self._worked_out(("type", tid, "permissive", dc),
+                                lambda: schema.permissive(tid, dc, (self.pack.record_labels or {}).get(tid)))
 
     def _as_used(self, rt, row: dict | None):
         """A type as read from its text, with what the organization has beside it: its workflow's moves and words, and the
@@ -549,14 +624,13 @@ class CatalogMixin:
                 {"workflow_id": wid, "version": version}, fields=["_id", "version", "source"]))
         if not wrow:
             return None
-        key = ("own workflow", wrow["_id"], self._sha(wrow["source"]))
-        if key not in self._defs:
+        def work():
             try:
                 from . import workflows as wfmod
-                self._defs[key] = self._with_takers(wfmod.parse(wrow["source"]))
+                return self._with_takers(wfmod.parse(wrow["source"]))
             except Exception:  # noqa: BLE001 - an unreadable workflow is named on its own page; the type stands
-                self._defs[key] = None
-        return self._defs[key]
+                return None
+        return self._worked_out(("own workflow", wrow["_id"], self._sha(wrow["source"])), work)
 
     def type_for(self, rt, rec: dict | None):
         """``rt`` as ``rec`` has it: with the moves of the workflow this record follows (the one it carries from when it
@@ -577,16 +651,17 @@ class CatalogMixin:
         now = self._active_workflow(wid)
         if now is None and not w.get("from") and not self._walked_by(wid, rt, rec):
             return rt  # a module or an overlay took it away, and no work of it is left: the record follows its type's
-        key = ("type for", id(rt), wid, self._sha(now.source) if now else None)  # anew for a new version of the workflow
-        if key not in self._defs:  # the type it was made from is kept beside it: its id is never another's
+
+        def work():  # the type it was made from is kept beside it: its id is never another's
             base = copy.copy(rt)
             base.as_named, base.on_version = rt, None
             base.lifecycle = rt.bare_lifecycle or rt.lifecycle
             # one its scope chose starts as the type says of its default; one the type named before, as it said of it then
             said = w if w.get("from") else self._said_of_workflow(rt, wid)
             base.workflow = {"when": None, **said, "id": wid, "default": w.get("id")}
-            self._defs[key] = (rt, self._with_workflow_moves(base, None) if base.lifecycle else base)
-        return self._defs[key][1]
+            return rt, self._with_workflow_moves(base, None) if base.lifecycle else base
+        # anew for a new version of the workflow
+        return self._worked_out(("type for", id(rt), wid, self._sha(now.source) if now else None), work)[1]
 
     def _walked_by(self, wid: str, rt, rec: dict) -> bool:
         """Whether a run of the workflow ``wid`` is under way on the record."""
@@ -630,15 +705,14 @@ class CatalogMixin:
             {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
         if now and now["version"] == run["version"]:
             return rt
-        key = ("type on version", id(rt), run["version"])
-        if key not in self._defs:
-            import copy
+
+        def work():
             base = copy.copy(rt)
             base.lifecycle = rt.bare_lifecycle or rt.lifecycle
             base.on_version = run["version"]
             on = self._with_workflow_moves(base, None)
-            self._defs[key] = (rt, self._marked_since(on, rt) if on is not base else rt)
-        return self._defs[key][1]
+            return rt, self._marked_since(on, rt) if on is not base else rt
+        return self._worked_out(("type on version", id(rt), run["version"]), work)[1]
 
     def _marked_since(self, on, rt):
         """The type on an older version of its workflow (``on``). When that version is from before its states said where the work
@@ -721,10 +795,8 @@ class CatalogMixin:
 
     def from_types(self) -> list:
         """The record types whose workflow is chosen by a scope record (``workflow.from``)."""
-        key = ("from types",)
-        if key not in self._defs:
-            self._defs[key] = [rt for rt in self.record_types().values() if (rt.workflow or {}).get("from")]
-        return self._defs[key]
+        return self._worked_out(("from types",), lambda: [rt for rt in self.record_types().values()
+                                                          if (rt.workflow or {}).get("from")])
 
     def _with_workflow_moves(self, rt, row: dict):
         """A type whose workflow is written as states and edges (``nova/states.py``) moves as that workflow
@@ -739,8 +811,9 @@ class CatalogMixin:
         if wf is None:
             return rt
         key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source))
-        if key in self._defs:
-            return self._defs[key]
+        defs = self._defs
+        if key in defs:
+            return defs[key]
         import copy
         merged = copy.copy(rt)
         lc = copy.deepcopy(rt.lifecycle)
@@ -823,7 +896,7 @@ class CatalogMixin:
                                                   lc.get("final") or []))
         merged.lifecycle = lc
         merged.bare_lifecycle = rt.lifecycle  # as the type wrote it: a record that follows another workflow starts here
-        self._defs[key] = merged
+        defs[key] = merged
         return merged
 
     def _with_provided_choices(self, rt):
@@ -848,14 +921,13 @@ class CatalogMixin:
                 items = []
             got[f["name"]] = tuple((str(c["value"]), str(c.get("label") or c["value"])) if isinstance(c, dict)
                                    else (str(c), str(c)) for c in items if c not in (None, ""))
-        key = ("type+choices", id(rt), tuple(sorted(got.items())))
-        if key not in self._defs:  # the type it was made from is kept beside it: its id is never another's
+        def work():  # the type it was made from is kept beside it: its id is never another's
             merged = copy.copy(rt)
             merged.fields = [{**f, "choices": [v for v, _ in got[f["name"]]],
                               "labels": {v: w for v, w in got[f["name"]] if w != v}} if f["name"] in got else f
                              for f in rt.fields]
-            self._defs[key] = (rt, merged)
-        return self._defs[key][1]
+            return rt, merged
+        return self._worked_out(("type+choices", id(rt), tuple(sorted(got.items()))), work)[1]
 
     def record_type_for_reading(self, tid: str) -> schema.RecordType | None:
         """The type to read a record by: the active one, else the last version before it was retired."""
@@ -2518,9 +2590,11 @@ class CatalogMixin:
         from .restrictions import Restrictions
         trial = self.__dict__.setdefault("_trial", threading.local())
         around = getattr(trial, "kept", None)
-        own = {"_defs": dict(self._defs), "_sealed_ok": set(self._sealed_ok),
-               "broken_types": dict(getattr(self, "broken_types", {})), "restrictions": Restrictions(self)}
+        has = self.__dict__ if around is None else around  # what every thread has: this one's request may have begun before that
+        own = {"_defs": dict(has["_defs"]), "_sealed_ok": set(has["_sealed_ok"]),
+               "broken_types": dict(has.get("broken_types", {})), "restrictions": Restrictions(self)}
         trial.kept = own
+        self._request_forgets()  # and it reads the rows as they are
         try:
             yield own
         finally:
@@ -2545,7 +2619,7 @@ class CatalogMixin:
                     self._defs_reset()
                 raise
             self._defs_reset()
-            self._sealed_ok |= own["_sealed_ok"]
+            self._sealed_ok = self._sealed_ok | own["_sealed_ok"]
             self.broken_types, self._defs = own["broken_types"], own["_defs"]
 
     @contextlib.contextmanager

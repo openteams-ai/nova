@@ -53,10 +53,7 @@ class RetypeMixin:
 
     def type_renames(self) -> dict[str, str]:
         """The record type ids that were renamed here, each with the id it has now."""
-        got = self.__dict__.get("_type_renames")
-        if got is None:
-            got = self.__dict__["_type_renames"] = dict(self.db.get_setting(self.RENAMES) or {})
-        return got
+        return self._worked_out(("type renames",), lambda: dict(self.db.get_setting(self.RENAMES) or {}))
 
     def renamed_type(self, tid: str) -> str:
         """The id a record type has now: ``tid`` itself unless a module renamed it."""
@@ -151,7 +148,7 @@ class RetypeMixin:
         return walk(v)
 
     def _forget_renames(self) -> None:
-        self.__dict__.pop("_type_renames", None)
+        self._defs.pop(("type renames",), None)
 
     # ------------------------------------------------------------------ the upgrade
     def retype_records(self, actor: dict, renames: dict[str, str], cause: int | None = None) -> dict:

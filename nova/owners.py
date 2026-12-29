@@ -307,18 +307,14 @@ class OwnersMixin:
     # ------------------------------------------------------------------ a package: a folder that governs what is below it
     def package_types(self) -> dict:
         """The record types that are packages (``[package]``), by id."""
-        key = ("package types",)
-        if key not in self._defs:
-            self._defs[key] = {t: rt for t, rt in self.record_types().items() if rt.package}
-        return self._defs[key]
+        return self._worked_out(("package types",), lambda: {t: rt for t, rt in self.record_types().items() if rt.package})
 
     def _package_content_types(self) -> frozenset:
         """The types of the records some package governs when below it (a type under a contents type is one too)."""
-        key = ("package content types",)
-        if key not in self._defs:
+        def work():
             held = {c for rt in self.package_types().values() for c in rt.package["contents"]}
-            self._defs[key] = frozenset(t for t, rt in self.record_types().items() if any(rt.is_a(c) for c in held))
-        return self._defs[key]
+            return frozenset(t for t, rt in self.record_types().items() if any(rt.is_a(c) for c in held))
+        return self._worked_out(("package content types",), work)
 
     @staticmethod
     def package_hold(prt, state) -> str:
@@ -695,8 +691,7 @@ class OwnersMixin:
     def side_tree_types(self) -> frozenset:
         """The types a side tree draws (``navigator``), so a record of one is moved by its row there: those in the tree of a type
         whose ``navigator`` names the tops, kept (at any depth) in one of its spaces where it has some."""
-        key = ("side tree types",)
-        if key not in self._defs:
+        def work():
             drawn: set[str] = set()
             for t, rt in self.record_types().items():
                 if rt.abstract or rt.part_of or not (rt.navigator or {}).get("says_tops"):
@@ -704,8 +699,8 @@ class OwnersMixin:
                 spaces = self._navigator_spaces(rt, t)
                 held = {k for s in spaces for k in self.outline_kinds(s)}
                 drawn |= {k for k in self.tree_types(t) if not spaces or k in held}
-            self._defs[key] = frozenset(drawn)
-        return self._defs[key]
+            return frozenset(drawn)
+        return self._worked_out(("side tree types",), work)
 
     def outline(self, member: dict, space_type: str) -> list[dict] | None:
         """Every space of a type and what it holds, as nested nodes for the member: ``{"ref", "rec", "kids", "n"}``

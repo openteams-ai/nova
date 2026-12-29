@@ -373,6 +373,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.track.barred = self.web_barred  # the bottom of the isolation of agents with internet access
         self.authz: Authorizer = authorizer or LocalAuthorizer(self.db)
         self.records: RecordStore = records or LocalRecordStore(self.db)
+        self._defs = {}  # what is worked out from the definitions in force (``CatalogMixin``)
         if hasattr(self.records, "renames"):
             self.records.renames = self.type_renames  # a record asked for by the ref it had before its type was renamed
         self._stored_names_upgraded()
@@ -400,6 +401,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._modules_lock = threading.RLock()
         self._module_seq: dict[str, int | None] = {}  # the sealed install, upgrade or removal each loaded module came from
         self._modules_seen: tuple | None = None
+        self._settings_seen: tuple | None = None  # the counter of the settings when they were last found to be so
         if pack_name and not isinstance(pack_name, packmod.Pack):
             self.pack = self._load_open_pack(pack_name, kept_problem, overlay_source) if pack is None \
                 else packmod.load(pack_name)
@@ -415,10 +417,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._places = None
         if self.pack:
             self._modules_seen, self._module_seq = seen
+        self._defs_seen = self._definitions_mark(self.db.write_counters())  # before they are read: a change made meanwhile is seen after
         self._defs_reset()
         self._sealed_ok: set = set()
         from .restrictions import Restrictions
         self.restrictions = Restrictions(self)  # a subject's limits on who sees what of their file
+        self.db.on_begin.append(self._transaction_begun)
+        self.db.on_raised.append(self._counters_raised)
         self._subjects()
         if self.pack and pack is None:
             try:
@@ -2280,15 +2285,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._modules_seen = self._modules_mark()
 
     def sync_modules(self) -> bool:
-        """Bring the running hub's modules in line with the database, when another process (``nova module
-        install``, ``upgrade``, ``remove``) changed them: a removed module's code stops running, a new or upgraded
-        one is loaded, and only if its pack.py is the code sealed into the track by its install or upgrade (whose
-        review a second policy owner signed). Cheap when nothing changed: two settings rows. True if anything
-        changed."""
+        """Bring the running hub in line with the database, where a unit of work begins (a request, a tick of the clock, a
+        job, an agent's round, an MCP call). What it worked out from the definitions in force is worked out anew when another
+        process changed one (``_definitions_followed``). Its modules, when another process (``nova module install``,
+        ``upgrade``, ``remove``) changed them: a removed module's code stops running, a new or upgraded one is loaded, and only if
+        its pack.py is the code sealed into the track by its install or upgrade (whose review a second policy owner signed).
+        Cheap when nothing changed: one small read, the store's counters, and the two settings rows of the modules only when
+        a setting was written. True if a module changed."""
+        settings = ({} if self.db.in_transaction() else self._definitions_followed()).get("settings")
         if not self.pack or not self._modules_live:
+            return False
+        if settings is not None and settings == self._settings_seen:
             return False
         mark = self._modules_mark()
         if mark == self._modules_seen:
+            self._settings_seen = settings
             return False
         with self._modules_lock:
             mark = self._modules_mark()
@@ -4648,15 +4659,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         them: it is offered again once the module runs. Read once, until a definition changes (``_defs_reset``)."""
         if not self.pack:
             return set()
-        if ("undefined roles",) not in self._defs:
+        def work():
             offered = self.pack.role_ids()
             running = {p.id for p in self.pack.all_parts()}
             installed = set(self.installed_modules())
-            self._defs[("undefined roles",)] = frozenset(
+            return frozenset(
                 r["id"] for r in self.db.roles.find({}, fields=["id", "module", "made_by"])
                 if r["id"] not in offered and not r.get("made_by") and not (
                     (r.get("module") or "") in installed and (r.get("module") or "") not in running))
-        return set(self._defs[("undefined roles",)])
+        return set(self._worked_out(("undefined roles",), work))
 
     def roles_of(self, mid: str) -> list[str]:
         """The roles a member holds that some definition offers (``undefined_role_ids``): an assignment of a role
@@ -4922,8 +4933,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _taker_lists(self) -> tuple[dict, dict]:
         """Every exit's list of groups (``"<workflow>/<edge>"`` to groups) and every scheme's Move list (scheme id to
         groups), read once until a definition or a grant changes."""
-        key = ("exit takers",)
-        if key not in self._defs:
+        def work():
             exits: dict[str, list[str]] = {}
             for obj, _, sub in self.authz.read(relation="taker"):
                 if obj.startswith("exit:") and _group_of(sub):
@@ -4939,11 +4949,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return sorted(found, key=lambda g: (order.index(g) if g in order else len(order), g))
             flows = written.get("workflows") or {}
             schemes = written.get("schemes") or {}
-            self._defs[key] = (
+            return (
                 {k: in_order(v, ((flows.get(k.split("/", 1)[0]) or {}).get("exits") or {}).get(k.split("/", 1)[1]))
                  for k, v in exits.items()},
                 {k: in_order(v, (schemes.get(k) or {}).get("move")) for k, v in movers.items()})
-        return self._defs[key]
+        return self._worked_out(("exit takers",), work)
 
     def exit_groups(self, wid: str, edge: str) -> list[str]:
         """The groups an exit lists as taking it (``access``), in the order the organization wrote them; empty when it lists
@@ -10164,7 +10174,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if rt.assignee and self.named_assignee(rec, rt) and not imported and not getattr(self, "_upgrading", False):
                 self.given.changed(member, f"{rtype}/{rec['id']}", None, ev)   # (who has it otherwise was not given it by anyone)
         if rt.is_a("Restriction"):
-            self.restrictions.reset()  # in force at once, in this process
+            self._directives_reset()  # in force at once, in this process
             self.credentials_within_reach(member, "a directive changed")
         if rt.members:  # a scope record its maker may not be listed in yet is still what they wrote: shown to them whole
             return visibility.redact(self, member, rec, reach=self.reach({"id": member["id"], "kind": "automation"}))
@@ -10735,7 +10745,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if tell:
                 self.following.changed(member, ref, rec, cause=ev, besides=given)
         if rt.is_a("Restriction"):
-            self.restrictions.reset()
+            self._directives_reset()
             self.credentials_within_reach(member, "a directive changed")
         return self.redact(member, rec)
 
@@ -12177,10 +12187,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _parsed_workflow(self, source: str):
         """A workflow's text read by today's rules: each text once (``_defs``), as ``workflows`` reads them."""
-        key = ("parsed workflow", hashlib.sha256(source.encode()).hexdigest())
-        if key not in self._defs:
-            self._defs[key] = self._with_takers(wfmod.parse(source))
-        return self._defs[key]
+        return self._worked_out(("parsed workflow", hashlib.sha256(source.encode()).hexdigest()),
+                                lambda: self._with_takers(wfmod.parse(source)))
 
     def workflows(self) -> list[dict]:
         """Each workflow in force: ``{workflow, row, proposed}`` (how many versions of it are proposed). This runs on
@@ -12196,13 +12204,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._require_sealed("workflow", r)
             except Invalid:
                 continue  # shown nowhere and started by nobody until restored; 'verify' names it
-            key = ("workflow", r["_id"], hashlib.sha256(r["source"].encode()).hexdigest())
-            if key not in self._defs:
+            def work(source=r["source"]):
                 try:
-                    self._defs[key] = self._with_takers(wfmod.parse(r["source"]))
+                    return self._with_takers(wfmod.parse(source))
                 except wfmod.DefinitionError as exc:
-                    self._defs[key] = exc
-            wf = self._defs[key]
+                    return exc
+            wf = self._worked_out(("workflow", r["_id"], hashlib.sha256(r["source"].encode()).hexdigest()), work)
             if isinstance(wf, wfmod.DefinitionError):  # one unreadable version must not take every page down with it
                 logging.getLogger(__name__).warning("workflow %s@%s is not readable: %s", r["workflow_id"],
                                                     r.get("version"), "; ".join(wf.problems))

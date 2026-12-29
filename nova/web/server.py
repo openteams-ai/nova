@@ -408,7 +408,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         SIGNED_IN_THROUGH.set(None)  # how a signer signed in is said by this request alone (``confirm_tapas_signer``)
         try:
             if path not in self.STATIC and not path.startswith(("/static/fonts/", "/static/vendor/")):
-                self.hub.sync_modules()  # a module the command line installed, upgraded or removed: loaded, or taken out
+                self.hub.sync_modules()  # what the command line changed: a module (loaded, or taken out), a definition in force
             own = hooks.own_route(self.hub.pack, path)  # an address a module answers with an access of its own (nova/hooks.py)
             if side and not (own and own.get("side")):  # asked again here: a module may have gone since the listener looked
                 return 404, {}, b""

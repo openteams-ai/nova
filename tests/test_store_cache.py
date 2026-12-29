@@ -3,6 +3,7 @@
 import pytest
 
 from nova import store as st
+from nova.db import SHAPES
 from nova.store import Store
 
 pytestmark = pytest.mark.own_shapes  # the store is tried with documents made for the trial, not the hub's
@@ -31,6 +32,11 @@ class Reads:
                 return load()
             return real(self_, key, counting, gets)
         monkeypatch.setattr(st.Collection, "_read", counted)
+
+
+def test_no_part_of_the_store_has_a_collection_s_name():
+    """``store.<collection>`` is the collection."""
+    assert [name for name in SHAPES if hasattr(Store, name)] == []
 
 
 def test_a_definition_one_store_wrote_is_read_new_by_another_at_its_next_transaction(two):
