@@ -315,8 +315,8 @@ def test_resources_are_those_of_the_servers_that_open(yard):
 
 def test_no_module_takes_the_address(yard, monkeypatch):
     hub, _ = yard
-    before = [s["id"] for s in mcp.servers(hub)]
-    monkeypatch.setattr(hub, "installed_modules", lambda: [mcp.ALL])
+    before, here = [s["id"] for s in mcp.servers(hub)], [*hub.installed_modules()]
+    monkeypatch.setattr(hub, "installed_modules", lambda: [*here, mcp.ALL])
     assert [s["id"] for s in mcp.servers(hub)] == before
 
 
