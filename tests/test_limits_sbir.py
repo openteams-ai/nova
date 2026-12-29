@@ -55,7 +55,7 @@ class Firm:
 def pages(f: Firm, who: str) -> dict[str, tuple[int, str]]:
     app, refs = App(f.hub, dev=True), list(f.at.values())
     urls = ["/", "/pages/sbir/month", "/pages/sbir/still-open", f"/pages/sbir/still-open?of={f.hub.key_of(f.at['open'])}", "/tasks", "/runs?all=1", "/board", "/records?all=1",
-            f"/search?q={WORD}", f"/search/suggest?q={WORD}", "/records/SbirPackage", "/records/SbirPackage?group=status", "/records/SbirPackage/export?all=1", "/api/places?type=Document"]
+            f"/search?q={WORD}", f"/search/suggest?q={WORD}", "/records/SbirPackage", "/records/SbirPackage?group=status", "/records/SbirPackage/export?format=csv", "/records/SbirPackage/export?all=1&format=csv", "/api/places?type=Document"]
     urls += [f"/records/{r}{x}" for r in refs for x in ("", "/edit", "/history.csv", "/export", "?tab=links", "?tab=history", "?tab=documents")] + [f"/api/records/{r}" for r in refs]
     out = {u: asked(app, who, u) for u in urls} | tools_asked(f, who, refs, (WORD, "submission"))
     assert [f"{code} {u}" for u, (code, _) in out.items() if code >= 500] == []
@@ -81,7 +81,7 @@ def test_the_pages_of_the_module_leave_out_a_submission_under_a_limit_and_count_
     assert (f.told(after), differs(before, after)) == ({}, {}), json.dumps(differs(before, after), indent=1)
     assert "1 submission under way" in before["/pages/sbir/month"][1]
     told = tells(f, pages(f, "priya"), (WORD, "submission"))
-    assert {"/pages/sbir/month", "/pages/sbir/still-open", "/records/SbirPackage", "/records/SbirPackage/export?all=1", f"/api/records/{f.at['batch']}"} <= set(told), sorted(told)
+    assert {"/pages/sbir/month", "/pages/sbir/still-open", "/records/SbirPackage", "/records/SbirPackage/export?format=csv", f"/api/records/{f.at['batch']}"} <= set(told), sorted(told)
 
 
 def test_the_page_of_what_is_still_open_answers_the_key_of_a_limited_submission_as_a_key_of_nothing(firm):   # noqa: F811
