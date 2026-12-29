@@ -203,7 +203,8 @@ def test_a_page_has_no_comments_column_and_lists_its_comments_below_its_text(not
     page = call(srv, "GET", url, jo)[1]
     assert "comments-side" not in page and "page-with-side" not in page and "c-side-h" not in page
     empty = section(page)
-    assert "<h2 id=\"c-page-h\">Comments</h2>" in empty and "No comments yet" in empty and 'id="c-new"' in empty
+    assert '<h2 id="c-page-h" class=visually-hidden>Comments</h2>' in empty and "No comments yet" not in empty   # the box alone, named
+    assert 'id="c-new"' in empty and "To comment on some words of the text, select them" in empty
     assert page.index('class="page-body"') < page.index('class="page-comments"')       # below the text
     assert page.index('<nav class="tabs" id="tabs"') < page.index('class="page-comments"')  # and below the tabs
     call(srv, "POST", url + "/comments", jo, form={"body": "On the whole page.", "quote": ""})
@@ -213,7 +214,7 @@ def test_a_page_has_no_comments_column_and_lists_its_comments_below_its_text(not
     call(srv, "POST", f"{url}/comments/{done['id']}/resolve", jo, form={})
     page = call(srv, "GET", url, jo)[1]
     got = section(page)
-    assert "comments-side" not in page and "No comments yet" not in got and "Comments <span" not in got
+    assert "comments-side" not in page and '<h2 id="c-page-h">Comments</h2>' in got and "Comments <span" not in got
     assert got.index('data-quote="17:00"') < got.index("On the whole page.") < got.index("Resolved (1)") < got.index('id="c-new"')
     assert "&ldquo;" in got or ">17:00</blockquote>" in got                            # the thread shows its words
 

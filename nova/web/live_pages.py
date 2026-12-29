@@ -183,7 +183,7 @@ class LivePages:
         out["banner"] += live_now
         if not lf or tab != "details" or out.get("reading_used"):
             if tab == "details" and not out.get("reading_used"):  # a page with no live text: its comments below it
-                out["after"] = self.comments_section(me, rt, rec, ref)
+                out["after"] = self.comments_section(req, me, rt, rec, ref)
             return out
         f = lf[0]
         why = None
@@ -201,7 +201,7 @@ class LivePages:
             titles = sorted({hub.title(r) for r in hub.records.search(rt.id, limit=300, **hub._reach_arg(me, [rt.id]))})
             out["after"] = ('<datalist id="live-titles">' + "".join(f'<option value="{e(t)}">' for t in titles)
                             + "</datalist>")
-        out["after"] = self._comments_panel(me, rt, rec, ref) + out["after"]
+        out["after"] = self._comments_panel(req, me, rt, rec, ref) + out["after"]
         return out
 
     def _editor_extras(self, me, rt, rec, ref, st) -> dict:
@@ -270,40 +270,61 @@ class LivePages:
         return self.hub.actor_words(aid) or self._member_name(aid)
 
     # ------------------------------------------------------------------ comments
-    def _comments_panel(self, me, rt, rec, ref) -> str:
+    @staticmethod
+    def _comment_refused(req) -> tuple[dict, str]:
+        """What was typed in a comment that was refused, and why as HTML ("" and none otherwise), for its box to be drawn with it."""
+        said = req.get("_comment") or {}
+        return said.get("typed") or {}, f'<div class="flash error" role="alert">{said["why"]}</div>' if said.get("why") else ""
+
+    @staticmethod
+    def _comment_box(name: str, ask: str, helps: str, help_id: str, ref: str, typed: dict) -> str:
+        """The box a comment is written in: one line until it is pressed or holds something, then its help and its button too
+        (``.c-new`` in ``assets.py``). ``typed``: what a refused one held, with the keyboard in it."""
+        body = str(typed.get("body") or "")
+        return (f'<label><span class="visually-hidden">{e(name)}</span><textarea name="body" rows="3" required data-at="{e(ref)}" '
+                f'placeholder="{e(ask)}" aria-describedby="{help_id}"{" autofocus" if body else ""}>\n{e(body)}</textarea></label>'
+                f'<small id="{help_id}">{e(helps)}</small>')
+
+    def _comments_panel(self, req, me, rt, rec, ref) -> str:
         """The comments on a page-layout record, all in one section below its text: the threads (``threads_html``), and the box
         to start one. Nothing stands beside the text."""
-        url = f"/records/{e(rt.id)}/{e(rec['id'])}"
+        typed, why = self._comment_refused(req)
+        said, url = self.threads_html(me, rt, rec, ref), f"/records/{e(rt.id)}/{e(rec['id'])}"
         new = "" if self.hub.deleted_mark(rec) is not None else (   # deleted: no comment is made on it until it is restored
-               f'<form method="post" action="{url}/comments" class="stack c-new" id="c-new">'
-               f'<input type="hidden" name="quote" value=""><input type="hidden" name="before" value="">'
-               f'<input type="hidden" name="after" value="">'
-               f'<p class="c-on muted" hidden></p>'
-               f'<label>Comment on the page<textarea name="body" rows="3" required data-at="{e(ref)}" '
-               f'aria-describedby="c-new-help"></textarea></label><small id="c-new-help">'
-               f'{e(self.mention_help(ref, "page"))}</small>'
-               f'<div class="filters"><button class="secondary">Comment</button>'
-               f'<button type="button" class="secondary" data-c-cancel hidden>Comment on the whole page instead</button>'
+               f'{why}<form method="post" action="{url}/comments" class="stack c-new" id="c-new" data-leave-guard>'
+               + "".join(f'<input type="hidden" name="{k}" value="{e(str(typed.get(k) or ""))}">' for k in ("quote", "before", "after"))
+               + (f'<p class="c-on muted">On: “{e(str(typed["quote"]))}”</p>' if typed.get("quote") else '<p class="c-on muted" hidden></p>')
+               + self._comment_box("Your comment" if typed.get("quote") else "Comment on the page", "Write a comment…",
+                                   "To comment on some words of the text, select them and choose Comment. "
+                                   + self.mention_help(ref, "page"), "c-new-help", ref, typed)
+               + f'<div class="filters"><button class="secondary">Comment</button>'
+               f'<button type="button" class="secondary" data-c-cancel{"" if typed.get("quote") else " hidden"}>Comment on the whole page instead</button>'
                f'</div></form>')
-        return ('<section class="page-comments" id="comments" aria-labelledby="c-page-h"><h2 id="c-page-h">Comments</h2>'
-                + self.threads_html(me, rt, rec, ref) + new + '</section>')
+        return self._comments_part("page-comments", "c-page-h", said, new)
 
-    def comments_section(self, me, rt, rec, ref) -> str:
+    def comments_section(self, req, me, rt, rec, ref) -> str:
         """The comments on any record's page that has no live text, all in one section headed "Comments": the threads
-        (``threads_html``), and one form to start one. A comment is always on the record, never on a file it holds, so the form
-        asks nothing but the words (and ``@``). For a person who may read the record: anyone who reads it may comment, and
-        mention a person or an agent."""
+        (``threads_html``), and one box to start one, which is all there is where nobody commented. A comment is always on the
+        record, never on a file it holds, so the form asks nothing but the words (and ``@``). For a person who may read the
+        record: anyone who reads it may comment, and mention a person or an agent."""
         said = self.threads_html(me, rt, rec, ref)
         if not said:
             return ""
+        typed, why = self._comment_refused(req)
         form = "" if self.hub.deleted_mark(rec) is not None else (
-                f'<form method="post" action="/records/{e(rt.id)}/{e(rec["id"])}/comments" class="stack c-new">'
-                f'<label>Comment<textarea name="body" rows="3" required data-at="{e(ref)}" '
-                f'aria-describedby="c-rec-help"></textarea></label><small id="c-rec-help">'
-                f'{e(self.mention_help(ref, "record"))}</small>'
-                f'<div class="filters"><button class="secondary">Comment</button></div></form>')
-        return ('<section class="page-comments record-comments" id="comments" '
-                f'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>{said}{form}</section>')
+                f'{why}<form method="post" action="/records/{e(rt.id)}/{e(rec["id"])}/comments" class="stack c-new" data-leave-guard>'
+                + self._comment_box("Comment", "Write a comment…", self.mention_help(ref, "record"), "c-rec-help", ref, typed)
+                + '<div class="filters"><button class="secondary">Comment</button></div></form>')
+        return self._comments_part("page-comments record-comments", "c-rec-h", said, form)
+
+    @staticmethod
+    def _comments_part(cls: str, hid: str, said: str, form: str) -> str:
+        """The section: its heading is for a screen reader alone while nobody commented, and with no form either (a deleted record)
+        there is no section."""
+        none = said == '<div id="threads"></div>'
+        return "" if none and not form else (
+            f'<section class="{cls}" id="comments" aria-labelledby="{hid}">'
+            f'<h2 id="{hid}"{" class=visually-hidden" if none else ""}>Comments</h2>{said}{form}</section>')
 
     def threads_html(self, me, rt, rec, ref) -> str:
         """What was said on a record: the open threads, oldest first, then those resolved, folded away. On a page with live text
@@ -338,10 +359,8 @@ class LivePages:
         done = [c for c in cs if c["resolved"]]
         if on_page:
             opened.sort(key=lambda c: not (c["quote"] and not c.get("file")))
-        none = "Select words in the text and choose Comment, or write below." if on_page else "Write one below."
         said = (("" if on_page else self._held_replies_html(ref)) + loose
                 + (threads(opened) if opened else "")
-                + (f'<p class="muted c-none">No comments yet.{"" if closed else " " + none}</p>' if not cs else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else ""))
         return f'<div id="threads"{live_attrs(said, f"/records/{ref}/threads")}>{said}</div>'
 
@@ -506,9 +525,17 @@ class LivePages:
 
     def post_comment(self, req, rtype, rid):
         f = self.form(req)
-        c = self.live.comment(req["me"], f"{rtype}/{rid}", str(f.get("body", "")), quote=str(f.get("quote", "")),
-                              before=str(f.get("before", "")), after=str(f.get("after", "")),
-                              field=str(f.get("field", "")))
+        try:
+            c = self.live.comment(req["me"], f"{rtype}/{rid}", str(f.get("body", "")), quote=str(f.get("quote", "")),
+                                  before=str(f.get("before", "")), after=str(f.get("after", "")),
+                                  field=str(f.get("field", "")))
+        except (Denied, Invalid) as exc:  # the page again, saying why, with what was typed in its box
+            if f.get("next"):
+                raise
+            from .server import Rendered
+            kept = {k: f.get(k) for k in ("body", "quote", "before", "after")}
+            raise Rendered(403 if isinstance(exc, Denied) else 422, self.page_record({**req, "query": {}, "_comment": {
+                "typed": kept, "why": self.refusal_html(exc, doing="comment")}}, rtype, rid)) from None
         self._back(rtype, rid, c["id"], req)
 
     def post_suggestion(self, req, rtype, rid, cid, sid, verb):

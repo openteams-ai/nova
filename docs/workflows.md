@@ -1161,6 +1161,12 @@ editable and listed once. The frame takes the keyboard only on a click, or on En
 "Skip the document" link before and after the frame, show only while the keyboard is on them. Back from the editor, the embedded view opens the record's file as it is now
 (an old address redirects to the current file).
 
+**Details** has the record's values in two columns where there is room, and in one on a phone; a table and a long text take the whole
+width. What the header says already (the title, whom the record is about, what it is part of, its state) is not repeated there.
+**All values**, in the small line under them that says the type and when the record last changed, has every one. Below the tabs, a
+comment is written in a box of one line that opens when it is pressed and stays open while it holds something. A comment that is
+refused comes back with its words and the reason, and the browser asks before a page with a comment not sent is left.
+
 ### Reassigning, taking over and switching off
 
 Work goes to a named person: the one picked, as above. The groups only limit who can be picked. The same holds when work

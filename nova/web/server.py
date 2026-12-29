@@ -156,6 +156,7 @@ from .model_picks import model_options
 from .picture_pages import PicturePages
 from .module_pages import ModulePages
 from .record_head import RecordHead
+from .record_details import RecordDetails
 from .record_held import RecordHeld
 from .sidebar_types import SidebarTypes
 from .state_menu import StateMenu
@@ -206,7 +207,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -6157,7 +6158,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             tools += (f'<a class="btn secondary" href="/access?subject={urllib.parse.quote(ref)}">'
                       f'Who opened or changed this file</a>')
         parts.insert(1, f'<div class="file-tools" role="group" aria-label="This file">{self.add_control([*adds, *self.booking_adds(me, ref)])}{tools}</div>')
-        parts.append(self.comments_section(me, self.hub.record_type(st), p, ref))
+        parts.append(self.comments_section(req, me, self.hub.record_type(st), p, ref))
         runs = self.hub.engine.runs(record=ref, member=me, work=True)
         if runs:
             parts.append(f"<h2 id='work'>Work about this {e(word)}</h2><table>" + "".join(f'<tr><td><a href="{e(self.run_href(r))}">{e(self.hub.run_title(req["me"], r))}</a></td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'

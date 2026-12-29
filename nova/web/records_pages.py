@@ -742,7 +742,7 @@ class RecordPages:
         if empty and filled:
             rows += f"<tr><th>Not filled in</th><td class='muted'>{e(', '.join(dict.fromkeys(empty)))}</td></tr>"
         words = "".join(f"<h2 class='prose-label'>{e(f['label'])}</h2>{self._value_html(f, rec)}" for f in texts if self._has_value(f, rec))
-        return words + (f"<table class='kv'>{rows}</table>" if rows else "") or "<p class='muted'>Nothing is filled in here yet.</p>"
+        return words + (f"<table class='kv rec-details'>{rows}</table>" if rows else "") or "<p class='muted'>Nothing is filled in here yet.</p>"
 
     def _prose_html(self, prose, rec) -> str:
         """A page's long-text fields, read: each under its label when the type has two or more. One with nothing in
@@ -3561,19 +3561,6 @@ class RecordPages:
         (self.hub.following.follow if verb == "follow" else self.hub.following.unfollow)(me, ref)
         raise self._redirect(self.safe_back(self.form(req).get("_back")) or self.record_href(ref))
 
-    def facts_rows(self, me, rt, rec: dict, ref: str) -> str:
-        """What the Details tab's one table holds besides the record's values, as rows of it: who has it, who follows it (by
-        name; Follow is in the header's "…" menu only), the type it is and when it last changed (its issue number is
-        the revision, among its values, for a type that numbers by one). No cards: the header says the rest, and the Signatures tab its signatures."""
-        m = rec.get("meta") or {}
-        folk = self.hub.following.followers(ref, rec)
-        names = ", ".join(f'<a href="{e(self.member_href(x["id"]))}">{e(x["name"])}</a>' for x in folk)
-        return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
-                f"{self.assignee_row(me, rt, rec, ref)}{self.reporter_row(me, rec, ref)}{self.also_in_row(me, rt, ref)}"
-                f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
-                f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>{self._screens_row(me, rt, rec)}"
-                f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
-
     def _screens_row(self, me, rt, rec: dict) -> str:
         """The record's screens by name, for whoever may change them, and which of them its space chose; nothing for a record that has none
         but those built from its fields."""
@@ -4035,8 +4022,9 @@ class RecordPages:
             return held(f) is not None and held(f) == held(of)
 
         specs = [] if req["query"].get("edit") else list(specifications.fields_of(rt).values())   # said under "How it works", with what each says
+        above = set() if someone else self.said_above(me, rt, face)   # (a person's card is whole)
 
-        def row(f):
+        def row(f, twice=False):   # ``twice``: also what the header says already
             if f in prose or f in specs or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):
                 return ""
             if f["type"] == "attachment" and not req["query"].get("edit") and not self._linked_file(rt, f):
@@ -4049,41 +4037,42 @@ class RecordPages:
                 if f.get("required") and schema.filled_in_by_hand(rt, f):  # an optional field left empty is left out
                     empty.append(f["label"])
                 return ""
-            return self._kv_row(f, face)
-        if on_screen:  # the first tab of its view screen, in its order; the others are tabs of their own (``_screen_tab``)
-            fields = "".join(row(rt.field(n)) for n in on_screen[0]["fields"])
-        elif view is not None:  # a view screen of one tab (or its form's groups, while it is edited)
-            fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(t['label'])}</th></tr>"
-                              if t["label"] and len(view.tabs) > 1 else "") + "".join(row(rt.field(n)) for n in t["fields"])
-                             for t in view.tabs)
-        else:
-            fields = "".join(row(f) for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
-                             and not (lc and f["path"] == lc["path"])
-                             and not (f is self._flag_field(rt) and self._has_value(f, rec))  # beside the title
-                             and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields)))
-        if view is not None:   # a file the page links and no tab of its screen has a place for is not lost: last here
+            if f["path"] in above and not twice and not req["query"].get("edit"):
+                return ""  # the header says it; "All values" has it
+            return self.wide_row(self._kv_row(f, face))
+        if view is not None:  # its view screen, in its order: the first tab (the others are tabs of the page: ``_screen_tab``), else all of it
+            on = on_screen[:1] or view.tabs
+            groups = [(t["label"], "".join(row(rt.field(n)) for n in t["fields"])) for t in on]
+            fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(label)}</th></tr>"
+                              if label and rows and len(on) > 1 else "") + rows for label, rows in groups)
+            # a file the page links and no tab of its screen has a place for is not lost: last here
             fields += "".join(row(f) for f in rt.fields if self._linked_file(rt, f) and f["name"] not in view.fields)
-        # all values: a raw field another field already shows in words (its parts) is left out, as is an empty one
+            plain = [rt.field(n) for t in on for n in t["fields"]]
+        else:
+            plain = [f for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
+                     and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields))]
+            fields = "".join(row(f) for f in plain if not (lc and f["path"] == lc["path"])
+                             and not (f is self._flag_field(rt) and self._has_value(f, rec)))  # beside the title
+        # all values: these, with what the header says and the tab leaves out (a text, a file or a table stands whole on the page
+        # already), then the raw ones: a raw field another field already shows in words (its parts) is left out, as is an empty one
         # (a list is not covered: a field on its first entry leaves the others unshown)
         covered = lambda f: (not any(isinstance(v, list) for v in schema.get(told, f["path"]))
                              and any(g is not f and g["path"].startswith(f["path"] + ".") for g in rt.fields))
-        adv_rows = "".join(self._kv_row(f, told, re.sub(r'\s*\(as JSON\)$', '', f['label']))
+        all_rows = "".join(self._kv_row(f, face) for f in plain if f not in prose and f not in unseen and schema.shows(rt, f, face) and not same_place(f)
+                           and f["type"] not in ("attachment", "table") and self._has_value(f, face))
+        all_rows += "".join(self._kv_row(f, told, re.sub(r'\s*\(as JSON\)$', '', f['label']))
                            for f in rt.fields if f.get("advanced") and f.get("show", True) is not False
                            and f not in unseen and not covered(f) and self._has_value(f, told))
-        if self.is_subject_type(rtype) and hub.is_policy_owner(me):
-            fields += (f"<tr><th>Privacy</th><td><a href='/access?subject={e(urllib.parse.quote(ref))}'>Who opened or "
-                       f"changed this file</a></td></tr>")
         if empty and not (lc and (st in lc.get("locked", []) or rt.is_final(st))):  # a record nobody fills now
             fields += (f"<tr><th>Not filled in</th><td class='muted'>{e(', '.join(dict.fromkeys(empty)))}</td></tr>")
         gone = visibility.withheld(rec)
         if gone and gone.get("whole"):
-            fields, prose, adv_rows = "", [], ""
+            fields, prose, all_rows = "", [], ""
         if someone:   # a person: their card is the first thing on the page, not a tab at its end
             member = member or self.member_parts(req, who)
             card, fields = self.member_card(fields, member["info"]), ""
-        details = (f"<table class='kv'>{fields}{self.facts_rows(me, rt, rec, ref)}</table>"
-                   + (f"<details class='advanced'><summary>All values</summary><table class='kv'>{adv_rows}</table>"
-                      f"</details>" if adv_rows else ""))
+        details = self.details_html(rt, rec, fields, self.people_rows(me, rt, rec, ref), all_rows, setup=self._screens_row(me, rt, rec))
+        locked = bool(lc and st in lc.get("locked", []))
         # a part's actions are addressed under its owner, like its page
         url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(rtype)}/{e(rid)}"
         ver = e(str((rec.get("meta") or {}).get("versionId", "")))
@@ -4317,7 +4306,7 @@ class RecordPages:
         content.append(f'<div data-redraw-cards>{cards}</div>' if watch else cards)
         # the comments: below the tabs (Details first), never between the content and them; a page's are with its live
         # text's other parts (``live_parts``), a record's one section: the record's and each of its documents'
-        comments = lp.get("after", "") if is_page else self.comments_section(me, rt, rec, ref)
+        comments = lp.get("after", "") if is_page else self.comments_section(req, me, rt, rec, ref)
         content = "".join(c for c in content if c)
 
         # the tabs, at the bottom: Details, Revisions (of a record that has released one), Signatures, Linked, History,
@@ -4355,7 +4344,7 @@ class RecordPages:
         if tab == "details":
             panel = details + read_only + attach + parts["scratch"]  # an agent's scratchpad last: long, and folded
         elif tab in {t["id"] for t in on_screen}:
-            panel = self._screen_tab(rt, next(t for t in on_screen if t["id"] == tab), face, row, empty, filled=not locked and not rt.is_final(st))
+            panel = self._screen_tab(rt, next(t for t in on_screen if t["id"] == tab), face, lambda f: row(f, twice=True), empty, filled=not locked and not rt.is_final(st))
         elif tab == "revisions":
             panel = self._revisions_table(rt, ref, html.unescape(url), revs)
         elif tab in of_views:  # a view's tab is the view

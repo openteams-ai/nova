@@ -198,7 +198,7 @@ def test_the_page_is_one_column_the_tabs_are_at_the_bottom_and_land_on_themselve
     assert re.search(r'href="\?tab=links#tabs" aria-current=page>Linked<', links) and '<h2 class="visually-hidden">Linked</h2>' in links
 
 
-def test_the_details_tab_is_one_table_of_the_fields_and_the_records_facts_with_no_cards(hub, server):
+def test_the_details_tab_is_one_table_with_no_cards_and_the_records_facts_are_a_line_under_it(hub, server):
     _in_force(hub, BRIEF)
     jo = M(hub, "jo")
     ref = f"Brief/{hub.create_record(jo, 'Brief', {'title': 'Rota'})['id']}"
@@ -208,11 +208,12 @@ def test_the_details_tab_is_one_table_of_the_fields_and_the_records_facts_with_n
     above, tab = page.split('<nav class="tabs"', 1)
     assert "Followers" not in above and "on this version" not in above and "Kept with" not in above
     panel = tab.split('class="rec-tab"', 1)[1].split("</table>", 1)[0]
-    assert panel.count("<table") == 1 and "<th>Title</th>" in panel   # the fields, then the facts, in the one table
-    for row in ("Followers", "Type", "Last changed"):
-        assert f"<th>{row}</th>" in panel, row
-    assert "<th>Kept with</th>" not in panel and "<th>Version</th>" not in panel
-    assert "No one follows it yet." in panel and "<th>Type</th><td>Brief</td>" in panel
+    assert panel.count("<table") == 1 and "<th>Assignee</th>" in panel and "<th>Title</th><td>Rota</td>" in panel   # (its header calls it a Brief)
+    assert not any(f"<th>{row}</th>" in panel for row in ("Type", "Last changed", "Kept with", "Version"))
+    foot = tab.split('class="kv-foot"', 1)[1].split("</div>", 1)[0]
+    assert re.search(r"<span>Brief, changed \d{4}-\d\d-\d\d \d\d:\d\d\.</span>", foot)
+    every = foot.split("<summary>All values</summary>", 1)[1]
+    assert "<th>Title</th><td>Rota</td>" in every and "<th>Type</th><td>Brief</td>" in every and "<th>Last changed</th>" in every
     assert "rec-fact" not in tab and "<h2>Signatures</h2>" not in tab and "/follow" not in tab   # Follow is in the header only
     assert re.search(r">Signatures 1</a>", page)  # the count is on the tab, which has the signatures
 

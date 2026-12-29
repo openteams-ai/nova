@@ -101,13 +101,13 @@ def test_the_page_of_a_deleted_record_says_so_and_offers_nothing_but_restore_to_
     assert "deleted-note" not in html and f'href="/records/{sp}/delete"' in html
 
 
-def test_a_record_with_no_comments_says_so_and_asks_for_none_once_it_is_deleted(dms, server):
+def test_a_record_with_no_comments_shows_the_box_alone_and_nothing_once_it_is_deleted(dms, server):
     h = dms
     sp = ref(space(h, "Old projects"))
-    said = lambda: call(server, "GET", f"/records/{sp}", token(h, "sam"))[1].split('class="muted c-none">', 1)[1].split("</p>", 1)[0]
-    assert said() == "No comments yet. Write one below."
+    page = lambda: call(server, "GET", f"/records/{sp}", token(h, "sam"))[1]  # noqa: E731
+    assert page().count('class="stack c-new"') == 1 and "No comments yet" not in page()
     h.delete_record(M(h, "rana"), sp, WHY)
-    assert said() == "No comments yet."
+    assert 'id="comments"' not in page() and "No comments yet" not in page()
 
 
 def test_a_field_that_names_a_deleted_record_says_so(dms, server):

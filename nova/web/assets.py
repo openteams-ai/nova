@@ -4898,12 +4898,13 @@ function saveBeforeMove() {
   }, true);
 }
 
-// A form marked data-leave-guard (a record's Edit page) asks before it is left with changes not saved: the browser's own
-// question, once something in the form was typed or chosen; sending the form is not leaving it.
+// A form marked data-leave-guard (a record's Edit page, the box to comment in) asks before it is left with changes not saved: the
+// browser's own question, once something in the form was typed or chosen; sending the form is not leaving it, and an empty comment is nothing.
 function leaveGuard() {
   document.querySelectorAll("form[data-leave-guard]").forEach((form) => {
-    let dirty = false;
-    const mark = () => { dirty = true; };
+    const said = () => !!form.elements.body?.value.trim(), comment = form.matches(".c-new");
+    let dirty = comment && said();
+    const mark = () => { dirty = !comment || said(); };
     form.addEventListener("input", mark);
     form.addEventListener("change", mark);
     form.addEventListener("submit", () => { dirty = false; });
@@ -6484,9 +6485,8 @@ function comments(article) {
     for (const k of ["quote", "before", "after"]) form.elements[k].value = pending[k];
     const on = form.querySelector(".c-on");
     on.textContent = "On: “" + pending.quote + "”"; on.hidden = false;
-    form.querySelector("label").firstChild.nodeValue = "Your comment";
+    form.querySelector("label").firstElementChild.textContent = "Your comment";
     form.querySelector("[data-c-cancel]").hidden = false;
-    for (const n of document.querySelectorAll(".page-comments .c-none")) n.hidden = true;  // it is being done
     pop.hidden = true;
     form.scrollIntoView({ block: "center" });
     form.elements.body.focus();
@@ -6494,8 +6494,7 @@ function comments(article) {
   form.querySelector("[data-c-cancel]").addEventListener("click", (ev) => {
     for (const k of ["quote", "before", "after"]) form.elements[k].value = "";
     form.querySelector(".c-on").hidden = true; ev.target.hidden = true;
-    for (const n of document.querySelectorAll(".page-comments .c-none")) n.hidden = false;
-    form.querySelector("label").firstChild.nodeValue = "Comment on the page";
+    form.querySelector("label").firstElementChild.textContent = "Comment on the page";
   });
 }
 // ---- @ to mention a person or an agent: a list of members, agents marked, and who may not read the record said
@@ -6703,7 +6702,6 @@ display:flex;flex-direction:column;gap:6px}
 .live-now[hidden]{display:none}
 .live-now .av{width:20px;height:20px;font-size:10px;margin-right:-4px;box-shadow:0 0 0 2px var(--sunken)}
 .page-comments h2{font-size:14px;margin:0 0 8px}
-.page-comments .c-none{margin:0 0 12px}.page-comments .c-none[hidden]{display:none}
 .page-comments .c-on{margin:0;padding-left:8px;border-left:3px solid var(--warning-icon);font-style:italic}
 ul.threads{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .thread{padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
@@ -8033,6 +8031,30 @@ RECHELD_CSS = r"""
 .held-rows tbody tr>td,.held-rows tbody tr+tr>td{width:auto;padding:0;border:0}.held-rows td.c-name{flex:1 1 100%}.held-rows td:empty{display:none}}
 """
 CSS = CSS + RECHELD_CSS
+
+# the Details tab of a record's page and the box to comment in (``record_details.py``, ``live_pages.py``)
+RECDETAILS_CSS = r"""
+table.rec-details,table.rec-details>tbody>tr:is(.kv-wide,:has(>.group)){display:block;width:auto}
+table.rec-details>tbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(380px,40%)),1fr));gap:0 40px}
+table.rec-details>tbody>tr{display:grid;grid-template-columns:136px minmax(0,1fr);padding:0}
+table.rec-details>tbody>tr:is(.kv-wide,.kv-long,:has(>.group)){grid-column:1/-1}
+table.rec-details>tbody>tr>:is(th,td){display:block;width:auto;padding:7px 0;white-space:normal;overflow-wrap:break-word}
+table.rec-details>tbody>tr>th{padding-right:12px;color:var(--subtle)}table.rec-details>tbody>tr>td{font-weight:400}
+table.rec-details>tbody>tr>.group{padding:16px 0 4px;font-size:14px;line-height:20px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--fg)}
+table.rec-details>tbody>tr:first-child>.group{padding-top:0}
+table.rec-details td>.btn.small{display:inline;min-height:0;margin-left:4px;padding:0;border:0;background:none;box-shadow:none;font-size:12px;line-height:20px;font-weight:400;text-decoration:underline;color:var(--subtle)}
+@media (max-width:640px){table.rec-details>tbody>tr{grid-template-columns:112px minmax(0,1fr)}}
+.kv-foot{display:flex;flex-wrap:wrap;gap:0 4px;margin:8px 0;font-size:12px;line-height:16px;color:var(--subtle)}.kv-foot details[open]{flex:1 0 100%}
+.kv-foot details.advanced{margin:0;padding:0;border:0;background:none}
+.kv-foot summary{width:fit-content;padding:0;font-size:12px;line-height:16px;font-weight:400;color:inherit;text-decoration:underline;list-style:none}
+.kv-foot summary::-webkit-details-marker{display:none}.kv-foot summary:hover{color:var(--fg)}.kv-foot table.kv{margin-top:8px}
+/* one line until it is pressed or holds something: then its help and its button. What was typed is never folded away */
+.page-comments{margin-top:24px;padding-top:16px}.page-comments h2:not(.visually-hidden){font-size:16px;line-height:20px}
+.c-new{margin:0}.c-new textarea{width:100%;box-sizing:border-box}
+.c-new:not(:focus-within):has(textarea:placeholder-shown):not(:has(.c-on:not([hidden]))) textarea{display:block;height:34px;min-height:0;padding:6px 12px;resize:none;overflow:hidden;background:var(--sunken)}
+.c-new:not(:focus-within):has(textarea:placeholder-shown):not(:has(.c-on:not([hidden]))) :is(small,.filters){display:none}
+"""
+CSS = CSS + RECDETAILS_CSS
 
 STRUCTURE_CSS = """
 .st-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}

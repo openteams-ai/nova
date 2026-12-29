@@ -93,7 +93,7 @@ def test_a_deleted_first_comment_with_replies_says_so_and_the_replies_stay(hub, 
     page = _page(hub, server, "liam", ref)
     assert "This comment was deleted" not in page and "Replying to the first words." not in page
     assert live.comments(liam, ref) == []
-    assert "No comments yet" in page
+    assert 'class="thread' not in page.split('id="comments"', 1)[1] and 'class="stack c-new"' in page   # the box alone
     with pytest.raises(NotFound):  # and nothing is replied to in it
         live.reply(liam, ref, c["id"], "Anyone?")
 

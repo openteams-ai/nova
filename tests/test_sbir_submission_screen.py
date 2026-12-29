@@ -156,8 +156,9 @@ def details(h, web, who="ethan"):
     tabs = re.findall(r'<a href="(\?tab=(?:details|screen-[\w-]+))#tabs"[^>]*>(.*?)</a>', first)
     out = []
     for query, name in tabs:
-        kv = read_tab(query).split('<div class="rec-tab"', 1)[1].split("<table class='kv'>", 1)[1].split("class='group'>About the record", 1)[0]
-        out.append((name, [re.sub("<[^>]+>", "", x) for x in re.findall(r"<tr(?: class='kv-wide')?><th(?: colspan=2 scope=colgroup)?>(.*?)</th>(?=<td|</tr>)", kv)]))
+        kv = read_tab(query).split('<div class="rec-tab"', 1)[1].split("<table class='kv rec-details'>", 1)[1].split('<div class="kv-foot"', 1)[0]
+        kv = re.split(r"<tr><th>(?:Assignee|Reporter|Followers)</th>", kv)[0]   # (what every record's tab ends in)
+        out.append((name, [re.sub("<[^>]+>", "", x) for x in re.findall(r"<tr(?: class='kv-\w+')?><th(?: colspan=2 scope=colgroup)?>(.*?)</th>(?=<td|</tr>)", kv)]))
     return out
 
 

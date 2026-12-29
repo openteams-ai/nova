@@ -291,8 +291,7 @@ def shown(hub, app, rtype) -> dict:
     out["asked"] = type_changes._form(rt, hub.screen_for)
     if rec:
         page = app.page_record({"me": me, "query": {}, "path": f"/records/{rtype}/{rec['id']}", "headers": {}}, rtype, rec["id"])
-        # (but for the row that names its screens to a policy owner, with a link to one that is shared)
-        out["page"] = re.findall(r"<table class='kv'>.*?</table>", re.sub(r"<tr><th>Screens</th>.*?</tr>", "", str(page), flags=re.S), re.S)[:1]
+        out["page"] = re.findall(r"<table class='kv rec-details'>.*?</table>", str(page), re.S)[:1]
         out["export"] = export.record_rows(hub, me, rt, rec)
     return out
 
@@ -335,8 +334,10 @@ def test_a_shared_view_screen_is_the_records_page_and_its_export(hub):
     first, money = page(), page(tab="screen-money")
     nav = first[first.index('<nav class="tabs" id="tabs"'):]
     assert re.findall(r'#tabs"[^>]*>(.*?)</a>', nav)[:2] == ["Lent", "Money"]
-    kv, its = (re.search(r"<table class='kv'>.*?</table>", p, re.S)[0] for p in (first, money))
-    assert kv.index("Sam Lee") < kv.index("Torque wrench") and "Deposit" not in kv
+    kv, every = re.findall(r"<table class='kv(?: rec-details)?'>.*?</table>", first, re.S)[:2]
+    its = re.search(r"<table class='kv rec-details'>.*?</table>", money, re.S)[0]
+    assert "Sam Lee" in kv and "Torque wrench" not in kv and every.index("Sam Lee") < every.index("Torque wrench")   # the title is said above
+    assert "Deposit" not in kv + every
     assert "Deposit" in its and "Torque wrench" not in its and "kept" not in kv + its
 
 
