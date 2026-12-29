@@ -30,7 +30,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/query_help.py", "readable"), ("nova/query_help.py", "_holders"), ("nova/mcp_names.py", "record"),
         ("nova/sources.py", "own_types"), ("nova/setup_space.py", "setup_counts"), ("nova/listing.py", "links"), ("nova/listing.py", "save"), ("nova/hub.py", "_readable_kin"),
         ("nova/hub.py", "readable_family"), ("nova/hub.py", "_counted"),
-        ("nova/hub.py", "navigator"), ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),
+        ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),
         ("nova/views_access.py", "kind"), ("nova/views_access.py", "reads"), ("nova/web/records_pages.py", "page_saved_filters"),
         ("nova/web/records_pages.py", "shortcuts"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
         ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered")],
