@@ -55,8 +55,8 @@ def test_a_type_waits_that_would_leave_one_of_the_organization_s_unread(hub, mod
 
 def test_a_screen_waits_that_a_space_shows_on_a_type_of_the_organization_s_own(hub, mods):  # noqa: F811
     ours(hub, named(LOAN, id="Repair", key="RP", label="Repair", plural="Repairs", screens={}))
-    approved.put(hub, specifications.SCREENS, "desk", {"name": "Front desk", "screens": [
-        {"type": "Repair", "action": "create", "screen": "loans-intake"}]})
+    approved.put(hub, [(specifications.SCREENS, "desk", {"name": "Front desk", "screens": [
+        {"type": "Repair", "action": "create", "screen": "loans-intake"}]})])
     got = upgrade(hub, mods, "2", [with_shelf(LOAN)], [with_shelf(INTAKE)])
     assert set(got) == {("type", "Loan"), ("screen", "loans-intake")} and shown(hub) == ["item", "borrower"]
     note = hub.db.screen_versions.get(f"loans-intake@{got['screen', 'loans-intake']}")["note"]
@@ -65,7 +65,7 @@ def test_a_screen_waits_that_a_space_shows_on_a_type_of_the_organization_s_own(h
 
 def test_a_type_waits_that_a_space_shows_on_a_screen_with_what_it_drops(hub, mods):  # noqa: F811
     ours(hub, {"id": "noted", "title": "What we noted", "tab": [{"label": "Loan", "fields": ["note"]}]}, "screen")
-    approved.put(hub, specifications.SCREENS, "desk", {"name": "Front desk", "screens": [{"type": "Loan", "action": "view", "screen": "noted"}]})
+    approved.put(hub, [(specifications.SCREENS, "desk", {"name": "Front desk", "screens": [{"type": "Loan", "action": "view", "screen": "noted"}]})])
     got = upgrade(hub, mods, "2", [PLAIN])
     assert set(got) == {("type", "Loan")} and hub.record_type("Loan").field("note")
     note = hub.db.type_versions.get(f"Loan@{got['type', 'Loan']}")["note"]

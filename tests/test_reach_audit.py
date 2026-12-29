@@ -223,9 +223,11 @@ FUNCTIONS = {
                                                   "nothing of what it reads is said",
     ("nova/web/records_pages.py", "_record_moves"): "a card of a list or board already reached (search_records); the "
                                                    "raw copy is what the moves are worked out from, never shown",
-    ("nova/approved.py", "put"): "whether a record that Nova itself brings is there already; only the reference it was given comes back",
+    ("nova/approved.py", "put"): "whether the records that Nova itself brings are there already; only the references it was given come back",
     ("nova/specifications.py", "read"): "the references of the specifications, as the hub: what those in force give a type decides how it works for "
                                         "everyone. One is named only to who may open it (``told``)",
+    ("nova/upgrades.py", "_in_one_step"): "only how many records the types it would change have, told to the policy owner who upgrades, so that "
+                                          "they know why everyone is to be locked out meanwhile; no record comes back",
     ("nova/specifications.py", "_give"): "Nova's own bookkeeping, as the hub: each space that names no specification is given the first one; "
                                          "nothing is shown",
     ("nova/shown.py", "_who"): "whom the hub asks to fill a screen in: only the assignee is read of the record, and nobody is asked who may not "

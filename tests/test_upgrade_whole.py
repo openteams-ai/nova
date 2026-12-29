@@ -13,12 +13,14 @@ import defs
 from conftest import M
 from nova import cli
 from nova import connectors as conn
+from nova import specifications
 from nova.db import SHAPES
 from nova.groups import GROUP_TYPE
 from nova.hub import Denied, Hub, Invalid
 from nova.store import Store, TooMuch
 from test_change_apart import runs
 from test_module_kept import AUTOMATION, HERE, IGNORE, _organization, _overlay, _pump, _says, mods  # noqa: F401
+from test_specification_kinds import TIDE, names
 
 
 class Lost(Exception):
@@ -117,6 +119,18 @@ def test_a_module_that_comes(organization, mods, monkeypatch):  # noqa: F811
     hub.approve_module_code(M(hub, "lee"), "winch")
     hub = whole_or_not_at_all(state, monkeypatch, lambda h: h.install_module(M(h, "kai"), "winch"))
     assert _says(hub, "winch") == "version 1" and hub.record_type("Winch") and "Winch hand" in groups(hub)
+
+
+def test_what_the_spaces_of_a_module_are_set_up_by_comes_with_it(organization, mods, monkeypatch):  # noqa: F811
+    """The first type of spaces that asks for a kind of specification: Nova's type of it, and its first one, are part of that one step."""
+    monkeypatch.setitem(specifications.KINDS, TIDE.type, TIDE)
+    state, hub = organization
+    winch = _pump(mods, mid="winch", label="Winch", requires_core="1.176") / "types" / "Winch.json"
+    says = json.loads(winch.read_text())
+    winch.write_text(json.dumps({**says, "space": True, "field": [*says["field"], names(TIDE, "tides")]}))
+    hub.approve_module_code(M(hub, "lee"), "winch")
+    hub = whole_or_not_at_all(state, monkeypatch, lambda h: h.install_module(M(h, "kai"), "winch"))
+    assert hub.record_type(TIDE.type) and specifications.says(hub, f"{TIDE.type}/{specifications.STANDARD}")["name"] == "Standard"
 
 
 def test_a_module_upgrade(organization, mods, monkeypatch):  # noqa: F811

@@ -510,9 +510,7 @@ def keep(hub, actor: dict | None = None) -> tuple[list[Kind], list[str]]:
         taken.add(key)
         wanted.append((k.type, k.source(key), scheme))
     there = approved.keep_types(hub, actor, wanted)
-    for k in kinds:
-        if k.type in there:
-            approved.put(hub, k.type, STANDARD, {"name": "Standard", **k.standard(hub)})
+    approved.put(hub, [(k.type, STANDARD, {"name": "Standard", **k.standard(hub)}) for k in kinds if k.type in there])
     return kinds, spaces
 
 

@@ -82,20 +82,22 @@ def by_nova(actor: dict | None) -> dict:
     return actor if actor and actor.get("kind") == "automation" else HUB
 
 
-def put(hub, tid: str, rid: str, data: dict) -> str:
-    """A record of an approved type that Nova itself brings, in force from the start: what an organization begins with, so that it has
-    something to work by before anyone wrote or approved one. Its reference. Nothing when it is there already, whatever became of it."""
-    ref = f"{tid}/{rid}"
-    if hub.records.read(tid, rid) is not None:
-        return ref
-    rt, nobody = hub.record_type(tid), {"id": None}   # with whoever answers for the organization, from the start
+def put(hub, brought: list[tuple[str, str, dict]]) -> list[str]:
+    """Records of approved types that Nova itself brings, each its type, its id and what it says, in force from the start: what an
+    organization begins with, so that it has something to work by before anyone wrote or approved one. Written together. The references of
+    those that were made: one that is there already stays, whatever became of it."""
+    refs = [f"{tid}/{rid}" for tid, rid, _ in brought]
     with hub.db:
-        rec = hub.records.create(tid, {"id": rid, **data, STATUS: IN_FORCE}, **hub._with_first(rt, data, nobody, None, None),
-                                 **hub._with_reporter(rt, data, nobody, None, None))
-        hub._write_version(rt, rec, HUB, None)
-        hub.track.append(HUB, "record.created", ref, data={"summary": hub.title_for_the_record(rec), PUT: hub._record_digest(rec),
-                                                           **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {})})
-    return ref
+        there = hub.db.records.get_many(refs)
+        new = [(hub.record_type(tid), rid, data) for (tid, rid, data), row in zip(brought, there) if row is None]
+        if new:
+            made = hub.records.create_many([(rt.id, {"id": rid, **data, STATUS: IN_FORCE}, {}) for rt, rid, data in new])
+            hub._write_first_versions([(rt, rec) for (rt, *_), rec in zip(new, made)], HUB)
+            for rec in made:
+                hub.track.append(HUB, "record.created", f"{rec['resourceType']}/{rec['id']}", data={
+                    "summary": hub.title_for_the_record(rec), PUT: hub._record_digest(rec),
+                    **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {})})
+    return [f"{rt.id}/{rid}" for rt, rid, _ in new]
 
 
 def in_force(hub, ref: str) -> tuple[dict, int] | None:
