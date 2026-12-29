@@ -1375,6 +1375,8 @@ def cmd_pack_status(args):
         _say_impact("  would put into force, changed: ", hub.upgrade_impact(p, plan.get("changed", [])))
         for line in hub.shipped_plan(p, ""):
             print(f"  would change a record it ships: {line}")
+        for line in hub.overlay_records_refused(p):
+            print(f"  would not bring in a record it ships: {line}")
         for label in plan.get("kept", []):
             print(f"  would leave the organization's own {label} as it is, and propose this version's")
 

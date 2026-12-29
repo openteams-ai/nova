@@ -6143,6 +6143,7 @@ class RecordPages:
                 ("removed", "Retired: this version no longer has them"),
                 ("stays_retired", "Left retired: a policy owner retired these here, and the module has not changed them"),
                 ("records", "Records it ships"),
+                ("records_refused", "Refused: these records cannot begin as their files say, so nobody signs for this version"),
                 ("roles", "New groups"), ("data_classes", "New access classes"),
                 ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back")]
         reviewers = [r for r in plan["reviewed_by"]]
@@ -6193,7 +6194,7 @@ class RecordPages:
                 out.append("<p class='muted'>Nothing waits for approval: another policy owner reviewed the module, and "
                            "installing it is signed by you." + (" Records it left when it was removed open again, and "
                            "people who were in its groups are in them again." if again else "") + "</p>")
-                shown = [r for r in rows if r[0] in ("unread", "clashes", "records", "roles", "data_classes", "grants_added")]
+                shown = [r for r in rows if r[0] in ("unread", "clashes", "records", "records_refused", "roles", "data_classes", "grants_added")]
             for key, label in shown:
                 if plan[key]:
                     lines = [self._grant_line(x) if key.startswith('grants_') else ' '.join(x) if isinstance(x, list) else x
@@ -6205,7 +6206,7 @@ class RecordPages:
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
             buttons = ""
             seen = f'<input type="hidden" name="digest" value="{e(look.digest)}">'   # what is read here is what is signed for
-            if me["id"] not in reviewers:
+            if me["id"] not in reviewers and not plan["records_refused"]:
                 buttons += (f'<form method="post" action="/modules/{e(mid)}/review-code" class="inline">{seen}<button '
                             f'class="secondary" data-confirm="Sign that you reviewed {e(mid)} {e(plan["version"])}, '
                             f'its code and definitions?">I have reviewed it</button></form>')

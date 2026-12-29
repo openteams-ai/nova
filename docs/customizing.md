@@ -1452,9 +1452,16 @@ space a module brings can name the first specifications: `{"reference": "RecordS
 A module can't bring a record of what is kept in Setup. A workflow or a record type comes as its own file, and has its record there
 once it is in force. What a space is set up by comes into force only when a second person approves it.
 
+A record a module brings begins where its workflow begins, so its file usually names no state. The file may name a later one, such as
+`"status": "ready"`, when the record can get there by moves that ask nobody for anything. (A workflow that starts on every new
+record of the type still takes it to its own start; one with a `when` leaves the others where they are.) It can't when every way there has a move
+that is signed, that needs an approval, or that only some people may make. Nor can a file fill in what only a move or a workflow
+writes, such as who approved the record. The module's page then says which record is refused and why, nobody can sign that they
+reviewed that version, and an install is refused.
+
 **When the module is upgraded**, and its new version says something else:
 
-- A record nobody changed here takes the new text at once, as a new version.
+- A record nobody changed here takes the new text at once, as a new version. It stays in the state it is in, whatever the text says.
 - A record changed here stays as it is. Its page says the module has a newer text; **See the differences** shows them, and whoever
   may edit the record takes the new text or keeps theirs.
 - A record deleted here isn't made again.

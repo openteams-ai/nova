@@ -12,6 +12,9 @@ when the hub opens. It works from the files in force and from what it wrote befo
 one that could not be done yet (the type it needs is still proposed) is done the next time.
 
 * A record that isn't there is made. One that nobody changed here takes the module's new text at once, as a new version.
+* It begins where its workflow begins. A file may name a later state only when no move on the way there asks for a signature, an
+  approval or somebody in particular (``nova/begins_at.py``). From then on where it stands is this organization's: a newer text
+  of the module changes what the record says, never its state or what its moves wrote.
 * One that was changed here stays as it is: its page offers the module's newer text beside it (``shipped_offer``), and someone who
   may edit the record takes it (``take_shipped``) or says to keep theirs (``keep_ours``).
 * One that was deleted here isn't made again.
@@ -35,10 +38,11 @@ import copy
 import hashlib
 import json
 
-from . import schema, specifications
+from . import begins_at, schema, specifications
 from .db import utcnow
 from .people import is_member_type
 from .setup_space import RULE
+from .workflows import DefinitionError
 
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
 
@@ -106,15 +110,38 @@ class ShippedRecordsMixin:
         return {k: v for k, v in (rec or {}).items() if k not in ("resourceType", "id", "meta") and k not in kept}
 
     def own_standing(self, rt) -> set[str]:
-        """The top-level keys of a record of ``rt`` that say where it stands, not what somebody wrote in it: its place in its
-        lifecycle, what only workflows and moves set, its number and where it is listed. Putting back an older
-        version keeps them as they are, and so does a module's new text."""
+        """The top-level keys of a record of ``rt`` that say where it stands, not what somebody wrote in it (``_standing_paths``).
+        Putting back an older version keeps them as they are, and so does a module's new text."""
+        return {p.split(".")[0] for p in self._standing_paths(rt)}
+
+    @staticmethod
+    def _standing_paths(rt) -> list[str]:
+        """Where a record of ``rt`` says where it stands: its place in its lifecycle, what only workflows and moves set, its number
+        and where it is listed."""
         paths = [rt.lifecycle["path"]] if rt.lifecycle else []
         stamps = schema.stamped(rt)
         paths += [f["path"] for f in rt.fields if f.get("by") in ("workflow", "move") or f["name"] in stamps]
         paths += schema.listed_paths(rt)
-        paths += [rt.number["path"]] if rt.number else []
-        return {p.split(".")[0] for p in paths}
+        return [*paths, *([rt.number["path"]] if rt.number else [])]
+
+    def _where_it_stands(self, rt, rec: dict, data: dict) -> dict:
+        """``data``, a change to the record ``rec`` from a file, with where the record stands left as it is."""
+        def says(r, p):
+            for k in p.split("."):
+                r = r.get(k) if isinstance(r, dict) else None
+            return r
+        for p in self._standing_paths(rt):
+            if "*" in p or says({**rec, **data}, p) == (held := says(rec, p)):
+                continue
+            *over, last = p.split(".")
+            at = data = copy.deepcopy(data)
+            for k in over:
+                at[k] = at.get(k) or {}
+                at = at[k]
+            at.pop(last, None)
+            if held is not None:
+                at[last] = held
+        return data
 
     # ------------------------------------------------------------------ carrying it out
     def keep_shipped(self, *, strict: bool | str = False, cause: int | None = None) -> dict:
@@ -205,6 +232,8 @@ class ShippedRecordsMixin:
             return self._note_shipped(row, now)   # (it is another kind's now: a person converted it, and it is theirs)
         if rec is None:
             whole = self._with_added(text, added)
+            if why := begins_at.refusal(self, rt, {"resourceType": rtype, "id": rid, **whole}):
+                raise Invalid(why)
             self.create_record(NOVA, rtype, {**whole, "id": rid}, cause=cause)
             rec = self.records.read(rtype, rid)
             self._note_shipped(row, {**now, "took": text, "added": added, "content": self._said_by_record(rt, rec), "aside": None})
@@ -230,6 +259,7 @@ class ShippedRecordsMixin:
         else:
             return self._note_shipped(row, now)
         before = str((rec.get("meta") or {}).get("versionId", ""))
+        after = self._where_it_stands(rt, rec, after)
         self.update_record(NOVA, ref, after, cause=cause, comment=f"From {self._ships_words(w['module'])}, version {w['version']}",
                            wrote={"shipped": w["module"], "version": w["version"]})
         rec = self.records.read(rtype, rid)
@@ -327,6 +357,42 @@ class ShippedRecordsMixin:
                 out.append(f"{ref}: no longer in it: " + ("changed here, so it stays as the organization's own" if mine else "put aside"))
         return out
 
+    def shipped_refused(self, m, coming: list) -> list[str]:
+        """The records that the part ``m`` (as read from its files) would bring in and that may not begin as their files say, each with
+        why. ``coming``: its definitions that come into force with it, ``(kind, id, source)`` each."""
+        new = {ref: data for ref, data in m.record_sources.items() if self.resolve_record(ref)[1] is None}
+        if not new:
+            return []
+        out = []
+        with self._as_if_in_force(coming):
+            for ref, data in sorted(new.items()):
+                rtype, rid = ref.split("/", 1)
+                try:
+                    rt = self.record_type(rtype)
+                    if rt is None or rt.id in self.types_not_automated() or rt.id in specifications.KINDS:   # (refused where it is written)
+                        continue
+                    why = begins_at.refusal(self, rt, {"resourceType": rt.id, "id": rid, **data})
+                except (DefinitionError, ValueError):   # it builds on something that is not here: that is said by itself, and keeps it out
+                    continue
+                out += [f"{ref}: {why}"] if why else []
+        return out
+
+    def overlay_records_refused(self, p) -> list[str]:
+        """``shipped_refused`` of the organization's own overlay ``p``."""
+        return self.shipped_refused(p, self._comes_with(p, self.overlay_plan(p))) if p.record_sources else []
+
+    def _comes_with(self, m, plan: dict) -> list:
+        """The definitions of ``m`` that come into force with it, by what ``plan`` says becomes of each (``module_plan``, ``overlay_plan``)."""
+        comes = {x for k in ("new", "changed", "remarked") for x in plan.get(k, ())}
+        return [d for d in self._module_definitions(m) if f"{d[0]} {d[1]}" in comes]
+
+    @staticmethod
+    def _check_shipped(m, refused: list[str]) -> None:
+        """Nobody signs for a part whose records cannot begin as its files say (``shipped_refused``)."""
+        from .hub import Invalid
+        if refused:
+            raise Invalid(f"{m.organization.get('name', m.id)}, version {m.version}, brings records that cannot begin as their files say", refused)
+
     def shipped_waiting(self, module: str) -> list[tuple[str, str]]:
         """``[(reference, why)]`` of the records of this part that could not be written yet."""
         return [(r["_id"], r["waiting"]) for r in self.db.shipped_records.find({"module": module, "waiting": {"$ne": None}}, sort=[("_id", 1)])]
@@ -346,7 +412,7 @@ class ShippedRecordsMixin:
         if rec is None or self.is_gone(rec):
             return None
         data = {**{k: None for k in row["took"] or {}}, **self._with_added(row["text"], row["added"])}
-        return {"module": row["module"], "version": row["version"], "data": data}
+        return {"module": row["module"], "version": row["version"], "data": self._where_it_stands(self._type(rec["resourceType"]), rec, data)}
 
     def take_shipped(self, member: dict, ref: str, expected_version: str | None = None) -> dict:
         """Someone who may edit the record takes the text its module offers, in place of what was changed here."""
