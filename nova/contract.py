@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.125"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.126"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -171,6 +171,9 @@ CORE_CONTRACT = "1.125"  # 1.1: a decimal field (exact text) and a table field (
 # 1.123: a view's number, table or list may be of records of any type (``"type": "Record"``, #510): it reads what every record has (``title``, ``type``, ``state``, ``place``, ``key``, ``updated``: ``nova/any_record.py``), each record by its own type, and only those of the types its reader may read.
 # 1.124: a condition of a view's widget of records asks what is kept anywhere under a place, at any depth (``record.owned_by under 'WEB-1'``, ``record.place under of``, #510, #554): the field a type's owner is kept in, or ``place`` of a record of any type; ``Hub.places_under`` finds the places, through what the reader may open, and a widget whose place they don't have says so and gives no number. A view may be of a record of any type when a widget lists what is under it.
 # 1.125: a lifecycle may say ``drop_revision`` (#411): a revision opened by mistake is dropped, with a reason, by whoever its ``only_by`` names, and the version in use is the record again, so what was signed over it holds; the draft stays in the history (``Hub.drop_revision``, ``Hub.droppable``, ``Hub.drop_refusal``, ``nova/revisions.py``). The record's move back says ``dropped`` on the track, and its ``record.updated`` event says ``event.dropped``, for a module's workflow to end what is its own; no workflow that listens for a move into use hears it. No stored data changes.
+# 1.126: an edge of a workflow, and a transition of a type's lifecycle, may say ``main`` (true): the way on its records' pages draw
+# as the one filled button (#610). Without it the only way that goes forward is that one, and where several do none is
+# (``states.main_way``); before, the first of a step's ways and the first forward move were filled whatever they were.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

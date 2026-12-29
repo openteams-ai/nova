@@ -218,7 +218,7 @@ KEYS = {
 }
 
 
-EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help"}
+EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main"}
 # a key no longer read, with what says it now: refused in those words, not as a typo
 REMOVED_KEY = {
     "trigger": {"starters": "who may start a workflow by hand is its Start list: access.workflows.<workflow id>.start in the "
@@ -279,25 +279,20 @@ def leads_back(shape: dict) -> list[str]:
     return out
 
 
-def stage_path(shape: dict, current: str | None = None) -> list[str]:
-    """The stages a record's page draws its workflow as, in order: where it starts, the main course, and where it
-    ends. The main course is the one the workflow's author lists: from where a record starts, each state's first
-    edge in the order they are written that is offered always (it has no ``when``), does not go back round a
-    loop and does not lead only to a side end (a state of tone ``ended``, where a record is put aside: Discarded);
-    when every edge always offered does, the first edge with a ``when`` that leads on to a proper end instead (a
-    package sorted into Submitted), and when there is none, the first of the always offered; a state with none
-    leaves it. A record at a state off the main course (a branch, a loop's second pass) is
-    shown on its way there from the start (the fewest edges, none going back) and goes on from it by the same rule,
-    to the state it rejoins the main course at or to an end. Empty when the shape has no states. ``current``: the
-    state the record is at (None: the main course alone)."""
+def _begins(shape: dict, ids: list[str]) -> list[str]:
+    """Where a record starts, and where the automations of its entry may send it."""
+    start = shape.get("start") or {}
+    return [x for x in dict.fromkeys([start.get("to"), *(start.get("lands") or [])]) if x in ids]
+
+
+def _forward(shape: dict) -> tuple[list[dict], object]:
+    """The edges that go forward (not back round a loop), and whether one leads on to a proper end, as a function of it:
+    not only to a side end (a state of tone ``ended``, where a record is put aside: Discarded)."""
     ids = [s["id"] for s in shape.get("states") or [] if s.get("id")]
     first = (shape.get("start") or {}).get("to")
-    if first not in ids:
-        return []
     edges = [e for e in shape.get("edges") or [] if e.get("from") in ids and e.get("to") in ids]
-    begins = [x for x in dict.fromkeys([first, *((shape.get("start") or {}).get("lands") or [])]) if x in ids]   # and where its automations may send it
     back = {(eid, to) for eid, to in _loops(
-        [{**e, "do": e.get("do") or []} for e in edges], ids, begins)}
+        [{**e, "do": e.get("do") or []} for e in edges], ids, _begins(shape, ids))}
     fwd = [e for e in edges if (e["id"], e["to"]) not in back and e["from"] != e["to"]]
 
     # the ends a record is put to the side at (a state of tone "ended": Discarded) are not where the main course goes
@@ -324,6 +319,27 @@ def stage_path(shape: dict, current: str | None = None) -> list[str]:
 
     def good(e: dict) -> bool:
         return not plain or bool(onward(e["to"]) - sides)
+
+    return fwd, good
+
+
+def stage_path(shape: dict, current: str | None = None) -> list[str]:
+    """The stages a record's page draws its workflow as, in order: where it starts, the main course, and where it
+    ends. The main course is the one the workflow's author lists: from where a record starts, each state's first
+    edge in the order they are written that is offered always (it has no ``when``), does not go back round a
+    loop and does not lead only to a side end (a state of tone ``ended``, where a record is put aside: Discarded);
+    when every edge always offered does, the first edge with a ``when`` that leads on to a proper end instead (a
+    package sorted into Submitted), and when there is none, the first of the always offered; a state with none
+    leaves it. A record at a state off the main course (a branch, a loop's second pass) is
+    shown on its way there from the start (the fewest edges, none going back) and goes on from it by the same rule,
+    to the state it rejoins the main course at or to an end. Empty when the shape has no states. ``current``: the
+    state the record is at (None: the main course alone)."""
+    ids = [s["id"] for s in shape.get("states") or [] if s.get("id")]
+    first = (shape.get("start") or {}).get("to")
+    if first not in ids:
+        return []
+    begins = _begins(shape, ids)
+    fwd, good = _forward(shape)
 
     def course(at: str, seen: list[str]) -> list[str]:
         out = list(seen)
@@ -362,6 +378,39 @@ def stage_path(shape: dict, current: str | None = None) -> list[str]:
     head.reverse()
     out = course(current, head[:-1])
     return out
+
+
+def main_way(shape: dict, current: str | None, offered=(), settled=lambda sid: False) -> dict | None:
+    """The edge out of ``current`` a record's page draws as the main button: the one its author marks (``main``), else
+    the only one that goes forward, else None (several go forward, or none does, and nobody said which is meant; or the
+    record is finished: ``current`` has the tone ``done``).
+    Forward is what ``stage_path`` follows: not back round a loop, not only to a side end (tone ``ended``), and no side
+    step either, from where every way leads back here (a customer stepping out), unless the record is settled there
+    (tone ``done``, or ``settled``: a finished record that may be opened again). An edge with a ``when`` counts only
+    while it is on offer (``offered``: the ids of the edges that are)."""
+    states = {s["id"]: s for s in shape.get("states") or [] if s.get("id")}
+    if current not in states:
+        return None
+    offered = set(offered)
+    ways = [e for e in shape.get("edges") or [] if e.get("from") == current and e.get("to") in states
+            and e["to"] != current and (not e.get("when") or e["id"] in offered)]
+    marked = [e for e in ways if e.get("main")]
+    if marked:
+        return marked[0] if len(marked) == 1 else None
+    if states[current].get("tone") == "done":  # a finished record: what else may be done to it is not the way on
+        return None
+    fwd, good = _forward(shape)
+    done = lambda sid: states[sid].get("tone") == "done" or settled(sid)  # noqa: E731
+
+    def side_step(sid: str) -> bool:
+        leaves = [e for e in shape["edges"] if e.get("from") == sid and e.get("to") in states]
+        return bool(leaves) and not done(sid) and not any(e in fwd and good(e) for e in leaves)
+
+    ahead = [e for e in ways if e in fwd and good(e) and states[e["to"]].get("tone") != "ended" and not side_step(e["to"])]
+    # one that goes on, or to where it is done, before one that stops where nothing says what kind of end it is (a no-show)
+    sure = [e for e in ahead if done(e["to"]) or any(x.get("from") == e["to"] and x in fwd for x in shape["edges"])]
+    ahead = sure or ahead
+    return ahead[0] if len(ahead) == 1 else None
 
 
 def way_taken(shape: dict, current: str, been: list[str] | None) -> list[str]:
@@ -687,12 +736,20 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             problems.append(f"{where}: to {to!r} is not one of the workflow's states")
         if set(e) - EDGE_KEYS:
             problems.append(f"{where}: an edge takes id, label, from, to, when (offered only when it holds), gates (what has to "
-                            f"hold), help and do (its automations), not {', '.join(sorted(set(e) - EDGE_KEYS))}")
+                            f"hold), help, main (the way on drawn as the main button) and do (its automations), not {', '.join(sorted(set(e) - EDGE_KEYS))}")
         asks = e.get("gates")
         wrong = gate_shape(asks, f"{where}: gates") if asks not in (None, []) else []
         problems += wrong
+        main = e.get("main", False)
+        if not isinstance(main, bool):
+            problems.append(f"{where}: main is true or false: whether this is the way on its records' pages draw as the main button")
+        elif main and not e.get("when"):  # (two that each hold only at times may both be marked: one is on offer at a time)
+            twice = next((x for x in edges if x.get("main") and x["from"] == frm and not x["when"]), None)
+            if twice:
+                problems.append(f"{where}: main is said of one way out of a state, and {twice['id']!r} has it already")
         edges.append({"id": eid, "label": str(e.get("label") or eid.replace("-", " ").capitalize()),
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
+                      **({"main": True} if main is True else {}),
                       "do": _automations(e, where, problems), **({"gates": asks} if asks and not wrong else {})})
         placed(problems, since, "edge", edge_at[i])
     if start.get("to") is not None and start["to"] not in known:

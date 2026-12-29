@@ -407,7 +407,8 @@
       {
         "from": ["arrived"],
         "to": "triaged",
-        "label": "Mark triaged"
+        "label": "Mark triaged",
+        "main": true
       },
       {
         "from": ["arrived", "triaged"],

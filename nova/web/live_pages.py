@@ -294,7 +294,7 @@ class LivePages:
                f'<label>Comment on the page<textarea name="body" rows="3" required data-at="{e(ref)}" '
                f'aria-describedby="c-new-help"></textarea></label><small id="c-new-help">'
                f'{e(self.mention_help(ref, "page"))}</small>'
-               f'<div class="filters"><button class="primary">Comment</button>'
+               f'<div class="filters"><button class="secondary">Comment</button>'
                f'<button type="button" class="secondary" data-c-cancel hidden>Comment on the whole page instead</button>'
                f'</div></form>')
         return ('<section class="page-comments" id="comments" aria-labelledby="c-page-h"><h2 id="c-page-h">Comments</h2>'
@@ -333,7 +333,7 @@ class LivePages:
                 f'<label>Comment<textarea name="body" rows="3" required data-at="{e(ref)}" '
                 f'aria-describedby="c-rec-help"></textarea></label><small id="c-rec-help">'
                 f'{e(self.mention_help(ref, "record"))}</small>'
-                f'<div class="filters"><button class="primary">Comment</button></div></form>')
+                f'<div class="filters"><button class="secondary">Comment</button></div></form>')
         return ('<section class="page-comments record-comments" id="comments" '
                 'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
                 + self._held_replies_html(ref)

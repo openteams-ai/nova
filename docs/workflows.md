@@ -215,13 +215,19 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **A state says where the record is.** It is not there to run a script or to go round: a script that has to run before or after someone's
   work, and work that repeats, belong inside the state (see "Work inside one state" below). A record that is being filled is in one state,
   "Being filled", however many parts there are.
-- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `gates` ([below](#gates-what-has-to-hold-before-a-record-takes-a-way-out)), `help` and `do`. **People
+- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `gates` ([below](#gates-what-has-to-hold-before-a-record-takes-a-way-out)), `help`, `main` and `do`. **People
   choose the edge, never the state it leads to.**
   - From **a person's state** with several edges out, the work's outcomes are the edge ids, in order, shown as one
     button each, labelled with the edge's `label`. Later work reads the choice as `<work>.outcome` (the edge id). An
     edge's `when` decides whether it is offered at all: "File as normal" only when the supplier, the sort and the range
     check all call a result normal. With one edge out, the record takes it once the work is done. A gate decides
     between edges, so a state with a gate has more than one edge out.
+  - `"main": true` marks **the main way on**, the one button a record's page draws filled (core 1.123). It is said of one edge
+    out of a state (of more only when each has its own `when`). Without the mark, the only edge that goes forward is the main
+    one: not one back round a loop, not one to a side end (tone `ended`), and not a side step from which every way leads back
+    here. Where several go forward and none is marked, or the state is where the record is finished (tone `done`), no button is
+    filled: Nova does not guess which is meant. A type whose records people move by hand says the same on its
+    `lifecycle.transition` (`"main": true`).
   - From **an automated state**, the record leaves by itself, by the first edge whose `when` holds once the work is
     done. Only the last edge may go without a `when`, as the otherwise. There an edge's `when` routes the record.
     The choice is made once, before any edge moves the record (by a step `<state>--route`, whose output `edge` the
@@ -952,8 +958,8 @@ not do here" (a document never released has no "Propose superseding it"; it is d
 
 ### The record page: one header, a content area, tabs
 
-Every kind of record has the same page: a header of the key and title with one row of actions, one primary move at most
-(Edit, or the strip's move when there is one) with the rest in the "…" menu (Follow, Export, Change type); then the
+Every kind of record has the same page: a header of the key and title with one row of actions (Edit, never filled: the one
+filled button on the page, at most, is the main way on in the strip, see "An edge" above) with the rest in the "…" menu (Follow, Export, Change type); then the
 strip; then the content (the main file, or a placeholder saying what will come and from whom; a contents table on a
 space, folder, template or package); then the open work; then the tabs (Details as one table, Signatures, Linked, History,
 Work, each with its count) and the comments, as wide as the tabs. An office file on a draft its reader may edit is framed

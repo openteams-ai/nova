@@ -17,6 +17,7 @@ import re
 import textwrap
 
 from .. import clock, schema
+from .. import states as statesmod
 from .. import workflows as wfmod
 from ..states import made_by_workflow
 from ..visibility import Viewer
@@ -52,27 +53,39 @@ class WorkPanel:
                 out.append((run, wf))
         return out
 
-    def forward_move(self, lc: dict, st, moves: list[dict]):
-        """The one move from ``st`` drawn as the main button; the rest are secondary. Read from the lifecycle's shape,
-        not from state names: never a move that undoes or ends the record (cancel, entered in error), one into a
-        state no move leaves (a no-show), or a side move that leads back here (the client stepping out and back).
-        Ties go to the lifecycle's own order. None when no move goes forward: then every button is secondary."""
-        # a workflow starting on the record again (its entry, from any state) leads back to nothing
-        trans = [t for t in lc.get("transition", []) if "*" not in t["from"] and not t.get("entry")]
+    def main_way(self, rt, shape: dict, at: str | None, offered=()) -> dict | None:
+        """The one way out of ``at`` drawn as the main button (``states.main_way``: the one its author marks, or the only
+        one that goes forward), the rest being outlined; None where several go forward and none is marked, as Nova does not
+        guess which is meant. A state the workflow gives no tone has the one its record's type gives it, and one that puts a
+        record aside (whatever tone it has there) leads nowhere forward."""
+        lc = (rt.lifecycle if rt is not None else None) or {}
+        tones, aside, edges = lc.get("tones") or {}, {*(lc.get("gone") or []), *self.UNDOING}, shape.get("edges") or []
+        # (and an end every way to which undoes the record: "Withdraw", to Withdrawn after it was submitted)
+        aside |= ({x["to"] for x in edges} - {x["from"] for x in edges}
+                  - {x["to"] for x in edges if not self._undoing({"to": x["to"], "label": x.get("label") or ""})})
+        toned = [{**x, "tone": "ended" if x["id"] in aside else x.get("tone") or tones.get(x["id"])} for x in shape.get("states") or []]
+        return statesmod.main_way({**shape, "states": toned}, at, offered,
+                                  settled=lambda sid: rt is not None and self._state_tone(sid, rt) == "success")
 
-        def reach(s):
-            seen, todo = set(), [s]
-            while todo:
-                x = todo.pop()
-                for t in trans:
-                    if x in t["from"] and t["to"] not in seen:
-                        seen.add(t["to"])
-                        todo.append(t["to"])
-            return seen
-
-        ok = [t for t in moves if not self._undoing(t) and st not in reach(t["to"])
-              and any(t["to"] in x["from"] for x in trans)]
-        return min(ok, key=moves.index) if ok else None
+    def main_move(self, rt, st, here: str | None, moves: list[dict], offered=()) -> dict | None:
+        """The one of a record's own ``moves`` (rows of its type's lifecycle that leave ``st``) drawn as the main button: the
+        one its type marks, else the one that is its workflow's main way on (``main_way``) from ``here``, the state it
+        is at there; ``offered``: the edges its open steps offer. A move that puts the record aside never is."""
+        moves = [t for t in moves if not self._undoing(t)]
+        marked = [t for t in moves if t.get("main")]
+        if marked or rt.only_aside:
+            return marked[0] if len(marked) == 1 else None
+        shape, wf = self._stage_shape(rt)
+        offered = [*offered, *[t["edge"] for t in moves if t.get("edge")]]
+        way = self.main_way(rt, shape, here or st, offered)
+        # its workflow's way on, made by hand; else, where no open step has that way, the one its type's own moves lead on by
+        if way is not None and (t := next((t for t in moves if t.get("edge") == way["id"]), None)
+                                or next((t for t in moves if not t.get("edge") and t["to"] == way["to"]), None)):
+            return t
+        if wf is None or way is not None and way["id"] in offered:
+            return None
+        way = self.main_way(rt, self._own_moves_shape(rt), st)
+        return next((t for t in moves if way is not None and not t.get("edge") and t["to"] == way["to"]), None)
 
     # ------------------------------------------------------------------------------------ a move's time and words
     def moves_open_now(self, rt, moves: list[dict], rec: dict) -> tuple[list[dict], str]:

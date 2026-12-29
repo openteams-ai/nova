@@ -250,6 +250,7 @@
                   }
                 ]
               },
+              "main": {},
               "only_by": {},
               "opens": {},
               "requires": {},

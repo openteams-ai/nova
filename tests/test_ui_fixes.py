@@ -114,12 +114,13 @@ def test_the_map_draws_the_way_a_record_came_over_its_workflow(hub):
 
 def test_only_the_forward_move_is_primary(hub):
     app = App(hub, dev=False)
-    lc = hub.record_type("Visit").lifecycle
+    rt = hub.record_type("Visit")
+    lc = rt.lifecycle
 
     def ahead(st):
         moves = [t for t in lc["transition"] if (st in t["from"] or "*" in t["from"]) and t["to"] != st
                  and t["by"] != "workflow"]
-        t = app.forward_move(lc, st, moves)
+        t = app.main_move(rt, st, None, moves)
         return t and t["to"]
 
     assert ahead("planned") == "arrived"  # not the no-show, not cancelled, not entered in error

@@ -60,6 +60,9 @@
           "help": {},
           "id": {},
           "label": {},
+          "main": {
+            "type": "boolean"
+          },
           "outcome": {},
           "remark": {
             "anyOf": [
