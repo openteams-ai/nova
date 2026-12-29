@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape as _xml_escape
 
-from . import office_write, schema, visibility
+from . import office_write, schema, views_access, visibility
 from .db import utcnow
 from .hub import Invalid, NotFound
 from . import decimals
@@ -167,7 +167,7 @@ def _item_words(hub, member, f, item, reach=None) -> str:
     if isinstance(item, decimals.Decimal):
         return decimals.words(item, f and f.get("unit")) + (f" {f['unit']}" if f and f.get("unit") else "")
     if isinstance(item, list):
-        return "; ".join(w for w in (_item_words(hub, member, f, x, reach) for x in item) if w)
+        return "; ".join(views_access.once([w for w in (_item_words(hub, member, f, x, reach) for x in item) if w]))
     if f and f["type"] == "member" and isinstance(item, str):
         mid = item.removeprefix("member:")
         try:
@@ -190,22 +190,23 @@ def _item_words(hub, member, f, item, reach=None) -> str:
 
 
 def ref_words(hub, member, ref: str, reach=None) -> str:
+    """A reference in a cell: a member by name; a record by its title and ``Type/id`` when the member may open it, else "Not
+    shown", as a view's cell says it (``views_access.may_open``); one that is gone as it is."""
     t, _, rid = ref.partition("/")
     if t in hub.member_types():
         try:
             return hub.member(rid)["name"]
         except NotFound:
             return ref
-    rt = hub.record_type_for_reading(t)
-    if rt is None or not hub.may_read(member, t):
-        return ref
-    rec = None if (reach or hub.reach(member)).keeps_from(ref) else hub.records.read(t, rid)  # out of reach: only its ref
+    if not views_access.may_open(hub, member, ref, reach):
+        return views_access.NOT_SHOWN
+    rec = hub.records.read(t, rid) if hub.record_type_for_reading(t) else None
     return f"{hub.title(rec)} ({ref})" if rec else ref
 
 
 def value_words(hub, member, f, rec, reach=None) -> str:
     vals = [v for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) if v not in (None, "", [], {})]
-    return "; ".join(w for w in (_item_words(hub, member, f, v, reach) for v in vals) if w)
+    return "; ".join(views_access.once([w for w in (_item_words(hub, member, f, v, reach) for v in vals) if w]))
 
 
 def record_rows(hub, member, rt, rec) -> list[tuple[str, str]]:
@@ -243,7 +244,7 @@ def list_table(hub, member, rt, recs, columns=None) -> tuple[list[str], list[lis
     and dates: header and rows. ``rt``: the type the records are listed as, or None for records of any type."""
     from . import query
     columns = query.columns_of(hub, member, rt) if columns is None else columns
-    reach = hub.reach(member)  # once for the whole list: a reference to a record out of reach shows its ref only
+    reach = hub.reach(member)  # once for the whole list: what each reference is asked of
     own = {t: hub.record_type_for_reading(t) or rt for t in {r.get("resourceType") or rt.id for r in recs}}
     kinds = rt is None or any(r.get("resourceType", rt.id) != rt.id for r in recs)  # a family's list says each one's own type
     staged = rt.lifecycle if rt is not None else any(t is not None and t.lifecycle for t in own.values())

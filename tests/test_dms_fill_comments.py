@@ -398,7 +398,8 @@ def test_notes_are_put_on_cells_of_a_workbook_with_none_then_beside_the_notes_it
     assert part(two, S1).count("<legacyDrawing") == 1 and part(two, S2).count("<legacyDrawing") == 1
     ids = shape_ids(two)
     assert len(ids) == len(set(ids)) == 3
-    assert filecomments.noted_cells(two, [S1, S2]) == {(S1, "B2"), (S1, "B3"), (S2, "B2")}
+    assert filecomments.cell_notes(two, [S1, S2]) == {
+        (S1, "B2"): "Ask Sam <why> & when.\nSecond line", (S1, "B3"): "The rate?", (S2, "B2"): "The hours?"}
 
 
 def test_the_legacy_drawing_goes_before_what_the_schema_puts_after_it():

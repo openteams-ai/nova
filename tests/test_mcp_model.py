@@ -337,13 +337,13 @@ def test_a_query_finds_a_model_nothing_only_people_read(harbour):
     told = [call(hub, "una", "query_records", {"query": f"type = {t}"}) for t in ("Dispute", "Dispuxe")]
     assert told[0]["isError"] and json.dumps(told[0]).replace("Dispute", "Dispuxe") == json.dumps(told[1])
     notes = ok(call(hub, "una", "query_records", {"query": "type = Note", "columns": ["about"]}))
-    assert [r["ref"] for r in notes["records"]] == [ids["note"]] and SECRET not in json.dumps(notes)   # a reference: its address
+    assert [r["ref"] for r in notes["records"]] == [ids["note"]] and SECRET not in json.dumps(notes)
     assert ids["sealed"] not in json.dumps(notes) and notes["total"] == 1
     # a pin keeps the name of what it points at beside the reference: those words are not for the model either
     stored = hub.records.read(*ids["note"].split("/"))
     hub.records.update("Note", bare(ids["note"]), {**stored, "about": {"reference": ids["dispute"], "display": SECRET, "revision": "2"}})
     pinned = ok(call(hub, "una", "query_records", {"query": "type = Note", "columns": ["about"]}))
-    assert pinned["records"][0]["fields"] == {"about": ids["dispute"]} and SECRET not in json.dumps(pinned)
+    assert pinned["records"][0]["fields"] == {"about": "Not shown"} and SECRET not in json.dumps(pinned)
 
 
 def test_a_stricter_kind_is_not_read_by_the_kind_above_it(harbour):

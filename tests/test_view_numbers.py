@@ -520,12 +520,12 @@ def test_a_widget_counts_a_tables_rows_and_nets_two_of_its_columns(hub, frozen_c
 
 
 def test_the_rows_of_a_record_withheld_are_not_counted_and_the_widget_says_so(hub):
-    p1, _, cash, sales = _books(hub)
+    p1, _, _, _ = _books(hub)
     _lockbox(hub, p1, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/amara"}])
     rows = dict(type="Entry", rows="lines", measure="sum(lines.*.amount_in - lines.*.amount_out)")
     assert _show(hub, "amara", kind="count", **rows)["aside"] is None
-    noor = _show(hub, "noor", kind="chart", group_by="lines.*.account", **rows)  # she reads no accounts: their ids
-    assert noor["counts"] == {cash: Decimal("1.50"), sales: Decimal("-1.50")} and noor["total"] == 5
+    noor = _show(hub, "noor", kind="chart", group_by="lines.*.account", **rows)  # who reads no accounts: they are one group
+    assert noor["counts"] == {"Not shown": Decimal("0.00")} and noor["total"] == 5
     assert noor["aside"] == "1 record withheld from you at its subject's request is not counted"
     # what the condition reads of a withheld record is not shown either: it is still said, not counted
     assert _show(hub, "liam", kind="count", where="record.memo == 'first'", **rows)["number"] == Decimal("0.00")

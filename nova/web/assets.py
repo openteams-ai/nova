@@ -872,6 +872,7 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .col>header .n{font-weight:600;min-width:20px;padding:0 6px;border-radius:10px;background:var(--neutral);text-align:center}
 .col.over{background:var(--danger-bg)}.col>header .n.over{background:var(--danger);color:var(--danger-on)}
 .col>header .over-note{font-weight:600;color:var(--danger-fg)}.col>header .over-note[hidden]{display:none}
+.col-rest{margin:4px 4px 0;font-size:12px;line-height:20px;color:var(--subtle);overflow-wrap:anywhere}.col-rest a{display:inline-block;padding:2px 0;text-decoration:underline}
 .lane{margin:16px 0 8px;font-weight:600;display:flex;align-items:center;gap:8px}
 .tile{display:block;background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);padding:12px;margin-bottom:8px;color:var(--fg)}
 .tile:hover{background:var(--raised-hover);color:var(--fg);text-decoration:none}
@@ -1464,12 +1465,17 @@ function filterFields(root) {
   sync();
   });
 }
-// The sidebar, when it is longer than the window: its lit link is in sight (the page itself stays put).
+// A column longer than the window: its lit link is in sight (the page itself stays put). ``over``: how much of the column's top
+// something in it covers.
+function inSight(col, on, over = 0) {
+  if (!on || col.scrollHeight <= col.clientHeight) return;
+  const s = col.getBoundingClientRect(), a = on.getBoundingClientRect();
+  if (a.top < s.top + over || a.bottom > s.bottom) col.scrollTop += a.top - s.top - (s.height - a.height) / 2;
+}
+window.NovaInSight = inSight;
 function litInSight() {
-  const side = document.getElementById("side"), on = side && side.querySelector("a.nav.on");
-  if (!on || side.scrollHeight <= side.clientHeight) return;
-  const s = side.getBoundingClientRect(), a = on.getBoundingClientRect();
-  if (a.top < s.top || a.bottom > s.bottom) side.scrollTop += a.top - s.top - (s.height - a.height) / 2;
+  const side = document.getElementById("side");
+  if (side) inSight(side, side.querySelector("a.nav.on"));
 }
 litInSight();
 // The narrow-screen menu: a real button, so it is reachable and announced.
@@ -2758,7 +2764,7 @@ function editor(root, boot) {
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
       }
       if (fresh) { showGraph(); for (const [n, get] of sayers) n.textContent = get(); }
-      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places, res.unnamed);
+      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places, res.unnamed, res.warnings);
       return res;
     } catch (e) {
       checked.textContent = "Could not reach Nova to check the workflow.";
@@ -2787,8 +2793,8 @@ function editor(root, boot) {
       const now = about(where.at);  // the list may be a moment behind the model: never lead to another part
       if (now && now.obj === there.obj) lead(where); } }, words));
   }
-  function showProblems(problems, ends, where, unnamed) {  // unnamed: the record type does not name this workflow
-    lastShown = [problems, ends, where, unnamed];
+  function showProblems(problems, ends, where, unnamed, warnings) {  // unnamed: the record type does not name this workflow
+    lastShown = [problems, ends, where, unnamed, warnings];
     where = where || [];
     const was = bad;
     bad = new Set(tab === "visual" && wf ? where.map((w) => w && w.at && (about(w.at) || {}).obj).filter(Boolean) : []);
@@ -2803,6 +2809,7 @@ function editor(root, boot) {
       checked.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
         el("ul", { class: "ed-problems" }, problems.map((p, i) => problemItem(p, where[i]))));
     }
+    for (const w of warnings || []) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "warning"), " " + w + "."));
     if (unnamed) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "its record type"), " " + unnamed.says));
     form.querySelector("[name=both]").hidden = !(unnamed && unnamed.both);
     if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
@@ -3137,6 +3144,29 @@ function editor(root, boot) {
     const about = (aboutOptions().find(([v]) => v === wf.record) || [])[1];
     return about ? [["created", "is made"], ["updated", "is changed"], ["transitioned", "moves to another state"], ["signed", "is signed"]]
       .map(([k, words]) => ["record." + k + ":" + wf.record, about + " " + words]) : [];
+  }
+  // A new workflow about a type with states of its own starts from them (boot.starters: nova/web/workflow_editor.py,
+  // from_lifecycle), as long as nothing was changed in the diagram; after that only when the person asks. boot.starter: what
+  // any other starts from.
+  const starters = boot.starters || {}, starts = [boot.starter, ...Object.values(starters)].filter(Boolean).map(norm);
+  const drawn = (d) => JSON.stringify([d.start, d.state, d.edge, d.input || []]);
+  const typeName = () => ((cat.types || []).find((t) => t.id === wf.record) || {}).label || human(wf.record);
+  function startFrom(d) {
+    if (!d || drawn(d) === drawn(wf)) return;
+    const { start, state, edge, input } = JSON.parse(JSON.stringify(d));
+    Object.assign(wf, { start, state, edge, input });
+    sel = null;
+    if (graph) { graph.destroy(); graph = null; }  // another diagram altogether: a fresh view of it
+    say(d === boot.starter ? "The diagram is the plain start again." : `The stages are now the states of ${typeName()}, and its moves the ways out.`);
+  }
+  function followType() {
+    if (boot.starter && starts.some((d) => drawn(d) === drawn(wf))) startFrom(starters[wf.record] || boot.starter);
+  }
+  function fromItsStates() {  // offered while the diagram has other stages than the type has states
+    const own = starters[wf.record], ids = (d) => JSON.stringify(d.state.map((s) => s.id).sort());
+    return !own || ids(own) === ids(wf) ? null : el("p", {},
+      el("button", { type: "button", class: "secondary", onclick: () => { startFrom(own); changed(true); } }, "Start from this type's states"),
+      el("small", { class: "muted" }, " One stage for each state, in place of what is drawn here. Undo brings it back."));
   }
   function focusHeading(still) {
     const h = panel.querySelector("h2");
@@ -3473,7 +3503,7 @@ function editor(root, boot) {
     put(el("h2", {}, "Workflow"),
       text("Title", wf, "title"),
       text("Id", wf, "id", { help: boot.locked_id ? "changing the id makes a new workflow" : "lower-case letters, digits and dashes" }),
-      select("About", wf, "record", aboutOptions(), { blank: "nothing in particular" }),
+      select("About", wf, "record", aboutOptions(), { blank: "nothing in particular", after: followType, rebuild: true }), fromItsStates(),
       text("Summary", wf, "summary", { area: true, rows: 3 }),
       el("fieldset", {}, el("legend", {}, "How it starts"),
         el("p", { class: "muted" }, "Who may start it by hand: the workflow's Access tab."),
@@ -3578,9 +3608,10 @@ function editor(root, boot) {
     else { sourceIn.value = ""; modelIn.value = JSON.stringify(wf); }
     dirty = false;
   });
+  if (wf && !(boot.problems || []).length) followType();  // the organization's main record type may have states
   showGraph(); renderPanel(); restart();
   if (boot.problems && boot.problems.length) {
-    showProblems(boot.problems, null, boot.places, boot.unnamed);
+    showProblems(boot.problems, null, boot.places, boot.unnamed, boot.warnings);
     lastSent = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
   } else check();
 }
@@ -3982,12 +4013,15 @@ function boards(modal) {
     });
     return true;
   }
+  const restOf = (col) => col.querySelector(":scope > .col-rest");  // "25 of 102 shown.", under a cut column's last card
   function count(col, by, inHead) {  // a column with a limit says "4 of 3" and that it is over, as the server does; a card still goes in
     const key = col && col.dataset.col, lanes = col && col.closest(".lanes");
     if (!inHead && key && lanes) {  // with lanes the limit is the head's, over every lane
       const top = lanes.querySelector('.lane-head .col[data-col="' + CSS.escape(key) + '"]');
       if (top) count(top, by, true);
     }
+    const rest = col && restOf(col), said = rest && rest.querySelector(".col-rest-n");
+    if (said) said.textContent = said.textContent.replace(/\d+/g, (x) => Number(x) + by);  // a card more, or less, of both
     const n = col && col.querySelector("header .n");
     if (!n) return;
     const k = (parseInt(n.dataset.n || n.textContent, 10) || 0) + by, wip = parseInt(col.dataset.wip, 10) || 0;
@@ -4006,7 +4040,7 @@ function boards(modal) {
     if (m.how === "screen") { modal.open(m.href, m.label, here); return; }
     const from = card.parentNode, next = card.nextSibling, target = colOf(card, to);
     const cols = colsOf(card), home = cols.find((c) => c.contains(card));
-    if (target) { target.appendChild(card); count(target, 1); count(home, -1); }
+    if (target) { target.insertBefore(card, restOf(target)); count(target, 1); count(home, -1); }
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Moving…";
     const stay = () => {
@@ -4196,7 +4230,7 @@ function ranked(modal) {
     if (w.slot.contains(card) && all[all.indexOf(card) + 1] === (w.next || undefined)) return;  // where it is
     const from = card.parentNode, next = card.nextSibling;
     const host = w.slot.querySelector("[data-items]") || w.slot;
-    host.insertBefore(card, w.next);
+    host.insertBefore(card, w.next || host.querySelector(":scope > .col-rest"));
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Placing…";
     const data = new URLSearchParams();
@@ -6551,7 +6585,7 @@ DASH_JS = r"""
 // The view is a document (views.doc_of): widgets with a grid place, set up with pickers. Every change is sent to
 // /api/views/draft, which writes the JSON, checks it and previews each widget with the editor's own data. The script
 // never builds the condition text itself: a filter goes as pickers and the server writes it.
-const { el } = window.PH || {};
+const { el, linkPicker } = window.PH || {};
 if (!el) return;
 
 function dashEditor(root) {
@@ -6570,6 +6604,8 @@ function dashEditor(root) {
   const kindOf = (w) => spec.kinds[w.kind] || spec.kinds.table;
   const has = (w, opt) => (kindOf(w).options || []).includes(opt);
   const typeOf = (w) => cat.types.find((t) => t.id === w.type);
+  // the types a widget may be of: "any type of record" only for the kinds of widget it is for (its kinds)
+  const typesFor = (w) => cat.types.filter((t) => !t.kinds || t.kinds.includes(w.kind));
   const src = (w) => (w.kind === "links" ? null : w.source || "records");
   const fieldsOf = (w) => (src(w) === "records" ? (typeOf(w) || { fields: [] }).fields : spec.row_fields[src(w)] || []);
   // columns, group_by and sort name a record type's field by its name; a filter reads the stored path
@@ -6638,6 +6674,7 @@ function dashEditor(root) {
   });
 
   function defaults(w) {
+    if (typeOf(w) && !typesFor(w).includes(typeOf(w))) for (const k of ["type", "where", "filter", "columns", "sort"]) delete w[k];
     const t = cat.types.find((x) => (w.kind === "tree" ? x.tree : true)) || cat.types[0];
     if (kindOf(w).sources.length && !w.type && src(w) === "records" && t) w.type = t.id;
     if ((w.kind === "board" || w.kind === "chart") && !w.group_by) {
@@ -6890,7 +6927,7 @@ function dashEditor(root) {
       })));
     }
     if (s === "records") {
-      panel.append(field("Record type", select_(cat.types.map((t) => [t.id, t.label]), w.type, (v) => {
+      panel.append(field("Record type", select_(typesFor(w).map((t) => [t.id, t.label]), w.type, (v) => {
         for (const k of ["where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
@@ -6905,7 +6942,7 @@ function dashEditor(root) {
         }, "Record"), "Each row once, with its record's fields; a row's column is read from the row."));
       }
     } else if (s === "signatures") {
-      panel.append(field("Signed on", select_(cat.types.map((t) => [t.id, t.label]), w.type,
+      panel.append(field("Signed on", select_(cat.types.filter((t) => !t.kinds).map((t) => [t.id, t.label]), w.type,
         (v) => set(w, "type", v, true), "Any type"), "Sign-offs on the records you may read"));
     } else {
       panel.append(field("Workflow", select_(cat.workflows.map((x) => [x.id, x.title]), w.workflow,
@@ -6917,7 +6954,7 @@ function dashEditor(root) {
         (v) => set(w, "role", v), "Any group")));
     }
     if (has(w, "filter")) filterPanel(w);
-    if (has(w, "measure") && s === "records") measurePanel(w);
+    if (has(w, "measure") && s === "records" && !(typeOf(w) || {}).kinds) measurePanel(w);
     if (has(w, "group_by")) {
       const fs = fieldsOf(w).filter((f) => f.filter !== false);
       const far = w.kind === "chart" ? hopsOf(w) : [];  // a board's columns are its records' own values
@@ -6966,12 +7003,12 @@ function dashEditor(root) {
         "At most eight lines; the rest are added up as Other."));
     }
     if (has(w, "columns")) columnsPanel(w);
-    if (has(w, "edit") && s === "records") panel.append(
+    if (has(w, "edit") && s === "records" && !(typeOf(w) || {}).kinds) panel.append(
       el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-edit", checked: !!w.edit,
         onchange: (ev) => set(w, "edit", ev.target.checked || undefined) }), "Change values in the list"),
       el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status is changed by a move."));
     if (has(w, "sort")) {
-      const fs = fieldsOf(w).filter((f) => f.filter !== false);
+      const fs = fieldsOf(w).filter((f) => f.sort ?? f.filter !== false);
       const box = el("div", { class: "dz-row" },
         select_(fs.map((f) => [colKey(w, f), f.label]), w.sort, (v) => { set(w, "sort", v, true); }, "Newest first"));
       box.firstChild.id = "dz-sort";
@@ -7020,9 +7057,11 @@ function dashEditor(root) {
 
   // ---- filters, with pickers
   function opsFor(f) {
-    const o = spec.ops, all = ["==", "!=", "in", "not in", "<", "<=", ">", ">=", "empty", "set"];
+    const o = spec.ops, all = ["under", "==", "!=", "in", "not in", "<", "<=", ">", ">=", "empty", "set"];
     let ks = all;
-    if (!f) ks = all;
+    if (f && f.ops) ks = all.filter((k) => f.ops.includes(k.replace("not in", "in")) || (["empty", "set"].includes(k) && f.name !== "type"));
+    else if (f && f.place) ks = ["under", "==", "!=", "in", "not in", "empty", "set"];
+    else if (!f) ks = all.slice(1);
     else if (f.choices && f.choices.length || f.type === "role" || f.type === "choice") ks = ["==", "!=", "in", "not in", "empty", "set"];
     else if (f.type === "boolean") ks = ["==", "!=", "empty", "set"];
     else if (f.type === "number" || f.type === "decimal" || f.type === "integer" || isDate(f)) ks = ["==", "!=", "<", "<=", ">", ">=", "empty", "set"];
@@ -7060,6 +7099,7 @@ function dashEditor(root) {
         if (ch.length) f.rules[i].value = ch[0][0]; else if (isDate(nf)) { f.rules[i].op = "<="; f.rules[i].today = ""; }
         else if (nf && nf.type === "boolean") f.rules[i].value = true;
         else if (nf && nf.type === "member") f.rules[i].me = true;
+        else if (nf && nf.place) Object.assign(f.rules[i], placeRule());
         else f.rules[i].value = "";
         commit(true);
       });
@@ -7067,6 +7107,7 @@ function dashEditor(root) {
       const osel = select_(opsFor(fd), r.op, (v) => {
         r.op = v;
         if (r.me && v !== "==" && v !== "!=") { delete r.me; r.value = ""; }
+        if (r.of && !["under", "==", "!="].includes(v)) { delete r.of; r.value = ""; }
         if (v === "empty" || v === "set") { delete r.value; delete r.today; delete r.me; }
         else if (v === "in" || v === "not in") {
           delete r.today;
@@ -7079,7 +7120,7 @@ function dashEditor(root) {
       });
       osel.setAttribute("aria-label", `Condition ${i + 1}: how`);
       const row = el("div", { class: "dz-rule" }, fsel, osel);
-      const valueBox = ruleValue(r, fd, i, commit);
+      const valueBox = ruleValue(r, fd, i, commit, w);
       if (valueBox) row.append(valueBox);
       row.append(el("button", { type: "button", class: "subtle dz-del", "aria-label": `Remove condition ${i + 1}`,
         onclick: () => { f.rules.splice(i, 1); commit(true); } }, "×"));
@@ -7089,7 +7130,7 @@ function dashEditor(root) {
       el("button", { type: "button", class: "subtle", disabled: !fs.length, onclick: () => {
         const x = fs[0], ch = choicesOf(x);
         f.rules.push(ch.length ? { path: x.path, op: "==", value: ch[0][0] } : isDate(x) ? { path: x.path, op: "<=", today: "" }
-          : x.type === "member" ? { path: x.path, op: "==", me: true } : { path: x.path, op: "==", value: "" });
+          : x.type === "member" ? { path: x.path, op: "==", me: true } : x.place ? { path: x.path, ...placeRule() } : { path: x.path, op: "==", value: "" });
         commit(true);
       } }, "+ Add a condition"),
       el("button", { type: "button", class: "link", onclick: async () => {
@@ -7102,7 +7143,35 @@ function dashEditor(root) {
       } }, "Write it as a condition")));
     if (!f.rules.length) box.append(el("p", { class: "muted small" }, "Every one, for now."));
   }
-  function ruleValue(r, fd, i, commit) {
+  // a place (where a record is kept): anywhere under the record the view is of, when it is of one, else under one looked for
+  const placeRule = () => doc.of ? { op: "under", of: true } : { op: "under", value: "" };
+  const placeNames = {};  // an address: what the place is called
+  function placeBox(r, lab, w, commit) {
+    const wrap = el("div", { class: "dz-date dz-place-pick" });
+    if (doc.of || r.of) {
+      const which = select_([["of", "the record this view is of"], ["one", "a place"]], r.of ? "of" : "one", (v) => {
+        if (v === "of") { r.of = true; delete r.value; } else { delete r.of; r.value = ""; }
+        commit(true);
+      });
+      which.setAttribute("aria-label", lab);
+      wrap.append(which);
+      if (r.of) return wrap;
+    }
+    const at = (q) => "/api/places?type=" + encodeURIComponent(w.type || "") + q;
+    const box = el("input", { type: "text", value: placeNames[r.value] || r.value || "", placeholder: "Find a place by its name or key",
+      "aria-label": doc.of ? lab + " (a place)" : lab,
+      onchange: () => { if (box.value.trim() !== (placeNames[r.value] || "")) { r.value = box.value.trim(); commit(); } } });
+    wrap.append(box);
+    const menu = linkPicker(box, "", "", {}, null, { label: "Places", own: () => [], from: (q) => at("&q=" + encodeURIComponent(q)),
+      found: (list) => list, take: (row) => { placeNames[row.target] = row.words; r.value = row.target; box.value = row.words; commit(); } });
+    box.addEventListener("focus", () => { box.select(); menu.open(true); });
+    box.addEventListener("click", () => { if (!menu.shown) { menu.open(true); menu.look(); } });
+    if (/\//.test(r.value || "") && !placeNames[r.value]) fetch(at("&ref=" + encodeURIComponent(r.value)), { credentials: "same-origin" })
+      .then((x) => x.ok ? x.json() : { records: [] }).then(({ records: [p] }) => {
+        if (p) { placeNames[p.target] = p.words; if (box.value === p.target) box.value = p.words; } }).catch(() => {});
+    return wrap;
+  }
+  function ruleValue(r, fd, i, commit, w) {
     if (r.op === "empty" || r.op === "set") return null;
     const ch = choicesOf(fd), lab = `Condition ${i + 1}: value`;
     if (r.op === "in" || r.op === "not in") {
@@ -7118,6 +7187,7 @@ function dashEditor(root) {
         { "aria-label": lab, placeholder: "a, b, c" });
     }
     if (ch.length) { const s = select_(ch, r.value, (v) => { r.value = v; commit(); }); s.setAttribute("aria-label", lab); return s; }
+    if (fd && fd.place) return placeBox(r, lab, w, commit);
     if (fd && fd.type === "boolean") {
       const s = select_([["true", "yes"], ["false", "no"]], String(r.value), (v) => { r.value = v === "true"; commit(); });
       s.setAttribute("aria-label", lab); return s;
@@ -7178,11 +7248,11 @@ function dashEditor(root) {
           onclick: () => { cols.splice(i, 1); commit(); } }, "×")));
     });
     const used = new Set(cols.map((c) => c.path));
-    const addSel = select_(fieldsOf(w).filter((f) => !used.has(colKey(w, f))).map((f) => [colKey(w, f), f.label]), "",
+    const addSel = select_(fieldsOf(w).filter((f) => f.column !== false && !used.has(colKey(w, f))).map((f) => [colKey(w, f), f.label]), "",
       (v) => { if (v) { cols.push({ path: v }); commit(); } }, "+ Add a column");
     addSel.setAttribute("aria-label", "Add a column");
     box.append(addSel);
-    if (!cols.length) box.append(el("p", { class: "muted small" }, "None chosen: the title."));
+    if (!cols.length) box.append(el("p", { class: "muted small" }, (typeOf(w) || {}).kinds ? "None chosen: the name, the type and the status." : "None chosen: the title."));
     panel.append(box);
   }
 
@@ -7802,10 +7872,12 @@ CSS = CSS + AUTH_CSS
 
 # The breakpoints, once (``on_tokens`` at the end of this file snaps every media query to them): a small phone, a phone, a
 # narrow screen (the sidebar is a drawer under it) and a mid one. The script's own: from the narrow screen to RAIL_MAX the
-# sidebar is a rail of icons, and under TREE_MIN the navigator starts folded.
+# sidebar is a rail of icons, and under TREE_MIN the navigator starts folded (under ROOM_MIN on a page that draws in it, with a
+# form beside the drawing: ``layout``'s ``room``).
 BREAKPOINTS = (480, 640, 900, 1100)
 RAIL_MAX = 1300
 TREE_MIN = 1366
+ROOM_MIN = 1700
 
 # ---- resizable columns: the sidebar, the navigator, the content. ``COLS_BOOT`` runs in the page before the shell is
 # drawn (so a saved width is there at first paint); ``COLS_JS`` (in app.js) makes the handles work. Both use the
@@ -7942,14 +8014,15 @@ CSS = CSS + NARROW_CSS
 
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
-var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
+/* (a list of names, the settings' second column, needs less room than a tree) */
+var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:root.dataset.cols?260:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
 /* the settings' columns are kept apart from the work's (``data-cols`` on the page's root names whose they are) */
 function key(c){var w=root.dataset.cols;return"nova.cols."+(P||"/")+(w?"."+w:"")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
 function wide(){return root.clientWidth||innerWidth}
 /* the navigator starts folded below @TREE@ px (the content gets the room); a person's own choice, kept, wins */
-function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=@RAIL@:c==="nav"&&w<@TREE@}
+function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=@RAIL@:c==="nav"&&(w<@TREE@||"room"in root.dataset&&w<@ROOM@)}
 function saved(c){try{var v=localStorage.getItem(key(c)+".hidden");if(v==="1")return true;if(v==="0")return false}catch(e){}return null}
 function got(c){var v=saved(c);return v===null?dflt(c):v}
 /* the sidebar's own look follows its own state: collapsed it is a rail of icons, R wide; wider it is full (words). A person's
@@ -7985,7 +8058,7 @@ function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room
   Math.min(D.nav.max,Math.max(D.nav.min,room()-eff("side")))}
 window.NovaCols={D:D,R:R,want:want,now:now,hid:hid,eff:eff,hide:hide,fit:fit,put:put,maxOf:maxOf,dflt:dflt,hasNav:HAS_NAV};
 fit();
-})();""".replace("@TREE@", str(TREE_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@NARROW@", str(BREAKPOINTS[2]))
+})();""".replace("@TREE@", str(TREE_MIN)).replace("@ROOM@", str(ROOM_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@NARROW@", str(BREAKPOINTS[2]))
 
 COLS_JS = r"""
 // The column handles: drag, arrow keys (Shift: bigger steps), double-click or Enter to go back to the default. The sidebar's
@@ -8087,8 +8160,9 @@ COLS_JS = r"""
       const c = b.dataset.col, hidden = !!C.hid[c];
       const verb = c === "side" ? (hidden ? "Widen the " : "Collapse the ") : (hidden ? "Show the " : "Hide the ");
       b.setAttribute("aria-expanded", String(!hidden));
-      b.setAttribute("aria-label", verb + name[c]);
-      b.setAttribute("title", verb + name[c] + (c === "side" ? " ([)" : ""));
+      const what = b.dataset.name || name[c];
+      b.setAttribute("aria-label", verb + what);
+      b.setAttribute("title", verb + what + (c === "side" ? " ([)" : ""));
     });
   }
   function toggle(c) { C.hide(c, !C.hid[c]); sync(); }
@@ -8255,6 +8329,11 @@ JS = JS + OUTLINE_JS
 from .in_place_assets import IN_PLACE_CSS, IN_PLACE_JS  # noqa: E402
 CSS = CSS + IN_PLACE_CSS
 JS = JS + IN_PLACE_JS
+
+# the settings' columns (``settings_pages.py``)
+from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402
+CSS = CSS + SETTINGS_CSS
+JS = JS + SETTINGS_JS
 
 # ---- the tokens, once: type scale, radii and breakpoints
 # The style sheet is written in pieces, by many hands; this is the one place that holds it to the tokens (the type scale

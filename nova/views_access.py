@@ -1,0 +1,216 @@
+"""What a widget reads, and what its viewer may see of it: the one answer every widget of records is drawn and counted by.
+
+A view is the same for everyone who opens it, and each of its widgets is worked out for whoever is looking. However it is
+worked out (rows listed here, groups made in the database, a record's versions day by day), these hold in every kind of it,
+so its rows, its number and its chart are of the same records (``seen_by``, ``closed``, ``group_of``):
+
+- It holds records of the kinds the viewer may read. A kind under the widget's type may have a scheme of its own, so each
+  kind is asked for itself, and one that isn't theirs is left out and not said.
+- Where a condition reads a field they may not read, the widget isn't worked out for them: no rows, no number, and a line
+  that says what it needs and doesn't name the field. The same where it can't be drawn without such a field (a measure,
+  a chart's or a board's group, a line's or a timeline's dates).
+- What only dresses its records is left out, and the records stay: a column, a sort, a board's lanes, a list's sections or
+  hand-made order, a timeline's bands and how far along each bar is.
+- A cell, a group, a lane, a section or a series that points at a record they can't open says ``NOT_SHOWN``. All of those
+  are one group, so nothing says how many records they are.
+
+``views.py``, ``views_query.py`` and ``views_history.py`` ask here, and so do a list's export (``export.py``) and the views
+read over MCP (``mcp.py``).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import any_record, expr, schema, visibility
+
+NOT_SHOWN = "Not shown"  # what stands for a record the viewer can't open
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What one viewer sees of a widget: ``note``, why it isn't worked out for them (None: it is); ``kinds``, the kinds of
+    its type they may read; ``widget``, the widget without what is left out for them."""
+    note: str | None
+    kinds: tuple[str, ...]
+    widget: dict
+
+
+class _Asks:
+    """What the viewer would need to read a path, in words, or None: each type's hidden fields are worked out once."""
+
+    def __init__(self, hub, member):
+        self.hub, self.member, self._hidden = hub, member, {}
+
+    def kind(self, rtype: str) -> str | None:
+        return None if self.hub.may_read(self.member, rtype) else f"needs access to {self.hub.class_of(rtype)} records"
+
+    def field(self, kinds, path: str) -> str | None:
+        """Of a field at ``path`` in records of these kinds: its scheme, or the file its words are from."""
+        for t in kinds:
+            if t not in self._hidden:
+                rt = self.hub.record_type_for_reading(t)
+                self._hidden[t] = visibility.hidden_fields(self.hub, self.member, rt) + visibility.from_files(self.hub, self.member, rt)
+            f = visibility.looks_into(self._hidden[t], path)
+            if f:
+                own = f.get("data_class")
+                return f"needs access to {own} records" if own else "it reads the words of a file, which this model is not given"
+        return None
+
+    def path(self, kinds, rt, text: str | None, rows: dict | None = None) -> str | None:
+        """Of a widget's path (a field by its name or path, one reference followed, a date by month). One that can't be
+        followed needs nothing here: whoever works the widget out says what is wrong with it."""
+        from .views_query import resolve
+        if not text:
+            return None
+        try:
+            c = resolve(self.hub.record_type, rt, text, rows)
+        except ValueError:
+            return None
+        if not c.hop:
+            return self.field(kinds, c.path)
+        return self.kind(c.target) or self.field(kinds, c.hop["path"]) \
+            or self.field(self.hub.readable_family(self.member, c.target), c.path)
+
+    def condition(self, kinds, where: str | None, ctx: dict | None, rows: dict | None = None) -> str | None:
+        """Of a condition: every field it reads of the record, of a row the widget counts, and of the record the view is of."""
+        try:
+            paths = expr.paths(where) if where else []
+        except expr.ExprError:
+            return None
+        of = ((ctx or {}).get("of") or {}).get("resourceType")
+        for p in paths:
+            root, _, rest = p.partition(".")
+            what = None if not rest else self.field(kinds, rest) if root in ("record", "row") else \
+                self.field(kinds, f"{rows['path']}.*.{rest}") if root == "it" and rows else \
+                self.field([of], rest) if root == "of" and of else None
+            if what:
+                return what
+        return None
+
+
+def seen_by(hub, member: dict, w: dict, ctx: dict | None = None) -> Seen:
+    """What ``member`` sees of the widget ``w`` in a view opened as ``ctx`` (``views.context``) says. It reads definitions
+    and access only, never a record. A widget of work, of runs or of sign-offs reads no field that is kept apart here: its
+    rows are worked out for the viewer where they are read (``views.rows_for``, ``views.signature_rows``)."""
+    if any_record.is_any(w):  # it reads what every record has, none of it kept apart: whose types they may read is all there is to ask
+        kinds = tuple(t for t in hub.record_types() if hub.may_read(member, t))
+        return Seen(None if kinds else "needs access to a type of record", kinds, w)
+    rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
+    if rt is None:
+        return Seen(None, (), w)
+    asks = _Asks(hub, member)
+    note = asks.kind(rt.id)
+    if note:
+        return Seen(note, (), w)
+    kinds = tuple(hub.readable_family(member, rt.id))
+    reads = _listed(hub, member, rt, w, kinds)
+    return Seen(_stopped(asks, reads, rt, w, ctx), kinds, _dressed(asks, reads, rt, w, ctx))
+
+
+def _listed(hub, member: dict, rt, w: dict, kinds: tuple[str, ...]) -> tuple[str, ...]:
+    """The kinds of record the widget's rows may be of: the viewer's kinds of its type, and the others in its tree when it
+    lists every kind of it or all that is under the viewed record."""
+    from .views import kinds_base
+    from .views_query import subtree_via
+    more = hub.family(kinds_base(hub, rt.id)) if w.get("every_kind") else hub.tree_types(rt.id) if subtree_via(hub, w) else ()
+    return tuple(dict.fromkeys((*kinds, *(t for t in more if hub.may_read(member, t)))))
+
+
+def _stopped(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> str | None:
+    """Why the widget isn't worked out for the viewer, or None: what it needs of a field it can't be drawn without."""
+    from . import views_history
+    from .views_query import measure_paths, parse_measure, table_of, via_field
+    kind, rows, via, needed = w.get("kind"), None, None, []
+    try:
+        rows = table_of(rt, w["rows_of"]) if w.get("rows_of") else None
+        needed += measure_paths(parse_measure(w["measure"])[1]) if w.get("measure") else []
+        via = via_field(rt, w["via"])["path"] if w.get("via") else None
+    except ValueError:
+        pass  # said by whoever works it out
+    needed += [w.get(k) for k in ("x", "series", *(("group_by",) if kind in ("board", "chart", "history") else ()),
+                                  *(("start", "end") if kind == "timeline" else ()))]
+    of = ((ctx or {}).get("of") or {}).get("resourceType")
+    days = [*views_history.reads_of(w), w.get("kept")] if kind == "history" and of else []
+    return next((x for x in (
+        asks.field(kinds, rows["path"]) if rows else None, *(asks.path(kinds, rt, p, rows) for p in needed),
+        asks.condition(kinds, w.get("where"), ctx, rows), asks.field((rt.id,), via) if via else None,
+        *(asks.field((of,), p) for p in days if p)) if x), None)
+
+
+def _dressed(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> dict:
+    """The widget without what only dresses its records and the viewer may not read."""
+    hub, out = asks.hub, dict(w)
+    if w.get("columns"):
+        out["columns"] = [c for c in w["columns"] if not asks.path(kinds, rt, c["path"])]
+    for k in ("sort", "lanes", "sections", *(("group_by",) if w.get("kind") == "timeline" else ())):
+        if w.get(k) and asks.path(kinds, rt, w[k]):
+            out[k] = None
+    f = rt.field(w["sections"]) if out.get("sections") and w.get("sections_where") else None
+    if f and any(asks.condition(hub.readable_family(asks.member, t), w["sections_where"], ctx)
+                 for t in f.get("target") or [] if hub.record_type(t) and not asks.kind(t)):
+        out["sections"] = None
+    rank = schema.rank_field(rt) if w.get("order") else None
+    if rank and asks.field(kinds, rank["path"]):
+        out["order"] = None
+    p = w.get("progress")
+    if p and any(seen_by(hub, asks.member, {"source": "records", "kind": "count", "type": p["type"], "via": p["via"], "where": c},
+                         {"of": {"resourceType": rt.id}}).note for c in (p.get("where"), p["done"])):
+        out["progress"] = None
+    return out
+
+
+def reads(hub, member: dict, rtype: str) -> bool:
+    """Whether the viewer may read records of a widget's type: for one of any type (``Record``), of one type at least."""
+    if rtype == schema.ROOT:
+        return any(hub.may_read(member, t) for t in hub.record_types())
+    return hub.record_type_for_reading(rtype) is not None and hub.may_read(member, rtype)
+
+
+# ------------------------------------------------------------------------------------------------ records pointed at
+def may_open(hub, member: dict, ref: str, reach=None) -> bool:
+    """Whether the viewer may open the record at ``ref``: they read its kind, and it is in their reach (``reach``: theirs,
+    when the caller has it). A member, and a kind this organization doesn't have, are nothing to keep."""
+    t = ref.partition("/")[0]
+    return t in hub.member_types() or hub.record_type_for_reading(t) is None or (
+        hub.may_read(member, t) and not (reach or hub.reach(member)).keeps_from(ref))
+
+
+def closed(hub, member: dict, refs) -> set[str]:
+    """Those of ``refs`` the viewer can't open (``may_open``), asked of the database together: one read for the lot, and
+    none where the viewer reaches every record of the kinds they read."""
+    out, left, ok = set(), set(), {}
+    for ref in {r for r in refs if isinstance(r, str) and "/" in r}:
+        t = ref.partition("/")[0]
+        if t not in ok:
+            ok[t] = None if t in hub.member_types() or hub.record_type_for_reading(t) is None else hub.may_read(member, t)
+        if ok[t] is not None:
+            (left if ok[t] else out).add(ref)
+    frag = hub.reach_filter(member, sorted({r.partition("/")[0] for r in left})) if left else None
+    if frag:
+        out |= {r["_id"] for r in hub.db.records.find({"$and": [{"_id": {"$in": sorted(left)}}, {"$nor": [frag]}]}, fields=["_id"])}
+    return out
+
+
+def once(words: list) -> list:
+    """The words of a cell that holds several values, with ``NOT_SHOWN`` said once however many records it stands for."""
+    return [x for i, x in enumerate(words) if x != NOT_SHOWN or NOT_SHOWN not in words[:i]]
+
+
+def pointed_at(rt, row: dict, path: str | None) -> str | None:
+    """The record a row points at by ``path`` (a field that names one record, or what is kept beside it: its display); a
+    row of work or of a run (``rt`` None) points at its ``record``."""
+    if rt is None:
+        return schema.ref_of(row.get("record")) if path == "record" else None
+    path = str(path or "")
+    f = next((f for f in rt.fields if f["type"] == "reference" and not f.get("list") and "*" not in f["path"]
+              and path in (n + end for n in (f["name"], f["path"]) for end in ("", ".display", ".reference"))), None)
+    return schema.ref_of(schema.first(row, f["path"])) if f else None
+
+
+def group_of(hub, member: dict, w: dict, path: str, rows: list[dict], plain):
+    """What puts each of ``rows`` in its group by ``path``: ``plain(row)``, or ``NOT_SHOWN`` for one that points at a
+    record the viewer can't open."""
+    rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
+    shut = closed(hub, member, {pointed_at(rt, r, path) for r in rows})
+    return (lambda r: NOT_SHOWN if pointed_at(rt, r, path) in shut else plain(r)) if shut else plain

@@ -40,7 +40,10 @@ Two things hold at every level:
 Everything an organization manager changes day to day is under **Settings**, and the pages below need no file and no
 restart. What still needs a file, or the command line, is listed after the table. Settings opens from the organization's name,
 top left. Its pages are laid out as the rest of Nova is: the sidebar lists the settings you may open in place of the work, folds
-and is made wider on its own, and *Back to work* is at its top.
+and is made wider on its own, and *Back to work* is at its top. A setting that holds a list (Workflows, Record types, Views,
+Blocks, Actions, Skills, Modules, Team) shows it in a second column beside the page, with a box that filters it by name; what
+waits for approval is marked *waiting*. The workflow editor needs the width, so the list starts folded there. On a phone the list
+is behind a button above the page.
 
 | Page | Path | What you change there |
 |---|---|---|
@@ -326,6 +329,10 @@ them alone. What is written while the agent is still answering is not lost: it a
 Only a person brings an agent into a thread: an agent's own `@` names wake only people, so two agents never
 answer each other in a loop. Nobody can mention an agent on a record it may not read, or one a subject's directive
 keeps from it.
+
+Only an active member, person or agent, can be mentioned. One who is switched off is not on the `@` list, and a comment or
+reply with their `@id` typed by hand is refused, saying who. In a record's text, a comment inside an office file or the note
+of a move, the words are kept, nobody is told for that name, and the track says who was left out (`mention.refused`).
 
 ### Talking to an agent
 
@@ -908,6 +915,9 @@ The levers that decide how much an agent does are on the work itself: `skill`, `
 }
 ```
 
+A number, a table or a list may be of any type of record (`"type": "Record"`): what changed lately, say, whatever it is
+([Records of any type](overlays.md#records-of-any-type-record)).
+
 Widget kinds are `count`, `table`, `list`, `board`, `chart`, `line`, `tree`, `timeline` and `links`. A chart with
 `"stack": true` is one bar split into its groups (a progress bar); a widget's `empty` is what it says with nothing to
 show, its `add` offers a create of that type naming the viewed record, and a timeline's `progress` says how much under
@@ -1316,6 +1326,7 @@ What holds, whichever way you import:
   run, undone. A file has at most 2,000 rows; split a larger one.
 - A blank cell leaves its field as it is. A row for a record already there (`match`) changes only what differs, and
   one that changes nothing writes nothing, so an exported list imports back as it was.
+- A reference cell that says `Not shown` (an export's words for a record its reader can't open) leaves its field as it is too.
 - A cell is read as an export writes it: a reference as `Type/id`, `Title (Type/id)` or the record's key; a person
   by id or name; yes/no; a list with `;` between its values; a decimal with its unit after it.
 - The file is kept, one `records.imported` event names it with the counts, and each record's own event names the

@@ -9,6 +9,8 @@ has refuse a record with no owner or one of another type; this file is what the 
 named here: a module says what owns what."""
 from __future__ import annotations
 
+import re
+
 from . import schema
 from .natural import natural_key
 from .store import ASC
@@ -40,6 +42,7 @@ class Package:
         return f"Package({self.ref}, {self.state}, {self.hold})"
 
 
+MAX_PLACES = 20000    # the most places a walk down from one goes through (``places_under``)
 MAX_OWNER_DEPTH = 16  # a chain is never so long; a longer one is a loop the data made (an owner moved under itself)
 
 
@@ -173,6 +176,61 @@ class OwnersMixin:
             if named in of:
                 out.append(ref)
         return out
+
+    def place_types(self, rt=None) -> list[str]:
+        """The types a record of ``rt`` may be kept in, right there or further up (None: a record of any type)."""
+        out: dict[str, None] = {}
+        todo = [rt] if rt is not None else list(self.record_types().values())
+        while todo:
+            x = todo.pop(0)
+            for t in self.concrete(x.owner["target"]) if x.owner else ():
+                if t not in out:
+                    out[t] = None
+                    todo.append(self.record_type(t))
+        return list(out)
+
+    def places_under(self, member: dict, refs) -> frozenset[str] | None:
+        """The places ``member`` may open at ``refs`` and anywhere below them: what is kept in one of these is anywhere under
+        ``refs``. Each by every name an owner field may give it (its own type's, and those above it), so that a record is asked
+        by its own field alone, in Python and in the database alike. It is walked a level at a time by the links, and only
+        through records that may hold others: what lies in a place closed to the member, or put aside, is not found through it.
+        Empty: none of ``refs`` is there for them; None: there are more than :data:`MAX_PLACES`."""
+        owned = {t: rt.field(rt.owner["field"])["rel"] for t, rt in self.record_types().items() if rt.owner}
+        held = {x for t in owned for x in self.record_type(t).owner["target"]}
+        kinds = [t for t in owned if any(self.is_a(t, x) for x in held)]   # what is kept somewhere, and holds others itself
+        layer = self._places_there(member, refs)
+        seen = dict.fromkeys(layer)
+        while layer and kinds:
+            names, below = [n for r in layer for n in self._names_of(r)], {}
+            for i in range(0, len(names), 1000):
+                for row in self.db.links.find({"to_ref": {"$in": names[i:i + 1000]}, "rel": {"$in": sorted(set(owned.values()))},
+                                               "from_ref": {"$regex": f"^({'|'.join(map(re.escape, kinds))})/"}}, fields=["from_ref", "rel"]):
+                    if row["from_ref"] not in seen and row["rel"] == owned.get(row["from_ref"].partition("/")[0]):
+                        below[row["from_ref"]] = None
+            layer = self._places_open(member, below)
+            seen.update(dict.fromkeys(layer))
+            if len(seen) > MAX_PLACES:
+                return None
+        return frozenset(n for r in seen for n in self._names_of(r))
+
+    def place_names(self, member: dict, refs) -> frozenset[str]:
+        """The places among ``refs`` that ``member`` may open, by every name an owner field may give each."""
+        return frozenset(n for r in self._places_there(member, refs) for n in self._names_of(r))
+
+    def _places_there(self, member: dict, refs) -> list[str]:
+        """Those of ``refs`` that are there and open to the member, each as the record it names is stored."""
+        return self._places_open(member, dict.fromkeys(ref for ref, _ in map(self.resolve_record, refs) if ref))
+
+    def _places_open(self, member: dict, refs) -> list[str]:
+        from . import views_access
+        shut = views_access.closed(self, member, refs) | self.gone_among(refs)
+        return [r for r in refs if r not in shut]
+
+    def _names_of(self, ref: str) -> list[str]:
+        """A record's reference by its own type, and by each type above it: a field may name it by any."""
+        t, _, rid = ref.partition("/")
+        rt = self.record_type_for_reading(t)
+        return [f"{x}/{rid}" for x in dict.fromkeys([t, *(rt.ancestors if rt else ())])]
 
     def held_by_patterns(self) -> list[str]:
         """The records held by a package that is only a pattern, which :meth:`without_patterns` leaves out of rows in hand:

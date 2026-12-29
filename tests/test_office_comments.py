@@ -182,6 +182,15 @@ def test_a_member_who_may_not_read_the_record_is_not_mentioned(word):
     assert hub.db.events.find_one({"action": "mention.refused", "subject": ref})
 
 
+def test_a_member_who_is_switched_off_is_not_mentioned_from_a_file_and_the_save_is_kept(word):
+    hub, ref, blob = word
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    hub.set_status(M(hub, "rana"), "liam", "disabled", "left the practice")
+    _kept(w, hub, ref, blob, "rana", _docx(("see this", ["liam", "amara"])))
+    assert _notices(hub, "liam") == [] and len(_notices(hub, "amara")) == 1
+    assert hub.db.events.find_one({"action": "mention.refused", "subject": ref})["data"]["inactive"] == ["liam"]
+
+
 def test_a_comment_that_names_the_saver_sends_nothing(word):
     hub, ref, blob = word
     w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))

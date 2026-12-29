@@ -2034,7 +2034,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 | `prompt` | an injected prompt that becomes the agent's instructions; the answer is checked against the block's outputs. An agent takes it only if its profile lists the block (or the skill the block `extends`) | anyone, agents included |
 | `external` | runs on an automation engine under Nova (`"engine": "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs only | people only |
 
-- **What a step gives must be of the kind the input takes** (core contract 1.123; one table, `nova/kinds.py`, for a
+- **What a step gives must be of the kind the input takes** (core contract 1.125; one table, `nova/kinds.py`, for a
   block's inputs and an action's parameters). It is checked when the workflow is proposed: `"n": "{{record.title}}"` for a
   number is refused, naming the step, the input and what the value is.
   - A text takes what reads as one: a number, a date, a choice, a person, a record. A number takes a number or an amount, a
@@ -2305,6 +2305,16 @@ passed up, and only while an active agent is in the groups that may take the exi
    `type`), or `null` when there is no one place. In the editor's diagram such a problem is a button that selects the part
    and puts you in the field, and its card or wire name is marked with "!". Its `source_words` says each source a step names in
    words, as the person who asks may be told it.
+   A new workflow about a type that has states of its own, and follows no workflow yet, starts from them: choose the type
+   under **About** and, as long as nothing in the diagram was changed, it becomes one stage for each state, with the type's
+   moves as the ways out and a task, given to no one in particular, in each stage that has one. A diagram you have changed
+   is kept, and **Start from this type's states** offers the same. **Propose both** then has the type name the workflow, so
+   the record's status is where its work is and its page shows one line. A correction open from every state (`"from":
+   ["*"]`) and the way back out of a state that is over (Reopen) stay the type's own moves; a move that asks for something
+   (`asks`, `sign`...) beside other ways out is still made by its own dialog. Stages that are not the type's states, in a
+   workflow about a type that follows none, are a warning, not a problem: the record would show two lines, its own status
+   and where this work is, and neither moves the other. The editor says it (`warnings` in the check's answer), and so do the
+   notes the approver reads and Nova's log as it starts.
    Nova checks it against the groups, skills, actions and schemes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before. The organization's owner may approve alone, with a reason, where no

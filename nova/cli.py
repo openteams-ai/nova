@@ -97,10 +97,12 @@ def _is_empty(store) -> bool:
 
 
 def say_access_warnings(hub: Hub) -> None:
-    """What the organization's access lists get wrong, said on stderr (only meaningful once the organization is installed:
-    on an empty database no workflow is in force yet)."""
+    """What the organization's access lists get wrong, and a workflow whose stages are not its record's states, said on stderr
+    (only meaningful once the organization is installed: on an empty database no workflow is in force yet)."""
     for why in hub.access_warnings():
         print(f"warning: access: {why}", file=sys.stderr)
+    for why in hub.stage_warnings():
+        print(f"warning: workflow: {why}", file=sys.stderr)
 
 
 def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hub:
