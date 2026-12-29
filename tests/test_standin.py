@@ -139,10 +139,16 @@ def test_a_browser_is_refused_before_the_first_test_of_a_file_and_where_there_is
         m.setattr(conftest, "_TEST", {})
         with pytest.raises(standin.NotInStandin, match="what a test with chrome-headless-shell needs"):
             subprocess.run(["/opt/not-here/chrome-headless-shell"], check=False)
+        for name in ("NOVA_TEST_CHROME", "CI"):   # (a Chrome is expected where one is set)
+            m.delenv(name, raising=False)
         m.setenv("PATH", "")
         m.setenv("HOME", "/opt/not-here")
         with pytest.raises(standin.NotInStandin, match="what a test with Chrome needs"):
             chrome_helper.find_chrome()
+        m.setattr(conftest, "_UNDER_WAY", [])   # as while the files are loaded: one asks there whether its image is built
+        assert chrome_helper.find_chrome() is None
+        with pytest.raises(FileNotFoundError):
+            subprocess.run(["/opt/not-here/docker", "image", "inspect", "nova"], check=False)
     standin.NotInStandin.said.clear()
 
 

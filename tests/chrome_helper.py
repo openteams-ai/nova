@@ -52,7 +52,7 @@ def _unavailable(why: str):
 
 def find_chrome() -> str | None:
     """The headless Chrome to use (NOVA_TEST_CHROME first), or None; where one is expected and none is found, the test fails."""
-    if conftest.STANDIN:   # said also where there is no Chrome: the test would be skipped, and nobody told that it lacks the mark
+    if conftest.STANDIN and conftest._UNDER_WAY:   # said also where there is no Chrome: the test would be skipped, and nobody told that it lacks the mark
         raise NotInStandin("what a test with Chrome needs")
     named = os.environ.get("NOVA_TEST_CHROME")
     if named and not os.path.exists(named):

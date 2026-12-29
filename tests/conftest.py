@@ -375,6 +375,7 @@ def _given(name: str) -> str:
     return _TEST["names"][name]
 
 
+_UNDER_WAY: list = []    # the test that is run, with every fixture made for it; none while the tests are collected
 _OUTSIDE = re.compile(r"[\w.-]*chrom[\w.-]*|headless_shell|docker|helm", re.I)   # programs that make a test an integration test, whatever it does with them
 
 
@@ -384,7 +385,7 @@ def _told(event: str, args) -> None:
     if event != "subprocess.Popen":
         return
     program, argv, _, env = args
-    if STANDIN:
+    if STANDIN and _UNDER_WAY:   # (a file may ask for docker's image as it is loaded, to say why its tests are left out)
         for part in (program, *(argv if isinstance(argv, (list, tuple)) else ())):   # (also one that another program starts)
             if _OUTSIDE.fullmatch(name := os.path.basename(str(part))):
                 raise standin.NotInStandin(f"what a test with {name} needs")   # (also in a fixture of a whole file, before its first test)
@@ -1214,10 +1215,12 @@ def pytest_configure(config):
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item):
-    if USES is None:
-        return (yield)
-    with USES.test(item):
-        return (yield)
+    _UNDER_WAY[:] = [item.nodeid]
+    try:
+        with USES.test(item) if USES else contextlib.nullcontext():
+            return (yield)
+    finally:
+        _UNDER_WAY.clear()
 
 
 @pytest.hookimpl(wrapper=True)
