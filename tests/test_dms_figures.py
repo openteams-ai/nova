@@ -446,6 +446,7 @@ def test_an_svg_of_no_known_size_goes_to_the_converter_as_it_is(fig, attrs):
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 @pytest.mark.parametrize("kind", ["chart", "svg", "dot"])
 def test_a_real_collabora_makes_the_png_at_print_size(fig, monkeypatch, request, kind):
@@ -462,6 +463,7 @@ def test_a_real_collabora_makes_the_png_at_print_size(fig, monkeypatch, request,
     assert abs(wide - 3 * box[2]) <= 2 and abs(high - 3 * box[3]) <= 2, (wide, high, box)
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_real_collabora_makes_the_png(fig, monkeypatch):
     url = H.require_collabora()   # fails on CI when it does not answer, skips elsewhere
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", url)

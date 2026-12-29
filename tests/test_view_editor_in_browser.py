@@ -14,6 +14,8 @@ from conftest import UNTIL_JS
 from nova.web.server import App, make_handler
 from test_view_numbers import _type
 
+pytestmark = pytest.mark.integration   # a browser
+
 JOB = '''id = "Job"
 key = "JBX"
 scheme = "workshop-service"

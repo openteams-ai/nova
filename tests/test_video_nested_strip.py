@@ -153,6 +153,7 @@ NESTED = {"track": LEVELS[2]["stages"], "stage": "In review", "on": True, "name"
                      {"name": "Submission", "track": LEVELS[2]["stages"], "stage": "In review"}]}
 
 
+@pytest.mark.integration   # a browser
 def test_overlay_draws_three_levels():
     got = _drawn(NESTED)
     assert got["names"] == ["Monthly check", "Batch", "Submission"]
@@ -163,6 +164,7 @@ def test_overlay_draws_three_levels():
     assert "future" not in classes["In review"] and "future" not in classes["Drafting"]
 
 
+@pytest.mark.integration   # a browser
 def test_overlay_shows_only_levels_reached_and_one_level_still_draws():
     two = json.loads(json.dumps(NESTED))
     two["levels"][2]["stage"] = None

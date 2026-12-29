@@ -81,6 +81,7 @@ def comments(sock) -> list[dict]:
 
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("ext", ["docx", "odt"])
 def test_a_reply_sent_over_the_seat_is_threaded_under_its_parent_and_survives_the_save(hub, ext):
     gen = stage_file(hub, ext)
@@ -377,6 +378,7 @@ def listed(sock) -> list[dict]:
     return json.loads(got[len("commandvalues:"):])["comments"]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_live_reply_is_seen_in_a_persons_open_view_threaded_under_its_parent(hub):
     gen = stage_file(hub, "docx")
     hub, w, ref, _ = next(gen)
@@ -466,6 +468,7 @@ def body_of(hub, ref) -> str:
     return filetext.document_words(words_of(hub, ref), "Threads.docx", KINDS["docx"])
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_reply_after_unsaved_typing_is_saved_with_the_words_and_names_who_wrote_them(hub):
     """rana has typed and not saved when the agent replies. They may edit the draft, so the reply's save carries the words,
     and the version names rana beside the agent; jo, who only reads along, is not named. Undo: take ``typed`` as False in
@@ -500,6 +503,7 @@ def test_a_reply_after_unsaved_typing_is_saved_with_the_words_and_names_who_wrot
         gen.close()
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_reply_in_review_keeps_no_typed_words(hub):
     """The writer may only comment, so a save with changed words is refused as before: the reply is in the session and not
     saved. It holds what was so before this: Nova's other bars on a document in review stand behind ``typed``."""
@@ -557,6 +561,7 @@ def person_saves(w, sock, sid):
     assert w.db.get(sid)["save_result"]["ok"]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_comment_saved_by_collabora_that_picks_the_agent_is_answered_in_the_file_and_seen_threaded_on_reopening(hub):
     gen = stage_file(hub, "docx")
     hub, w, ref, _ = next(gen)

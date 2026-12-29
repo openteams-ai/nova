@@ -6771,6 +6771,7 @@ def test_a_visit_a_directive_withholds_still_holds_its_time_on_the_calendar(hub)
         assert (mine[0]["subject"] == {"reference": ref} or mine[0]["subject"] == ref) == sees, who
 
 
+@pytest.mark.integration   # MongoDB's own plan for a query
 def test_the_access_report_listing_check_uses_an_index_not_a_scan_of_the_track(hub):
     """Every list page asks whether this member was just shown the same records: that must not read the track."""
     q = {"action": "records.listed", "actor": "jo", "data.refs_sha256": "0" * 64, "data.how": "list",

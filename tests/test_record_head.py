@@ -175,6 +175,7 @@ KEYS = {"Enter": {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, 
 UNTIL = "new Promise((ok) => { const n = Date.now(), t = () => (%s) ? ok(true) : Date.now() - n > 20000 ? ok(false) : setTimeout(t, 20); t(); })"
 
 
+@pytest.mark.integration   # a browser
 def test_the_menu_is_used_with_the_keyboard_and_closes_back_onto_its_button(hub, site):
     at = hub.engine.run(visit_run(hub)["id"])["record"]
     with chrome_tab(f"{site}/records/{at}", cookie=("nova_as", "amara"), window=(1280, 800)) as (chrome, tab, run):
@@ -199,6 +200,7 @@ def test_the_menu_is_used_with_the_keyboard_and_closes_back_onto_its_button(hub,
         assert run(is_open) is False
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("wide", [1280, 390])
 def test_a_warning_is_in_sight_with_the_menu_closed_and_nothing_scrolls_sideways(hub, site, wide):
     with chrome_tab(f"{site}/records/{_ellen(hub)}", cookie=("nova_as", "amara"), window=(wide, 800)) as (_, _, run):
@@ -232,6 +234,7 @@ TOKENS = """(() => {
 })()"""
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_every_colour_and_text_size_on_the_page_comes_from_a_token(hub, site, theme):
     hub.set_preferences(M(hub, "amara"), {"theme": theme})

@@ -4,6 +4,7 @@ The visual view turns the page's HTML back into markdown in the browser (``MD.to
 is checked here with the server's own renderer on both ends: markdown -> server HTML -> the editor's markdown ->
 server HTML again must read the same. That part runs the script in a headless Chrome and is skipped without one."""
 
+import pytest
 import json
 
 from chrome_helper import chrome_say
@@ -83,6 +84,7 @@ def _run_in_chrome(script: str, wait_ms: int = 0) -> str:  # wait_ms: let timers
     return chrome_say(doc=page, budget=wait_ms, timeout=60)
 
 
+@pytest.mark.integration   # a browser
 def test_markdown_round_trips_through_the_visual_view():
     docs = [d for d in CORPUS if d]
     served = [markup.render(d) for d in docs]

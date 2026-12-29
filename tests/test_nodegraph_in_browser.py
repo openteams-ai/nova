@@ -8,11 +8,14 @@ wires after it; a graph is opened at a size that can be read, no box cut at the 
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import pytest
 from pathlib import Path
 
 from chrome_helper import NO_FRAMES_JS, after_load, app_css
 from conftest import UNTIL_JS, run_served_page
 from nova.web import assets
+
+pytestmark = pytest.mark.integration   # a browser
 
 BUNDLE = Path(assets.__file__).parent / "vendor" / "nodegraph.js"
 

@@ -42,6 +42,7 @@ def test_only_who_may_move_one_and_only_while_something_leads_on_is_it_a_link(ya
     assert link(get(app, hub, "una", at(ids))[1], claim) is None
 
 
+@pytest.mark.integration   # a browser
 def test_in_the_browser_the_status_opens_its_moves_and_the_count_above_follows(yard):  # noqa: F811
     hub, ids = yard
     row = f'#under a[data-moves-of="{ids["Paint the bollards"]}"]'

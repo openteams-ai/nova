@@ -10,6 +10,8 @@ import pytest
 from auth_mongo import auth_mongo
 from nova.anchors import MongoAnchors
 
+pytestmark = pytest.mark.integration   # docker
+
 
 @pytest.fixture(scope="module")
 def anchors_url():

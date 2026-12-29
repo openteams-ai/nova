@@ -327,6 +327,7 @@ def in_browser(pages, answers, at):
         site.server_close()
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_a_quick_move_draws_the_same_page_again_as_it_was_left_and_a_refusal_opens_over_it():
     """The button posts from the page; the page is then drawn again at its own address (the tab it had open), not the one the
     answer names. The second time the server refuses: the page stays, with why in the dialog."""
@@ -348,6 +349,7 @@ def test_in_a_browser_a_quick_move_draws_the_same_page_again_as_it_was_left_and_
         ("GET", "/records/Errand/e1?tab=history"), ("POST", "/records/Errand/e1/move")]
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_a_card_whose_move_now_asks_for_something_goes_back_and_its_dialog_opens_over_the_board():
     moves = json.dumps({"going": {"how": "post", "label": "Start it"}}).replace('"', "&quot;")
     board = (f'<div class="board"><section class="col" data-col="waiting"><header><span class="n">1</span></header>'
@@ -367,6 +369,7 @@ def test_in_a_browser_a_card_whose_move_now_asks_for_something_goes_back_and_its
     assert ("POST", "/records/Errand/e1/move") in asked
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_a_wide_board_stays_where_it_was_scrolled_to_when_a_card_moves():
     def board(col):
         moves = json.dumps({"going": {"how": "post", "label": "Start it"}}).replace('"', "&quot;")

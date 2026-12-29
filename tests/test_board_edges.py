@@ -163,6 +163,7 @@ def test_a_board_move_to_list_without_the_script_goes_to_the_edge_s_dialog_and_m
     assert code in (403, 422) and hub.records.read(*ref.split("/"))["status"] == "waiting"
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_a_drag_to_an_edge_s_column_opens_its_dialog_cancelling_leaves_the_card_and_submitting_posts_it(chores, server):
     """Real headless Chrome, the board's own script: dragging a card to the column an edge reaches opens that edge's
     dialog (the answer dialog of the record page, with the person to pick); the card has not moved; cancelling leaves

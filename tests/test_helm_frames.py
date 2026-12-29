@@ -8,7 +8,8 @@ import pytest
 
 from test_helm_search import CHART, _chart, _helm, _parts
 
-pytestmark = pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")
+pytestmark = [pytest.mark.integration,   # helm
+              pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")]
 URL = "http://frames.frames.svc:8080/mcp"
 
 

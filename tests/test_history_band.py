@@ -148,6 +148,7 @@ def test_a_record_of_a_type_with_no_lifecycle_has_no_band(yard, web):
     assert "hist-band" in history(web, hub, "ann", made(hub))
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width, svg, strip", [(1440, "block", "none"), (390, "none", "flex")])
 def test_a_wide_screen_shows_only_the_drawing_and_a_narrow_one_only_the_strip_as_the_browser_computes_it(yard, web, width, svg, strip):
     hub = yard
@@ -161,6 +162,7 @@ def test_a_wide_screen_shows_only_the_drawing_and_a_narrow_one_only_the_strip_as
     assert chrome_json(doc=doc, window=(width, 800)) == {"svg": svg, "strip": strip}
 
 
+@pytest.mark.integration   # a browser
 def test_the_strip_keeps_a_stage_its_mark_and_its_date_apart(yard, web):
     """On a narrow screen a stage's name used to touch its date, and the ring of the current one to lie over it; the mark before
     the next stage stands as far from the date before it."""

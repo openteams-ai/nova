@@ -7,11 +7,14 @@ not run under the browser's virtual clock.
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import pytest
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from chrome_helper import app_css, chrome_json
 from nova.web import assets
+
+pytestmark = pytest.mark.integration   # a browser
 
 HEAD = "<!doctype html><meta charset=utf-8><style>" + app_css() + "</style>"
 JS = "<script>" + assets.JS.replace("</script", "<\\/script") + "</script>"

@@ -20,6 +20,8 @@ from nova import remarks
 from nova.web.server import App, make_handler
 from test_flow_details import firm  # noqa: F401 - the fixture: the trail outfitter, whose trip workflow has automations
 
+pytestmark = pytest.mark.integration   # a browser
+
 _KEYS = {"Enter": (13, "Enter", "\r"), "Tab": (9, "Tab", ""), "Escape": (27, "Escape", ""), "Delete": (46, "Delete", ""),
          "Backspace": (8, "Backspace", ""), "ArrowDown": (40, "ArrowDown", ""), "ArrowUp": (38, "ArrowUp", ""),
          " ": (32, "Space", " "), "a": (65, "KeyA", "a"), "z": (90, "KeyZ", "z")}

@@ -252,6 +252,7 @@ def test_what_only_a_workflow_makes_is_said_in_its_types_words_and_offered_to_no
         assert "/new" not in said and "Only the" not in said, who
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("who,sees", [("cara", ".btn.primary"), ("noor", 'a[href="/records/Member/omar"]')])
 def test_on_a_phone_the_words_and_the_button_fit_the_page(org, who, sees):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(org, dev=True)))

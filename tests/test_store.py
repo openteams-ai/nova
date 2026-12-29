@@ -191,6 +191,7 @@ def test_two_stores_on_one_database_both_write_and_the_track_never_forks(store):
     assert a.verify()["ok"]
 
 
+@pytest.mark.integration   # two processes on one database
 def test_two_processes_append_at_once_and_every_event_is_kept(store, tmp_path):
     """A second process (a CLI command) appends in batched transactions while this one appends one at a time."""
     import subprocess

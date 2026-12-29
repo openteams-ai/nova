@@ -390,6 +390,7 @@ def test_an_address_of_a_record_that_is_not_shown_is_refused_whatever_the_list_t
 
 # ------------------------------------------------------------------------------------------------ in the browser
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("more", [{}, {"order": "rank"}])
 def test_a_card_dropped_in_a_cut_column_goes_above_the_words_and_both_columns_keep_count(jobs, more):
     hub, made, _ = jobs
@@ -417,6 +418,7 @@ def test_a_card_dropped_in_a_cut_column_goes_above_the_words_and_both_columns_ke
     assert _listed(hub, again[1][2]) == _held(hub, lambda r: r["status"] == "doing")
 
 
+@pytest.mark.integration   # a browser
 def test_in_manual_order_a_card_placed_last_of_those_drawn_stays_above_the_words(jobs):
     hub, _, _ = jobs
     got = _in_chrome(_page(hub, limit=2, order="rank"), """
@@ -431,6 +433,7 @@ def test_in_manual_order_a_card_placed_last_of_those_drawn_stays_above_the_words
     assert _form(got["posted"][0])["after"] == got["after"]
 
 
+@pytest.mark.integration   # a browser
 def test_move_to_from_the_keyboard_and_a_refusal_put_the_words_back(jobs):
     hub, _, _ = jobs
     page = _page(hub, limit=2)
@@ -452,6 +455,7 @@ def test_move_to_from_the_keyboard_and_a_refusal_put_the_words_back(jobs):
     assert got["back"] == ["2 of 6", "2 of 4"] and got["home"] is True and got["last"] == "col-rest"
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [390, 1280])
 def test_the_words_are_read_at_any_width_and_the_link_says_which_column(jobs, width):
     hub, _, _ = jobs

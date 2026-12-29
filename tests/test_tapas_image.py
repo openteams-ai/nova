@@ -39,7 +39,8 @@ def _have_image() -> bool:
         return False
 
 
-pytestmark = pytest.mark.skipif(not _have_image(), reason=f"docker and the image {IMAGE} are needed")
+pytestmark = [pytest.mark.integration,   # docker
+              pytest.mark.skipif(not _have_image(), reason=f"docker and the image {IMAGE} are needed")]
 
 
 def _free_port() -> int:

@@ -6,6 +6,7 @@ The browser tests run the real script in a headless Chrome and are skipped witho
 is a plan as the planner writes one: a numbered list whose items hold bullets, bullets two levels down, a paragraph
 after a nested list, bold, code and addresses in the items."""
 
+import pytest
 import json
 import os
 import re
@@ -108,6 +109,7 @@ def _lines(md):
     return "\n".join(l.rstrip() for l in md.replace("\r\n", "\n").split("\n") if l.strip())
 
 
+@pytest.mark.integration   # a browser
 def test_the_editor_reads_nested_lists_as_the_server_does_and_writes_them_back_as_they_were():
     docs = NESTED + OTHER + [PLAN]
     script = """
@@ -131,6 +133,7 @@ def test_the_editor_reads_nested_lists_as_the_server_does_and_writes_them_back_a
         assert _lines(g["md"]) == _lines(d), d                                     # and as the text it was
 
 
+@pytest.mark.integration   # a browser
 def test_what_the_server_shows_written_back_and_shown_again_is_the_same_page():
     docs = NESTED + OTHER + [PLAN]
     served = [markup.render(d) for d in docs]
@@ -153,6 +156,7 @@ EDITOR = """
 """
 
 
+@pytest.mark.integration   # a browser
 def test_an_editor_nobody_touched_gives_the_text_back_unchanged_and_one_that_was_edited_keeps_the_nesting():
     a = assets
     script = """

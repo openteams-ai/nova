@@ -10,7 +10,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 CHART = ROOT / "deploy" / "helm" / "nova"
-pytestmark = pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")
+pytestmark = [pytest.mark.integration,   # helm
+              pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")]
 OUTSIDE = "http://searxng.search.svc:8080"
 
 

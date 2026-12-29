@@ -225,6 +225,7 @@ _FETCHES = """
 """
 
 
+@pytest.mark.integration   # a browser
 def test_the_script_keeps_a_limit_in_step_while_a_card_moves_and_drops_on_a_column_of_several_states(hub):
     """In a browser: a card moved into a column at its limit makes it "4 of 3" and over, and out again, "3 of 3"; a
     card dropped on a column of several states posts the move to the first of them it may move to by hand."""
@@ -264,6 +265,7 @@ def test_the_script_keeps_a_limit_in_step_while_a_card_moves_and_drops_on_a_colu
     assert got == ["3 of 3", False, "4 of 3", True, False, True, '["approved","cancelled"]', True, ["doing", "cancelled"]], got
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("states, opens_a_dialog", [(["done", "cancelled"], True), (["cancelled", "done"], False)])
 def test_a_drop_on_a_column_of_several_states_goes_to_the_first_it_may_reach_an_edge_opening_its_dialog(hub, states, opens_a_dialog):
     """A card in "open" may reach "done" by an edge of its workflow's open step (dropping there opens that edge's

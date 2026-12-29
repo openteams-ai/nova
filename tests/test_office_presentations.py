@@ -16,7 +16,8 @@ from nova import filetext
 from nova.integrations import convert
 
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
-pytestmark = pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
+pytestmark = [pytest.mark.integration,   # a real Collabora
+              pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")]
 
 EXTS = ["pptx", "ppt"]
 EMPTY = '<a:p><a:endParaRPr lang="en-US"/></a:p>'

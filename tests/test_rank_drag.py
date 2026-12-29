@@ -96,6 +96,7 @@ def until(h, box: str, order: list[str], d) -> None:
     assert shown(h, box) == order
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("window", SIZES, ids=["computer", "phone"])
 def test_a_row_dragged_between_two_others_goes_there_and_undo_puts_it_back(shelf, window):  # noqa: F811
     h, box, (a, b, dd, e) = shelf
@@ -116,6 +117,7 @@ def test_a_row_dragged_between_two_others_goes_there_and_undo_puts_it_back(shelf
     assert versions(h, e) == n and [ev["actor"] for ev in placed(h)] == ["rana"] * 3
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("window", SIZES, ids=["computer", "phone"])
 def test_alt_with_the_arrows_moves_a_row_up_and_down_and_the_focus_stays_on_it(shelf, window):  # noqa: F811
     h, box, _ = shelf
@@ -135,6 +137,7 @@ def test_alt_with_the_arrows_moves_a_row_up_and_down_and_the_focus_stays_on_it(s
     assert len(placed(h)) == 3
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("window", SIZES, ids=["computer", "phone"])
 def test_the_dialog_moves_a_row_up_and_down_for_those_who_cannot_drag(shelf, window):  # noqa: F811
     h, box, (a, *_) = shelf
@@ -150,6 +153,7 @@ def test_the_dialog_moves_a_row_up_and_down_for_those_who_cannot_drag(shelf, win
         assert d.run("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("window", SIZES, ids=["computer", "phone"])
 def test_a_row_dropped_between_two_of_another_folder_is_moved_there(shelf, window):  # noqa: F811
     h, box, (a, b, dd, e) = shelf
@@ -166,6 +170,7 @@ def test_a_row_dropped_between_two_of_another_folder_is_moved_there(shelf, windo
     assert shown(h, box) == ["One", "Alpha", "Bravo", "Delta"] and rank(h, one)
 
 
+@pytest.mark.integration   # a browser
 def test_what_the_server_refuses_is_said_and_the_row_goes_back(shelf):  # noqa: F811
     h, box, (a, b, dd, e) = shelf
     top = h.owner_chain(h.records.read(*a.split("/", 1)))[-1]
@@ -202,6 +207,7 @@ def bodies(got: dict) -> list[dict]:
     return [dict(urllib.parse.parse_qsl(p["body"])) for p in got["posted"]]
 
 
+@pytest.mark.integration   # a browser
 def test_several_rows_dropped_between_two_keep_the_order_they_had(shelf, server):  # noqa: F811
     h, box, (a, b, dd, e) = shelf
     tree = opened(tree_html(server, "rana", h))
@@ -216,6 +222,7 @@ def test_several_rows_dropped_between_two_keep_the_order_they_had(shelf, server)
     assert bodies(got) == [{"to": box, "before": a}, {"to": box, "after": b, "before": a}]
 
 
+@pytest.mark.integration   # a browser
 def test_a_row_only_put_in_order_says_it_is_not_moved_elsewhere_and_one_dropped_where_it_is_asks_nothing(dms, server):  # noqa: F811
     h = dms
     in_force(h, ERRAND, STAGE)
@@ -233,6 +240,7 @@ def test_a_row_only_put_in_order_says_it_is_not_moved_elsewhere_and_one_dropped_
     assert "put in order where it is" in got["no"] and got["asked"] == 0
 
 
+@pytest.mark.integration   # a browser
 def test_undo_of_a_move_out_of_a_list_by_title_does_not_put_that_list_in_order(shelf, server):  # noqa: F811
     h, box, (a, b, dd, e) = shelf
     top = h.owner_chain(h.records.read(*a.split("/", 1)))[-1]

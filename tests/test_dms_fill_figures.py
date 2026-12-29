@@ -658,6 +658,7 @@ def drawn_chart(hub, title: str) -> dict:
     return drawn
 
 
+@pytest.mark.integration   # a real Collabora
 def test_five_fills_in_a_row_with_a_real_collabora_keep_every_figure_as_it_was_placed(tree, monkeypatch):
     """A document is filled a few fields at a time. Undo: let Collabora write a document that shows figures and the print PNG
     comes back a third of its size, the caption's number loses its look, and this fails."""
@@ -705,6 +706,7 @@ def editor_save(hub, ref: str, find: str, type_instead: str) -> None:
         host.stop()
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_save_in_the_real_editor_leaves_figures_in_place_and_a_field_written_again_replaces_its_own(tree, monkeypatch):
     """A field inside a paragraph stays a rich-text field through the save, so it takes a figure again, and the save leaves
     the figures, their names and sources where they were. Undo: put a figure inside its field and the picture is pushed out
@@ -736,6 +738,7 @@ def test_a_save_in_the_real_editor_leaves_figures_in_place_and_a_field_written_a
     assert [e["tag"] for e in wf.sources(out)] == ["approach"] and words(inside(hub, out, "risks")) == "Words only."
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_real_collabora_saves_a_file_with_figures_and_keeps_their_sources(tree, monkeypatch):
     url = H.require_collabora()   # fails on CI when it does not answer, skips elsewhere
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", url)
@@ -769,6 +772,7 @@ def test_the_form_reads_a_field_s_words_without_its_figure_so_sending_it_back_ke
     assert set(sources(hub, data_of(hub, ref))) == {"approach"}
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_blank_filled_in_a_live_session_keeps_the_figure_after_it(hub, monkeypatch):
     """The agent fills the marked field of a document people have open (``Coedit.fill_blank``). Undo: put the figure inside
     its field and the session's write and save lose it."""

@@ -557,6 +557,7 @@ def test_the_form_says_how_long_a_field_s_words_are_against_its_limit(dms, fake)
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_a_real_collabora_keeps_the_comments_through_a_load_and_save_and_through_the_form(monkeypatch):
     """Collabora opens a noted Word file and workbook and writes them again with the comments and their authors; and the

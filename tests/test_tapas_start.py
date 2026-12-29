@@ -162,6 +162,7 @@ def _serves_the_seed(pod, monkeypatch, seen: dict):
     return look
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_seed_in_the_home_folder_is_loaded_into_an_empty_database_and_served(pod, monkeypatch):
     seen = {}
     pod.home.chmod(0o555)  # as a shared app's home is
@@ -181,6 +182,7 @@ def test_a_seed_in_the_home_folder_is_loaded_into_an_empty_database_and_served(p
     assert not pod.calls(pod.rclone_calls)
 
 
+@pytest.mark.integration   # the start script's processes on one database
 @pytest.mark.parametrize("seed", ["seeds/staging", "s3://nova-backups/seeds/staging/"])
 def test_a_database_that_is_not_empty_is_neither_fetched_for_nor_loaded(pod, seed):
     _database(pod.database)["of_its_own"].insert_one({"_id": "kept"})
@@ -194,6 +196,7 @@ def test_a_database_that_is_not_empty_is_neither_fetched_for_nor_loaded(pod, see
     assert _database(pod.database)["of_its_own"].find_one({"_id": "kept"})
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_seeded_database_is_started_again_as_it_is(pod):
     code, log = pod.start("seeds/staging", lambda env: None)
     assert code == 0 and SEEDED_LINE in log, log
@@ -203,6 +206,7 @@ def test_a_seeded_database_is_started_again_as_it_is(pod):
     assert _database(pod.database)["of_its_own"].find_one({"_id": "made-since"})
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_start_with_an_empty_database_gives_the_starting_state_and_no_demo_setting_is_read(pod, monkeypatch):
     """The overlay's definitions in force and nothing else: its groups and workflows, no people, no records. NOVA_DEMO is
     not read any more: set, it changes nothing."""
@@ -229,6 +233,7 @@ def test_a_start_with_an_empty_database_gives_the_starting_state_and_no_demo_set
     assert not any(seen["records"].values()), seen
 
 
+@pytest.mark.integration   # the start script's processes on one database
 @pytest.mark.parametrize("right", [True, False])
 def test_the_start_loads_only_the_seed_nova_seed_sha256_names(pod, right):
     pin = seedmod.pin_of(pod.home / "seeds" / "staging") if right else "0" * 64
@@ -240,6 +245,7 @@ def test_the_start_loads_only_the_seed_nova_seed_sha256_names(pod, right):
         assert _count(pod.database) == 0
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_changed_seed_stops_the_start(pod):
     events = pod.home / "seeds" / "staging" / "events.jsonl"
     events.write_text(events.read_text() + "\n")
@@ -249,6 +255,7 @@ def test_a_changed_seed_stops_the_start(pod):
     assert _count(pod.database) == 0
 
 
+@pytest.mark.integration   # the start script's processes on one database
 @pytest.mark.parametrize("seed,words", [("seeds/not-there", "there is no seed at {home}/seeds/not-there"),
                                         ("../home/seeds/staging", "it is a path inside the app's home folder"),
                                         ("{home}/seeds/staging", "it is a path inside the app's home folder")])
@@ -258,6 +265,7 @@ def test_a_missing_or_outside_seed_stops_the_start(pod, seed, words):
     assert "starting nova" not in log and _count(pod.database) == 0
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_load_that_does_not_verify_leaves_the_database_empty(pod, monkeypatch):
     """A failure after ``seed load`` has put everything in (here: the state folder holds another track's anchors)."""
     other = pod.top / "state-other"
@@ -272,6 +280,7 @@ def test_a_load_that_does_not_verify_leaves_the_database_empty(pod, monkeypatch)
     assert _count(pod.database) == 0
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_seed_folder_in_a_bucket_is_fetched_loaded_and_removed(pod):
     shutil.copytree(pod.seeded["seed"], pod.bucket / "nova-backups" / "seeds" / "staging")
     left = pod.scratch / "seed" / "staging"   # a download an earlier, failed start left
@@ -292,6 +301,7 @@ def test_a_seed_folder_in_a_bucket_is_fetched_loaded_and_removed(pod):
     assert KEY_SECRET not in log and KEY_ID not in log
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_single_file_in_a_bucket_is_fetched_and_handed_to_seed_load(pod):
     (pod.bucket / "nova-backups" / "seeds").mkdir(parents=True)
     (pod.bucket / "nova-backups" / "seeds" / "staging.h5").write_bytes(b"one file")
@@ -306,6 +316,7 @@ def test_a_single_file_in_a_bucket_is_fetched_and_handed_to_seed_load(pod):
     assert json.loads(pod.calls(pod.rclone_calls)[0])["argv"][0] == "copyto"
 
 
+@pytest.mark.integration   # the start script's processes on one database
 @pytest.mark.parametrize("seed,words", [
     ("s3://nova-backups/seeds/nothing", "the seed could not be fetched from s3://nova-backups/seeds/nothing"),
     ("s3://nova-backups/seeds/nothing/", "there is no seed at s3://nova-backups/seeds/nothing/"),
@@ -319,6 +330,7 @@ def test_a_fetch_that_fails_stops_the_start_in_words(pod, seed, words):
     assert _count(pod.database) == 0 and KEY_SECRET not in log
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_bucket_needs_its_key_pair(pod):
     code, log = pod.start("s3://nova-backups/seeds/staging/", NOVA_BACKUP_S3_SECRET="")
     assert code != 0 and "are not both set" in log and not pod.calls(pod.rclone_calls), log
@@ -367,6 +379,7 @@ def test_a_database_is_emptied_without_dropping_it(seeded, monkeypatch):  # noqa
         assert cli._is_empty(store) and store.db["locks"].find_one({"_id": "another"})
 
 
+@pytest.mark.integration   # the start script's processes on one database
 @pytest.mark.parametrize("mark,left", [("this start's", 0), ("another's", 1), ("none", 1)])
 def test_after_a_load_that_was_killed_only_what_it_put_there_is_taken_out(seeded, monkeypatch, tmp_path, mark, left):  # noqa: F811
     """A ``seed load`` that could not undo itself leaves its mark and documents behind; without this start's mark,
@@ -392,6 +405,7 @@ os.kill(os.getpid(), 9)
     assert _database(name)["locks"].count_documents({"_id": "seed-load"}) == (1 if mark == "another's" else 0)
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_the_start_links_the_named_owner_and_leaves_names_alone_without_one(pod):
     owner = "new-owner-1a2b3c4d"
     code, log = pod.start("seeds/staging", lambda env: None, NOVA_SEED_OWNER="rana", NOVA_TAPAS_OWNER=owner)
@@ -401,6 +415,7 @@ def test_the_start_links_the_named_owner_and_leaves_names_alone_without_one(pod)
     assert f"seed load {pod.home}/seeds/staging --sha256 {pin} --owner=rana" in pod.calls(pod.nova_calls)
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_seed_owner_without_a_tapas_owner_stops_the_start_with_the_database_empty(pod):
     code, log = pod.start("seeds/staging", NOVA_SEED_OWNER="rana")
     assert code != 0 and "NOVA_SEED_OWNER is set and NOVA_TAPAS_OWNER is not" in log, log
@@ -408,6 +423,7 @@ def test_a_seed_owner_without_a_tapas_owner_stops_the_start_with_the_database_em
     assert not [c for c in pod.calls(pod.nova_calls) if c.startswith("seed")]
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_the_start_makes_the_owner_a_member_of_their_own_when_asked(pod):
     owner = "new-owner-1a2b3c4d"
     code, log = pod.start("seeds/staging", lambda env: None, NOVA_SEED_NEW_OWNER="1", NOVA_TAPAS_OWNER=owner)
@@ -418,6 +434,7 @@ def test_the_start_makes_the_owner_a_member_of_their_own_when_asked(pod):
     assert [c for c in pod.calls(pod.nova_calls) if c.startswith("seed load") and c.endswith(" --new-owner")]
 
 
+@pytest.mark.integration   # the start script's processes on one database
 @pytest.mark.parametrize("settings,words", [
     ({"NOVA_SEED_NEW_OWNER": "1"}, "NOVA_SEED_NEW_OWNER is set and NOVA_TAPAS_OWNER is not"),
     ({"NOVA_SEED_NEW_OWNER": "1", "NOVA_SEED_OWNER": "rana", "NOVA_TAPAS_OWNER": "new-owner-1a2b3c4d"},
@@ -430,6 +447,7 @@ def test_owner_settings_that_make_no_sense_stop_the_start_before_the_seed_is_rea
     assert not [c for c in pod.calls(pod.nova_calls) if c.startswith("seed")]
 
 
+@pytest.mark.integration   # the start script's processes on one database
 def test_a_seed_owner_who_is_not_there_stops_the_start_with_the_database_empty(pod):
     code, log = pod.start("seeds/staging", NOVA_SEED_OWNER="nobody-here", NOVA_TAPAS_OWNER="new-owner-1a2b3c4d")
     assert code != 0 and "has no member 'nobody-here'" in log, log

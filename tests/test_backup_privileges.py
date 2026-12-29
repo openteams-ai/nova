@@ -12,6 +12,8 @@ from conftest import workshop_overlay
 from nova import cli
 from nova.hub import Hub
 
+pytestmark = pytest.mark.integration   # docker
+
 
 @pytest.fixture(scope="module")
 def server():

@@ -763,6 +763,7 @@ def test_an_agent_in_the_group_supplies_the_values_and_its_answer_is_held_to_the
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 @pytest.mark.parametrize("stats", [True, False], ids=["a Word file", "a file without page counts"])
 def test_a_real_collabora_fills_the_template_and_the_words_read_back(monkeypatch, stats):
@@ -786,6 +787,7 @@ def test_a_real_collabora_fills_the_template_and_the_words_read_back(monkeypatch
     assert document_xml(filled).count("showingPlcHdr") == 2  # the picture and the check box are left as they were
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 @pytest.mark.parametrize("stats", [True, False], ids=["a Word file", "a file without page counts"])
 def test_a_real_collabora_fills_a_dotx_with_a_line_break_and_several_paragraphs(lib, monkeypatch, stats):

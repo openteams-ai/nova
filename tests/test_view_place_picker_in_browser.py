@@ -14,6 +14,8 @@ from nova.web.server import App, make_handler
 from test_view_editor_in_browser import PAGE_JS
 from yardspace import basins
 
+pytestmark = pytest.mark.integration   # a browser
+
 ADD = """
   document.querySelector('#dz-palette [data-kind="table"]').click();
   pick([...document.querySelectorAll("#dz-panel select")].find((s) => [...s.options].some((o) => o.value === TYPE)), TYPE);

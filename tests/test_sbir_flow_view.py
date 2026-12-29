@@ -6,6 +6,8 @@ import pytest
 from builders.sbir import sbir_org
 from test_flow_view_in_browser import SIZES, drawn_clear_with_its_ways_back, every_stop_is_reached_on_a_phone, read_stage_by_stage
 
+pytestmark = pytest.mark.integration   # a browser
+
 WORKFLOW = "sbir-submission"
 
 

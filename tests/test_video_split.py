@@ -159,6 +159,7 @@ const sw = (color) => { const c = document.createElement('canvas'); c.width = la
 </script>"""
 
 
+@pytest.mark.integration   # a browser
 def test_the_joined_frame_has_each_page_on_its_side_a_divider_and_names():
     doc = PAGE % ((VIDEOS / "pipeline" / "split.js").read_text(), json.dumps(SP.layout()))
     got = chrome_json(doc=doc, budget=5000)

@@ -1,5 +1,6 @@
 """The action editor in headless Chrome, with the real page, the vendored CodeMirror and a real hub behind it (#28, Phase C2):
 autocomplete offers a field name of the record type, and Check marks a bad line. Goes through tests/chrome_helper.py."""
+import pytest
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -7,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from chrome_helper import chrome_json
 from conftest import M
 from nova.web.server import App
+
+pytestmark = pytest.mark.integration   # a browser
 
 DRIVER = """<pre id="out"></pre><script>
 window.addEventListener("load", async () => {

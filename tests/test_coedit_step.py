@@ -113,6 +113,7 @@ def status(hub, ref):
     return hub.records.read(*ref.split("/", 1))["status"]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_move_into_the_state_gives_the_agent_a_tracked_edit_a_version_by_it_and_a_comment(ed):
     hub, w, ref = ed
     install(hub)
@@ -137,6 +138,7 @@ def test_a_move_into_the_state_gives_the_agent_a_tracked_edit_a_version_by_it_an
     assert hub.db.mentions.get(mention["id"])["answered"] and status(hub, ref) == "draft"
 
 
+@pytest.mark.integration   # a real Collabora
 def test_the_move_is_made_before_the_agent_works_and_a_failed_edit_never_undoes_it(ed):
     hub, w, ref = ed
     install(hub)
@@ -153,6 +155,7 @@ def test_the_move_is_made_before_the_agent_works_and_a_failed_edit_never_undoes_
     assert hub.engine.run(run["id"])["status"] == "completed"
 
 
+@pytest.mark.integration   # a real Collabora
 def test_an_edit_for_a_document_in_force_is_refused_and_told(ed):
     hub, w, ref = ed
     install(hub)
@@ -168,6 +171,7 @@ def test_an_edit_for_a_document_in_force_is_refused_and_told(ed):
     assert hub.engine.run(run["id"])["status"] == "completed"
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_mover_who_may_not_edit_the_draft_cannot_give_the_agent_work(ed):
     hub, w, ref = ed
     install(hub)
@@ -182,6 +186,7 @@ def test_a_mover_who_may_not_edit_the_draft_cannot_give_the_agent_work(ed):
     assert events(hub, "coedit.refused")
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_web_agent_is_not_asked_and_the_record_says_so(ed):
     hub, w, ref = ed
     install(hub)
@@ -199,6 +204,7 @@ def test_a_web_agent_is_not_asked_and_the_record_says_so(ed):
     assert len(versions(hub, ref)) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 def test_an_agent_that_is_not_active_or_not_there_is_not_asked(ed):
     hub, w, ref = ed
     install(hub, agent="nobody-here")
@@ -209,6 +215,7 @@ def test_an_agent_that_is_not_active_or_not_there_is_not_asked(ed):
     assert [e["data"]["agent"] for e in events(hub, "coedit.refused")] == ["nobody-here"]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_bad_plan_goes_back_once_and_the_second_makes_the_record_say_it_could_not(ed):
     hub, w, ref = ed
     install(hub)
@@ -222,6 +229,7 @@ def test_a_bad_plan_goes_back_once_and_the_second_makes_the_record_say_it_could_
     assert len(versions(hub, ref)) == 1 and hub.engine.run(run["id"])["status"] == "completed"
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_plan_corrected_after_one_bad_try_is_made(ed):
     hub, w, ref = ed
     install(hub)
@@ -230,6 +238,7 @@ def test_a_plan_corrected_after_one_bad_try_is_made(ed):
     assert versions(hub, ref)[-1]["actor"] == AGENT and "<w:del" in docx_parts(hub, ref)["word/document.xml"]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_an_agent_that_sends_no_plan_leaves_the_document_and_the_record_says_in_novas_words(ed):
     hub, w, ref = ed
     install(hub)
@@ -240,6 +249,7 @@ def test_an_agent_that_sends_no_plan_leaves_the_document_and_the_record_says_in_
     assert len(versions(hub, ref)) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_plan_that_never_fit_is_refused_in_words_with_its_reason_not_as_no_plan(ed):
     hub, w, ref = ed
     install(hub)
@@ -268,6 +278,7 @@ def test_why_no_edit_was_made_is_the_last_plans_reason_or_what_stopped_the_readi
     assert why(got(read, read, stopped="refused")) == "a read I asked for was refused, so I made no edit plan."
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_step_asks_the_agent_once(ed):
     hub, w, ref = ed
     install(hub)
@@ -280,6 +291,7 @@ def test_a_step_asks_the_agent_once(ed):
     assert len(list(hub.db.mentions.find({"step.run": run["id"]}))) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 def test_the_action_is_declared_with_its_parameters_and_refuses_a_workflow_that_leaves_one_out(ed):
     hub, w, ref = ed
     from nova import workflows as wfmod
@@ -290,6 +302,7 @@ def test_the_action_is_declared_with_its_parameters_and_refuses_a_workflow_that_
     assert "instructions" in " ".join(exc.value.problems)
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_state_no_person_entered_gives_the_agent_no_work(ed):
     hub, w, ref = ed
     install(hub)

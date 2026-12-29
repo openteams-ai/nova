@@ -112,6 +112,7 @@ def test_a_move_by_hand_the_record_is_not_ready_for_is_greyed_only_for_who_may_m
     assert buttons(part) == [("Build it", False, True)] and "Build it: it has no sail yet." in part and "Nothing is waiting" not in part
 
 
+@pytest.mark.integration   # a browser
 def test_the_strip_reads_on_a_desktop_and_a_phone_and_keeps_to_the_tokens(notes_doc, site):  # noqa: F811
     hub, where = notes_doc
     at = ref(doc(hub, "sam", "Field notes", where))

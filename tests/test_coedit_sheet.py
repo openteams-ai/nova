@@ -182,6 +182,7 @@ def test_a_report_says_what_a_set_step_asked_and_that_a_cell_carries_its_comment
 
 
 # ------------------------------------------------------------------------------------------------ the edit
+@pytest.mark.integration   # a real Collabora
 def test_an_agent_sets_cells_and_each_carries_a_comment_in_its_name_and_the_version_is_its_own(stage_book):
     hub, w, host, ref, row = stage_book
     res = ce.Coedit(w).edit(row["id"], sets({"cell": "B2", "value": 99, "sheet": "Budget", "why": "The new quote."},
@@ -204,6 +205,7 @@ def test_an_agent_sets_cells_and_each_carries_a_comment_in_its_name_and_the_vers
     assert [(e["data"]["mention"], e["data"]["version"]) for e in events(hub, "coedit.saved")] == [(row["id"], 2)]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_cell_that_was_empty_is_set(stage_book):
     hub, w, host, ref, row = stage_book
     res = ce.Coedit(w).edit(row["id"], sets({"cell": "D2", "value": "late", "sheet": "Budget"}))
@@ -211,6 +213,7 @@ def test_a_cell_that_was_empty_is_set(stage_book):
     assert notes(hub, ref)[0][2] == "Was empty, now \u201clate\u201d."
 
 
+@pytest.mark.integration   # a real Collabora
 def test_steps_that_cannot_be_made_are_reported_with_the_cell_as_it_was_and_the_rest_are_kept(stage_book):
     hub, w, host, ref, row = stage_book
     res = ce.Coedit(w).edit(row["id"], sets(
@@ -234,6 +237,7 @@ def test_steps_that_cannot_be_made_are_reported_with_the_cell_as_it_was_and_the_
     assert [e["data"]["applied"] for e in events(hub, "coedit.step")] == [s["applied"] for s in res["steps"]]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_plan_that_sets_nothing_saves_nothing(stage_book):
     hub, w, host, ref, row = stage_book
     res = ce.Coedit(w).edit(row["id"], sets({"cell": "B2", "value": "12", "sheet": "Budget"}, {"cell": "B4", "value": "1", "sheet": "Budget"}))
@@ -241,6 +245,7 @@ def test_a_plan_that_sets_nothing_saves_nothing(stage_book):
     assert not events(hub, "coedit.saved")
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_cell_that_has_a_comment_already_is_not_changed(stage_book, monkeypatch):
     """The editor takes no second comment on a cell, so a second step on the cell (here) is reported, and nothing it would have
     changed is changed."""
@@ -251,6 +256,7 @@ def test_a_cell_that_has_a_comment_already_is_not_changed(stage_book, monkeypatc
     assert cells(hub, ref)[("Budget", "B2")] == "13" and len(notes(hub, ref)) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_workbook_does_not_wait_for_track_changes_which_calc_never_tells(stage_book, monkeypatch):
     hub, w, host, ref, row = stage_book
     waited = []
@@ -263,6 +269,7 @@ def test_a_workbook_does_not_wait_for_track_changes_which_calc_never_tells(stage
     assert "the state of track changes" in waited
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_text_step_is_not_made_in_a_workbook_nor_a_set_step_in_a_document(stage_book):
     hub, w, host, ref, row = stage_book
     res = ce.Coedit(w).edit(row["id"], {"steps": [{"op": "replace", "find": "Paper", "with": "Card"}, {"op": "add_row", "after": "Ink", "cells": ["x"]}]})
@@ -281,6 +288,7 @@ class Switch(ce.Coedit):
         return got
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_switched_off_agent_stops_and_its_cell_and_comment_are_taken_back(stage_book):
     hub, w, host, ref, row = stage_book
     person = view(w, hub, ref)                                               # a person's session is open
@@ -295,6 +303,7 @@ def test_a_switched_off_agent_stops_and_its_cell_and_comment_are_taken_back(stag
         person.leave()
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_person_with_the_workbook_open_is_told_of_the_agents_comment(stage_book):
     hub, w, host, ref, row = stage_book
     person = view(w, hub, ref)
@@ -308,6 +317,7 @@ def test_a_person_with_the_workbook_open_is_told_of_the_agents_comment(stage_boo
         person.leave()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("n", [1, 2])
 def test_the_edit_that_runs_out_of_time_stops_the_same_way(stage_book, n):
     """The time runs out after the first step; with a second step it is found at the next reply, with one it is found before the save."""
@@ -325,6 +335,7 @@ def test_the_edit_that_runs_out_of_time_stops_the_same_way(stage_book, n):
 
 
 # ------------------------------------------------------------------------------------------------ who may, and the mention
+@pytest.mark.integration   # a real Collabora
 def test_a_workbook_is_offered_for_an_edit_like_a_document_and_another_kind_of_file_is_not(stage_book):
     hub, w, host, ref, row = stage_book
     assert ce.Coedit(w).offer(row["id"]) == ""
@@ -334,6 +345,7 @@ def test_a_workbook_is_offered_for_an_edit_like_a_document_and_another_kind_of_f
     assert "not a text document or a workbook" in ce.Coedit(w).offer(asked(hub, deck)["id"])
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_mention_on_a_workbook_is_answered_with_set_steps_through_edit_file(stage_book):
     hub, w, host, ref, row = stage_book
     hub.editor = w

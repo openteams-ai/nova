@@ -137,6 +137,7 @@ def test_where_the_organization_keeps_no_such_records_a_member_still_has_their_p
     assert 'href="/team/bo"' in main(get(app, "una", "/team")[2])
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [1440, 390])
 def test_a_persons_page_and_the_team_do_not_scroll_sideways(hub, width):
     from test_settings_column import OVER, tab

@@ -1,6 +1,7 @@
 """The settings' second column (#588): what the open setting holds, beside its page, with the open one lit, what waits for approval
 marked, and only what the person may open; and in headless Chrome, the box that filters it by keyboard, and each column staying
 where it was scrolled when another thing is opened."""
+import pytest
 import html
 import json
 import re
@@ -118,6 +119,7 @@ KEYS = """const box = document.querySelector(".set-find input"), press = (el, ke
   const shown = () => [...document.querySelectorAll(".set-nav li a")].filter((a) => a.offsetParent).map((a) => a.querySelector(".set-t").textContent);"""
 
 
+@pytest.mark.integration   # a browser
 def test_the_box_filters_the_column_by_keyboard_alone(hub):
     with tab(hub, "/workflows", 1440) as (run, go):
         got = run("(() => {" + KEYS + """
@@ -149,6 +151,7 @@ AT = """(() => { const at = (id) => document.getElementById(id), b = (el) => el.
            lit: on && [on.textContent, b(on).top >= box.bottom && b(on).bottom <= b(nav).bottom] }; })()"""
 
 
+@pytest.mark.integration   # a browser
 def test_each_column_stays_where_it_was_scrolled_when_another_is_opened(hub):
     click = lambda href: f"document.querySelector('.shell a[href=\"{href}\"]').click()"
     with tab(hub, "/team", 1440, 500) as (run, go):
@@ -163,6 +166,7 @@ def test_each_column_stays_where_it_was_scrolled_when_another_is_opened(hub):
         assert got["lit"] == ["Amara Okafor", True] and got["nav"] < 150
 
 
+@pytest.mark.integration   # a browser
 def test_the_column_folds_apart_from_the_works_navigator_and_is_a_button_on_a_phone(hub):
     state = """(() => { const n = document.getElementById("subnav"), b = document.querySelector(".pane-toggle[data-col=nav]");
       return [Math.round(n.getBoundingClientRect().width), !!n.querySelector("li a").offsetParent, b.getAttribute("aria-label"),

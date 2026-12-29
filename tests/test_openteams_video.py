@@ -293,6 +293,7 @@ def test_everything_in_the_video_s_fixtures_says_it_is_invented():
 
 
 # ------------------------------------------------------------------------------------------------------------ the story
+@pytest.mark.integration   # a process of its own on the database
 def test_every_step_of_the_story_finds_its_place_on_today_s_pages(kit, filmed):
     directions, walk = filmed
     for n in range(4, 14):

@@ -251,6 +251,7 @@ def test_only_the_copy_that_is_sent_is_given_the_paragraph(fake):
     assert filetext.text_of(data, "a.docx", "application/msword") == "Spade" and len(f.requests) == 3   # Nova reads a .docx itself, whatever it is said to be
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_a_real_collabora_makes_text_of_a_word_file_that_ends_in_a_table():
     """Sent as it is, this one never comes back (CODE 26.04.5.2 and 26.04.7.1; only the conversion to text does that)."""

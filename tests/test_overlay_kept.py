@@ -260,6 +260,7 @@ def _open_at_once(state, start, out):
         out.put(repr(exc))
 
 
+@pytest.mark.integration   # several processes on one database
 def test_processes_opening_a_database_with_no_copy_at_once_keep_one(tmp_path, monkeypatch):
     copy, state = workshop_overlay(tmp_path / "shop"), tmp_path / "state"
     hub = Hub(state, pack=copy)

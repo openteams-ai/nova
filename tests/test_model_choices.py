@@ -330,6 +330,7 @@ return {groups, before, asked, after: {hidden: note().hidden}};
 """
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_the_select_has_the_hosted_group_and_picking_a_model_to_ask_for_says_where_work_goes(
         hub, server, api, allowed):
     allowed(OPUS, HAIKU)

@@ -3,11 +3,14 @@ typed nothing into closes silently; a refusal that holds their typing, and typin
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import pytest
 import json
 
 from chrome_helper import chrome_json
 from conftest import UNTIL_JS
 from nova.web import assets
+
+pytestmark = pytest.mark.integration   # a browser
 
 FORM = ('<main><h1>Move</h1><div data-modal-body><form method="post" action="/move">{alert}'
         '<textarea name="note">{note}</textarea></form></div></main>')

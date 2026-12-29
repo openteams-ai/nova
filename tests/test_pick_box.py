@@ -183,6 +183,7 @@ def test_a_record_chosen_is_kept_in_the_agent_s_profile_and_the_form_takes_it_aw
 
 
 # ------------------------------------------------------------------------------------------------------------ in a browser
+@pytest.mark.integration   # a browser
 def test_on_the_agent_s_page_typing_filters_choosing_adds_a_chip_and_the_form_posts_what_ticking_posts(firm):  # noqa: F811
     titles = firm.skill_choices()
     brief, fill = titles["station-brief"], titles["station-fill"]
@@ -213,6 +214,7 @@ def test_on_the_agent_s_page_typing_filters_choosing_adds_a_chip_and_the_form_po
         assert rows(page, SKILLS) == [] and "Nothing found." in page.run(f"document.querySelector({json.dumps(SKILLS + ' [role=listbox]')}).textContent")
 
 
+@pytest.mark.integration   # a browser
 def test_a_type_in_use_and_a_whole_space_are_chosen_for_an_agent_s_answers_and_proposed(firm):  # noqa: F811
     ref = space(firm)
     with opened(firm, TEAM) as page:
@@ -242,6 +244,7 @@ def test_a_type_in_use_and_a_whole_space_are_chosen_for_an_agent_s_answers_and_p
     assert firm.agent_profile_proposal(AGENT)["profile"]["answer_sources"] == ["type:Document@in_use", f"tree:{ref}"]
 
 
+@pytest.mark.integration   # a browser
 def test_a_frame_is_searched_for_and_given_at_the_version_chosen(yard, registry):  # noqa: F811
     hub = yard[0]
     everyone(hub, "house-words@1")
@@ -268,6 +271,7 @@ def work(page, wid):
     return next(w for s in model(page)["state"] for w in s.get("work", []) if w["id"] == wid)
 
 
+@pytest.mark.integration   # a browser
 def test_in_the_workflow_editor_a_skill_and_what_the_work_reads_are_searched_for_and_kept_as_the_definition_keeps_them(firm):  # noqa: F811
     ref, fill = space(firm), firm.skill_choices()["station-fill"]
     with editing(firm, "/workflows/station-brief/edit", "sophie") as page:
@@ -317,6 +321,7 @@ def test_in_the_workflow_editor_a_skill_and_what_the_work_reads_are_searched_for
         assert {k: v for k, v in work(page, "review").items() if k != "context"} == {**before, "skill": "station-fill"}
 
 
+@pytest.mark.integration   # a browser
 def test_a_decision_is_offered_no_records_and_a_problem_in_what_it_searches_leads_to_the_box(firm):  # noqa: F811
     with editing(firm, "/workflows/station-brief/edit", "sophie") as page:
         page.click(pick("work:drafting:review"))
@@ -338,6 +343,7 @@ def test_a_decision_is_offered_no_records_and_a_problem_in_what_it_searches_lead
         page.until(f"!({about})")
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("path, shows, who", [(lambda h: "/records/" + space(h), ".otree .ot-pick", "priya"),   # a side tree's rows to select
                                               (lambda h: "/workflows/dms-document", ".ng [data-pick]", "sophie")])   # a diagram's parts
 def test_what_else_a_page_lets_a_person_pick_is_not_made_a_search(firm, path, shows, who):

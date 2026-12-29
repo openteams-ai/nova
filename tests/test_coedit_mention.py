@@ -19,6 +19,8 @@ from nova.mentions import mentions_of
 
 from test_coedit import AGENT, DOCX, NEW, OLD, PERSON, TEXT, asked, add_row, docx_parts, events, replace, stage, stage_grid, table_rows, versions  # noqa: F401 - stage, stage_grid are fixtures
 
+pytestmark = pytest.mark.integration   # a real Collabora
+
 
 @pytest.fixture
 def ed(stage):

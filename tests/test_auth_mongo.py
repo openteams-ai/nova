@@ -1,8 +1,11 @@
 """The throwaway MongoDB (tests/auth_mongo.py) leaves nothing behind on the machine."""
 
+import pytest
 import json
 
 from auth_mongo import auth_mongo, docker
+
+pytestmark = pytest.mark.integration   # docker
 
 
 def test_the_throwaway_server_takes_its_volumes_with_it():

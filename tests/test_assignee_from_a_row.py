@@ -55,6 +55,7 @@ def test_where_a_field_says_who_has_it_only_who_may_change_that_field_is_offered
     assert [who for who in ("una", "bo", "mel") if link(get(app, hub, who, f"/records/{ids['Harbour']}")[1], tar)] == ["una", "mel"]
 
 
+@pytest.mark.integration   # a browser
 def test_in_the_browser_the_dialog_gives_it_and_the_page_is_as_it_was(yard):  # noqa: F811
     hub, ids = yard
     row = f'#under a[href^="/records/{ids["Paint the bollards"]}/assign"]'

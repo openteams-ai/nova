@@ -179,6 +179,7 @@ def test_the_fields_are_on_tabs_and_every_field_shown_before_is_still_shown(draf
     assert sorted(x for _, labels in got for x in labels) == sorted({x for _, labels in got for x in labels})      # each once
 
 
+@pytest.mark.integration   # a browser
 def test_all_nine_tabs_of_a_submission_fit_a_phone(drafting):
     """Each tab can be seen and none makes the page wider than the screen. (Undo: ``nav.tabs`` with no ``flex-wrap``.)"""
     h = drafting

@@ -9,6 +9,8 @@ from test_picture_widget import Boards
 from test_pictures_in_browser import DRAWN, UNTIL, opened
 from yard_world import at
 
+pytestmark = pytest.mark.integration   # a browser
+
 
 @pytest.fixture
 def boards(hub):

@@ -142,6 +142,7 @@ def refused(hub, w, row, text):
     return exc.value
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_document_in_force_is_not_edited_and_nothing_is_joined(stage):
     hub, w, host, ref, _ = stage
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control", "status": "active"}
@@ -152,6 +153,7 @@ def test_a_document_in_force_is_not_edited_and_nothing_is_joined(stage):
     assert not list(w.db.find({"ref": rel})) and len(versions(hub, rel)) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_comment_by_someone_who_may_not_edit_the_draft_cannot_ask_an_agent_to(stage):
     hub, w, host, ref, _ = stage
     assert hub.edit_by_refusal(M(hub, "jo"), hub.record_type("Document"), ref, hub.records.read(*ref.split("/", 1)))  # jo may only comment
@@ -160,12 +162,14 @@ def test_a_comment_by_someone_who_may_not_edit_the_draft_cannot_ask_an_agent_to(
     assert len(versions(hub, ref)) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 def test_an_agents_comment_gives_it_no_work_and_a_closed_mention_asks_nothing(stage):
     hub, w, host, ref, row = stage
     hub.db.mentions.update({"_id": row["id"]}, {"$set": {"answered": True}})
     refused(hub, w, row, "closed")
 
 
+@pytest.mark.integration   # a real Collabora
 def test_an_agent_has_no_standing_write_access_without_a_comment(stage):
     hub, w, host, ref, row = stage
     agent, rec = M(hub, AGENT), hub.read_record(M(hub, PERSON), ref)
@@ -176,6 +180,7 @@ def test_an_agent_has_no_standing_write_access_without_a_comment(stage):
 
 
 # ------------------------------------------------------------------------------------------------ the edit
+@pytest.mark.integration   # a real Collabora
 def test_an_agent_replaces_words_as_a_tracked_change_and_the_version_is_its_own(stage):
     hub, w, host, ref, row = stage
     res = ce.Coedit(w).edit(row["id"], {"steps": [replace(), {"op": "insert", "after": "front desk", "text": " (main)"},
@@ -203,6 +208,7 @@ def test_an_agent_replaces_words_as_a_tracked_change_and_the_version_is_its_own(
     assert name in (last.get("comment") or "") or AGENT in (last.get("authors") or [])
 
 
+@pytest.mark.integration   # a real Collabora
 def test_the_agents_token_is_for_one_edit_and_ends_with_it(stage, monkeypatch):
     hub, w, host, ref, row = stage
     issued = []
@@ -219,6 +225,7 @@ def test_the_agents_token_is_for_one_edit_and_ends_with_it(stage, monkeypatch):
     assert w.verify(token, "another-file") is None        # and it was never for another file
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_seat_that_has_left_releases_its_lock_and_does_nothing_else(stage):
     """Collabora unlocks with the seat's token after the seat has left, when the edit is over. Refused, the lock would stand and
     the next seat would be given the file read only. Undo: drop the ``UNLOCK`` answer in ``Wopi._seat_gone`` and this fails."""
@@ -256,6 +263,7 @@ def test_a_seat_that_has_left_releases_its_lock_and_does_nothing_else(stage):
     assert len(versions(hub, ref)) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("ends", ["nothing applied", "switched off"])
 def test_an_edit_that_saved_nothing_leaves_the_file_free_for_the_next_person(stage, ends):
     """The seat leaves a session it has changed (track changes on and off, steps undone) and nobody else is in: Collabora saves it
@@ -279,6 +287,7 @@ def test_an_edit_that_saved_nothing_leaves_the_file_free_for_the_next_person(sta
     assert OLD in text and track is False and len(versions(hub, ref)) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_step_that_does_not_match_is_reported_and_not_guessed(stage):
     hub, w, host, ref, row = stage
     steps = [replace("approve every request within a week", "x"), replace(), {"op": "insert", "after": "Visitors", "text": "!"},
@@ -292,6 +301,7 @@ def test_a_step_that_does_not_match_is_reported_and_not_guessed(stage):
     assert [e["data"]["applied"] for e in events(hub, "coedit.step")] == [False, True, False, False]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_plan_that_applies_nothing_saves_nothing_and_makes_no_version(stage):
     hub, w, host, ref, row = stage
     res = ce.Coedit(w).edit(row["id"], {"steps": [replace("nothing like this", "x")]})
@@ -299,6 +309,7 @@ def test_a_plan_that_applies_nothing_saves_nothing_and_makes_no_version(stage):
     assert not events(hub, "coedit.saved")
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_passage_is_found_only_as_written(stage):
     hub, w, host, ref, row = stage
     res = ce.Coedit(w).edit(row["id"], {"steps": [replace("Duty Manager", "x"), replace("duty manager", "Duty Manager")]})
@@ -329,6 +340,7 @@ def words_now(w, hub, ref):
         sock.leave()
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_switched_off_agent_stops_at_the_next_check_and_what_it_made_is_taken_back(stage):
     hub, w, host, ref, row = stage
     person = ce.CoolSocket(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=time.monotonic() + 120)
@@ -348,6 +360,7 @@ def test_a_switched_off_agent_stops_at_the_next_check_and_what_it_made_is_taken_
         person.leave()
 
 
+@pytest.mark.integration   # a real Collabora
 def test_an_edit_that_runs_out_of_time_stops_the_same_way(stage):
     hub, w, host, ref, row = stage
     class Slow(ce.Coedit):
@@ -405,6 +418,7 @@ def open_person(hub, w, ref, turn_track_on=False):
     return sock
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("was", [False, True])
 def test_track_changes_are_put_back_as_they_were(stage, was):
     hub, w, host, ref, row = stage
@@ -418,6 +432,7 @@ def test_track_changes_are_put_back_as_they_were(stage, was):
         person.leave()
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_person_with_the_file_open_sees_the_agents_change_arrive_and_the_saved_file_names_the_agent(stage):
     """The spike's scene: a person's browser has the draft open, the agent joins, and the person's view is told of the tracked
     change and the comment; the saved file holds both, by the agent."""
@@ -479,6 +494,7 @@ def table_rows(hub, ref):
     return out
 
 
+@pytest.mark.integration   # a real Collabora
 def test_an_agent_adds_rows_to_a_table_as_tracked_changes(stage_grid):
     hub, w, host, ref, row = stage_grid
     res = ce.Coedit(w).edit(row["id"], {"steps": [add_row("Build alpha", "Docs", "Cy", "July"),
@@ -492,6 +508,7 @@ def test_an_agent_adds_rows_to_a_table_as_tracked_changes(stage_grid):
     assert [(e["data"]["op"], e["data"]["applied"]) for e in events(hub, "coedit.step")] == [("add_row", True)] * 3
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_row_after_words_outside_a_table_is_not_applied_and_the_document_is_as_it_was(stage_grid):
     hub, w, host, ref, row = stage_grid
     res = ce.Coedit(w).edit(row["id"], {"steps": [add_row("Tasks follow.", "x"),                 # a paragraph, not a table
@@ -504,6 +521,7 @@ def test_a_row_after_words_outside_a_table_is_not_applied_and_the_document_is_as
     assert not any(new for _, new in table_rows(hub, ref)) and len(table_rows(hub, ref)) == 3
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_switched_off_agent_has_its_rows_taken_back(stage_grid):
     hub, w, host, ref, row = stage_grid
     res = Switch(w).edit(row["id"], {"steps": [add_row("Build alpha", "Docs", "Cy", "July"), add_row("Test beta", "Review", "Ed")]})
@@ -513,6 +531,7 @@ def test_a_switched_off_agent_has_its_rows_taken_back(stage_grid):
     assert "Docs" not in text and "Cy" not in text and text.count("\t") == 6      # the person's session: the table as it was
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_dropped_row_command_is_sent_again_and_the_row_is_still_added(stage_grid, monkeypatch):
     """The editor drops a table command that follows a selection too soon (as on a loaded machine); the step sends it again
     after a longer wait. Here the first one is dropped for certain, and the waits before the first try are none."""
@@ -534,6 +553,7 @@ def test_a_dropped_row_command_is_sent_again_and_the_row_is_still_added(stage_gr
     assert [c for c, _ in table_rows(hub, ref)][2] == ["Docs", "Cy", "July"]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_row_the_editor_never_adds_is_reported_as_dropped_and_a_paragraph_as_not_a_table(stage_grid, monkeypatch):
     hub, w, host, ref, row = stage_grid
     monkeypatch.setattr(ce, "ROW_SETTLES", (0.0, 0.0, 0.0))

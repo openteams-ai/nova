@@ -127,6 +127,7 @@ def opened(tree: str) -> str:
     return re.sub(r'<details data-id=', '<details open data-id=', tree)
 
 
+@pytest.mark.integration   # a browser
 def test_a_document_dropped_on_a_folder_asks_the_server_to_move_it_and_the_move_is_one_place_write(dms, server):
     h = dms
     where = space(h, "Manual")
@@ -148,6 +149,7 @@ def test_a_document_dropped_on_a_folder_asks_the_server_to_move_it_and_the_move_
     assert h.db.record_versions.count({"type": "Document", "id": d.split("/")[1]}) == n
 
 
+@pytest.mark.integration   # a browser
 def test_a_place_that_will_not_take_it_shows_its_reason_and_nothing_is_asked(dms, server):
     h = dms
     where = space(h, "Manual")
@@ -171,6 +173,7 @@ def test_a_place_that_will_not_take_it_shows_its_reason_and_nothing_is_asked(dms
     assert "itself" in got["note"] and "error" in got["noted"]                            # the reason stays on the page
 
 
+@pytest.mark.integration   # a browser
 def test_a_place_a_package_locks_is_dimmed_with_the_servers_words(dms, server):
     h = dms
     t = proposal_template(h)
@@ -189,6 +192,7 @@ def test_a_place_a_package_locks_is_dimmed_with_the_servers_words(dms, server):
     assert got["dimmed"] and "ocked" in got["tip"] and got["posted"] == []
 
 
+@pytest.mark.integration   # a browser
 def test_another_space_asks_first_and_cancel_asks_nothing(dms, server):
     h = dms
     a, b = space(h, "Alpha"), space(h, "Beta")
@@ -215,6 +219,7 @@ def test_another_space_asks_first_and_cancel_asks_nothing(dms, server):
     assert len(got["posted"]) == 1 and dict(urllib.parse.parse_qsl(got["posted"][0]["body"])) == {"to": ref(b)}
 
 
+@pytest.mark.integration   # a browser
 def test_a_drop_the_server_refuses_shows_its_words_and_undo_moves_it_back(dms, server):
     h = dms
     where = space(h, "Manual")
@@ -272,6 +277,7 @@ def test_a_row_that_may_be_moved_has_a_box_and_move_to_and_one_that_may_not_has_
     assert "ot-tools" not in tree_html(server, "liam", h)                                        # a reader has none
 
 
+@pytest.mark.integration   # a browser
 def test_move_to_by_keyboard_only_names_each_place_by_its_path_and_disables_those_that_refuse(dms, server):
     h = dms
     where = space(h, "Manual")
@@ -304,6 +310,7 @@ def test_move_to_by_keyboard_only_names_each_place_by_its_path_and_disables_thos
     assert "Moved" in got["note"] and "Manual › Other" in got["note"]
 
 
+@pytest.mark.integration   # a browser
 def test_the_move_to_button_and_a_find_box_work_too(dms, server):
     h = dms
     where = space(h, "Manual")
@@ -323,6 +330,7 @@ def test_the_move_to_button_and_a_find_box_work_too(dms, server):
     assert dict(urllib.parse.parse_qsl(got["posted"][0]["body"])) == {"to": ref(two)} and got["posted"][0]["url"].endswith(f"/records/{d}/place")
 
 
+@pytest.mark.integration   # a browser
 def test_several_rows_selected_move_together_each_checked_on_its_own_and_the_refusals_are_listed(dms, server):
     h = dms
     where = space(h, "Manual")
@@ -358,6 +366,7 @@ def test_several_rows_selected_move_together_each_checked_on_its_own_and_the_ref
     assert h.db.events.count({"action": "record.moved", "subject": {"$in": [one, two, three]}}) == 2
 
 
+@pytest.mark.integration   # a browser
 def test_shift_click_selects_a_stretch_and_a_selected_row_dragged_takes_the_others_with_it(dms, server):
     h = dms
     where = space(h, "Manual")
@@ -435,6 +444,7 @@ def test_the_outline_of_a_space_draws_the_same_places_as_the_tree_beside_a_recor
     assert said(page, a, "data-takes") == "Errand" and "{place} is not a place an errand" in unescape(page[:page.index(">")])
 
 
+@pytest.mark.integration   # a browser
 def test_a_drop_on_a_row_with_nothing_under_it_moves_it_there_and_the_place_is_open(errands, server):
     h = errands
     where = space(h, "Work")
@@ -467,6 +477,7 @@ def test_a_drop_on_a_row_with_nothing_under_it_moves_it_there_and_the_place_is_o
     assert code == 200 and kept(h, b) == (a, a) and h.db.record_versions.count({"type": "Errand", "id": b.split("/")[1]}) == n
 
 
+@pytest.mark.integration   # a browser
 def test_a_drop_on_what_is_below_it_or_never_holds_it_posts_nothing_and_says_why(errands, server):
     h = errands
     where = space(h, "Work")
@@ -495,6 +506,7 @@ def test_a_drop_on_what_is_below_it_or_never_holds_it_posts_nothing_and_says_why
     assert got["tip"] == str(no.value) == f"{key} is not a place a controlled document may be kept in."   # the server's own words
 
 
+@pytest.mark.integration   # a browser
 def test_move_to_by_keyboard_lists_what_may_hold_it_and_leaves_out_what_never_does(errands, server):
     h = errands
     where = space(h, "Work")
@@ -525,6 +537,7 @@ def test_move_to_by_keyboard_lists_what_may_hold_it_and_leaves_out_what_never_do
     assert [dict(urllib.parse.parse_qsl(p["body"])) for p in got["posted"]] == [{"to": ref(where)}]
 
 
+@pytest.mark.integration   # a browser
 def test_where_a_row_is_now_is_read_from_the_row_above_it_not_from_a_place_beside_it(errands, server):
     """An errand shown under a document, which holds none (made before its type was narrowed): dropped on the errand beside it, it is asked
     for, not taken to be there already."""

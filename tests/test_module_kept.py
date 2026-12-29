@@ -612,6 +612,7 @@ def _open_at_once(state, mods, start, out):
         out.put(repr(exc))
 
 
+@pytest.mark.integration   # several processes on one database
 def test_processes_opening_a_database_with_no_copies_at_once_keep_one_of_each(tmp_path, mods, monkeypatch):
     state, hub = _organization(tmp_path, mods, monkeypatch)
     ctx = multiprocessing.get_context("spawn")

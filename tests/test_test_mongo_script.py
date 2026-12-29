@@ -65,12 +65,14 @@ def _open_transaction(client, database: str):
     return session
 
 
+@pytest.mark.integration   # docker
 def test_a_transaction_may_outlive_a_step_of_the_clock(server):
     _, client = server
     got = client.admin.command("getParameter", 1, transactionLifetimeLimitSeconds=1)
     assert got["transactionLifetimeLimitSeconds"] >= 86400
 
 
+@pytest.mark.integration   # docker
 def test_the_sweep_leaves_a_transaction_that_has_not_been_idle_that_long(server):
     name, client = server
     session = _open_transaction(client, "in_use")
@@ -79,6 +81,7 @@ def test_the_sweep_leaves_a_transaction_that_has_not_been_idle_that_long(server)
     assert client.in_use.things.count_documents({}) == 2
 
 
+@pytest.mark.integration   # docker
 def test_a_transaction_left_open_is_ended_and_its_database_can_be_dropped(server):
     _, client = server
     _open_transaction(client, "left_behind")   # and no more: as a process killed here leaves it

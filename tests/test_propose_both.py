@@ -166,6 +166,7 @@ def press_both(page):
     page.click("#wf-propose [name=both]")
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("window,touch", [((1440, 900), False), ((390, 844), True)], ids=["desk", "phone"])
 def test_the_editor_offers_it_as_the_workflow_is_edited_and_the_press_leads_to_the_whole_change(hub, window, touch):
     in_force(hub, ("type", BARE))
@@ -181,6 +182,7 @@ def test_the_editor_offers_it_as_the_workflow_is_edited_and_the_press_leads_to_t
         assert page.run("document.querySelector('#type-EquipmentLoan .type-preview').textContent.includes('Asked for')")
 
 
+@pytest.mark.integration   # a browser
 def test_a_problem_of_the_type_comes_back_in_the_editor_with_the_button_still_there(hub):
     in_force(hub, ("type", {**BARE, "lifecycle": {**BARE["lifecycle"], "labels": {"lent": "Out"}}}))
     with editing(hub) as page:

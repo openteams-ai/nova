@@ -93,6 +93,7 @@ def doc(plan, monkeypatch):
     return hub, w, ref, row
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("act,typed", [("reply", True), ("reply", False), ("fill", True), ("fill", False),
                                        ("edit", True), ("edit", False)])
 def test_only_someone_with_unsaved_changes_is_made_an_author_by_an_agents_save(doc, act, typed):
@@ -118,6 +119,7 @@ def test_only_someone_with_unsaved_changes_is_made_an_author_by_an_agents_save(d
     assert approves(hub, w, ref, "amara") is not typed
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("act", ["reply", "fill", "edit"])
 def test_what_a_person_types_after_the_seat_has_read_the_session_is_theirs_too(doc, monkeypatch, act):
     """Nothing is unsaved when the seat reads; amara types before it saves. Undo: in ``Wopi._carries`` return False for a
@@ -141,6 +143,7 @@ def test_what_a_person_types_after_the_seat_has_read_the_session_is_theirs_too(d
     assert "amara" in hub.revision_authors(ref) and not approves(hub, w, ref, "amara")
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("typed", [True, False])
 def test_in_a_workbook_a_cell_typed_after_the_reading_is_its_writers(stage_book, monkeypatch, typed):
     """A workbook's words are not read in the session, so the saved cells are compared. Undo: return False for ``cells`` in
@@ -167,6 +170,7 @@ def test_in_a_workbook_a_cell_typed_after_the_reading_is_its_writers(stage_book,
     assert ("amara" in hub.revision_authors(ref)) is typed
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("act", ["reply", "fill"])
 def test_a_mention_in_an_unsaved_comment_is_told_on_the_agents_save_and_only_once(doc, act):
     """amara writes a comment that mentions jo and does not save; the agent's save carries it, and amara closes without
@@ -296,6 +300,7 @@ def leaves_with_the_seat_in(hub, w, ref, row, ends, does, when, steps=None):
     return w.db.find({"ref": ref})[0]
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("ends,when", [("nothing applied", "before its step"), ("nothing applied", "before it joins"),
                                        ("time", "before its step"), ("switched off", "before it joins")])
 def test_what_a_person_typed_and_left_unsaved_is_their_version_when_the_agents_edit_saves_nothing(stage, ends, when):
@@ -321,6 +326,7 @@ def kept_words(hub, w, ref, name):
     return filetext.document_words(hub.db.get_file(blob)[0], name, "")
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("ends,when", [("switched off", "after its step"), ("cut off", "after its step"),
                                        ("no answer to its step", "before its step")])
 def test_a_stopped_agents_unfinished_change_is_in_no_version_and_the_persons_words_with_it_are_kept(stage, ends, when):
@@ -334,6 +340,7 @@ def test_a_stopped_agents_unfinished_change_is_in_no_version_and_the_persons_wor
     assert TYPED in words and NEW in words
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("ends", ["nothing applied", "switched off"])
 def test_in_a_workbook_a_cell_typed_and_left_unsaved_is_kept(stage_book, ends):
     """A workbook's words are not read, so whether the agent's cell was put back is not known: once it has set one, the file is kept
@@ -354,6 +361,7 @@ def test_in_a_workbook_a_cell_typed_and_left_unsaved_is_kept(stage_book, ends):
         assert "typed by a person" in filetext.document_words(words_of(hub, ref), "Budget.xlsx", "")
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("back", [True, False])
 def test_a_filled_field_that_was_not_saved_is_not_the_persons(doc, monkeypatch, back):
     """A field is filled without a tracked change, so only the seat knows whether the mark is back (``back``). Undo: leave ``wrote`` out
@@ -379,6 +387,7 @@ def test_a_filled_field_that_was_not_saved_is_not_the_persons(doc, monkeypatch, 
         assert TYPED in words and "North yard" in words
 
 
+@pytest.mark.integration   # a real Collabora
 def test_someone_who_only_had_the_file_open_is_given_no_version(stage):
     """The seat turned track changes on and off, so the file is saved as it closes, with the words it had. Undo: take ``_typed`` as
     True in ``Wopi._left_behind`` and this fails."""
@@ -387,6 +396,7 @@ def test_someone_who_only_had_the_file_open_is_given_no_version(stage):
     assert len(versions(hub, ref)) == 1 and not sess.get("refused") and not events(hub, "office.save_refused")
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("what,when", [("a comment", "before its step"), ("bold words", "before it joins")])
 def test_a_change_a_person_left_unsaved_that_is_not_words_is_kept_too(stage, what, when):
     """The document's words are the same. Undo: in ``Wopi._left_behind`` do not compare the comments (the comment is lost), or leave out

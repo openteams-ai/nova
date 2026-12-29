@@ -168,6 +168,7 @@ def test_a_side_panel_draws_only_a_web_link_opens_it_in_a_new_tab_and_one_that_f
     assert on_signal.count("Odd &lt;i&gt;one&lt;/i&gt;") == 2            # a BeaconSignal is a Widget: both are on its page
 
 
+@pytest.mark.integration   # a browser
 def test_the_copy_button_puts_its_text_on_the_clipboard_and_says_so_or_selects_it_to_copy_by_hand():
     from test_drag_in_browser import _in_chrome
     frag = ('<section class="side-block side-panel"><p class="sp-copy"><button type="button" class="btn" '

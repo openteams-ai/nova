@@ -3,6 +3,7 @@ style sheet, the script and the HTML the server draws: the tokens pass 4.5:1, no
 breakpoints and its seven sizes, the filters are labelled, a refusal is tied to its field, and a type's page opens on its
 preview and who decides."""
 
+import pytest
 import json
 import re
 from html import escape
@@ -103,6 +104,7 @@ def test_every_size_corner_and_breakpoint_comes_from_the_tokens():
     assert "@media (min-width:901px)" in out
 
 
+@pytest.mark.integration   # a browser
 def test_the_sidebar_is_icons_in_the_middle_and_the_navigator_starts_folded_below_1366():
     boot = assets.COLS_BOOT
     assert f"w<={assets.RAIL_MAX}" in boot.replace(" ", "") and f"w<{assets.TREE_MIN}" in boot and "@RAIL@" not in boot
@@ -160,6 +162,7 @@ def _side_in_chrome(script: str) -> dict:
     return {r[0]: r[1:] for r in json.loads(chrome_say(doc=doc, window=(1300, 900), budget=3000))}
 
 
+@pytest.mark.integration   # a browser
 def test_the_sidebar_is_a_rail_or_full_by_its_own_state_and_width_not_the_window_s():
     boot, js, css = assets.COLS_BOOT, assets.COLS_JS, assets.CSS
     # the look is the sidebar's: collapsed is the rail (side-icons), the window only moves the default; no empty strip is left

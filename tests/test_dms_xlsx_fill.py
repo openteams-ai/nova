@@ -473,6 +473,7 @@ def test_recalculate_makes_one_pass_through_collabora_when_it_is_set_up_and_othe
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_a_real_collabora_recalculates_a_filled_workbook(lib, monkeypatch):
     for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL"):
@@ -487,6 +488,7 @@ def test_a_real_collabora_recalculates_a_filled_workbook(lib, monkeypatch):
     assert {f["alias"] for f in again["fields"]} >= {"client", "rate", "start", "labor"}  # the names and the table survive
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_a_real_collabora_adds_up_hours_given_as_text(lib, monkeypatch):
     for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL"):

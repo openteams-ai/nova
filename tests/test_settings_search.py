@@ -194,6 +194,7 @@ ON = """(() => { const f = document.activeElement, b = f.getBoundingClientRect()
   return [location.pathname + location.hash, f.id, b.top > 80 && b.bottom < innerHeight && f.contains(at)]; })()"""
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [1440, 390])
 def test_time_zone_is_found_and_opened_by_keyboard_alone(hub, width):
     with tab(hub, "/workflows", width, 700) as (run, go):
@@ -217,6 +218,7 @@ def test_time_zone_is_found_and_opened_by_keyboard_alone(hub, width):
         assert run("[window.same, document.activeElement.type, location.hash]") == [1, "checkbox", "#setting-shortcuts"]
 
 
+@pytest.mark.integration   # a browser
 def test_a_setting_in_a_fold_is_opened_and_a_row_takes_the_keyboard_for_who_only_reads_it(everything, monkeypatch):
     import test_settings_column
     monkeypatch.setattr(test_settings_column, "App", lambda h, dev: everything)
@@ -229,6 +231,7 @@ def test_a_setting_in_a_fold_is_opened_and_a_row_takes_the_keyboard_for_who_only
         assert run(ON)[1:] == ["setting-timezone", True] and run("document.activeElement.tagName") == "TR"
 
 
+@pytest.mark.integration   # a browser
 def test_what_takes_no_keyboard_itself_opens_with_it_on_what_does(everything, monkeypatch):
     """A group of boxes: its first one. A list to choose from: the box its script made of it. One that is off: its row. The browser goes
     to the address itself too, and lets go of the keyboard there: what is waited for is that the field has it for good."""
@@ -249,6 +252,7 @@ def test_what_takes_no_keyboard_itself_opens_with_it_on_what_does(everything, mo
         assert run("document.activeElement.closest('.pick').querySelector('.pick-chips button').ariaLabel").startswith("Take off house-words")
 
 
+@pytest.mark.integration   # a browser
 def test_the_rail_has_a_link_to_the_search_and_its_page_a_box(hub):
     seen = """(() => { const on = (s) => { const x = document.querySelector(s); return !!(x && x.offsetParent); };
       return [on(".set-search"), on(".set-rail a"), on(".set-page-search")]; })()"""

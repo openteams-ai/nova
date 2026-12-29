@@ -183,6 +183,7 @@ def propose(hub):
     hub.propose_workflow(hub.member("lee"), json.dumps(flow), "More to it")
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_the_proposed_graph_marks_what_is_new_and_changed_under_the_words(firm, width, height):  # noqa: F811
     propose(firm)

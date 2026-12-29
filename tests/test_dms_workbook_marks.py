@@ -265,6 +265,7 @@ def test_a_check_names_a_cell_by_its_sheet_and_the_words_beside_or_above_it_and_
     assert fo.check(book(NAMES)) == {"checked": False, "errors": []}
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_with_half_its_rates_marked_a_real_office_editor_still_totals_the_rest(lib, no_editor):
     no_editor.setenv("NOVA_COLLABORA_CONVERT_URL", REAL)

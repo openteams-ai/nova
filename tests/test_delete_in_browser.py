@@ -14,6 +14,8 @@ from conftest import UNTIL_JS, M, tree_org
 from dmstree import doc, folder, read, ref, space
 from nova.web.server import App, make_handler
 
+pytestmark = pytest.mark.integration   # a browser
+
 
 @pytest.fixture
 def dms(hub):

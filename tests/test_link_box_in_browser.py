@@ -9,11 +9,14 @@ block, so typing over it does not join the next one.
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import pytest
 import json
 
 from chrome_helper import NO_FRAMES_JS, after_load, app_css
 from conftest import UNTIL_JS, run_served_page
 from nova.web import assets
+
+pytestmark = pytest.mark.integration   # a browser
 
 # the hub's answer, in place before the app's own script runs: the records the link box asks for (CFG.suggest)
 PRE = """

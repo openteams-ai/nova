@@ -166,6 +166,7 @@ return {page: document.documentElement.scrollWidth,
     .filter((n) => !(n.labels && n.labels.length) && !n.getAttribute("aria-label") && !n.getAttribute("aria-labelledby")).length};"""
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("op", ["form", "preview", "json"])
 def test_each_view_fits_a_phone_and_names_its_controls(hub, server, op):  # noqa: F811
     loans(hub)

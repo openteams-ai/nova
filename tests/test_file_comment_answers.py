@@ -20,6 +20,8 @@ import coedit_host as H
 from test_coedit import AGENT
 from test_coedit_reply import FIXTURES, listed, person_saves, view, words_of
 
+pytestmark = pytest.mark.integration   # a real Collabora
+
 ASK = "is the rate right?"
 ANSWER = "The rate is forty litres a minute."
 WHERE = {"docx": "", "odt": "", "xlsx": "sheet \u201cin\u201d, cell D4", "pptx": "slide 1"}

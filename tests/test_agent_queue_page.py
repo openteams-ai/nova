@@ -80,6 +80,7 @@ def test_the_list_of_members_says_how_much_each_agent_has_and_leads_to_it(asked)
     assert "#queue" not in re.search(r"<h2>People</h2>.*?</table>", team, re.S)[0]
 
 
+@pytest.mark.integration   # a browser
 def test_new_work_shows_in_an_open_page(hub, served):  # noqa: F811
     with chrome_tab(f"{served(hub)}/team/{AGENT}", cookie=("nova_as", "amara"), window=(1280, 900)) as (_, _, run):
         assert "Waiting 0" in run("document.querySelector('#queue').textContent.replace(/\\s+/g, ' ')")
