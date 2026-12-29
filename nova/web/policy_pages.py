@@ -62,7 +62,8 @@ class PolicyPages:
             if kind == "frames":
                 texts, read = self._frames_to_read(me, hub.frame_changes(r["payload"].get("was") or [], r["payload"]["frames"]))
             if self._owner(me):
-                hidden = (f'<input type="hidden" name="kind" value="{e(r["kind"])}"><input type="hidden" name="key" '
+                hidden = (f'<input type="hidden" name="_back" value="{e(req.get("path") or "")}">'   # lists several types share are read on each
+                          f'<input type="hidden" name="kind" value="{e(r["kind"])}"><input type="hidden" name="key" '
                           f'value="{e(r["key"])}"><input type="hidden" name="version" value="{r["version"]}">')
                 if kind == "frames":
                     hidden += read
@@ -95,7 +96,7 @@ class PolicyPages:
     def post_policy_verb(self, req, verb):
         f, me, hub = self.form(req), req["me"], self.hub
         kind, key, version = str(f.get("kind", "")), str(f.get("key", "")), int(f.get("version") or 0)
-        back = hub.policy_href({"kind": kind, "key": key})
+        back = self.safe_back(f.get("_back")) or hub.policy_href({"kind": kind, "key": key})
         row = hub.db.policy_changes.get(f"{kind}|{key}@{version}") or {}
         if verb == "approve":
             hub.approve_policy(me, kind, key, version, alone=self._alone_reason(req, f), frames_read=f.get("frames_read") or ())

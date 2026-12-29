@@ -2581,7 +2581,7 @@ class RecordPages:
         seed = self._seed_from_links(me, rt, seed, kept)
         seed, like = self._seed_like(me, rt, seed, kept, q)
         seed = self._seed_defaults(me, rt, seed, kept, q)
-        start = f' It starts as <b>{e(lc["initial"])}</b>.' if lc and lc.get("initial") else ""
+        start = f' It starts as <b>{e(schema.mid_sentence(rt.state_label(lc["initial"])))}</b>.' if lc and lc.get("initial") else ""
         start += f" It starts with the specifications of <b>{e(like)}</b>." if like else ""
         place = self._form_place(me, rt, seed, kept)
         own += f'<input type="hidden" name="_in" value="{e(place)}">' if rt.owner else ""

@@ -1,6 +1,7 @@
-import re
 """The workshop's create forms: plain inputs for what a person types, and a new record lands where its lifecycle starts."""
 
+import html
+import re
 import urllib.parse
 import threading
 from http.server import ThreadingHTTPServer
@@ -136,7 +137,7 @@ def test_a_create_form_is_plain_inputs_and_starts_the_record(workshop, rtype):
     for key in sent:
         assert f'name="{key}"' in form, f"{rtype}: {key} is not on the form"
     if rt.lifecycle:
-        assert f"It starts as <b>{rt.lifecycle['initial']}</b>" in form
+        assert f"It starts as <b>{html.escape(schema.mid_sentence(rt.state_label(rt.lifecycle['initial'])))}</b>" in form   # as its page says it
 
     data = {k: v.replace("{customer}", customer).replace("{visit}", visit) for k, v in sent.items()}
     code, body = call(base, "POST", f"/records/{rtype}", token(hub, who), form=data)

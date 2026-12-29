@@ -4862,11 +4862,17 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article
         return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label))} for t in rts]
 
-    def _catalog(self, me=None) -> dict:
+    def _family_about(self, me, wid: str | None) -> dict:
+        """The type a workflow is about that the About list does not offer, for it stands for the kinds under it: {its id: the phrase}."""
+        about = next((d["workflow"].record for d in self.hub.workflows() if d["workflow"].id == wid), None) if me and wid else None
+        rt = self.hub.record_types().get(about)
+        return {rt.id: schema.a_an(schema.mid_sentence(rt.label))} if rt is not None and rt.abstract else {}
+
+    def _catalog(self, me=None, wid: str | None = None) -> dict:
         from ..engine import CORE_PROVIDERS
         pack = self.hub.pack
         return {
-            "types": self._workflow_types(me),
+            "types": self._workflow_types(me), "said": self._family_about(me, wid),
             "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for p in (pack.all_parts() if pack else []) for r in p.roles],
             "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output]}
                        for s in self.hub.skills_now().values()},
@@ -4938,7 +4944,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         visual = data is not None and not old
         starters = self._lifecycle_starters(req["me"])
         boot = json.dumps({"data": data if visual else None, "problems": problems or [],
-                           "catalog": {**self._catalog(req["me"]), "gates": self.gate_catalog(req["me"], wid)},
+                           "catalog": {**self._catalog(req["me"], wid), "gates": self.gate_catalog(req["me"], wid)},
                            "gate_words": self.gate_words(data) if visual else {},
                            "places": self._places(req["me"], data, problems or []),
                            "words": condition_words([data if visual else {}, starters]), "old": old,
@@ -5192,7 +5198,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>How it flows</h2>{self._flow(wf)}</div>')
             could = self._agent_work(wf)
             agents = [s.title for s in wf.steps if s.id in could]
-            dl = [("Active", f"v{active['version']}"), ("About", e(wf.record or "nothing in particular")),
+            dl = [("Active", f"v{active['version']}"), ("About", e(getattr(self.hub.record_types().get(wf.record), "label", None) or wf.record or "nothing in particular")),
                   ("Started by", e(self._role_words(self.hub.start_groups(wf.id)) or "—")), ("On event", e(wf.event or "—")),
                   ("Steps", str(len(wf.steps))), ("Agents may do", e(", ".join(agents) or "nothing"))]
             if wf.schedule:

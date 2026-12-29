@@ -1114,7 +1114,7 @@ flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .fb-module pre.code{max-height:240px;overflow:auto;font-size:12px}
 form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
 form.fb h3.fb-h3{margin:4px 0 0;font-size:14px}
-#type-draft~.card .actions{margin-top:12px}
+#type-draft~.card .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .fb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:8px 12px;align-items:start}
 .fb-grid>.field{margin:0}.fb-req{align-self:end;padding-bottom:6px}
 .fb-fd{border:1px solid var(--border);border-radius:var(--radius);padding:4px 12px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;scroll-margin-top:72px}
@@ -3149,7 +3149,7 @@ function editor(root, boot) {
   function aboutOptions() {
     const types = (cat.types && cat.types.length ? cat.types : (cat.subject ? [{ id: cat.subject, about: cat.subject_about || cat.subject_label }] : []))
       .map((t) => [t.id, t.about || t.label]);   // the server writes the phrase ("a booking", "a work order"): one rule for the article
-    if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, human(wf.record).toLowerCase()]);   // not offered here: named without an article
+    if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, (cat.said || {})[wf.record] || human(wf.record).toLowerCase()]);   // not offered here: said is a family's phrase, else named without an article
     return types;
   }
   function recordEvents() {  // what happens to a record of the type the workflow is about, as ``trigger.event`` says it

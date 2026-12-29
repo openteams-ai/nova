@@ -443,7 +443,7 @@ class CalendarPages:
         if len(self.booking_kinds(me, make=True)) > 1 or q.get("type"):
             rows.append(f'<input type="hidden" name="type" value="{e(rtype)}">')
         lc = rt.lifecycle
-        start = f' It starts as <b>{e(lc["initial"])}</b>.' if lc and lc.get("initial") else ""
+        start = f' It starts as <b>{e(schema.mid_sentence(rt.state_label(lc["initial"])))}</b>.' if lc and lc.get("initial") else ""
         err = ""
         anyway = ""
         if isinstance(error, Duplicate):  # the request workflow already has one open for this person

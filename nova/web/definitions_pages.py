@@ -168,7 +168,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(noun.capitalize())}</th>'
                 f'<th scope="col">{"What it asks" if kind == "gate" else "What it has"}</th>'
                 f'{'<th scope="col">Used on</th>' if kind == "gate" else ""}<th scope="col">Active</th><th scope="col">From</th></tr></thead>'
-                f'<tbody>{"".join(rows)}</tbody></table></div>')
+                f'<tbody>{"".join(rows)}</tbody></table></div>') if rows else (
+            f'{broken}<p class="muted">{said}</p><p class="muted">No {e(title.lower())} yet. Use New {e(noun)} to add the first.</p>')
         body += self._drafts_list(me, kind) + (self.views_in_spaces(me) if kind == "view" else "")
         body += self.not_used_list(req, kind) if kind in ("type", "view") else ""
         structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""

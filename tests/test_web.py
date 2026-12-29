@@ -1922,7 +1922,7 @@ def test_a_free_slot_opens_the_booking_form_with_the_member_and_time(hub, server
     assert status == 200 and "data-modal-body" in form
     assert 'name="with" value="amara"' in form and f'name="at" value="{DAY}T09:00"' in form
     assert "Monday January 7 at 09:00" in form and 'name="subject"' in form
-    assert 'name="plannedStartDate"' not in form and "It starts as <b>planned</b>" in form
+    assert 'name="plannedStartDate"' not in form and "It starts as <b>booked</b>" in form
     # the reason is service: the front desk is not asked it, a technician is
     assert 'name="reason"' not in form
     assert 'name="reason"' in call(server, "GET", html.unescape(href), token(hub, "amara"))[1]
