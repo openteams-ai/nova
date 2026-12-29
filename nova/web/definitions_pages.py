@@ -1375,9 +1375,24 @@ def apply_op(doc: dict, verb: str, arg: str, parent=None) -> bool:
     elif verb == "del-tab":
         if 0 <= i < len(screens) and len(nums) > 1 and 0 <= nums[1] < len(screens[i].get("tab") or []):
             screens[i]["tab"].pop(nums[1])
+    elif verb in ("up-on", "down-on"):  # a field in a tab's order: the screen, the tab, the place it is in
+        on = _tab_fields(doc, nums)
+        j = nums[2] + (-1 if verb == "up-on" else 1) if on else -1
+        if on and 0 <= nums[2] < len(on) and 0 <= j < len(on):
+            on[nums[2]], on[j] = on[j], on[nums[2]]
     else:
         return False
     return True
+
+
+def _tab_fields(doc: dict, nums: list[int]) -> list:
+    """The fields on the tab that a button's numbers name (screen, tab, place); none where there is no such tab."""
+    tabs = _at(_at(doc.get("screen"), nums[0]).get("tab"), nums[1]) if len(nums) == 3 else {}
+    return tabs.get("fields") or []
+
+
+def _at(items, i: int) -> dict:
+    return items[i] if isinstance(items, list) and 0 <= i < len(items) and isinstance(items[i], dict) else {}
 
 
 def _movable(fields: list, parent) -> list[int]:
@@ -1400,6 +1415,10 @@ def focus_after(doc: dict, verb: str, arg: str, parent=None) -> str:
     n = lambda k, d=doc: len(d.get(k) or [])  # noqa: E731
     if verb in ("up-field", "down-field"):
         return _moved("b-f", _movable(doc.get("field") or [], parent), i, verb == "up-field")
+    if verb in ("up-on", "down-on"):
+        at = [int(x) for x in arg.split(".") if x.isdigit()]
+        on = _tab_fields(doc, at)
+        return _moved(f"b-s{at[0]}-t{at[1]}-o", list(range(len(on))), at[2], verb == "up-on") if on else ""
     return {"add-field": f"b-f{n('field') - 1}-name", "change-field": f"b-f{n('field') - 1}-label", "add-lifecycle": "b-lc-field",
             "add-trans": f"b-tr{n('transition', doc.get('lifecycle') or {}) - 1}-to",
             "add-screen": f"b-s{n('screen') - 1}-id", "add-tab": f"b-s{i}-add-tab"}.get(verb, "")
@@ -1688,6 +1707,16 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     def btn(op, words, *, cls="subtle", aria="", id_=""):
         return (f'<button type="submit" class="{cls}" name="op" value="{e(op)}" formnovalidate'
                 + (f' aria-label="{e(aria)}"' if aria else "") + (f'{at(id_)}' if id_ else "") + f'>{e(words)}</button>')
+
+    def order(a, where, names, words):
+        """The fields ticked for a tab, one under another, each with the buttons that move it: nothing for fewer than two."""
+        if len(names) < 2:
+            return ""
+        return (f'<details class="fb-order"{" open" if focus.startswith(a) else ""}><summary>Change their order</summary><ol>' + "".join(
+            f'<li>{e(words.get(n, n))} '
+            + (btn(f"up-on:{where}.{k}", "Move up", aria=f"Move {words.get(n, n)} up", id_=f"{a}{k}-up") if k else "")
+            + (btn(f"down-on:{where}.{k}", "Move down", aria=f"Move {words.get(n, n)} down", id_=f"{a}{k}-down") if k < len(names) - 1 else "")
+            + '</li>' for k, n in enumerate(names)) + '</ol></details>')
 
     def more(name, d, keys):
         rest = {k: v for k, v in d.items() if k not in keys}
@@ -2031,10 +2060,11 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 f'<input type="hidden" name="{p}tn" value="{len(tabs)}">']
         for j, tab in enumerate(tabs):
             q = f"{p}t.{j}."
+            on_it = [str(n) for n in tab.get("fields") or []]
             part.append(f'<div class="fb-tab">' + text(f"{a}-t{j}-label", q + "label", f"Tab {j + 1}",
                                                          tab.get("label", ""))
-                        + chips(f"{a}-t{j}-fields", q + "fields", "Fields on it, in order", screen_opts,
-                                tab.get("fields") or [])
+                        + chips(f"{a}-t{j}-fields", q + "fields", "Fields on it, in order", screen_opts, on_it)
+                        + order(f"{a}-t{j}-o", f"{i}.{j}", on_it, dict(screen_opts))
                         + '<div class="actions">' + btn(f"del-tab:{i}.{j}", "Remove tab",
                                                         aria=f"Remove tab {j + 1}") + '</div></div>')
         part.append(more(p + "more", sc, SCREEN_FORM) + '<div class="actions fb-row-actions">'

@@ -1431,7 +1431,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   choices (not of the lifecycle's field), tighten `min`, `max`, `max_length` or a table's rows, let fewer groups be
   picked, point at types under the parent's target (or at the type itself, where the parent's takes the parent), and say its own
   label, help or default. Its type, path, list-ness, scheme, `by`, `pin`, scale and unit stay. A field of the core base is narrowed the
-  same way, whether the parent writes it or not (core 1.123): a Bug under Task under `Page` calls `keeper` its assignee with
+  same way, whether the parent writes it or not (core 1.131): a Bug under Task under `Page` calls `keeper` its assignee with
   `{"name": "keeper", "label": "Assignee"}`. A field a type narrows stays where its parent has it: a screen gives another order.
 - **Its key is its parent's** unless it sets its own: a family shares one count (`PTY-1` a person, `PTY-2` another).
 - **Any type may be abstract** (`"abstract": true`): nothing creates a record of it, whoever asks (a person, an agent, a

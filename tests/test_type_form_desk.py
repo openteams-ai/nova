@@ -1,5 +1,5 @@
 """What the record type form draws, reads back and refuses, with no organization behind it (tests/type_desk.py): a field a type has
-from the type above it changed for this type only (#571)."""
+from the type above it changed for this type only, and the order of a screen's fields (#571)."""
 
 import re
 
@@ -122,3 +122,23 @@ def test_the_core_s_reference_to_the_owner_takes_a_label_and_help_and_nothing_el
     form = filled(controls(page), f_1_label="On the file of")
     assert ACCEPTED in desk.press(form, "check")
     assert desk.text(form) == {**doc, "field": [{"name": "title"}, {"name": "owned_by", "label": "On the file of"}]}
+
+
+# ---- the order of the fields on a screen's tab
+def test_a_field_is_moved_up_on_a_tab_and_the_text_and_the_screen_follow():
+    desk = Desk()
+    doc = {**ENTRY, "screen": [{"id": "create", "on": ["create"], "tab": [
+        {"label": "Main", "fields": ["title", "due", "parent"]}, {"label": "More", "fields": ["body"]}]}]}
+    page = desk.show(doc)
+    assert page.count('class="fb-order"') == 1, "one field has no order"
+    assert re.findall(r'id="b-s0-t0-o(\d-\w+)"', page) == ["0-down", "1-up", "1-down", "2-up"], "no button that would do nothing"
+    page = desk.press(controls(page), "up-on:0.0.2")
+    assert '<details class="fb-order" open>' in page and re.search(r'id="b-s0-t0-o1-up"[^>]* autofocus', page)
+    page = desk.press(controls(page), "up-on:0.0.1")
+    assert re.search(r'id="b-s0-t0-o0-down"[^>]* autofocus', page), "first now: the button it still has"
+    form = controls(page)
+    made = desk.text(form)
+    assert made["screen"][0]["tab"] == [{"label": "Main", "fields": ["parent", "title", "due"]}, {"label": "More", "fields": ["body"]}]
+    assert Desk(made).types["LogEntry"].screen("create")[0]["fields"] == ["parent", "title", "due"]
+    for gone in ("up-on:0.0.0", "down-on:0.0.2", "up-on:0.5.1", "down-on:7.0.0", "up-on:0"):
+        assert desk.text(controls(desk.press(form, gone))) == made, f"{gone} moves nothing"
