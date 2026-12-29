@@ -3964,13 +3964,10 @@ class RecordPages:
         # the tabs, at the bottom: Details, Revisions (of a record that has released one), Signatures, Linked, History,
         # Work and the module's other views
         views_tabs = [(t, v.title) for t, v in of_views.items() if t != lead]
-        from ..following import FOLLOW_WORKFLOW
-        from ..mentions import MENTION_WORKFLOW
         # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
         # record), is that person's own, in their Your work: not work about the record, so not listed among its
         # work, whoever reads the tab
-        notices = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
-        runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in notices]
+        runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in self.NOTICES]
         if tab == "links":   # the panel (rows, states, unlink forms) is built only when it is open; a closed tab has its count
             links_html, n_links = self._links(me, rt, rec, ref, read)
         else:

@@ -178,6 +178,68 @@ def test_comments_anchor_reply_resolve_and_mention(live):
     assert not live.anchored(c, "carries the phone at night")
 
 
+def _track(hub, cid):
+    """What the track says of a comment's state: each event with who, and how where a reply did it."""
+    return [(ev["action"], ev["actor"], ev["data"].get("how")) for ev in hub.db.events.find(
+        {"data.comment": cid, "action": {"$in": ["comment.resolved", "comment.reopened"]}}, sort=[("seq", 1)])]
+
+
+def _steps(c):
+    return [(m["edge"], m["from"], m["to"], m["by"], m["how"]) for m in Live.history(c)]
+
+
+def test_a_comment_goes_from_open_to_resolved_and_back_and_keeps_each_move(live):
+    hub, jo, sam = live.hub, M(live.hub, "jo"), M(live.hub, "sam")
+    ref, _ = _page(hub, "On-call guide")
+    c = live.comment(jo, ref, "Is this right?")
+    assert live.state_of(c) == "open" and _steps(c) == [("start", None, "open", "jo", "written")]
+    c = live.move(sam, ref, c["id"], "resolve")   # not its author: someone who may change the page
+    assert live.state_of(c) == "resolved" and c["resolved"] is True and c["resolved_by"] == "sam"
+    with pytest.raises(Invalid, match="this comment is already resolved"):
+        live.move(jo, ref, c["id"], "resolve")
+    c = live.move(jo, ref, c["id"], "reopen")
+    assert live.state_of(c) == "open" and c["resolved"] is False and c["resolved_by"] is None
+    with pytest.raises(Invalid, match="this comment is already open"):
+        live.move(jo, ref, c["id"], "reopen")
+    with pytest.raises(Invalid, match="no move 'close'"):
+        live.move(jo, ref, c["id"], "close")
+    c = hub.db.live_comments.get(c["id"])
+    assert _steps(c) == [("start", None, "open", "jo", "written"), ("resolve", "open", "resolved", "sam", "move"),
+                         ("reopen", "resolved", "open", "jo", "move")]
+    assert all(m["at"] for m in live.history(c))
+    assert _track(hub, c["id"]) == [("comment.resolved", "sam", None), ("comment.reopened", "jo", None)]
+
+
+def test_a_persons_reply_to_a_resolved_comment_reopens_it_and_the_comment_says_a_reply_did(live):
+    hub, jo, sam = live.hub, M(live.hub, "jo"), M(live.hub, "sam")
+    ref, _ = _page(hub, "On-call guide")
+    c = live.comment(jo, ref, "Is this right?")
+    c = live.reply(sam, ref, c["id"], "Yes.")
+    assert _steps(c) == [("start", None, "open", "jo", "written")]   # an open one stays open: a reply is no move of it
+    live.move(jo, ref, c["id"], "resolve")
+    c = live.reply(sam, ref, c["id"], "One more thing.")
+    assert live.state_of(c) == "open" and c["resolved_by"] is None
+    assert _steps(c)[1:] == [("resolve", "open", "resolved", "jo", "move"), ("reopen", "resolved", "open", "sam", "reply")]
+    assert _track(hub, c["id"])[-1] == ("comment.reopened", "sam", "reply")
+    said = hub.db.events.find_one({"action": "comment.reopened", "data.comment": c["id"]})
+    assert hub.db.events.find_one({"seq": said["cause"]})["action"] == "comment.replied"
+
+
+def test_a_comment_resolved_before_its_moves_were_kept_reads_as_it_was_and_can_be_moved(live):
+    hub, jo = live.hub, M(live.hub, "jo")
+    ref, _ = _page(hub, "On-call guide")
+    old = live.comment(jo, ref, "Is this right?")
+    hub.db.live_comments.set(old["id"], {"resolved": True, "resolved_by": "sam", "resolved_at": "2026-05-04T12:00:00Z"})
+    c = hub.db.live_comments.get(old["id"])
+    assert "moves" not in c and live.state_of(c) == "resolved"
+    assert _steps(c) == [("start", None, "open", "jo", "written"), ("resolve", "open", "resolved", "sam", "move")]
+    assert live.history(c)[1]["at"] == "2026-05-04T12:00:00Z"
+    c = live.move(jo, ref, c["id"], "reopen")   # who resolved it is not lost with the first move that is kept
+    assert _steps(c)[1:] == [("resolve", "open", "resolved", "sam", "move"), ("reopen", "resolved", "open", "jo", "move")]
+    from nova.mentions import mentions_of
+    assert mentions_of(hub).thread(ref, c["id"])["state"] == "open"
+
+
 def test_restore_makes_a_new_version_and_a_word_diff_shows_the_change(live):
     hub, sam = live.hub, M(live.hub, "sam")
     ref, rec = _page(hub, "Backups")
