@@ -598,7 +598,8 @@ def from_list(hub, member, rt, lst: listing.Listing, words: str = "") -> str:
             both = " AND ".join(parts)
             said.append(f"NOT ({both})" if neg else both)
         else:
-            values = [_said(hub, v.strip(), c.field) for v in body.split(",") if v.strip()]
+            f = None if c.unresolved else c.field   # (as typed: an address may be of a record that the reader may not open, and its key would tell)
+            values = [_said(hub, v.strip(), f) for v in body.split(",") if v.strip()]
             if len(values) == 1:
                 said.append(f"{name} {'!=' if neg else '='} {values[0]}")
             elif values:

@@ -1153,10 +1153,11 @@ type's list, nor on the list of the type above or under it), and while they may 
 
 ### Advanced search
 
-A question over several fields, or several types, is a query. **Advanced search** is linked from the search page and is at
-`/search/advanced`; the filters of a type's list open there as a query ("Open as a query"). The query is the address
-(`?q=`, with `cols=` for the columns and `page=`), so a search can be bookmarked or sent, and whoever opens it finds what
-*they* may read. Nothing is written in a definition: the language reads the types in force.
+A question over several fields, or several types, is a query. **Advanced search** is linked from the search page and is
+at `/search/advanced`; the filters of a type's list open there as a query ("Open as a query"), a record they name by its
+key, or by the address as it stands when the reader may not open the record. The query is the address (`?q=`, with
+`cols=` for the columns and `page=`), so a search can be bookmarked or sent, and whoever opens it finds what *they* may
+read. Nothing is written in a definition: the language reads the types in force.
 
 ```
 type = Document AND status = draft AND keeper = me ORDER BY updated DESC

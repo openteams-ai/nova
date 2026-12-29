@@ -1,6 +1,7 @@
 """A view somebody may not open answers them as an id that is nobody's does, at every address and whatever is asked of it: its id is made of its
 title, so another answer would tell them that there is one. A record whose id is random still says whom to ask. The spaces are those of
 tests/test_view_records.py: Liam is in "Manual" and not in the private "Hidden plans" (all invented)."""
+import html
 import json
 import re
 from collections import defaultdict
@@ -12,7 +13,7 @@ from nova import limits, mcp, schema
 from nova.hub import Denied, HubError
 from nova.mentions import Mentions
 from nova.web.server import App
-from test_view_records import get, spaces, workshop  # noqa: F401 - fixtures
+from test_view_records import get, page, spaces, workshop  # noqa: F401 - fixtures
 
 NOBODYS = "docs-7"
 GROUP = re.compile(r"\(\?P<(\w+)>((?:[^()\[\]]|\[[^\]]*\]|\((?:[^()\[\]]|\[[^\]]*\])*\))*)\)")
@@ -88,3 +89,21 @@ def test_a_record_with_a_random_id_still_says_whom_to_ask(spaces):  # noqa: F811
             h.read_record(liam, ref)
         code, body = get(App(h, dev=True), f"/records/{ref}", "liam")
         assert code == 403 and "Ask someone on the space to add you" in body
+
+
+# ------------------------------------------------------------------------------------------------ a list's filter, as a query
+@pytest.mark.parametrize("limited", [False, True])
+def test_a_filter_by_a_record_is_a_query_by_its_key_only_for_who_may_open_it(spaces, limited):  # noqa: F811
+    h, manual, hidden = spaces
+    at = hidden
+    if limited:
+        at = manual
+        h.write_limit(M(h, "rana"), manual, limits.SEE, ["rana"], [])
+    app, key = App(h, dev=True), h.key_of(at)
+    asked = lambda ref, who: html.unescape(page(app, f"/records/View?f.space={ref}", who))  # noqa: E731
+    query = lambda text: re.search(r'href="/search/advanced\?q=([^"]+)">Open as a query', text)[1]  # noqa: E731
+    assert query(asked(at, "rana")).endswith(f"space+%3D+{key}")
+    nobodys = f"{at[:-3]}zzz"
+    mine, none = asked(at, "liam"), asked(nobodys, "liam")
+    assert key not in mine and f"no space has the address '{at}'" in mine
+    assert query(mine).replace(at.partition("/")[2], "ID") == query(none).replace(nobodys.partition("/")[2], "ID")
