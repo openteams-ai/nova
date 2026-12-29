@@ -11278,9 +11278,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         added = [c for c in now if c not in manifest and not self._carried_by(c, 0, run)]
         return changed, added, [c for c in manifest if c not in now]
 
-    def _manifest_words(self, ref: str, manifest: dict, run: str | None = None) -> list[str]:
-        """``_manifest_diff`` in words, each a clause: ``Budget changed``, ``Notes was added``, ``Old plan was removed``."""
-        changed, added, removed = self._manifest_diff(ref, manifest, run)
+    def _manifest_words(self, member: dict, ref: str, manifest: dict, run: str | None = None) -> list[str]:
+        """``_manifest_diff`` in words, each a clause: ``Budget changed``, ``Notes was added``, ``Old plan was removed``. It names only
+        what ``member`` may read; where nothing they may read changed, that what it holds changed."""
+        reach, every = self.reach(member), self._manifest_diff(ref, manifest, run)
+        changed, added, removed = ([r for r in refs if self.may_read(member, r.split("/", 1)[0]) and not self.kept_from(member, r, reach=reach)]
+                                   for refs in every)
 
         def names(refs: list[str]) -> str:
             got = [self.title(self.records.read(*r.split("/", 1))) or self.key_of(r) or r for r in refs]
@@ -11292,7 +11295,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append(f"{names(added)} {'was' if len(added) == 1 else 'were'} added")
         if removed:
             out.append(f"{names(removed)} {'was' if len(removed) == 1 else 'were'} removed")
-        return out
+        return out or (["what it holds changed"] if any(every) else [])
 
     # ------------------------------------------------------------------ what a record pins, reverses and closes
     @staticmethod
@@ -11706,23 +11709,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def package_words(self, member: dict, ref: str, rec: dict, rt) -> str | None:
         """What a record's page says of its package, in words: a record a package governs: where the package is and who
-        holds it (``In PKG-12: in review (locked), held by Dana Lee``); a package: what it holds and whether its signature
-        is current, or what changed since (``9 documents and 4 folders; signed 'approved': current``). None: neither."""
+        holds it (``In PKG-12: in review (locked), held by Dana Lee``); a package: only that the signature it needs, once given, no
+        longer covers what it holds, and what changed since (what it holds, and that a signature waits, the page says elsewhere).
+        None: nothing to say."""
         if rt.package:
-            plural: dict[str, int] = {}
-            for c in self.package_contents(ref):
-                crt = self.record_type_for_reading(c.split("/", 1)[0])
-                if crt is not None and self.may_read(member, crt.id):
-                    plural[crt.id] = plural.get(crt.id, 0) + 1
-            held = [f"{n} {schema.mid_sentence(self.record_type(t).plural) if n != 1 else schema.mid_sentence(self.record_type(t).label)}"
-                    for t, n in plural.items()]
-            out = [f"Holds {_and(held)}" if held else "Holds nothing yet"]
             meaning = rt.package["signed"]
-            if meaning:
-                sigs = [x for x in self._signatures_of(ref, rec) if x["meaning"] == meaning and x["valid"]]
-                out.append(f"signature {meaning!r}: " + ("not given yet" if not sigs else
-                           "current" if sigs[0]["current"] else self.signed_covers(member, ref, sigs[0])))
-            return "; ".join(out)
+            sig = next((x for x in self._signatures_of(ref, rec) if x["meaning"] == meaning and x["valid"]), None) if meaning else None
+            if sig is None or sig["current"]:
+                return None
+            covers = self.signed_covers(member, ref, sig)
+            return f"The signature {meaning!r} no longer covers what this holds: {covers[:1].lower()}{covers[1:]}."
         pkg = self.package_of(rec, rt)
         if pkg is None:
             return None
@@ -12055,7 +12051,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         said = f"Signed {word} {num}" if ver else "Signed an earlier version"
         rtype, rid = ref.split("/", 1)
         rt = self.record_type(rtype)
-        below = self._manifest_words(ref, sig["manifest"], sig.get("run")) \
+        below = self._manifest_words(member, ref, sig["manifest"], sig.get("run")) \
             if rt and rt.package and sig.get("manifest") is not None else []  # what is below it, since it was signed
         rows = self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gte": ver}},
                                             sort=[("version", ASC)], fields=["version", "run_id", "data"]) \

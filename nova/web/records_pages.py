@@ -3472,10 +3472,26 @@ class RecordPages:
         return (f'<section class="card draft-beside" aria-label="{e(name)}"><h3>{e(name)}</h3>{said}{note}'
                 + (f'<table class="kv">{rows}</table>' if rows else "") + file + '</section>')
 
+    def _holds_others(self, rt) -> bool:
+        """Whether a record of this type is there for what it holds: a space, a folder, a template or a package. That is its content."""
+        return rt.id in self.hub.space_types() or bool(rt.package) or self.hub.is_a(rt.id, "Folder")
+
+    def _linked_file(self, rt, f) -> bool:
+        """Whether a file is a link among the record's details, with no frame at the top of its page and no box while there is none: one
+        only its workflow writes, on a record that is there for what it holds. A document's own file is its content, and is framed."""
+        return f["type"] == "attachment" and schema.written_by(rt, f) == "workflow" and self._holds_others(rt)
+
+    @staticmethod
+    def _attachable(rt) -> list[dict]:
+        """The files of a type that a person attaches on its page: not one only a workflow or a move writes, nor one its type says
+        its workflow makes (``attach = false``)."""
+        return [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"]) and f.get("show", True) is not False
+                and f.get("attach", True) and schema.written_by(rt, f) == "anyone"]
+
     IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
     def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None,
                    attach_below: bool = False) -> str:
-        """The record's files, shown in its page: a PDF in a frame (the file's own address, which serves a PDF inline),
+        """The record's files, shown in its page (but for one Details links: ``_linked_file``): a PDF in a frame (the file's own address, which serves a PDF inline),
         an image as an image, an office file in its viewer's frame (``VIEWERS`` in nova/hooks.py: the one the person may edit when they may
         edit it, else a read only one; where there is a viewer and it can show the file, else a box with its name, its size and
         a link to download it, with the viewer's ``without`` words), any other file as such a box. Each file once. Nothing for a
@@ -3486,7 +3502,7 @@ class RecordPages:
         out = []
         main = None
         for f in rt.fields:
-            if f["type"] != "attachment" or f.get("show", True) is False or f in unseen:
+            if f["type"] != "attachment" or f.get("show", True) is False or f in unseen or self._linked_file(rt, f):
                 continue
             main = main or f
             for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))):
@@ -3798,7 +3814,7 @@ class RecordPages:
         def row(f):
             if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):
                 return ""
-            if f["type"] == "attachment" and not req["query"].get("edit"):
+            if f["type"] == "attachment" and not req["query"].get("edit") and not self._linked_file(rt, f):
                 return ""  # its file is the content: listed once, there
             if not req["query"].get("edit") and same_place(f):
                 return ""
@@ -3814,6 +3830,8 @@ class RecordPages:
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(t['label'])}</th></tr>"
                               if t["label"] and len(view.tabs) > 1 else "") + "".join(row(rt.field(n)) for n in t["fields"])
                              for t in view.tabs)
+            placed = {n for t in view.tabs for n in t["fields"]}   # a file the page links and its screen has no place for is not lost
+            fields += "".join(row(f) for f in rt.fields if self._linked_file(rt, f) and f["name"] not in placed)
         else:
             fields = "".join(row(f) for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
                              and not (lc and f["path"] == lc["path"])
@@ -3901,8 +3919,8 @@ class RecordPages:
         read_only = "" if may_write or locked or editing or deleted or someone else (
             f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
-        files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
-                 and f.get("show", True) is not False and f.get("attach", True)]  # (``attach = false``: its workflow's)
+        files = [f for f in self._attachable(rt) if visibility.may_field(hub, me, f, write=True)   # a file they can write
+                 and not hub.change_by_refusal(me, rt, f, stored)]
         if may_write and not locked and held is None and files and not editing and not someone:
             pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))
             attach = (f'<form method="post" action="/records/{e(rtype)}/{e(rid)}/attach" '
@@ -3919,7 +3937,7 @@ class RecordPages:
         belongs: list[str] = []
         listed_here: set[str] = set()   # the records "Linked here" lists: the family lines of the work panel leave them out
         read = self._page_reader()  # one read of each record for the whole page: its contents and its Linked panel share it
-        container = rtype in hub.space_types() or bool(rt.package) or hub.is_a(rtype, "Folder")
+        container = self._holds_others(rt)
         backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
         if not editing:
             if rt.parent and not drawn:
@@ -5006,7 +5024,7 @@ class RecordPages:
             raise Invalid(f"there is no record type {rtype}")
         form = multipart(req)
         f = rt.field(str(form.get("field") or "")) if form.get("field") else None
-        if not f or f["type"] != "attachment" or not SIMPLE.fullmatch(f["path"]) or not f.get("attach", True):
+        if not f or f not in self._attachable(rt):   # said before the file is kept
             raise Invalid("pick the field to attach the file to")
         if not isinstance(form.get("file"), tuple) or not form["file"][2]:
             raise Invalid("choose a file to attach")

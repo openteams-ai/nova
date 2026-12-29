@@ -24,6 +24,7 @@ import urllib.parse
 
 from .. import clock
 from .. import schema
+from .. import scratch as pad
 from .. import visibility
 from ..following import FOLLOW_WORKFLOW
 from ..given import GIVEN_WORKFLOW
@@ -69,18 +70,19 @@ class RecordWork:
         """The Work tab: each piece of work about the record, a row that opens (``<details id="work-<its item>">``, which
         an address ending ``#work-<item>`` opens: every link to work lands here): its status and when it began, then,
         for work still going, where it is now, who holds it and when it is due, and, for whoever it is waiting on, the
-        way to do it (the open work at the top of the page). Work about another record says so and opens that
+        way to do it (the open work at the top of the page). What an agent kept in its scratchpad while it did a step of
+        it is there to read once the work has gone on from that step (``_pad_open``). Work about another record says so and opens that
         record's Work tab. What the member may not see of a step is said, not shown."""
         hub, eng = self.hub, self.hub.engine
-        rows = []
+        rows, pads = [], pad.held(hub, [r["item"] for r in runs if r.get("item") and r.get("record") == ref])
         for r in runs:
             key = r.get("item") or r["id"]
             title = e(hub.run_title(me, r))
             own = r.get("record") == ref
             item = hub.db.items.get(r["item"]) if r.get("item") else None
-            body = []
+            item = item and {**item, "id": item.get("id") or item.get("_id")}
+            body, step = [], None
             if r["status"] == "running" and item and item.get("status") in ("open", "claimed", "held", "waiting"):
-                item = {**item, "id": item.get("id") or item.get("_id")}
                 try:
                     wf = hub.workflow(r["workflow_id"], r["version"])[0]
                     step = wf.step(item["step_id"]) if item.get("step_id") else None
@@ -103,6 +105,8 @@ class RecordWork:
                 body.append(f'<p><a href="{e(self.run_href(r))}">Open it on its own record</a></p>')
             elif own:
                 body.append('<p class="muted">Each step is told in <a href="?tab=history#tabs">History</a>.</p>')
+            if own and item and item["id"] in pads and not self._pad_open(item, step):
+                body.append(self._scratch_html(me, item, None))
             body.append(f'<p class="muted small">Walked by <a href="/workflows/{e(r["workflow_id"])}">'
                         f'{e(self._workflow_title(r))}</a>, started {self._at(r["created_at"])}.</p>')
             rows.append(f'<details class="work-row" id="work-{e(key)}"><summary><b>{title}</b> '
@@ -434,7 +438,7 @@ class RecordWork:
                                      + (f'<div class="rw-verbs">{verbs}</div>' if verbs else "") + form + "</div>")
                 elif visible and item["kind"] == "hold":
                     steps.append(f'<p><a class="btn secondary" href="/items/{e(item["id"])}">Open the approval</a></p>')
-                if visible and item["kind"] == "task" and (panel := self._scratch_html(me, item, step)):
+                if visible and self._pad_open(item, step) and (panel := self._scratch_html(me, item, step)):
                     scratch.append(panel)  # what the agent has written so far, read only, with how far it is: in the Details tab
             if item and (subs := self._subtasks_html(me, run, wf, viewer, again, back)):
                 steps.append(subs)  # work done as sub-tasks: every one planned, and how far each is
@@ -615,17 +619,23 @@ class RecordWork:
     SCRATCH_NOTE = ("An agent wrote this while it worked, after reading words written outside the organization: read it, "
                     "check it before you rely on it, and know that no person has. You can read it here, not change it.")
 
+    @staticmethod
+    def _pad_open(item: dict, step) -> bool:
+        """Whether the step a piece of work is at now keeps a scratchpad: it is then on the record's Details tab, and once the work has
+        gone on (or ended) under that work on the Work tab. In one place at a time."""
+        return bool(step) and step.scratch is not None and item["kind"] == "task" and item.get("status") in ("open", "claimed", "held")
+
     def _scratch_html(self, me, item: dict, step) -> str:
         """The scratchpad of the item's step, read only: how far it is ("4 of 30 sections written") and each section with its
         parts, the words as the agent wrote them (never as markup, and no ``@`` names anyone), under a note that says what they
-        are. Nothing for a step that keeps none and an item that holds none, and nothing for whom the item is not shown to
-        (``Engine.scratchpad`` asks again)."""
+        are. Nothing for a step that keeps none (None: no step) and an item that holds none, and nothing for whom the item is not
+        shown to (``Engine.scratchpad`` asks again)."""
         from ..hub import Denied, NotFound
         try:
             view = self.hub.engine.scratchpad(me, item["id"])
         except (Denied, NotFound):
             return ""
-        if not view["count"] and step.scratch is None:
+        if not view["count"] and (step is None or step.scratch is None):
             return ""
         bar = (f'<progress max="{view["expected"]}" value="{min(view["count"], view["expected"])}"></progress>'
                if view.get("expected") else "")
@@ -635,7 +645,8 @@ class RecordWork:
                 f'<p class="muted small">{e(p["name"])} ({p["size"]:,} characters)</p>'
                 f'<div class="scratch-text">{e(p["text"]).replace(chr(10), "<br>")}</div>' for p in sec["parts"])
             out.append(f'<div class="scratch-sec"><h4>{e(sec["name"])}</h4>{parts}</div>')
-        return (f'<details class="rw-step rw-scratch" id="scratchpad"><summary><b>Scratchpad</b> '
+        at = ' id="scratchpad"' if step is not None else ""   # one on the Details tab; the Work tab has one for each piece of work
+        return (f'<details class="rw-step rw-scratch"{at}><summary><b>Scratchpad</b> '
                 f'<span class="muted">{bar}{e(view["words"])}</span></summary>'
                 f'<p class="muted c-outside">{e(self.SCRATCH_NOTE)}</p>'
                 + ("".join(out) if out else '<p class="muted">Nothing is written yet.</p>') + '</details>')

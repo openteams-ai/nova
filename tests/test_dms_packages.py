@@ -244,8 +244,8 @@ def test_a_package_made_from_a_template_is_released_with_its_documents_and_says_
     assert h.record_type("DocumentPackage").field("made_from")["label"] == "Made from"
     assert h.record_type("DocumentPackage").field("made_from_revision")["label"] == "Revision of the template"
     key = h.key_of(t["template"])
-    words = h.package_words(M(h, "sam"), pkg, rec, h.record_type("DocumentPackage"))
-    assert words.startswith("Holds 5 controlled documents and 3 document folders") and "not given yet" in words
+    assert h.package_words(M(h, "sam"), pkg, rec, h.record_type("DocumentPackage")) is None   # not signed yet: nothing its signature stopped covering
+    assert len(h.package_contents(pkg)) == 8   # 5 documents and 3 folders
     one = next(r for k, r in tree_of(h, pkg).items() if k[-1] == "Notes")
     assert h.package_words(M(h, "sam"), f"Document/{one['id']}", one, h.record_type("Document")).startswith(
         f"Part of {h.key_of(pkg)}, drafting (editable)")

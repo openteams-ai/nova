@@ -1384,7 +1384,12 @@ some of its parent's kinds.
 
 An attachment field that says `"attach": false` holds a file its workflow makes (an SBIR batch's Word document): the
 record's page offers no **Attach** and no **New document** for it, and a file sent to the page for it is refused. With
-`office` it is still edited together in the suite.
+`office` it is still edited together in the suite. **Attach** is not offered either for a file only a workflow or a move writes (`by`), or one
+the person may not change (its own access scheme, `change_by`).
+
+A record's file is shown at the top of its page, or a box there says it is not here yet. On a record that is there for what it holds (a space, a
+folder, a template, a package) that is so only for a file people write: one only its workflow writes (`"by": "workflow"`) is a link among its
+details (core 1.160).
 
 ### Words read from a file
 

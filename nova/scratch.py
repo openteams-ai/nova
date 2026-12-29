@@ -122,6 +122,11 @@ def get(hub, item_id: str) -> dict:
                                            "rev": 0}
 
 
+def held(hub, item_ids: list[str]) -> set[str]:
+    """Which of these items' scratchpads hold something."""
+    return {d["_id"] for d in hub.db.scratch.find({"_id": {"$in": item_ids}, "count": {"$gt": 0}}, fields=["count"])} if item_ids else set()
+
+
 def is_own(part: dict, agent_id: str, step_id: str) -> bool:
     """Whether a part is an agent's to read and replace at a step: it wrote it, or it was written at that step."""
     return part.get("by") == agent_id or part.get("step") == step_id

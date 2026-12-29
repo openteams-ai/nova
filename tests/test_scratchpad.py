@@ -504,6 +504,28 @@ def test_the_record_page_shows_how_far_the_scratchpad_is_and_its_words_framed_an
     # a person who may not see the item is shown none of it
 
 
+def test_the_scratchpad_leaves_the_details_when_its_step_is_done_and_is_read_under_that_work_on_the_work_tab(desk):
+    h = desk
+    item, ref = started(h)
+    h.engine.claim(h.member(BOT), item)
+    put(h, item, "Topic 1", "Kept <b>as</b> written.", part="summary")
+    work = lambda who="lena": page(h, who, ref + "?tab=work").split('id="tab-work"', 1)[1]   # noqa: E731
+    assert "Scratchpad" in page(h, "lena", ref) and "rw-scratch" not in work()            # its step is open: in one place, the Details tab
+    h.engine.complete(h.member(BOT), item, {"summary": "Done."})
+    assert h.db.items.get(item)["step_id"] == "look"
+    for _ in range(2):                                                                    # at the next step, and once the work has ended
+        assert "rw-scratch" not in page(h, "lena", ref)
+        row = work().split(f'id="work-{item}"', 1)[1]
+        assert '<details class="rw-step rw-scratch"><summary><b>Scratchpad</b>' in row and "1 section written" in row
+        assert "Kept &lt;b&gt;as&lt;/b&gt; written." in row and "after reading words written outside the organization" in row
+        body = App(h, dev=True).handle("GET", f"/records/{ref}?tab=work", {"cookie": "nova_as=nina"}, b"")[2]
+        assert b"as&lt;/b&gt; written" not in body                                        # kept from whom the work is kept from
+        if h.db.items.get(item)["status"] != "done":
+            h.engine.claim(h.member("omar"), item)
+            h.engine.complete(h.member("omar"), item, {"ok": "yes"})
+    assert h.db.items.get(item)["status"] == "done"
+
+
 def test_the_page_of_a_person_kept_from_the_work_does_not_carry_the_scratchpad(desk):
     h = desk
     item, ref = started(h)
