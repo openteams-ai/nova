@@ -150,8 +150,8 @@ def resting_stops(shape: dict, statuses) -> dict[str, str]:
 
 def passes_through(wf, sid: str) -> bool:
     """Whether a record never waits in state ``sid`` of the workflow ``wf``: all its work is automations, which run at once and
-    send it on (a wait is not one: that holds it), and it is not where the record starts, an end, or a state a person's own move
-    leads into (that move is shown beside its stage). A page that draws the workflow's stages leaves such a state out, unless the
+    send it on (a wait is not one: that holds it), and it is not where the record starts, one no edge leaves, or a state a person's
+    own move leads into (that move is shown beside its stage). A page that draws the workflow's stages leaves such a state out, unless the
     record is at it (an automation that stopped). No workflow (a type's own moves only): never."""
     if wf is None:
         return False
@@ -163,17 +163,16 @@ def passes_through(wf, sid: str) -> bool:
             held.setdefault(x.at_state, set()).add(x.kind)
     if held.get(sid) != {"automation"} or sid == (shape.get("start") or {}).get("to"):
         return False
-    state = next((x for x in shape.get("states") or [] if x.get("id") == sid), None) or {}
     edges = shape.get("edges") or []
-    if state.get("tone") in ("done", "ended") or not any(e.get("from") == sid for e in edges):
+    if sid in no_edge_leaves(shape):
         return False
     return not any(sid in (e.get("lands") or [e.get("to")]) and held.get(e.get("from"), set()) & {"task", "gate"} for e in edges)
 
 
-def end_states(shape: dict) -> list[str]:
-    """The states of a workflow that no edge leaves, in the order it lists them: where a record ends. A state with no
-    edge out is an end by itself, whether or not its record's type lists it as ``final``: no pass of the workflow
-    starts there (``Hub._pick_up``), and the workflow's check lists them."""
+def no_edge_leaves(shape: dict) -> list[str]:
+    """The states of a workflow that no edge leaves, in the order it lists them: no pass of the workflow starts there
+    (``Hub._pick_up``), whether or not its record's type lists it as ``final``. It says how the graph is drawn and no more: whether
+    the work is finished in a state is ``terminal_states``."""
     out_of = {e.get("from") for e in shape.get("edges") or []}
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
 
@@ -183,7 +182,7 @@ def terminal_states(shape: dict) -> list[str]:
     (``"terminal": true``). A state no edge leaves that is not marked counts too: a version from before the mark
     (``shape["unmarked"]``: what a new version must put right). What asks about a record asks its type
     (``RecordType.is_terminal``), which has these."""
-    ends = set(end_states(shape))
+    ends = set(no_edge_leaves(shape))
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st.get("terminal", st["id"] in ends)]
 
 
@@ -289,11 +288,11 @@ def leads_back(shape: dict) -> list[str]:
     return out
 
 
-def stage_path(shape: dict, current: str | None = None) -> list[str]:
+def stage_path(shape: dict, current: str | None = None, aside=()) -> list[str]:
     """The stages a record's page draws its workflow as, in order: where it starts, the main course, and where it
     ends. The main course is the one the workflow's author lists: from where a record starts, each state's first
     edge in the order they are written that is offered always (it has no ``when``), does not go back round a
-    loop and does not lead only to a side end (a state of tone ``ended``, where a record is put aside: Discarded);
+    loop and does not lead only to a side end (``aside``: the states its type puts a record aside in, ``gone``: Discarded);
     when every edge always offered does, the first edge with a ``when`` that leads on to a proper end instead (a
     package sorted into Submitted), and when there is none, the first of the always offered; a state with none
     leaves it. A record at a state off the main course (a branch, a loop's second pass) is
@@ -310,10 +309,9 @@ def stage_path(shape: dict, current: str | None = None) -> list[str]:
         [{**e, "do": e.get("do") or []} for e in edges], ids, begins)}
     fwd = [e for e in edges if (e["id"], e["to"]) not in back and e["from"] != e["to"]]
 
-    # the ends a record is put to the side at (a state of tone "ended": Discarded) are not where the main course goes
-    tone = {s["id"]: s.get("tone") for s in shape.get("states") or [] if s.get("id")}
+    # the ends a record is put to the side at (Discarded) are not where the main course goes
     leaves = {x for x in ids if not any(e["from"] == x for e in fwd)}
-    sides = {x for x in leaves if tone.get(x) == "ended"}
+    sides = leaves & set(aside or ())
     reach: dict[str, set] = {}
 
     def onward(x: str) -> set:
@@ -374,12 +372,13 @@ def stage_path(shape: dict, current: str | None = None) -> list[str]:
     return out
 
 
-def way_taken(shape: dict, current: str, been: list[str] | None) -> list[str]:
+def way_taken(shape: dict, current: str, been: list[str] | None, aside=()) -> list[str]:
     """The states a record's page draws, in order: those it was in before the one it is at now (``been``: every state it
     came to, oldest first, each time it did), that one, and the main course on from it (``stage_path``). Behind it is what
     it came through before it first came here, so a record sent back shows what is ahead of it again. What is ahead is not
-    also behind. ``been`` None, or without ``current`` (its history does not say, or may not be told): the main course."""
-    course = stage_path(shape, current)
+    also behind. ``been`` None, or without ``current`` (its history does not say, or may not be told): the main course.
+    ``aside``: as ``stage_path`` takes it."""
+    course = stage_path(shape, current, aside)
     if not been or current not in been or current not in course:
         return course
     ahead = course[course.index(current) + 1:]

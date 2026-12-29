@@ -9679,14 +9679,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         at = None
         takes = self.engine.takes_up_in(wf, rt)
-        from .states import end_states
+        from .states import no_edge_leaves
         if takes is not None:
             state = schema.first(rec, rt.lifecycle["path"])
             if state not in takes[0]:
                 if state in takes[1]:
                     at = state
-                elif state in end_states(wf.shape or {}) or state in (rt.lifecycle.get("locked") or []):
-                    return False  # an end (no edge out of it), or a locked state it has no work in: kept as it is
+                elif state in no_edge_leaves(wf.shape or {}) or state in (rt.lifecycle.get("locked") or []):
+                    return False  # no edge leaves it, or a locked state it has no work in: kept as it is
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
         try:

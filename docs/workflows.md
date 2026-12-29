@@ -291,7 +291,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   - no marked state holds work for anyone: only a `wait` may stand in one, until something takes the record on.
 
   Everything that asks whether a record is finished asks its type (`RecordType.is_terminal`), which has the marks of its
-  workflow and those of the type itself. A workflow in force since before the mark goes on as it was, and its states with no edge
+  workflow and those of the type itself: the notices about it, a wait for it (`each_closed`), a count of those done. The state's
+  colour is for the eye. A workflow in force since before the mark goes on as it was, and its states with no edge
   out count as marked; the next change to it marks them.
 - **A state with no edge out** is where the record ends, by itself: the type need not list it as `lifecycle.final`.
   A run that reaches an end ends for good. No new pass starts there: not when the run ends (a pass walks on only when
@@ -878,8 +879,8 @@ View workflow's map is of the same stages where a workflow has more of them than
 Any other record's map is of its statuses (`lifecycle_map`).
 
 Ahead of the record is the workflow's **main course**: from the start state, each state's first listed edge
-that has no `when`, does not go back round a loop and does not lead only to a side end (a state with the tone `ended`:
-Discarded). Where every such edge leads only to side ends, the first edge with a `when` that leads on to a proper end is
+that has no `when`, does not go back round a loop and does not lead only to a side end (a state its type
+puts a record aside in, `gone`: Discarded). Where every such edge leads only to side ends, the first edge with a `when` that leads on to a proper end is
 taken (a package sorted into Submitted). Write the edge a record normally takes first. A record at a stop off
 that course goes on from it by the same rule. View workflow draws the same
 stages (with the same names) above its map. A move is offered only where it can happen: a lifecycle move may carry a
@@ -1464,8 +1465,8 @@ workflow's notice may disclose a field to whoever it tells, as `message.send` do
 }
 ```
 
-`text` is the notice's title (200 characters at most). `link` is the record the notice opens, and `about` a record
-whose being done closes the notice. It writes none of the record's fields.
+`text` is the notice's title (200 characters at most). `link` is the record the notice opens, and `about` a record:
+the notice closes once the work on it is finished (it reaches a state marked `terminal`). It writes none of the record's fields.
 
 #### agent_edit: an agent edits the record's file
 
@@ -1782,7 +1783,8 @@ Automated work that does nothing until what it waits for comes; one of:
 offset). Dates and wall times are the organization's, in its time zone; durations are counted in real time, so a clock
 change does not move them. A value that is not a date or a time fails the work and asks the escalation group.
 
-With `for_each`, it waits until `until` holds for every item. The groups that may take the exits out of its state get a notice saying what the
+With `for_each`, it waits until `until` holds for every item. `"until": "each_closed"` is true of a record the work is finished on (its state is
+marked `terminal`, whether or not a way leads out of it), and of one that is not there. The groups that may take the exits out of its state get a notice saying what the
 work waits for. The output is `waited_for`; a wait with `timeout` also has `timed_out` (true or false). The state's
 edges route on it, and a timeout is on the track as `step.timed_out`:
 

@@ -3184,17 +3184,10 @@ class Engine:
         return self._end_wait(run, step, cause, out, "step.done")
 
     def _closed(self, ref, rec) -> bool:
-        """A record in a state its lifecycle has no move out of (a sub-record done with), or gone."""
+        """Whether a record waited for is done with: the work on it is finished (``Hub.finished``), or it is not there."""
         if not isinstance(ref, str) or "/" not in ref:
             return False
-        if not rec:
-            return True
-        rt = self.hub.record_type(ref.split("/", 1)[0])
-        lc = rt.lifecycle if rt else None
-        if not lc:
-            return False
-        at = schema.first(rec, lc["path"])
-        return not any(schema.leaves(lc, t, at) for t in lc.get("transition", []))
+        return not rec or bool(self.hub.finished([rec]))
 
     def _end_wait(self, run, step, cause, output: dict, action: str) -> bool:
         run["ctx"][step.id] = output
@@ -4648,7 +4641,7 @@ class Engine:
         only holder on duty, each other person holding it is told by name, else the next in line is; when nobody
         else is on duty at all, they are told themselves (by name), and with nobody on duty the notice waits on the
         role. ``escalates`` (an overdue item) keeps one notice row per item and recipient. ``about`` (a record's
-        reference) closes the notice once that record is final, done or ended (``close_notices_about``)."""
+        reference) closes the notice once the work on that record is finished (``close_notices_about``)."""
         hub = self.hub
         out: list[str] = []
         late = _besides(besides)
@@ -7319,10 +7312,7 @@ class Engine:
         ref = f"{rt.id}/{rec['id']}"
         kin = (rt.id, *rt.ancestors)
         state = rec.get((rt.lifecycle or {}).get("field") or "")
-        # nothing is left to do about a record that is final, or whose workflow ends it or completes it: a state its
-        # lifecycle (the type's, with its workflow's states' tones in it) marks "done" or "ended"
-        closing = rt.is_final(state) or ((rt.lifecycle or {}).get("tones") or {}).get(state) in ("done", "ended")
-        if change == "transitioned" and closing:
+        if change == "transitioned" and rt.is_terminal(state):   # nothing is left to do about it: the work on it is finished
             self.close_notices_about([f"{t}/{rec['id']}" for t in kin], actor, cause,
                                      f"the {schema.mid_sentence(rt.label)} it is about is {schema.mid_sentence(rt.state_label(state))}")
         if change in ("updated", "transitioned"):
@@ -7442,8 +7432,8 @@ class Engine:
         return out
 
     def close_notices_about(self, refs: list[str], actor: dict, cause: int | None, why: str) -> list[str]:
-        """The notices about a record (``about``: its reference, by its own type or one above it) are done once it
-        is final, or reaches a state its lifecycle marks done or ended (``on_record``): nothing is left to do about it.
+        """The notices about a record (``about``: its reference, by its own type or one above it) are done once the work
+        on it is finished (``RecordType.is_terminal``, asked in ``on_record``): nothing is left to do about it.
         Each closing is on the track with why."""
         rows = self.hub.db.items.find({"kind": "notice", "status": {"$in": ["open", "claimed"]},
                                        "output.about": {"$in": refs}}, fields=["run_id"], sort="n")

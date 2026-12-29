@@ -541,6 +541,26 @@ class MovesMixin:
                 out[ref] = {"at": at, "ended": True, "status": st, "run": run, "wf": wf}
         return out
 
+    def finished(self, recs) -> set[str]:
+        """Which of ``recs`` the work is finished on, by reference: ``RecordType.is_terminal`` asked of each where it is, by the
+        workflow and the version it follows. A record at a stop its status has no value for is asked by that stop (``stops_of``): one
+        that stays Released and whose own work ended at Accepted is finished by what Accepted says. For whatever waits for
+        records to be done with, or counts them; it is asked for Nova itself, so it names what no reader may be told."""
+        from .states import terminal_states
+        recs = [r for r in recs if r.get("resourceType") and r.get("id")]
+        out = set()
+        with self.definitions_read_once():   # what the runs of all of them began on is read together
+            stops = self.stops_of({"kind": "automation"}, recs)
+            for r in recs:
+                ref, rt = f"{r['resourceType']}/{r['id']}", self.record_type(r["resourceType"])
+                if rt is None or not rt.lifecycle:
+                    continue
+                stop, own = stops.get(ref), self.type_for(rt, r)
+                if own.is_terminal(stop["at"] if stop else own.state_of(r)) \
+                        or stop and stop["at"] in terminal_states(stop["wf"].shape):   # an end only an earlier version has
+                    out.add(ref)
+        return out
+
     def stage_of(self, member: dict, recs) -> dict[str, str]:
         """Where each of ``recs`` is, in the words the workflow strip says it (``Draft · Collecting items``, ``Released ·
         Accepted``, or the status alone: ``Draft``), by reference: its status, after which the stop its own work is at

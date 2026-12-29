@@ -27,7 +27,7 @@ from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
 from .pack import parse_skill
-from .states import end_states, terminal_states
+from .states import no_edge_leaves, terminal_states
 from .store import ASC, DESC
 from .workflows import DefinitionError, no_comments
 
@@ -759,7 +759,7 @@ class CatalogMixin:
         own = [s for s in lc["unmarked"] if s not in walked]
         lc["terminal"] = [s for s in lc["terminal"] if s not in lc["unmarked"] or s in own]
         lc.update(terminal=[s for s in dict.fromkeys([*states, *walked]) if s in ends or s in lc["terminal"]],
-                  unmarked=[*own, *[s for s in end_states(wf.shape) if not walked[s].get("terminal")]])
+                  unmarked=[*own, *[s for s in no_edge_leaves(wf.shape) if not walked[s].get("terminal")]])
         lc.update(transition=moves, labels=labels, tones=tones,
                   # a workflow starting on the record again (its entry) is no way back into use
                   revising=schema.revising_states(states, [t for t in moves if not t.get("entry")], lc.get("in_use"),

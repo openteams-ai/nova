@@ -2907,8 +2907,8 @@ class RecordPages:
     def back_sections(self, me, ref: str) -> tuple[str, set[str]]:
         """The records that name this one in a reference field that says how the link reads from here (its ``back``:
         "Planned from here"), one section for each such heading. Each record with its key, its title and its state,
-        and, where records sit under it in its tree, how many of them are done (a state that reads as done; one that
-        reads as ended, closed without being done, is not counted at all). A record whose tree parent is listed too
+        and, where records sit under it in its tree, on how many of them the work is finished (``Hub.finished``; one put
+        aside is not counted at all). A record whose tree parent is listed too
         is counted under it, not listed again. Only what the member may read and reach (``Hub.linked``). Returns the
         html and every record shown or counted there."""
         hub, groups = self.hub, {}
@@ -2934,10 +2934,8 @@ class RecordPages:
                     continue  # counted under the record it sits under
                 st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
                 kids = [(k, hub.record_type(k["resourceType"])) for k in hub.children(me, r)]
-                tones = [self._state_tone(schema.first(k, krt.lifecycle["path"]), krt) for k, krt in kids
-                         if krt is not None and krt.lifecycle]
-                counted = [x for x in tones if x != "removed"]
-                done = sum(x == "success" for x in counted)
+                counted = [k for k, krt in kids if krt is not None and krt.lifecycle and not hub.is_gone(k, krt)]
+                done = len(hub.finished(counted))
                 progress = (f' <span class="back-progress"><progress max="{len(counted)}" value="{done}" '
                             f'aria-hidden="true"></progress> {done} of {len(counted)} done</span>' if counted else "")
                 loz = stops.get(r) or (self._state_loz(st, rt) if st else "")
