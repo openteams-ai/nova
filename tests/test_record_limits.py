@@ -302,3 +302,23 @@ def test_a_record_whose_type_has_pages_of_its_own_and_a_view_have_the_panel_and_
         assert list(hub.limits_told(M(hub, who), at).see.people) == [who], at
         assert set(re.findall(r'class="rec-limit" href="([^"]*)"', got(own))) <= ways, at
         assert "rec-limit" in got(own), at
+
+
+def test_a_customers_file_says_beside_their_name_that_something_limits_it(hub):
+    """On the file and on a view of it, with the way to the panel; nothing where nothing does."""
+    jo = M(hub, "jo")
+    at = ref(hub.create_record(jo, "Customer", {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1980-02-03"}))
+    may_limit(hub, "Customer", hub.roles_of("jo")[0])
+    own = App(hub, dev=False).record_href(at)
+    view = next(v.id for v in hub.record_views(jo, "Customer"))
+    banner = lambda path: ask(hub, "GET", path, "jo")[2].split('class="subject-banner"', 1)[1].split("<dl", 1)[0]   # noqa: E731
+    assert own.startswith("/customers/") and "rec-limit" not in banner(own)
+    hub.set_limit(jo, at, SEE, ["jo", "amara"])
+    for path in (own, f"{own}?view={view}"):
+        said = banner(path)
+        way = re.search(r'</h1><a class="rec-limit" href="([^"]*)" data-modal>(.*?)</a>', said)
+        assert way and words(way.group(2)) == "Limited to 2 people", (path, said)
+        assert "data-modal-body" in ask(hub, "GET", way.group(1), "jo")[2]
+    hub.lift_limit(jo, at, SEE)
+    hub.set_limit(jo, at, CHANGE, ["jo"])
+    assert "Changes are limited" in words(banner(own))

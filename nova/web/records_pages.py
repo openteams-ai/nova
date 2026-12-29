@@ -3462,14 +3462,15 @@ class RecordPages:
         return out
 
     def subject_banner(self, me, ref: str, *, heading: bool = False) -> str:
-        """The subject's banner: their name (a link to their page), headline facts, and alerts."""
+        """The subject's banner: their name (a link to their page), headline facts, and alerts. ``heading``: at the top of their own page, where
+        what limits their record is said beside the name (``limit_word``), so that nobody writes there without knowing who reads it."""
         hub = self.hub
         p = self._seen(me, ref)
         if not p:
             return ""
         facts = "".join(f'<div><dt>{e(self.fact_label(k))}</dt><dd>{self._fact_html(v)}</dd></div>'
                         for k, v in hub.facts(p).items() if v not in (None, ""))
-        name = (f'<h1 class="name">{e(hub.short_title(p))}</h1>' if heading else
+        name = (f'<h1 class="name">{e(hub.short_title(p))}</h1>{self.limit_word(me, hub.record_type_for_reading(p["resourceType"]), ref)}' if heading else
                 f'<p class="name"><a href="{e(self.record_href(ref))}">{e(hub.short_title(p))}</a></p>')
         return (f'<div class="subject-banner">{name}<dl class="facts">{facts}</dl></div>' + self.alerts(me, ref)
                 + self.withheld_banner(me, ref))
