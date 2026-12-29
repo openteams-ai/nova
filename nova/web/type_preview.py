@@ -98,6 +98,8 @@ class TypePreview:
         """A field that names a person or a record: an empty list, and in words what it takes."""
         if f["type"] == "member":
             takes = "A person or an agent" if f.get("agents") else "A person"
+        elif f["type"] == "list":
+            takes = "People and groups"
         elif any(t == "*" for t in f["target"]):
             takes = "Links to any record"
         else:

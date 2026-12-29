@@ -834,6 +834,8 @@ its `email` field is narrowed here: write only what changes):
   task); its records are then dragged from place to place. This says what may own a record; which spaces offer the type is said
   by each space. *Only as a part of another record*: it exists only inside one record of the type you choose, and is reached
   through it. A kind of a type that is kept somewhere is kept there too, or in fewer of its places.
+- **What a field holds**: a list is of words or of people (people and groups, picked by name on the record); a person, a link
+  or a choice **may hold several**; and a link may point at **This type** before the type exists.
 - The builder also holds what a process needs, without going to **Text**: the field that names who has a record, when it has
   one (**Who has it**, docs/overlays.md "Who has a record"); a lifecycle's locked states, the states in which the work on a record is finished (**Finished in**, `lifecycle.terminal`: every state no move leaves is ticked) and, shown as final,
   its end states (a state no move leaves); a

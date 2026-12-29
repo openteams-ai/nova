@@ -1460,7 +1460,8 @@ class RecordPages:
                 spec["_reach_of" if f.get("form_default") == "me" else "_team_of"] = team
         if f["type"] == "table":
             return self._table_grid(f, vals[0] if vals else [], me)
-        if preview and f["type"] in ("member", "reference"):
+        people = f["type"] == "list" and bool(f.get("people"))  # people and groups, by id: picked by name
+        if preview and (f["type"] in ("member", "reference") or people):
             return self._preview_pick(f, name)
         if preview and f["type"] == "attachment":
             return self._file_box(f, name, [f["help"]] if f.get("help") else [])
@@ -1533,6 +1534,9 @@ class RecordPages:
                                   [f["help"]] if f.get("help") else [])
         choices = ([{"value": c, "label": self._choice_label(f, c)} for c in f["choices"]]
                    if f["type"] == "choice" else None)
+        if people:
+            choices = [{"value": m["id"], "label": m["name"]} for m in self.member_choices({})] \
+                + [{"value": r["id"], "label": f"{r['name']} (group)"} for r in self.hub.roles()]
         if choices is not None and f.get("choices_from") and val not in (None, "") and \
                 str(val) not in [str(c["value"]) for c in choices]:  # one the list no longer gives: kept as it is
             choices.append({"value": val, "label": str(val)})
@@ -1763,6 +1767,9 @@ class RecordPages:
                     for x in str(v).splitlines() if x.strip()]
             one = {**f, "list": False}
             return list(dict.fromkeys(v for v in (self._coerce(one, x) for x in sent) if v not in (None, "")))
+        if f["type"] == "list" and f.get("people"):  # every one picked, or a line each
+            sent = [x.strip() for v in (raw if isinstance(raw, list) else [raw]) for x in str(v or "").splitlines()]
+            return list(dict.fromkeys(x for x in sent if x)) or None
         raw = raw[-1] if isinstance(raw, list) else raw  # a checked box sends "false" then "true"
         if raw in (None, ""):
             return None

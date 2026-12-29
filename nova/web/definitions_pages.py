@@ -966,6 +966,7 @@ TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "s
             "lifecycle", "screen", "unique", "check")
 FIELD_FORM = ("name", "label", "type", "required", "choices", "target", "help", "scale", "unit", "default", "identifier",
               "column", "min_rows", "max_rows")
+SEVERAL = ("member", "reference", "choice")  # the kinds of field the form asks "May hold several" of
 COLUMN_FORM = ("name", "label", "type", "required", "choices", "scale")
 CHECK_FORM = ("when", "must", "message")
 LC_FORM = ("field", "states", "initial", "locked", "terminal", "transition")
@@ -1345,6 +1346,10 @@ def _field_extras(f: dict, p: str, fd: dict, s) -> None:
         fd["unit"] = s(p + "unit")
     if s(p + "identifier"):
         fd["identifier"] = True
+    if typ == "list" and s(p + "holds") == "people":
+        fd["people"] = True
+    if typ in SEVERAL and s(p + "several"):
+        fd["list"] = True
     dflt = {"date": "d.today", "datetime": "d.today", "member": "d.me", "boolean": "d.bool", "choice": "d.choice"}.get(typ)
     if dflt and s(p + dflt):
         v = s(p + dflt)
@@ -1990,6 +1995,9 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                         fd.get("choices") or [], help_="Untick a choice to drop it.")
                   + text(f"{a}-add", p + "add", "Add choices", "", help_="Separate them with commas."))
 
+        # what the row asks of what the field holds: where the text says it of another kind, it rides along with the rest
+        holds = {k for k, on in (("people", typ == "list"), ("list", typ in SEVERAL and not is_lc)) if on and not under and fd.get(k) is True}
+
         def when(kinds, on, body, cls=""):
             """A part of the row for some kinds of field: unseen while it is of another, and left out where its kind cannot change."""
             if not on and under and not asks("type"):
@@ -2001,7 +2009,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                           + ([f"narrows the field from {schema.mid_sentence(from_words)}"] if of else
                              ["names the record it belongs to"] if under else [])
                           + ([", ".join(map(str, fd.get("choices") or []))] if fd.get("choices") and not is_lc else [])
-                          + (["→ " + ", ".join("this type" if under and t == tid else dict(_type_options(tg, labels)).get(t, t) for t in tg)] if tg else []))
+                          + (["→ " + ", ".join("this type" if t == tid else dict(_type_options(tg, labels)).get(t, t) for t in tg)] if tg else []))
         above_dflt = under.get("form_default")
         dflt = fd.get("default", above_dflt)
         kept = above_dflt is not None and "default" not in fd  # a new record starts so already: a type under it cannot undo it
@@ -2019,6 +2027,12 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         cols = [c for c in fd.get("column") or [] if isinstance(c, dict)]
         rows = f"Left blank: as {e(whose)} has it." if under else ""
         extras = "".join([
+            "" if under else when("list", typ == "list", select(
+                f"{a}-holds", p + "holds", "What it lists", [("people", "People")], "people" if "people" in holds else "", blank="Words",
+                help_="Words are typed, one per line. People, and groups of them, are picked by name.")),
+            "" if under or is_lc else when(" ".join(SEVERAL), typ in SEVERAL, (
+                f'<label class="switch-row"><input type="checkbox" class="switch" name="{p}several" value="1"{at(f"{a}-several")}'
+                f'{" checked" if "list" in holds else ""}> May hold several</label>')),
             when("decimal", typ == "decimal" or "scale" in fd, text(
                 f"{a}-scale", p + "scale", "Decimal places", fd.get("scale", ""), extra=' inputmode="numeric"',
                 help_="Kept exactly, as many places after the point as this: 2 for money.")) if asks("scale") else "",
@@ -2049,10 +2063,9 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 + text(f"{a}-min_rows", p + "min_rows", "Fewest rows", fd.get("min_rows", ""), extra=' inputmode="numeric"', help_=rows)
                 + text(f"{a}-max_rows", p + "max_rows", "Most rows", fd.get("max_rows", ""), extra=' inputmode="numeric"', help_=rows)
                 + '</div>', cls=" fb-columns")])
-        points = _type_options(types, labels)
-        if under:  # the types under the ones it may point at, and the type itself, which has no id yet or may still change it
-            within = kinds_of(under.get("target") or []) if kinds_of else types
-            points = [(SELF, "This type"), *_type_options([t for t in within if t != tid], labels)]
+        # the type itself, which has no id yet or may still change it, and the others: under a field it narrows, those under its target
+        within = kinds_of(under["target"]) if under.get("target") and kinds_of else types
+        points = [(SELF, "This type"), *_type_options([t for t in within if t != tid], labels)]
         return (
             f'<div class="fb-field fb-fd"{at(a)}>{_kept_defaults(p, fd)}'
             + (f'<input type="hidden" name="{p}type_inherited" value="{e(typ)}">' if under and not said else "")
@@ -2075,13 +2088,13 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + when("choice", show_ch, ch)
             + when("reference", show_tg, (
                 f'<input type="hidden" name="{p}target_list" value="1">' if isinstance(fd.get("target"), list) else "")
-                + select(f"{a}-target", p + "target", "Points at", points, [SELF if t == tid else t for t in tg] if under else tg, multiple=True,
+                + select(f"{a}-target", p + "target", "Points at", points, [SELF if t == tid else t for t in tg], multiple=True,
                          help_=(f"Left alone: {e(', '.join(w for _, w in _type_options(under['target'], labels)))}, as {e(whose)} has it. Or some of "
                                 "these" if under.get("target") else "The record types it may refer to")
                          + " (Ctrl or ⌘ to pick several)."))
             + extras
             + text(f"{a}-help", p + "help", "Help", fd.get("help", ""), help_=blank("help"))
-            + more(p + "more", fd, FIELD_FORM) + '</div></details>'
+            + more(p + "more", fd, (*FIELD_FORM, *holds)) + '</div></details>'
             + '<div class="actions fb-row-actions">'
             + (btn(f"up-field:{i}", "Move up", aria=f"Move {title} up", id_=f"{a}-up") if i in movable[1:] else "")
             + (btn(f"down-field:{i}", "Move down", aria=f"Move {title} down", id_=f"{a}-down") if i in movable[:-1] else "")

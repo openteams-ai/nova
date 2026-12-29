@@ -1,6 +1,6 @@
 """What the record type form draws, reads back and refuses, with no organization behind it (tests/type_desk.py): a field a type has
-from the type above it changed for this type only, the order of a screen's fields (#571), and where a type's records
-are kept (#549)."""
+from the type above it changed for this type only, the order of a screen's fields (#571), where a type's records are
+kept and what a field holds (#549)."""
 
 import re
 
@@ -228,3 +228,32 @@ def test_a_kind_is_kept_where_its_parent_is_or_in_fewer_of_its_places():
     assert desk.text(form) == kind
     fewer = [p for p in form if p != ("t.in", "Trip")]
     assert ACCEPTED in desk.press(fewer, "check") and desk.text(fewer) == {**kind, "owner": ["Yard", "Chore"]}
+
+
+# ---- what a field holds (#549, phase 2)
+CREW = {**PLAIN, "field": [
+    {"name": "title", "required": True}, {"name": "crew", "label": "Crew", "type": "list"}, {"name": "tags", "type": "list"},
+    {"name": "checkers", "type": "member"}, {"name": "after", "type": "reference"}]}
+
+
+def test_a_list_of_people_and_a_field_for_several_of_its_own_type_are_said_in_the_form():
+    desk = Desk()
+    page = desk.show(CREW)
+    assert "What it lists" in row(page, 1) and '<option value=".">This type</option>' in row(page, 4)
+    page = desk.press(filled(controls(page), f_1_holds="people", f_3_several="1", f_4_several="1", f_4_target="."), "check")
+    assert ACCEPTED in page and "A person (several)" in row(page, 3) and "→ this type" in row(page, 4)
+    title, crew, tags, checkers, after = CREW["field"]
+    assert desk.text(controls(page))["field"] == [title, {**crew, "people": True}, tags, {**checkers, "list": True},
+                                                  {**after, "list": True, "target": "Chore"}]
+
+
+def test_people_and_several_are_kept_where_the_text_says_them_and_taken_away_in_the_form():
+    desk = Desk()
+    doc = {**PLAIN, "field": [{"name": "title"}, {"name": "crew", "type": "list", "people": True}, {"name": "said", "people": True},
+                              {"name": "checkers", "type": "member", "list": True}, {"name": "codes", "list": True},
+                              {"name": "after", "type": "reference", "target": ["Chore"], "list": True}]}
+    form = controls(desk.show(doc))
+    assert desk.text(form) == doc
+    out = desk.text(filled(form, f_1_holds="", f_3_several=None, f_5_several=None))
+    assert out["field"] == [{"name": "title"}, {"name": "crew", "type": "list"}, {"name": "said", "people": True}, {"name": "checkers", "type": "member"},
+                            {"name": "codes", "list": True}, {"name": "after", "type": "reference", "target": ["Chore"]}]

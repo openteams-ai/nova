@@ -5587,7 +5587,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         options = [(str(c["value"]), self.human(c["label"]) if str(c["label"]) == str(c["value"]) else str(c["label"]))
                    for c in choices]
         have = {v for v, _ in options}
-        options = [(v, self.member_name(v) if typ == "member" else self._choice_label(f, v))
+        options = [(v, self.member_name(v) if typ == "member" else self.hub.named_by(v)[1] if f.get("people") else self._choice_label(f, v))
                    for v in held if v not in have] + options  # what it holds now is never dropped by saving
         if len(options) <= self.CHIPS:
             return self._option_cards(f, options, held, multi=True)
