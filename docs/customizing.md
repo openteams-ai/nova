@@ -1039,7 +1039,13 @@ when each of them has the field):
 | `state` | where it is in its lifecycle, by the state's name or its label: `state = "In review"` |
 | `updated` | when it last changed |
 | `assignee`, `reporter` | who has it, and who asked for it: `assignee = me` |
+| `due` | the day it is due, in the field its type says holds that, whatever it is called there: `due < today`; a type that says none has none |
+| `finished` | yes for one in a state that counts as done, as a board's Done column has it: `NOT finished` |
 | `text` | its words (only with `~`) |
+
+`due` and `finished` mean the types' own fields where every type asked for has one called so. `assignee`, `reporter` and `due` are
+columns too: `due < today AND NOT finished AND under "Website"` with `cols=assignee,due` lists what is late in a space, of
+every type, and who has it.
 
 A field is named as the type names it (`due`, not "Due date"), and a field of the record a reference points at by a dot:
 `owner.name`. A value of more than one word goes in quotes, single or double. A number, a date (`2026-01-31`) and a key

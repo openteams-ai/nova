@@ -53,7 +53,7 @@ RECORD = "record"
 KINDS = {"number": "number", "decimal": "number", "date": "date", "datetime": "time", "boolean": "yes or no"}
 UNSEEN = "A record you may not read"   # a record a reference names that the reader may not open: never its name, its key or its address
 NO_PLACE = "the place it is about is not there, or is not one you may open"   # gone, or closed to them: the same words, and it is not named
-BUILTIN = {RECORD: "Name", "key": "Key", "type": "Type", "state": "Status", "updated": "Updated"}
+BUILTIN = {RECORD: "Name", "key": "Key", "type": "Type", "state": "Status", "due": "Due", "finished": "Finished", "updated": "Updated"}
 
 
 class RequestError(ValueError):
@@ -399,7 +399,13 @@ def _value(hub, names, rec: dict, it: Item):
         return (rec.get("meta") or {}).get("lastUpdated")
     if low == "state":
         return _status(names, rt, rec) if rt is not None and rt.lifecycle else None
-    f = next((f for t, f in names.infos[it.path].per if rt is not None and (f in EVERY or rt.is_a(t.id))), None)
+    info = names.field(it.path, 0)
+    if info.name in query.BUILTIN and not info.per:   # the day it is due and whether it is done, whatever its type calls that
+        from .any_record import due_of
+        if info.name == "finished":
+            return bool(rt is not None and rt.lifecycle and rt.progress(schema.first(rec, rt.lifecycle["path"])) == "done")
+        return clock.shown(due_of(hub, rec) or "", hub.engine.zone())[:10] or None
+    f = next((f for t, f in info.per if rt is not None and (f in EVERY or rt.is_a(t.id))), None)
     if f is None or not schema.shows(rt, f, rec):
         return None
     if rt.lifecycle and f["path"] == rt.lifecycle["path"]:

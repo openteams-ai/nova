@@ -20,7 +20,8 @@ MAX_ROWS = 20          # conditions a form holds
 
 KINDS = {"string": "text", "choice": "one of a list", "boolean": "yes or no", "number": "number", "decimal": "number",
          "date": "date", "datetime": "date and time", "member": "person", "reference": "record"}
-SAID = {"type": "the kind of record", "key": "its key", "state": "where it is in its workflow", "updated": "when it last changed",
+SAID = {"type": "the kind of record", "key": "its key", "state": "where it is in its workflow",
+        "due": "when it is due", "finished": "whether it is done", "updated": "when it last changed",
         "text": "words anywhere in it"}
 # the operators, in the order they are offered: as written, in words, and of which kinds
 EQUAL = [("=", "is"), ("!=", "is not"), ("in", "is one of"), ("not in", "is none of")]
@@ -198,6 +199,9 @@ def _followed(hub, member, types: list, name: str) -> list[tuple[str, dict]]:
 def _field(hub, member, types: list, name: str) -> dict | None:
     """What a query knows ``name`` as: ``{"type", "list", ...}``; None: nothing the reader may ask of."""
     low = name.lower()
+    if low in query.BUILTIN and low in query.OWN_FIRST:   # the types' own field so named, where each has one
+        own = next((f for f in shared_fields(hub, member, types) if f["name"] == name), None)
+        return own or {"name": low, "type": query.OWN_FIRST[low]["type"], "built_in": True}
     if low in SAID:
         return {"name": low, "type": "datetime" if low == "updated" else "string", "built_in": True}
     if "." in name:
@@ -255,7 +259,7 @@ def _items(hub, member, types, want: str, name: str | None, part: str, quoted: b
             found = [(n, f) for n, f in found if f["type"] in listing.SORT_TYPES and not f.get("list")]
         found.sort(key=lambda x: not x[0].lower().startswith(low))
         named = [] if "." in part else [Item(n, n, SAID[n]) for n in SAID if fits(n) and not (want == "sort" and n == "text")
-                                        and not (n == "type" and types)]
+                                        and not (n == "type" and types) and n not in {x for x, _ in found}]
         fields = [Item(n, n, f"{f['label']}, {KINDS[f['type']]}" if f["label"].lower() != n.lower() else KINDS[f["type"]])
                   for n, f in found]
         more = words([("in folder", "what a folder holds"), ("under", "a folder and every level below it"), ("NOT", "")]) \
@@ -305,7 +309,7 @@ def _values(hub, member, types, name: str, part: str) -> list[Item]:
                and (not low or low in str(words).lower() or low in str(put).lower())]
         got.sort(key=lambda x: not str(x[1]).lower().startswith(low))
         return [Item(*x) for x in got]
-    if f.get("built_in"):
+    if f.get("built_in") and f["name"] not in query.OWN_FIRST:
         if f["name"] == "type":
             return pick([(type_word(hub, member, rt), rt.label, "") for rt in readable(hub, member)])
         if f["name"] == "state":

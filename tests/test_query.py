@@ -155,7 +155,7 @@ ERRORS = [
     ("type = Nowhere", "no type 'Nowhere'", 7),
     ("type = Chore AND type = Chore", "give the type once: type in (A, B) for more than one", 24),
     ("status = open", "`status` is a field of a type: start with type = <Type> (without one, only type, key, state, "
-                      "updated, assignee, reporter and text can be used)", 0),
+                      "updated, due, finished, assignee, reporter and text can be used)", 0),
     ("type = Chore AND state_changed >= today", "`state_changed`: when a record entered its state is not in the "
                                                 "language yet", 17),
     ("type = Chore AND created >= today", "`created`: when a record was first made is not in the language yet", 17),

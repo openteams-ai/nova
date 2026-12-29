@@ -38,7 +38,6 @@ from datetime import datetime, timedelta, timezone
 from functools import partial
 
 from . import clock, expr, query, schema
-from . import views_query as vq
 from .finished import Finished
 from .person_paths import BY_NAME as PEOPLE, EVERY, in_database
 from .views_query import NoPlace, named_refs, places_of, under_problem
@@ -280,23 +279,10 @@ class _Condition(query._Compiler):
             rt = hub.record_type(t)
             if rt.lifecycle:
                 self.stages.setdefault(tuple(tuple(st for st in rt.states() if rt.progress(st) == c) for c in ("todo", "done")), []).append(t)
-        self.exprs["$due"] = self._due(kinds)
+        self.exprs["$due"] = self.due(kinds)
 
     def placed(self) -> list[str]:
         return self.kinds
-
-    def _due(self, kinds):
-        """The day each record is due on in the organization's time zone, by its own type's field; None for one whose type names none, or
-        keeps it from the viewer."""
-        said: dict[str, list] = {}
-        for t in kinds:
-            rt = self.hub.record_type(t)
-            f = rt.field(rt.due) if rt.due else None
-            if f is not None and not self.columns(rt).hidden(f):
-                day = vq._bucket_expr(self.columns(rt).column(f)(f["path"]), "day", self.hub.engine.zone().key, f["type"] == "datetime")
-                said.setdefault(repr(day), [day, []])[1].append(t)
-        return {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()], "default": None}} \
-            if said else None
 
     def order(self):
         if [name for name, *_ in self.q.order] != ["due"]:

@@ -253,7 +253,8 @@ class SearchPages:
                  and t not in self.hub.member_types()]
         rt = next((x for x in types if x.stages), types[0] if types else None)
         of = query_help.type_word(self.hub, me, rt) if rt is not None else ""
-        rows = [("Words anywhere in a record", 'text ~ "annual report"'), ("What changed this week", "updated >= startOfWeek()")]
+        rows = [("Words anywhere in a record", 'text ~ "annual report"'), ("What changed this week", "updated >= startOfWeek()"),
+                ("What you have that is late", "assignee = me AND due < today AND NOT finished")]
         if rt is not None:
             rows.append((f"Every {schema.mid_sentence(rt.label)}, last changed first", f"type = {of} ORDER BY updated DESC"))
             if rt.stages:
@@ -263,8 +264,8 @@ class SearchPages:
                          for what, src in rows)
         return (f'<details class="q-help"><summary>How to write a query</summary><div class="tablewrap"><table class="kv">{listed}</table></div>'
                 '<p>A query is conditions on fields, joined by <code>AND</code>, <code>OR</code> and <code>NOT</code>, with brackets where '
-                'they are needed. Every type has <code>type</code>, <code>key</code>, <code>state</code>, <code>updated</code> and '
-                '<code>text</code>; for any other field, name the type first.</p>'
+                'they are needed. Every type has <code>type</code>, <code>key</code>, <code>state</code>, <code>assignee</code>, <code>reporter</code>, <code>due</code>, '
+                '<code>finished</code>, <code>updated</code> and <code>text</code>; for any other field, name the type first.</p>'
                 '<table class="kv">'
                 '<tr><th scope="row">Compare</th><td><code>=</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> '
                 '<code>&gt;=</code></td></tr>'
@@ -374,8 +375,8 @@ class SearchPages:
                     + "".join(f'<option value="{e(v)}"{" selected" if v == chosen else ""}>{e(w)}</option>' for v, w in options)
                     + "</select></label>")
         fields = [(f["name"], f["label"]) for f in query_help.shared_fields(hub, me, types)]
-        fields += [(n, w) for n, w in (("state", "State"), ("updated", "Updated"), ("key", "Key")) if n not in dict(fields)]
-        sorts = [(n, w) for n, w in fields if n in ("state", "updated", "key")
+        fields += [(n, w) for n, w in (("state", "State"), ("due", "Due"), ("finished", "Finished"), ("updated", "Updated"), ("key", "Key")) if n not in dict(fields)]
+        sorts = [(n, w) for n, w in fields if n in ("state", "due", "finished", "updated", "key")
                  or (query_help._field(hub, me, types, n) or {}).get("type") in query_help.listing.SORT_TYPES
                  and not query_help._field(hub, me, types, n).get("list")]
         kinds = [(rt.label if query.find_type(hub, me, rt.label) is rt else rt.id, rt.label) for rt in query_help.readable(hub, me)]

@@ -14,7 +14,8 @@ and ``field is not empty``; a date (``2026-01-31``) and a record's key (``PRJ-1`
 is only a string to compare with.
 
 Built-in names: ``type`` (a record type, by its name, label or plural), ``key``, ``state`` (the lifecycle state, by
-its name or its label), ``updated``, ``text`` (``text ~ "words"``: every word starts a word of what the reader may
+its name or its label), ``updated``, ``due`` (the day it is due, in the organization's time zone:
+each type says which of its fields holds it), ``finished`` (yes for one in a state that counts as done: ``NOT finished``), ``text`` (``text ~ "words"``: every word starts a word of what the reader may
 read of the record; at the top level, joined to the rest by AND, as the database's words match cannot sit under OR),
 ``assignee`` and ``reporter`` (who has the record, and who asked for it), ``me``, ``today``, ``myGroups()``, ``startOfWeek()`` (a Monday), ``startOfMonth()`` and ``endOfMonth()``. A date
 written without a time, compared with a time (``updated <= '2026-01-05'``), is the whole of that day. ``in folder
@@ -39,7 +40,8 @@ are ``nova/query_help.py``.
 
 Not yet: ``state_changed`` (when a record entered its state, which needs the state's own time on the record) and
 ``created`` (the time of its first version, which its row does not keep yet). A field of a type needs ``type = X`` (or
-``type in (X, Y)``, each with the field); with no type, only the built-in names, ``assignee`` and ``reporter`` are read.
+``type in (X, Y)``, each with the field); with no type, only the built-in names, ``assignee`` and ``reporter`` are read. Where every type
+asked for has a field of its own called ``due`` or ``finished``, that is the one meant.
 
 A field a reader may not read is, to them, a field that does not exist: it gets the same error and is never filtered or
 ordered by. Everything is read as the reader reads it: their access to each type, what is out of their reach under
@@ -76,8 +78,10 @@ NOT_YET = {"state_changed": "when a record entered its state is not in the langu
 KEYWORDS = {"and", "or", "not", "in", "is", "empty", "order", "by", "asc", "desc", "under", "folder"}
 FUNCTIONS = ("myGroups", "startOfWeek", "startOfMonth", "endOfMonth")
 VALUE_WORDS = ("me", "today", "true", "false", "null")
-BUILTIN = ("type", "key", "state", "updated")
-PEOPLE = tuple(BY_NAME)   # whom every record names, of whatever type: a field of the type by that name is the one meant
+BUILTIN = ("type", "key", "state", "updated", "due", "finished")
+# what every record has too, whatever its type: a field of the type by that name is the one meant
+OWN_FIRST = {**BY_NAME, "due": {"name": "due", "path": "", "type": "date", "label": "Due"},
+             "finished": {"name": "finished", "path": "", "type": "boolean", "label": "Finished"}}
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 DATES = ("date", "datetime")
 NUMBERS = ("number", "decimal")
@@ -493,19 +497,20 @@ class _Compiler:
 
     def field(self, name: str, at: int) -> _Info:
         low = name.lower()
-        key = low if low in BUILTIN else name
+        built = low in BUILTIN and not (low in OWN_FIRST and self._each_has(name))
+        key = low if built else name
         if key in self.infos:
             return self.infos[key]
         if low in NOT_YET:
             raise QueryError(f"`{low}`: {NOT_YET[low]}", at)
-        if low in BUILTIN:
+        if built:
             return self._builtin(low)
         head, _, rest = name.partition(".")
         if self._names_person(head, rest):
             return self._of_person(name, head, rest, at)
         if not self.scope:
             raise QueryError(f"`{name}` is a field of a type: start with type = <Type> (without one, only "
-                             f"{', '.join((*BUILTIN, *PEOPLE))} and text can be used)", at)
+                             f"{', '.join(dict.fromkeys((*BUILTIN, *OWN_FIRST)))} and text can be used)", at)
         if rest:
             return self._followed(name, head, rest, at)
         per, kinds = [], set()
@@ -559,6 +564,12 @@ class _Compiler:
         self.infos[name] = _Info(name, f["type"], [(of, f)], {of.id: listing._Reader(self.hub, self.member, of, f, self.today.isoformat())}, False)
         return self.infos[name]
 
+    def _each_has(self, name: str) -> bool:
+        """Whether every type asked for has a field of this name that the reader may read, and all of one kind."""
+        own = [(rt, listing._find(rt, name)) for rt in self.scope]
+        return bool(own) and all(f is not None and f.get("show", True) is not False and not self.columns(rt).hidden(f) for rt, f in own) \
+            and len({f["type"] for _, f in own}) == 1
+
     def _followed(self, name: str, head: str, rest: str, at: int) -> _Info:
         """``owner.name``: a field of the record a reference field names, for one type."""
         if len(self.scope) != 1:
@@ -601,9 +612,40 @@ class _Compiler:
             for rt in self.staged():
                 per[rt.id] = self.columns(rt).status(rt.lifecycle["path"])
             self.exprs["state"] = self.by_type(per) if per else None
-        info = _Info(low, "datetime" if low == "updated" else "string", [], {}, False)
+        readers = {}
+        if low in OWN_FIRST:
+            kinds = [t for rt in self.scope for t in self.hub.family(rt.id)] or self.readable_types()   # (a type under another may say it otherwise)
+            self.exprs[low] = self.due(kinds) if low == "due" else self.finished(kinds)
+            nothing = SimpleNamespace(id="", lifecycle=None)   # no type's own field: they are read alike of any
+            readers = {"": listing._Reader(self.hub, self.member, nothing, OWN_FIRST[low], self.today.isoformat())}
+        kind = OWN_FIRST[low]["type"] if low in OWN_FIRST else "datetime" if low == "updated" else "string"
+        info = _Info(low, kind, [], readers, False)
         self.infos[low] = info
         return info
+
+    def due(self, kinds):
+        """The day each record of ``kinds`` is due on in the organization's time zone, by its own type's field; None for one whose type
+        names none, or keeps it from the reader."""
+        said: dict[str, list] = {}
+        for t in dict.fromkeys(kinds):
+            rt = self.hub.record_type(t)
+            f = rt.field(rt.due) if rt.due else None
+            if f is not None and not self.columns(rt).hidden(f):
+                day = vq._bucket_expr(self.columns(rt).column(f)(f["path"]), "day", self.hub.engine.zone().key, f["type"] == "datetime")
+                said.setdefault(repr(day), [day, []])[1].append(t)
+        return {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()], "default": None}} \
+            if said else None
+
+    def finished(self, kinds):
+        """Whether each record of ``kinds`` is in a state its own type counts as done (``RecordType.progress``), as the Done column of a
+        board has it. One whose type has no states never is."""
+        branches = []
+        for t in dict.fromkeys(kinds):
+            rt = self.hub.record_type(t)
+            done = [st for st in rt.states() if rt.progress(st) == "done"] if rt.lifecycle else []
+            if done:
+                branches.append({"case": {"$eq": ["$type", t]}, "then": {"$in": [self.columns(rt).status(rt.lifecycle["path"]), {"$literal": done}]}})
+        return {"$switch": {"branches": branches, "default": False}} if branches else {"$literal": False}
 
     def staged(self) -> list:
         """The types in scope (all they may read, with none) whose records have a state. It is read by whoever reads the
@@ -911,7 +953,7 @@ class _Compiler:
             if info.name in BUILTIN:
                 e = self.exprs[info.name]
                 if e is None:
-                    raise QueryError("no type here has a state to order by", at)
+                    raise QueryError("no type here has a state to order by" if info.name == "state" else "no type here says when it is due", at)
                 keys.append({"_k": e, "dir": d, **({"text": True} if info.name in ("key", "type", "state") else {})})
             elif "." in info.name:
                 if info.kind not in listing.SORT_TYPES or info.many:
@@ -1089,13 +1131,18 @@ def columns_of(hub, member, rt) -> list[Column]:
 
 def offered_columns(hub, member, types: list) -> list[Column]:
     """The columns a reader may choose for a list of records of ``types``: the fields every one of them has and they may
-    read, in the first type's order, and when each record last changed. With no types: who has each, and who asked for it."""
+    read, in the first type's order, and when each record is due and last changed. With no types: who has each, and who asked for it."""
     out = [] if types else [Column(f["name"], f["label"], {"": f}) for f in EVERY]
     for f in (listing.filterable(hub, member, types[0]) if types else []):
         same = [(rt, listing._find(rt, f["name"])) for rt in types]
         if all(g is not None and g in listing.filterable(hub, member, rt) for rt, g in same) \
                 and not any(rt.lifecycle and g["path"] == rt.lifecycle["path"] for rt, g in same):
             out.append(Column(f["name"], f["label"], {rt.id: g for rt, g in same}))
+    if "due" not in {c.name for c in out}:
+        kinds = [hub.record_type(t) for rt in types for t in hub.family(rt.id)] or [hub.record_type(t) for t in hub.record_types() if hub.may_read(member, t)]
+        dates = {rt.id: f for rt in kinds for f in visibility.shown(hub, member, rt, [rt.field(rt.due)] if rt.due else [])}
+        if dates:
+            out.append(Column("due", OWN_FIRST["due"]["label"], dates))
     return [*out, Column("updated", UPDATED["label"], {"": UPDATED})]
 
 

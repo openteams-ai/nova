@@ -293,7 +293,7 @@ def test_the_columns_of_an_answer_are_said_without_reading_a_record(yard, monkey
     ({"query": "type = Job", "totals": "sum(title)"}, "sum is of a number, and `title` is not one"),
     ({"query": "type = Job", "totals": "sum(due)"}, "sum is of a number, and `due` is not one"),
     ({"query": "type = Yard", "by": "state"}, "no type here has a state"),
-    ({"columns": "due"}, "`due` is a field of a type: start with type = <Type>"),
+    ({"columns": "seen"}, "`seen` is a field of a type: start with type = <Type>"),
     ({"query": "type = Job AND due > soon", "columns": "record"}, "the query, at character")])
 def test_a_request_that_cannot_be_answered_says_why(yard, request_, said):
     assert refused(yard, **request_).startswith(said)
