@@ -7,15 +7,16 @@ shows exactly the records the column counts, for a column that draws only some o
 The widget's condition, the record the view is of, the column's values and the lane's are each made a filter of that
 list. What a list's filters cannot say (an ``or`` over two fields, a sum, words inside a text, a stage a card waits at
 that is no state of its own) gives no address: the column then says how many it left out and links to nothing, never to
-other records. An address made is still counted, as its reader would see the list, and is given only when the list
-holds as many records as the column.
+other records. Nor does it hold the reference of a record its reader can't open: a column or a lane "Not shown" gives no
+address (``nova/views_access.py``). An address made is still counted, as its reader would see the list, and is given only
+when the list holds as many records as the column.
 """
 
 from __future__ import annotations
 
 from datetime import date, timedelta
 
-from . import expr, listing, schema, views_query
+from . import expr, listing, schema, views_access, views_query
 
 EMPTY = (None, "", [], {})
 RANGES = ("number", "decimal", "date")  # what ``<=`` and ``>=`` say as a list's range does (a time's day is a whole day there)
@@ -48,6 +49,9 @@ def link(hub, member: dict, w: dict, ctx: dict | None, rows: list[dict], *, colu
             _where(rt, node, fixed, said)
     except _Unsaid:
         return None
+    named = {x.removeprefix("!") for k, text in said.items() if rt.field(k)["type"] == "reference" for x in text.split(",")}
+    if views_access.closed(hub, member, named):
+        return None  # a record they can't open is named by no address, though they see how many point at it
     query = {listing.PREFIX + k: v for k, v in said.items()}
     lst = listing.parse(hub, member, rt, query)
     if lst.problems or len(lst.chips) != len(query):

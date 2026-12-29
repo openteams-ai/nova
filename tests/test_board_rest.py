@@ -16,6 +16,8 @@ from nova import listing
 from nova import views as viewmod
 from nova.web.server import App
 from test_drag_in_browser import _form, _in_chrome
+from test_one_access_answer import CLOSED, quays, shown  # noqa: F401 - quays is a fixture
+from test_one_access_answer import html as drawn
 from test_reach_core import _world
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 from test_where_a_record_is import to_the_check, yard  # noqa: F401 - yard is a fixture
@@ -305,12 +307,84 @@ def test_the_words_and_the_list_are_of_what_the_reader_may_read(hub):
         assert name == "Not set" and words.startswith("1 of 4 shown.") and _listed(hub, href, who) == theirs
 
 
-def test_a_condition_on_a_field_the_reader_may_not_read_links_nowhere(jobs):
+def test_a_condition_on_a_field_the_reader_may_not_read_draws_no_column_to_link_from(jobs):
     hub, _, _ = jobs
-    where = "record.cost == null"  # to Jo, whose cost is kept from them, every job; to Amara none
-    assert not [x for x in _rest(_page(hub, where=where)) if x[1]]
-    todo = _rest(_page(hub, "jo", where=where))[0]
-    assert todo[1:] == ("1 of 6 shown.", None)
+    where = "record.cost != null"
+    todo = _rest(_page(hub, where=where))[0]
+    assert todo[1].startswith("1 of 6 shown.") and _listed(hub, todo[2]) == {f"job {i}" for i in range(6)}
+    page = _page(hub, "jo", where=where)  # cost is kept from Jo: the board is not worked out for them, and says what it needs
+    assert _rest(page) == [] and "Not shown: needs access to workshop-service records" in page and "href" not in page
+
+
+@pytest.mark.parametrize("where_it_is", ["a column", "a lane", "Other", "the condition"])
+@pytest.mark.parametrize("field", ["crew", "sponsor"])
+def test_a_column_of_records_that_are_not_shown_says_how_many_and_gives_no_address(quays, field, where_it_is):  # noqa: F811
+    """Three dock tasks point at a record Kit can't open (a crew Kit isn't in, a sponsor of a kind Kit doesn't read), two of
+    them at the same one; two more at a crew Kit may open, or at no sponsor. Una opens them all and is given the list of each
+    column. Kit is told how many there are, with no address, and the page names none of those records."""
+    hub, ids = quays
+    una, first = M(hub, "una"), CLOSED[field][0]
+    mine = {"crew": ids["ours"], "sponsor": None}[field]
+    for what, ref in (("Oil the winch", ids[first]), ("Coil the rope", mine)):
+        hub.create_record(una, "DockTask", {"what": what, "status": "open", **({field: ref} if ref else {})})
+    its_own, pointed = {"Sweep the slip", "Coil the rope"}, {"Fix the ladder", "Oil the winch"}
+
+    def cut(who, **w):
+        """The page and what each cut column says under its cards."""
+        page = drawn(hub, who, shown(hub, who, **{"kind": "board", "type": "DockTask", "limit": 1, "columns": ["what"],
+                                                  "where": "record.what != 'Settle the claim'", **w}))
+        assert who == "una" or not names(page, *CLOSED[field])
+        assert who == "kit" or "Not shown" not in page
+        return page, [x for x in _rest(page) if x[1]]
+
+    def names(page, *which):
+        """Which of these records the page names, in its words or in an address (where a slash is %2F)."""
+        return [x for x in which if ids[x].partition("/")[2] in page]
+
+    def titles(who, href):
+        at = urllib.parse.urlsplit(href)
+        lst = listing.parse(hub, M(hub, who), hub.record_type("DockTask"), dict(urllib.parse.parse_qsl(at.query)))
+        assert not lst.problems and lst.chips
+        return {r["what"] for r in hub.search_records(M(hub, who), "DockTask", limit=None, match=lst.match)}
+
+    if where_it_is == "a column":
+        got = {n: (words, href) for n, words, href in cut("kit", group_by=field)[1]}
+        assert got.pop("Not shown") == ("1 of 3 shown.", None)
+        (words, href), = got.values()
+        assert words.startswith("1 of 2 shown.") and titles("kit", href) == its_own
+        assert [titles("una", h) for _, _, h in cut("una", group_by=field)[1] if names(h, first)] == [pointed]
+    elif where_it_is == "a lane":
+        page, _ = cut("kit", group_by="status", lanes=field)
+        lanes = {re.search(r"aria-label='([^']*)'", x).group(1): [y[1:] for y in _rest(x) if y[1]]
+                 for x in page.split("<section class='lane'")[1:]}
+        assert lanes["Not shown"] == [("1 of 2 shown.", None)]
+        if field == "crew":
+            (words, href), = lanes[hub.labelled(hub.records.read(*mine.split("/")), short=True)]
+            assert words.startswith("1 of 2 shown.") and titles("kit", href) == its_own
+        assert [titles("una", h) for _, _, h in cut("una", group_by="status", lanes=field)[1] if names(h, first)] == [pointed]
+    elif where_it_is == "Other":  # beside a column of the reader's own
+        theirs = [{"label": "Theirs", "states": [ids["ours"]]}]
+        got = {n: (words, href) for n, words, href in cut("kit", group_by=field, column=theirs)[1]}
+        assert got["Other"] == ("1 of 3 shown." if field == "crew" else "2 of 5 shown.", None)  # one card for each value it holds
+    else:  # a column of states, on a board of the tasks that point at that one record
+        only = {"group_by": "status", "where": f"record.{field} == '{ids[first]}'"}
+        assert [x[1:] for x in cut("kit", **only)[1]] == [("1 of 2 shown.", None)]
+        assert [titles("una", h) for _, _, h in cut("una", **only)[1]] == [pointed]
+
+
+def test_an_address_of_a_record_that_is_not_shown_is_refused_whatever_the_list_takes(quays, monkeypatch):  # noqa: F811
+    """The list refuses a reference its reader can't open, so no such address would open anything. The column does not count on
+    that: with a list that took it, there is still none, for a column, a lane, Other or the condition."""
+    hub, ids = quays
+    hub.create_record(M(hub, "una"), "DockTask", {"what": "Oil the winch", "status": "open", "crew": ids["gang"]})
+    monkeypatch.setattr(listing._Reader, "_exists", lambda *a, **k: True)
+    board = {"kind": "board", "type": "DockTask", "limit": 1, "columns": ["what"], "where": "record.what != 'Settle the claim'"}
+    for w in ({"group_by": "crew"}, {"group_by": "status", "lanes": "crew"},
+              {"group_by": "crew", "column": [{"label": "Theirs", "states": [ids["ours"]]}]},
+              {"group_by": "status", "where": f"record.crew == '{ids['gang']}'"}):
+        for who in ("kit", "una"):
+            cut = [x for x in _rest(drawn(hub, who, shown(hub, who, **{**board, **w}))) if x[1]]
+            assert cut and all((h is None) == (who == "kit") for _, _, h in cut), (w, who, cut)
 
 
 # ------------------------------------------------------------------------------------------------ in the browser
