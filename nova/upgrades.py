@@ -166,6 +166,7 @@ class UpgradesMixin:
         self._in_step = True
         self._goes_through(self.run_pack_upgrades, actor)
         self._goes_through(lambda _: self.keep_shipped(), actor)   # the records an overlay's and a connector's files ship
+        self._say_left_out(out)
         self._goes_through(self.walk_unwalked, actor)
         if self.db.get_setting(self.FAILED) is not None:
             self.db.del_setting(self.FAILED)
@@ -229,11 +230,12 @@ class UpgradesMixin:
             raise Invalid(f"what it does to the records there does not go through, so nothing was changed: {why}",
                           getattr(exc, "problems", None) or [why]) from exc
 
-    def _text_last_shipped(self, kind: str, did: str, mid: str) -> str | None:
-        """The text a module or a connector last put into force here, or None. A version the organization made before it handed the
+    def _text_last_shipped(self, kind: str, did: str, mid: str | None) -> str | None:
+        """The text a module or a connector (``mid`` None: any) last put into force here, or None. A version the organization made before it handed the
         definition over (``nova/handover.py``) is the organization's."""
         table, col = self.KINDS[kind]
-        for row in self.db[table].find({col: did, "module": mid, "approved_by": {"$ne": None}}, sort=[("version", DESC)]):
+        of = {"$nin": ["", None]} if mid is None else mid
+        for row in self.db[table].find({col: did, "module": of, "approved_by": {"$ne": None}}, sort=[("version", DESC)]):
             if (row.get("was") or {}).get("module") != "":
                 return row["source"]
         return None

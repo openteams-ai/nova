@@ -152,6 +152,66 @@ def test_a_newer_text_never_moves_the_record_that_is_there(noticed, modules):  #
     assert (now["text"], now["status"], now.get("count")) == ("Mind them all", "draft", None)
 
 
+def stricter(hub, wid="yard-notice") -> None:  # noqa: F811
+    """The organization's own change: only a lead says that a notice is written."""
+    flow = json.loads(json.dumps({**FLOW, "id": wid}))
+    flow["edge"][0]["gates"] = [{"gate": "in-group", "groups": ["yard-lead"]}]
+    hub.approve_workflow(M(hub, "kai"), wid, hub.propose_workflow(M(hub, "lee"), json.dumps(flow), "a lead reads it first")["version"])
+
+
+LEFT = "Notice/yard-soon: a notice begins as draft. On the way to “Ready”, the move “Written” asks for somebody in particular"
+
+
+def test_an_upgrade_goes_on_without_what_only_the_organization_s_own_workflow_keeps_out(noticed, modules):  # noqa: F811
+    """The review names the record and why, and so do the result and the Modules page."""
+    stricter(noticed)
+    notices(modules, plain={"text": "Mind both steps"}, soon={"status": "ready"})
+    version(modules, "yard", "3")
+    plan = noticed.module_plan("yard")
+    assert plan["records_refused"] == [] and plan["records_left_out"][0].startswith(LEFT) and len(plan["records_left_out"]) == 1
+    said = page(noticed, "lee", "/modules/yard")
+    assert "Left out: what the organization changed itself asks for more" in said and LEFT in said and "I have reviewed it" in said
+    assert "Notice/yard-soon: made" not in said
+    out = upgrade(noticed)
+    assert out["version"] == "3" and [x.startswith(LEFT) for x in out["records_left_out"]] == [True]
+    assert the(noticed, "Notice/yard-soon") is None and the(noticed, "Notice/yard-plain")["text"] == "Mind both steps"
+    assert LEFT in page(noticed, "lee", "/modules") and LEFT not in page(noticed, "ada", "/modules")
+
+
+def test_what_the_module_s_own_workflow_asks_for_still_keeps_the_version_out(noticed, modules):  # noqa: F811
+    stricter(noticed)
+    notices(modules, soon={"status": "ready"}, out={"status": "released"})
+    version(modules, "yard", "3")
+    with pytest.raises(Invalid) as no:
+        upgrade(noticed)
+    assert [x.partition(":")[0] for x in no.value.problems] == ["Notice/yard-out"] and noticed.module_version("yard") == "2"
+
+
+def test_an_install_brings_all_of_a_module_or_none_of_it(noticed, modules):  # noqa: F811
+    stricter(noticed)
+    write(modules / "paint" / "records" / "Notice" / "paint-soon.json", {"name": "Soon", "status": "ready"})
+    with pytest.raises(Invalid) as no:   # so nobody signs for one that would not go in
+        noticed.approve_module_code(M(noticed, "lee"), "paint")
+    assert "On the way to “Ready”" in no.value.problems[0]
+
+
+def test_a_stricter_workflow_that_a_space_goes_by_is_the_organization_s_own_too(noticed, modules, monkeypatch):  # noqa: F811
+    stricter(noticed, "yard-strict")
+    monkeypatch.setattr(Hub, "_chosen_workflow", lambda self, rt, rec: "yard-strict" if rt.id == "Notice" else (rt.workflow or {}).get("id"))
+    notices(modules, soon={"status": "ready"})
+    version(modules, "yard", "3")
+    assert upgrade(noticed)["records_left_out"][0].startswith(LEFT) and the(noticed, "Notice/yard-soon") is None
+
+
+def test_the_organization_s_own_files_go_on_without_it_as_well(noticed, tmp_path):
+    stricter(noticed)
+    d = tmp_path / "overlays" / "yardco"
+    write(d / "records" / "Notice" / "ours.json", {"name": "Ours", "status": "ready"})
+    noticed.review_pack(M(noticed, "lee"), str(d))
+    out = noticed.upgrade_pack(M(noticed, "kai"))
+    assert out["records_left_out"][0].startswith("Notice/ours: a notice begins as draft.") and the(noticed, "Notice/ours") is None
+
+
 def test_the_organization_s_own_files_are_held_to_the_same(tmp_path, modules):  # noqa: F811
     notices(modules)
     d = the_yard(tmp_path)

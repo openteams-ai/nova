@@ -23,8 +23,9 @@ SIGNED = "a signature"
 ANYBODY = "a-person"
 
 
-def refusal(hub, rt, data: dict) -> str | None:
-    """Why the record ``data`` of ``rt`` cannot begin as a file has it, in words; None when it can."""
+def refusal(hub, rt, data: dict, *, own_choice: bool = True) -> str | None:
+    """Why the record ``data`` of ``rt`` cannot begin as a file has it, in words; None when it can. ``own_choice`` False: by the workflow
+    its type names, whichever one the organization chose for its space."""
     one = schema.a_an(schema.mid_sentence(rt.label))
     stamps = schema.stamped(rt)
     said = [f["label"] for f in rt.fields if (f.get("by") in ("workflow", "move") or f["name"] in stamps)
@@ -36,7 +37,8 @@ def refusal(hub, rt, data: dict) -> str | None:
         return None
     if to not in rt.states():
         return f"{one} has no state {to!r}"
-    rt = hub._as_followed(rt, {**data, "meta": {"workflow": hub._chosen_workflow(rt, data)}})   # as it is made: with the one its space chose
+    if own_choice:   # as it is made: with the one its space chose
+        rt = hub._as_followed(rt, {**data, "meta": {"workflow": hub._chosen_workflow(rt, data)}})
     first = rt.lifecycle["initial"]
     begins = f"{one} begins as {schema.mid_sentence(rt.state_label(first))}"
     wf = hub._own_workflow(rt)

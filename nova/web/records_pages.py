@@ -6027,6 +6027,8 @@ class RecordPages:
             warn += (f'<div class="card error" role="alert"><b>Workflows</b>: {e(hub.NAMES_NOT_GIVEN)}.<ul>'
                      + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul></div>")
         refused = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
+        if may:   # what an upgrade left out is said here too, where it ends
+            warn += self._left_out_html(hub.shipped_waiting(), "Records that came with a module or the organization's files and could not be written yet")
         body = (refused + (self._upgrade_failed_html() + self._what_waits_html(me) if may else "") + warn + "<p class='muted'>A module adds groups, record types, workflows and views, and may add fields to "
                 "types another module owns (shown with +). Modules build on each other: one module's records can point "
                 "at another's, and its workflow can send them there for review.</p>"
@@ -6035,6 +6037,12 @@ class RecordPages:
                 "Status</span></th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
                 + (self.ADD_MODULE if may else ""))
         return self.layout(req, "Modules", body)
+
+    @staticmethod
+    def _left_out_html(waits: list[tuple[str, str]], what: str) -> str:
+        """The records a part ships that are not there, each with why (``Hub.shipped_waiting``)."""
+        return (f'<div class="flash warning" role="status"><p><b>{e(what)}.</b> Nova tries again after the next approval.</p><ul>'
+                + "".join(f"<li>{e(r)}: {e(why)}</li>" for r, why in waits) + "</ul></div>") if waits else ""
 
     def _what_waits_html(self, me: dict) -> str:
         """Every version there is to put into force, and the one button for all of them: the modules, the overlay and its connectors."""
@@ -6123,9 +6131,8 @@ class RecordPages:
             out.append(f"<div class='section'><h2>Version {e(package['version'])} was added</h2>" + self._module_other_html(mid)
                        + self._module_package_html(package) + f"<div class='filters'>{drop}</div></div>")
             package, drop = None, ""
-        if installed and (waits := hub.shipped_waiting(mid)):
-            out.append('<div class="flash warning" role="status"><p><b>Records it ships that could not be written yet.</b> Nova tries '
-                       'again after the next approval.</p><ul>' + "".join(f"<li>{e(r)}: {e(why)}</li>" for r, why in waits) + "</ul></div>")
+        if installed:
+            out.append(self._left_out_html(hub.shipped_waiting(mid), "Records it ships that could not be written yet"))
         if look is None:   # nothing to say of it but that; an installed one can still be removed
             return self.layout(req, f"Module {mid}", "".join(out) + (self._module_removal_html(me, mid) if installed else ""),
                                crumbs=[("/modules", "Modules")])
@@ -6144,6 +6151,7 @@ class RecordPages:
                 ("stays_retired", "Left retired: a policy owner retired these here, and the module has not changed them"),
                 ("records", "Records it ships"),
                 ("records_refused", "Refused: these records cannot begin as their files say, so nobody signs for this version"),
+                ("records_left_out", "Left out: what the organization changed itself asks for more before these may be as their files say. Somebody may make them by hand"),
                 ("roles", "New groups"), ("data_classes", "New access classes"),
                 ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back")]
         reviewers = [r for r in plan["reviewed_by"]]

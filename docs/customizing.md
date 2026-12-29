@@ -1459,6 +1459,10 @@ that is signed, that needs an approval, or that only some people may make. Nor c
 writes, such as who approved the record. The module's page then says which record is refused and why, nobody can sign that they
 reviewed that version, and an install is refused.
 
+It is different when the module's own workflow would let the record begin there, and only what your organization changed itself asks for
+more, such as an approval you added. An upgrade then goes on without that record. The review names it beforehand, with the reason, and
+so do the result and the Modules page afterwards, so that somebody can make it by hand.
+
 **When the module is upgraded**, and its new version says something else:
 
 - A record nobody changed here takes the new text at once, as a new version. It stays in the state it is in, whatever the text says.

@@ -13,7 +13,9 @@ one that could not be done yet (the type it needs is still proposed) is done the
 
 * A record that isn't there is made. One that nobody changed here takes the module's new text at once, as a new version.
 * It begins where its workflow begins. A file may name a later state only when no move on the way there asks for a signature, an
-  approval or somebody in particular (``nova/begins_at.py``). From then on where it stands is this organization's: a newer text
+  approval or somebody in particular (``nova/begins_at.py``): nobody signs for a part that says otherwise. Where only what the
+  organization changed itself asks for more, an upgrade goes on and leaves the record out, and its review and its result say which
+  and why, so that somebody makes it by hand. From then on where it stands is this organization's: a newer text
   of the module changes what the record says, never its state or what its moves wrote.
 * One that was changed here stays as it is: its page offers the module's newer text beside it (``shipped_offer``), and someone who
   may edit the record takes it (``take_shipped``) or says to keep theirs (``keep_ours``).
@@ -357,29 +359,58 @@ class ShippedRecordsMixin:
                 out.append(f"{ref}: no longer in it: " + ("changed here, so it stays as the organization's own" if mine else "put aside"))
         return out
 
-    def shipped_refused(self, m, coming: list) -> list[str]:
+    def shipped_refused(self, m, coming: list, *, upgrade: bool = True) -> tuple[list[str], list[str]]:
         """The records that the part ``m`` (as read from its files) would bring in and that may not begin as their files say, each with
-        why. ``coming``: its definitions that come into force with it, ``(kind, id, source)`` each."""
+        why: those that keep the part out, and those an upgrade goes on without, for only what the organization changed itself asks for
+        more than the files say (an install, ``upgrade`` False, brings all of a part or none of it). ``coming``: its definitions that
+        come into force with it, ``(kind, id, source)`` each."""
         new = {ref: data for ref, data in m.record_sources.items() if self.resolve_record(ref)[1] is None}
-        if not new:
-            return []
-        out = []
-        with self._as_if_in_force(coming):
-            for ref, data in sorted(new.items()):
+        why = self._begin_refused(new, coming) if new else {}
+        own = set(why) - set(self._begin_refused({ref: new[ref] for ref in why}, self._as_parts_say(m), own_choice=False)) if why and upgrade else set()
+        return [f"{ref}: {w}" for ref, w in why.items() if ref not in own], [f"{ref}: {w}" for ref, w in why.items() if ref in own]
+
+    def _begin_refused(self, records: dict, texts: list, **how) -> dict[str, str]:
+        """``{reference: why}`` of those of ``records`` that may not begin as they say, were these definitions in force."""
+        out = {}
+        with self._as_if_in_force(texts):
+            for ref, data in sorted(records.items()):
                 rtype, rid = ref.split("/", 1)
                 try:
                     rt = self.record_type(rtype)
                     if rt is None or rt.id in self.types_not_automated() or rt.id in specifications.KINDS:   # (refused where it is written)
                         continue
-                    why = begins_at.refusal(self, rt, {"resourceType": rt.id, "id": rid, **data})
+                    why = begins_at.refusal(self, rt, {"resourceType": rt.id, "id": rid, **data}, **how)
                 except (DefinitionError, ValueError):   # it builds on something that is not here: that is said by itself, and keeps it out
                     continue
-                out += [f"{ref}: {why}"] if why else []
+                if why:
+                    out[ref] = why
         return out
 
-    def overlay_records_refused(self, p) -> list[str]:
+    def _as_parts_say(self, m) -> list[tuple[str, str, str]]:
+        """The types, workflows and gates without what the organization changed itself, ``(kind, id, source)`` each: those of ``m`` as its
+        files have them, every other one as a part last put it into force."""
+        kinds = ("type", "workflow", "gate")
+        out = {(k, d): src for k, d, src in self._module_definitions(m) if k in kinds and (k, d) not in m.extensions}
+        for kind in kinds:
+            table, col = self.KINDS[kind]
+            for did in self.db[table].distinct(col, {"module": {"$nin": ["", None]}}):
+                row, src = self._active_row(kind, did), self._text_last_shipped(kind, did, None)
+                if (kind, did) not in out and row is not None and src is not None and src != row["source"]:
+                    out[kind, did] = src
+        return [(kind, did, src) for (kind, did), src in out.items()]
+
+    def overlay_records_refused(self, p) -> tuple[list[str], list[str]]:
         """``shipped_refused`` of the organization's own overlay ``p``."""
-        return self.shipped_refused(p, self._comes_with(p, self.overlay_plan(p))) if p.record_sources else []
+        return self.shipped_refused(p, self._comes_with(p, self.overlay_plan(p))) if p.record_sources else ([], [])
+
+    def _say_left_out(self, out: dict) -> None:
+        """In what a change to the parts gives back, by each part it put into force: ``records_left_out``, the records it ships that could
+        not be written, ``"reference: why"`` each."""
+        for part in [out, *(out.get("modules") or []), out.get("overlay") or {}, *(out.get("connectors") or [])]:
+            of = part.get("module") or part.get("connector") or ("" if "pack" in part else None)
+            said = [f"{ref}: {why}" for x in [of, *(part.get("along") or [])] for ref, why in self.shipped_waiting(x)] if of is not None else []
+            if said:
+                part["records_left_out"] = said
 
     def _comes_with(self, m, plan: dict) -> list:
         """The definitions of ``m`` that come into force with it, by what ``plan`` says becomes of each (``module_plan``, ``overlay_plan``)."""
@@ -393,9 +424,10 @@ class ShippedRecordsMixin:
         if refused:
             raise Invalid(f"{m.organization.get('name', m.id)}, version {m.version}, brings records that cannot begin as their files say", refused)
 
-    def shipped_waiting(self, module: str) -> list[tuple[str, str]]:
-        """``[(reference, why)]`` of the records of this part that could not be written yet."""
-        return [(r["_id"], r["waiting"]) for r in self.db.shipped_records.find({"module": module, "waiting": {"$ne": None}}, sort=[("_id", 1)])]
+    def shipped_waiting(self, module: str | None = None) -> list[tuple[str, str]]:
+        """``[(reference, why)]`` of the records of this part (None: of every one) that could not be written yet."""
+        return [(r["_id"], r["waiting"]) for r in self.db.shipped_records.find({"waiting": {"$ne": None}, **({} if module is None else {"module": module})},
+                                                                               sort=[("_id", 1)])]
 
     def shipped_from(self, ref: str) -> dict | None:
         """``{"module", "version"}`` of the part whose files a record came from, None for one made here."""

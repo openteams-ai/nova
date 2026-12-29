@@ -1533,7 +1533,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         in_force = (target.digest, target.folder) == (named.get("files"), named.get("folder")) and \
             self._digest_ok((self._pack_in_force() or {}).get("digest"), p)
         if not in_force:
-            self._check_shipped(p, self.overlay_records_refused(p))
+            self._check_shipped(p, self.overlay_records_refused(p)[0])
         with self.db:
             digest = overlay_store.keep(self.db, target.folder, target.files, p.version, actor["id"],
                                         None if in_force else target.source)
@@ -3266,7 +3266,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         data = {"connector": disk.id, "version": disk.version, "digest": disk.digest,
                 "pack_py_sha256": disk.module_sha256}
-        self._check_shipped(disk, self.shipped_refused(disk, list(self._module_definitions(disk))))
+        self._check_shipped(disk, self.shipped_refused(disk, list(self._module_definitions(disk)))[0])
         with self.db:
             self.track.append(actor, "connector.code_approved", f"connector:{disk.id}", data=data,
                               signed={**data, "meaning": f"I have reviewed the {disk.organization.get('name', disk.id)} "
@@ -3797,8 +3797,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             f"type {rt.id}" not in plan["changed"] or did in self._screens_named(m.type_sources.get(rt.id))) for rt, _ in self.shown_as(did))):
                         continue   # a space, or a type in force, goes on showing it (the organization's own): a later upgrade retires it
                     plan["removed"].append(f"{kind} {did}")
-        plan["records_refused"] = self.shipped_refused(m, self._comes_with(m, plan)) if plan["needs_review"] and m.record_sources else []
-        refused = {x.partition(": ")[0] for x in plan["records_refused"]}
+        plan["records_refused"], plan["records_left_out"] = self.shipped_refused(m, self._comes_with(m, plan), upgrade=m.id in self.installed_modules()) \
+            if plan["needs_review"] and m.record_sources else ([], [])
+        refused = {x.partition(": ")[0] for x in plan["records_refused"] + plan["records_left_out"]}
         plan["records"] = [x for x in plan["records"] if x.partition(": ")[0] not in refused]
         return plan
 

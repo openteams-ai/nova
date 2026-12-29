@@ -1375,8 +1375,11 @@ def cmd_pack_status(args):
         _say_impact("  would put into force, changed: ", hub.upgrade_impact(p, plan.get("changed", [])))
         for line in hub.shipped_plan(p, ""):
             print(f"  would change a record it ships: {line}")
-        for line in hub.overlay_records_refused(p):
-            print(f"  would not bring in a record it ships: {line}")
+        refused, left = hub.overlay_records_refused(p)
+        for line in refused:
+            print(f"  would not bring in a record it ships, so nobody signs for it: {line}")
+        for line in left:
+            print(f"  would leave out a record it ships, which somebody may make by hand: {line}")
         for label in plan.get("kept", []):
             print(f"  would leave the organization's own {label} as it is, and propose this version's")
 
@@ -1446,6 +1449,8 @@ def cmd_pack_upgrade(args):
 def _say_changed(out: dict) -> None:
     for label in out.get("changed", []):
         print(f"  changed, in force: {label}")
+    for line in out.get("records_left_out", []):
+        print(f"  left out, somebody may make it by hand: {line}")
 
 
 def _say_pack_upgraded(hub, out: dict) -> None:
@@ -1502,6 +1507,7 @@ def cmd_module_plan(args):
                       ("remarked", "remarks only: put in force, no approval"),
                       ("changed", "changed, in force with the upgrade"), ("kept", "stays the organization's own; proposed"),
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"), ("records", "a record it ships"),
+                      ("records_refused", "refused: nobody signs for this version"), ("records_left_out", "left out: somebody may make it by hand"),
                       ("roles", "new group"), ("data_classes", "new scheme"),
                       ("grants_added", "grant added"), ("grants_removed", "grant taken back")):
         if key == "changed":
