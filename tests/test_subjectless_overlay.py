@@ -1,8 +1,8 @@
 """An organization may name no subject: ``[[subjects]]`` is one or none, and the test-only field station (tests/packs/station:
 its briefings, its packs and the sites it works at) installs with none.
 
-What they rely on: the overlay's pack has no subjects (and its Site is a plain type with a sidebar entry of its own, through
-``shortcuts``); the web app routes no subject's pages (an empty list would have built a route that matches ``/``), the sidebar has
+What they rely on: the overlay's pack has no subjects (and its Site is a plain type, one of its
+``shortcuts``); the web app routes no subject's pages (an empty list would have built a route that matches ``/``), the left panel has
 no subject entry, the top bar's search goes to ``/records`` and finds a record there, the outbox, the access report and a new
 workflow say what they say with no main subject; every GET route of the app renders for every kind of member, with no server
 error and no traceback; the portal says in words that it needs a subject; and a hub that pinned a subject, upgraded to files that
@@ -25,6 +25,7 @@ from nova.portal import check_config
 from nova.hub import Hub
 from oldhub import install_as_before
 from nova.web.server import App, make_handler
+from panel_yard import marked, said
 from test_core_is_neutral import SKIP, _urls, _visible
 
 NAME = station.NAME
@@ -96,7 +97,7 @@ def test_a_hub_with_none_says_person_in_its_sentences(firm):
 
 
 # ---------------------------------------------------------------------------------------------------------- the pages
-def test_the_app_routes_no_subject_pages_and_the_sidebar_shows_none(firm):
+def test_the_app_routes_no_subject_pages_and_the_left_panel_shows_none(firm):
     hub, ids = firm
     app = App(hub, dev=False)
     assert app.subjects == [] and app.main is None
@@ -107,9 +108,11 @@ def test_the_app_routes_no_subject_pages_and_the_sidebar_shows_none(firm):
         code, page, _ = get("/")
         assert code == 200
         assert 'class="search" action="/search"' in page
-        nav = dict(re.findall(r'<a [^>]*href="(/[A-Za-z/-]+)"[^>]*>(.*?)</a>', page.split("<nav", 1)[-1], flags=re.S))
-        assert "/records/Site" in nav and "Sites" in re.sub(r"<[^>]+>", "", nav["/records/Site"])
-        assert "/subjects" not in nav and "/sites" not in nav
+        code, part, _ = get("/panel/in?node=-")   # what is under "Not in a space"
+        lines = dict(re.findall(r'<a [^>]*href="(/[A-Za-z/-]+)"[^>]*>(.*?)</a>', part, flags=re.S))
+        assert "Not in a space" in page and code == 200 and said(lines["/records/Site"]) == "Sites"
+        assert not {"/subjects", "/sites"} & {*lines, *re.findall(r'href="(/[A-Za-z/-]+)"', page)}
+        assert marked(get("/records/Site")[1]) == ["/records/Site"]
         assert get("/sites")[0] == 404 and get("/subjects")[0] == 404
         # the create page of a site, and the list, are the ones every record has
         assert get("/records/Site")[0] == 200
@@ -222,7 +225,7 @@ def _installed_with_site_as_its_subject(tmp_path, monkeypatch):
 def test_a_hub_that_pinned_a_subject_proposes_the_change_when_the_overlay_names_none(tmp_path, monkeypatch):
     """A hub installed with Site as its one subject, whose overlay then names none: it keeps the subject it was put into force
     with (its pages at /sites), says the files differ, and after a review and an upgrade pins none: ``/sites`` is gone and
-    the sites are the plain records they are, with their own sidebar entry."""
+    the sites are the plain records they are, a line of the left panel."""
     state, _copy = _installed_with_site_as_its_subject(tmp_path, monkeypatch)
     hub = Hub(state)
     assert hub.pack.subjects[0]["type"] == "Site" and hub.pack.subject_type == "Site"

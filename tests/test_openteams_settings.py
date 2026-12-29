@@ -82,7 +82,7 @@ def test_only_the_stops_where_a_person_reads_the_analyst_s_draft_are_stops_outsi
         assert _stops_that_decide_on_a_draft(wf, SimpleNamespace(outside_read=sbir.outside_read, outside={}), states) == stops, wid
 
 
-def test_the_overlay_names_no_subject_and_its_agency_is_a_plain_type_with_a_sidebar_entry():
+def test_the_overlay_names_no_subject_and_its_agency_is_a_plain_type_that_start_offers_first():
     p = packmod.load("openteams", run_code=False)
     assert p.subjects == [] and p.subject_decl("Agency") is None
     (sbir,) = [m for m in p.modules if "Agency" in m.type_sources]
@@ -94,7 +94,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     """This organization requires document control (dms), the SBIR module on it, and nothing else, no connector. What is its own is its pack.json."""
     pack = packmod.load("openteams")
     assert pack.requires == ["spaces", "dms", "sbir"] and [m.id for m in pack.modules] == ["spaces", "dms", "sbir"] and pack.connectors == [] and pack.connector_settings == {}
-    assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type with a sidebar entry
+    assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type, and a shortcut
     assert not (set(pack.type_sources) | set(pack.workflow_sources) | set(pack.skills) | set(pack.view_sources)) and not pack.scripts
     types = {t for part in pack.all_parts() for t in part.type_sources}
     assert {"Agency", "SbirBatch", "SbirPackage", "Space"} <= types and "WikiPage" not in types and "SbirProposal" not in types

@@ -13,6 +13,7 @@ from nova.hub import Denied, Hub, Invalid
 from nova.setup_space import SAYS, SETUP_BASE, SETUP_REF, SETUP_SEEN, SETUP_TYPE, setup_type_source
 from nova.specifications import KINDS, RECORDS, STANDARD
 from nova.web.server import App
+from panel_yard import marked, spaces_in
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard: una and finn own policy; bo and mel do not)
 from test_definition_records import JOB, flow, refused
 
@@ -220,13 +221,13 @@ def test_settings_opens_it_and_its_page_says_what_it_holds(yard):  # noqa: F811
         assert f'href="/records/{SETUP_REF}"' in text("/settings", who)
     page = text(f"/records/{SETUP_REF}", "una")
     assert re.search(r'<a href="/records/WorkflowDefinition\?f\.status=review"[^>]*>1</a>', page)
-    assert re.search(r'<a class="nav on" href="/records/Setup/setup"', page)   # among the settings, and lit
+    assert marked(page) == [f"/records/{SETUP_REF}"] and spaces_in(page)[0] == "Setup"   # the first of the spaces, and lit
     assert not re.search(rf'href="/records/{SETUP_REF}(\?edit=|/delete|/kind)', page)
     waiting = text("/records/WorkflowDefinition?f.status=review")
     assert "Tidy" in waiting and "Yard job" not in waiting
     one = text(f"/records/{JOB}")
-    assert re.search(rf'<nav class="crumbs".*?href="/records/{SETUP_REF}"', one, re.S) and re.search(r'<a class="nav on" href="/records/Setup/setup"', one)
-    everything = text("/records")
+    assert re.search(rf'<nav class="crumbs".*?href="/records/{SETUP_REF}"', one, re.S) and marked(one) == ["/records/WorkflowDefinition"]   # its kind, there
+    everything = text("/records").split("<main", 1)[1]
     assert "/records/WorkflowDefinition" not in everything and 'href="/records/Setup"' in everything
     code, headers, _ = get("/records/Setup")
     assert code in (302, 303) and dict(headers)["Location"].endswith(SETUP_REF)
