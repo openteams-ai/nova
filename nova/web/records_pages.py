@@ -17,7 +17,7 @@ from .. import hooks, markup
 from .. import pack as packmod
 from .. import module_package
 from .. import export as exportmod
-from .. import defaults, keep, keylinks, listing, pictures, places, schema, visibility
+from .. import defaults, keep, keylinks, listing, pictures, places, schema, specifications, visibility
 from .. import screens as screensmod
 from .. import query as querymod, query_help
 from .. import naming
@@ -1279,6 +1279,8 @@ class RecordPages:
                              if f"{t}/{r['id']}" == top or top in self.hub.owner_chain(r)]
                 else:
                     found = self.hub.records.search(t, limit=PICK + 1, **self.hub._reach_arg(me, [t]))
+                if t in specifications.KINDS:   # a space follows one that was approved: no other is offered
+                    found = [r for r in found if specifications.says(self.hub, f"{t}/{r['id']}")]
                 many = many or len(found) > PICK
                 # no scope yet: every one, each with the record it is of, to tell them apart
                 options += [(f"{t}/{r['id']}", self._path_label(r) if home or (within and pathed) else
@@ -2523,6 +2525,10 @@ class RecordPages:
         for a field the member may not write."""
         if kept is not None:
             return seed
+        for name, ref in specifications.standards(rt).items():   # a space starts with Nova's own: kept, or another is picked
+            if schema.first(seed or {}, path := rt.field(name)["path"]) in (None, "") and not q.get(name) \
+                    and visibility.may_field(self.hub, me, rt.field(name), write=True) and specifications.says(self.hub, ref["reference"]):
+                seed = schema.put({"resourceType": rt.id, **(seed or {})}, path, ref)
         for f in rt.fields:
             want = f.get("form_default")
             path = f["path"]

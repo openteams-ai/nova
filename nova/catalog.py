@@ -27,6 +27,7 @@ from . import defaults, expr, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
+from . import specifications
 from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
@@ -1494,7 +1495,7 @@ class CatalogMixin:
             if name and self.pack and name not in self.pack.providers and name not in CORE_PROVIDERS:
                 problems.append(f"field {f['name']}: choices_from: there is no provider {name!r} (a pack's pack.py "
                                 f"PROVIDERS: {', '.join(sorted(self.pack.providers)) or 'none'})")
-        known = self.type_ids() | {rt.id} | self.member_types() | set(schema.bases()) | {schema.ROOT, DRAWING_TYPE}   # (Nova makes the drawings' type once one points at it)
+        known = self.type_ids() | {rt.id} | self.member_types() | set(schema.bases()) | {schema.ROOT, DRAWING_TYPE, *specifications.KINDS}   # (the last are made once a type points at one)
         for f in rt.references:
             for t in f["target"]:
                 if t != "*" and t not in known:
@@ -2542,8 +2543,14 @@ class CatalogMixin:
                 self._assignees_ready()
         if kind == "type":  # a pack upgrade that waited for this type (records of a merged type become this one)
             self._upgrades_after(actor)
-            drawings.keep(self)
+            self.keep_own_types()
         return {f"{kind}_id": did, "version": version}
+
+    def keep_own_types(self, actor: dict | None = None) -> None:
+        """What Nova makes itself where the organization's types ask for it: the type of the drawings where something is drawn with one,
+        and what its spaces are set up by. When the hub opens, and after an install, an upgrade or an approval. Idempotent."""
+        drawings.keep(self, actor)
+        specifications.keep(self, actor)
 
     def _scopes_given(self, before, did: str) -> None:
         """A type that is, or was, a scope (``[members]``) or under one (``[access]``) has changed, or the owner a part
@@ -3008,7 +3015,7 @@ class CatalogMixin:
                 self._scopes_given(before[did], did)
         self._upgrades_after(actor)  # once, for all of them
         if types:
-            drawings.keep(self)
+            self.keep_own_types()
         return {"together": tid, "definitions": [{k: x[k] for k in ("kind", "id", "version")} for x in whole["definitions"]]}
 
     # ------------------------------------------------------------------ retire and roll back, for every kind

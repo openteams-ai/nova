@@ -77,6 +77,7 @@ from .agent_queue import AgentQueueMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
+from . import specifications
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
 from .deletion import DeletionMixin
@@ -3729,9 +3730,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _is_grant_tuple(t) -> bool:
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
         starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
-        groups and the members, and writes drawings, is Nova's own (``groups.GROUPS_SEEN``, ``people.MEMBERS_SEEN``,
-        ``drawings.DRAWINGS_OPEN``)."""
-        return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, *DRAWINGS_OPEN) and (
+        groups and the members, and writes drawings and specifications, is Nova's own (``groups.GROUPS_SEEN``, ``people.MEMBERS_SEEN``,
+        ``drawings.DRAWINGS_OPEN``, ``specifications.OPEN``)."""
+        return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, *DRAWINGS_OPEN, *specifications.OPEN) and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
@@ -9163,6 +9164,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += self.restrictions.problems(rt, rec)
         if rt.is_a(pictures.PICTURE) and not problems and member and not getattr(self, "_upgrading", False):
             problems += [f"{rt.label}: {p}" for p in pictures.problems(self, member, rt, rec, before)]
+        if (rt.space or rt.id in specifications.KINDS) and not problems and not getattr(self, "_upgrading", False):
+            problems += [f"{rt.label}: {p}" for p in specifications.problems(self, rt, rec, before)]
         if rt.checks and not problems and not getattr(self, "_upgrading", False):
             # the type's own rules ([[check]]), whoever writes it: a person, the API, an agent, a workflow, a convert;
             # records a pack upgrade carries over are taken as they were, as for unique

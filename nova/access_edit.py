@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import copy
 
-from . import drawings
 from .authz import SCHEME_RELATIONS
 
 EVERYONE = "everyone"
@@ -216,13 +215,12 @@ class AccessEditMixin:
 
     def keep_groups(self, actor: dict | None = None) -> None:
         """What a hub keeps true about groups and members when it opens and after an install or an upgrade: the lists changed here as
-        they were approved, one record for each group and one for each member, and the type of the drawings where something is
-        drawn with one."""
+        they were approved, one record for each group and one for each member, and the types Nova makes itself (``keep_own_types``)."""
         with self._definitions_change():
             self.keep_access_lists()
         with self._definitions_change():   # (apart: the lists stand when a record cannot be written)
             self.sync_group_records(actor)
-        drawings.keep(self, actor)
+        self.keep_own_types(actor)
         self.sync_member_records(actor)
 
     # ------------------------------------------------------------------ proposing a change
