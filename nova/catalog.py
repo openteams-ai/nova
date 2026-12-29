@@ -1793,18 +1793,19 @@ class CatalogMixin:
             # a record of any other type: its widgets reach records through a field that points at it (``via``)
             sees = self.record_type(v.of)
             label = schema.mid_sentence(sees.label if sees else v.of)
-            if not any(w.get("via") for w in v.widgets):
+            ties = [w for w in v.widgets if w.get("via") or w.get("under_of")]   # a widget of what is anywhere under it
+            if not ties:
                 problems.append(f"of: a view is of a record work is about ({', '.join(sorted(self.subject_types()))}); "
                                 f"{v.of} is not one (or say via in a widget: the field of its records that points "
-                                f"at one)")
-            for i, w in enumerate(v.widgets if any(x.get("via") for x in v.widgets) else []):
+                                f"at one; or, of what is kept in one, a condition that says under of)")
+            for i, w in enumerate(v.widgets if ties else []):
                 if w["source"] == "signatures":
                     problems.append(f"widget {w['title'] or i + 1}: {schema.a_an(label)} is not a record work is about, so it "
                                     f"has no sign-offs of its own to show")
-                elif any_record.is_any(w):
+                elif any_record.is_any(w) and not w.get("under_of"):
                     problems.append(f"widget {w['title'] or i + 1}: {schema.a_an(label)} is not a record work is about, so a widget "
-                                    f"of records of any type has none of its own to show: name one type, and say via")
-                elif w["source"] == "records" and not w.get("via"):
+                                    f"of records of any type says what ties them to it: record.place under of")
+                elif w["source"] == "records" and not w.get("via") and not w.get("under_of"):
                     problems.append(f"widget {w['title'] or i + 1}: {schema.a_an(label)} is not a record work is about, so a "
                                     f"widget of records reaches them through a field that points at it: say via = "
                                     f"that field")
@@ -1816,7 +1817,7 @@ class CatalogMixin:
             worked = views_query.computed(self, w)  # its numbers worked out in the database: every path resolved
             hist = w["kind"] == "history"           # its own: every path resolved by views_history
             if any_record.is_any(w):
-                problems += any_record.problems(self, w, where)
+                problems += any_record.problems(self, w, where, v.of)
             elif w["source"] in ("records", "signatures") and w["type"] and w["type"] not in types:
                 problems.append(f"{where}: there is no record type {w['type']!r}")
             elif w["source"] == "records" and w["type"]:
@@ -1828,6 +1829,13 @@ class CatalogMixin:
                 if w.get("every_kind") and rt is not None and schema.tree_base(rt) is None:
                     problems.append(f"{where}: every_kind lists every kind of page in a type's tree, and {rt.label} "
                                     f"is in no tree of kinds (a type under the core's Page)")
+                for q in ([{"where": w.get("where")}, *(w.get("quick") or [])] if rt else []):
+                    try:
+                        why = views_query.under_problem(self, rt, expr.Parser(q["where"]).parse(), v.of) if q["where"] else None
+                    except expr.ExprError:
+                        continue  # said when the view is read
+                    if why:
+                        problems.append(f"{where}: where: {why}")
                 names = {f["name"] for f in rt.fields} | rt.top_keys() | {"title"} if rt else set()  # (title: how a record is named)
                 plain = [*w["columns"], *([{"path": w["sort"]}] if w.get("sort") else []),
                          *([{"path": w["group_by"]}] if w["group_by"] and not worked and not hist else []),
@@ -1939,7 +1947,7 @@ class CatalogMixin:
             if worked and w["source"] == "records" and w.get("where"):
                 try:
                     views_query.Where("2000-01-01", lambda p: "$x", (lambda p: "$x") if w.get("rows_of") else None,
-                                      fixed).cond(expr.Parser(w["where"]).parse())
+                                      fixed).cond(views_query.places_aside(expr.Parser(w["where"]).parse()))
                 except views_query.Untranslatable as exc:
                     problems.append(f"{where}: where: {exc}")
                 except expr.ExprError:

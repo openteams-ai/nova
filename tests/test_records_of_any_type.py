@@ -115,7 +115,7 @@ def test_a_row_says_its_type_once(yard):
     ({"kind": "chart", "group_by": "type"}, "a number, a table or a list: name one type for a chart"),
     ({"columns": ["due"]}, "a record of any type has no column 'due' (its columns: title, type, state, place, updated)"),
     ({"sort": "state"}, "not ordered by 'state' (by: type, key, updated)"),
-    ({"where": "record.due <= today"}, "a record of any type is asked by type, state, key, updated, not by 'due'"),
+    ({"where": "record.due <= today"}, "a record of any type is asked by type, state, place, key, updated, not by 'due'"),
     ({"where": "record.type == 'Raft'"}, "there is no record type 'Raft'"),
     ({"where": "record.state == 'afloat'"}, "no type has a state 'afloat'"),
     ({"where": "record.state < 'open'"}, "state is compared by ==, !=, in, not by <"),
@@ -140,7 +140,7 @@ def test_a_view_of_a_subject_lists_what_is_about_it_whatever_its_type(yard):
         hub.create_record(una, "Job", {"holder": h, "what": what})
     d = shown(hub, "una", of=ada, columns=["title", "type"])
     assert [r["what"] for r in d["rows"] if r["resourceType"] == "Job"] == ["Fit a cleat"] and "Ben Hart" not in html(hub, "una", d)
-    assert "has none of its own to show" in "".join(view_of(hub, {}, {"type": "Chore", "via": "owned_by"}, of="Basin")[1])
+    assert "says what ties them to it" in "".join(view_of(hub, {}, {"type": "Chore", "via": "owned_by"}, of="Basin")[1])
 
 
 def test_a_condition_a_view_kept_after_its_type_went_says_so(yard):

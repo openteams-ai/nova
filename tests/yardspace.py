@@ -1,7 +1,7 @@
 """A yard kept in basins, for tests of lists over records of any type: on the boatyard (tests/packs/neutral), a basin holds
-lockers, chores, faults, claims and notes, and a locker holds the same, to any depth.
+lockers, chores, faults and notes, and a locker holds the same and claims, to any depth.
 
-Una, the yard lead, reads all of it but what is in Finn's vault, a basin of his own. Kit, at the online desk, reads the yard's
+Una, the yard lead, reads all of it but what is in the vault, a basin private to Finn. Kit, at the online desk, reads the yard's
 work (the scheme ``yardwork``) and nothing in the scheme ``berths``: no claim. A chore goes to do, doing, done; a fault goes
 reported, mending, checking, closed, or is dropped; a note goes nowhere."""
 import json
@@ -15,8 +15,8 @@ from test_core_is_neutral import NEUTRAL
 HELD = {"name": "owned_by", "label": "Kept in"}
 
 
-def _kind(tid, label, scheme="yardwork", fields=(), lifecycle=None, **more):
-    doc = {"id": tid, "label": label, "scheme": scheme, "title": "{name}", "owner": ["Basin", "Locker"],
+def _kind(tid, label, scheme="yardwork", fields=(), lifecycle=None, owner=("Basin", "Locker"), **more):
+    doc = {"id": tid, "label": label, "scheme": scheme, "title": "{name}", "owner": list(owner),
            "field": [{"name": "name", "required": True}, HELD, *fields], **more}
     if lifecycle:
         states, moves, extra = lifecycle
@@ -38,7 +38,7 @@ FAULT = _kind("Fault", "Fault", key="FLT", fields=[{"name": "seen", "type": "dat
               lifecycle=(["reported", "mending", "checking", "closed", "dropped"],
                          [("reported", "mending"), ("mending", "checking"), ("checking", "closed", {"asks": ["cause"]}), ("reported", "dropped")],
                          {"field": "stage", "labels": {"checking": "Being checked"}}))
-CLAIM = _kind("Claim", "Scrape claim", "berths", key="CLM", fields=[{"name": "due", "type": "date"}],
+CLAIM = _kind("Claim", "Scrape claim", "berths", key="CLM", owner=["Locker"], fields=[{"name": "due", "type": "date"}],
               lifecycle=(["open", "settled"], [("open", "settled")], {}))
 NOTE = _kind("YardNote", "Yard note")
 TYPES = (BASIN, LOCKER, CHORE, FAULT, CLAIM, NOTE)

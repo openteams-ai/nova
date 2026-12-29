@@ -632,11 +632,64 @@ def named_refs(hub, member, f: dict, text: str) -> list[str]:
     return [r for r in dict.fromkeys(refs) if (kin is None or r.partition("/")[0] in kin) and not reach.keeps_from(r)]
 
 
-def reference_words(hub, member, rt, node):
+class NoPlace(ValueError):
+    """What is asked anywhere under a place can't be worked out for the reader: why, in words that name no place."""
+
+
+def places_of(hub, member, right, targets, fixed: dict | None = None) -> frozenset[str]:
+    """The places at and anywhere below what the right side of ``under`` names (a key, a title or an address, several of them,
+    or ``of``, the record the view is of: ``fixed``), by the names a record's own field gives them (``Hub.places_under``).
+    ``targets``: the types that may be named. Raises :class:`NoPlace`: a widget says that, never that nothing is there."""
+    if right == ("path", "of") and not (fixed or {}).get("of"):
+        raise NoPlace("it is of one record: open it from that record's page")
+    v = expr._comparable(expr.evaluate(right, fixed or {}))
+    refs: list[str] = []
+    for x in v if isinstance(v, list) else [v]:
+        if isinstance(x, str) and x.strip():
+            refs += [x] if schema.REF_TEXT.fullmatch(x.strip()) else named_refs(hub, member, {"target": list(targets)}, x.strip())
+    got = hub.places_under(member, refs)
+    if got is None:
+        from .owners import MAX_PLACES
+        raise NoPlace(f"there are more than {MAX_PLACES} places under the one it asks for: ask for one further down")
+    if not got:
+        raise NoPlace("the place it asks for isn't there, or isn't open to you")
+    return got
+
+
+def under_problem(hub, rt, node, of: str | None) -> str | None:
+    """What is wrong with what a condition over records of ``rt`` asks ``under``: another field than the one that says where
+    they are kept, or something that names no place. ``rt`` None: records of any type. ``of``: the type a view is of."""
+    for _, _, a, b in expr.unders(node):
+        said = a[1].partition(".")[2] if a[0] == "path" else ""
+        own = "place" if rt is None else (rt.owner or {}).get("field")
+        if rt is not None and not own:
+            return f"under asks where a record is kept, and {schema.a_an(rt.label)} is kept in nothing"
+        if said not in ((own,) if rt is None else (own, rt.owner["path"])):
+            return f"under asks where a record is kept: say record.{own} under"
+        if b == ("path", "of"):
+            if not of:
+                return "of is the record a view is of, and this view is of none"
+        elif not (x := b[1] if b[0] == "list" else [b]) or not all(n[0] == "lit" and isinstance(n[1], str) and n[1].strip() for n in x):
+            return f"record.{own} under: a place follows it, by its key or its address ('LKR-3'), or of"
+    return None
+
+
+def places_aside(node):
+    """``node`` with each ``under`` as a comparison with no place: to check the rest of it, with no reader to find places for."""
+    if isinstance(node, list):
+        return [places_aside(x) for x in node]
+    if not isinstance(node, tuple) or not node:
+        return node
+    return ("cmp", "in", node[2], ("lit", frozenset())) if node[:2] == ("cmp", "under") else tuple(places_aside(x) for x in node)
+
+
+def reference_words(hub, member, rt, node, fixed: dict | None = None):
     """``node`` (a parsed condition over records of ``rt``) with each comparison of a reference field to a text that is
     no address (``owner == 'ENX-12'``, ``parent in ['Spring batch']``) made over the references that text names
     (:func:`named_refs`): ``==`` and ``in`` hold for any of them, ``!=`` for none. A text that names nothing is left as it
-    was, so it matches nothing, as before. Each comparison with an address (``Batch/7f3a``) is untouched."""
+    was, so it matches nothing, as before. Each comparison with an address (``Batch/7f3a``) is untouched. What is asked
+    ``under`` a place is made over the places at and below it (:func:`places_of`; ``fixed``: what the view is of), and raises
+    :class:`NoPlace` when the reader has no such place."""
     def field_of(n):
         if isinstance(n, tuple) and n and n[0] == "path":
             root, _, rest = n[1].partition(".")
@@ -657,6 +710,8 @@ def reference_words(hub, member, rt, node):
     def walk(n):
         if not isinstance(n, tuple) or not n:
             return n
+        if n[:2] == ("cmp", "under"):
+            return ("cmp", "in", n[2], ("lit", places_of(hub, member, n[3], hub.place_types(rt), fixed)))
         if n[0] == "cmp" and n[1] in ("==", "!=", "in"):
             sym, a, b = n[1], n[2], n[3]
             f = field_of(a)
@@ -701,6 +756,8 @@ class Where:
                 else:
                     parts.append(self.cond(x))
             return {f"${op}": parts}
+        if op == "cmp" and n[3][0] == "lit" and isinstance(n[3][1], frozenset):  # the places something is kept in, however many
+            return {"$in": [self.val(n[2]), {"$literal": sorted(n[3][1])}]}
         if op == "cmp":
             return self.cmp(n[1], self.val(n[2]), self.val(n[3]))
         return _truthy(self.val(n))
@@ -1263,7 +1320,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
     except (ValueError, expr.ExprError) as exc:
         return empty(f"it cannot be worked out: {exc}"), []
     if node is not None:
-        node = reference_words(hub, member, rt, node)  # a reference compared with a key or a title
+        node = reference_words(hub, member, rt, node, scope(ctx))  # a reference compared with a key or a title, or a place
     tz = "UTC"
     if any(c is not None and c.bucket and c.type == "datetime" for c in (cols["g"], cols["s"], cols["x"])):
         try:
@@ -1278,7 +1335,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
             return empty(f"it cannot be worked out: {exc}"), []
         if not (ctx or {}).get("about"):
             return empty("it is of one record: open it from that record's page"), []
-    about = (ctx or {}).get("about")
+    about = None if w.get("under_of") and not via else (ctx or {}).get("about")
     if via and subtree_via(hub, w):  # by its own tree field: the viewed record and everything below it, so the
         about = list(dict.fromkeys([*about, *subtree_refs(hub, w, ctx)]))  # query still carries the reader's reach
     p = Pipeline(hub, member, rt, today=hub.engine.now().date().isoformat(), tz=tz, rows=cols["rows"],

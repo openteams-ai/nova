@@ -45,7 +45,10 @@ def link(hub, member: dict, w: dict, ctx: dict | None, rows: list[dict], *, colu
         _of(hub, rt, w, ctx, said)
         if w.get("where"):
             fixed = {"today": today, **{k: ctx[k] for k in ("of", "period", "me") if k in (ctx or {})}}
-            node = views_query.reference_words(hub, member, rt, expr.Parser(w["where"]).parse())
+            node = expr.Parser(w["where"]).parse()
+            if expr.unders(node):
+                raise _Unsaid  # a list's filters say what a record is kept in, not what lies anywhere below
+            node = views_query.reference_words(hub, member, rt, node)
             _where(rt, node, fixed, said)
     except _Unsaid:
         return None

@@ -6580,7 +6580,7 @@ DASH_JS = r"""
 // The view is a document (views.doc_of): widgets with a grid place, set up with pickers. Every change is sent to
 // /api/views/draft, which writes the JSON, checks it and previews each widget with the editor's own data. The script
 // never builds the condition text itself: a filter goes as pickers and the server writes it.
-const { el } = window.PH || {};
+const { el, linkPicker } = window.PH || {};
 if (!el) return;
 
 function dashEditor(root) {
@@ -7052,10 +7052,11 @@ function dashEditor(root) {
 
   // ---- filters, with pickers
   function opsFor(f) {
-    const o = spec.ops, all = ["==", "!=", "in", "not in", "<", "<=", ">", ">=", "empty", "set"];
+    const o = spec.ops, all = ["under", "==", "!=", "in", "not in", "<", "<=", ">", ">=", "empty", "set"];
     let ks = all;
     if (f && f.ops) ks = all.filter((k) => f.ops.includes(k.replace("not in", "in")) || (["empty", "set"].includes(k) && f.name !== "type"));
-    else if (!f) ks = all;
+    else if (f && f.place) ks = ["under", "==", "!=", "in", "not in", "empty", "set"];
+    else if (!f) ks = all.slice(1);
     else if (f.choices && f.choices.length || f.type === "role" || f.type === "choice") ks = ["==", "!=", "in", "not in", "empty", "set"];
     else if (f.type === "boolean") ks = ["==", "!=", "empty", "set"];
     else if (f.type === "number" || f.type === "decimal" || f.type === "integer" || isDate(f)) ks = ["==", "!=", "<", "<=", ">", ">=", "empty", "set"];
@@ -7093,6 +7094,7 @@ function dashEditor(root) {
         if (ch.length) f.rules[i].value = ch[0][0]; else if (isDate(nf)) { f.rules[i].op = "<="; f.rules[i].today = ""; }
         else if (nf && nf.type === "boolean") f.rules[i].value = true;
         else if (nf && nf.type === "member") f.rules[i].me = true;
+        else if (nf && nf.place) Object.assign(f.rules[i], placeRule());
         else f.rules[i].value = "";
         commit(true);
       });
@@ -7100,6 +7102,7 @@ function dashEditor(root) {
       const osel = select_(opsFor(fd), r.op, (v) => {
         r.op = v;
         if (r.me && v !== "==" && v !== "!=") { delete r.me; r.value = ""; }
+        if (r.of && !["under", "==", "!="].includes(v)) { delete r.of; r.value = ""; }
         if (v === "empty" || v === "set") { delete r.value; delete r.today; delete r.me; }
         else if (v === "in" || v === "not in") {
           delete r.today;
@@ -7112,7 +7115,7 @@ function dashEditor(root) {
       });
       osel.setAttribute("aria-label", `Condition ${i + 1}: how`);
       const row = el("div", { class: "dz-rule" }, fsel, osel);
-      const valueBox = ruleValue(r, fd, i, commit);
+      const valueBox = ruleValue(r, fd, i, commit, w);
       if (valueBox) row.append(valueBox);
       row.append(el("button", { type: "button", class: "subtle dz-del", "aria-label": `Remove condition ${i + 1}`,
         onclick: () => { f.rules.splice(i, 1); commit(true); } }, "×"));
@@ -7122,7 +7125,7 @@ function dashEditor(root) {
       el("button", { type: "button", class: "subtle", disabled: !fs.length, onclick: () => {
         const x = fs[0], ch = choicesOf(x);
         f.rules.push(ch.length ? { path: x.path, op: "==", value: ch[0][0] } : isDate(x) ? { path: x.path, op: "<=", today: "" }
-          : x.type === "member" ? { path: x.path, op: "==", me: true } : { path: x.path, op: "==", value: "" });
+          : x.type === "member" ? { path: x.path, op: "==", me: true } : x.place ? { path: x.path, ...placeRule() } : { path: x.path, op: "==", value: "" });
         commit(true);
       } }, "+ Add a condition"),
       el("button", { type: "button", class: "link", onclick: async () => {
@@ -7135,7 +7138,35 @@ function dashEditor(root) {
       } }, "Write it as a condition")));
     if (!f.rules.length) box.append(el("p", { class: "muted small" }, "Every one, for now."));
   }
-  function ruleValue(r, fd, i, commit) {
+  // a place (where a record is kept): anywhere under the record the view is of, when it is of one, else under one looked for
+  const placeRule = () => doc.of ? { op: "under", of: true } : { op: "under", value: "" };
+  const placeNames = {};  // an address: what the place is called
+  function placeBox(r, lab, w, commit) {
+    const wrap = el("div", { class: "dz-date dz-place-pick" });
+    if (doc.of || r.of) {
+      const which = select_([["of", "the record this view is of"], ["one", "a place"]], r.of ? "of" : "one", (v) => {
+        if (v === "of") { r.of = true; delete r.value; } else { delete r.of; r.value = ""; }
+        commit(true);
+      });
+      which.setAttribute("aria-label", lab);
+      wrap.append(which);
+      if (r.of) return wrap;
+    }
+    const at = (q) => "/api/places?type=" + encodeURIComponent(w.type || "") + q;
+    const box = el("input", { type: "text", value: placeNames[r.value] || r.value || "", placeholder: "Find a place by its name or key",
+      "aria-label": doc.of ? lab + " (a place)" : lab,
+      onchange: () => { if (box.value.trim() !== (placeNames[r.value] || "")) { r.value = box.value.trim(); commit(); } } });
+    wrap.append(box);
+    const menu = linkPicker(box, "", "", {}, null, { label: "Places", own: () => [], from: (q) => at("&q=" + encodeURIComponent(q)),
+      found: (list) => list, take: (row) => { placeNames[row.target] = row.words; r.value = row.target; box.value = row.words; commit(); } });
+    box.addEventListener("focus", () => { box.select(); menu.open(true); });
+    box.addEventListener("click", () => { if (!menu.shown) { menu.open(true); menu.look(); } });
+    if (/\//.test(r.value || "") && !placeNames[r.value]) fetch(at("&ref=" + encodeURIComponent(r.value)), { credentials: "same-origin" })
+      .then((x) => x.ok ? x.json() : { records: [] }).then(({ records: [p] }) => {
+        if (p) { placeNames[p.target] = p.words; if (box.value === p.target) box.value = p.words; } }).catch(() => {});
+    return wrap;
+  }
+  function ruleValue(r, fd, i, commit, w) {
     if (r.op === "empty" || r.op === "set") return null;
     const ch = choicesOf(fd), lab = `Condition ${i + 1}: value`;
     if (r.op === "in" || r.op === "not in") {
@@ -7151,6 +7182,7 @@ function dashEditor(root) {
         { "aria-label": lab, placeholder: "a, b, c" });
     }
     if (ch.length) { const s = select_(ch, r.value, (v) => { r.value = v; commit(); }); s.setAttribute("aria-label", lab); return s; }
+    if (fd && fd.place) return placeBox(r, lab, w, commit);
     if (fd && fd.type === "boolean") {
       const s = select_([["true", "yes"], ["false", "no"]], String(r.value), (v) => { r.value = v === "true"; commit(); });
       s.setAttribute("aria-label", lab); return s;

@@ -354,7 +354,7 @@ def shown_columns(w: dict) -> list[dict]:
 MEASURE_KINDS = ("count", "chart", "line")  # the kinds a measure, a bucket or a reference followed is worked out for
 # Filter operators, as the editor names them, and the condition each writes.
 # (a date field's editor says "is before" for <, "is on or after" for >=...)
-OPS = {"==": "is", "!=": "is not", "in": "is one of", "not in": "is none of", "<": "is less than",
+OPS = {"under": "is anywhere under", "==": "is", "!=": "is not", "in": "is one of", "not in": "is none of", "<": "is less than",
        "<=": "is at most", ">": "is more than", ">=": "is at least", "empty": "is empty", "set": "is not empty"}
 
 
@@ -433,7 +433,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
                 problems.append(f"{where}: status {s!r} is not one of {', '.join(allowed)}")
     if w.get("where"):
         try:
-            expr.check(w["where"], reader=True)
+            expr.check(w["where"], reader=True, places=src == "records" and w.get("kind") != "history")
             if not w.get("rows") and any(p == "it" or p.startswith("it.") for p in expr.paths(w["where"])):
                 problems.append(f"{where}: where: it is a row of the table rows names, and this widget counts no rows")
         except expr.ExprError as exc:
@@ -519,7 +519,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
         edit = False
     return ({"kind": kind, "source": src, "title": str(w.get("title", "")), "type": w.get("type"),
              "workflow": w.get("workflow"), "status": status, "role": w.get("role"), "where": w.get("where"),
-             "via": via.strip() if via else None, "columns": cols, "group_by": w.get("group_by"), "sort": sort,
+             "via": via.strip() if via else None, "under_of": src == "records" and _under_of(w.get("where")), "columns": cols, "group_by": w.get("group_by"), "sort": sort,
              "descending": bool(w.get("descending")), "limit": limit, "links": links, "grid": grid,
              "measure": w.get("measure"), "x": w.get("x"), "series": w.get("series"), "rows_of": rows,
              "lanes": w.get("lanes") if isinstance(w.get("lanes"), str) else None,
@@ -863,7 +863,7 @@ def _quick(raw, kind: str, where: str, problems: list[str]) -> list[dict]:
             problems.append(f"{say}: give it a where, the condition it keeps as a widget's own where reads")
             continue
         try:
-            expr.check(cond, reader=True)  # a chip is read for whoever looks at the board: it may say ``me``
+            expr.check(cond, reader=True, places=True)  # a chip is read for whoever looks at the board: it may say ``me``
             if any(p == "it" or p.startswith("it.") for p in expr.paths(cond)):
                 problems.append(f"{say}: where: it is a row of a table, and a board counts no rows")
         except expr.ExprError as exc:
@@ -1203,6 +1203,8 @@ def where_of(f: dict, source: str | None = "records") -> str:
             continue
         if r.get("me") and op in ("==", "!="):  # the member reading the view, not the text 'me'
             right = "me"
+        elif r.get("of") and op in ("==", "!=", "under"):  # the record the view is of, not the text 'of'
+            right = "of"
         elif "today" in r:
             shift = str(r.get("today") or "").replace(" ", "")
             m = SHIFT.fullmatch(shift)
@@ -1235,6 +1237,8 @@ def _rule(node, pre: str) -> dict | None:
     op, path, right = node[1], node[2][1][len(pre):], node[3]
     if right == ("path", "me") and op in ("==", "!="):  # the reader's own: it is written back as ``me``
         return {"path": path, "op": op, "me": True}
+    if right == ("path", "of") and op in ("==", "!=", "under"):
+        return {"path": path, "op": op, "of": True}
     if right[0] == "lit":
         if right[1] is None and op in ("==", "!="):
             return {"path": path, "op": "empty" if op == "==" else "set"}
@@ -1566,7 +1570,8 @@ def kinds_base(hub, rtype: str) -> str:
 
 
 def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> tuple[list[dict], str | None]:
-    """The widget's rows for this member, and a note when some were not shown. In a view of one record (``ctx``,
+    """The widget's rows for this member, and a note when some were not shown (``views_query.NoPlace``: it asks what is under a
+    place they don't have). In a view of one record (``ctx``,
     from ``context``): records about it. ``seen``: what they see of it (``views_access.seen_by``), when the caller has it."""
     note = None
     if w["source"] == "signatures":
@@ -1581,7 +1586,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> 
             rows, note = views_query.subtree_rows(hub, member, w, ctx)
         elif w.get("via"):  # the records whose field names the one the view is of
             rows, note = views_query.via_rows(hub, member, w, ctx, seen)
-        elif (ctx or {}).get("about"):  # its subject named by its own type or one above it: each a search
+        elif (ctx or {}).get("about") and not w.get("under_of"):  # its subject named by its own type or one above it: each a search
             rows = [r for ref in ctx["about"] for r in hub.search_records(member, w["type"], limit=None, subject=ref, aside=aside)]
         elif w.get("every_kind"):  # every kind of page in its tree that the member may read, not the type's own alone
             rows = hub.search_records(member, kinds_base(hub, w["type"]), limit=None, aside=aside)
@@ -1591,7 +1596,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> 
         today = hub.engine.now().date().isoformat()
         rt = hub.record_type(w["type"])
         if w["where"]:  # a reference compared with a key or a title (``owner == 'ENX-12'``) matches the record it names
-            node = views_query.reference_words(hub, member, rt, expr.Parser(w["where"]).parse()) if rt else None
+            node = views_query.reference_words(hub, member, rt, expr.Parser(w["where"]).parse(), scope(ctx)) if rt else None
             rows = [r for r in rows if (expr.evaluate(node, {"record": r, "row": r, "today": today, **scope(ctx)})
                                         if node is not None else
                                         expr.holds(w["where"], {"record": r, "row": r, "today": today, **scope(ctx)}))]
@@ -1910,6 +1915,24 @@ def section_refusal(hub, member: dict, view_id: str, widget: int, of: str | None
     return f"{name} is not one of the sections this list offers, so a row is not dropped into it"
 
 
+def _under_of(where) -> bool:
+    """Whether a widget's own condition ties its records to the one the view is of by where they are kept (a part of it that must
+    hold says ``under of``): they are then those, not the ones about it."""
+    try:
+        todo = [expr.Parser(where).parse()] if isinstance(where, str) and where else []
+    except expr.ExprError:
+        return False
+    while todo:
+        n = todo.pop()
+        if n[0] == "and":
+            todo += [n[1], n[2]]
+        elif n[0] == "truthy" and n[1][0] in ("and", "cmp"):
+            todo.append(n[1])
+        elif n[:2] == ("cmp", "under") and n[3] == ("path", "of"):
+            return True
+    return False
+
+
 def scope(ctx: dict | None) -> dict:
     """What a view's condition reads besides its records and today: ``of`` and ``period``, when it has them, and
     ``me``, the member looking at it (their id)."""
@@ -2048,6 +2071,12 @@ def _with_quick(w: dict, n: int, chosen: dict[int, list[int]] | None) -> dict:
             parts[0] if parts else w.get("where")}
 
 
+def _nothing_of(w: dict, why: str) -> dict:
+    """A widget that isn't worked out for its viewer: no rows, no number, and the line that says why."""
+    nothing = views_query.empty(why) if w["kind"] not in ("table", "list", "tree", "timeline") else {"note": why, "total": 0, "rows": []}
+    return {**w, **nothing, "groups": {}, "value": _value, "refused": True}
+
+
 def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[int, list[int]] | None = None) -> list[dict]:
     """Each widget computed for the member. A view of one record over a period is computed for ``ctx``
     (``context``); without one, for no record (each widget says to choose one) and the year so far. ``quick``: the
@@ -2066,10 +2095,8 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             out.append({**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value})
             continue
         seen = views_access.seen_by(hub, member, w, ctx)
-        if seen.note:  # nothing of it: no rows, no number, and the line that says what it needs
-            nothing = views_query.empty(seen.note) if w["kind"] not in ("table", "list", "tree", "timeline") else {
-                "note": seen.note, "total": 0, "rows": []}
-            out.append({**w, **nothing, "groups": {}, "value": _value, "refused": True})
+        if seen.note:
+            out.append(_nothing_of(w, seen.note))
             continue
         w = seen.widget
         if any_record.is_any(w):  # records of any type: found, ordered and counted in the database
@@ -2090,13 +2117,21 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             if w["source"] == "signatures":
                 d, listed = views_query.signature_numbers(hub, member, w, rows, note)
             else:
-                d, listed = views_query.records_numbers(hub, member, w, ctx, seen)
+                try:
+                    d, listed = views_query.records_numbers(hub, member, w, ctx, seen)
+                except views_query.NoPlace as exc:
+                    out.append(_nothing_of(w, str(exc)))
+                    continue
             if listed:
                 hub.note_list(member, listed, how="view", what=f"view:{view.id}")
             out.append({**w, **d, "value": _value})
             continue
         if w["source"] != "signatures":
-            rows, note = rows_for(hub, member, w, ctx, seen)
+            try:
+                rows, note = rows_for(hub, member, w, ctx, seen)
+            except views_query.NoPlace as exc:
+                out.append(_nothing_of(w, str(exc)))
+                continue
         value = (_words_value(hub, member, w["type"], w.get("every_kind", False)) if w["source"] == "records"
                  else _signature_value(hub) if w["source"] == "signatures"
                  else _item_value(hub, member) if w["source"] == "items" else _run_value(hub, member, rows))
