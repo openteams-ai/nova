@@ -595,7 +595,7 @@ def save(hub, actor: dict, name: str, rtype: str, query: dict) -> dict:
     place = {}
     if at := str(query.get("in") or ""):   # the list of what one place holds
         ref = hub.resolve_record(at)[0]
-        if ref is None or not hub.places_under(actor, [ref]):
+        if ref is None or not rt.owner or not hub.places_under(actor, [ref]):   # (as the list itself opens: ``RecordPages._listed_in``)
             raise Invalid("There is no such place to keep a filter of: save it from the list of a space you may open.")
         place = {"in": ref}
     row = {"id": newid.new("flt-"), "name": name, "type": rt.id, "query": encode({**place, **lst.query()})}

@@ -1,17 +1,25 @@
 """A list's filters and sort, taken from its address and run in the database (``nova/listing.py``), and a member's
 saved filters (``members.prefs.filters``): shown on the list page as chips each cleared alone, never over a field the
-reader may not read, kept at most twenty, and offered in the sidebar."""
+reader may not read, kept at most twenty, and offered on the list each was saved on, or, saved on the list of what a space holds,
+under that space in the left panel."""
 
+import html
+import json
 import re
 import urllib.parse
 from decimal import Decimal
 
 import pytest
 
-from conftest import M
+import panel_yard as py
+from conftest import M, off_the_list, private
 from nova import listing
 from nova import views as viewmod
 from nova.hub import Denied, Invalid, NotFound
+from nova.panel import Here
+from test_list_in_a_space import ask
+from nova.web.server import App
+from test_module_added_pages import _at
 from test_view_numbers import _lockbox, _customers
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -397,21 +405,26 @@ def test_a_saved_filter_is_refused_for_a_type_the_member_may_not_read_and_for_no
         chores.rename_filter(M(chores, "sam"), chores.saved_filters("jo")[0]["id"], "Mine now")  # not theirs
 
 
-def test_the_sidebar_shows_the_saved_filters_of_the_list_a_member_is_in_each_opening_as_saved(chores, server):
+def saved_chips(page: str) -> dict[str, str]:
+    """The saved filters a list offers over its records, by name, each with the address it opens."""
+    got = re.findall(r'<nav class="filters" aria-label="Your saved filters of this list">(.*?)</nav>', page.split("<main", 1)[1], re.S)
+    assert len(got) < 2
+    return {html.unescape(name): html.unescape(href) for href, name in re.findall(r'<a class="chip" href="([^"]+)">([^<]+)</a>', "".join(got))}
+
+
+def test_a_list_offers_the_filters_a_member_saved_on_it_each_opening_as_saved(chores, server):
     sam, tok = M(chores, "sam"), token(chores, "sam")
-    assert "Saved filters" not in call(server, "GET", "/", tok)[1].split('<aside class="side"', 1)[1].split("</aside>", 1)[0]
+    lists = lambda who: saved_chips(call(server, "GET", "/records/Chore", token(chores, who))[1])   # noqa: E731
+    assert lists("sam") == {}
     chores.save_filter(sam, "My open work", "Chore", {"f.status": "open", "f.assignee": "me"})
     chores.db.members.update({"_id": "sam"}, {"$push": {"prefs.filters": {
         "id": "flt-old", "name": "Old dossiers", "type": "Dossier", "query": "sort=title"}}})  # sam may not read them
     assert "My open work" not in call(server, "GET", "/", tok)[1]  # a filter is of its own list, not of every page
+    assert lists("sam") == {"My open work": "/records/Chore?f.status=open&f.assignee=me"} and lists("jo") == {}  # nobody else's
     page = call(server, "GET", "/records/Chore", tok)[1]
-    side = page.split('<aside class="side"', 1)[1].split("</aside>", 1)[0]
-    assert '<div class="sec">Saved filters</div>' in side
-    assert 'href="/records/Chore?f.status=open&amp;f.assignee=me">' in side and "My open work" in side
-    assert not chores.may_read(sam, "Dossier") and "Old dossiers" not in side  # kept, but not offered
-    assert "Old dossiers" not in listing.links(chores, sam, "Dossier") and listing.links(chores, sam, "Dossier") == []
-    link = re.search(r'href="(/records/Chore\?f\.status[^"]+)"', side).group(1).replace("&amp;", "&")
-    assert sorted(_rows(call(server, "GET", link, tok)[1])) == ["A"]  # it opens the list as it was saved
+    assert not chores.may_read(sam, "Dossier") and "Old dossiers" not in page  # kept, but not offered
+    assert listing.links(chores, sam, "Dossier") == [] and [k["name"] for k in listing.links(chores, sam)] == ["My open work"]
+    assert sorted(_rows(call(server, "GET", lists("sam")["My open work"], tok)[1])) == ["A"]  # it opens the list as it was saved
 
 
 def test_the_saved_filters_page_saves_renames_and_deletes_and_says_why_it_refuses(chores, server):
@@ -722,19 +735,136 @@ def test_the_filter_form_offers_a_reference_fields_records_and_a_choices_options
 
 
 def test_a_saved_filter_belongs_to_the_list_it_was_saved_on(firms, server):
-    """Rule: a saved filter is offered with its own list (the sidebar while a member is in that type's pages), never on
-    another type's, not on one under it nor the one above it: Bug and Story, both under Issue, share nothing."""
+    """Rule: a saved filter is offered on its own list, never on another type's, not on one under it nor the one above it:
+    Audit and Review, both under Engagement, share nothing."""
     amara, tok = M(firms, "amara"), token(firms, "amara")
     firms.save_filter(amara, "Web audits", "Audit", {"f.client": "WEB"})
     firms.save_filter(amara, "All the work", "Engagement", {"f.status": "todo"})
 
-    def side(path):
-        return call(server, "GET", path, tok)[1].split('<aside class="side"', 1)[1].split("</aside>", 1)[0]
-    assert "Web audits" in side("/records/Audit") and "All the work" not in side("/records/Audit")
-    assert "Web audits" not in side("/records/Review") and "Web audits" not in side("/records/Engagement")
-    assert "All the work" in side("/records/Engagement") and "All the work" not in side("/records/Review")
-    assert "Saved filters" not in side("/records/Review") and "Web audits" not in side("/")
+    def offers(path):
+        page = call(server, "GET", path, tok)[1]
+        got = list(saved_chips(page))
+        assert [n for n in ("Web audits", "All the work") if n in page] == got, path   # and nowhere else on the page
+        return got
+    assert [offers(f"/records/{t}") for t in ("Audit", "Review", "Engagement")] == [["Web audits"], [], ["All the work"]] and offers("/") == []
     assert "Web audits" in call(server, "GET", "/me/filters", tok)[1]  # their page keeps every one, with its list
     assert [k["name"] for k in listing.links(firms, amara, "Audit")] == ["Web audits"]
     assert [k["name"] for k in listing.links(firms, amara)] == ["Web audits", "All the work"]
-    assert call(server, "GET", "/records/Review", tok)[1].count("Web audits") == 0
+
+
+# ------------------------------------------------------------------------------------ a filter saved in a space
+NO_PLACE = "^There is no such place to keep a filter of: save it from the list of a space you may open.$"
+
+
+@pytest.fixture
+def berths(tmp_path_factory, monkeypatch):
+    """The yard with its spaces (``panel_yard``); ``berths.y``: what is in it, by name."""
+    hub = py.a_hub(tmp_path_factory, monkeypatch)
+    hub.y = py.yard(hub)
+    return hub
+
+
+def in_spaces(hub, who: str, **here) -> dict[str, list[tuple[str, list[str]]]]:
+    """The saved filters in a person's left panel: under which space, by which heading, with the last thing under the space marked ``*``."""
+    out = {}
+    for space in hub.panel(M(hub, who), Here(**here)).spaces:
+        for i, (heading, lines) in enumerate(space.parts or [], 1):
+            if any(n.what == "filter" for n in lines):
+                out.setdefault(hub.title(space.rec), []).append((heading + "*" * (i == len(space.parts)), [n.saved["name"] for n in lines]))
+    return out
+
+
+def save_in(hub, who: str, space: str, name: str, asks: str = "f.status=to-do") -> tuple[int, str]:
+    """Save a filter with the form of the list of the space's tasks, as a browser sends it."""
+    query = urllib.parse.urlencode({"in": space}) + "&" + asks
+    page = ask(hub, who, f"/records/Task?{query}")[1]
+    sent = html.unescape(re.search(r'action="/me/filters".*?name="query" value="([^"]*)"', page, re.S)[1])
+    code, _, said = App(hub, dev=False).handle("POST", "/me/filters", {**_at(hub, who), "content-type": "application/x-www-form-urlencoded"},
+                                               urllib.parse.urlencode({"type": "Task", "name": name, "query": sent}).encode())
+    return code, said.decode()
+
+
+def test_a_filter_saved_on_the_list_of_a_space_is_under_that_space_for_who_saved_it_and_nobody_else(berths):
+    hub, y = berths, berths.y
+    assert save_in(hub, "bo", y["Harbour project"], "To do here")[0] == 303
+    hub.save_filter(M(hub, "bo"), "To do anywhere", "Task", {"f.status": "to-do"})
+    row, _ = hub.saved_filters("bo")
+    assert row["query"] == f"in={urllib.parse.quote(y['Harbour project'], safe='')}&f.status=to-do"
+    for ref in (y["Harbour project"], y["Office manual"]):
+        hub.panel_fold(M(hub, "bo"), [ref])
+        for other in ("una", "mel", "yard-agent"):
+            hub.panel_fold(M(hub, other), [ref])
+    assert in_spaces(hub, "bo") == {"Harbour project": [("Your saved filters*", ["To do here"])]}   # last there, and in no other space
+    assert [in_spaces(hub, who) for who in ("una", "mel", "yard-agent")] == [{}, {}, {}]
+    assert "To do here" in ask(hub, "bo", "/")[1] and "To do here" not in ask(hub, "una", "/")[1]
+
+
+def test_the_page_a_filter_of_a_space_leads_to_is_marked_as_its_line(berths):
+    hub, y = berths, berths.y
+    for name, asks in (("To do here", "f.status=to-do&sort=-title"), ("Under way", "f.status=in-progress")):
+        assert save_in(hub, "bo", y["Harbour project"], name, asks)[0] == 303
+    space = urllib.parse.quote(y["Harbour project"], safe="")
+    first, second = (f"/records/Task?{s['query']}" for s in hub.saved_filters("bo"))
+    lit = lambda path: [html.unescape(h) for h in py.marked(ask(hub, "bo", path)[1])]   # noqa: E731
+    assert lit(first) == [first] and lit(second) == [second]
+    assert lit(f"/records/Task?sort=-title&f.status=to-do&in={space}") == [first]   # whichever way round it is asked
+    for path in (f"/records/Task?in={space}", f"/records/Task?in={space}&f.status=done", first + "&q=paint"):   # every task there, and another question
+        assert lit(path) == [f"/records/Task?in={space}"], path
+    assert lit("/records/Task?f.status=to-do&sort=-title") == []
+
+
+def test_a_filter_of_a_space_is_no_chip_on_the_list_of_all_there_are(berths):
+    hub, y = berths, berths.y
+    save_in(hub, "bo", y["Harbour project"], "To do here")
+    hub.save_filter(M(hub, "bo"), "To do anywhere", "Task", {"f.status": "to-do"})
+    code, page = ask(hub, "bo", "/records/Task")
+    assert code == 200 and saved_chips(page) == {"To do anywhere": "/records/Task?f.status=to-do"} and "To do here" not in page
+    of_space = ask(hub, "bo", f"/records/Task?in={y['Harbour project']}")[1]
+    assert "To do here" not in of_space.split("<main", 1)[1] and "To do here" in of_space   # there it is in the panel
+    assert "To do anywhere" not in json.dumps(in_spaces(hub, "bo", ref=y["Harbour project"]))
+
+
+def test_no_filter_is_kept_of_a_place_that_is_not_there_or_not_theirs_to_open(berths):
+    hub, y = berths, berths.y
+    private(hub, y["Harbour project"], people=["una"])
+    asks = {"f.status": "to-do"}
+    said = set()
+    for place in (y["Harbour project"], y["Contracts"], "Space/no-such", "nonsense"):   # closed to them, in one that is, and none at all: one answer
+        with pytest.raises(Invalid, match=NO_PLACE) as no:
+            hub.save_filter(M(hub, "bo"), "Theirs", "Task", {"in": place, **asks})
+        said.add(str(no.value))
+        code, _, page = App(hub, dev=False).handle("POST", "/me/filters", {**_at(hub, "bo"), "content-type": "application/x-www-form-urlencoded"},
+                                                   urllib.parse.urlencode({"type": "Task", "name": "Theirs", "query": f"in={place}&f.status=to-do"}).encode())
+        assert code == 422 and "There is no such place to keep a filter of" in page.decode() and "Harbour project" not in page.decode()
+    with pytest.raises(Invalid, match=NO_PLACE):   # nor of a kind that nothing is kept in a space of
+        hub.save_filter(M(hub, "bo"), "Holders", "Holder", {"in": y["Office manual"], "f.berth": "C1"})
+    assert len(said) == 1 and hub.saved_filters("bo") == []
+    assert hub.save_filter(M(hub, "una"), "Mine", "Task", {"in": y["Harbour project"], **asks})["query"].startswith("in=")
+
+
+def test_a_filter_of_a_space_goes_with_the_right_to_open_the_space_or_to_read_the_type(berths, monkeypatch):
+    hub, y, bo = berths, berths.y, M(berths, "bo")
+    for name, space in (("To do here", "Harbour project"), ("In the office", "Office manual")):
+        save_in(hub, "bo", y[space], name)
+        hub.panel_fold(bo, [y[space]])
+    assert set(in_spaces(hub, "bo")) == {"Harbour project", "Office manual"}
+    private(hub, y["Harbour project"], people=["una"])
+    assert in_spaces(hub, "bo") == {"Office manual": [("Your saved filters*", ["In the office"])]}
+    for path in ("/", "/records/Task", f"/records/{y['Harbour project']}"):
+        page = ask(hub, "bo", path)[1]
+        assert "In the office" in page and "To do here" not in page and "Harbour project" not in page, path
+    gone, never = (ask(hub, "bo", f"/records/Task?in={ref}&f.status=to-do") for ref in (y["Harbour project"], "Space/no-such"))   # its old address
+    assert gone[0] == never[0] == 404 and gone[1].replace(urllib.parse.quote(y["Harbour project"]), "") == never[1].replace("Space/no-such", "")
+    off_the_list(hub, monkeypatch, ["Task"], "bo")
+    assert in_spaces(hub, "bo") == {} and "In the office" not in ask(hub, "bo", "/")[1]
+    assert "Office manual" in [hub.title(n.rec) for n in hub.panel(bo).spaces]   # the space is there as it was, with no word of what is not
+    assert [s["name"] for s in hub.saved_filters("bo")] == ["To do here", "In the office"]   # kept: theirs again with the right
+
+
+def test_the_filters_of_spaces_count_among_the_twenty(berths):
+    hub, y, bo = berths, berths.y, M(berths, "bo")
+    for i in range(20):
+        hub.save_filter(bo, f"List {i}", "Task", {"f.title": f"n{i}", **({"in": y["Harbour project"]} if i % 2 else {})})
+    code, page = save_in(hub, "bo", y["Harbour project"], "One too many")
+    assert code == 422 and "You already have 20 saved filters, the most there can be" in page and len(hub.saved_filters("bo")) == 20
+    assert in_spaces(hub, "bo", ref=y["Harbour project"]) == {"Harbour project": [("Your saved filters*", [f"List {i}" for i in range(1, 20, 2)])]}
