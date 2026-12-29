@@ -48,6 +48,18 @@ def _swap_fn(renames: dict[str, str], *, anywhere: bool = False):
     return swap
 
 
+def _parts(rows: list, n: int = 500) -> list[list]:
+    """The rows in parts of ``n``, each asked for or written in one go: an organization has thousands, and one transaction a minute."""
+    return [rows[i:i + n] for i in range(0, len(rows), n)]
+
+
+def _put_anew(coll, rows: list[tuple[str, dict]]) -> None:
+    """Each document in place of the one that had the id beside it (its own ``_id`` may be another)."""
+    for some in _parts(rows):
+        coll.delete({"_id": {"$in": [was for was, _ in some]}})
+        coll.insert_many([doc for _, doc in some])
+
+
 class RetypeMixin:
     RENAMES = "type_renames"  # setting: {a type id an older version had: the id it has now}
     SCHEME_RENAMES = "scheme_renames"  # setting: the same for a scheme a module handed over with a type (``nova/type_handover.py``)
@@ -289,18 +301,16 @@ class RetypeMixin:
             seen.add((v["type"], v["id"]))
         for x in db.links.find({"to_ref": rx}, fields=["from_ref"]):   # and one that was only moved there: a move makes no version
             seen.add(tuple(x["from_ref"].split("/", 1)))
-        for t, rid in sorted(seen):
-            row = db.records.get(f"{t}/{rid}")
-            if row is None:
-                continue  # one of the retyped records itself, already written anew
-            fixed = {k: (exact(v) if k not in ("_id", "type", "key", "id") else v) for k, v in row.items()}
-            if fixed != row:
-                db.records.replace(fixed)
-            last = db.record_versions.find_one({"type": t, "id": rid}, sort=[("version", -1)])
-            if last is not None:
-                again = {**last, "data": exact(last["data"]), "refs": exact(last.get("refs") or [])}
-                if again != last:
-                    db.record_versions.replace(again)
+        for some in _parts(sorted(seen)):
+            rows = [r for r in db.records.get_many([f"{t}/{rid}" for t, rid in some]) if r is not None]   # (else one of the retyped records, already written anew)
+            db.records.set_each({r["_id"]: new for r in rows
+                                 if (new := {k: x for k, v in r.items() if k not in ("_id", "type", "key", "id") and (x := exact(v)) != v})})
+            newest = db.record_versions.aggregate([
+                {"$match": {"$or": [{"type": t, "id": {"$in": [r["id"] for r in rows if r["type"] == t]}} for t in sorted({r["type"] for r in rows})]}},
+                {"$group": {"_id": {"type": "$type", "id": "$id"}, "at": {"$max": "$version"}}}]) if rows else []
+            last = db.record_versions.get_many([f"{v['_id']['type']}/{v['_id']['id']}@{v['at']}" for v in newest])
+            db.record_versions.set_each({v["_id"]: new for v in last
+                                         if v and (new := {k: x for k in ("data", "refs") if (x := exact(v.get(k) or [])) != (v.get(k) or [])})})
         # the scope a row is in (``nova/reach.py``): a record deep in a folder names it nowhere else, and a scope of a type
         # that is not there reads as open
         for row in db.records.find({"scope": rx}, fields=["scope"]):
@@ -315,14 +325,12 @@ class RetypeMixin:
                              ("live_comments", ("ref",)), ("shipped_records", ("_id",)), ("source_docs", ("ref",)), ("source_passages", ("ref",)),
                              ("portal_codes", ("record",)), ("portal_sessions", ("record",)),
                              ("live_ops", ("session",)), ("live_ended", ("_id",))):
-            for row in db[coll].find({"$or": [{f: inside} for f in fields]}):
-                db[coll].delete({"_id": row["_id"]})
-                db[coll].insert({k: (anywhere(v) if isinstance(v, (str, list, dict)) else v) for k, v in row.items()})
-        for row in db.titles.find({"type": {"$in": sorted(pairs)}}):
-            db.titles.delete({"_id": row["_id"]})
-            db.titles.insert({"_id": anywhere(row["_id"]), "type": pairs[row["type"]], "key": row["key"]})
-        for row in db.mention_names.find({"type": {"$in": sorted(pairs)}}):
-            db.mention_names.set(row["_id"], {"type": pairs[row["type"]]})
+            _put_anew(db[coll], [(row["_id"], {k: (anywhere(v) if isinstance(v, (str, list, dict)) else v) for k, v in row.items()})
+                                 for row in db[coll].find({"$or": [{f: inside} for f in fields]})])
+        _put_anew(db.titles, [(row["_id"], {"_id": anywhere(row["_id"]), "type": pairs[row["type"]], "key": row["key"]})
+                              for row in db.titles.find({"type": {"$in": sorted(pairs)}})])
+        for some in _parts(db.mention_names.find({"type": {"$in": sorted(pairs)}})):
+            db.mention_names.set_each({row["_id"]: {"type": pairs[row["type"]]} for row in some})
         # runs (done ones too), and the work still going on
         for row in db.runs.find({"$or": [{"record": rx}, {"subject": rx}, {"refs": rx}]}):
             fixed = exact(row)
