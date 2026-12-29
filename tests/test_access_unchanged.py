@@ -50,16 +50,22 @@ def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     before = {who: sorted(map(as_called_now, may)) for who, may in json.loads((BEFORE / f"{case}.json").read_text()).items()}
     there = any(a.startswith("type:Space:") for may in before.values() for a in may)   # without document control there were no spaces
-    hubs = []
-    table = am.case_matrix(ROOT, case, tmp_path, then=hubs.append)
+    asked = []
+    table = am.case_matrix(ROOT, case, tmp_path, then=lambda hub: asked.extend((hub, approvers(hub))))
     same_as_before(table, before, NEWER if there else (*NEWER, "type:Space:"))
     of = lambda may, kind: [a.replace(kind, "") for a in may if a.startswith(kind)]  # noqa: E731
     for who, may in table.items():   # a picture is made, seen and changed by whoever may do the same with the space it is kept in
         assert of(may, "type:SpacePicture:") == of(may, "type:Space:"), who
-    specified(hubs[0], table)
+    specified(*asked, table)
 
 
-def specified(hub, table: dict) -> None:
+def approvers(hub) -> dict[str, set[str]]:
+    """Who may put a specification of each kind into force. Asked before the groups' probes are there, which are no members."""
+    return {kind: {m["id"] for m in hub.members() if hub.power_refusal(m, rt.signature(specifications.APPROVED), f"{kind}/{specifications.STANDARD}") is None}
+            for kind in specifications.KINDS if (rt := hub.record_type(kind)) is not None}
+
+
+def specified(hub, approve: dict[str, set[str]], table: dict) -> None:
     """Where there are spaces, every person reads, writes and sends for review what one is set up by, nobody deletes one, and no agent or
     service has a part in it. Only a policy owner puts one into force: each move there is signed, and the signature is theirs."""
     spaces = hub.record_type("Space") is not None
@@ -71,10 +77,8 @@ def specified(hub, table: dict) -> None:
             person = who not in members or members[who]["kind"] == "person"   # (a group's probe is one, and no member)
             may_now = [a.rpartition(":")[2] for a in may if a.startswith(f"type:{kind}:")]
             assert may_now == (["create", "edit", "move", "view"] if spaces and person else []), (who, kind)
-            if spaces and who in members:
-                approves = hub.power_refusal(members[who], rt.signature(specifications.APPROVED), f"{kind}/{specifications.STANDARD}") is None
-                assert approves == ("organization:policy_owner" in may), (who, kind)
         if spaces:
+            assert approve[kind] == {who for who in members if "organization:policy_owner" in table[who]} != set(), kind
             assert {t.get("sign") for t in rt.lifecycle["transition"] if t["to"] == approved.IN_FORCE} == {specifications.APPROVED}, kind
 
 
