@@ -3272,7 +3272,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             wf = w["workflow"]
             if wf.record and not (wf.new_record or wf.makes):  # about a record that is there: started on its page
                 continue
-            if not hub.can(me, "starter", f"workflow:{wf.id}"):
+            if not hub.start_offered(me, wf):
                 continue
             if wf.record and not wf.makes and not any(any_of(t) for t in hub.engine.start_on(wf)):
                 continue

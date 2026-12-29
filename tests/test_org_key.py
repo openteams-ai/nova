@@ -19,6 +19,9 @@ from test_seed import _load_into, _run, seeded  # noqa: F401 - seeded is a fixtu
 
 FLOW = "answer-enquiry"
 OWNER, SECOND = "olivia-owner", "mark-tremblay"
+AUTOMATIC = {   # what starts without anybody: on an event, and on the clock
+    "note-read": {"event": "record.signed:Enquiry", "when": "event.meaning == 'I read it'"},
+    "note-daily": {"schedule": "daily 07:00", "for_each": "Enquiry", "where": "record.stage == 'open'"}}
 
 
 @pytest.fixture(scope="module")
@@ -39,6 +42,11 @@ def desk(tmp_path_factory):
                        "id": "answer", "title": "Answer it", "kind": "task", "persons_only": True, "fields": [{"name": "said", "type": "text"}]}]},
                   {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
         "edge": [{"id": "answered", "from": "answering", "to": "done"}]}))
+    for wid, trigger in AUTOMATIC.items():
+        (d / "workflows" / f"{wid}.json").write_text(json.dumps({
+            "id": wid, "title": f"By itself: {wid}", "summary": "Nova does it by itself.", "record": "Enquiry", "trigger": trigger,
+            "start": {"label": "Noted", "do": [{"id": "note", "title": "Close it", "action": "record.update",
+                                                "params": {"ref": "{{run.record}}", "set": {"stage": "closed"}}}]}}))
     (d / "pack.json").write_text(json.dumps({
         "base": "base", "requires": [],
         "organization": {"requires_core": "1.19", "id": "enquirydesk", "name": "Enquiry Desk", "escalation_role": "lead", "timezone": "America/Toronto",
@@ -90,6 +98,21 @@ WAYS = {   # each thing the lists here let nobody do, as the page does it: what 
     "move": (lambda r: ("POST", f"/records/{r}/move", None, {"to": "closed"}), "record.updated"),
     "start": (lambda r: ("POST", "/api/runs", {"workflow": FLOW, "record": r}), "run.started")}
 DONE = (200, 303)
+
+
+@pytest.mark.parametrize("wid", ("note-read", "note-daily"))
+def test_what_starts_by_itself_is_no_button_for_the_holder_until_a_list_names_who_starts_it(org, wid):
+    r, me = made(org), M(org, OWNER)
+
+    def offered() -> set:
+        code, page = sent(org, OWNER, "GET", f"/records/{r}")
+        assert code == 200
+        return {x for x in (FLOW, *AUTOMATIC) if f'value="{x}"' in page or f"/start/{x}?" in page}
+    assert offered() == {FLOW}
+    with acting.at_a_page(me):
+        assert org.can(me, "starter", f"workflow:{wid}") and not org.start_offered(me, org.workflow(wid)[0])   # they may, and are not asked to
+    org.authz.write([(f"workflow:{wid}", "starter", "group:checker#member")])
+    assert offered() == {FLOW, wid}
 
 
 # ------------------------------------------------------------------------------------------------ what it opens

@@ -3896,6 +3896,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The groups that may start a workflow by hand (its Start list), as the tuples hold it now."""
         return sorted({_group_of(t[2]) for t in self.authz.read(obj=f"workflow:{wid}", relation="starter") if _group_of(t[2])})
 
+    def start_offered(self, member: dict, wf: wfmod.Workflow) -> bool:
+        """Whether a page has a button for ``member`` to start ``wf``: they may, and it is one that people start. One that an event or the
+        clock starts, with nobody on its Start list, starts by itself: whoever holds the organization's key may start it, and is not asked to."""
+        return self.can(member, "starter", f"workflow:{wf.id}") and bool(not (wf.event or wf.schedule) or self.start_groups(wf.id))
+
     def _access_start(self, wid: str) -> list[str]:
         """The groups the organization's ``access`` lets start a workflow (its Start list)."""
         access = (getattr(self.pack, "access", None) or {}) if getattr(self, "pack", None) else {}
