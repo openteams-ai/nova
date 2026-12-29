@@ -3776,12 +3776,24 @@ def test_file_boxes_carry_the_limit_and_the_page_script_refuses_a_larger_file(hu
 
 
 def test_every_place_collabora_is_started_switches_its_welcome_dialog_off():
-    """CODE 26.04.5.2 turns the first-run dialog off with home mode (welcome.enable changes nothing: see
+    """CODE 26.04.7.1 turns the first-run dialog off with home mode (welcome.enable changes nothing: see
     tests/test_tapas_image.py): the compose file, the Tapas start and the test Collabora's start all carry it."""
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     for path in ("deploy/docker-compose.yml", "scripts/tapas-start.sh", "scripts/test-collabora.sh"):
         assert "--o:home_mode.enable=true" in (root / path).read_text(), path
+
+
+def test_every_place_names_the_same_collabora():
+    """The image's packages, the compose file, the test Collabora, CI and the docs move together: a version checked in one place
+    only is not the one people run. (The packages are 26.04.7.1-1 where the container is 26.04.7.1.1.)"""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    text = lambda p: (root / p).read_text()  # noqa: E731
+    version = re.search(r"COOL_VERSION=(\S+)", text("Dockerfile"))[1]
+    for path in ("deploy/docker-compose.yml", "scripts/test-collabora.sh", ".github/workflows/tests.yml"):
+        assert re.findall(r"collabora/code:([\w.-]+)", text(path)) == [version.replace("-", ".")], path
+    assert f"`coolwsd` {version}," in text("docs/tapas.md")
 
 
 def test_an_approval_made_alone_shows_the_badge_and_the_reason_in_the_track(hub, server, frozen_clock):

@@ -138,7 +138,7 @@ services:
     # files. CODE is the development edition: for production use a supported Collabora build or subscription.
     # The browser loads the editor from 127.0.0.1:9981; Collabora fetches and saves files at http://hub:8200/wopi/
     # on the compose network only. Nova reads discovery at http://collabora:9980 (NOVA_COLLABORA_DISCOVERY_URL).
-    image: collabora/code:26.04.5.2.1
+    image: collabora/code:26.04.7.1.1
     environment:
       aliasgroup1: http://hub:8200  # the only WOPI host it will open files from
       extra_params: >-

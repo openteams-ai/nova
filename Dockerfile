@@ -76,7 +76,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # (its keyring above), the versions pinned and checked after the install. The install's own proof key is removed (each
 # start makes one), the tools Nova does not use are removed, and /etc/passwd becomes a link to a file the start writes:
 # coolwsd's forkit runs only as a user named "cool", whatever the uid. With NOVA_COLLABORA=0 none of this is done.
-ARG COOL_VERSION=26.04.5.2-1 COOL_OFFICE_VERSION=26.04.5-2 COOL_BRAND_VERSION=26.04.5-3
+ARG COOL_VERSION=26.04.7.1-1 COOL_OFFICE_VERSION=26.04.7-1 COOL_BRAND_VERSION=26.04.7.1-1
 COPY --from=cool-key / /opt/cool-key/
 RUN if [ "${NOVA_COLLABORA}" = "1" ]; then \
         set -e; \
