@@ -1,0 +1,9 @@
+{
+  "id": "only-nova",
+  "title": "Nobody by hand: only Nova makes it",
+  "summary": "The move is made by an automation, a time that has come or another workflow, and by nobody's own hand.",
+  "about": "record",
+  "types": ["Record"],
+  "code": "only-nova",
+  "message": "Only Nova makes this move, by itself."
+}

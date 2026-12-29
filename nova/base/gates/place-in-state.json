@@ -1,0 +1,18 @@
+{
+  "id": "place-in-state",
+  "title": "What it is under is in a state",
+  "summary": "The record this one is under, in its tree or as its owner, is in one of the states.",
+  "about": "record",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "states",
+      "label": "States",
+      "type": "state_above",
+      "many": true,
+      "required": true
+    }
+  ],
+  "code": "place-in-state",
+  "message": "What this record is under is not where this move needs it to be."
+}

@@ -1,0 +1,18 @@
+{
+  "id": "may",
+  "title": "The person may edit or approve the record",
+  "summary": "Whoever makes the move is someone who may edit the record, or who takes a decision of its workflow.",
+  "about": "person",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "may",
+      "label": "May",
+      "type": "choice",
+      "choices": ["edit", "approve"],
+      "required": true
+    }
+  ],
+  "code": "may",
+  "message": "Only someone with the right to it makes this move."
+}

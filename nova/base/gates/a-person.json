@@ -1,0 +1,9 @@
+{
+  "id": "a-person",
+  "title": "A person makes it, not an agent",
+  "summary": "Whoever makes the move is a person, by their own hand: not an agent, nor a model in a chat that acts for someone.",
+  "about": "person",
+  "types": ["Record"],
+  "code": "a-person",
+  "message": "Only a person makes this move."
+}

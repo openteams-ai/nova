@@ -1,0 +1,36 @@
+{
+  "id": "date-compared",
+  "title": "A date is before, after or near another",
+  "summary": "A date of the record is before or after another date, or today, or within some days of it.",
+  "about": "record",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "field",
+      "label": "Date",
+      "type": "field",
+      "of": ["date", "datetime"],
+      "required": true
+    },
+    {
+      "name": "is",
+      "label": "Is",
+      "type": "choice",
+      "choices": ["before", "after", "within"],
+      "required": true
+    },
+    {
+      "name": "than",
+      "label": "Compared with (today, when left out)",
+      "type": "field",
+      "of": ["date", "datetime"]
+    },
+    {
+      "name": "days",
+      "label": "Days",
+      "type": "number"
+    }
+  ],
+  "code": "date-compared",
+  "message": "A date of the record is not where this move needs it to be."
+}
