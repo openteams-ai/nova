@@ -19,6 +19,7 @@ from .. import schema
 from .. import views as viewmod
 from .. import decimals
 from .. import gates
+from .. import specifications
 from .. import type_changes
 from ..workflows import DefinitionError
 
@@ -117,7 +118,8 @@ class DefinitionPages:
             elif kind == "screen":
                 used = hub.shown_as(d["id"])
                 what = schema.counted(len(df.fields), "field") + f", {schema.counted(len(df.tabs), 'tab')}; " + (
-                    "shown on " + ", ".join(rt.label for rt, _ in used) if used else "no record type uses it yet")
+                    "shown on " + ", ".join(rt.label for rt, _ in used) if used else "shown in some spaces" if hub.given_as(d["id"])
+                    else "no record type uses it yet")
             elif kind == "view":
                 n = len(getattr(df, "widgets", []))
                 what = f"{n} widget{'' if n == 1 else 's'}: " + ", ".join(
@@ -506,6 +508,8 @@ class DefinitionPages:
         sc = self.hub.screen(did)
         used = "".join(f'<li><a href="/define/types/{e(rt.id)}">{e(rt.label)}</a>: {e(", ".join(names))}</li>'
                        for rt, names in self.hub.shown_as(did))
+        kind = specifications.KINDS[specifications.SCREENS]
+        used += "".join(f'<li>{e(kind.label)}: {self.record_link(by)}</li>' for by in self.hub.given_as(did))
         tabs = "".join(f'<h3>{e(t["label"] or "Details")}</h3><ul>' + "".join(f"<li><code>{e(n)}</code></li>" for n in t["fields"])
                        + "</ul>" for t in sc.tabs)
         return (f'<div class="section"><h2>In force: v{e(str(version))}</h2>' + (f"<p>{e(sc.summary)}</p>" if sc.summary else "")

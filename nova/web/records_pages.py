@@ -1632,11 +1632,11 @@ class RecordPages:
                 spec["_titles"] = sorted({self.hub.title(r) for r in self.hub.records.search(rt.id, limit=300, **self.hub._reach_arg(me, [rt.id]))})
         return self._field(spec, choices, val)
 
-    def _new_files(self, rt, me, preview: bool = False) -> list[dict]:
+    def _new_files(self, rt, me, rec: dict | None = None, preview: bool = False) -> list[dict]:
         """The attachment fields a new record's form takes a file for: shown, at a path a form writes, not a
         workflow's, of a class the member may write (a type's ``preview`` has them all), and on its create screen when it
-        has one (``CatalogMixin.screen_for``)."""
-        screen = self.hub.screen_for(rt, "create")
+        has one (``CatalogMixin.screen_for``; ``rec``: ``_kept_in``)."""
+        screen = self.hub.screen_for(rt, "create", rec)
         named = set(screen.fields) if screen is not None else None
         hidden = set() if preview else {f["name"] for f in visibility.hidden_fields(self.hub, me, rt, write=True)}
         return [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
@@ -1649,13 +1649,13 @@ class RecordPages:
         req = " required" if f.get("required") else ""
         return self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req} data-max-bytes="{self.hub.MAX_FILE}">', cid, helps)
 
-    def _new_files_html(self, rt, me, kept: dict | None) -> str:
+    def _new_files_html(self, rt, me, kept: dict | None, rec: dict | None = None) -> str:
         """A file box for each of them; a form shown again after a refusal asks for its files again (a browser
         never fills a file box in). A single office field also offers a blank file to start from: one drop-down of the
         blank kinds on offer (``_blanks_for``) and "Attach a completed file", which shows the file box; the first
         blank kind is the choice unless the form was refused with another."""
         out = []
-        for f in self._new_files(rt, me):
+        for f in self._new_files(rt, me, rec):
             name = f["path"].removesuffix(".*")
             helps = ([f["help"]] if f.get("help") else []) + [f"at most {self.hub.MAX_FILE // (1024 * 1024)} MB"] + (
                 ["choose the file again"] if (kept or {}).get("_files") else [])
@@ -1722,6 +1722,27 @@ class RecordPages:
                 out.append(f"<section class='section graph'><h2>{e(g[way])}</h2>"
                            + (f"<ul class='tree'>{''.join(items)}</ul>" if items else "") + note + "</section>")
         return "".join(out)
+
+    def _kept_in(self, rt, place) -> dict:
+        """A new record of ``rt`` as far as its create screen asks about it (``CatalogMixin.screen_for``): what it is to be kept in, the
+        reference ``place``, or nothing yet."""
+        new = {"resourceType": rt.id}
+        ok = rt.owner and isinstance(place, str) and place.partition("/")[0] in self.hub.concrete(rt.owner["target"])
+        return schema.put(new, rt.owner["path"], {"reference": place}) if ok else new
+
+    def _sent_for(self, rt, form: dict) -> dict:
+        """``_kept_in`` for a create form that was sent: what it was opened for (``_in``), whichever place was chosen on it since, for its
+        fields are the ones that were shown. A post without it says where the record goes, and no more."""
+        return self._kept_in(rt, form["_in"] if "_in" in form else form.get(rt.owner["path"]) if rt.owner else "")
+
+    def _form_place(self, me, rt, seed: dict | None, kept: dict | None) -> str:
+        """What the record a create form is for is to be kept in, as the form was opened, by reference, or "". One shown again after a
+        refusal is the same form. A place the reader may not open is not said."""
+        place = (kept.get("_in") or "") if kept and "_in" in kept else self.hub.direct_owner(seed, rt) or ""
+        try:
+            return place if place and self.hub.read_record(me, place) else ""
+        except HubError:
+            return ""
 
     def _on_screen(self, rt, op: str, rec: dict | None = None) -> list[dict] | None:
         """The tabs of a record's screen for ``op`` (``CatalogMixin.screen_for``), each with the editable fields it shows (None: no
@@ -1855,13 +1876,13 @@ class RecordPages:
                             r'<\1 aria-invalid="true"', inputs)
         return inputs
 
-    def _inputs(self, rt, rec, me, op: str = "edit", skip=(), files: str = "", draw=None) -> str:
+    def _inputs(self, rt, rec, me, op: str = "edit", skip=(), files: str = "", draw=None, place: str = "") -> str:
         """The form's controls: the record's screen for ``op`` (create, edit) in its tabs, or, with no screen, every
         field with the pack's ``advanced`` ones (whole structures, as JSON) folded away below. ``skip``: names of
         fields the form does not offer (a part's owner, set already). ``files``: the file boxes, which end the form's
         first part (before Next). ``draw``: how a field is drawn in place of ``_form_input``, in a type's preview, where the
-        tabs are groups one under the other."""
-        tabs = self._on_screen(rt, op, rec if op == "edit" else None)
+        tabs are groups one under the other. ``place``: what a new record is to be kept in, whose space may give it a screen of its own."""
+        tabs = self._on_screen(rt, op, rec if op == "edit" else None if draw else self._kept_in(rt, place))
         rec = {"resourceType": rt.id, **rec} if rec else rec  # (a new record's seed names its type: its scope's team)
         if skip:
             tabs = [{**t, "fields": [f for f in t["fields"] if f["name"] not in skip]} for t in tabs] \
@@ -1975,7 +1996,7 @@ class RecordPages:
                 return False, None
         data = {}
         fields = self._editable(rt, moves=only is not None)  # ``only``: a move's screen, which gives what it decides
-        screen = self.hub.screen_for(rt, op, before) if only is None and op is not None else None
+        screen = self.hub.screen_for(rt, op, before or self._sent_for(rt, form)) if only is None and op is not None else None
         if screen is not None:
             only = screen.fields
             if op == "edit":
@@ -2462,7 +2483,7 @@ class RecordPages:
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {why}")
         under = q.get("parent", "") or (kept or {}).get("_parent", "")
         picked = q.get("from") == "start" or bool((kept or {}).get("_from"))  # opened from the Create list: it has a way back
-        seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files", "_from")} or None
+        seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files", "_from", "_in")} or None
         if rt.parent and under.split("/", 1)[0] in hub.concrete(rt.field(rt.parent)["target"]):
             seed = {"resourceType": rtype, **(seed or {}), **schema.put({}, rt.parent, {"reference": under})}
         for f in rt.fields:  # a link named in the address (New visit, from a client's page): filled in
@@ -2501,8 +2522,10 @@ class RecordPages:
         seed = self._seed_from_links(me, rt, seed, kept)
         seed = self._seed_defaults(me, rt, seed, kept, q)
         start = f' It starts as <b>{e(lc["initial"])}</b>.' if lc and lc.get("initial") else ""
-        files = self._new_files_html(rt, me, kept)
-        inputs = self._mark_refused(rt, self._inputs(rt, seed, me, "create", skip=skip, files=files), error)
+        place = self._form_place(me, rt, seed, kept)
+        own += f'<input type="hidden" name="_in" value="{e(place)}">' if rt.owner else ""
+        files = self._new_files_html(rt, me, kept, self._kept_in(rt, place))
+        inputs = self._mark_refused(rt, self._inputs(rt, seed, me, "create", skip=skip, files=files, place=place), error)
         enc = ' enctype="multipart/form-data"' if files else ""
         verb = "Add" if rt.part_of else "Create"
         body = (f'<div data-modal-body>{err}<form method="post" action="/records/{e(rtype)}"{enc} class="card stack" '
@@ -2849,7 +2872,7 @@ class RecordPages:
             data = self._from_form(rt, f, partial=False, op="create")
             if of and of["path"] not in data and f.get(of["path"]):  # the owner, set before the form (not on its screen)
                 data[of["path"]] = self._coerce(of, f[of["path"]])
-            for fld in self._new_files(rt, me):  # each file kept first, then named in the record at its field
+            for fld in self._new_files(rt, me, self._sent_for(rt, f)):  # each file kept first, then named in the record at its field
                 key = fld["path"].removesuffix(".*")
                 got = f.get(key)
                 sent = isinstance(got, tuple) and got[2]
@@ -2879,6 +2902,8 @@ class RecordPages:
                 kept["_owner"] = f[of["path"]]
             if f.get("_from") == "start":
                 kept["_from"] = "start"
+            if isinstance(f.get("_in"), str):
+                kept["_in"] = f["_in"]
             if any(isinstance(v, tuple) and v[2] for v in f.values()):
                 kept["_files"] = True
             kept["_blank"] = chosen

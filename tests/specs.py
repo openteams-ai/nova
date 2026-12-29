@@ -7,7 +7,7 @@ from nova.hub import member_ref
 from test_carried_workflow import BY_HAND, POSTED, UNSAID
 from test_check_together import FLOW, in_force
 
-RECORDS, WORKFLOWS = "RecordSpecification", "WorkflowSpecification"
+RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
 HOME = {"owner": ["Space"]}
 NOTE = {"id": "LoanNote", "label": "Loan note", "plural": "Loan notes", "scheme": "workshop-service", "title": "{words}", "owner": ["EquipmentLoan"],
         "field": [{"name": "words", "label": "Words", "required": True}]}

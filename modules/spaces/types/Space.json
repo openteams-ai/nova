@@ -9,8 +9,9 @@
     "not marked is open to all of them.",
     "Who edits a space (the Edit list of the scheme spaces) marks it private and changes its lists, while the space is within their own reach.",
     "No group reaches every private space, so one that lists nobody is refused (check): no one could open it again.",
-    "Its specifications (nova/specifications.py) say how it works: which types of record it offers and which workflow each follows. Each is a",
-    "record of its own that spaces share, and the core finds them by what these fields point at. A space is not made without them."
+    "Its specifications (nova/specifications.py) say how it works: which types of record it offers, which workflow each follows and which",
+    "screens each is shown on. Each is a record of its own that spaces share, and the core finds them by what these fields point at. A",
+    "space is not made without them."
   ],
   "id": "Space",
   "extends": "Record",
@@ -64,6 +65,14 @@
       "target": ["WorkflowSpecification"],
       "required": true,
       "help": "which workflow each type of record follows in the space"
+    },
+    {
+      "name": "screen_specification",
+      "label": "Screen specification",
+      "type": "reference",
+      "target": ["ScreenSpecification"],
+      "required": true,
+      "help": "which screens each type of record is shown on in the space"
     },
     {
       "name": "private",

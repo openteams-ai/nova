@@ -38,6 +38,7 @@ share one, and two spaces can share one and differ in another:
 |---|---|
 | **Record specification** (`RecordSpecification`) | which types of record the space offers, and in which order: every type a space may hold, or only those listed |
 | **Workflow specification** (`WorkflowSpecification`) | which workflow each type of record follows in the space; a type it does not list follows its usual workflow |
+| **Screen specification** (`ScreenSpecification`) | which screen each type of record is shown on in the space, for a new one, a change and its page; what it does not list is shown on the type's usual screen |
 
 Every space has one of each: the form asks for them, and a space is not saved without them.
 
@@ -51,14 +52,18 @@ What follows from them:
 - **A record that is there stays.** When a specification no longer offers its type it is still read, changed and finished.
 - **A record moved to another space** goes with all it holds, or not at all where the space does not offer one of the types. It keeps the
   workflow it has.
-- **A workflow that a specification gives is not retired**, and neither it nor the type is changed so that the two no longer fit.
+- **A record is shown on the screens its space gives its type**: its page, its forms, a change in a list and its export. Moved to another
+  space, it is shown on that one's; what it holds stays, whether a screen shows it or not. A new record's form is the one of the place it was
+  opened for: another place chosen on the form does not change what it asks.
+- **A workflow or a screen that a specification gives is not retired**, and neither it nor the type is changed so that the two no longer fit.
 
-- **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow. It names no
+- **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no
   types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
   specifications was given it, so it works as it did.
-- **To make one**, open **Record specifications** or **Workflow specifications**, and choose **New**. Types and workflows are picked from
-  what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
-  records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states.
+- **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications**, and choose **New**. Types,
+  workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
+  records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
+  fields the type has, and one for a new record asks for every field it needs.
 - **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it. A change is a new version: the
   spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
 - **One that a space uses is not retired or deleted**: give its spaces another one first.

@@ -1,8 +1,8 @@
 """Specifications: what a space is set up by, as records that spaces share (#577). Jira's schemes, as records.
 
 A specification says one thing about how a space works, for as many spaces as point at it: which types of record it offers (a
-``RecordSpecification``), which workflow each type follows in it (a ``WorkflowSpecification``). Each kind is a type of its own and a row
-of :data:`KINDS`, and a space points at one of each, so a space may share one and differ in another. A kind that is added is a row there
+``RecordSpecification``), which workflow each type follows in it (a ``WorkflowSpecification``), which shared screens each type is shown
+on (a ``ScreenSpecification``). Each kind is a type of its own and a row of :data:`KINDS`, and a space points at one of each, so a space may share one and differ in another. A kind that is added is a row there
 and a field on the space's type: nothing else here names one, and :func:`keep` gives it to the spaces there are.
 
 * **Which one a space uses** is answered in one place: :func:`followed`, for a space, for a record kept anywhere in one
@@ -15,7 +15,7 @@ and a field on the space's type: nothing else here names one, and :func:`keep` g
   core finds them by what they point at, never by their name. Only one in force is chosen, and one a space uses is not retired
   or deleted.
 * **Standard** (:data:`STANDARD`) is Nova's own first one of each kind. It says that a space works as the organization works without
-  any: every type a space may hold, each on its usual workflow. A space made before there were specifications of the kind is given it
+  any: every type a space may hold, each on its usual workflow and screens. A space made before there were specifications of the kind is given it
   (:func:`keep`), so nothing changes for it, and the form for a new space starts with it. It says so by rule and lists no types, so a
   module that is installed later is in it already.
 
@@ -27,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import approved, remarks, schema
+from . import screens as screensmod
 
 SCHEME = "specifications"
 OPEN = approved.opened(SCHEME)
@@ -34,7 +35,7 @@ APPROVED = "I approve this specification for the spaces that use it"
 STANDARD = "standard"   # the id of Nova's own first one of each kind
 EVERY, LISTED = "every", "listed"
 MAX_ROWS = 200
-RECORDS, WORKFLOWS = "RecordSpecification", "WorkflowSpecification"
+RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,23 @@ def _workflows_problems(hub, rec: dict) -> list[str]:
     return out
 
 
+def _screens_problems(hub, rec: dict) -> list[str]:
+    """Each row gives a type a space may hold a shared screen in force that the type can show for that action."""
+    rows = _rows(rec, "screens")
+    pairs, kept = [(r["type"], r.get("action")) for r in rows], set(hub.kept_in_spaces())
+    out = [f"{label(hub, t)} is listed twice for {ACTIONS.get(op, op)}" for t, op in dict.fromkeys(pairs) if pairs.count((t, op)) > 1]
+    for r in rows:
+        t, sc = r["type"], hub.screen(r["screen"]) if r.get("screen") else None
+        if t not in kept:
+            out.append(f"{label(hub, t)} is not a type of record a space may hold")
+        elif sc is None:
+            out.append(f"{label(hub, t)}: there is no screen {r.get('screen')!r} in force")
+        else:
+            out += screensmod.misfits(hub.record_type(t), r.get("action"), sc)
+    return out
+
+
+ACTIONS = {"create": "a new one", "edit": "a change", "view": "its page"}   # what a screen is shown for (``schema.OPS``)
 KINDS: dict[str, Kind] = {k.type: k for k in (
     Kind(RECORDS, ("RSPEC", "RSPC", "RSPX"), "Record specification", "Which types of record a space offers.", (
         {"name": "offers", "type": "choice", "label": "Offers", "required": True, "choices": [EVERY, LISTED], "default": LISTED,
@@ -137,6 +155,14 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
                     {"name": "workflow", "type": "choice", "label": "Workflow", "choices_from": "kept-workflows", "required": True}]},
     ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921),
+    Kind(SCREENS, ("SSPEC", "SSPC", "SSPX"), "Screen specification", "Which screens each type of record is shown on in a space.", (
+        {"name": "screens", "type": "table", "label": "Screens", "max_rows": MAX_ROWS,
+         "help": "what is not listed is shown on the type's usual screen",
+         "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
+                    {"name": "action", "type": "choice", "label": "For", "required": True, "choices": list(ACTIONS),
+                     "labels": {op: said[:1].upper() + said[1:] for op, said in ACTIONS.items()}},
+                    {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
+    ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens."}, 922),
 )}
 
 
@@ -309,6 +335,15 @@ def workflow_of(hub, rt, rec: dict) -> str | None:
     return given if given and hub._active_workflow(given) is not None else None
 
 
+def screen_of(hub, rt, name: str, rec: dict) -> str | None:
+    """The shared screen that the specification that holds for ``rec`` gives its type ``rt`` for the action ``name``, or None: its usual one."""
+    if not rt.owner or not any(g["type"] == rt.id and g["action"] == name for g in screens_given(hub)):   # (asked for every row of a list)
+        return None
+    said = says(hub, followed(hub, SCREENS, rec)) or {}
+    given = next((r.get("screen") for r in _rows(said, "screens") if r["type"] == rt.id and r.get("action") == name), None)
+    return given if given and hub.screen(given) is not None else None
+
+
 def called(hub, ref: str) -> str:
     """A specification as a sentence names it: "the workflow specification Yard work"."""
     kind, _, rid = ref.partition("/")
@@ -318,10 +353,20 @@ def called(hub, ref: str) -> str:
 def workflows_given(hub) -> list[dict]:
     """Every row of the workflow specifications in force, whether or not a space uses one: ``{type, workflow, by}``, ``by`` its reference.
     A workflow, and a type, stay such that the two fit."""
+    return _given(hub, WORKFLOWS, "workflows", ("workflow",))
+
+
+def screens_given(hub) -> list[dict]:
+    """Every row of the screen specifications in force, as ``workflows_given``: ``{type, action, screen, by}``. A screen, and a type, stay
+    such that the type can show it."""
+    return _given(hub, SCREENS, "screens", ("action", "screen"))
+
+
+def _given(hub, kind: str, field: str, keys: tuple[str, ...]) -> list[dict]:
     def read():
-        refs = [f"{WORKFLOWS}/{r['id']}" for r in hub.records.search(WORKFLOWS, limit=None, aside=True)] if hub.record_type(WORKFLOWS) else []
-        return [{"type": r["type"], "workflow": r.get("workflow"), "by": ref} for ref in refs for r in _rows(says(hub, ref) or {}, "workflows")]
-    return hub._row_once(("workflows given",), read)
+        refs = [f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True)] if hub.record_type(kind) else []
+        return [{"type": r["type"], **{k: r.get(k) for k in keys}, "by": ref} for ref in refs for r in _rows(says(hub, ref) or {}, field)]
+    return hub._row_once(("given", kind), read)
 
 
 # ------------------------------------------------------------------------------------------------ what Nova keeps

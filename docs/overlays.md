@@ -1213,7 +1213,8 @@ field, and the create screen that shows it) are proposed together and approved a
 retired by the upgrade, or, while a type in force still shows it, by the next one.
 
 Code asks which screen has a name on a record in one place, `hub.screen_for(rt, name, rec)`; `hub.screens_of(rt, rec)` lists them all.
-The answer is data: `id`, `title` and `tabs`, each a label and the names of the type's own fields.
+Give it the record, for the space it is kept in may show its type on another screen there (`docs/spaces.md`), or, for a new one, what it is to
+be kept in. The answer is data: `id`, `title` and `tabs`, each a label and the names of the type's own fields.
 
 ### What a record's page says is under it
 

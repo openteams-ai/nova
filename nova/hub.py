@@ -3702,8 +3702,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for did in self.db[table].distinct(col, {"module": m.id}):
                 if (self._owner_of(kind, did) == m.id and (kind, did) not in ships and self._active_row(kind, did)
                         and f"{kind}:{did}" not in overrides and not (kind == "type" and any(did in x["types"] for x in m.gives))):
-                    if kind == "screen" and any(f"type {rt.id}" not in plan["removed"] for rt, _ in self.shown_as(did)):
-                        continue   # a type in force still shows it (its change waits for approval): a later upgrade retires it
+                    if kind == "screen" and (self.given_as(did) or any(f"type {rt.id}" not in plan["removed"] for rt, _ in self.shown_as(did))):
+                        continue   # a type in force, or a space, still shows it (its change waits for approval): a later upgrade retires it
                     plan["removed"].append(f"{kind} {did}")
         return plan
 

@@ -181,7 +181,7 @@ class AddHere:
                 raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label)).capitalize()} is not added there now. Reload the page.")
             data = schema.put(data, home["path"], place)
         data = hub.owner_follows_parent(rt, None, data)
-        screen = hub.screen_for(rt, "create")
+        screen = hub.screen_for(rt, "create", data)
         asked = {x["path"] for x in schema.form_fields(rt) if screen is None or x["name"] in screen.fields}
         start = self._seed_defaults(me, rt, self._seed_from_links(me, rt, data, None), None, {})
         for x in rt.fields:

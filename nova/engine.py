@@ -1086,8 +1086,13 @@ def prov_kept_workflows(engine, run, step, member):
     return engine.hub.kept_workflows()
 
 
+def prov_kept_screens(engine, run, step, member):
+    """The shared screens in force, each by its title."""
+    return engine.hub.kept_screens()
+
+
 CORE_PROVIDERS = {"free-slots": prov_free_slots, "members": prov_members, "groups": prov_groups, "kept-types": prov_kept_types,
-                  "kept-workflows": prov_kept_workflows}
+                  "kept-workflows": prov_kept_workflows, "kept-screens": prov_kept_screens}
 
 
 # urgent work first, then what is due soonest, then the oldest
@@ -6291,7 +6296,8 @@ class Engine:
             return None
         rt = self.hub.type_for(rt, rec)
         t = screensmod.row_asked(rt, schema.move_row([], "", by="anyone", label="", screens=names),
-                                 {n: self.hub.screen_for(rt, n, rec) for n in names})
+                                 # the type's own, which the workflow was checked with; one an automation showed is the record's as it is kept
+                                 {n: self.hub.screen_for(rt, n, rec if shownmod.is_shown(run) else None) for n in names})
         asks, tabs = t["asks"], t["tabs"]
         if shownmod.is_shown(run):   # no move is made by it, so nothing that only a move gives is asked
             asks = [n for n in asks if rt.field(n).get("by") != "move"]

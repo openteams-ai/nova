@@ -30,12 +30,13 @@ def says(hub, ref: str) -> dict | None:
 # ------------------------------------------------------------------------------------------------ a space names its specifications
 def test_a_space_is_not_made_without_its_specifications(yard):
     rana = M(yard, "rana")
-    for left_out in ("record_specification", "workflow_specification"):
+    fields = [f["name"] for f in specifications.fields_of(yard.record_type("Space")).values()]
+    for left_out in fields:
         with pytest.raises(Invalid, match="problems") as no:
             space(yard, **{left_out: None})
         assert [p for p in no.value.problems if left_out.split("_")[0] in p.lower()], no.value.problems
     made = yard.records.read(*space(yard).split("/"))
-    assert {schema.ref_of(made[f]) for f in ("record_specification", "workflow_specification")} == STANDARD
+    assert {schema.ref_of(made[f]) for f in fields} == STANDARD
     with pytest.raises(Invalid):   # nor does one lose them
         yard.update_record(rana, f"Space/{made['id']}", {"record_specification": None})
 
@@ -155,7 +156,7 @@ def test_nova_brings_a_standard_one_of_each_kind_once(hub):
 
 def test_a_space_from_before_is_given_standard_and_no_work_begins(yard):
     home, other = space(yard), space(yard, "Shed")
-    fields = ("record_specification", "workflow_specification")
+    fields = [f["name"] for f in specifications.fields_of(yard.record_type("Space")).values()]
     yard.db.records.update({"_id": home}, {"$unset": {f"data.{f}": "" for f in fields}})
     versions = {r: yard.record_version(r) for r in (home, other)}
     yard.keep_groups()

@@ -6009,7 +6009,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             return (f'<h2 id="register">Register {e(a_an(label))}</h2><p class="muted">Which type of {e(label)}?</p>'
                     f'<div class="filters" id="kinds" role="group" aria-label="Which type">{picks}</div>')
         rt = self.hub.record_type(kind)
-        tabs = self._on_screen(rt, "create")  # the type's create screen, when it has one
+        tabs = self._on_screen(rt, "create", self._kept_in(rt, ""))  # the type's create screen, when it has one
         fields = self._tabbed(tabs, lambda f: self._input(f, rec or {}, me), f"register-{kind.lower()}") if tabs is not None else \
             "".join(self._input(f, rec or {}, me) for f in self._editable(rt) if not f.get("advanced"))
         if kind != st:

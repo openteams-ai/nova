@@ -2104,9 +2104,10 @@ class CatalogMixin:
         """Which screen has this name on this record: the one place that says so, for a form, a page, an export or an agent, and for
         what names a screen (a move, a state's work, a field of the record that holds the name). Its tabs, with the names of the
         type's own fields. None when none has the name: an action's form then shows every field, and whoever asked for another name
-        says there is none. ``rt``: the record's type, or the type of one about to be made. ``rec``: the record, when there is one: a
-        record's screens are its type's, and whatever may choose them for one record is read here."""
-        sid = rt.shared_screens.get(name)
+        says there is none. ``rt``: the record's type, or the type of one about to be made. ``rec``: the record, or as much
+        as is known of one about to be made (what it is kept in): the screen specification of its space may give its type another screen
+        there (``specifications.screen_of``). Without it, the type's own."""
+        sid = (specifications.screen_of(self, rt, name, rec) if rec is not None else None) or rt.shared_screens.get(name)
         if sid is None:
             return rt.own_screen(name)
         sc = self.screen(sid)
@@ -2114,7 +2115,8 @@ class CatalogMixin:
 
     def screens_of(self, rt, rec: dict | None = None) -> dict[str, schema.Screen]:
         """A record's screens by name, the actions first (``screen_for``)."""
-        got = {name: self.screen_for(rt, name, rec) for name in rt.screen_names}
+        names = dict.fromkeys([*schema.OPS, *rt.screen_names]) if rec is not None else rt.screen_names   # (a space may give one it has none for)
+        got = {name: self.screen_for(rt, name, rec) for name in names}
         return {name: sc for name, sc in got.items() if sc is not None}
 
     def shown_as(self, sid: str) -> list[tuple[schema.RecordType, list[str]]]:
@@ -2122,9 +2124,23 @@ class CatalogMixin:
         return [(rt, names) for rt in self.record_types().values()
                 if (names := [n for n in rt.screen_names if rt.shared_screens.get(n) == sid])]
 
+    def kept_screens(self) -> list[dict]:
+        """The shared screens in force, as choices (``{value, label}``), by title."""
+        def work():
+            got = [sc for sid in self._def_ids("screen") if (sc := self.screen(sid)) is not None]
+            return [{"value": sc.id, "label": sc.title} for sc in sorted(got, key=lambda sc: (sc.title.casefold(), sc.id))]
+        return self._worked_out(("kept screens",), work)
+
+    def given_as(self, sid: str) -> list[str]:
+        """The screen specifications in force that give some type the shared screen ``sid``, by reference."""
+        return list(dict.fromkeys(g["by"] for g in specifications.screens_given(self) if g["screen"] == sid))
+
     def check_screen(self, sc: schema.Screen) -> list[str]:
-        """Why a shared screen cannot come into force: each record type in force that uses it can show it."""
-        return [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)]
+        """Why a shared screen cannot come into force: each record type in force that uses it, or is given it by a screen specification,
+        can show it."""
+        return [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)] + [
+            f"{specifications.called(self, g['by'])} gives it to a type that can't show it: {p}" for g in specifications.screens_given(self)
+            if g["screen"] == sc.id and (rt := self.record_type(g["type"])) is not None for p in screensmod.misfits(rt, g["action"], sc)]
 
     def _screen_problems(self, rt: schema.RecordType) -> list[str]:
         """The shared screens a type names (``screens``): each is one in force, and one the type can show."""
@@ -2135,6 +2151,10 @@ class CatalogMixin:
         if not rt.workflow and not out and rt.shared_screens:   # (else its workflow may ask it: a way out's screen)
             decided = schema.decided_by_move(self._asking(rt)) if rt.lifecycle else {}
             out += [schema.UNASKED.format(n) for n, moves in decided.items() if not moves]
+        for g in specifications.screens_given(self):   # and those a screen specification gives it
+            if g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None:
+                out += [f"the screen {sc.title}, which {specifications.called(self, g['by'])} gives it: {p}"
+                        for p in screensmod.misfits(rt, g["action"], sc)]
         return out
 
     # ------------------------------------------------------------------ screens a workflow asks
@@ -2747,7 +2767,8 @@ class CatalogMixin:
             notes.append(f"Asked by {', '.join(asked)}: this version is what their moves are asked from now on, work under way "
                          f"too." if asked else "No workflow asks it yet.")
         elif kind == "screen":
-            used = [f"{rt.label} ({', '.join(names)})" for rt, names in self.shown_as(did)]
+            used = [f"{rt.label} ({', '.join(names)})" for rt, names in self.shown_as(did)] \
+                + [f"what {specifications.called(self, by)} gives it to" for by in self.given_as(did)]
             notes.append(f"It is shown on {', '.join(used)}." if used else
                          "No record type uses it yet: one does once its screens name it.")
             was, now = (sc.fields if sc is not None else [] for sc in (old, new))
@@ -3258,6 +3279,7 @@ class CatalogMixin:
             users += [(f"the {rt.label} record type has it as its {' and '.join(names)} screen: change the type first",
                        f"/define/types/{rt.id}") for rt, names in self.shown_as(did)
                       if not (mine and self._owner_of("type", rt.id) == mine)]
+            users += [(f"{specifications.called(self, by)} names it: change that first", f"/records/{by}") for by in self.given_as(did)]
         return users
 
     def _retire_replaced(self, actor: dict, did: str, new: str, reason: str) -> None:

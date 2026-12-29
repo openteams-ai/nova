@@ -712,7 +712,7 @@ who has since left the group, still saves). A `choice` whose list is the organiz
 module's provider (`"choices_from": "school-courses"`, a name in a `pack.py`'s `PROVIDERS`, or the core's `groups`, the organization's groups by name, with `"list": true` to tick several; in place of `choices` and
 `labels`): the form offers that list, a new value outside it is refused, every page says a value by the provider's
 label, and a value kept from before (a course since dropped) still saves. A table's column may take its list so too. The
-core has two more: `kept-types`, the types of record a space may hold, and `kept-workflows`, the workflows they may follow. A type's `flag` names a field shown
+core has three more: `kept-types`, the types of record a space may hold, `kept-workflows`, the workflows they may follow, and `kept-screens`, the shared screens in force. A type's `flag` names a field shown
 beside each of its records in a list (a test's result, a lot's status): a choice there reads in its words, in the tone
 its field's `tones` give it (`"tones": { "pass": "done", "fail": "attention" }`, one of waiting, active, attention, done
 and ended, as a lifecycle's `tones`), else as a state of that word reads (available is done, quarantined wants
