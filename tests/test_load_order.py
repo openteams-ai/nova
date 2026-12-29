@@ -112,10 +112,10 @@ def test_modules_install_after_what_they_require_whatever_the_order_listed(tmp_p
     root = make_root(tmp_path, ["gamma", "beta", "alpha"])  # listed the wrong way round
     h = Hub(None, pack=str(root))
     h.install(str(root))
-    assert [r["data"]["module"] for r in installed(h, "module.installed")] == ["alpha", "beta", "gamma"]
+    assert [r["data"]["module"] for r in installed(h, "module.installed")] == ["spaces", "alpha", "beta", "gamma"]   # the base organization's own first
     # the definitions went in the same order, the organization's own (it has none here) after them
     types = [r["subject"] for r in installed(h, "type.installed")]
-    assert types == ["type:Alpha", "type:Beta", "type:Gamma", "type:UserGroup", "type:Member"]   # then the types Nova keeps (nova/groups.py, nova/people.py)
+    assert types == ["type:Space", "type:Alpha", "type:Beta", "type:Gamma", "type:UserGroup", "type:Member"]   # then the types Nova keeps (nova/groups.py, nova/people.py)
 
 
 def test_the_order_is_the_same_each_time(tmp_path, modules_dir):
@@ -128,7 +128,7 @@ def test_the_order_is_the_same_each_time(tmp_path, modules_dir):
         h = Hub(None, pack=str(root))
         h.install(str(root))
         runs.append([r["subject"] for r in installed(h, "module.installed")])
-    assert runs[0] == runs[1] == ["module:alpha", "module:beta", "module:delta"]
+    assert runs[0] == runs[1] == ["module:spaces", "module:alpha", "module:beta", "module:delta"]
 
 
 def test_the_organization_goes_in_after_every_module(tmp_path, modules_dir):
