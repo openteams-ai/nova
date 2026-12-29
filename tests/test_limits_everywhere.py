@@ -11,7 +11,8 @@ import urllib.parse
 
 import pytest
 
-from conftest import M, tree_org
+import conftest
+from conftest import M, snapshot_onto, tree_org
 from dmstree import MIME, doc, folder, in_force, link, office, package, ref, release_document, space
 from nova import acting, mcp
 from nova.engine import NEUTRAL_WORDS_BODY, act_message_send
@@ -52,7 +53,7 @@ class Yard:
     """The yard, and what is in it by name (``at``): what everybody opens, and once :meth:`limited`, what is under the limit (``kept``)."""
 
     def __init__(self, hub):
-        self.hub, self.at, self.kept, self.blobs = hub, {}, {}, []
+        self.hub, self.at, self.kept, self.blobs, self.fresh = hub, {}, {}, [], None
 
     def by(self, who: str, what: str, *args, **more):
         """What somebody does on a page of Nova's (whoever limits a record has to be there)."""
@@ -91,8 +92,7 @@ class Yard:
         return n
 
 
-@pytest.fixture
-def yard(hub, frozen_clock):
+def _build(hub) -> tuple[dict, list[str]]:
     tree_org(hub)
     in_force(hub, SLIP)
     may_limit(hub, "Document", AUTHORS, "document-controller")
@@ -104,8 +104,16 @@ def yard(hub, frozen_clock):
     y.at["slip"] = ref(y.by("sam", "create_record", "Slip", {"name": "A slip"}))
     note = next(r for r in hub.records.search("Note", limit=None) if r["title"] == "Workshop handbook")
     y.at |= {"note": ref(note), "book": note["owned_by"]["reference"]}
+    return y.at, y.blobs
+
+
+@pytest.fixture
+def yard(hub, frozen_clock):
+    y = Yard(hub)
+    y.at, y.blobs = snapshot_onto(hub, "limits-everywhere:yard", _build, modules=["dms"])
     assert [k for k, r in y.at.items() if not hub.may(M(hub, "jo"), "view", r)] == []
     assert [k for k, r in y.at.items() if not hub.may(M(hub, "jo"), "edit", r)] == ["space"]
+    y.fresh = conftest.STANDIN and conftest.STANDIN.of(hub.db.name).snapshot()
     return y
 
 
@@ -160,19 +168,21 @@ def asked(app, who: str, url: str) -> tuple[int, str]:
     return code, f"{headers.get('Location', '')}\n{headers.get('Content-Disposition', '')}\n" + body.decode("utf-8", "replace")
 
 
-def tools_asked(y: Yard, who: str, refs, names) -> dict[str, tuple[int, str]]:
-    """Every reading tool of every MCP server, by the person and by a chat of theirs; what waits for them; the tree beside a page."""
+def tools_asked(y: Yard, who: str, refs, names, chats=("", "a-chat")) -> dict[str, tuple[int, str]]:
+    """Every reading tool of every MCP server, by the person and by a chat of theirs; what waits for them; the tree beside a page.
+    A call finds the tools listed and the definitions as they are, as one that comes over the net does."""
     hub, out = y.hub, {}
-    for chat in ("", "a-chat"):
+    for chat in chats:
         holder = acting.acting_for(hub, M(hub, who), chat) if chat else None
         me = holder.__enter__() if holder else M(hub, who)
         try:
             for sid in ("core", "dms", "setup") if not chat else ("core", "dms"):
-                for t in mcp.tools(hub, sid, me):
+                listed = mcp.tools(hub, sid, me)
+                for t in listed:
                     if not t["annotations"].get("readOnlyHint"):
                         continue
                     for args in arguments(hub, t, refs, names):
-                        out[f"{chat or 'mcp'} {sid} {t['name']} {json.dumps(args, sort_keys=True)}"] = said(lambda: mcp.call_tool(hub, sid, me, t["name"], args))
+                        out[f"{chat or 'mcp'} {sid} {t['name']} {json.dumps(args, sort_keys=True)}"] = said(lambda: mcp.call_tool(hub, sid, me, t["name"], args, ts=listed))
                 out[f"{chat or 'mcp'} {sid} resources"] = said(lambda: mcp.resources(hub, sid, me))
             for r in refs:
                 out[f"{chat or 'mcp'} tree {r}"] = said(lambda: hub.navigator(me, r.split("/")[0], r))
@@ -206,13 +216,34 @@ def said(what) -> tuple[int, str]:
         return 400, f"{type(exc).__name__}: {exc} {getattr(exc, 'problems', '')}"
 
 
-def walk(y: Yard, who: str) -> dict[str, tuple[int, str]]:
-    """All there is to ask as ``who``, and what is answered. They ask by what they know: the open records, and the words they search for."""
-    app = App(y.hub, dev=True)
-    refs = list(y.at.values())
-    names = (WORD, "overhaul")
-    out = {url: asked(app, who, url) for url in dict.fromkeys([*addresses(y, app, who), *queries(y, refs, names)])}
-    out |= tools_asked(y, who, refs, names)
+PARTS = (0, 1, 2, 3, "", "a-chat")   # of a walk, each a test of its own: every fourth address, and what is asked of the tools by the person and by their chat
+
+
+def side_column_kept(app) -> None:
+    """Half of a page's time is its side column, which says the same on every page of one person but for the link that is lit: ``app`` draws it
+    once for each of the places a link leads to (``/records/Document``), and gives every page of that place the one it drew."""
+    drawn, draw = {}, app._sidebar
+
+    def kept(req, me) -> str:
+        place = (me and me["id"], *req["path"].split("/")[1:3])
+        if place not in drawn:
+            drawn[place] = draw(req, me)
+        return drawn[place]
+    app._sidebar = kept
+
+
+def walk(y: Yard, who: str, part=None, again: dict | None = None) -> dict[str, tuple[int, str]]:
+    """All there is to ask as ``who`` (or one of its ``PARTS``), and what is answered. They ask by what they know: the open records, and the words
+    they search for. ``again``: the same is asked as in that walk."""
+    app, refs, names, out = App(y.hub, dev=True), list(y.at.values()), (WORD, "overhaul"), {}
+    side_column_kept(app)
+    if not isinstance(part, str):
+        urls = [u for u in again if u.startswith("/")] if again is not None else list(dict.fromkeys([*addresses(y, app, who), *queries(y, refs, names)]))
+        if part is not None and again is None:
+            urls = urls[part::sum(isinstance(p, int) for p in PARTS)]
+        out |= {url: asked(app, who, url) for url in urls}
+    if not isinstance(part, int):
+        out |= tools_asked(y, who, refs, names, *([] if part is None else [(part,)]))
     failed = [f"{code} {what}" for what, (code, _) in out.items() if code >= 500]
     assert failed == []
     return out
@@ -232,7 +263,7 @@ def tells(y: Yard, got: dict, asked_for=(WORD, "overhaul")) -> dict[str, list[st
     out = {}
     for what, (_, text) in got.items():
         asks = urllib.parse.unquote_plus(what)
-        said_ = [m for m in marks if m and re.search(rf"(?<![\w-]){re.escape(m)}(?![\w-])", text)]
+        said_ = [m for m in marks if m and m in text and re.search(rf"(?<![\w-]){re.escape(m)}(?![\w-])", text)]
         said_ += [WORD] if WORD in text and WORD not in asks else [x for x in (f"{WORD} overhaul", f"{WORD} scrap", f"{WORD} pack") if x in text and x not in asks]
         if said_:
             out[what] = said_
@@ -243,6 +274,8 @@ def differs(before: dict, after: dict) -> dict[str, tuple]:
     """Every question answered in another way: what stood there and what stands there now, from a little before the first difference."""
     out = {}
     for what in before.keys() & after.keys():
+        if before[what] == after[what]:
+            continue
         a, b = (before[what][0], plain(before[what][1])), (after[what][0], plain(after[what][1]))
         if a != b:
             i = next((n for n, (x, z) in enumerate(zip(a[1], b[1])) if x != z), min(len(a[1]), len(b[1])))
@@ -251,7 +284,18 @@ def differs(before: dict, after: dict) -> dict[str, tuple]:
 
 
 def limited(y: Yard, *people: str) -> None:
-    """A folder with everything in it that there is to have, told to Jo and tied to what Jo opens; then limited to three others (or to ``people``)."""
+    """A folder with everything in it that there is to have, told to Jo and tied to what Jo opens; then limited to three others (or to ``people``).
+    Made once and copied, for a test that has changed nothing in the yard before."""
+    if y.fresh is None or not conftest.STANDIN.of(y.hub.db.name).is_at(y.fresh):
+        return _limited(y, people)
+
+    def build(hub) -> tuple[dict, dict, list[str]]:
+        _limited(y, people)
+        return y.at, y.kept, y.blobs
+    y.at, y.kept, y.blobs = snapshot_onto(y.hub, "-".join(("limits-everywhere:limited", *people)), build)
+
+
+def _limited(y: Yard, people) -> None:
     hub = y.hub
     y.kept["folder"] = ref(folder(hub, "sam", f"{WORD} contracts", y.at["space"]))
     y.kept["draft"] = y.written(f"{WORD} overhaul", y.kept["folder"])
@@ -272,28 +316,38 @@ def limited(y: Yard, *people: str) -> None:
     y.by("sam", "set_limit", y.kept["folder"], SEE, people=list(people or ("sam", "rana", "amara")), why=f"The {WORD} is not for everybody")
 
 
-def test_nothing_says_what_is_under_a_limit_and_more_of_it_changes_no_answer(yard):
+@pytest.mark.parametrize("part", PARTS, ids=lambda part: str(part) or "tools")
+def test_nothing_says_what_is_under_a_limit_and_more_of_it_changes_no_answer(yard, part):
     limited(yard)
     asked_from = yard.hub.db.events.find_one({}, sort=[("seq", -1)])["seq"]
-    before = walk(yard, "jo")
+    before = walk(yard, "jo", part)
     told = tells(yard, before)
     yard.hub.db.events.delete({"actor": "jo", "seq": {"$gt": asked_from}})   # (what they asked is told to them: it is not what others did)
     yard.more(2)
-    differ = differs(before, walk(yard, "jo"))
+    after = walk(yard, "jo", part, again=before)
+    differ = differs(before, after)
     assert (told, differ) == ({}, {}), json.dumps({"told": told, "differ": differ}, indent=1)
+    assert before.keys() == after.keys()
 
 
-def test_who_is_on_the_limit_is_told_all_of_it(yard):
+@pytest.mark.parametrize("part", PARTS, ids=lambda part: str(part) or "tools")
+def test_who_is_on_the_limit_is_told_all_of_it(yard, part):
     """So that the walk above asks where there is something to be told."""
     limited(yard)
-    told = tells(yard, walk(yard, "sam"))
-    assert len(told) > 60, sorted(told)
+    told = tells(yard, walk(yard, "sam", part))
+    assert len(told) > 10, sorted(told)
 
 
-def test_a_policy_owner_who_is_kept_out_is_told_of_it_only_where_the_organization_is_audited(yard):
+AUDITED = {"/track", "/api/events"}   # what every event is listed at
+
+
+@pytest.mark.parametrize("part", PARTS, ids=lambda part: str(part) or "tools")
+def test_a_policy_owner_who_is_kept_out_is_told_of_it_only_where_the_organization_is_audited(yard, part):
     limited(yard, "sam", "rana")
-    told = tells(yard, walk(yard, "amara"))
-    assert {re.split(r"[?]|/\d", what)[0] for what in told} == {"/track", "/api/events"}, json.dumps(told, indent=1)
+    got = walk(yard, "amara", part)
+    at = lambda some: {what.partition("?")[0] for what in some}   # noqa: E731
+    told = tells(yard, got)
+    assert at(told) == AUDITED & at(got), json.dumps(told, indent=1)
 
 
 # ------------------------------------------------------------------------------------------------ its own address, and what is done to it
