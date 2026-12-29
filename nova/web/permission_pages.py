@@ -87,7 +87,7 @@ class PermissionPages:
 
     def in_no_space(self, me: dict, ref: str) -> str:
         """On the page of the one that records in no space go by, the way to choose another for them."""
-        if ref != permission_lines.usual(self.hub) or not self._owner(me):
+        if ref != permission_lines.usual(self.hub) or not self._owner(me) or not self.hub.space_types():
             return ""
         return (f'<p><a class="btn secondary" href="{HOME}/of/{space_choice.ORGANIZATION}" data-modal>Choose another for records in no space</a></p>')
 

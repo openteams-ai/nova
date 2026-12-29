@@ -675,11 +675,14 @@ class AccessEditMixin:
 
         def has(groups):
             return gid in groups or (EVERYONE in groups and not agents)
-        labels = self._review_labels()
+        labels, org = self._review_labels(), self.organization_lists()
         types = []
         for t, rt in self._types_for_review():
-            lists = self.scheme_lists(self.lists_or_none(t))
+            sid = self.lists_or_none(t)
+            lists = self.scheme_lists(sid)
             can = {a: has(lists[a]) for a in ACTIONS}
+            if sid == permission_lines.SCHEME:   # who says who may do what is no list of groups
+                can = permission_lines.of_group(org, gid, agents)
             can["view"] = can["view"] or any(can[a] for a in ACTIONS)
             types.append({"id": t, "label": labels[t], "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
                           "can": can})
@@ -695,5 +698,4 @@ class AccessEditMixin:
                 exits.append({**x, "can": ok, "via_work": via})
             flows.append({"id": wf.id, "title": wf.title, "start": has(self._groups_on(f"workflow:{wf.id}", "starter")),
                           "exits": exits})
-        org = self.organization_lists()
         return {"types": types, "workflows": flows, "organization": {p: gid in org[p] for p in POWERS}}

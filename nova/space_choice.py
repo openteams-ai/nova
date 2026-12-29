@@ -56,6 +56,8 @@ class SpaceChoiceMixin:
             types, why = [self.record_type(t) for t in self.space_types()], "nobody could make a space that they may open"
         else:
             types, why = [self._space_to_change(ref)[0]], "nobody could open the space"
+        if not types:
+            raise Invalid("nothing is kept in a space here, so every record goes by Standard")
         if to.partition("/")[0] != permission_lines.TYPE or specifications.says(self, to) is None:
             raise Invalid("choose a permission specification that is in force")
         if not any(permission_lines.opens(self, to, rt) for rt in types):

@@ -13,8 +13,10 @@ from conftest import M
 from dmstree import ref
 from nova import acting, approved, specifications
 from nova import permission_lines as lines
+from nova.access_edit import ACTIONS, EVERYONE
 from nova.hub import Denied, Invalid
 from nova.live import live_of
+from nova.space_choice import ORGANIZATION
 from nova.web.server import App, make_handler
 from test_by_space import DESK, quote, space, two  # noqa: F401 - two is a fixture
 from test_kept_in_a_place import places  # noqa: F401 - places is a fixture
@@ -129,6 +131,33 @@ def test_standard_s_page_and_a_type_s_access_tab_are_two_ways_to_the_same_lists(
     moves = lambda p: re.findall(r"<(?:button|a)\b[^>]*>\s*(Change it)\s*<", p)   # noqa: E731
     assert not moves(page) and "is not edited" not in page   # Nova keeps it: no move leads anywhere
     assert moves(_get(h, "rana", f"/records/{approve(h, draft(h, name='Our own'))}"))
+
+
+def test_who_writes_them_is_said_as_it_is_and_not_as_a_list_of_groups(places, monkeypatch):  # noqa: F811
+    """What a group's page says of the specifications themselves is what the people in it may do, by the powers the group holds."""
+    h, spec = places[0], draft(places[0])
+    h.authz.write([("organization:main", "member_admin", "group:document-author#member")])
+    can = lambda said: next(t["can"] for t in said["types"] if t["id"] == lines.TYPE)   # noqa: E731
+    owners = next(g for g in h.organization_lists()["policy_owner"] if g in M(h, "rana")["roles"])
+    everything = dict.fromkeys(ACTIONS, True)
+    for who, group, expected in (("rana", owners, everything), ("sam", "document-author", {**dict.fromkeys(ACTIONS, False), "view": True}),
+                                 ("jo", EVERYONE, dict.fromkeys(ACTIONS, False))):
+        assert can(h.access_of_member(M(h, who))) == can(h.access_of_group(group)) == expected, who
+    page = _get(h, "rana", f"/settings/access?by=group&id={owners}")
+    row = re.search(r'<tr><th scope="row"><a href="/define/types/PermissionSpecification/access">.*?</tr>', page, re.S).group(0)
+    assert "Create" in row
+    with pytest.raises(Denied, match="moving a permission specification is for .*, in person"):
+        h.move_record(M(h, "sam"), spec, approved.REVIEW)
+    monkeypatch.setattr(h, "role_agents_only", lambda gid: True)   # a group of agents: only a person writes one
+    assert can(h.access_of_group(owners)) == {**dict.fromkeys(ACTIONS, False), "view": True}
+
+
+def test_an_organization_with_no_spaces_is_offered_no_choice_for_records_in_no_space(hub, monkeypatch):
+    monkeypatch.setattr(hub, "space_types", lambda: [])
+    at_, page = f"/settings/permissions/of/{ORGANIZATION}", _get(hub, "rana", f"/records/{lines.STANDARD}")
+    assert "Who may do what" in page and at_ not in page
+    with pytest.raises(Invalid, match="nothing is kept in a space here"):
+        hub.propose_space_permissions(M(hub, "rana"), ORGANIZATION, draft(hub))
 
 
 # ------------------------------------------------------------------------------------------------ writing one

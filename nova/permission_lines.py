@@ -61,6 +61,13 @@ def holds(hub, member: dict, relation: str) -> bool:
     return member.get("kind") == "person" and not acting.is_model(member) and not acting.cause() and hub.is_policy_owner(member)
 
 
+def of_group(powers: dict[str, list[str]], gid: str, agents: bool) -> dict[str, bool]:
+    """:func:`holds`, of a group: what the people in it may do with the specifications themselves, by the organization's powers it holds
+    (``AccessMixin.organization_lists``). ``agents``: nobody in it is a person."""
+    owners = gid in powers["policy_owner"]
+    return {a: owners and not agents or a == "view" and (owners or gid in powers["member_admin"]) for a in SCHEME_RELATIONS}
+
+
 def is_standard(where) -> bool:
     """Whether ``where`` (a record or its ``Type/id``) is Standard itself, which nobody edits, moves or deletes: Nova keeps it in step."""
     return STANDARD == (where if isinstance(where, str) else f"{where.get('resourceType')}/{where.get('id')}" if isinstance(where, dict) else None)

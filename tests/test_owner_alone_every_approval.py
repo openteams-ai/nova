@@ -14,8 +14,10 @@ from conftest import M, item_for
 from frames_registry import TOKEN, Registry
 from nova import acting, catalog, frames, mcp, policy
 from nova.hub import Denied, Hub, Invalid, member_ref
+from test_by_space import two  # noqa: F401 - a yard and a shed, each a space
 from test_core_is_neutral import yard  # noqa: F401 - the boatyard, built once
 from test_data_location_edits import OPUS, api, org  # noqa: F401 - the boatyard with hosted models and internet
+from test_kept_in_a_place import places  # noqa: F401 - what ``two`` is made in
 from test_leave_out import modules  # noqa: F401 - the invented yard module
 from test_load_order import modules_dir  # noqa: F401 - fixture
 from test_module_controls import firm  # noqa: F401 - fixture
@@ -274,6 +276,19 @@ def test_the_frames_every_agent_is_given_and_the_owner_reads_them_first(yard, mo
         registry.stop()
 
 
+@pytest.mark.parametrize("at", ["a space", "records in no space"])
+def test_which_permission_specification_is_followed(two, at):  # noqa: F811
+    from nova.space_choice import KIND, ORGANIZATION
+    hub, yard, shed = two
+    ref, to = yard if at == "a space" else ORGANIZATION, hub.permissions_followed(shed)
+
+    def control(h, who):
+        row = h.propose_space_permissions(M(h, who), ref, to)
+        return (lambda actor, **kw: h.approve_policy(actor, KIND, ref, row["version"], **kw),
+                lambda: h.permissions_followed(ref) == to, "policy.approved")
+    _story(hub, control)
+
+
 def test_not_using_a_workflow_here(tmp_path, modules):  # noqa: F811
     _, _, hub = _yard(tmp_path, members=[{"id": "helper-agent", "name": "Helper agent", "kind": "agent", "sponsor": "lee",
                                          "groups": []}])
@@ -351,7 +366,8 @@ def test_every_way_to_approve_alone_is_walked_here():
                      "approve_together", "approve_workflow", "approve_access", "approve_record",
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_overlay", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
-    assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in", "group", "own_access"}
+    assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in", "group", "own_access",
+                                 "space_permissions"}
     approves = {n for n, _ in inspect.getmembers(Hub, callable) if re.match(r"approve(_|$)", n)} - {"approve_refusal"}   # (it only says why not)
     plain = approves - named
     assert plain == {"approve_module_code", "approve_connector_code"}, plain   # reviews: one signature of the two, never both

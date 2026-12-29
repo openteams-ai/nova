@@ -1248,6 +1248,8 @@ class MovesMixin:
         """``what`` (the act, as "moving a record") with whom the lists ``sid`` (``lists_or_none``) let take ``action`` on its records, in words for a
         refusal: "moving a record is for the Document author or Document controller groups"; "no group may move records"
         where its list names none."""
+        if sid == permission_lines.SCHEME:   # who says who may do what is no list of groups
+            return f"{what} is for {self.policy_owners_words()}, in person"
         groups = self.scheme_lists(sid).get(action) or []
         if not groups:
             return f"{what}: no group's list lets anyone do it"
