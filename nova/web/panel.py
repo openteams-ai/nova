@@ -4,19 +4,24 @@ folds, is dragged, moved and added to as it is in any other. Mixed into the web 
 
 A page draws what the person has open and the way to the record it is of. What is inside anything else is asked for as it is opened (``GET
 /panel/in``), and what they open and fold is kept (``POST /api/panel``), so that the next page is drawn as they left this one. Without the script a closed
-line says where to go for what is in it."""
+line says where to go for what is in it.
+
+What the person pinned stands above the spaces, under a heading of its own: a space there is the same row it is anywhere, and a view a line to its page.
+A space and a view have a button that pins them, on their line and in the menu of their page (:meth:`PanelPages.pin_button`), which is where there is no
+hover. It is a form (``POST /panel/pin``) that comes back to the page it was on; with the script the panel alone is drawn again."""
 from __future__ import annotations
 
 import html
 import json
 import re
 import urllib.parse
+from collections import Counter
 
 from .. import defaults, ranks, schema, specifications
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
 from ..hub import Invalid, NotFound
-from ..panel import ELSEWHERE, Here, Node, asked
+from ..panel import ELSEWHERE, Here, Node, asked, view_line
 from ..people import MEMBER_TYPE
 from ..places import moves_by_place, not_a_place
 from ..setup_space import SETUP_REF, SETUP_TYPE
@@ -27,6 +32,7 @@ from .outline import Tree, adder
 
 e = html.escape
 OF_KIND = {f"/{'' if at in OWN_PAGES else 'define/'}{at}": type_of(kind) for at, (kind, _, _) in KINDS.items()}   # a definition's own pages -> its type
+PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5h7M10 3.5v6l-3 3.5v2h10v-2l-3-3.5v-6M12 15v5.5"/></svg>'
 KIND_ICONS = {type_of(k): i for k, i in (("workflow", "flow"), ("type", "type"), ("block", "block"), ("action", "code"), ("gate", "gate"), ("skill", "skill"),
                                          ("screen", "screen"), ("setup", "stages"))}
 
@@ -36,13 +42,15 @@ class PanelTree(Tree):
 
     picks = False   # (several at once are moved in the outline of a space's own page)
 
-    def __init__(self, pages, nodes: list[Node], *, me, current: str = "", links: dict[str, dict] | None = None):
+    def __init__(self, pages, nodes: list[Node], *, me, current: str = "", at_pin: bool = False, links: dict[str, dict] | None = None):
         self.of: dict[str, Node] = {}
-        self.links = links or {}
+        self.links, self.at_pin = links or {}, at_pin
         hub = pages.hub
         kinds = list(dict.fromkeys(t for s in hub.space_types() if s != SETUP_TYPE for t in hub.outline_kinds(s)))
         super().__init__(pages, [self._as_row(n) for n in nodes if n.rec is not None], current=current, adds=adder(pages, me, kinds), me=me)
-        self.keeps = set(hub.panel_kept(me)["open"])
+        kept = hub.panel_kept(me)
+        self.keeps, self.pinned = set(kept["open"]), set(kept["pins"])
+        self.alike = Counter(n.view.title.casefold() for n in nodes if n.pin)   # how many of the pinned views have a name
         # what may be opened later is dragged to what is drawn now: a place says what it takes of every type the reader may move, not only of those here
         self.drag = frozenset(t for t in kinds if moves_by_place(hub, hub.record_type(t)) and hub.may_write(me, t))
         self.places = hub.places(me) if self.drag else None
@@ -81,7 +89,7 @@ class PanelTree(Tree):
         gov = self.governs(node, above) if self.held else None
         space, setup = n.what == "space", n.id == SETUP_REF
         plus = self.pages.setup_plus_row(self.me) if setup else self.plus(node)
-        side = "" if space else self.tools(node, gov, under)
+        side = self.pinner(n, self.hub.title(n.rec)) if space else self.tools(node, gov, under)
         kind = "space" if space else self.kind(n.rec)
         tag = "summary" if n.holds else "div"
         row = self.row(node, tag, gov, under)
@@ -118,14 +126,25 @@ class PanelTree(Tree):
     def other(self, n: Node, above=None, under: str | None = None) -> str:
         """The line of a view, a type, a page of Nova's own, or of what no space holds."""
         words, icon, tip = self.said(n)
-        here = n.id == self.current
+        here = n.id == self.current and n.pin == self.at_pin
+        home = self.hub.title(n.home) if n.home else ""
+        beside = f'<span class="ot-in">{e(home)}</span>' if home and self.alike[words.casefold()] > 1 else ""   # every space has a Board
+        mark = f'\x00space\x00{e(words)}\x00' if n.pin else ""   # (in the strip of icons it is its first letters, as a space is)
         a = (f'<a class="ot-name ot-line" href="{e(self.href(n))}" title="{e(tip or words)}"{" aria-current=page" if here else ""} draggable="false">'
-             f'<svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg><span class="ot-title">{e(words)}</span></a>')
+             f'<svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg><span class="ot-title">{e(words)}</span>{beside}{mark}</a>')
         tag = "summary" if n.holds else "div"
         row = f'<{tag} class="ot-row{" on" if here else ""}"><span class="ot-chev" aria-hidden="true"></span>{a}</{tag}>'
         if not n.holds:
-            return f'<li class="ot-node ot-leaf">{row}</li>'
+            side = self.pinner(n, f"{words} ({home})" if beside else words) if n.what == "view" else ""
+            return f'<li class="ot-node ot-leaf">{row}{side}</li>'
         return f'<li class="ot-node ot-group"><details data-id="{e(n.id)}"{self.opened(n)}>{row}{self.inside(n, above)}</details></li>'
+
+    def pinner(self, n: Node, name: str) -> str:
+        """The button beside a line that pins it to the top, or takes it down: shown on hover and focus, as the "+" is."""
+        on = n.id in self.pinned
+        said = e(f"Unpin {name}" if on else f"Pin {name} to the top")
+        return (f'<span class="ot-tools ot-pinner">'
+                + self.pages.pin_form(n.id, on, f'<button class="ot-pin{" on" if on else ""}" title="{said}" aria-label="{said}">{PIN}</button>') + '</span>')
 
     def said(self, n: Node) -> tuple[str, str, str]:
         """A line's words, its icon and what its tooltip says beside the words."""
@@ -138,7 +157,7 @@ class PanelTree(Tree):
             return n.saved["name"], "filter", f"{n.saved['name']}: {self.hub.record_type(n.saved['type']).plural}, as you filtered them"
         if n.what == "view":
             layout = defaults.layout_of(n.view.id)
-            return n.view.title, layout[0] if layout and layout[0] in ICONS else "view", ""
+            return n.view.title, layout[0] if layout and layout[0] in ICONS else "view", f"{n.view.title} · {self.hub.title(n.home)}" if n.home else ""
         rt = self.hub.record_type(n.type)
         spec = specifications.KINDS.get(n.type)
         icon = KIND_ICONS.get(n.type) or (spec.icon if spec else "view" if is_view_type(rt) else "team" if rt.is_a("Member") else "records")
@@ -156,7 +175,7 @@ class PanelTree(Tree):
         if n.what == "elsewhere":
             return "/records"
         if n.view is not None:
-            return self.pages.space_tab_href(up, n.view.id)
+            return self.pages.space_tab_href(up, n.view.id) if up != SETUP_REF else f"/views/{n.view.id}"
         if up in (SETUP_REF, ELSEWHERE):
             sc = self.pages.subject_cfg(n.type)
             return f'/{sc["path"]}' if sc else f"/records/{n.type}"
@@ -175,7 +194,8 @@ class PanelPages:
 
     def panel_routes(self, R):
         R("GET", r"/panel/in", self.page_panel_part)
-        R("POST", r"/api/panel", self.api_panel_fold)
+        R("POST", r"/api/panel", self.api_panel_keep)
+        R("POST", r"/panel/pin", self.post_panel_pin)
 
     def setup_pages(self, me) -> dict[str, dict]:
         """The pages of Nova's own that Setup lists for the member, by the key its structure names each with: ``{"label", "href", "icon"}``."""
@@ -191,6 +211,8 @@ class PanelPages:
                 return Here(type=tid)
         if (tid := MEMBER_TYPE if re.match(r"/team(?:/new)?$", path) else GROUP_TYPE if path == "/settings/groups/new" else "") and self.hub.found_in_setup(f"{tid}/"):
             return Here(type=tid)   # everyone together, and the forms that add one
+        if m := re.fullmatch(r"/views/([a-z][a-z0-9-]*)", path):
+            return Here(view=m[1])
         if key := next((k for k, p in self.setup_pages(me).items() if path == p["href"] or path.startswith(p["href"] + "/")), ""):
             return Here(page=key)
         path = re.sub(r"^/team/(?!new(?:/|$))", f"/records/{MEMBER_TYPE}/", path)   # one page, two addresses
@@ -217,11 +239,11 @@ class PanelPages:
         """The spaces, as the tree of the panel."""
         hub, links = self.hub, self.setup_pages(me)
         got = hub.panel(me, self.panel_here(req, me), frozenset(links))
-        tops = [*got.spaces, *([got.elsewhere] if got.elsewhere else [])]
+        tops = [*got.pins, *got.spaces, *([got.elsewhere] if got.elsewhere else [])]
         types = [t for t in hub.space_types() if t != SETUP_TYPE and self._may_read(me, t)]
         if not tops and not types:
             return ""
-        tree = PanelTree(self, tops, me=me, current=got.current, links=links)
+        tree = PanelTree(self, tops, me=me, current=got.current, at_pin=got.at_pin, links=links)
         make = [(f"New {self._lower(hub.record_type(t).label)}", f"/records/{t}/new") for t in types if self._may_create(me, t)]
         plus = "".join(f'<a class="ot-headplus" href="{e(href)}" data-modal title="{e(words)}" aria-label="{e(words)}">{PLUS}</a>' for words, href in make[:1])
         every = [(t, hub.record_type(t).plural) for t in types]
@@ -232,7 +254,9 @@ class PanelPages:
         fold = ('<button type="button" class="ot-headplus" data-ot="collapse" title="Fold everything" aria-label="Fold everything">'
                 '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l5 5 5-5M7 20l5-5 5 5"/></svg></button>')
         last = tree.line(got.elsewhere) if got.elsewhere else ""
-        return (f'<div class="otree ot-nav ot-panel ot-still" data-tree="panel" data-kept{tree.attrs()}>'
+        pins = (f'<div class="sec ot-bar"><span class="ot-sum">Pinned</span></div>'
+                f'<ul class="ot-list ot-top ot-pins" aria-label="Pinned">{"".join(tree.line(n) for n in got.pins)}</ul>') if got.pins else ""
+        return (f'<div class="otree ot-nav ot-panel ot-still" data-tree="panel" data-kept{tree.attrs()}>{pins}'
                 f'<div class="sec ot-bar"><span class="ot-sum">{head}</span>{fold}{plus}</div>'
                 f'<ul class="ot-list ot-top" aria-label="Spaces">{"".join(lines)}{rest}{last}</ul></div>')
 
@@ -251,14 +275,34 @@ class PanelPages:
             above = tree.governs({"ref": got.id, "rec": got.rec}, above) or above
         return tree.inside(got, above)
 
-    def api_panel_fold(self, req) -> dict:
-        """What the person opened and folded in the panel."""
+    def api_panel_keep(self, req) -> dict:
+        """What the person opened and folded in the panel, or the line they pinned to its top or took down (``pin``, ``unpin``)."""
         said = self.body_json(req)
         opened, shut = said.get("open") or [], said.get("shut") or []
         if not isinstance(opened, list) or not isinstance(shut, list):
             raise Invalid("say which lines were opened and which were folded, each as a list")
         self.hub.panel_fold(req["me"], opened, shut)
+        for way in ("unpin", "pin"):
+            if said.get(way):
+                self.hub.panel_pin(req["me"], said[way], way == "pin")
         return {"ok": True}
+
+    # ------------------------------------------------------------------ pins
+    @staticmethod
+    def pin_form(node: str, on: bool, button: str) -> str:
+        """The form whose ``button`` pins a line (``node``, by its id) to the top of the panel, or, where it is pinned (``on``), takes it down."""
+        return f'<form method="post" action="/panel/pin" class="inline"><input type="hidden" name="{"unpin" if on else "pin"}" value="{e(node)}">{button}</form>'
+
+    def pin_button(self, me, node: str) -> str:
+        """The same on the page of a space or a view, among what else may be done there."""
+        on = node in self.hub.panel_kept(me)["pins"]
+        return self.pin_form(node, on, f'<button class="btn subtle">{"Unpin from" if on else "Pin to"} the left panel</button>')
+
+    def post_panel_pin(self, req):
+        """The same without the script: back to the page it was pressed on."""
+        said = self.form(req)
+        self.hub.panel_pin(req["me"], str(said.get("pin") or said.get("unpin") or ""), "pin" in said)
+        raise self._redirect(self._back_link(req))
 
 
 PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'

@@ -12,6 +12,7 @@ import urllib.parse
 from .. import any_record, defaults, definitions, query, remarks, schema, visibility
 from .. import views as viewmod
 from ..hub import Conflict, Denied, Invalid, NotFound
+from ..panel import view_line
 from ..view_records import NOT_ON_IT, is_view_type, text_of
 from .limit_pages import TITLE as LIMIT_TITLE
 from .records_pages import REQ, Download, multipart
@@ -59,7 +60,8 @@ class ViewPages:
     def view_buttons(self, me, v) -> str:
         """The buttons of a view's page: change it, and what is said of it."""
         change = f'<a class="btn" href="/define/views/{e(v.id)}/edit">Change this view</a>' if self.may_change_view(me, v) else ""
-        return change + (f'<a class="btn subtle" href="/define/views/{e(v.id)}">History</a>' if not v.generated else "") + self.view_limit_button(me, v)
+        return change + (f'<a class="btn subtle" href="/define/views/{e(v.id)}">History</a>' if not v.generated else "") + self.view_limit_button(me, v) \
+            + ("" if viewmod.shows_nothing(self.hub, me, v) else self.pin_button(me, view_line(v.id)))
 
     # who may see it is its limit, read and set on its record's panel (``LimitPages``), as any record's is
     def view_limit_href(self, v, back: str = "") -> str:
@@ -159,7 +161,7 @@ class ViewPages:
         def button(verb: str, words: str) -> str:
             return f'<form method="post" action="{base}/{verb}" class="inline"><button class="secondary">{words}</button></form>'
         acts = [f'<a class="btn subtle" href="{e(self.record_href(v.ref))}">History and comments</a>' if v.ref else "",
-                self.view_limit_button(me, v, self.space_tab_href(v.space, v.id)), self.view_file_link(v.id)]
+                self.view_limit_button(me, v, self.space_tab_href(v.space, v.id)), self.view_file_link(v.id), self.pin_button(me, view_line(v.id, v.space))]
         if self.may_change_view(me, v):
             acts = [f'<a class="btn" href="/define/views/{e(v.id)}/edit">Change this view</a>',
                     button("earlier", "Move left") if n and n[0] != v.id else "", button("later", "Move right") if n and n[-1] != v.id else "", *acts,

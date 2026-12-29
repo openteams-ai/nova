@@ -121,7 +121,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
    dragged, and moved from its own page); the keyboard, and a selection under way, still show them */
 @container (max-width:240px){
   .ot-nav .ot-row::after{--room:var(--ot-plus)}
-  .ot-nav:not(.ot-selecting) .ot-tools:not(:focus-within){opacity:0!important;pointer-events:none}
+  .ot-nav:not(.ot-selecting) .ot-tools:not(:focus-within,.ot-pinner){opacity:0!important;pointer-events:none}
 }
 /* ---- a row dragged to another place (OUTLINE_JS): the grip shows on a row that may be moved; a place that takes it lights up,
    one that refuses it is dimmed (its reason is its tooltip and is said in the notice); the notice says what moved, with Undo */
@@ -207,11 +207,21 @@ color:var(--subtle);cursor:pointer}
 .ot-panel ul[data-lazy]{min-height:4px}
 .ot-panel .ot-empty{padding:4px 8px 4px 20px;font-size:13px}
 .side .ot-panel .ot-more a{padding:3px 4px 3px 20px;font-size:13px;color:var(--subtlest)}
+/* what a person pinned, above the spaces: a space is the row it is anywhere, a view a line. The pin of a line is before its "+", or at its end where it has
+   none, and filled where the line is pinned */
+.ot-pin{display:flex;align-items:center;justify-content:center;width:24px;height:24px;min-height:0;padding:0;border:0;border-radius:var(--radius-sm);background:none;box-shadow:none;
+color:var(--subtle);cursor:pointer}
+.ot-pin svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.ot-pin.on svg{fill:currentColor}
+.ot-pin:hover{background:var(--neutral);color:var(--fg)}.ot-pin:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ot-panel .ot-space>.ot-pinner{height:32px}.ot-panel .ot-node:not(:has(>.ot-add))>.ot-pinner{right:4px}
+.ot-panel .ot-node:has(>.ot-pinner):not(:has(>.ot-add)){--ot-move:28px}
+.side .ot-panel>.ot-pins+.ot-bar{margin-top:12px}
+.ot-in{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--subtlest)}
 .ot-again{background:none;border:0;padding:0;font:inherit;color:var(--link,var(--brand));cursor:pointer;text-decoration:underline}
 /* collapsed, it is a tile for each space, with the first letters of its name: nothing opens in a strip of icons */
 html.side-icons .side .ot-panel{margin-top:0;container-type:normal}
 html.side-icons .side .ot-panel>.ot-bar{display:block;min-height:0;height:1px;margin:8px 8px;padding:0;overflow:hidden;background:var(--border)}
-html.side-icons .ot-panel>.ot-bar>*,html.side-icons .ot-panel details[data-id]>ul,html.side-icons .ot-panel .ot-chev,html.side-icons .ot-panel .ot-add,html.side-icons .ot-panel .ot-more,
+html.side-icons .ot-panel>.ot-bar>*,html.side-icons .ot-panel details[data-id]>ul,html.side-icons .ot-panel .ot-chev,html.side-icons .ot-panel .ot-add,html.side-icons .ot-panel .ot-tools,html.side-icons .ot-panel .ot-in,html.side-icons .ot-panel .ot-more,
 html.side-icons .ot-panel .ot-row>:not(.ot-name){display:none}
 html.side-icons .ot-panel .ot-row,html.side-icons .ot-panel .ot-space>details>summary.ot-row{display:block;padding:0;min-height:0}
 html.side-icons .ot-panel .ot-row::after{display:none}
@@ -244,7 +254,7 @@ OUTLINE_JS = r"""
     const was = read();
     if (was) { const set = new Set(was); nodes().forEach((d) => { if (!d.hasAttribute("open")) d.open = set.has(d.dataset.id); }); }
     tree.addEventListener("toggle", () => { if (!mute) save(); }, true);
-    if (kept) keeping(tree, () => fit());
+    if (kept) { keeping(tree, () => fit()); pinning(tree); }
     tree.querySelectorAll("[data-ot]").forEach((b) => b.addEventListener("click", () => {
       const all = b.dataset.ot === "expand";
       nodes().forEach((d) => { d.open = all; });
@@ -365,6 +375,41 @@ OUTLINE_JS = r"""
     if (side && window.NovaInSight) window.NovaInSight(side, here);
     if (side) window.addEventListener("pagehide", () => { try { sessionStorage.setItem("nova.panel.top", String(side.scrollTop)); } catch (_) { /* private window */ } });
   }
+  // A line of the panel pinned to its top, or taken down: the panel is drawn again, and the page's own button that does the same; nothing else of
+  // the page. With the keyboard, the focus goes on with the line: to its button where it is now, or, where it is gone, to the pin that has its place.
+  function pinning(tree) {
+    let busy = false;
+    const up = (t) => Array.from(t.querySelectorAll(".ot-pins > li"));
+    const lineOf = (t, id) => Array.from(t.querySelectorAll(".ot-pinner input")).filter((x) => x.value === id).map((x) => x.closest("li")).pop();   // where a view is listed, before its pin
+    const beside = (doc) => {
+      const own = (d) => Array.from(d.querySelectorAll("#main form[action$='/panel/pin']")), now = own(doc);
+      own(document).forEach((f, i) => { if (now[i]) f.replaceWith(document.adoptNode(now[i])); });
+    };
+    tree.addEventListener("submit", async (ev) => {
+      const f = ev.target.closest(".ot-pinner > form");
+      if (!f) return;
+      ev.preventDefault();
+      if (busy) return;
+      busy = true;
+      const what = f.querySelector("input"), id = what.value, keys = f.querySelector("button").matches(":focus-visible");
+      const at = up(tree).indexOf(f.closest("li")), side = tree.closest(".side"), top = side ? side.scrollTop : 0;
+      let no = "It was not kept: Nova did not answer. Try again.";
+      try {
+        const res = await fetch("/api/panel", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [what.name]: id }) });
+        no = res.ok ? "" : (await res.json()).error || no;
+      } catch (_) { /* no answer, or not JSON */ }
+      busy = false;
+      if (no) { say(no, true); return; }
+      const fresh = await redraw(tree, beside);
+      if (!fresh) return;
+      if (side) side.scrollTop = top;
+      if (!keys) return;
+      const li = lineOf(fresh, id) || up(fresh)[Math.min(at, up(fresh).length - 1)] || fresh.querySelector("li.ot-node");
+      li.querySelector("a.ot-name").focus();   // (which makes the buttons of its line the next stops)
+      const b = li.querySelector(":scope > .ot-pinner button");
+      if (b) b.focus();
+    });
+  }
   function menus() {   // the "+" of a row and the "+ New" of the column beside a record close on a choice, an outside click or Escape
     const open = () => Array.from(document.querySelectorAll("details.nav-new[open], details.ot-add[open]"));
     document.addEventListener("click", (ev) => { open().forEach((d) => { if (!d.contains(ev.target) || ev.target.closest("a")) d.open = false; }); });
@@ -466,14 +511,14 @@ OUTLINE_JS = r"""
       a.replaceWith(node); window.PH.wire(node);
     });
   }
-  async function redraw(tree) {   // the tree drawn again by the server (the counts and the order are its)
+  async function redraw(tree, page = beside) {   // the tree drawn again by the server (the counts and the order are its), and what of the page goes with it
     if (tree.settled) await tree.settled();
     const trees = Array.from(document.querySelectorAll(".otree")), at = trees.indexOf(tree);
     try {
       const res = await fetch(location.href, { credentials: "same-origin" });
       const doc = new DOMParser().parseFromString(await res.text(), "text/html");
       const fresh = doc.querySelectorAll(".otree")[at];
-      if (res.ok && fresh && at >= 0) { tree.replaceWith(fresh); init(fresh); beside(doc); return fresh; }
+      if (res.ok && fresh && at >= 0) { tree.replaceWith(fresh); init(fresh); page(doc); return fresh; }
     } catch (_) { /* the page is as it was */ }
     location.reload();
     return null;

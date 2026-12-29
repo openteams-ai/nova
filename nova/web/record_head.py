@@ -16,7 +16,7 @@ from .. import schema
 from ..hub import Denied, NotFound
 from ..groups import GROUP_TYPE
 from ..people import MEMBER_KINDS, is_member_type
-from ..setup_space import SETUP_REF
+from ..setup_space import SETUP_REF, SETUP_TYPE
 
 e = html.escape
 FACTS = 4  # how many facts the line under the title says before More
@@ -209,6 +209,8 @@ class RecordHead:
             more.append(f'<a href="{url}/reschedule" data-modal>Move to another time…</a>')
         more += [self.draw_link(me, rt, rec), self.tab_link(me, rt, rec)]
         more.append(self.follow_button(me, ref))
+        if rt.id in {*self.hub.space_types(), SETUP_TYPE} and not self.hub.deleted_mark(rec):
+            more.append(self.pin_button(me, ref))
         if rt.stages:
             more.append(f'<a class="wfs-view" href="{url}/workflow" data-modal>View workflow</a>')
         more.append(self.limit_link(rt, ref))
