@@ -104,7 +104,7 @@ def test_what_is_no_field_of_the_record_is_refused_not_kept(change):
 
 
 @pytest.mark.parametrize("whose, kind, manager, word", [("sam", "person", "sam", "their own manager"), ("sam", "person", "kim", "switched off"),
-                                                        ("bot", "agent", "sam", "a sponsor, not a manager")])
+                                                        ("bot", "agent", "sam", "an owner, not a manager")])
 def test_a_manager_is_someone_else_who_works_here_and_only_a_person_has_one(whose, kind, manager, word):
     with pytest.raises(Invalid, match=word):
         tried(LEE, whose, {"manager": manager}, kind=kind)

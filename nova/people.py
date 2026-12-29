@@ -225,7 +225,7 @@ class PeopleMixin:
             to = str(after[f["path"]] or "").removeprefix("member:")
             boss = self.db.members.get(to) or {}
             if before.get("kind") != "person":
-                raise Invalid("an agent or a service has a sponsor, not a manager")
+                raise Invalid("an agent or a service has an owner, not a manager")
             if to == after["id"]:
                 raise Invalid("nobody is their own manager")
             if boss and boss.get("status") != "active":

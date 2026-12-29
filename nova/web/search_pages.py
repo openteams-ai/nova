@@ -83,7 +83,7 @@ class SearchPages:
                     row(*self._record_row({**rec, "resourceType": rtype, "id": rid}))
                     first = found["ref"]
             for m in self._search_people(me, q, SUGGESTED):
-                row(f'/team/{m["id"]}', m.get("name") or m["id"], "Person" if m["kind"] == "person" else "Agent")
+                row(self.member_href(m["id"]), m.get("name") or m["id"], "Person" if m["kind"] == "person" else "Agent")
             for r in self._search_records(me, q, SUGGESTED):
                 if f'{r["resourceType"]}/{r["id"]}' != first:
                     row(*self._record_row(r))
@@ -109,7 +109,7 @@ class SearchPages:
 
         def block(title, items):
             return f"<h2>{e(title)}</h2><ul>{''.join(items)}</ul>" if items else ""
-        body = (block("People", [f'<li><a href="/team/{e(m["id"])}">{e(m.get("name") or m["id"])}</a> '
+        body = (block("People", [f'<li><a href="{e(self.member_href(m["id"]))}">{e(m.get("name") or m["id"])}</a> '
                                  f'<span class="muted">{e(self._role_words(m["roles"]) if m.get("roles") else "")}'
                                  f'{"" if m["kind"] == "person" else " (agent)"}</span></li>' for m in people])
                 + block("Records", [f'<li><a href="{e(h)}">{e(t)}</a> <span class="muted">{e(k)}</span></li>'
