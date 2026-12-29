@@ -120,6 +120,7 @@ def test_a_missing_page_is_friendly_and_goes_back_to_where_the_person_was(dms):
     app = App(h, dev=False)
     code, page = _get(app, h, "sam", "/no/such/page", {"referer": "/records/Document?as=list", "host": "x"})
     assert code == 404 and "We could not find that page" in page and "plain" not in page
+    assert "There is nothing at this address." in page.split('class="error"')[1]   # and what is wrong with it
     assert 'href="/records/Document?as=list"' in page and "Back to the page you were on" in page
     assert 'class="error"' in page and "Search" in page   # the one error style, inside the person's own layout
     code, page = _get(app, h, None, "/no/such/page")      # nobody signed in: the same words on the quiet card
@@ -142,6 +143,7 @@ def test_a_refusal_is_the_same_page_and_a_bug_is_too(dms, monkeypatch):
     app.routes[boom] = (m, rx, raising, a)
     code, page = _get(app, h, "sam", "/board")
     assert code == 500 and "Something went wrong" in page and 'class="error"' in page and "a bug" not in page
+    assert "it has been logged" in page.split('class="error"')[1]
 
 
 def test_a_move_the_workflow_does_not_allow_is_refused_with_a_4xx(dms, server):
