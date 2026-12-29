@@ -1340,3 +1340,16 @@ def test_the_track_keeps_the_sizes_of_a_prompt_by_name_and_number_only(desk):
                              "context": {"form": 40, "x" * 100: 2, "bad": 0}}   # numbers only, a key kept short, nothing else
     h.engine.model_used(bot, item, {"spec": "ollama/stub", "what": "answer", "outcome": "answered"})
     assert "sizes" not in h.db.events.find_one({"action": "item.model_used"}, sort=[("seq", -1)])["data"]
+
+
+def test_a_whole_space_as_a_source_is_everything_kept_in_it_however_deep_and_nothing_of_another(firm):
+    p = places(firm)
+    named = {d["ref"] for d in sources.resolve(firm, [sources.parse_source(f"tree:{p['open']}")])}
+    assert {p["travel"], p["annual"], p["welcome"]} <= named and p["bid"] not in named
+    assert {d["ref"] for d in sources.resolve(firm, [sources.parse_source(f"tree:{p['secret']}")])} >= {p["bid"]}
+    # a record in the space alone is still only that record, and a folder what it was
+    assert not named & {d["ref"] for d in sources.resolve(firm, [sources.parse_source(f"record:{p['open']}")])} - {p["open"]}
+    assert {d["ref"] for d in sources.resolve(firm, [sources.parse_source(f"tree:{p['policies']}")])} == {p["travel"]}
+    docs = firm.record_type("Document")
+    assert sources.may_hold(firm, firm.record_type("DocumentSpace")) and sources.may_hold(firm, firm.record_type("DocumentFolder"))
+    assert not sources.may_hold(firm, docs)

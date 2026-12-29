@@ -650,7 +650,7 @@ def test_a_source_set_outside_the_form_is_shown_in_words_and_kept_when_the_form_
     _propose(hub, [f"files:{keys}", f"tree:{keys}@in_use", "type:Document"])
     go = _agent_page(hub)
     page = go("GET", f"/team/{AGENT}")[1]
-    assert "the files of SOP-022 Keys" in page and "SOP-022 Keys and what is filed under it (in use only)" in page
+    assert "the files of SOP-022 Keys" in page and "everything in SOP-022 Keys (in use only)" in page
     assert keys not in page and "files:" not in page and "tree:" not in page and "@in_use" not in page
     profile = hub.member(AGENT)["profile"]
     form = {"model": profile.get("model", ""), "max_risk": "low", "answer_type": ["Document"], "note": "another change"}

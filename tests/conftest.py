@@ -6,6 +6,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pymongo
 import pytest
@@ -31,6 +32,7 @@ os.environ.pop("LITELLM_URL", None)
 from nova import clock, remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
+from nova.store import Store  # noqa: E402
 
 # ------------------------------------------------------------------------------------------ the clock the tests read
 # No result may depend on the day or the time a test happens to run: a test run across the organization's midnight (04:00
@@ -148,6 +150,39 @@ def _hashes(name: str) -> dict:
     return _db(name).command("dbHash")["collections"]
 
 
+# Opening a hub asks for every index of nova/db.py, a command for each collection, and a test opens its hub over a database
+# that has them all: on a busy server that was most of a test's time. So this process asks once. It knows a collection by
+# its UUID: one that was dropped and made again, by whichever process, has another and is asked for in full.
+ENSURE = Store.ensure_indexes   # Nova's own
+_INDEXED: dict = {}   # a collection's UUID -> the indexes this process made on it
+
+
+class _Asked(dict):
+    """Stands for a database: keeps the indexes ``Store.ensure_indexes`` asks for, ``{collection: [IndexModel]}``."""
+
+    def __missing__(self, coll):
+        return SimpleNamespace(create_indexes=lambda models: self.__setitem__(coll, models))
+
+
+def _uuids(db) -> dict:
+    return {c["name"]: c["info"].get("uuid") for c in db.list_collections()}
+
+
+def _index(db, asked: dict) -> None:
+    """Make the indexes ``asked`` for that this process has not made on these same collections already."""
+    import bson
+    want = {coll: {bson.encode({k: dict(v) if hasattr(v, "items") else v for k, v in sorted(m.document.items()) if v is not False})
+                   for m in models} for coll, models in asked.items() if models}
+    uuids = _uuids(db)
+    missing = [coll for coll in want if not want[coll] <= _INDEXED.get(uuids.get(coll), set())]
+    for coll in missing:
+        db[coll].create_indexes(asked[coll])
+    if any(coll not in uuids for coll in missing):
+        uuids = _uuids(db)
+    for coll in missing:
+        _INDEXED.setdefault(uuids[coll], set()).update(want[coll])
+
+
 def _put_back(name: str) -> None:
     """``name`` as it was handed out: each collection that differs (one dbHash says which) refilled or emptied."""
     snap, want = _BASELINE[name]
@@ -156,12 +191,27 @@ def _put_back(name: str) -> None:
     for coll, md5 in _hashes(name).items():
         if coll.startswith("system.") or md5 == want.get(coll, _EMPTY_MD5):
             continue
-        db[coll].delete_many({})
         docs = snap[coll][0] if snap and coll in snap else None
+        if docs and (added := _only_added(db[coll], docs)) is not None:
+            db[coll].delete_many({"_id": {"$in": added}})
+            continue
+        db[coll].delete_many({})
         if docs:
             db[coll].insert_many(docs, ordered=False)
     if set(want) - set(db.list_collection_names()):  # the test dropped some (or all) of it: made again
         _fill(name, snap)
+
+
+def _only_added(coll, docs) -> list | None:
+    """The ids of what a test added after the ``docs`` a collection held; None when these are not all there, as they were and
+    in their order (then all are written again: a search that names no order finds them as in every other test)."""
+    from bson.codec_options import CodecOptions
+    from bson.raw_bson import RawBSONDocument
+    now = iter(coll.with_options(codec_options=CodecOptions(document_class=RawBSONDocument)).find().sort("$natural", 1))
+    for d in docs:
+        if getattr(next(now, None), "raw", None) != d.raw:
+            return None
+    return [d["_id"] for d in now]
 
 
 def _fill(name: str, snap: dict | None) -> None:
@@ -172,11 +222,10 @@ def _fill(name: str, snap: dict | None) -> None:
     for coll in have:
         if not coll.startswith("system."):
             db[coll].delete_many({})
+    _index(db, {coll: [pymongo.IndexModel(k, **o) for k, o in idx] for coll, (_, idx) in (snap or {}).items()})
     for coll, (docs, idx) in (snap or {}).items():
-        if coll not in have:
+        if coll not in have and not idx:  # one with indexes was made with them
             db.create_collection(coll)
-        if idx:
-            db[coll].create_indexes([pymongo.IndexModel(k, **o) for k, o in idx])
         if docs:
             db[coll].insert_many(docs, ordered=False)
     _BASELINE[name] = (snap, _hashes(name))
@@ -235,6 +284,12 @@ def _database(monkeypatch, request):
         if _BARE.fullmatch(self.name):
             _TEST["bare"].add(self.name)
     monkeypatch.setattr(st.Store, "__init__", given)
+
+    def asked_once(self, spec):
+        asked = _Asked()
+        ENSURE(SimpleNamespace(db=asked), spec)
+        _index(self.db, asked)
+    monkeypatch.setattr(st.Store, "ensure_indexes", asked_once)
     try:
         yield
         for name in dict.fromkeys(_TEST["used"]):  # every workflow any test walked: one item from start to finish
@@ -902,14 +957,70 @@ def follow_up_run(hub, run):
     return fu
 
 
-def pytest_collection_modifyitems(config, items):
-    """NOVA_SHARD=i/n keeps every n-th test from the i-th: scripts/test-parallel.sh runs n shards at once."""
+# NOVA_SHARD=i/n runs the i-th of n parts of the tests asked for (scripts/test-parallel.sh and ci-shards.sh run them side by
+# side). A part is given whole files, so it loads only those and prepares only the organizations they use; a file with more
+# than its share of the tests is cut into runs of neighbouring tests. Which part has what follows from the names and the
+# number of tests written in each file alone, so every part works out the same division.
+_PIECES: dict = {}   # test file -> (the pieces this part runs, in how many the file is cut), where it is cut
+
+
+def _divide(weights: dict, n: int) -> list[dict]:
+    """``weights`` ({file: number of tests}) over ``n`` parts, as even as they get: for each part ``{file: ({piece}, pieces)}``."""
+    share = max(1.0, sum(weights.values()) / n)
+    pieces = []
+    for f, w in weights.items():
+        cut = min(max(w, 1), -int(-w // share) or 1)
+        pieces += [(w / cut, f, k, cut) for k in range(cut)]
+    parts, load = [{} for _ in range(n)], [0.0] * n
+    for w, f, k, cut in sorted(pieces, key=lambda x: (-x[0], x[1], x[2])):
+        at = min(range(n), key=lambda p: (load[p], p))
+        load[at] += w
+        parts[at].setdefault(f, (set(), cut))[0].add(k)
+    return parts
+
+
+def _files_asked(args) -> dict | None:
+    """``{file: number of tests written in it}`` of the files and directories pytest was given; None when it was given
+    single tests, which are divided one by one."""
+    found = {}
+    for a in args:
+        p = Path(a).resolve()
+        if "::" in a or not p.exists():
+            return None
+        for f in sorted(p.rglob("test_*.py")) if p.is_dir() else [p]:
+            found[str(f)] = len(re.findall(r"^\s*(?:async )?def test_", f.read_text(encoding="utf-8"), re.M))
+    return dict(sorted(found.items()))
+
+
+def _shard() -> tuple[int, int] | None:
     shard = os.environ.get("NOVA_SHARD")
     if not shard:
-        return
+        return None
     i, n = (int(x) for x in shard.split("/"))
-    keep = [t for k, t in enumerate(items) if k % n == i]
-    config.hook.pytest_deselected(items=[t for t in items if t not in keep])
+    return i, n
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection(session):
+    if (shard := _shard()) and (files := _files_asked(session.config.args)):
+        mine = _divide(files, shard[1])[shard[0]]
+        _PIECES.update(mine or {next(iter(files)): (set(), 1)})  # nothing for this part: a file, and none of its tests
+        session.config.args = list(_PIECES)
+
+
+def pytest_collection_modifyitems(config, items):
+    if not (shard := _shard()):
+        return
+    if _PIECES:
+        theirs: dict = {}
+        for t in items:
+            theirs.setdefault(str(t.path), []).append(t)
+        keep = [t for f, tests in theirs.items() for k in sorted(_PIECES[f][0])
+                for t in tests[k * len(tests) // _PIECES[f][1]:(k + 1) * len(tests) // _PIECES[f][1]]]
+    else:
+        keep = items[shard[0]::shard[1]]
+    kept = set(map(id, keep))
+    config.hook.pytest_deselected(items=[t for t in items if id(t) not in kept])
     items[:] = keep
 
 

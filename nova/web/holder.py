@@ -11,6 +11,16 @@ from html import escape as e
 
 OPEN = ("open", "claimed", "held", "waiting")
 
+SPIN = '<span class="jr-spin" aria-hidden="true"></span> '  # turning while something is going on that no one here is doing
+GOING = {"queued": "Queued", "running": "Working on it"}
+
+
+def agent_work_mark(state: str, words: str = "") -> str:
+    """The mark of work an agent or an automation has: the icon that turns while it is ``queued`` or ``running``, then which of
+    the two it is, always in words (``words``: the page's own), so the icon is never the only sign of it. It stands still where
+    the reader asked for less motion (the style sheet)."""
+    return f'<span class="aw-mark">{SPIN}{e(words or GOING[state])}</span>'
+
 
 def holder(item: dict) -> dict:
     """``{"member": id | None, "how": "taken" | "given" | "done" | None, "role": role id | None}``.

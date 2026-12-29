@@ -215,7 +215,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **A state says where the record is.** It is not there to run a script or to go round: a script that has to run before or after someone's
   work, and work that repeats, belong inside the state (see "Work inside one state" below). A record that is being filled is in one state,
   "Being filled", however many parts there are.
-- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `help` and `do`. **People
+- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `gates` ([below](#gates-what-has-to-hold-before-a-record-takes-a-way-out)), `help` and `do`. **People
   choose the edge, never the state it leads to.**
   - From **a person's state** with several edges out, the work's outcomes are the edge ids, in order, shown as one
     button each, labelled with the edge's `label`. Later work reads the choice as `<work>.outcome` (the edge id). An
@@ -404,6 +404,75 @@ result closes. A `workflow.start` that says `"optional": true` in its params sta
 that workflow is not in force (an organization may leave it out of the modules it uses: `docs/overlays.md`, `leave_out`); one
 that does not is refused when such an organization is read.
 
+### Gates: what has to hold before a record takes a way out
+
+An access list says which groups may take a way out. A **gate** says what else has to hold: the person is the one named on the
+record, they did not do an earlier step, a field is filled. Gates are a library. Each is written once and approved once, and any
+workflow about a type it is for names it on an edge, with its settings:
+
+```json
+{
+  "id": "approve",
+  "label": "Approve",
+  "from": "review",
+  "to": "approved",
+  "gates": [
+    {"gate": "in-group", "groups": ["director"]},
+    {
+      "any": [
+        {"gate": "named-in", "fields": ["keeper"]},
+        {"gate": "field-value", "field": "due", "is": "filled"}
+      ]
+    }
+  ]
+}
+```
+
+**All of the list must hold.** `{"any": [...]}` holds when one of its own does, `{"all": [...]}` when each does, and they nest, up
+to five deep. (Work of the kind `gate` is something else: a decision a person signs.)
+
+Nova brings five:
+
+| Gate | It holds when | Settings |
+|---|---|---|
+| `named-in` | whoever makes the move is named in one of the fields | `fields`: member fields of the record |
+| `in-group` | whoever makes the move is in one of the groups | `groups` |
+| `not-earlier` | whoever makes the move did none of the work named | `work`: ids of earlier work of this workflow |
+| `field-value` | a field has the value the move needs | `field`; `is`: `filled`, `empty`, `equals`, `not`, `at-least` or `at-most`; `value` for the last four |
+| `been-in` | the record has been in one of the states before | `states`; `"never": true` for in none of them |
+
+The first three are about the **person** who makes the move, the other two about the **record**.
+
+**Your own gate** is a condition with a message, proposed under Settings, Gates, and approved by a second policy owner like any
+definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>.json`):
+
+```json
+{
+  "id": "keeper-only",
+  "title": "The person is the record's keeper",
+  "about": "person",
+  "types": ["Contract"],
+  "must": "record.keeper == me",
+  "message": "Only its keeper may make this move."
+}
+```
+
+- `types` are the record types it is for. A workflow about one of them, or about a type under one, may name it. `"Record"` is any.
+- `about` is `person` or `record`. A condition about a person says `me`, who makes the move, or `me.groups`, the ids of their groups
+  (`'director' in me.groups`). This and a view are the only places `me` is allowed. A condition reads `record.<field>` and
+  `run.today` besides.
+- `message` is what whoever tries the move is told. Name no person and no value in it: it is the same for every reader.
+- What a condition cannot say is code: a module's gate, or an overlay's, names a function of its `GATES` in `code` in place of
+  `must`, and lists its `settings` ([overlays.md](overlays.md#a-modules-code-packpy)).
+
+**What is checked when a workflow is proposed.** The gate exists and is for the workflow's record type. Its settings are complete
+and name what the workflow has: a field of the type, and the right kind of field, a group, a state, earlier work. A gate about a
+person is refused on a way out that Nova takes by itself (out of an automated state, or after the last piece of an ordered one when
+that piece is Nova's), also inside an `any`: nobody would be there to ask about. The start has no gates. A gate in use is not
+retired, and a new version of it, or of the record type, that would break a workflow in force is refused.
+
+**The moves do not ask gates yet.** Until they do, a workflow that names one is refused when it is proposed, so that nobody relies on one.
+
 ### Reading a workflow's page
 
 A workflow's page draws its states and edges as a graph, and the graph opens its details (the same graph is drawn under
@@ -518,8 +587,8 @@ it is in force, and when an overlay or module installs both.
 - **A move is written once.** The type does not repeat a move one of its workflow's edges makes. A transition
   `"by": "workflow"` is still the type's to write for a move no edge of its own workflow makes (another workflow's
   run retiring the policy it replaces, a signature's `moves_to`), for a move from a value the workflow has no state
-  for, and where the type attaches `asks`, `requires` or `sign` to the move: an edge that makes the same move then
-  goes through that transition.
+  for, and where the type attaches `asks`, `requires`, `sign` or `confirm` to the move: an edge that makes the same move
+  then goes through that transition.
 
 **The order to change them in.** Add to the type first, then to the workflow: a new state's value goes on the
 field (without it the run alone keeps that stop), and a state that only the workflow will leave gets its `abandoned`
@@ -671,7 +740,12 @@ managers", "Ask an analyst to call the client"):
   strip (`nova/web/history_band.py`); a type with no lifecycle has none. The form above the table filters by who (a
   member's name finds every row that names them: what they did, wrote with others or set going), what, and the days (in
   the organization's time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves,
-  with Newer and Older.
+  with Newer and Older. On top of the table is a row for each piece of work going on now: since when, the agent (or the
+  automation) that has it, the turning icon with "Queued" or "Working on it", and what the work is. It has changed nothing
+  yet, so it is there whatever the order, the page and the filters, is not in the count and is not in the export; work that
+  waits for a person is not one, and a reader who may not see the work gets no row. While there is one, the table fetches
+  itself again (`GET /records/<Type>/<id>/changes`, with the page's filters, answered `304` until something changes; a
+  Refresh link without JavaScript), so the row goes and the change the work made comes without a reload.
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
   stop is where that run is, not the record (a record another workflow has filed elsewhere is still where it was),
@@ -682,7 +756,8 @@ managers", "Ask an analyst to call the client"):
   automation: the legend's marks); and each move out of it (the edge's label, or the type's own words for a move
   made by hand, then the state it went to; a label that is that state's own word is said once, as the state) with
   its automations nested under it. On the rail, each stage carries the mark of whoever put the
-  record there. Open work says who it now waits on, and who passed it up or gave it back, and why. A move by hand
+  record there. Open work says who it now waits on, and who passed it up or gave it back, and why; work in an agent's queue
+  or under way has the turning icon. A move by hand
   that the workflow then followed carries what followed ("Then, by automation"). Automations of the taken edge that were not needed, and work
   not needed in a stage, each fold to one line (the ways out not taken are not listed); nothing is listed of a state the record never reached. A move that
   did not go through stays in the stage it was tried from, with what went wrong and each retry. The section
@@ -971,9 +1046,26 @@ say what such a move needs:
 }
 ```
 
-This sits in the record type. `asks` are what the move's screen asks for, written with the state in one go. `requires` are
-what must hold something once it has moved; the type's field rules check them. A move may also carry `sign` (for example
+This sits in the record type. `asks` are what the move's screen asks for each time, written with the state in one go.
+`requires` are what must hold something once it has moved; the type's field rules check them, and a field listed only there
+is asked for only while the record holds nothing in it. A move may also carry `sign` (for example
 `"sign": "Approved"`): the mover signs with that meaning, one of the type's `signature` meanings.
+
+**A move that asks for nothing is made at once**, on the press of its button on the record's page or the drop of its card on
+a board, with no dialog and no "Are you sure?". The page stays where it was. A move opens its dialog, and is made when that is
+sent, when any of these holds:
+
+- it asks for a field, a comment or a signature;
+- someone is to be picked for the work it sets going;
+- the step it ends asks for a field for that way out, or warns of something now (`warn`);
+- it is a decision (a gate), whose dialog always offers a comment;
+- it puts the record aside, which is deleting it;
+- its transition says `confirm`: the words to show before it is made (`"confirm": "The client is told at once."`). On the
+  record's page a move made by hand shows them as a question; a board, and a workflow's edge, show them in the dialog.
+
+The same rule holds for a move made by hand and for an edge of the record's workflow (`Hub.move_asks`, `Engine.asks_first`).
+The page only follows it: whatever a page sends, the server checks what the move needs and refuses one that skips it, with
+nothing moved.
 
 A move that does the open step also asks for the step's own fields, those the move does not ask itself (`Hub.move_answers`:
 the move's dialog shows them beside the picks for the next work, sent as `task:<field>`): one submit answers the task
@@ -1026,7 +1118,8 @@ write that leaves `again` as it was starts nothing.
 `Hub.transition_screen(actor, ref)` returns two lists for the record page:
 
 - The moves the actor may make now. Each has its label, the fields it asks for (with their definitions and values),
-  what it requires, the signature it asks for, and whether it is the forward move.
+  what it requires, the signature it asks for, whether it asks for anything at all (`asks_first`), and whether it is the
+  forward move.
 - The moves they may not make, each with the reason in words.
 
 `Hub.record_timeline(viewer, ref)` tells the record's history in words, oldest first. It covers:
@@ -1049,7 +1142,8 @@ agent answers with JSON. Both answers are validated the same way. With several e
 with a button per edge (unsigned).
 
 - `fields`: the output, as a list of field objects. A task needs fields, or a skill that defines
-  them.
+  them. One that only people do (`"persons_only": true`) and that is its state's only work, with one way on, may have none:
+  ending it is the move, made on the press.
 - `"review_of": "draft"`: the person sees earlier work's output as a draft, prefilled into the form.
 - `"persons_only": true`: agents may not take it.
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
@@ -1112,6 +1206,11 @@ which was shown may be cited). They rank passages by BM25, over passages indexed
 reads what is not indexed yet), and they work for any agent, with or without the web: an agent without internet access is
 given these three tools and no internet tool, and a step that names no sources gives none. The agent's view of the step also
 says how many documents it may read.
+
+In the workflow editor a task's **Context** box finds both what is given with the work (`context`) and, for a task an agent may do,
+its `sources`: typing searches the types of record and any record the person may read, by its key or title. A record with more than
+one way to be read asks which: everything in it (`tree:`, for a space or a folder), the record (`record:`) or its files (`files:`),
+each also "in use only" where its type has an `in_use` state. A `tree:` of a space is the space and all that is kept in it.
 
 - **In force only.** A source may end `@in_use` (`"in_use": true` in the object form): only records in the state their type's
   lifecycle calls `in_use` (the released revision) are sources. A draft, a document in review, one proposed for retirement and a
@@ -1845,6 +1944,10 @@ moving it has not finished with (it has not set the next state's work going yet)
 escalation group, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well, unless the record's type says that a workflow of its own runs
 instead (`instead_of`, core 1.94: "A kind's own workflow in place of its parent's" in [overlays.md](overlays.md)).
 
+A start by a record event takes the start form from the record's own fields of the same name. Where the workflow cannot start,
+the record is written all the same, the track has `trigger.failed` with the problems, and the organization's escalation
+group gets an urgent notice naming the workflow and the record: one for each workflow and record while it is open.
+
 An event workflow about a record may say `trigger.where` too: it starts only for a record the condition holds for. The
 condition reads `record` and, for a type keyed from another record (`"key": { "from": ... }`), `scope`, that other record as
 stored: `"where": "scope.review == true"` is for the records whose scope asks for it. A start by hand the condition refuses says only that
@@ -1860,6 +1963,11 @@ held, taken over, passed on, answered or decided, an agent's included (the track
 `run.stopped` goes on the track with the reason "withdrawn: the record no longer meets its start condition", which the
 record's History shows. A run someone has begun is left alone, and one whose record still meets the condition is not
 touched. Needs `where` and a `record`.
+
+Nobody fills in the start form of a workflow that starts by itself. A record event gives each start field the record's own
+field of the same name; an event of the record or a schedule also takes a field's `default`. A required field neither can give
+would refuse every such start, so the check refuses the workflow and names the field: do not require it, give it a default, or
+add the field to the record type. By hand the form is asked as it is.
 
 A workflow may refuse a start in its own words: `"trigger": { "start_guard": "<guard>" }` names a guard in a module's pack.py `GUARDS`
 (the organization's or a module's), a function `(values, ctx)` (and `hub`, if it takes it) that returns a list of
@@ -2050,6 +2158,9 @@ changing `reading_model` is approved by a second policy owner too.
   in, where that field has one of its own: the input's `default` reads the field, a change of the record fills it, or
   `new_record` or a step writes it there.
 
+A single field of the start form is `input.<name>`, and the start form must have it: the check refuses a `context` that names
+one it does not have (in the workflow editor, removing a start field takes it out of every work's context).
+
 Naming a single field (`edit.contract_terms`) passes on that field only. It is a deliberate disclosure, written in
 the approved workflow, which is how billing gets the contract terms without the note.
 
@@ -2072,7 +2183,7 @@ not sign.outcome == 'decline'
 Paths look up values in the run, and a missing path is `null`. The operators are `== != < <= > >= in and or not` and
 parentheses.
 
-`me`, the member looking at a view (`record.assignee == me`), is for a view's condition only (`docs/overlays.md`). A
+`me`, the member looking at a view (`record.assignee == me`), is for a view's condition (`docs/overlays.md`) and for a gate's. A
 workflow's condition, like a type's check, is the same for whoever writes the record or whatever starts the run, so one
 that says `me` is refused. A reference compares as the record it names (`record.client == 'Client/7f3a'`), however it is
 written.
@@ -2181,7 +2292,8 @@ passed up, and only while an active agent is in the groups that may take the exi
    `POST /api/workflows/check` with `{source}` reports problems without proposing anything. Its `places` says, one for
    each of `problems`, which part it is about (`at`, with the `field` or action `param` when the words tell, or the record
    `type`), or `null` when there is no one place. In the editor's diagram such a problem is a button that selects the part
-   and puts you in the field, and its card or wire name is marked with "!".
+   and puts you in the field, and its card or wire name is marked with "!". Its `source_words` says each source a step names in
+   words, as the person who asks may be told it.
    Nova checks it against the groups, skills, actions and schemes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before. The organization's owner may approve alone, with a reason, where no

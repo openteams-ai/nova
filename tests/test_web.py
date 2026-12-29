@@ -1389,7 +1389,7 @@ def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_t
     # a page with pages under it is listed by its title, folded or not: only what is under it folds away
     how = pages["How we work"]
     folded = nav.split(f'<details data-id="Note/{how["id"]}"', 1)[1].split('</ul></details><details class="menu-pop ot-add">', 1)[0]
-    assert re.search(r'<summary class="ot-row">.*?<span class="ot-title">How we work</span>', folded, re.S)
+    assert re.search(r'<summary class="ot-row"[^>]*>.*?<span class="ot-title">How we work</span>', folded, re.S)
     assert title("Hand hygiene") in folded.split("</summary>", 1)[1]
     # the key comes before the title, as in the outline, so a page can still be told apart and found again; a space has none
     assert re.search(r'<span class="key">[A-Z]+-\d+</span> <span class="ot-title">How we work</span>', nav)
@@ -3168,6 +3168,40 @@ def test_an_urgent_row_s_title_opens_the_record_its_work_is_on_and_does_not_name
     assert "Voltage 6.9 kPa" in head.split("u-value", 1)[1]  # the result its start named
 
 
+def _band(page):
+    """The Urgent band of a page, None when it has none."""
+    return page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0] if 'class="urgent-band"' in page else None
+
+
+def test_urgent_shows_only_your_own_work_and_agrees_with_the_sidebar(hub, server):
+    """The red band is work the reader has or may take. Late work with a colleague is not in it, for someone in the
+    same group nor for whoever it was escalated to: the sidebar counts none, and one plain line under the band says how much is
+    late and with whom. The colleague who has it sees it in red, and no such line."""
+    eng = hub.engine
+    run, call_ = _critical_call_escalated(hub, times=1)
+    eng.claim(M(hub, "noor"), call_)
+    hub.db.items.set(call_, {"due_at": "2020-01-01T00:00:00Z"})  # past its time, on the wall clock too
+    hub.set_roles(M(hub, "rana"), "jo", [*M(hub, "jo")["roles"], eng.item(call_)["role"]])   # a colleague in the group
+    hub.approve_roles(M(hub, "amara"), "jo")
+    told = {m["id"] for m in hub.members("person") if m["status"] == "active" and any(
+        n["kind"] == "notice" and n.get("escalates") == call_ for n in eng.inbox(M(hub, m["id"])))}
+    assert told and "noor" not in told   # and whoever its lateness was escalated to
+
+    def side(page):
+        got = re.search(r'<span class="count urgent" title="(\d+) urgent">', page.split('class="side"', 1)[1].split("</nav>", 1)[0])
+        return int(got.group(1)) if got else 0
+
+    for who in sorted({"jo", *told}):
+        page = call(server, "GET", "/", token(hub, who))[1]
+        band = _band(page)
+        assert call_ not in (band or "") and side(page) == (band or "").count('class="u-row"'), who
+        line = page.split('class="section late-line"', 1)[1].split("</details>", 1)[0]
+        assert re.search(r"<summary>Late in your groups: \d+, with [^<]*Noor", line) and call_ in line, who
+    page = call(server, "GET", "/", token(hub, "noor"))[1]
+    assert call_ in _band(page) and side(page) == _band(page).count('class="u-row"') >= 1
+    assert "late-line" not in page.split('<main id="main"', 1)[1]
+
+
 def test_a_chart_shows_urgent_work_under_its_banner_at_every_width(hub, server):
     """The chart's urgent work sits directly under the banner in the page itself (no layout rule moves it down on a
     narrow screen), for anyone who may see the work, not only whom it was escalated to."""
@@ -3260,9 +3294,9 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
 
 
 def test_an_urgent_row_takes_late_work_over_in_one_click_and_a_chart_row_names_only_the_work(hub, server):
-    """Late work someone still holds: whoever the escalation went to and who may take it over does so from the Urgent
-    row itself (the notice's own take-over, as on its page). On the customer's chart the row names the work, not the
-    customer again."""
+    """Late work someone still holds: whoever the escalation went to and who may take it over does so from the line of
+    late work under Urgent (the notice's own take-over, as on its page); it is not theirs, so it is not in the band. On
+    the customer's chart the row names the work, not the customer again."""
     from datetime import timedelta
     eng = hub.engine
     ref = _ellen(hub)
@@ -3281,8 +3315,10 @@ def test_an_urgent_row_takes_late_work_over_in_one_click_and_a_chart_row_names_o
     who = takers[0]
     (notice,) = [n for n in eng.inbox(who) if n["kind"] == "notice" and n.get("escalates") == call_]
     page = call(server, "GET", "/", token(hub, who["id"]))[1]
-    band = page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0]
-    assert f'action="/items/{notice["id"]}/take-over"' in band and "Noor" in band
+    assert call_ not in (_band(page) or "")
+    line = page.split('class="section late-line"', 1)[1].split("</details>", 1)[0]
+    assert f'action="/items/{notice["id"]}/take-over"' in line
+    assert re.search(r"<summary>Late in your groups: 1, with Noor[^<]*</summary>", line)
     status, _ = call(server, "POST", f"/items/{notice['id']}/take-over", token(hub, who["id"]))
     assert status in (200, 303)
     assert eng.holder(eng.item(call_)) != "noor"
@@ -3343,7 +3379,7 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     code, head, frag = _get_with(server, f"/records/{ref}/journey", tok)
     assert code == 200 and frag.startswith('<section id="journey" class="jr"')
     assert f'data-live="/records/{ref}/journey"' in frag and " data-busy" in frag and ">Refresh</a>" in frag
-    assert "in the queue" in frag and "Check the value against its range" in frag
+    assert "in the queue</span>" in frag and "Check the value against its range" in frag
     page = call(server, "GET", f"/records/{ref}?tab=history&hv=stages", tok)[1]
     assert frag in page  # the very section the page carries
     tag = head.get("ETag")
@@ -3354,7 +3390,8 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     assert code == 200 and head2.get("ETag") != tag and "under way" in frag2 and " data-busy" in frag2
     hub.engine.job_finish(job, *hub.engine.job_call(job))
     code, head3, frag3 = _get_with(server, f"/records/{ref}/journey", tok, {"If-None-Match": head2.get("ETag")})
-    assert code == 200 and " data-busy" not in frag3 and "under way" not in frag3 and "in the queue" not in frag3
+    assert code == 200 and " data-busy" not in frag3 and "under way" not in frag3 and "in the queue</span>" not in frag3
+    assert "in the queue, for Service admin agent" in frag3  # the sorting that comes next is in an agent's queue
     assert 'class="jr-move' in frag3  # it moved on by itself once the check was done
     assert _get_with(server, f"/records/{ref}/journey", token(hub, "jo"))[0] == 403  # no service read
     assert _get_with(server, f"/records/{ref.split('/')[0]}/nothing-here/journey", tok)[0] == 404

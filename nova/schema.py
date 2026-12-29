@@ -350,8 +350,8 @@ workflow in force, the type has them as moves by the workflow (``CatalogMixin._w
 workflow's states carry their own words and tone. What the two may not both say is checked by
 ``catalog.lifecycle_fit``. A transition ``by = "workflow"`` is still the type's to write for a move no edge of its
 own workflow makes (one made from outside its own run: another workflow's, or a signature's ``moves_to``), for a move
-from a value its workflow has no state for, and for a move it attaches ``asks``, ``requires``, ``sign``, ``stamp`` or
-a ``check`` to: an edge making that move keeps what the row says.
+from a value its workflow has no state for, and for a move it attaches ``asks``, ``requires``, ``sign``, ``stamp``,
+``confirm`` or a ``check`` to: an edge making that move keeps what the row says.
 
 A type may leave the choice of that workflow to a scope record: ``workflow = { id = "<default>", from =
 "<reference field>.<choice field>" }``. The reference field names the scope record (a client), and its choice field
@@ -382,6 +382,9 @@ holds each of the base's fields:
     cancelled = { when = "record.status in ['cancelled', 'noshow']" }   # a condition, for a true/false field
     # name = ["given", "family"]  # several fields: their words, in order (read only)
     # contact = false             # an optional base field it does not keep
+    [[field]]                     # a field of the base's repeated with no type: it says only what it changes
+    name = "kind"
+    label = "Sort of visit"
 
 The core reads such a record only through ``project`` (the base fields, as the base declares them) and writes one
 through ``compose``. That is the contract between core and pack (``contract.py`` exports it as Avro schemas).
@@ -1311,7 +1314,8 @@ def move_row(frm, to, *, by, label, asks=(), requires=(), **more) -> dict:
     """One move of a lifecycle, as everything that reads a type's transitions takes it: a ``[[lifecycle.transition]]``
     as parsed, and a move the type's workflow makes (``catalog._with_workflow_moves``). ``asks``: the fields its
     screen asks for; ``requires``: those that must be set once it has moved. ``more``: its ``screen``, ``comment``,
-    ``sign``, ``opens`` and ``confirm``, and what marks a move no transition was written for: a workflow's
+    ``sign``, ``opens`` and ``confirm``, ``fill`` (of ``asks``, those it only requires: its screen asks for each only
+    while the record holds nothing there), and what marks a move no transition was written for: a workflow's
     (``edge``, ``entry``), or where ``abandoned`` sends a record whose work is cancelled (``abandon``)."""
     return {"from": list(frm), "to": to, "by": by, "label": label, "screen": None, "asks": list(asks),
             "requires": list(requires), "comment": False, "sign": None, **more}
@@ -1442,6 +1446,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += more
     else:
         parent = None
+    if not base_ok:
+        doc = _with_base_fields(doc)
     order = doc.get("order", 100)
     if isinstance(order, bool) or not isinstance(order, int):
         problems.append(f"order: a whole number (where it sits on a subject's page), not {order!r}")
@@ -3239,7 +3245,9 @@ def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, pro
             problems.append(f"lifecycle.transition to {t['to']!r}: opens names no field {t['opens']['field']!r}")
         # what a move requires, its screen asks for
         asked = ok(t["asks"])
-        t["asks"] = asked + [n for n in t["requires"] if n not in asked]
+        if fill := [n for n in t["requires"] if n not in asked]:   # only what is missing: asked for while it is empty
+            t["fill"] = fill
+        t["asks"] = asked + fill
         t["comment"] = bool(t["comment"])
         if t.get("stamp"):
             t["stamp"] = _stamp_fields(t, ok(t["stamp"]), byname, problems)
@@ -3389,6 +3397,47 @@ def _fits(bf: dict, f: dict) -> bool:
     if bt == "member":
         return t in ("member", "reference")
     return bt == t
+
+
+def repeated_base_field(doc: dict, name) -> dict | None:
+    """The field of the core base type ``doc`` extends that its field ``name`` repeats, as the base writes it. None when the
+    base has no such field, or ``[base]`` holds that one elsewhere (or nowhere): ``name`` is then a field of its own."""
+    base = bases().get(doc["extends"]) if isinstance(doc.get("extends"), str) else None
+    said = doc["base"].get(name) if isinstance(doc.get("base"), dict) and isinstance(name, str) else None
+    if base is None or said not in (None, name, [name]):
+        return None
+    return next((x for x in base.doc.get("field") or [] if x["name"] == name), None)
+
+
+def fields_above(doc: dict, parent: RecordType | None = None) -> list[tuple[dict, str]]:
+    """The fields a type has without writing them, each with the id of the type it comes from, in the order they are read:
+    those of ``parent``, the record type it is under, else those of the core base it extends that it keeps under their own name
+    (``repeated_base_field``). The reference to its owner, when it says one, comes from the type itself: its id is empty.
+    ``doc`` may be a text still being written: what is badly shaped in it gives no field, never an error."""
+    said = doc.get("field") if isinstance(doc.get("field"), list) else []
+    written = [x.get("name") for x in said if isinstance(x, dict)]
+    base = bases().get(doc["extends"]) if isinstance(doc.get("extends"), str) else None
+    if parent is not None:
+        theirs = [(f, parent.id) for f in parent.fields]
+    else:
+        theirs = [(f, base.id) for f in (base.fields if base else []) if repeated_base_field(doc, f["name"])]
+    owners = _owner_decl(doc, [])
+    if owners and not any(f["name"] == OWNER_FIELD for f, _ in theirs):
+        theirs.insert(0, (_spec(_owner_field_raw({}, owners, []), 0)[0], ""))
+    return [(f, of) for f, of in theirs if f["name"] not in written]
+
+
+def _with_base_fields(doc: dict) -> dict:
+    """``doc`` with each field of its core base that it repeats without a type read as the base's, with what it changes:
+    the page a task sits under (``{"name": "parent", "target": ["Task"]}``) is a reference, as ``Page`` has it. A field
+    that says its type is written out whole, and is its own."""
+    if not isinstance(doc.get("field"), list):
+        return doc
+    theirs = [repeated_base_field(doc, x.get("name")) if isinstance(x, dict) and "type" not in x else None
+              for x in doc["field"]]
+    if not any(theirs):
+        return doc
+    return {**doc, "field": [{**bf, **x} if bf else x for bf, x in zip(theirs, doc["field"])]}
 
 
 def _inherit(base: RecordType, fields: list[dict], spec: dict) -> tuple[list[dict], dict, list[str]]:
@@ -4675,6 +4724,30 @@ def form_fields(rt: RecordType, moves: bool = False) -> list[dict]:
             and f.get("show", True) is not False and written_by(rt, f) in (("anyone", "move") if moves else ("anyone",))
             and f["type"] != "attachment" and not (rt.lifecycle and f["path"] == rt.lifecycle["path"])
             and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields))]
+
+
+# What a value changed where a list shows it may be: one control on one line (a long text, a small box). Formatted text,
+# lists, tables, structures and files are changed on the record's own page.
+IN_PLACE = ("string", "text", "number", "decimal", "boolean", "date", "datetime", "choice", "member", "reference")
+
+
+def in_place_fields(rt: RecordType) -> list[dict]:
+    """The fields a person may change in a list (a view's ``edit``): those its edit form offers (``form_fields``, and only
+    those on the type's own edit screen where it has one) that hold one plain value. Never the state (a move changes it),
+    nor where a record is kept (its owner, its parent, what it is part of) or its place in a manual order."""
+    screen = rt.screen("edit")
+    shown = {n for t in screen for n in t["fields"]} if screen is not None else None
+    kept = {(rt.owner or {}).get("path"), (rt.part_of or {}).get("path"), rt.parent,
+            (rt.field(rt.parent) or {}).get("path") if rt.parent else None}
+    return [f for f in form_fields(rt) if f["type"] in IN_PLACE and not f.get("list") and "*" not in f["path"]
+            and not f.get("rank") and not f.get("advanced") and f["path"] not in kept
+            and "*" not in (f.get("target") or ()) and (shown is None or f["name"] in shown)]
+
+
+def in_place(rt: RecordType, path: str) -> dict | None:
+    """The field a list's column shows (named by its name or its path), when it is one of ``in_place_fields``."""
+    f = rt.field(path) or next((g for g in rt.fields if g["path"] == path), None)
+    return next((g for g in in_place_fields(rt) if g is f), None)
 
 
 def list_columns(rt: RecordType) -> list[dict]:

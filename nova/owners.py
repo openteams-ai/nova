@@ -549,6 +549,21 @@ class OwnersMixin:
                     grew = True
         return kinds
 
+    def side_tree_types(self) -> frozenset:
+        """The types a side tree draws (``navigator``), so a record of one is moved by its row there: those in the tree of a type
+        whose ``navigator`` names the tops, kept (at any depth) in one of its spaces where it has some."""
+        key = ("side tree types",)
+        if key not in self._defs:
+            drawn: set[str] = set()
+            for t, rt in self.record_types().items():
+                if rt.abstract or rt.part_of or not (rt.navigator or {}).get("says_tops"):
+                    continue
+                spaces = self._navigator_spaces(rt, t)
+                held = {k for s in spaces for k in self.outline_kinds(s)}
+                drawn |= {k for k in self.tree_types(t) if not spaces or k in held}
+            self._defs[key] = frozenset(drawn)
+        return self._defs[key]
+
     def outline(self, member: dict, space_type: str) -> list[dict] | None:
         """Every space of a type and what it holds, as nested nodes for the member: ``{"ref", "rec", "kids", "n"}``
         (``n``: how many records are below it, to the bottom). One read of the store for each type (never one per

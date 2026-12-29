@@ -2,6 +2,7 @@
 and built in code: Word, Excel and PDF files are a few bytes of zip or text, never a binary kept in the repository."""
 from builders import dms as dms_data
 import io
+import json
 import zipfile
 
 from conftest import M, item_for, snapshot_onto
@@ -64,6 +65,24 @@ def link(r) -> dict:
 def target(r):
     """A reference as stored: its text."""
     return r.get("reference") if isinstance(r, dict) else r
+
+
+# A type that sits in a document space or under its own kind, one day done for good: a page kept beside folders and documents (#572).
+ERRAND = {"id": "Errand", "extends": "Page", "owner": ["DocumentSpace", "Errand"], "key": "ERD", "label": "Errand", "plural": "Errands",
+          "scheme": "documents",
+          "field": [{"name": "parent", "type": "reference", "target": ["Errand"], "rel": "parent"},
+                    {"name": "status", "type": "choice", "choices": ["open", "done"]}],
+          "lifecycle": {"field": "status", "initial": "open", "final": ["done"], "transition": [{"from": ["open"], "to": "done"}]}}
+
+
+def in_force(h, *types: dict) -> None:
+    """Record types proposed and approved, in the organization's own hand."""
+    for t in types:
+        h.approve(M(h, "amara"), "type", t["id"], h.propose("type", M(h, "rana"), json.dumps(t))["version"])
+
+
+def errand(h, title: str, owner, **more) -> dict:
+    return h.create_record(M(h, "rana"), "Errand", {"title": title, "owned_by": link(owner), **more})
 
 
 def build_dms(h) -> None:

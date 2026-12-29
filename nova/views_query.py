@@ -57,6 +57,7 @@ BUCKETS = ("day", "week", "month", "quarter", "year")
 MEASURES = ("sum", "avg", "min", "max")
 NUMERIC = ("number", "decimal")
 DATES = ("date", "datetime")
+CHANGED = "meta.lastUpdated"  # when a record last changed: kept on every record, a field of no type
 MAX_GROUPS = 1000
 MAX_SERIES = 8
 OTHER = "Other"
@@ -191,7 +192,7 @@ def _find(type_of, rt, path: str, hop: bool, rows: dict | None = None) -> Col:
     c = next((c for c in rt.cells() if c["path"] == path), None)
     if c is not None:
         return _col(c, rt, table=True)
-    if path == "meta.lastUpdated":
+    if path == CHANGED:
         return Col(text=path, path=path, label="Last changed", owner=rt.id, type="datetime")
     t = _row_hop(rt, path)
     if t is not None and hop:  # lines.*.account.group: followed from each row
