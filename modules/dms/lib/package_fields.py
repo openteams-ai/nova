@@ -487,7 +487,7 @@ def _page_problems(hub, pkg_docs: list, pages: dict) -> tuple[list[str], list[st
         n = pdf_pages(got[0], "docx") if got is not None else None
         if n is None:
             notes.append(f"pages not checked: {_named(hub, ref, doc)} could not be made into a PDF to count its pages "
-                         f"(the office editor may not be set up)")
+                         f"(the office editor may be busy, or not set up)")
         elif n > hit[1]:
             problems.append(f"{_named(hub, ref, doc)} is {n} pages, {n - hit[1]} more than the {hit[1]} it may have")
     return problems, notes

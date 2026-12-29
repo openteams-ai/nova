@@ -129,14 +129,22 @@ class FakeCollabora:
     lists the controls by index; transform writes a control's words and leaves its placeholder look as it was (that is
     Nova's to take off); convert-to hands back the file as Collabora writes it, with its page and word counts.
     ``needs_stats``: a file without them is read but nothing is written into it until it has been converted once.
-    ``writes``: transform writes nothing at all."""
+    ``writes``: transform writes nothing at all. ``busy``: so many requests are refused first, before their file is read, as
+    Collabora refuses one more conversion than it does at one time."""
 
-    def __init__(self, needs_stats: bool = True, writes: bool = True, status: int = 200):
+    def __init__(self, needs_stats: bool = True, writes: bool = True, status: int = 200, busy: float = 0):
         self.needs_stats, self.writes, self.status, self.calls = needs_stats, writes, status, []
+        self.busy, self.refused = busy, 0
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
+                if outer.refused < outer.busy:
+                    outer.refused += 1
+                    self.send_response(503)
+                    self.send_header("Retry-After", "5")
+                    self.end_headers()
+                    return self.wfile.write(b"too many conversions are running")
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 msg = email.parser.BytesParser().parsebytes(b"Content-Type: " + self.headers["Content-Type"].encode()
                                                             + b"\r\n\r\n" + raw)
@@ -941,6 +949,30 @@ def test_the_fill_in_is_refused_in_words_on_a_released_document_a_template_and_a
     bare = doc(hub, "sam", "Nothing attached", where)
     assert "has no file" in lib.templates.document_problems(hub, hub.records.read("Document", bare["id"]))[0]
     assert lib.templates.document_problems(hub, None) == ["There is no such document."]
+
+
+def test_a_document_is_filled_once_a_busy_collabora_has_a_place_and_one_that_stays_busy_is_said_to_be(tree, fake, monkeypatch):
+    """Collabora does so many conversions at one time and refuses one more (HTTP 503): that is not the file's fault, and it is not
+    down. Undo: raise at the first 503."""
+    from dmstree import doc, space
+    from nova.integrations import convert
+    monkeypatch.setattr(convert, "BUSY_PAUSE", (0.01, 0.02))
+    hub, f = tree, fake(busy=2)
+    ref = f"Document/{doc(hub, 'sam', 'Plan (invented)', space(hub, 'Work'), ('Plan.docx', worksheet()))['id']}"
+    run = {"id": "r", "record": ref, "workflow_id": "w", "version": 1, "title": "t"}
+    fill = lambda **values: dms_lib(hub).templates.act_fill_document(   # noqa: E731
+        hub.engine, run, None, {"values": values}, hub.engine.automation_actor(run))
+    words = lambda: document_xml(hub.db.get_file(hub.records.read(*ref.split("/", 1))["file"]["blob"])[0])   # noqa: E731
+    fill(theme="Moving day")
+    assert f.refused == 2 and "Moving day" in words()
+    monkeypatch.setattr(convert, "BUSY_FOR", 0.2)
+    f.busy = float("inf")
+    with pytest.raises(ValueError, match="^Collabora is busy: .* Try again in a minute"):
+        fill(theme="Another day")
+    assert f.refused > 3 and not convert.is_down() and "Another day" not in words()
+    f.busy = 0
+    fill(theme="Another day")   # asked again at once: nothing was held against it
+    assert "Another day" in words()
 
 
 def test_the_fill_in_asks_each_field_by_its_title_with_its_tag_below_and_no_json(tree, fake):

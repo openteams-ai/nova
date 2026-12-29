@@ -108,6 +108,8 @@ def test_the_note_and_try_again_stand_under_the_file():
     assert "Its words could not be read, so search and agents don't see them." in html and "13:00" in html
     assert f'method="post" action="/records/Document/d1/files/{blob}/read"' in html and ">Try again</button>" in html
     assert RecordPages._unread_html(page, rec, {"blob": blob}) == ""
+    busy = RecordPages._unread_html(page, rec, {"blob": blob, "note": {"at": "2026-12-08T17:00:00Z", "why": "busy"}})
+    assert "could not be read because the document converter was busy, so search and agents don't see them." in busy
 
 
 def test_an_unread_file_is_said_on_its_record_until_try_again_reads_it(hub, fake, monkeypatch):  # noqa: F811

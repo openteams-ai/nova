@@ -29,7 +29,8 @@ holds what the hub knows about Collabora:
 * **Document templates** (``structure``, ``fill``): a Word file with fill-in fields (content controls) is read with
   ``/cool/extract-document-structure`` and filled with ``/cool/transform-document-structure``, by the control's index
   (a tag may appear several times in one template, and every occurrence gets its tag's value). It uses the same
-  address, limits and pause as conversion, and says what went wrong in words (:class:`CollaboraError`).
+  address, limits and pause as conversion, waits as it does while Collabora is busy, and says what went wrong in words
+  (:class:`CollaboraError`).
 
 * **Blank documents**: minimal valid OpenDocument files (text, spreadsheet, presentation), made with ``zipfile``.
 """
@@ -203,14 +204,15 @@ def _ask(path: str, data: bytes, ext: str, fields: dict | None = None, timeout: 
                                  headers={"Content-Type": ctype, "Accept": "*/*"})
     why = ""
     try:
-        with urllib.request.urlopen(req, timeout=timeout or _convert.CONVERT_TIMEOUT) as resp:
-            out = resp.read(_convert.MAX_CONVERTED + 1)
+        out = _convert.send(req, timeout)
         if len(out) > _convert.MAX_CONVERTED:
             why = f"Collabora's answer was larger than {_convert.MAX_CONVERTED // (1024 * 1024)} MB."
         elif not out:
             why = "Collabora answered with nothing."
         else:
             return out
+    except _convert.Busy:
+        why = "Collabora is busy: it is doing as many conversions as it does at one time. Try again in a minute."
     except urllib.error.HTTPError as e:
         why = (f"Collabora refused the file (HTTP {e.code})." if e.code != 404 else
                "This Collabora does not read a template's fields (HTTP 404): it needs a version that has "

@@ -15,6 +15,10 @@ Configuration is by environment (the names are Collabora's, and stay):
 converter could not be reached are module values (``MAX_UPLOAD``, ``MAX_CONVERTED``, ``CONVERT_TIMEOUT``, ``DOWN_FOR``), and
 the editor's template calls share them and the pause.
 
+The converter does so many conversions at one time (Collabora since CODE 26.04.7: as many as its machine has processor threads,
+``per_document.max_concurrent_conversions``) and answers 503 to one more. That is busy, not down and not a refusal of the file:
+``send``, which every call goes through, asks again for ``BUSY_FOR`` seconds, and then raises :class:`Busy`.
+
 A file whose conversion ran out of time is not sent again for ``STALLED_FOR`` seconds: a stuck conversion goes on in the
 converter after Nova has stopped waiting, and holds up the files behind it. ``failed`` says why a file's last conversion gave
 nothing; ``hold`` and ``forget`` start and end that pause (``Hub.file_words``, which keeps it on the file for every process).
@@ -23,7 +27,9 @@ A Word file that ends in a table, which Word never writes, is sent with the empt
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import http.client
 import io
 import json
 import logging
@@ -76,6 +82,9 @@ MAX_UPLOAD = 25 * 1024 * 1024  # bytes of a file sent to Collabora to be convert
 MAX_CONVERTED = 50 * 1024 * 1024  # bytes of the converted file taken back
 CONVERT_TIMEOUT = 60.0  # seconds for one conversion
 DOWN_FOR = 30.0  # seconds without trying again after Collabora could not be reached
+BUSY_FOR = 20.0  # seconds of asking again while Collabora is busy: a document is filled in one transaction, which the database ends after a minute
+BUSY_PAUSE = (0.5, 2.0)  # seconds between two asks, the first time and at most. A refusal costs Collabora nothing, and a place is free again
+#                          about 2 seconds after the answer it was for, sooner than the 5 its Retry-After says
 STALLED_FOR = 3600.0  # seconds without sending a file again after its conversion ran out of time
 MAX_FAILED = 500  # files whose last failure is remembered here (the oldest is forgotten first)
 
@@ -152,7 +161,7 @@ def reset_conversion() -> None:
 
 
 def failed(sha: str, to: str) -> str:
-    """Why the last conversion of this file (its SHA-256) to ``to`` gave nothing: "timeout", "unreachable", "HTTP 500"; ""
+    """Why the last conversion of this file (its SHA-256) to ``to`` gave nothing: "timeout", "unreachable", "busy", "HTTP 500"; ""
     when it gave a file, or none was asked for."""
     return _failed.get((sha, to), ("", 0.0))[0]
 
@@ -224,10 +233,71 @@ def _after_last_table(raw: bytes) -> tuple[int, str] | None:
     return (end, ns) if last == "tbl" and end is not None else None
 
 
+class Busy(Exception):
+    """The converter was doing as many conversions as it does at one time, each time it was asked in :data:`BUSY_FOR` seconds."""
+
+
+class _Answered:
+    """A connection that reads the answer of a server which gave it, and closed, before it had read all it was sent: a busy
+    Collabora does that to a file of some megabytes, and it must not look like a Collabora that could not be reached."""
+
+    def request(self, *args, **kwargs):
+        try:
+            super().request(*args, **kwargs)
+        except (BrokenPipeError, ConnectionResetError):
+            if self.sock is None:   # it was never connected
+                raise
+
+
+class _Plain(_Answered, http.client.HTTPConnection):
+    pass
+
+
+class _Secure(_Answered, http.client.HTTPSConnection):
+    pass
+
+
+class _HTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_Plain, req)
+
+
+class _HTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_Secure, req, context=self._context)
+
+
+@functools.cache
+def _opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_HTTP, _HTTPS)
+
+
+def send(req: urllib.request.Request, timeout: float | None = None) -> bytes:
+    """The converter's answer to ``req`` (no more of it than one byte over :data:`MAX_CONVERTED`). While it says it is busy (503)
+    it is asked again, for :data:`BUSY_FOR` seconds; then :class:`Busy`. Any other failure is raised as ``urllib`` raises it.
+    ``timeout``: seconds for all of it, of which at most half are spent waiting for a place; without one each ask has
+    :data:`CONVERT_TIMEOUT`."""
+    began, pause = time.monotonic(), BUSY_PAUSE[0]
+    until = began + (min(BUSY_FOR, timeout / 2) if timeout else BUSY_FOR)
+    while True:
+        try:
+            with _opener().open(req, timeout=timeout - (time.monotonic() - began) if timeout else CONVERT_TIMEOUT) as resp:
+                return resp.read(MAX_CONVERTED + 1)
+        except urllib.error.HTTPError as e:
+            if e.code != 503:
+                raise
+            e.close()
+        left = until - time.monotonic()
+        if left <= 0:
+            raise Busy
+        time.sleep(min(pause, left))
+        pause = min(pause * 2, BUSY_PAUSE[1])
+
+
 def convert(data: bytes, ext: str, to: str, url: str | None = None, timeout: float | None = None) -> bytes | None:
     """The file as ``to`` (``ods``, ``odp``, ``odt``, ``pdf``), converted by Collabora; None when there is no Collabora
     configured, the file is over :data:`MAX_UPLOAD`, its last conversion ran out of time a while ago (:data:`STALLED_FOR`),
-    or the conversion fails in any way (unreachable, a timeout, an error, a result over :data:`MAX_CONVERTED`). A failure is
+    or the conversion fails in any way (unreachable, busy, a timeout, an error, a result over :data:`MAX_CONVERTED`). A failure is
     one log line naming the extension and the kind of failure, never the file's name or content, and :func:`failed` says it.
     The file is sent under a made-up name; one that ends in a table is sent as :func:`with_last_paragraph` makes it."""
     global _down_until
@@ -246,8 +316,7 @@ def convert(data: bytes, ext: str, to: str, url: str | None = None, timeout: flo
                                  headers={"Content-Type": ctype, "Accept": "*/*"})
     why = ""
     try:
-        with urllib.request.urlopen(req, timeout=timeout or CONVERT_TIMEOUT) as resp:
-            out = resp.read(MAX_CONVERTED + 1)
+        out = send(req, timeout)
         if len(out) > MAX_CONVERTED:
             why = "result too large"
         elif not out:
@@ -255,6 +324,8 @@ def convert(data: bytes, ext: str, to: str, url: str | None = None, timeout: flo
         else:
             _failed.pop((sha, to), None)
             return out
+    except Busy:
+        why = "busy"
     except urllib.error.HTTPError as e:
         why = f"HTTP {e.code}"
     except (TimeoutError, socket.timeout):

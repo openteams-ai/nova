@@ -3762,7 +3762,8 @@ class RecordPages:
             return ""
         at = (f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}"
               f"/files/{a['blob']}/read")
-        return (f'<form method="post" action="{e(at)}" class="rec-file-unread"><p class="muted">Its words could not be read, so '
+        why = " because the document converter was busy" if note.get("why") == "busy" else ""
+        return (f'<form method="post" action="{e(at)}" class="rec-file-unread"><p class="muted">Its words could not be read{why}, so '
                 f"search and agents don't see them. Last tried {e(clock.shown(note['at'], self.hub.engine.zone()))}.</p>"
                 f'<button class="btn secondary small">Try again</button></form>')
 

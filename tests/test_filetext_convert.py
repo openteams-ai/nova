@@ -6,6 +6,7 @@ import io
 import os
 import threading
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -63,15 +64,23 @@ ODT = odf("odt", "<office:text><text:h text:outline-level=\"1\">Letter</text:h><
 
 class Fake:
     """A convert-to server: ``results`` maps the target format to the bytes it answers with. A file that holds ``stuck`` is
-    answered only when the test is over."""
+    answered only when the test is over. ``busy``: the first so many requests are refused as a busy Collabora refuses one,
+    before it has read the file."""
 
-    def __init__(self, results: dict, status: int = 200, delay: float = 0.0, stuck: bytes = b""):
+    def __init__(self, results: dict, status: int = 200, delay: float = 0.0, stuck: bytes = b"", busy: float = 0):
         self.results, self.status, self.delay, self.requests, self.stuck = results, status, delay, [], stuck
+        self.busy, self.refused = busy, 0
         self.release = threading.Event()  # set at the end: a delayed answer is let go then, not by a clock
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
+                if outer.refused < outer.busy:
+                    outer.refused += 1
+                    self.send_response(503)
+                    self.send_header("Retry-After", "5")
+                    self.end_headers()
+                    return self.wfile.write(b"too many conversions are running")
                 n = int(self.headers.get("Content-Length") or 0)
                 outer.requests.append({"path": self.path, "type": self.headers.get("Content-Type", ""),
                                        "body": self.rfile.read(n)})
@@ -196,9 +205,44 @@ def test_a_file_that_stalled_the_converter_is_not_sent_again_for_a_while_and_sto
 
 
 def test_an_answer_that_is_an_error_is_no_reason_to_wait(fake):
-    f = fake({}, status=503)
+    f = fake({}, status=500)
     assert filetext.text_of(b"old", "a.doc") is None and filetext.text_of(b"old", "a.doc") is None
-    assert len(f.requests) == 2 and conv.failed(hashlib.sha256(b"old").hexdigest(), "odt") == "HTTP 503"
+    assert len(f.requests) == 2 and conv.failed(hashlib.sha256(b"old").hexdigest(), "odt") == "HTTP 500"
+
+
+@pytest.mark.parametrize("size", [3, 12 * 1024 * 1024], ids=["small", "refused-before-it-was-all-sent"])
+def test_a_busy_collabora_is_asked_again_until_it_has_a_place(fake, monkeypatch, caplog, size):
+    """Undo: take a 503 as a refusal of the file, or a connection it closed while the file was sent as one that was never made."""
+    monkeypatch.setattr(conv, "BUSY_PAUSE", (0.01, 0.02))
+    f = fake({"odt": ODT}, busy=2)
+    old = b"old" + b"-" * (size - 3)
+    with caplog.at_level("WARNING", logger="nova.collabora"):
+        assert filetext.text_of(old, "a.doc") == "Letter\nDear all"
+    assert f.refused == 2 and len(f.requests) == 1 and old in f.requests[0]["body"]
+    assert conv.failed(hashlib.sha256(old).hexdigest(), "odt") == "" and not conv.is_down() and not caplog.records
+
+
+def test_a_collabora_that_stays_busy_is_given_up_after_a_while_and_is_not_called_down(fake, monkeypatch, caplog):
+    monkeypatch.setattr(conv, "BUSY_PAUSE", (0.01, 0.02))
+    monkeypatch.setattr(conv, "BUSY_FOR", 0.2)
+    f = fake({"odt": ODT}, busy=float("inf"))
+    with caplog.at_level("WARNING", logger="nova.collabora"):
+        assert filetext.text_of(b"old", "a.doc") is None
+    assert [r.getMessage() for r in caplog.records] == ["Collabora could not convert a .doc file (busy)"]
+    assert f.refused >= 2 and conv.failed(hashlib.sha256(b"old").hexdigest(), "odt") == "busy" and not conv.is_down()
+    f.busy = 0
+    assert filetext.text_of(b"old", "a.doc") == "Letter\nDear all"    # the same file is sent at once when it is asked for again
+
+
+def test_waiting_for_a_place_leaves_half_of_the_time_a_caller_gives(fake, monkeypatch):
+    slept = []
+    clock = [100.0]
+    monkeypatch.setattr(conv, "time", SimpleNamespace(
+        monotonic=lambda: clock[0], sleep=lambda s: (slept.append(s), clock.__setitem__(0, clock[0] + s))))
+    fake({"odt": ODT}, busy=float("inf"))
+    assert conv.convert(b"old", "doc", "odt", timeout=6) is None and slept == [0.5, 1.0, 1.5]
+    slept.clear()
+    assert conv.convert(b"old", "doc", "odt") is None and slept[:4] == [0.5, 1.0, 2.0, 2.0] and sum(slept) == conv.BUSY_FOR
 
 
 # ---------------------------------------------------------------------------------- a Word file that ends in a table
