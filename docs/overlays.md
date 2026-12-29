@@ -1453,7 +1453,8 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 - **The records under one parent are put in order by hand**, whatever their types, with nothing to say in the type. Until somebody
   does, they are read by title; from then on in the order they were given, and a new one comes last. The order is part of where a
   record is kept, not of what it says: changing it makes no version and leaves the signatures as they are, the track says who changed it,
-  and whoever may move a record may do it. `POST /records/<Type>/<id>/place` with `to` (the parent) and `after` and `before` (the
+  and whoever may move a record may do it. In the tree a row is dropped between two others, or moved with Alt and the up or down
+  arrow, or with *Move up* and *Move down* in the *Move to…* dialog. `POST /records/<Type>/<id>/place` with `to` (the parent) and `after` and `before` (the
   records it goes between, `Type/id`, either is enough) asks for it, and so do the `move_to_place` tool's `after` and `before`. A
   field with `"rank": true` is another order, that of the type's own lists (see Manual order), and the two do not touch each other.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
