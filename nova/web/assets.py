@@ -817,7 +817,8 @@ table.chart{margin:0}table.chart th{width:30%;font-weight:400;border-bottom:0}ta
 .stack-legend{display:flex;flex-wrap:wrap;gap:4px 16px;list-style:none;margin:0;padding:0;font-size:12px;color:var(--subtle)}
 .stack-legend li{display:flex;align-items:center;gap:6px}.stack-legend b{color:var(--fg)}
 .stack-key{width:10px;height:10px;border-radius:2px;flex:none}
-.vl{margin:0}.line-chart{width:100%;height:auto;display:block;overflow:visible}
+/* its words are read at any width: in a narrow place it is moved sideways, as a timeline is, and a wide one doesn't blow them up */
+.vl{margin:0}.vl-wrap{overflow-x:auto}.line-chart{width:100%;min-width:600px;max-width:880px;height:auto;display:block}
 .vl-grid{stroke:var(--grid);stroke-width:1}.vl-zero{stroke:var(--border-bold);stroke-width:1}
 .vl-tick{fill:var(--subtlest);font-size:12px}.vl-label{fill:var(--fg);font-size:12px}
 .vl-line{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}

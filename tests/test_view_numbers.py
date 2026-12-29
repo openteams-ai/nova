@@ -417,6 +417,16 @@ def test_a_line_chart_is_drawn_with_its_numbers_in_a_table():
     assert charts.line_chart({"x": [], "series": []}, "Billed") == "<p class='muted'>Nothing yet.</p>"
 
 
+@pytest.mark.parametrize("label, shown", [("{}", list("02469")), ("Week of {} Dec 2026", ["0", "4", "9"]), ("A" * 60 + "{}", ["9"])],
+                         ids=["short", "longer", "too-long"])
+def test_the_labels_under_a_line_chart_stand_clear_of_each_other(label, shown):
+    xs = [label.format(i) for i in range(10)]
+    out = charts.line_chart({"x": xs, "unit": "", "measure": "Number", "series": [{"name": "Number", "values": [1] * 10, "texts": ["1"] * 10}]}, "Open")
+    under = re.findall(r'<text class="vl-tick" x="([\d.]+)" y="232" text-anchor="(\w+)">([^<]+)</text>', out)
+    ends = [(float(x) - 6.5 * len(t) * {"start": 0, "middle": .5, "end": 1}[a], float(x) + 6.5 * len(t) * {"start": 1, "middle": .5, "end": 0}[a]) for x, a, t in under]
+    assert [xs.index(t) for *_, t in under] == [int(i) for i in shown] and all(a[1] < b[0] for a, b in zip(ends, ends[1:]))
+
+
 # ---------------------------------------------------------------------------------------------- sign-offs
 def test_the_sign_offs_are_listed_counted_and_drawn(hub):
     _types(hub)

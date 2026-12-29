@@ -17,6 +17,7 @@ W, H = 720, 240
 TOP, BOTTOM, LEFT = 16, 28, 56
 END = 150          # room on the right for the end labels
 MAX_X_LABELS = 6
+CHAR, APART = 6.5, 10   # of a label under the plot: the width of a character, and the room to the next
 GAP = 14           # end labels closer than this would collide: the legend names the lines instead
 
 
@@ -54,6 +55,24 @@ def _short(s: str, n: int = 20) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+def _under(xs: list[str], X) -> str:
+    """The labels under a plot: as many as stand clear of each other, evenly apart, the last always among them."""
+    n = len(xs)
+
+    def anchor(i):
+        return "middle" if 0 < i < n - 1 or n == 1 else "start" if i == 0 else "end"
+
+    def left(i):
+        return X(i) - {"start": 0, "middle": .5, "end": 1}[anchor(i)] * CHAR * len(xs[i])
+    shown = [n - 1]
+    for step in range(max(1, math.ceil(n / MAX_X_LABELS)), n):
+        some = [i for i in range(0, n - 1, step) if i == 0 or n - 1 - i >= step] + [n - 1]
+        if all(left(b) - left(a) - CHAR * len(xs[a]) >= APART for a, b in zip(some, some[1:])):
+            shown = some
+            break
+    return "".join(f'<text class="vl-tick" x="{X(i):.1f}" y="{H - 8}" text-anchor="{anchor(i)}">{e(xs[i])}</text>' for i in shown)
+
+
 def line_chart(line: dict, title: str) -> str:
     """``line`` as ``views_query.finish`` makes it: ``x`` (labels), ``series`` (``name``, ``values``, ``texts``),
     ``unit`` and ``measure``."""
@@ -82,15 +101,7 @@ def line_chart(line: dict, title: str) -> str:
                    f'y1="{y:.1f}" y2="{y:.1f}"/>'
                    f'<text class="vl-tick" x="{LEFT - 8}" y="{y + 4:.1f}" text-anchor="end">'
                    f'{e(_tick_text(t, ticks))}</text>')
-    step = max(1, math.ceil(n / MAX_X_LABELS))
-    shown = [i for i in range(0, n, step)]
-    if shown[-1] != n - 1:
-        if n - 1 - shown[-1] < step:
-            shown.pop()
-        shown.append(n - 1)
-    for i in shown:
-        anchor = "middle" if 0 < i < n - 1 or n == 1 else ("start" if i == 0 else "end")
-        out.append(f'<text class="vl-tick" x="{X(i):.1f}" y="{H - 8}" text-anchor="{anchor}">{e(xs[i])}</text>')
+    out.append(_under(xs, X))
     ends = []
     for k, s in enumerate(series):
         cls = f"vl-s{k % 8 + 1}"
@@ -131,8 +142,8 @@ def line_chart(line: dict, title: str) -> str:
         out.append(f'<rect class="vl-hit" x="{max(left, LEFT - 8):.1f}" y="{TOP}" width="{width:.1f}" '
                    f'height="{ph}"><title>{e(tip)}</title></rect>')
     label = f"{title}: {line.get('measure', '')}, {xs[0]} to {xs[-1]}" if n > 1 else f"{title}: {xs[0]}"
-    svg = (f'<svg class="line-chart" viewBox="0 0 {W} {H}" role="img" aria-label="{e(label)}" '
-           f'preserveAspectRatio="xMinYMin meet">{"".join(out)}</svg>')
+    svg = (f'<div class="vl-wrap"><svg class="line-chart" viewBox="0 0 {W} {H}" role="img" aria-label="{e(label)}" '
+           f'preserveAspectRatio="xMinYMin meet">{"".join(out)}</svg></div>')
     legend = "" if one else "<ul class='vl-legend'>" + "".join(
         f"<li><span class='vl-key vl-s{k % 8 + 1}'></span>{e(s['name'])}</li>" for k, s in enumerate(series)) + "</ul>"
     unit = f" ({line['unit']})" if line.get("unit") else ""
@@ -183,15 +194,7 @@ def history_chart(h: dict, title: str) -> str:
                    f'y1="{y:.1f}" y2="{y:.1f}"/>'
                    f'<text class="vl-tick" x="{LEFT - 8}" y="{y + 4:.1f}" text-anchor="end">'
                    f'{e(_tick_text(t, ticks))}</text>')
-    step = max(1, math.ceil(n / MAX_X_LABELS))
-    shown = list(range(0, n, step))
-    if shown[-1] != n - 1:
-        if n - 1 - shown[-1] < step:
-            shown.pop()
-        shown.append(n - 1)
-    for i in shown:
-        anchor = "middle" if 0 < i < n - 1 or n == 1 else ("start" if i == 0 else "end")
-        out.append(f'<text class="vl-tick" x="{X(i):.1f}" y="{H - 8}" text-anchor="{anchor}">{e(xs[i])}</text>')
+    out.append(_under(xs, X))
 
     def run_of(row):  # the days with a value, as runs of (x, y) (a missing day breaks the line)
         runs, cur = [], []
@@ -234,8 +237,8 @@ def history_chart(h: dict, title: str) -> str:
         out.append(f'<rect class="vl-hit" x="{max(left, LEFT - 8):.1f}" y="{TOP}" width="{width:.1f}" '
                    f'height="{ph}"><title>{e(f"{xs[i]}: " + "; ".join(parts))}</title></rect>')
     label = f"{title}: {h.get('measure', '')} by day, {xs[0]} to {xs[-1]}" if n > 1 else f"{title}: {xs[0]}"
-    svg = (f'<svg class="line-chart" viewBox="0 0 {W} {H}" role="img" aria-label="{e(label)}" '
-           f'preserveAspectRatio="xMinYMin meet">{"".join(out)}</svg>')
+    svg = (f'<div class="vl-wrap"><svg class="line-chart" viewBox="0 0 {W} {H}" role="img" aria-label="{e(label)}" '
+           f'preserveAspectRatio="xMinYMin meet">{"".join(out)}</svg></div>')
     keys = [(f"vl-s{k % 8 + 1}" + (" vl-box" if stack else ""), s["name"]) for k, s in enumerate(series)]
     if guide:
         keys.append(("vl-guide", guide["name"]))
