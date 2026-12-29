@@ -64,7 +64,8 @@ class UnderMixin:
         out, kept = Under(ref), self._kept_types()
         rels = sorted({r for k in kept.values() for r in k["rels"]})
         layer, seen, kinds, patterns = [ref], {ref}, {}, set()
-        out.totals = [{**x, "values": {}, "partial": False} for x in self.record_type(ref.partition("/")[0]).totals]
+        rt = self.record_type(ref.partition("/")[0])   # (none: a record whose type was taken out, whose page still opens)
+        out.totals = [{**x, "values": {}, "partial": False} for x in (rt.totals if rt else ())]
         asked = {x["field"] for x in out.totals}
 
         def kind(t: str) -> dict:   # what is asked of a type once: whether its place or its state is hidden from the member, and whether its work is counted
