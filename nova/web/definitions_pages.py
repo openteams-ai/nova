@@ -183,7 +183,9 @@ class DefinitionPages:
             return ""
         page = f"/define/{self.hub.PAGES[kind][0]}/{did}" if kind in self.hub.PAGES else f"/{kind}s/{did}"
         noun = schema.mid_sentence(self.hub.record_type(ref.partition("/")[0]).label)
-        return (f'<section class="definition-says" id="definition"><h2>What it says</h2><p><a class="btn secondary" href="{e(page)}">Open the {e(noun)}</a></p>'
+        writes = "".join(f'<p>{self.who(v["author"])} is writing a draft of a change, <a href="{e(page)}#v{v["version"]}">version {v["version"]}</a>.</p>'
+                         for v in self.hub.drafts(kind, did))
+        return (f'<section class="definition-says" id="definition"><h2>What it says</h2><p><a class="btn secondary" href="{e(page)}">Open the {e(noun)}</a></p>{writes}'
                 f'<p class="muted">Read it, propose a change to it, or approve one, on its own page. It changes only when a second policy '
                 f'owner approves a new version.</p></section>')
 

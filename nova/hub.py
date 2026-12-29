@@ -78,6 +78,7 @@ from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
+from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import SETUP_SEEN, DefinitionRecordsMixin, is_definition_type
 from .deletion import DeletionMixin
 from .revisions import DropRevisionMixin
@@ -356,7 +357,7 @@ class _OutsideCalls:
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, AssigneesMixin, ReportersMixin,
-          DefinitionRecordsMixin):
+          DefinitionRecordsMixin, DefinitionDraftsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):

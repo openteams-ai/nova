@@ -314,7 +314,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         R("POST", r"/workflows/propose", self.post_propose)
         R("GET", r"/workflows/(?P<wid>[\w-]+)", self.page_workflow)
         R("GET", r"/workflows/(?P<wid>[\w-]+)/edit", self.page_workflow_edit)
-        R("POST", r"/workflows/(?P<wid>[\w-]+)/(?P<ver>\d+)/(?P<verb>approve|withdraw)", self.post_workflow_verb)
+        R("POST", r"/workflows/(?P<wid>[\w-]+)/(?P<ver>\d+)/(?P<verb>approve|withdraw|send|drop)", self.post_workflow_verb)
         R("GET", r"/blocks", self.page_blocks)
         R("GET", r"/blocks/new", self.page_block_new)
         R("POST", r"/blocks/propose", self.post_block_propose)
@@ -4664,21 +4664,33 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
                 f'did not write it approves it, and every approval is signed.</p><table class="list"><tr><th>Workflow</th>'
                 f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>'
-                f'{self.not_used_list(req, "workflow")}')
+                f'{self._drafts_list(req["me"])}{self.not_used_list(req, "workflow")}')
         return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
                            actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
 
-    def _propose_form(self, source, note="", problems=None, unnamed=None) -> str:
+    def _drafts_list(self, me: dict) -> str:
+        """On the page of the workflows: those somebody is still writing. The reader's own come first."""
+        rows = sorted(self.hub.drafts("workflow"), key=lambda v: v["author"] != me["id"])
+        lines = "".join(f'<li><a href="/workflows/{e(v["workflow_id"])}#v{v["version"]}">{e(self.hub._definition_name("workflow", v["workflow_id"], v["source"]))}</a>: '
+                        f'{"yours" if v["author"] == me["id"] else self.who(v["author"])}, kept {self._at(v["kept_at"])}</li>' for v in rows)
+        return f'<div class="section" id="drafts"><h2>Drafts</h2><p class="muted">Still being written: nobody has been asked to approve them.</p><ul>{lines}</ul></div>' if rows else ""
+
+    @staticmethod
+    def _begun_field(begun: int | None) -> str:
+        """What a form that carries on somebody else's draft says with the text: which one it is."""
+        return f'<input type="hidden" name="begun_from" value="{begun}">' if begun else ""
+
+    def _propose_form(self, source, note="", problems=None, unnamed=None, begun=None) -> str:
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         actions = ", ".join(sorted(self._actions()))
-        return (f'{probs}<form method="post" action="/workflows/propose" class="card"><label>Workflow (JSON)'
+        return (f'{probs}<form method="post" action="/workflows/propose" class="card">{self._begun_field(begun)}<label>Workflow (JSON)'
                 f'<textarea name="source" rows="28" class="code" spellcheck="false">{e(source)}</textarea></label>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
                 f'<small>Actions available to automations: {e(actions)}. Groups: '
                 f'{e(", ".join(sorted(self.hub.pack.role_ids())))}.</small>'
                 + (f'<p class="ed-type">{e(unnamed["says"])}</p>' if unnamed else "") + '<button>Propose</button>'
                 + ('<button class="secondary" name="both" value="1">Propose both</button>' if unnamed and unnamed["both"] else "")
-                + '</form>')
+                + '<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button></form>')
 
     def _actions(self):
         from ..engine import core_actions
@@ -4791,21 +4803,28 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             source = source.replace('  "record": "",\n', "")
         return source if rt else source.replace('"record:", ', "")
 
-    def page_workflow_edit(self, req, wid, *, source=None, note="", problems=None):
+    def page_workflow_edit(self, req, wid, *, source=None, note="", problems=None, begun=None):
         if source is None:
             if wid:
                 versions = self.hub.versions(wid)
                 if not versions:
                     raise NotFound(f"there is no workflow {wid!r}")
-                try:
-                    source = self.hub.workflow(wid)[1]["source"]
-                except NotFound:
-                    source = versions[0]["source"]
+                asked, drafts = req["query"].get("draft", ""), [v for v in versions if v["status"] == "draft"]
+                mine = next((v for v in drafts if v["author"] == req["me"]["id"]), None)   # one's own is what the editor opens
+                theirs = None if mine else next((v for v in drafts if str(v["version"]) == asked), None)   # else the one to begin from,
+                theirs = theirs or (drafts[0] if not mine and len(drafts) == len(versions) else None)   # or the only text there is
+                if mine or theirs:
+                    source, note, begun = (mine or theirs)["source"], mine["note"] if mine else "", theirs and theirs["version"]
+                else:
+                    try:
+                        source = self.hub.workflow(wid)[1]["source"]
+                    except NotFound:
+                        source = next(v for v in versions if v["status"] != "draft")["source"]
                 source = remarks.shown(source)   # one stored before JSON is shown as JSON
             else:
                 source = self._new_workflow(req["me"])
         if req["query"].get("plain"):
-            return self.layout(req, "Edit workflow", self._propose_form(source, note, problems, self._draft_unnamed(source)))
+            return self.layout(req, "Edit workflow", self._draft_said(req["me"], wid, begun) + self._propose_form(source, note, problems, self._draft_unnamed(source), begun))
         try:
             data = remarks.raw(source)  # with its remarks: the diagram carries them as any key it has no control for
         except remarks.TextError:
@@ -4835,7 +4854,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         body = (
             '<p class="muted">Lay out the states a record moves through, the work done in each, and the ways out. '
             'Your change is a proposal: a policy owner who did not write it approves it before any new run uses it.</p>'
-            f'{old_note}<div id="wf-editor"><div class="ed-tabs" role="tablist">'
+            f'{self._draft_said(req["me"], wid, begun)}{old_note}<div id="wf-editor"><div class="ed-tabs" role="tablist">'
             f'<button type="button" data-tab="visual" class="{"on" if visual else ""}">Diagram</button>'
             f'<button type="button" data-tab="toml" class="{"" if visual else "on"}">Text</button></div>'
             f'<div id="wf-visual"{"" if visual else " hidden"}><div class="ed"><div>'
@@ -4850,9 +4869,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             f'<div id="wf-text"{" hidden" if visual else ""}><textarea id="wf-toml" class="code" rows="30" '
             f'spellcheck="false" aria-label="Workflow text">{"" if visual else e(source)}</textarea></div>'
             '<form method="post" action="/workflows/propose" id="wf-propose" class="ed-bar">'
-            '<input type="hidden" name="source"><input type="hidden" name="model"><div class="status" id="wf-status"></div>'
+            f'<input type="hidden" name="source"><input type="hidden" name="model">{self._begun_field(begun)}<div class="status" id="wf-status"></div>'
             f'<input name="note" value="{e(note)}" placeholder="What changes, and why" required aria-label="What changes, and why">'
-            '<button>Propose change</button><button name="both" value="1" hidden>Propose both</button></form></div>'
+            '<button>Propose change</button><button name="both" value="1" hidden>Propose both</button>'
+            '<button name="keep" value="1" class="secondary" formnovalidate>Keep as a draft</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
         return self.layout(req, title, body, crumbs=crumbs, room=True, scripts=("nodegraph.js",))
@@ -4861,11 +4881,27 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         f = self.form(req)
         source = source_of(f)  # the text editor's text, or the visual editor's model written out
         items = self._with_its_type(source) if f.get("both") else []
+        hub, me, note = self.hub, req["me"], f.get("note", "")
+        begun = int(f["begun_from"]) if f.get("begun_from", "").isdecimal() else None
         try:
-            if items:
-                out = self.hub.propose_together(req["me"], items, f.get("note", ""))
+            draft = self._own_draft(me, source)
+            if f.get("keep"):
+                out = hub.keep_draft(me, "workflow", source, note, version=draft and draft["version"], begun_from=begun)
+            elif items and (begun or draft and draft.get("based_on")):
+                raise Invalid("A change begun from somebody else's draft is proposed on its own. Propose it, propose the change to the record type, "
+                              "then have both approved together from the page of either.")
+            elif items:
+                with hub.db:
+                    out = hub.propose_together(me, items, note)
+                    if draft:   # what they were writing is in what they propose
+                        hub.drop_draft(me, "workflow", draft["workflow_id"], draft["version"])
                 raise Redirect(f"/define/together/{out['together']}")
-            out = self.hub.propose_workflow(req["me"], source, f.get("note", ""))
+            elif draft or begun:
+                with hub.db:
+                    kept = hub.keep_draft(me, "workflow", source, note, version=draft and draft["version"], begun_from=begun)
+                    out = hub.send_draft(me, "workflow", kept["workflow_id"], kept["version"], note)
+            else:
+                out = hub.propose_workflow(me, source, note)
         except Invalid as exc:
             try:
                 wid = remarks.loads(source).get("id")
@@ -4873,8 +4909,52 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 wid = None
             wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None
             return self.page_workflow_edit(req, wid, source=source, note=f.get("note", ""),
-                                           problems=self._own_problems(exc.problems, items))
+                                           problems=self._own_problems(exc.problems, items), begun=begun)
         raise Redirect(f"/workflows/{out['workflow_id']}#v{out['version']}")
+
+    def _own_draft(self, me: dict, source: str) -> dict | None:
+        """The draft this member is writing of the workflow a text is about."""
+        try:
+            wid = remarks.raw(source).get("id")
+        except (remarks.TextError, AttributeError):
+            return None
+        return next(iter(self.hub.drafts("workflow", wid, me["id"])), None) if isinstance(wid, str) else None
+
+    def _draft_said(self, me: dict, wid: str | None, begun: int | None = None) -> str:
+        """In the editor, for whoever is writing a draft of the workflow: that this is it, and what came into force since. For whoever
+        begins one from somebody else's (``begun``): whose."""
+        row = next(iter(self.hub.drafts("workflow", wid, me["id"])), None) if wid else None
+        if row is None:
+            theirs = self.hub.db.workflow_versions.get(f"{wid}@{begun}") if wid and begun else None
+            return (f'<p class="muted">You begin from version {begun}, which {self.who(theirs["author"])} wrote. What you keep or propose is yours, and '
+                    f'neither of you is the second person who approves it.</p>') if theirs else ""
+        newer = self.hub.draft_behind("workflow", row)
+        said = (f'<div class="section-msg warning" role="note"><p><strong>Version {newer} came into force since you last kept this draft.</strong> '
+                f'<a href="/workflows/{e(wid)}">See what is in force now</a> and put here what you need of it: approving your draft would undo the rest. '
+                f'Keep it again, and it can be sent.</p></div>') if newer else ""
+        return f'<p class="muted">This is your draft, version {row["version"]}, kept {self._at(row["kept_at"])}. Nobody has been asked to approve it.</p>{said}'
+
+    def _draft_card(self, me: dict, v: dict, versions: list[dict]) -> str:
+        """A draft on its workflow's page: whose it is, what it changes in the text, and what this reader may do with it."""
+        hub, wid, own = self.hub, v["workflow_id"], v["author"] == me["id"]
+        active = next((x for x in versions if x["status"] == "active"), None)
+        diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(), v["source"].splitlines(),
+                                              "in force", f"v{v['version']}", lineterm=""))
+        at = f"/workflows/{e(wid)}/{v['version']}"
+        newer = hub.draft_behind("workflow", v)
+        said = (f'<p class="muted stale">Version {newer} came into force since it was last kept: whoever writes it looks at that one, and keeps '
+                f'the draft again, before it is sent.</p>') if newer else ""
+        send = (f'<form method="post" action="{at}/send" class="inline"><label>What changes, and why <input name="note" value="{e(v["note"])}" required></label> '
+                f'<button>Send for review</button></form>') if own and not newer else ""
+        writes = any(x["status"] == "draft" and x["author"] == me["id"] for x in versions)
+        edit = (f'<a class="btn secondary" href="/workflows/{e(wid)}/edit">Carry on writing</a>' if own else "" if writes else
+                f'<a class="btn secondary" href="/workflows/{e(wid)}/edit?draft={v["version"]}">Begin your own from it</a>')
+        drop = (f'<form method="post" action="{at}/drop" class="inline"><button class="secondary">Drop it</button></form>'
+                if own or (me["kind"] == "person" and hub.is_policy_owner(me)) else "")
+        return (f'<div class="card draft"><p><b>Draft: v{v["version"]}</b></p><p>{self.who(v["author"])} is writing it, and last kept it '
+                f'{self._at(v["kept_at"])}. Nobody has been asked to approve it, and nothing runs by it.</p>{said}'
+                f'<details><summary>Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
+                f'<div class="filters">{send}{edit}{drop}</div></div>')
 
     def api_check_workflow(self, req):
         """Checks a workflow as it is edited: the text editor sends its ``source``, the visual editor its ``model``
@@ -5064,7 +5144,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         rows, proposals = [], []  # a proposal stands under the table: in a cell, a phone cut its words off
         alone = hub.versions_approved_alone("workflow.approved", f"workflow:{wid}")
         for v in versions:
-            if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
+            if v["status"] == "draft":
+                proposals.append(self._draft_card(me, v, versions))
+            elif v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 proposals.append(self._part_of_set("workflow", v))
             elif v["status"] == "proposed":
                 impact = hub.agent_impact(wid, v["version"])
@@ -6221,6 +6303,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
     def post_workflow_verb(self, req, wid, ver, verb):
         if verb == "approve":
             self.hub.approve_workflow(req["me"], wid, int(ver), alone=self._alone_reason(req, self.form(req)))
+        elif verb == "send":
+            self.hub.send_draft(req["me"], "workflow", wid, int(ver), self.form(req).get("note", ""))
+        elif verb == "drop":
+            self.hub.drop_draft(req["me"], "workflow", wid, int(ver))
         else:
             self.hub.withdraw_workflow(req["me"], wid, int(ver), self.form(req).get("reason", ""))
         raise Redirect(f"/workflows/{wid}")
