@@ -726,6 +726,14 @@ class Store:
         if not self.in_transaction():
             self._tell_raised()
 
+    def raise_counter(self, coll: str) -> None:
+        """Raise the counter of a collection kept for the process, though nothing in it changes, for something kept elsewhere that is
+        worked out as seldom: another process works it out anew. In the open transaction, once it is committed."""
+        if coll not in self._bumped:
+            self._bump(coll, self.session())
+            if self.in_transaction():
+                self._bumped.add(coll)
+
     def _tell_raised(self) -> None:
         """What this store wrote is so: which counters it raised, from what to what, for a process that knows its own writes
         from another's (``on_raised``)."""

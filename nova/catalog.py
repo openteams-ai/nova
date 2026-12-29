@@ -502,7 +502,7 @@ class CatalogMixin:
                 once.rows = None
             if reached:
                 once.titles, once.reach = {}, None
-                for k in [k for k in once.rows if k[0] == "views"]:   # and the views, which are records
+                for k in [k for k in once.rows if k[0] in ("views", "limits")]:   # and the views, which are records, and what stands beside them
                     once.rows.pop(k, None)
             if coll == "runs":  # a run began or ended: the version a record's run is on is read again
                 once.running = {}
@@ -520,6 +520,10 @@ class CatalogMixin:
             rows[key] = read()
         got = rows[key]
         return dict(got) if isinstance(got, dict) else list(got) if isinstance(got, list) else got  # (a row's parts: nobody changes them)
+
+    def _row_kept(self, key: tuple):
+        """What the request keeps for ``key`` (:meth:`_row_once`), or None: nothing was read for it."""
+        return (getattr(self.__dict__.get("_once"), "rows", None) or {}).get(key)
 
     def _sha(self, text: str) -> str:
         """The SHA-256 of a definition's text, kept by the text (a page reads the same few definitions thousands of times,

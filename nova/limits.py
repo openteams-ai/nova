@@ -35,6 +35,7 @@ KINDS = (SEE, CHANGE)
 NEVER = "Nova keeps this record itself, or it is part of Setup, which everybody may read: it has no limit."
 COLUMNS = ["type", "limit", "limit_above", "limits"]   # what a record's row says of limits
 EVENTS = ("limit.set", "limit.changed", "limit.lifted", "limit.opened")
+EVER = "limits_ever_set"   # the setting that says whether anybody has set a limit here (:func:`ever`); absent, it is not known
 SEVERAL = "+"   # what a mark of more than one limit begins with: no type's id does, so they are next to each other in the index
 
 
@@ -84,9 +85,28 @@ class Stuck:
 
 
 # ------------------------------------------------------------------------------------------------ the marks beside each record
+def ever(hub) -> bool:
+    """Whether anybody has set a limit here, or may have: where nobody has, nothing is asked of any, and to find that out costs nothing, as it
+    is kept with the definitions in force. Whatever writes a limit says so first (:func:`_first_one`)."""
+    return bool(hub.__dict__.get("_limit_set")) or hub._worked_out(("a limit was set",), lambda: hub.db.get_setting(EVER) is not False)
+
+
+def _first_one(hub) -> None:
+    """A limit is about to be written, and it may be the first: in its transaction. From here on every thread of this process looks for limits,
+    and so does another process from its next piece of work on, which begins with a look at the store's counters (``Hub.sync_modules``)."""
+    if hub.db.get_setting(EVER) is not True:
+        hub.__dict__["_limit_set"] = True   # (it stays so if this is undone: then they look, and find none)
+        hub.db.set_setting(EVER, True)
+        hub.db.raise_counter("data_classes")
+
+
 def in_use(hub, kind: str = SEE) -> bool:
-    """Whether anything here has a limit of this kind: one look at an index."""
-    return hub.db.records.find_one({f"limits.{kind}.at": {"$exists": True}}, fields=["_id"]) is not None
+    """Whether anything here has a limit of this kind: one look at an index, and none at all where nobody has ever set one."""
+    return ever(hub) and _any_of(hub, kind)
+
+
+def _any_of(hub, *kinds: str) -> bool:
+    return any(hub.db.records.find_one({f"limits.{k}.at": {"$exists": True}}, fields=["_id"]) is not None for k in kinds)
 
 
 def open_to(hub, mid: str | None, groups: set[str]) -> frozenset[str]:
@@ -96,6 +116,17 @@ def open_to(hub, mid: str | None, groups: set[str]) -> frozenset[str]:
     on = {r["_id"]: r.get("limit_above") or [] for r in hub.db.records.find({"$or": named}, fields=["limit_above"])} if named else {}
     mine = {ref for ref, over in on.items() if all(x in on for x in over)}
     return frozenset({*mine, *(m for m in several_marks(hub) if mine.issuperset(refs_in(m)))})
+
+
+def stood_for(hub, marks: list[str]) -> dict[str, list[dict | None]]:
+    """Every limit that each of these marks stands for: those on the records it names, and those above them. None: a limit that is not there,
+    which nobody is on."""
+    named = {m: refs_in(m) for m in marks}
+    rows = {r["_id"]: r for r in hub.db.records.get_many(sorted({x for of in named.values() for x in of})) if r}
+    every = {m: [*of, *(x for ref in of for x in (rows.get(ref) or {}).get("limit_above") or [])] for m, of in named.items()}
+    if more := sorted({x for of in every.values() for x in of} - rows.keys()):
+        rows.update({r["_id"]: r for r in hub.db.records.get_many(more) if r})
+    return {m: [((rows.get(x) or {}).get("limits") or {}).get(SEE) for x in of] for m, of in every.items()}
 
 
 def refs_in(mark: str) -> list[str]:
@@ -186,6 +217,8 @@ class _Over:
 
 def of_new(hub, rec: dict) -> dict:
     """What the row of a new record says of the limits it is under: what the rows of what it is kept under say."""
+    if not ever(hub):
+        return {}
     marks = {row["limit"] for ref in named_above(hub, rec) if (row := _row(hub, ref)) and row.get("limit")}
     if len(marks) < 2:
         return {"limit": marks.pop()} if marks else {}
@@ -389,6 +422,7 @@ class LimitsMixin:
             was = (row.get("limits") or {}).get(kind)
             now = {"people": people, "groups": groups, "by": actor["id"], "at": stamped(), "why": _why(why)}
             lost = self._ids_on(was) - self._ids_on(now) if was else None   # (None: anybody who was let in till now)
+            _first_one(self)
             self.db.records.update({"_id": ref}, {"$set": {f"limits.{kind}": now}})
             if kind == SEE and not was:
                 mark(self, [ref])
@@ -608,6 +642,14 @@ class LimitsMixin:
 
     def _limits_ready(self) -> None:
         """Every row says of the limits above it what the types in force make of where it is kept: worked out anew once they say otherwise."""
+        said = self.db.get_setting(EVER)
+        if said is None or said is False and _any_of(self, *KINDS):   # (never back to False: another process may be writing one)
+            with self.db:
+                if _any_of(self, *KINDS):
+                    _first_one(self)
+                else:
+                    self.db.set_setting(EVER, False)
+            self._defs.pop(("a limit was set",), None)   # (it may have been asked for before)
         now = stamp(self)
         if (self.db.get_setting("records_limited") or "") == now:
             return
@@ -627,8 +669,8 @@ class LimitsMixin:
             limited.update({(row["_id"], k): (set(v["people"]), set(v["groups"])) for k, v in row["limits"].items()})
         said: dict[tuple[str, str], tuple[set, set]] = {}
         named = lambda ref: now["_id"] if (now := self.row_of(ref)) else ref   # noqa: E731
-        ever = self.db.events.find_one({"action": {"$in": list(EVENTS)}}, fields=["_id"]) is not None
-        for e in self.db.events.find({"action": {"$in": [*EVENTS, "record.converted"]}}, sort=[("seq", 1)], fields=["subject", "action", "data"]) if ever else ():
+        told = self.db.events.find_one({"action": {"$in": list(EVENTS)}}, fields=["_id"]) is not None
+        for e in self.db.events.find({"action": {"$in": [*EVENTS, "record.converted"]}}, sort=[("seq", 1)], fields=["subject", "action", "data"]) if told else ():
             d = e["data"]
             if e["action"] == "record.converted":   # it took its limits with it, where it had none of the kind
                 for k in KINDS:
@@ -645,7 +687,9 @@ class LimitsMixin:
                 said[key] = (set(d["people"]), set(d["groups"]))
         odd = sorted({ref for ref, k in said.keys() | limited.keys() if said.get((ref, k)) != limited.get((ref, k)) and self.db.records.exists({"_id": ref})})
         names = lambda refs: f"{', '.join(refs[:3])}{'...' if len(refs) > 3 else ''}"   # noqa: E731
-        return [*([f"records: {len(bad)} say otherwise than what they are kept under which limits hold for them ({names(bad)})"] if bad else []),
+        return [*(["records: some are limited, and the setting that says whether any ever was says no, so none of these limits holds"]
+                  if limited and not ever(self) else []),
+                *([f"records: {len(bad)} say otherwise than what they are kept under which limits hold for them ({names(bad)})"] if bad else []),
                 *([f"records: the limits of {len(odd)} are not the ones the track has ({names(odd)})"] if odd else [])]
 
 

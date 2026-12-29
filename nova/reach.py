@@ -236,7 +236,9 @@ class Reach:
         self._elsewhere: dict[str, str] | None = None   # the spaces that follow another specification than Standard, each with it
         self._homes: dict[str, str | None] = {}         # a scope record that is no space, and the space it is kept in
         self._view: dict[tuple, bool] = {}              # (type, specification) -> whether the member is on its View list
+        self._limited: dict[str, bool] = {}             # a kind of limit -> whether anything here has one (``_limits_here``)
         self._marks = _UNREAD                           # what the member may open of what is limited (``_opens``)
+        self._judged: dict[str, bool] = {}              # a mark -> whether they are on every limit it stands for (``_judge``)
         self._beside: dict[str, dict | None] = {}       # record -> what its row says of limits (``ahead``)
 
     @property
@@ -254,7 +256,7 @@ class Reach:
 
     @property
     def sees_all(self) -> bool:
-        return self._unscoped and self._opens() is None
+        return self._unscoped and not self._limits_here()
 
     # ------------------------------------------------------------------ who the member is
     @property
@@ -462,31 +464,73 @@ class Reach:
     def _active(self) -> bool:
         return bool(self.member) and bool(self._id) and self.member.get("status", "active") == "active"
 
+    def _limits_here(self, kind: str = limits.SEE) -> bool:
+        """Whether anything here has a limit of the kind that may hold for the member: for Nova's own automation none does."""
+        if kind not in self._limited:
+            self._limited[kind] = not self._automation and self.hub._row_once(("limits", kind), lambda: limits.in_use(self.hub, kind))
+        return self._limited[kind]
+
+    def _without_limit(self, what, kind: str = limits.SEE) -> bool:
+        """Whether no limit of the kind holds for a record, known without a look at what its row says: nobody has ever set one here, or
+        nothing has one now. The row of a single record is at hand, mostly, so the first one is asked itself; before a second one is, a look
+        says whether any has to be."""
+        if self._automation or not limits.ever(self.hub):
+            return True
+        if kind not in self._limited and (not self._beside or self._ref(what) in self._beside):
+            return False
+        return not self._limits_here(kind)
+
     def _opens(self) -> frozenset[str] | None:
-        """The marks of what the member may open of what is limited; None: nothing here is limited. Asked of the database once."""
+        """The marks of what the member may open of what is limited, for a query over many records; None: nothing here is limited. Asked of
+        the database once a request."""
         if self._marks is _UNREAD:
-            self._marks = limits.open_to(self.hub, self._id if self._active else None, self._held()) if limits.in_use(self.hub) else None
+            key = self._marks_key()
+            self._marks = self.hub._row_once(key, lambda: limits.open_to(self.hub, *key[1:])) if self._limits_here() else None
         return self._marks
+
+    def _marks_key(self) -> tuple:
+        return "limits", self._id if self._active else None, frozenset(self._held())
+
+    def _judge(self, marks: list[str]) -> None:
+        """Learn whether the member is on every limit that each of these marks stands for: by those marks alone, in two queries however many they
+        are. What one record needs is no reason to read every limit the member is on (``_opens``)."""
+        if new := [m for m in dict.fromkeys(marks) if m not in self._judged]:
+            known = self._marks if isinstance(self._marks, frozenset) else self.hub._row_kept(self._marks_key())   # (a list has read them)
+            if known is not None:
+                self._judged.update({m: m in known for m in new})
+            else:
+                self._judged.update({m: all(x is not None and self.is_on(x) for x in of) for m, of in limits.stood_for(self.hub, new).items()})
 
     def limited_somewhere(self) -> bool:
         """Whether there are limits here at all, for whom they hold: words that refuse something then say that there may be one."""
-        return not self._automation and self._opens() is not None
+        return self._limits_here()
 
     def hides(self, t: str) -> bool:
         """Whether there may be a record of the type that the member is kept from, so that one that isn't there is refused as those are."""
         return not self._unscoped and t in self.plan.scoped and not self._all_of(t) or self.limited_somewhere()
 
     def ahead(self, recs) -> None:
-        """Read what the rows of these records say of limits, in one query, where anything is limited: before a page of them is asked about."""
-        if self._automation or self._opens() is None and not limits.in_use(self.hub, limits.CHANGE):
+        """Read what the rows of these records say of limits, and those limits, in a query each, where anything is limited: before a page of
+        them is asked about."""
+        if not self._limits_here() and not self._limits_here(limits.CHANGE):
             return
         want = [ref for r in recs if isinstance(r, dict) and r.get("id") and (ref := f"{r.get('resourceType')}/{r['id']}") not in self._beside]
-        for i in range(0, len(want), 1000):
-            self._beside.update({r["_id"]: r for r in self.hub.db.records.find({"_id": {"$in": want[i:i + 1000]}}, fields=limits.COLUMNS)})
+        if len(want) == 1:   # (as a request has read it already)
+            self._beside[want[0]] = self.hub.row_of(want[0])
+        else:
+            for i in range(0, len(want), 1000):
+                self._beside.update({r["_id"]: r for r in self.hub.db.records.find({"_id": {"$in": want[i:i + 1000]}}, fields=limits.COLUMNS)})
+        if self._limits_here():
+            self._judge([row["limit"] for ref in want if (row := self._beside.get(ref)) and row.get("limit")])
+
+    @staticmethod
+    def _ref(what) -> str | None:
+        """The ref of a record, or of a ``Type/id``; None for one that has no id yet."""
+        return what if isinstance(what, str) else f"{what.get('resourceType')}/{what['id']}" if what.get("id") else None
 
     def _limits_of(self, what) -> dict | None:
         """What the row of a record (or of a ``Type/id``) says of limits, or None: there is none, or none yet."""
-        ref = what if isinstance(what, str) else f"{what.get('resourceType')}/{what['id']}" if what.get("id") else None
+        ref = self._ref(what)
         if ref is not None and ref not in self._beside:
             self._beside[ref] = self.hub.row_of(ref)
         return self._beside.get(ref)
@@ -499,21 +543,22 @@ class Reach:
 
     def limit_kept_from(self, what) -> bool:
         """Whether a limit on seeing keeps the member from a record, or a ``Type/id``: one on it, or one above it."""
-        if self._automation or (opens := self._opens()) is None:
+        if self._without_limit(what):
             return False
-        return any(m not in opens for m in self._limit_marks(what))
+        self._judge(marks := self._limit_marks(what))
+        return not all(self._judged[m] for m in marks)
 
     def limits_on(self, what) -> list[tuple[str, bool]]:
         """The limits on seeing that hold for a record, each by the record it is on, its own first and then the nearest first, with whether the
         member is on it."""
-        if self._automation or self._opens() is None:
+        if self._without_limit(what):
             return []
         own = (self._limits_of(what) or {}).get("_id") or ""
         return [(ref, self.is_on(limit)) for ref, limit in limits.above(self.hub, self._limit_marks(what), own)]
 
     def on_change_limit(self, what) -> bool | None:
         """Whether the member is on the limit on changing that the record itself has; None: it has none (what is above it says nothing of this)."""
-        row = None if self._automation else self._limits_of(what)
+        row = None if self._without_limit(what, limits.CHANGE) else self._limits_of(what)
         limit = ((row or {}).get("limits") or {}).get(limits.CHANGE)
         return self.is_on(limit) if limit else None
 

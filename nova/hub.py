@@ -7396,7 +7396,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if scope and not reach.reaches(scope):
             return scope
         owner = rt.owner and schema.ref_of(schema.first(rec, rt.owner["path"]))
-        for up in limitsmod.named_above(self, {**rec, "resourceType": rt.id}):
+        # (without limits, what it is under is read only where that can say something)
+        for up in limitsmod.named_above(self, {**rec, "resourceType": rt.id}) if reach.limited_somewhere() else [owner] if owner and not scope else []:
             there = self.resolve_record(up)[0]
             if there is None and not scope and (reach.hides(up.partition("/")[0]) if up == owner and not rt.members else reach.limited_somewhere()):
                 return up

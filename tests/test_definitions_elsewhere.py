@@ -14,7 +14,7 @@ import pytest
 
 import defs
 from conftest import M, set_access
-from nova import mcp
+from nova import limits, mcp
 from nova import connectors as conn
 from nova import pack as packmod
 from nova.agents.runner import AgentRunner, Refused
@@ -248,6 +248,16 @@ def test_who_takes_a_way_out_of_a_workflow_is_what_another_process_approved(two)
     set_access(line, "kit-inspect", exits={"inspected": ["kit-lead"]}, by="lee", approved_by="kai")
     served.sync_modules()
     assert served.exit_groups("kit-inspect", "inspected") == ["kit-lead"]
+
+
+def test_the_first_limit_that_another_process_sets_holds_here(two):
+    """Where nobody has ever set one none is looked for (``limits.ever``): that somebody has is told to every process with it."""
+    served, line = two
+    ref = night_crew(line)
+    assert not served.kept_from(M(served, "dale"), ref) and not limits.ever(served)
+    line.write_limit(M(line, "lee"), ref, limits.SEE, ["lee"], [])
+    served.sync_modules()
+    assert served.kept_from(M(served, "dale"), ref) and not served.kept_from(M(served, "lee"), ref)
 
 
 def test_a_write_goes_by_the_definitions_its_own_transaction_sees(two):

@@ -12,6 +12,7 @@ from nova import acting, approved, limits, permission_lines, permissions, specif
 from nova.access_edit import ACTIONS
 from nova.hub import Conflict, Denied, Invalid, NotFound
 from nova.limits import CHANGE, SEE
+from nova.reach import Reach
 from nova.setup_space import SETUP_REF
 
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova"}
@@ -583,3 +584,74 @@ def test_a_group_on_a_limit_that_keeps_the_giver_out_waits_for_a_second_policy_o
     assert "document-author" in h.beyond_roles(rana)
     h.lift_limit(M(h, "sam"), at["top"], CHANGE)
     assert "document-author" not in h.beyond_roles(rana)
+
+
+def asked_of_limits(mp) -> list:
+    """From now on: each time something is looked up to answer for limits, whether there is any, what a row says or what one is kept under."""
+    asked = []
+    for where, name in ((limits, "_any_of"), (limits, "_row"), (Reach, "_limits_of")):
+        mp.setattr(where, name, lambda *a, _was=getattr(where, name), _name=name: (asked.append((_name, *a[1:])), _was(*a))[1])
+    return asked
+
+
+def test_where_nobody_ever_set_a_limit_nothing_is_asked_of_any(yard):
+    """Neither by who reads nor by who writes; from the first one on they are looked for."""
+    h, at = yard
+    sam, jo = M(h, "sam"), M(h, "jo")
+    with pytest.MonkeyPatch.context() as mp:
+        asked = asked_of_limits(mp)
+        assert h.read_record(jo, at["top"]) and h.search_records(jo, "Document") and h.count_records(jo, "Document") and h.may(sam, "edit", at["top"]) and asked == []
+        mp.setattr(h, "resolve_record", lambda up: pytest.fail(f"it read {up}"))
+        assert h._shut_to(sam, h.record_type("Document"), h.records.read(*at["deep"].split("/"))) is None
+        mp.undo()
+        asked = asked_of_limits(mp)
+        doc(h, "sam", "Zephyr beside it", at["level 1"])
+        h.update_record(sam, at["top"], {"title": "Zephyr at the very top"})
+        assert h.those(sam, "edit", h.records.search("Document", limit=None))
+        assert asked == []
+        h.set_limit(sam, at["top"], SEE, people=["sam"])
+        assert h.kept_from(jo, at["top"]) and asked
+
+
+def test_a_limit_that_came_by_another_way_is_found_as_nova_opens(yard):
+    h, at = yard
+    h.set_limit(M(h, "sam"), at["top"], SEE, people=["sam"])
+    h.db.set_setting(limits.EVER, False)
+    h.__dict__.pop("_limit_set", None)
+    h._defs_reset()
+    assert "says no" in h.limit_marks_problems()[0]
+    h._scopes_ready()   # as it opens
+    assert h.limit_marks_problems() == []
+    assert h.db.get_setting(limits.EVER) is True and h.kept_from(M(h, "jo"), at["top"])
+    h.lift_limit(M(h, "sam"), at["top"], SEE)
+    h._scopes_ready()
+    assert h.db.get_setting(limits.EVER) is True and not h.kept_from(M(h, "jo"), at["top"])
+
+
+def test_many_records_are_not_asked_one_by_one_once_every_limit_is_lifted(yard):
+    h, at = yard
+    h.set_limit(M(h, "sam"), at["top"], SEE, people=["sam"])
+    h.lift_limit(M(h, "sam"), at["top"], SEE)
+    with pytest.MonkeyPatch.context() as mp:
+        asked, reach = asked_of_limits(mp), h.reach(M(h, "jo"))
+        assert not any(reach.keeps_from(r) or reach.change_kept_from(r) for r in at.values())
+        assert len({a for a in asked if a[0] == "_limits_of"}) == 1 and len({*asked}) == 3, asked   # one row, and one look for each kind
+
+
+def test_one_record_is_opened_without_reading_every_limit_the_member_is_on(yard):
+    """What its own row says is all that is asked: neither whether anything else is limited, nor what else they may open."""
+    h, at = yard
+    h.set_limit(M(h, "sam"), at["level 1"], SEE, people=["sam", "jo"])
+    h.set_limit(M(h, "sam"), at["deep"], SEE, people=["sam"])
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(limits, "open_to", lambda *a: pytest.fail("it read them all"))
+        assert h.read_record(M(h, "sam"), at["deep"])
+        mp.setattr(limits, "_any_of", lambda *a: pytest.fail("it looked whether anything is limited"))
+        assert h.may(M(h, "jo"), "view", at["level 1"]) and h.may(M(h, "sam"), "edit", at["top"]) and h.kept_from(M(h, "jo"), at["deep"])
+
+
+def test_novas_own_automation_is_kept_from_nothing(yard):
+    h, at = yard
+    h.set_limit(M(h, "sam"), at["deep"], SEE, people=["sam"])
+    assert at["deep"] in {ref(r) for r in h.search_records(NOVA, "Document", limit=None)} and h.reach_filter(NOVA, ["Document"]) is None
+    assert not h.kept_from(NOVA, at["deep"]) and h.count_records(NOVA, "Document") == h.count_records(M(h, "sam"), "Document")
