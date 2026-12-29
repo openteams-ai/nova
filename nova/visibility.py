@@ -263,10 +263,9 @@ def _pictures_told(hub, member: dict | None, rt, rec: dict) -> dict:
 
 def rows_where(hub, types: dict) -> dict | None:
     """The database condition of the records of ``types`` (id to type) that hold rows one of their readers may be handed them without, or
-    pictures on a view; None when no type has such a field and the organization keeps no pictures."""
-    from .pictures import PICTURE
+    pictures on a view; None when no type has such a field and no view shows a picture."""
     some = [{"type": t, "$or": [{f"data.{f['path']}": {"$nin": [None, [], {}]}} for f in fs]} for t, rt in types.items() if (fs := _noted(rt))] \
-        + [{"type": t, "data.widgets.kind": "picture"} for t, rt in types.items() if _is_view(rt) and hub.concrete([PICTURE])]
+        + [{"type": t, "data.widgets.kind": "picture"} for t, rt in types.items() if _is_view(rt) and hub.a_view_has_a_picture()]
     return {"$or": some} if some else None
 
 
