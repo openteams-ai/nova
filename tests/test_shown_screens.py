@@ -3,6 +3,7 @@ of whoever finished it when they are there, else as one piece of work of one nam
 
 Walked on the invented boatyard of ``gates_yard``, as ``test_screens_on_moves.py`` is."""
 import json
+import re
 
 import pytest
 
@@ -14,7 +15,7 @@ from nova.workflows import DefinitionError
 from test_gates_asked import do as gates_do
 from test_gates_asked import stored, the_item, use, version
 from test_screens_on_moves import BIG, BIG_OFF, SIGN_OFF, dialog, flow, job, names, opened, parsed, refused, the_yard, to_checking, view
-from test_web import call, server, token  # noqa: F401 - server is a fixture
+from test_web import call, follow, server, token  # noqa: F401 - server is a fixture
 
 LESSONS = {"id": "yard-lessons", "title": "Lessons", "tab": [{"label": "Time", "fields": ["hours", "slip_note"]}, {"label": "Boat", "fields": ["paint", "rate"]}]}
 BIG_LESSONS = {"id": "yard-big-lessons", "title": "Big lessons", "tab": [{"fields": ["helpers"]}]}
@@ -340,6 +341,18 @@ def test_closed_and_opened_again_it_holds_what_was_typed_and_only_that(hub, serv
         "_dialog": "1", "record:hours": "6", "record:paint": "blue", "_record_version": version(hub, ref)})
     assert code == 303, page
     assert (stored(hub, ref)["hours"], stored(hub, ref)["paint"]) == (6, "blue") and told(hub, ref) == []
+
+
+def test_the_record_says_which_screen_waits_and_its_button_opens_it(hub, server):  # noqa: F811
+    ref = to_working(hub)
+    finish(hub, "bo", ref)
+    iid = asked(hub, ref)[0]["id"]
+    code, page = follow(server, f"/records/{ref}", token(hub, "mel"))
+    assert code == 200, page
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    assert "Yours: Fill in Lessons" in " ".join(re.sub(r"<[^>]+>", "", strip).split()) and f'/items/{iid}/answer' in strip
+    assert ">Fill it in…</a>" in strip and ">Save…</a>" not in strip   # it opens the screen: nothing is saved yet
+    assert "A screen to fill in" not in strip and "To fill in" not in strip   # no place of the record's
 
 
 @pytest.mark.integration   # a browser

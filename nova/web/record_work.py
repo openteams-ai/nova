@@ -26,6 +26,7 @@ import urllib.parse
 from .. import clock
 from .. import schema
 from .. import scratch as pad
+from .. import shown as shownmod
 from .. import visibility
 from ..engine import notice_workflows
 from ..visibility import Viewer
@@ -343,7 +344,10 @@ class RecordWork:
                          f'nothing of it starts or goes on for this {e(self._lower(rt.label))} now.</p></div>')
         for run, wf in self.own_runs(me, ref):
             here = next((x for x in wf.shape["states"] if x["id"] == run.get("at")), None)
-            if here and rt is not None and wf.id not in hub.own_workflows(rt):
+            asks = shownmod.is_shown(run)   # a screen an automation asks for: one thing to do, said by its own name, and no place of the record's
+            if asks:
+                pass
+            elif here and rt is not None and wf.id not in hub.own_workflows(rt):
                 # work about the record, not its own (a triage, a draft of notes): where it is stays apart from the
                 # record's status, which only the type's own workflow says
                 status.append(f'<span class="rs-item" title="{e(wf.title)}"><span class="muted">{e(wf.title)}:</span> '
@@ -398,6 +402,7 @@ class RecordWork:
                 except KeyError:
                     step = None
             visible = bool(live and step and self.may_see_item(me, item, run))
+            named = (item["title"] if asks else step.title) if visible else ""   # (its step is named the same for every screen)
             if live and item["status"] == "waiting":
                 wait = self._open_wait(run, wf)
                 # the engine's words: "waiting: <a wait step>", "waiting until <when>", "waiting on 2 of 3"
@@ -414,7 +419,7 @@ class RecordWork:
                 if visible:
                     stuck.append(self._wait_records_html(me, run, wait))
             elif live:
-                where = (f"<b>{e(step.title)}</b>" if visible else
+                where = (f"<b>{e(named)}</b>" if visible else
                          '<span class="muted">a step you may not see</span>')
                 may_do = eng.eligibility(me, item)[0] if visible else False
                 work = hub.agent_work_state(item) if visible else None
@@ -461,7 +466,9 @@ class RecordWork:
                                 # one a gate keeps shut for now is greyed the same way; one that is never the reader's is said once, in words
                                 shut = [(b, b["shut"]) for b in w["buttons"] if b.get("shut")] + [(b, x) for b, x in shut if not b.get("shut")]
                                 drawn = {b["outcome"] for b in w["buttons"]}
-                                acts.append({"title": step.title, "own": own,  # own: it walks the record's own status (its moves are the record's)
+                                if asks:   # its button opens the screen: that saves it
+                                    w["buttons"] = [{**b, "label": "Fill it in"} for b in w["buttons"]]
+                                acts.append({"title": named, "own": own,  # own: it walks the record's own status (its moves are the record's)
                                        "about": w["about"],
                                        "shut": [(b["label"], why) for b, why in shut],  # in sight, greyed, each with why
                                        "not_yours": [words for o, words in w["gates"] if o not in drawn],
