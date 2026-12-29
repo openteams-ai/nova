@@ -9,10 +9,10 @@ from __future__ import annotations
 import re
 
 from . import defaults, definitions, expr, person_paths, pictures, query, remarks, schema
+from .places_told import CONDITIONS
 from .workflows import DefinitionError
 
 MAX_BYTES = 256 * 1024
-CONDITIONS = ("where", "sections_where", "done")   # the keys of a widget, and of what is in one, whose text is a condition
 RECORD_PAGE = re.compile(r"/(records/[^/]+/[^/?#]+|team/[^/?#]+|[A-Za-z][A-Za-z0-9]{0,7}-[0-9]+)([/?#].*)?")   # a page of one record
 ASKS = ("key", "place", "owned_by", "assignee", "reporter", "id")   # what every record may be asked by that only one organization's record answers
 

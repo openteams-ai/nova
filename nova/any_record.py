@@ -42,7 +42,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from functools import partial
 
-from . import clock, expr, query, schema
+from . import clock, expr, places_told, query, schema
 from .person_paths import BY_NAME as PEOPLE, EVERY, in_database
 from .views_query import NoPlace, named_refs, places_of, under_problem
 
@@ -388,6 +388,8 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
         if w.get("sort"):
             q.order = [(f"{w['sort']}.name" if w["sort"] in PEOPLE else w["sort"], bool(w.get("descending")), 0)]
         if w.get("query"):
+            if places_told.left(places_told.told(hub, member, "", {"query": w["query"]})):
+                raise NoPlace
             typed = query.parse(w["query"])
             q.ast = ("and", q.ast, typed.ast) if q.ast and typed.ast else q.ast or typed.ast
             q.types, q.text, q.order = [x for x in typed.types if _reads(hub, x[0], seen.kinds)], typed.text, q.order or typed.order   # (a calendar's own order)

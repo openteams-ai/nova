@@ -61,6 +61,7 @@ from typing import NamedTuple
 from . import expr
 from . import listing
 from . import owners
+from . import places_told
 from . import schema
 from . import views_query as vq
 from . import visibility
@@ -440,6 +441,8 @@ def place_of(hub, member, text: str, whole: bool = False) -> str:
     """The address of the one record ``text`` names (by its address, its key or its name) that ``member`` may open and that is
     not put aside; ``whole``: by all of its name, for a place that is kept and found again later. Raises ``listing._Bad``, in the
     same words for one they may not open as for one that is not there."""
+    if places_told.is_told(text):
+        raise listing._Bad(places_told.NO_PLACE)
     reader = listing._Reader(hub, member, SimpleNamespace(lifecycle=None),
                              {"type": "reference", "target": ["*"], "path": "folder", "label": "folder"}, "")
     return reader._record(text, listed=True, whole=whole)

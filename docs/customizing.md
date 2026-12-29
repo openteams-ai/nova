@@ -1300,6 +1300,19 @@ time for whoever looks.
 - **Limits.** A picture has at most 5 requests, and each gives at most 1,000 records or 1,000 groups; when there are more, the answer
   says so. A place may hold any number of records; one with more than 20,000 places below it (records that may hold others) is refused. The database works for at most `search_seconds` on each.
 
+#### A place you may not open
+
+A picture's Place, and the words after `under` and `in folder` in a query or in a view's condition, may name a space or a record that
+not everyone may open. Whoever may not open it reads *a place that is not open to you* there, with a few letters after it that tell
+nothing: in the picture and the view, their forms, History, versions and exports, over the API and in a chat. The rest of the text is as its
+writer wrote it.
+
+- **What they save has the place as it was,** if they leave those words as they are. They can't use them in another record.
+- **A search** by the place's name, key or address does not find the picture or the view for them.
+- **A name that no place has any more** is told in the same way, so an old name says nothing either.
+- **The title, and what the picture should show,** are its writer's words, for everyone who may open it: don't name there what others
+  may not know of.
+
 ### A picture of your data, and the drawing it is drawn with
 
 A type under the core's `Visualization` holds pictures. It says which records own them, and `here` in a picture's request is that

@@ -18,7 +18,7 @@ import copy
 import re
 from types import SimpleNamespace
 
-from . import defaults, definitions, pictures, remarks, schema, type_changes, views_access, who_changes
+from . import defaults, definitions, pictures, places_told, remarks, schema, type_changes, views_access, who_changes
 from . import views as viewmod
 from .authz import SCHEME_RELATIONS
 from .db import utcnow
@@ -295,12 +295,12 @@ class ViewRecordsMixin:
 
     def view_told(self, member: dict | None, vid: str, source: str) -> str:
         """A view's text, of any version, as the member is told it: a picture they may not open is there as one that is not open to them, with
-        neither its address nor its version (``pictures.told``)."""
+        neither its address nor its version (``pictures.told``), and so is a place that a condition or a query names (``places_told.told``)."""
         try:
             doc = remarks.raw(source)
         except remarks.TextError:
-            return source if "picture" not in source else ""
-        shown = pictures.told(self, member, vid, doc.get("widget"))
+            return source if not any(x in source.lower() for x in ("picture", "under", "folder")) else ""
+        shown = places_told.told(self, member, vid, pictures.told(self, member, vid, doc.get("widget")))
         return source if shown == doc.get("widget") else remarks.dumps({**doc, "widget": shown})
 
     def views_that_read(self, member: dict, gone: dict[str, list[dict]]) -> list[tuple[viewmod.View, list[str]]]:
@@ -439,8 +439,9 @@ class ViewRecordsMixin:
         address and stands in texts. (An ordinary record's own begins with a digit, which no view's does.)"""
         return data if not is_view_type(rt) or data.get("id") else {**data, "id": self.free_view_id(str(data.get("name") or ""))}
 
-    def view_problems(self, rec: dict) -> list[str]:
-        """What is wrong with a view's record, in words: what the text of it would be refused for, and a space that is none."""
+    def view_problems(self, rec: dict, member: dict | None = None) -> list[str]:
+        """What is wrong with a view's record, in words: what the text of it would be refused for, and a space that is none. ``member``: who
+        writes it, and is told of no place they may not open, where what is wrong stands beside one."""
         out, space = [], schema.ref_of(rec.get("space"))
         if space and space.partition("/")[0] not in self.space_types():
             out.append("space: a view belongs to a space, and that record is none")
@@ -467,6 +468,13 @@ class ViewRecordsMixin:
             out += [f"widget {i}: {pictures.NOT_OPEN} stays on its view as it is: put it elsewhere on the page or take it off, and change nothing else of it"
                     for i, w in enumerate(pictures.put_back(self, str(rec.get("id")), now.get("widgets"), rec["widgets"]), 1)
                     if isinstance(w, dict) and w.get("closed")]
+        if isinstance(rec.get("widgets"), list) and places_told.left(rec["widgets"]):
+            now = self.records.read(self.view_type(), str(rec.get("id"))) or {}
+            out += [f"widget {i}: {k}: this view names no such place that is not open to you: name one that you may open"
+                    for i, w in enumerate(places_told.put_back(self, str(rec.get("id")), now.get("widgets"), rec["widgets"]), 1)
+                    for k in dict.fromkeys(places_told.left(w))]
+        if member is not None:
+            rec = {**rec, "widgets": places_told.told(self, member, str(rec.get("id")), rec.get("widgets"))}
         text = text_of(str(rec.get("id") or "a-new-view"), rec)
         try:
             if space and not out:   # as it is written first, so that what is wrong is said of that

@@ -33,10 +33,11 @@ from dataclasses import dataclass, field as dfield
 from datetime import date
 from decimal import Decimal
 
-from . import clock, listing, owners, query, schema, visibility
+from . import clock, listing, owners, places_told, query, schema, visibility
 from . import views_query as vq
 from .finished import FINISHED
 from .person_paths import EVERY
+from .places_told import NO_PLACE
 from .query import QueryError, TooCostly
 
 HERE, EVERYWHERE = "here", "everywhere"
@@ -53,7 +54,6 @@ _TOTAL = re.compile(r"(sum|avg|min|max)\s*\(\s*([^()\s]+)\s*\)")
 RECORD = "record"
 KINDS = {"number": "number", "decimal": "number", "date": "date", "datetime": "time", "boolean": "yes or no"}
 UNSEEN = "A record you may not read"   # a record a reference names that the reader may not open: never its name, its key or its address
-NO_PLACE = "the place it is about is not there, or is not one you may open"   # gone, or closed to them: the same words, and it is not named
 BUILTIN = {RECORD: "Name", "key": "Key", "type": "Type", "state": "Status", "due": "Due", "finished": "Finished", "updated": "Updated"}
 
 
@@ -138,7 +138,7 @@ def parse(raw) -> list[Request]:
         place = str(r.get("place") or HERE).strip()
         if place.lower() in (HERE, EVERYWHERE):
             place = place.lower()
-        elif not PLACE.fullmatch(place):
+        elif not PLACE.fullmatch(place) and not places_told.is_told(place):   # (told so, it is a place they may not open: said when it is run)
             problems.append(f"{where}: its place is {HERE}, {EVERYWHERE}, or a record by its key or its address")
         got = {}
         for key, most in (("columns", MAX_COLUMNS), ("by", MAX_BY), ("totals", MAX_TOTALS)):

@@ -9488,7 +9488,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if problem:
                 problems.append(problem)
         if is_view_type(rt) and not problems:
-            problems += self.view_problems(rec)
+            problems += self.view_problems(rec, member)
         if rt.is_a("Restriction") and not problems:
             problems += self.restrictions.problems(rt, rec)
         if rt.is_a(pictures.PICTURE) and not problems and member and not getattr(self, "_upgrading", False):

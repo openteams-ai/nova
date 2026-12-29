@@ -677,6 +677,9 @@ def named_refs(hub, member, f: dict, text: str) -> list[str]:
 class NoPlace(ValueError):
     """What is asked anywhere under a place can't be worked out for the reader: why, in words that name no place."""
 
+    def __init__(self, words: str = "the place it asks for isn't there, or isn't open to you"):
+        super().__init__(words)
+
 
 def places_of(hub, member, right, targets, fixed: dict | None = None) -> frozenset[str]:
     """The places at and anywhere below what the right side of ``under`` names (a key, a title or an address, several of them,
@@ -694,7 +697,7 @@ def places_of(hub, member, right, targets, fixed: dict | None = None) -> frozens
         from .owners import MAX_PLACES
         raise NoPlace(f"there are more than {MAX_PLACES} places under the one it asks for: ask for one further down")
     if not got:
-        raise NoPlace("the place it asks for isn't there, or isn't open to you")
+        raise NoPlace
     return got
 
 

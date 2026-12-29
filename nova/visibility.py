@@ -165,6 +165,7 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
     # asked of the record whole: the field that names its scope may be one the member's data class hides
     if reach.keeps_from(rec):
         return reach.stub(rec)
+    out = _places_told(hub, member, rt, out)
     return _pictures_told(hub, member, rt, _open_rows(hub, member, rt, without_limited(hub, rt, out, reach), reach))
 
 
@@ -208,11 +209,13 @@ def limited_put_back(hub, member: dict | None, rt, before: dict, after: dict) ->
 
 
 def _referring(rt) -> list[tuple[str, dict]]:
-    """Where a record of the type refers to others: the path of each value that holds a reference, or lists of them however deep, with its field."""
-    out = {}
+    """Where a record of the type refers to others: the path of each value that holds a reference, or lists of them however deep, with its field.
+    Not what a picture asks for: the place each request names is told, and the request is there (:func:`_places_told`)."""
+    from . import places_told
+    out, apart = {}, places_told.held_in(rt)
     for f in sorted((f for f in rt.fields if f["type"] in ("table", "reference")), key=lambda f: f["type"] != "table"):
         path = f["path"].split(".")[0] if f.get("with") else f["path"].partition(".*")[0]
-        if not any(path == p or path.startswith(f"{p}.") for p in out):
+        if path != apart and not any(path == p or path.startswith(f"{p}.") for p in out):
             out[path] = f
     return list(out.items())
 
@@ -389,14 +392,23 @@ def _pictures_told(hub, member: dict | None, rt, rec: dict) -> dict:
     return {**rec, "widgets": pictures.told(hub, member, rec["id"], rec["widgets"])}
 
 
+def _places_told(hub, member: dict | None, rt, rec: dict) -> dict:
+    """The record of a picture or a view, with each place it names that the member may not open as one that is not open to them
+    (``places_told.told``)."""
+    from . import places_told
+    at = places_told.held_in(rt)
+    return {**rec, at: places_told.told(hub, member, str(rec.get("id") or ""), rec[at])} if at and rec.get(at) else rec
+
+
 _ID = re.compile(r"\b[0-9a-f]{8,}", re.I)   # a word that is a record's id, or begins one
 
 
 def less_of(rt, reach, text: str) -> list[str]:
     """The paths of the type's fields that hold what a reader may be handed a record without, where a search for ``text`` may find it by that:
-    what only a workflow writes (:func:`_open_rows`), and, where anything is limited, every table and, for a text with an id, every reference
-    (:func:`without_limited`)."""
-    some = [f["path"] for f in _noted(rt)]
+    what only a workflow writes (:func:`_open_rows`), what a picture asks for and a view lists, which may name a place (:func:`_places_told`),
+    and, where anything is limited, every table and, for a text with an id, every reference (:func:`without_limited`)."""
+    from . import places_told
+    some = [f["path"] for f in _noted(rt)] + ([at] if (at := places_told.held_in(rt)) else [])
     if rt is not None and reach.limited_somewhere():
         some += [path for path, f in _referring(rt) if f["type"] == "table" or _ID.search(text)]
     return list(dict.fromkeys(some))
@@ -415,7 +427,7 @@ def rows_whole(paths: list[str], rec: dict, shown: dict) -> bool:
 
 def rows_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> dict:
     """``after`` as a member sends it who was handed the record without some rows (:func:`_open_rows`): a field that is as they were
-    given it is as it was stored. A picture on a view that was not open to them is there as it was."""
+    given it is as it was stored. A picture on a view that was not open to them is there as it was, and so is a place that a picture or a view names."""
     for f in [] if _sees_all(member) else _noted(rt):
         was, sent = schema.first(before, f["path"]), schema.first(after, f["path"])
         if was and sent != was and (sent or None) == (without_closed(hub, member, f, was, None)[0] or None):
@@ -423,6 +435,9 @@ def rows_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> di
     if _is_view(rt):
         from . import pictures
         after = {**after, "widgets": pictures.put_back(hub, before["id"], before.get("widgets"), after.get("widgets"))} if after.get("widgets") else after
+    from . import places_told
+    if (at := places_told.held_in(rt)) and after.get(at):
+        after = {**after, at: places_told.put_back(hub, before["id"], before.get(at), after[at])}
     return after
 
 

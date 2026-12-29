@@ -154,7 +154,7 @@ and who approves the code of a drawing, is in
   pictures are as private as the space.
 - **What it draws.** Everything in its space, at any depth, that whoever looks may read. For another place, choose it in the **Place** of a
   line of its data: one of the spaces you may open, any record by its key, or everywhere. Someone who may not open that place is told so,
-  and not which it is.
+  and not which it is: its Details, its form and its History [say in its stead](customizing.md#a-place-you-may-not-open) that it is not open to them.
 - **Moved to another space,** it draws what that one holds.
 - **Listed by another space,** it still draws what its own holds, and that space may
   [show it as a tab](customizing.md#a-picture-of-your-data-and-the-drawing-it-is-drawn-with).

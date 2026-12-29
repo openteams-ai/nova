@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import data_request, drawings, schema, visibility
+from . import data_request, drawings, places_told, schema, visibility
 from .data_request import Answer, Request, RequestError
 
 PICTURE = "Visualization"
@@ -122,6 +122,8 @@ def at_version(hub, member: dict, ref: str, version: int | None, space: str | No
     now, rt = hub.read_record(member, ref), hub.record_type(ref.partition("/")[0])
     hidden = {f["path"] for f in visibility.hidden_fields(hub, member, rt)}
     kept = {k: then[k] for k in ("title", *DRAWN_FROM) if then.get(k) not in (None, "", []) and k not in hidden}
+    if "data" in kept:
+        kept["data"] = places_told.told(hub, member, now["id"], kept["data"])
     return {**{k: v for k, v in now.items() if k not in ("title", *DRAWN_FROM)}, **kept}
 
 
@@ -208,7 +210,7 @@ def problems(hub, member: dict, rt, rec: dict, before: dict | None = None) -> li
     if before is not None and all(rec.get(k) == before.get(k) for k in DRAWN_FROM):
         return []
     try:
-        asked = requests(rec)
+        asked = requests({**rec, "data": places_told.told(hub, member, str(rec.get("id") or ""), rec.get("data"))})   # what is wrong is said to them
     except RequestError as exc:
         return exc.problems
     out, columns = [], {}
