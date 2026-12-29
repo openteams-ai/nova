@@ -2568,6 +2568,11 @@ def _panel(page):
     return m.group(0) if m else ""
 
 
+def _more(page: str) -> str:
+    """A record page's "…" menu: what is done now and then, and what sets the record aside."""
+    return page.split('class="menu-pop rec-menu"', 1)[1].split("</details>", 1)[0]
+
+
 def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     """A visit's page leads with the work walking it: its state, the step it is at and who holds it, beside the
     title; the customer's chart lists the same work, linked to the visit's page. The status and moves are in words,
@@ -2576,11 +2581,12 @@ def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     visit = next(r for r in run["refs"] if r.startswith("Visit/"))
     page = call(server, "GET", f"/records/{visit}", token(hub, "amara"))[1]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    assert "Note being drafted" in strip and "Draft the note" in strip and "Move to" not in page  # words, not codes
+    assert "Note being drafted" in strip and "Draft the note" in strip and "Move to" not in page.replace(_more(page), "")  # words, not codes
     assert 'id="work"' in page and 'href="/runs/' not in page and "Open work" not in strip  # its work is above
     # being documented: its workflow waits on no pause now, so the page offers none (only its workflow moves it)
     assert ">Customer stepped out<" not in strip
-    assert "View workflow" in strip and f'{addr(hub, visit)}/workflow" data-modal' in strip
+    assert f'href="{addr(hub, visit)}/workflow" data-modal>View workflow</a>' in _more(page)      # its own link is in the menu
+    assert f'href="{addr(hub, visit)}/workflow" data-modal' in strip                              # and each stage opens it too
     status, modal = call(server, "GET", f"/records/{visit}/workflow", token(hub, "amara"))
     assert status == 200 and "data-modal-body" in modal
     drawn, = graphs_in(modal)
@@ -2632,10 +2638,11 @@ def test_only_a_member_who_may_move_a_record_sees_its_moves(hub, server):
             continue
         may = hub.may_write(M(hub, mid), "Visit")
         strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-        assert ('class="wfs-do"' in strip) is may, mid  # the buttons are for who may move it
-        assert "View workflow" in strip, mid  # the drawing is for everyone who reads the record
+        assert 'class="wfs-do"' not in strip and "Nothing is waiting for you." in strip, mid  # an agent has its step, and no other way goes on
+        assert (f'action="{addr(hub, visit)}/move"' in _more(page)) is may, mid  # what sets it aside is for who may move it
+        assert ">View workflow</a>" in _more(page), mid  # the drawing is for everyone who reads the record
         seen.add(may)
-    assert True in seen
+    assert seen == {True, False}
 
 
 def test_the_front_desk_sees_no_step_of_a_branch_it_may_not_read(hub, server):

@@ -95,25 +95,34 @@ def _crate(hub, **more):
     return ref, item_for(hub, run, "look")
 
 
+def _asked(hub, ref):
+    return {"me": M(hub, "amara"), "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)
+
+
 def _strip(hub, ref):
-    page = str(App(hub, dev=False).page_record({"me": M(hub, "amara"), "query": {}, "path": f"/records/{ref}"},
-                                               *ref.split("/", 1)))
+    page = str(App(hub, dev=False).page_record(*_asked(hub, ref)))
     return page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
 
 
+def _refused(hub, ref):
+    """What the dialog "What I can't do here, and why" lists, from the page's "…" menu."""
+    page = str(App(hub, dev=False).page_not_allowed(*_asked(hub, ref)))
+    return page.split("data-modal-body", 1)[1].split("</ul>", 1)[0]
+
+
 def test_a_way_on_is_offered_though_the_record_refuses_another_move_to_the_same_state_for_a_person(hub):
-    """The record's own Scrap is only its workflow's: the list of what may not be done says so. The workflow's Scrap it
-    edge to the same state is its own move, and is offered, with no refusal in the step's words."""
+    """The record's own Scrap is only its workflow's. The workflow's Scrap it edge to the same state is its own move, and is
+    offered, with no refusal in the strip nor in the list of what may not be done."""
     ref, iid = _crate(hub)
     screen = hub.transition_screen(M(hub, "amara"), ref)
     assert "only its workflow moves it to scrapped" in {m["why"] for m in screen["may_not"]}  # the other move is refused
     strip = _strip(hub, ref)
     for outcome in ("ship", "scrap"):
         assert f'href="/items/{iid}/answer?outcome={outcome}' in strip, outcome
-    assert "only its workflow moves it to" not in strip.replace("only its workflow moves it to returned", "")
-    assert "release it first" not in strip
-    # the quiet list drops a refusal whose state a shown button reaches (Ship, Scrap), and keeps the other (no button reaches Returned)
-    assert "only its workflow moves it to returned" in strip
+    assert "only its workflow moves it to" not in strip and "release it first" not in strip
+    # the list drops a refusal whose state a shown button reaches (Ship, Scrap), and keeps the other (no button reaches Returned)
+    refused = _refused(hub, ref)
+    assert "only its workflow moves it to returned" in refused and refused.count("only its workflow moves it to") == 1
 
 
 def test_a_way_on_whose_own_move_the_record_s_checks_refuse_is_left_out_and_the_strip_says_why(hub):
@@ -122,6 +131,7 @@ def test_a_way_on_whose_own_move_the_record_s_checks_refuse_is_left_out_and_the_
     assert f'href="/items/{iid}/answer?outcome=ship' not in strip   # shipping is refused by its check: not offered
     assert "Ship it: " in strip and "it is held: release it first." in strip   # the strip says why, as the move's checks do
     assert f'href="/items/{iid}/answer?outcome=scrap' in strip      # scrapping is not: still offered
-    assert "only its workflow moves it to scrapped" not in strip and "only its workflow moves it to shipped" not in strip
+    for said in (strip, _refused(hub, ref)):
+        assert "only its workflow moves it to scrapped" not in said and "only its workflow moves it to shipped" not in said
     hub.update_record(M(hub, "amara"), ref, {"hold": ""})
     assert f'href="/items/{iid}/answer?outcome=ship' in _strip(hub, ref)
