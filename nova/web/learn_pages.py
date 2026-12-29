@@ -31,8 +31,8 @@ class LearnPages:
             return '<ul class="lessons">' + "".join(
                 f'<li class="card"><h2><a href="/learn/{e(x.id)}">{e(x.title)}</a>{" <span class=\'loz done\'>Finished</span>" if x.id in done else ""}'
                 f'</h2><p>{e(x.summary)} <span class="muted">About {x.minutes} minutes.</span></p></li>' for x in those) + "</ul>"
-        return self.layout(req, "Learn Nova", '<p>Each lesson shows Nova\'s own pages with invented work in them, and you do the steps there. '
-                           'Nothing you do in a lesson is kept, and only you see which ones you finished.</p>'
+        return self.layout(req, "Learn Nova", '<p>Each lesson shows Nova\'s own pages with invented work in them, and you do the steps there, '
+                           'or press Play to watch it. Nothing you do in a lesson is kept, and only you see which ones you finished.</p>'
                            + cards(mine) + ('<h2>More</h2><p class="muted">What people in other groups do here.</p>' + cards(more) if more else ""))
 
     def lesson_offer(self, me: dict) -> str:
@@ -75,10 +75,11 @@ class LearnPages:
                 f'<div class="lesson-acts"><button type="button" id="lesson-back">Back</button>'
                 f'<button type="button" id="lesson-show">Show me</button>'
                 f'<button type="button" class="primary" id="lesson-next" hidden>Next</button>'
+                f'<button type="button" id="lesson-play">Play</button>'
                 f'<span id="lesson-after" hidden><a class="btn primary" href="/learn">More lessons</a>'
                 f'<button type="button" id="lesson-again">Start again</button></span>'
                 f'<a class="btn subtle" id="lesson-leave" href="/learn">Leave</a></div></header>'
-                f'<main id="lesson-stage" data-frame="{e(lesson_player.frame_path())}"></main>'
+                f'<main id="lesson-stage" data-frame="{e(lesson_player.frame_path())}" data-pace="{lesson_player.PACE}"></main>'
                 f'<script type="application/json" id="lesson-given">{lesson_player.as_data(given)}</script>'
                 f'<script src="{lesson_player.SCRIPT_PATH}"></script></body></html>')
         return viewport.around(page, prefixmod.taken(req["headers"]))

@@ -789,7 +789,7 @@ agent's seat in an open file, `office_pages.py` the pages, `coolpass.py` the way
 
 **Learn Nova**, in everyone's own menu, has three lessons about document control where the module is installed: write a document and
 send it for review, approve a document or return it, and read a document and sign it. Each shows Nova's own pages with invented
-people and documents in them, lights up what to press, and waits for the person to do it. It all happens in their browser: no
+people and documents in them, lights up what to press, and waits for the person to do it; **Play** runs it by itself, as a video, until they press something. It all happens in their browser: no
 document, signature, notice or history is made in the organization. Whoever may create a document, approve one or sign their
 reading has that lesson near the top; the others are under **More**. An organization that leaves `dms-training` out has no lesson
 about it.

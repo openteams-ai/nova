@@ -6,7 +6,8 @@
   ``fetch`` and a storage of its own: a page it goes to is asked of the player, and what it fetches is answered from what was kept. The frame
   is as sealed as the one that draws pictures (``viewport.py``), but runs only what Nova wrote.
 - **The player** (``PLAYER_JS``, on ``/learn/<lesson>``) says what to do, puts the page the step is on in the frame, and goes on when
-  the frame says the step was done.
+  the frame says the step was done. It waits for the person at each step; "Play" does the steps by itself, each once its words can be read
+  (``PACE``), until the person presses something.
 - **The hands** (``HANDS_JS``) find what a step points at and do it. The frame uses them ("Show me"), and so does the script
   that records a lesson, so a lesson is recorded by what plays it.
 
@@ -14,10 +15,10 @@ What passes between the player and the frame, each way, is plain data marked ``n
 
 - to the frame: ``page`` (once: its address and html, with the ``answers`` kept for it, the steps done on it ``before``, and what the
   page script ``kept`` so far),
-  ``step`` (the one to light), ``show`` (do it for them) and ``again`` (light it up once more);
+  ``step`` (the one to light; ``quiet``: without the focus, as nobody is about to do it), ``show`` (do it for them) and ``again`` (light it up once more);
 - from it: ``ready`` (waiting for its page), ``drawn``, ``lit``, ``skip`` (an ``if_shown`` step that is not on the page), ``did``, ``go``
-  (the page went to an address), ``elsewhere`` (pressed beside it) and ``lost`` (what the step points at is not there), and ``keep``
-  (what the page script keeps in the browser).
+  (the page went to an address), ``touched`` (the person pressed something, wherever), ``elsewhere`` (pressed beside it), ``lost`` (what
+  the step points at is not there), and ``keep`` (what the page script keeps in the browser).
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ from .viewport import _source
 
 FRAME_AT = "/static/lesson/"        # and the frame's digest: a browser keeps it for as long as Nova's own files are the same
 SCRIPT_PATH = "/static/lesson.js"
+PACE = 300   # how long "Play" leaves a step's words up, in milliseconds a word (and four words more, to find the place)
 
 HANDS_JS = r"""
 var NovaHands = (function () {
@@ -213,7 +215,7 @@ FRAME_JS = r"""
     var el = hands.find(at);
     return el || Date.now() > until ? Promise.resolve(el) : soon(50).then(function () { return wait(at, until); });
   }
-  function look(next) {
+  function look(next, quiet) {
     var turn = ++looking;
     step = next; open = false;
     dark();
@@ -223,7 +225,7 @@ FRAME_JS = r"""
       if (turn !== looking) return;
       if (!el) { say("lost", { step: step.n }); return; }
       light(el);
-      if (step["do"] !== "read" && el.getAttribute("role") !== "option") el.focus({ preventScroll: true });
+      if (step["do"] !== "read" && !quiet && el.getAttribute("role") !== "option") el.focus({ preventScroll: true });
       inSight(el);   // (once it has the focus: a box may open for that, and be larger)
       say("lit", { step: step.n });
       stay(turn);
@@ -271,12 +273,12 @@ FRAME_JS = r"""
     return !!lit && el instanceof Element && (lit.contains(el) || !!lit.labels && [].some.call(lit.labels, function (l) { return l.contains(el); }));
   }
   function onlyLit(ev) {
-    if (!ev.isTrusted || acting) return;
+    if (!ev.isTrusted) return;
     var press = step && step["do"] === "press", at = step && step.n;
     if (ev.type === "mousedown") began = at;
     else if (ev.detail > 0 && began !== null && began !== at) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }   // it did the step before
     if (open && ev.target.form && ev.detail === 0) return;   // the browser's own press of a form's button, for Enter in a field
-    if (open || !within(ev.target)) { if (ev.type === "click") elsewhere(ev); else { ev.preventDefault(); ev.stopImmediatePropagation(); } return; }
+    if (open || acting || !within(ev.target)) { if (ev.type === "click") elsewhere(ev); else { ev.preventDefault(); ev.stopImmediatePropagation(); } return; }
     if (step["do"] === "file" && ev.type === "click") {   // the browser does not ask for a file of theirs
       ev.preventDefault();
       acting = true;
@@ -285,6 +287,9 @@ FRAME_JS = r"""
     }
     if (press && (ev.type === "click" || lit.getAttribute("role") === "option")) setTimeout(did, 0);
   }
+  ["pointerdown", "keydown"].forEach(function (kind) {   // (Tab and the like only look around)
+    window.addEventListener(kind, function (ev) { if (ev.isTrusted && !/^(?:Tab|Shift|Control|Alt|Meta)$/.test(ev.key)) say("touched"); }, true);
+  });
   window.addEventListener("click", onlyLit, true);
   window.addEventListener("mousedown", onlyLit, true);
   window.addEventListener("pointerdown", function (ev) { if (ev.isTrusted && !within(ev.target)) ev.stopImmediatePropagation(); }, true);
@@ -326,7 +331,7 @@ FRAME_JS = r"""
     if (m.page && !given) {
       draw(m);
       replay(m.before).then(function () { say("drawn", { title: document.title }); });
-    } else if (m.step) look(m.step);
+    } else if (m.step) look(m.step, m.quiet);
     else if (m.show) show();
   });
   say("ready");
@@ -344,6 +349,7 @@ PLAYER_JS = r"""// Plays the lesson the page holds (nova/web/lesson_player.py).
   var room = null, spare = null;   // the frame they see, and one made ready for the next page: {frame, warm, page, first, drawn, old}
   var did = false, gone = false;   // the step is done; its page went to another
   var over = false, lost = 0, kept = {};
+  var play = get("play"), playing = false, timer = 0, paused = false;   // paused: by the press that is being handled
 
   function post(it, what) { what.nova = "lesson"; it.frame.contentWindow.postMessage(what, "*"); }  // "*": the frame has no origin to name
   function make() {
@@ -378,13 +384,33 @@ PLAYER_JS = r"""// Plays the lesson the page holds (nova/web/lesson_player.py).
     light();
   }
   function light() {
-    if (steps[n]["do"] !== "read") room.frame.focus();
-    post(room, { step: steps[n] });
+    if (steps[n]["do"] !== "read" && !playing) room.frame.focus();
+    post(room, { step: steps[n], quiet: playing });
+  }
+  // "Play": the step does itself once its words can be read, until the person presses something
+  function itself() {
+    clearTimeout(timer);
+    if (!playing || stage.dataset.lit === undefined) return;
+    if (document.activeElement === document.body) play.focus();   // (it went with the page before)
+    timer = setTimeout(function () { if (steps[n]["do"] === "read") on(); else post(room, { show: true }); },
+      stage.dataset.pace * (steps[n].say.split(/\s+/).length + 4));
+  }
+  function run(go) {
+    playing = go;
+    play.textContent = go ? "Pause" : "Play";
+    aside.textContent = "";
+    itself();
+  }
+  function touched(ev) {
+    if (!playing || ev && (ev.target === play || /^(?:Tab|Shift|Control|Alt|Meta)$/.test(ev.key))) return;
+    run(false);
+    paused = true;
+    aside.textContent = "Paused. Do this step yourself, or press Play to go on.";
   }
   function at(k) {
     var step = steps[k], read = step["do"] === "read", real = steps.filter(function (s) { return !s.if_shown; });
     var stay = k === n + 1 && !gone && !!room && room.drawn && room.page === step.page;
-    n = k; did = gone = false;
+    n = k; did = gone = paused = false;
     delete stage.dataset.lit;
     said.textContent = step.say;
     aside.textContent = "";
@@ -393,7 +419,7 @@ PLAYER_JS = r"""// Plays the lesson the page holds (nova/web/lesson_player.py).
     show.hidden = read;
     next.hidden = !read;
     next.textContent = k === steps.length - 1 ? "Finish" : "Next";
-    if (read) next.focus();
+    if (read && !playing) next.focus();
     if (stay) light(); else load(k);
   }
   function on() {  // from a step that is done to the next one, once its page is there
@@ -402,11 +428,12 @@ PLAYER_JS = r"""// Plays the lesson the page holds (nova/web/lesson_player.py).
   }
   function finish() {
     over = true;
+    run(false);
     delete stage.dataset.lit;
     said.textContent = "That is the whole lesson. Nothing you did in it was kept.";
     count.textContent = "Done";
     aside.textContent = "";
-    back.hidden = show.hidden = next.hidden = true;
+    back.hidden = show.hidden = next.hidden = play.hidden = true;
     after.hidden = false;
     after.querySelector("a").focus();
     fetch(url(given.finished), { method: "POST", credentials: "same-origin" }).catch(function () { /* it is only not marked as done */ });
@@ -423,14 +450,17 @@ PLAYER_JS = r"""// Plays the lesson the page holds (nova/web/lesson_player.py).
     else if (m.say === "drawn") drawn(it, String(m.title));
     else if (m.say === "keep") kept = m.kept;
     else if (m.say === "go") { gone = true; if (did) on(); }
+    else if (m.say === "touched") touched();
+    else if (m.say === "elsewhere" && paused) paused = false;   // (the press that stopped it)
     else if (m.say === "elsewhere") aside.textContent = (steps[n]["do"] === "read" ? "Nothing to press there: press " + next.textContent + "."
       : "Not there: use the part that is lit.") + (/\s$/.test(aside.textContent) ? "" : "\u00a0");  // (read out again each time)
     else if (m.step !== n) return;
-    else if (m.say === "lit") stage.dataset.lit = n;   // (the page is there, and waits for the person)
+    else if (m.say === "lit") { stage.dataset.lit = n; itself(); }   // (the page is there, and waits for the person)
     else if (m.say === "did") { did = true; on(); }
     else if (m.say === "skip") at(n + 1);
     else if (m.say === "lost" && lost++ < 2) load(n);
     else if (m.say === "lost") {   // never seen: the pages are kept as Nova draws them (tests/test_lessons.py). Nobody is left standing
+      run(false);
       aside.textContent = "This step cannot be shown here. Press Next to go on.";
       gone = true;
       show.hidden = true;
@@ -442,9 +472,11 @@ PLAYER_JS = r"""// Plays the lesson the page holds (nova/web/lesson_player.py).
     while (k > 0 && steps[k].if_shown) k--;
     at(k);
   });
-  show.addEventListener("click", function () { if (room.drawn) post(room, { show: true }); });
+  show.addEventListener("click", function () { aside.textContent = ""; if (room.drawn) post(room, { show: true }); });
   next.addEventListener("click", on);
-  get("again").addEventListener("click", function () { over = false; after.hidden = true; back.hidden = false; at(0); });
+  play.addEventListener("click", function () { run(!playing); });
+  ["pointerdown", "keydown"].forEach(function (kind) { document.addEventListener(kind, touched, true); });
+  get("again").addEventListener("click", function () { over = false; after.hidden = true; back.hidden = play.hidden = false; at(0); });
   at(0);
 })();
 """

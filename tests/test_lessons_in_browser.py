@@ -186,3 +186,81 @@ def test_the_frame_reaches_nobody(hub, monkeypatch, sealed):
         while not out <= got() and time.monotonic() < end:   # the last of them may still be on its way
             person.run("fetch('/static/nova.svg').then(() => 1)")
         assert got() == out
+
+
+# ------------------------------------------------------------------------------------------------ Play
+SAID = ("window.said = [document.getElementById('lesson-say').textContent]; new MutationObserver(() => {"
+        " const now = document.getElementById('lesson-say').textContent; if (now !== said.at(-1)) said.push(now); })"
+        ".observe(document.getElementById('lesson-say'), { childList: true, subtree: true, characterData: true })")
+# the clock of the page over the frame, wound by hand for what takes a second or more: what waits, and for how long
+CLOCK = ("window.waiting = []; const soon = window.setTimeout; window.setTimeout = (what, ms) => ms < 1000 ? soon(what, ms) : waiting.push({ what, ms });"
+         " window.clearTimeout = (id) => { if (waiting[id - 1]) waiting[id - 1].what = null; }")
+PLAY = "document.getElementById('lesson-play')"
+WAITS = "waiting.filter((x) => x.what).map((x) => x.ms)"
+
+
+def press_play(person) -> None:
+    person.press(*person.run(f"(() => {{ const r = {PLAY}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"))
+
+
+@pytest.mark.parametrize("lid", ["find-your-way", "dms.write-and-send"])
+def test_play_runs_the_whole_lesson_with_its_words_as_captions(place, lid):
+    hub, it = place, learn.lesson(place, lid)
+    before = held(hub)
+    with taking(hub, lid, "amara") as person:
+        at = person.step()
+        person.run(SAID)
+        person.run("document.getElementById('lesson-stage').dataset.pace = 1")
+        press_play(person)
+        while at != "over":
+            at = person.step(at)
+        elsewhere = [s["say"] for s in it.steps if s.get("if_shown")]   # (a step for another window is asked for, and passed over)
+        said = [x for x in person.run("said") if x not in elsewhere]
+        assert said[:-1] == [s["say"] for s in it.steps if s["say"] not in elsewhere] and said[-1].startswith("That is the whole lesson")
+        assert [x for x in person.asked if x[0] != "GET"] == [("POST", f"/learn/{lid}/finished")]
+    assert held(hub) == before
+
+
+def test_play_leaves_the_words_up_as_long_as_it_takes_to_read_them_and_a_press_stops_it(hub):
+    with taking(hub, "find-your-way", "amara") as person:
+        first = person.step()
+        person.run(CLOCK)
+        press_play(person)
+        words = person.run("document.getElementById('lesson-say').textContent").split()
+        assert person.run(WAITS) == [300 * (len(words) + 4)] and person.run(PLAY + ".textContent") == "Pause"
+        person.press_in_frame("main h1")   # beside what is lit
+        person.run("new Promise((go) => (function look() { document.getElementById('lesson-aside').textContent ? go() : requestAnimationFrame(look); })())")
+        assert person.run(WAITS) == [] and person.run(PLAY + ".textContent") == "Play"
+        assert "Paused. Do this step yourself" in person.words() and "Not there" not in person.words()
+        assert person.run("document.getElementById('lesson-stage').dataset.lit") == first   # and it stands where it stood
+
+
+def test_play_and_pause_with_the_keyboard(hub):
+    with taking(hub, "do-a-piece-of-work", "amara") as person:
+        at = person.step()
+        person.run(CLOCK + f"; {PLAY}.focus()")
+        person.key("Enter")
+        for _ in ("a step to press", "a step to read"):
+            assert person.run(PLAY + ".textContent") == "Pause" and len(person.run(WAITS)) == 1
+            person.run("waiting.splice(0).find((x) => x.what).what()")   # the words were up long enough
+            at = person.step(at)
+            assert person.run("document.activeElement.id") == "lesson-play"   # the step does not take the focus from Pause
+        assert len(person.run(WAITS)) == 1
+        person.key("Enter")
+        assert person.run(PLAY + ".textContent") == "Play" and person.run(WAITS) == []
+
+
+def test_a_press_while_a_step_is_shown_goes_nowhere(hub):
+    it = learn.lesson(hub, "comment-and-mention")
+    typing = next(n for n, s in enumerate(it.steps) if s["do"] == "type")
+    with taking(hub, it.id, "amara") as person:
+        at = person.step()
+        while int(at) != typing:
+            person.run("(document.getElementById('lesson-show').hidden ? document.getElementById('lesson-next') : document.getElementById('lesson-show')).click()")
+            at = person.step(at)
+        person.run("window.went = []; window.addEventListener('message', (ev) => { if (ev.data.say === 'go') went.push(ev.data.to); });"
+                   " document.getElementById('lesson-show').click()")
+        person.inside("new Promise((go) => (function look() { document.querySelector('[data-lesson-here=again]') ? go() : requestAnimationFrame(look); })())")
+        person.press_in_frame(".rec-tabs a, [href*='tab=details']")
+        person.step(at)
+        assert person.run("went") == []
