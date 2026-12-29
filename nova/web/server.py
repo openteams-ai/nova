@@ -4314,7 +4314,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             return e(m["name"]) if m else words[kind]
         return e(self.human(subject)) if not self.ID_RE.search(subject) else ""
 
-    ACTION_WORDS = {
+    FEED_WORDS = {   # what somebody did, after their name in an activity feed
         "run.started": "started this work", "run.completed": "finished this work", "run.cancelled": "cancelled this work",
         "run.deadline_missed": "noted that this work missed its deadline",
         "run.moved_version": "moved this work to the version of its workflow in force", "action.ran": "did an automatic step",
@@ -4339,6 +4339,19 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         "record.rekeyed": "gave another key", "record.handed_over": "put on another workflow", "record.not_moved": "could not move", "record.kept_ours": "kept the text as it was changed here",
         "record.listed": "added to another space", "record.unlisted": "took out of another space",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
+        "run.stopped": "stopped this work", "step.withdrawn": "took back a step no longer needed",
+        "step.timed_out": "went on, as the time to wait was over",
+        "item.completed": "finished the work", "item.asked_again": "asked the agent to do the work again",
+        "item.model_used": "used a model for the work", "item.blocked": "noted that nobody free to do the work may see it",
+        "item.unstaffed": "noted that nobody can do the work", "gate.decided": "decided", "notice.closed": "closed a notice",
+        "agent.parts": "did the work in parts", "agent.internet": "looked on the internet",
+        "record.child": "made a record from this one", "record.assigned": "gave it to someone",
+        "record.stayed": "left it with who had it", "record.owner_changed": "changed its owner", "record.rekeyed": "gave it another key",
+        "screen.shown": "asked someone to fill in a screen", "mention.answered": "answered a mention",
+        "mention.notice_skipped": "did not tell who mentioned the agent, as they are no longer here",
+        "coedit.step": "wrote in the document", "coedit.saved": "saved the document", "coedit.replied": "answered a comment",
+        "coedit.stopped": "stopped writing in the document", "coedit.refused": "could not write in the document",
+        "trigger.failed": "could not start the next work", "access.denied": "was refused",
     }
 
     def _activity(self, events, me) -> str:
@@ -4364,7 +4377,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             cause = (f' · because of <a href="/track/{ev["cause"]}">#{ev["cause"]}</a>'
                      if ev["cause"] and audit else "")
             seq = f'<a href="/track/{ev["seq"]}">#{ev["seq"]}</a> · ' if audit else ""
-            what = self.ACTION_WORDS.get(ev["action"], ev["action"].replace(".", " ").replace("_", " "))
+            what = self.FEED_WORDS.get(ev["action"], ev["action"].replace(".", " ").replace("_", " "))
             rows.append(f'<li>{self._av(ev["actor"])}<div class="body"><div><b>{e(self.member_name(ev["actor"]))}</b> '
                         f'{e(what)}{signed}</div><div class="meta">{seq}{self._at(ev["at"])}{cause}</div>'
                         + (self._event_words(ev, me, memo, raw=audit) if data else "") + "</div></li>")
@@ -6276,15 +6289,15 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         """An event's name in words: the label its organization or module declares for it (``[[events]]`` with an ``id`` and
         a ``label``), else the key as words (``record.created`` -> Record created)."""
         pack = self.hub.pack
-        return ((pack.event_label(action) if pack is not None else None) or self.ACTION_WORDS.get(action)
+        return ((pack.event_label(action) if pack is not None else None) or self.EVENT_NAMES.get(action)
                 or self.human(action.replace(".", " ")))
 
     # events whose stored name keeps an older word (history is never rewritten): said with the word on screen today
-    ACTION_WORDS = {"member.roles_changed": "Member groups changed", "member.roles_requested": "Member groups requested",
-                    "member.roles_withdrawn": "Member groups withdrawn",
-                    "member.owner_at_seed": "Made the owner as this Nova was loaded",
-                    "member.linked_at_seed": "Linked to the owner's sign-in as this Nova was loaded",
-                    "member.sign_in_group_kept": "Group kept, though their sign-in no longer gives it"}
+    EVENT_NAMES = {"member.roles_changed": "Member groups changed", "member.roles_requested": "Member groups requested",
+                   "member.roles_withdrawn": "Member groups withdrawn",
+                   "member.owner_at_seed": "Made the owner as this Nova was loaded",
+                   "member.linked_at_seed": "Linked to the owner's sign-in as this Nova was loaded",
+                   "member.sign_in_group_kept": "Group kept, though their sign-in no longer gives it"}
     # what an event about a member's groups lists (asked for, given, added or admitted with): groups by id
     GROUP_KEYS = frozenset({"added", "removed", "roles", "groups", "needs_approval", "kept"})
 

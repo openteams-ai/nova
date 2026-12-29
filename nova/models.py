@@ -936,8 +936,6 @@ class Standin:
 
 class Ollama:
     external = False
-
-    external = False
     takes = PICTURE_TYPES
     TRIES = 3                                      # how often one reply of a conversation is asked for (``_replied``)
     BAD_CALL = "invalid arguments in call to tool"   # Ollama's words when it cannot read the arguments of a call
