@@ -216,8 +216,7 @@ class Places:
         if space is None or mine and self.space(mine) == space:
             return ""
         if (key := (rt.id, space, mine)) not in self._not_offered:
-            self._not_offered[key] = specifications.refusal(self.hub, rt, self.get(space),
-                                                            specifications.held_types(self.hub, mine) if mine else ())
+            self._not_offered[key] = specifications.refusal(self.hub, rt, self.get(space), self.hub.owned_below(mine) if mine else (), self.me)
         return self._not_offered[key]
 
     def _holds_a_package(self, ref: str) -> bool:

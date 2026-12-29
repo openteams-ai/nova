@@ -9,15 +9,17 @@ import pytest
 import specs
 from conftest import M
 from nova import importer, schema, specifications
-from nova.hub import Invalid
+from nova.hub import HubError, Invalid
+from nova.web.server import App
 from specs import RECORDS, WORKFLOWS, approve, change, draft, follows, offers, space
 from test_carried_workflow import HAND, POST, POSTED, carried, followed, moves, runs
 from test_check_together import in_force
 from test_mcp import call
-from test_module_added_pages import _get
+from test_module_added_pages import _at, _get
 from yardspace import html, shown
 
 LOANS_ONLY = "Shed does not offer sketches: its record specification, Loans, lists only equipment loans."
+ROBOT = {"id": "workflow:tidy", "kind": "automation", "name": "Tidy", "status": "active"}
 
 
 @pytest.fixture
@@ -49,8 +51,7 @@ def sketch(hub, home: str, who="amara") -> str:
 def test_a_space_takes_only_the_types_it_offers_whoever_writes(two):
     hub, open_, shed = two
     assert sketch(hub, open_) and lend(hub, open_) and lend(hub, shed)
-    robot = {"id": "workflow:tidy", "kind": "automation", "name": "Tidy", "status": "active"}
-    for who in (M(hub, "amara"), robot):
+    for who in (M(hub, "amara"), ROBOT):
         with pytest.raises(Invalid) as no:
             hub.create_record(who, "Sketch", {"words": "The gate", "owned_by": {"reference": shed}})
         assert str(no.value) == LOANS_ONLY
@@ -157,6 +158,70 @@ def test_an_import_and_the_chat_are_refused_with_the_reason(two):
     assert LOANS_ONLY in got["problems"][0] and not got["created"]
     said = call(hub, "organization", "amara", "create_sketch", {"words": "The gate", "owned_by": shed})
     assert LOANS_ONLY in json.dumps(said)
+
+
+# ------------------------------------------------------------------------------------------------ who is told what
+def test_what_a_moved_record_holds_is_named_only_to_who_may_read_it(two):
+    """Noor works on loans and reads no billing; Amara reads both."""
+    hub, open_, shed = two
+    in_force(hub, ("type", {**specs.NOTE, "id": "LoanFee", "label": "Loan fee", "plural": "Loan fees", "scheme": "workshop-billing"}))
+    lent = lend(hub, open_)
+    under = lambda t, words: hub.create_record(ROBOT, t, {"words": words, "owned_by": {"reference": lent}})   # noqa: E731
+
+    def refused(who):
+        with pytest.raises(Invalid) as no:
+            hub.update_record(M(hub, who), lent, {"owned_by": {"reference": shed}})
+        return str(no.value)
+    why = "its record specification, Loans, lists only equipment loans."
+    under("LoanFee", "A day's fee")
+    assert refused("amara") == f"It holds loan fees, which Shed does not offer: {why}"
+    assert refused("noor") == f"It holds something Shed does not offer: {why}"
+    under("LoanNote", "Bent")   # one Noor may read is named to them
+    assert refused("noor") == f"It holds loan notes, which Shed does not offer: {why}"
+
+
+def test_a_refusal_names_the_space_and_its_specification_only_to_who_may_read_them(two):
+    hub, _, shed = two
+    told = lambda who: specifications.refusal(  # noqa: E731
+        hub, hub.record_type("Sketch"), hub.records.read(*shed.split("/")), member=who and M(hub, who))
+    assert told("amara") == told(None) == LOANS_ONLY
+    assert told("scribe-agent") == "That space does not offer sketches."   # an agent is given neither to read
+
+
+def test_a_place_out_of_reach_is_refused_as_one_that_is_not_there_whatever_it_offers(two):
+    """A new record, a change and a move, over the API and in the chat: the same words, which name neither the space nor its
+    specification, and nothing is written."""
+    hub, open_, shed = two
+    in_force(hub, ("type", {**specs.SKETCH, "id": "Plan", "label": "Plan", "plural": "Plans", "owner": ["Space", "Plan"], "parent": "owned_by"}))
+    amara, app = M(hub, "amara"), App(hub, dev=False)
+    vault = lambda **by: "Space/" + hub.create_record(M(hub, "rana"), "Space", {  # noqa: E731
+        **hub.space_defaults("Space"), "name": "Vault", "private": True, "people": ["rana"], **by})["id"]
+    all_types, loans_only = vault(), vault(record_specification={"reference": named(hub, shed, RECORDS)})
+    says = lambda home: {"words": "The gate", "owned_by": home}   # noqa: E731
+    plan, lent = f"Plan/{hub.create_record(amara, 'Plan', says(open_))['id']}", lend(hub, open_)
+    page = {**_at(hub, "amara"), "content-type": "application/json"}
+    ways = {"new": lambda home: hub.create_record(amara, "Plan", says(home)),
+            "a note in a loan": lambda home: hub.create_record(amara, "LoanNote", says(home)),
+            "changed": lambda home: hub.update_record(amara, lent, {"owned_by": {"reference": home}}),
+            "moved": lambda home: hub.place(amara, plan, home),
+            "the API": lambda home: app.handle("POST", "/api/records/Plan", page, json.dumps(says(home)).encode())[::2],
+            "the chat": lambda home: call(hub, "organization", "amara", "create_plan", says(home))}
+
+    def said(way, home) -> str:
+        try:
+            return str(ways[way](home)).replace(home, "there")
+        except HubError as no:
+            return f"{type(no).__name__}: {no} {getattr(no, 'problems', None) or ''}".replace(home, "there")
+    for way in ways:
+        homes = [all_types, loans_only, "Space/0123456789abcdef0123"]
+        if way == "a note in a loan":
+            homes = [f"EquipmentLoan/{hub.create_record(ROBOT, 'EquipmentLoan', {'item': 'Drill', 'owned_by': {'reference': home}})['id']}"
+                     for home in homes[:2]] + ["EquipmentLoan/0123456789abcdef0123"]
+        before = hub.db.record_versions.count({})
+        words = {said(way, home) for home in homes}
+        assert len(words) == 1 and "not a member of" in (one := words.pop()), (way, words)
+        assert not any(name in one for name in ("Vault", "Loans", "specification")), (way, one)
+        assert hub.db.record_versions.count({}) == before, way
 
 
 # ------------------------------------------------------------------------------------------------ the workflow a new record starts on

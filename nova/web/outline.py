@@ -163,7 +163,7 @@ class Tree:
         self.edits = self._edited_types(nodes) if me is not None else frozenset()   # the types the member may edit
         self.read_types: dict = {}   # each type a row asks of once (``orderable``)
         self.drag = frozenset(t for t in self.edits if moves_by_place(self.hub, self.hub.record_type(t)))   # of them, those that move (a row drags)
-        self.places = self.hub.places() if self.drag else None   # why a place refuses a type, asked of each place once
+        self.places = self.hub.places(me) if self.drag else None   # why a place refuses a type, asked of each place once
         self.refused: dict[str, dict[str, str]] = {}
         self.held_by: dict[str, list[str]] = {}   # for each type of row, the types in ``drag`` it may hold (``takes``)
 
@@ -342,7 +342,7 @@ def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
     the record page's own buttons make."""
     hub = pages.hub
     makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
-    places = hub.places()   # the spaces the nodes are in, each record read once
+    places = hub.places(me)   # the spaces the nodes are in, each record read once
     locks: dict[tuple, object] = {}   # the package that locks what is below an owner, asked once for each owner and type
 
     def lock_of(host, rec: dict):

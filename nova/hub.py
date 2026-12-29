@@ -7283,11 +7283,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         plan = reachmod.plan_of(self)
         if rt.id not in plan.scoped or rt.members:
             return
-        reach = self.reach(member)
-        now = reach.scope_of({"resourceType": rt.id, **after})
-        if now and now != reach.scope_of(before) and reach._scope_row(now) is not None and not reach.reaches(now):
+        now = self._shut_to(member, rt, {"resourceType": rt.id, **after})
+        if now and now not in (self.reach(member).scope_of(before), rt.owner and schema.ref_of(schema.first(before, rt.owner["path"]))):
             self._refuse_reach(member, ref, rt.id, now, f"move {schema.mid_sentence(rt.label)} records",
                                f"move this {schema.mid_sentence(rt.label)} to another {self._scope_label(rt.id)}: not a member of it.")
+
+    def _shut_to(self, member: dict, rt: schema.RecordType, rec: dict) -> str | None:
+        """What keeps ``member`` from keeping ``rec`` where it says: the scope it would fall under, when it is out of their reach, or an
+        owner that is not there, of a type they do not reach all of. The write is refused in the same words for both, so that it does not
+        say which ids exist (as ``reached_record`` does for the record itself)."""
+        reach = self.reach(member)
+        if reach.sees_all:
+            return None
+        if scope := reach.scope_of(rec):
+            return None if reach.reaches(scope) else scope
+        owner = rt.owner and schema.ref_of(schema.first(rec, rt.owner["path"])) or ""
+        t = owner.partition("/")[0]
+        hidden = t in reachmod.plan_of(self).scoped and not reach._all_of(t)
+        return owner if hidden and self.resolve_record(owner)[1] is None else None
 
     def _check_reach_create(self, member: dict, rt: schema.RecordType, data: dict) -> None:
         """A record is made in a scope the person is a member of (or holds an override role of): a person adds nothing
@@ -7295,9 +7308,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         plan = reachmod.plan_of(self)
         if rt.id not in plan.scoped or rt.members:
             return
-        reach = self.reach(member)
-        scope = reach.scope_of({"resourceType": rt.id, **data})
-        if scope and reach._scope_row(scope) is not None and not reach.reaches(scope):
+        if scope := self._shut_to(member, rt, {"resourceType": rt.id, **data}):
             self._refuse_reach(member, f"{rt.id}/", rt.id, scope, f"add {schema.mid_sentence(rt.label)} records",
                                f"add {schema.with_article(schema.mid_sentence(rt.label))} to {schema.with_article(self._scope_label(rt.id))} "
                                f"they are not a member of.")
@@ -9272,7 +9283,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if (rt.space or rt.id in specifications.KINDS) and not problems and not getattr(self, "_upgrading", False):
             problems += [f"{rt.label}: {p}" for p in specifications.problems(self, rt, rec, before)]
         if rt.owner and not problems and not getattr(self, "_upgrading", False) \
-                and (why := specifications.not_taken(self, rt, rec, before)):
+                and (why := specifications.not_taken(self, rt, rec, before, member)):
             raise Invalid(why)
         if rt.checks and not problems and not getattr(self, "_upgrading", False):
             # the type's own rules ([[check]]), whoever writes it: a person, the API, an agent, a workflow, a convert;
@@ -10989,7 +11000,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return self._put_in_order(member, rt, ref, before, target, above, below)
             if fixed:
                 raise Invalid(fixed)
-            if not isinstance(target, str) or "/" not in target or self.records.read(*target.split("/", 1)) is None:
+            if not isinstance(target, str) or "/" not in target:
                 raise Invalid(f"There is no place {to!r} to move it to.")
             after = schema.put(before, rt.owner["path"], target)
             if rt.parent != rt.owner["field"]:   # it leaves what it sat under, whatever that was, and sits under the place if that is in its tree
@@ -10998,12 +11009,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             links = lambda r: (schema.ref_of(schema.first(r, rt.owner["path"])), self.parent_of(rt, r))  # noqa: E731
             if links(after) == links(before):
                 return self.redact(member, before)
-            places = self.places()
-            why = places.problem(rt, target, rec=before)
+            self._check_reach_after(member, rt, ref, before, after)   # before anything is said of the place, or that there is none
+            self._check_refs_readable(member, rt, after, before)   # (another space is allowed: the page asks first)
+            if self.records.read(*target.split("/", 1)) is None:
+                raise Invalid(f"There is no place {to!r} to move it to.")
+            why = self.places(member).problem(rt, target, rec=before)
             if why:
                 raise Invalid(why)
-            self._check_refs_readable(member, rt, after, before)   # (another space is allowed: the page asks first)
-            self._check_reach_after(member, rt, ref, before, after)
             self._check_edit_by(member, rt, ref, before, after, None)
             self._check_owner_kept(rt, ref, before, after)
             self._check_package_lock(rt, before, after, member, None)

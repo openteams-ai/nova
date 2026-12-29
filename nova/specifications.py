@@ -232,24 +232,43 @@ def problems(hub, rt, rec: dict, before: dict | None = None) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ what a space follows
-def refusal(hub, rt, space: dict | None, holds=()) -> str:
-    """Why a space does not take a record of ``rt`` that is new to it, holding records of the types ``holds``, in words, or "": its record
-    specification does not list one of the types. Not asked of a type that is not chosen for a space (``Hub.kept_in_spaces``: a part of
-    a record, what only a workflow makes), nor in a space whose type names no such specification."""
+def refusal(hub, rt, space: dict | None, held=(), member: dict | None = None) -> str:
+    """Why a space does not take a record of ``rt`` that is new to it, holding the records ``held`` (references), in words, or "": its
+    record specification does not list one of the types. Not asked of a type that is not chosen for a space (``Hub.kept_in_spaces``: a
+    part of a record, what only a workflow makes), nor in a space whose type names no such specification. ``member``: who is told. The
+    words name the space, its specification and what the record holds only as far as they may read each (``_told``)."""
     if space is None or RECORDS not in fields_of(hub.record_type(space["resourceType"])) or hub.record_type(RECORDS) is None:
         return ""
-    name, said = hub.title(space), says(hub, followed(hub, RECORDS, space))
-    if said is None:
-        return f"{name} takes nothing new: its record specification is not in force."
-    if said.get("offers") != LISTED:
+    spec = followed(hub, RECORDS, space)
+    said = says(hub, spec)
+    if said is not None and said.get("offers") != LISTED:
         return ""
+    told = _told(hub, member)
+    name = hub.title(space) if told(f"{space['resourceType']}/{space['id']}") else "that space"
+    first = lambda text: f"{text[0].upper()}{text[1:]}"   # noqa: E731
+    if said is None:
+        return first(f"{name} takes nothing new: its record specification is not in force.")
     listed, asked = [r["type"] for r in _rows(said, "types")], set(hub.kept_in_spaces())
     many = lambda t: schema.mid_sentence((hub.record_type(t).plural if hub.record_type(t) else None) or label(hub, t))   # noqa: E731
-    for t in dict.fromkeys([rt.id, *holds]):
-        if t in asked and t not in listed:
-            what = f"{name} does not offer {many(t)}" if t == rt.id else f"it holds {many(t)}, which {name} does not offer"
-            return f"{what[0].upper()}{what[1:]}: its record specification, {said.get('name')}, lists {_and([many(x) for x in listed])}."
-    return ""
+    short = lambda t: t in asked and t not in listed   # noqa: E731
+    if short(rt.id):
+        what = f"{name} does not offer {many(rt.id)}"
+    elif kept := [r for r in held if short(r.partition("/")[0])]:
+        known = next((r.partition("/")[0] for r in kept if told(r)), None)   # of a type they may not read, or all of it kept from them: not named
+        what = f"it holds {many(known)}, which {name} does not offer" if known else f"it holds something {name} does not offer"
+    else:
+        return ""
+    why = f": its record specification, {said.get('name')}, lists {_and([many(x) for x in listed])}" if spec and told(spec) else ""
+    return first(f"{what}{why}.")
+
+
+def _told(hub, member: dict | None):
+    """Asks of a reference whether ``member`` may be told of the record: its type is one they read, and it is in their reach. Nova itself
+    (no member) and an automation may be told of all."""
+    if member is None or member.get("kind") == "automation":
+        return lambda ref: True
+    reach = hub.reach(member)
+    return lambda ref: hub.may_read(member, ref.partition("/")[0]) and not hub.kept_from(member, ref, reach=reach)
 
 
 def _and(words: list[str]) -> str:
@@ -259,9 +278,9 @@ def _and(words: list[str]) -> str:
     return f"{', '.join(most)} and {last}" if most else f"only {last}"
 
 
-def not_taken(hub, rt, rec: dict, before: dict | None = None) -> str:
-    """``refusal`` for a record as it would be written: a new one, one of another type before, or one that comes from another space (with
-    all it holds, at any depth). One that stays in its space is not asked about, whatever its specification says since."""
+def not_taken(hub, rt, rec: dict, before: dict | None = None, member: dict | None = None) -> str:
+    """``refusal`` for a record as ``member`` would write it: a new one, one of another type before, or one that comes from another space
+    (with all it holds, at any depth). One that stays in its space is not asked about, whatever its specification says since."""
     owner = hub.direct_owner(rec, rt)
     if before is not None and before.get("resourceType") != rt.id:
         before = None
@@ -270,12 +289,7 @@ def not_taken(hub, rt, rec: dict, before: dict | None = None) -> str:
     space, was = space_of(hub, rec), space_of(hub, before)
     if space is None or was is not None and (was["resourceType"], was["id"]) == (space["resourceType"], space["id"]):
         return ""
-    return refusal(hub, rt, space, held_types(hub, f"{rt.id}/{before['id']}") if before is not None else ())
-
-
-def held_types(hub, ref: str) -> list[str]:
-    """The types of what a record holds, at any depth."""
-    return list(dict.fromkeys(r.partition("/")[0] for r in hub.owned_below(ref)))
+    return refusal(hub, rt, space, hub.owned_below(f"{rt.id}/{before['id']}") if before is not None else (), member)
 
 
 def in_order(hub, space: dict | None, kinds: list[str]) -> list[str]:
