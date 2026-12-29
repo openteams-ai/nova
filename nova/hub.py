@@ -46,7 +46,6 @@ from . import schema
 from . import person_paths
 from . import pictures
 from . import ranks
-from .natural import natural_key
 from . import shown as shownmod
 from . import visibility
 from . import reach as reachmod
@@ -8958,13 +8957,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def navigator(self, member: dict, rtype: str, ref: str | None = None) -> dict | None:
         """A tree's second navigation column, for the member: its tops (spaces), and the tree of the top the open
         record is in. Records in their type's hidden states are left out, but the open one and those above it
-        never. Opened from any type in the tree, it is the tree of the first type in it that has a navigator. A record the
-        member may not open is as none: nothing of where it is kept."""
+        never. Opened from any type in the tree, it is the tree of the first type in it that has a navigator. Where the tops are
+        spaces it is all that they hold, of every kind the member may read, whichever module keeps it there. A record the member may
+        not open is as none: nothing of where it is kept."""
         ref = None if ref and self.reach(member).keeps_from(ref) else ref
         rt = self.record_type(rtype)
-        if rt and not rt.navigator and not rt.parent:  # a record that owns a tree's pages (a space): the tree's navigator
+        if rt and not rt.navigator and not rt.parent:  # a space, or a record kept in one that is in no tree of its own: the tree of what spaces hold
+            homes = [rt.id] if rt.space or not rt.owner else self.concrete(rt.owner["target"]) if ref else []   # (its own list stays a list)
             host = next((t for t in self.record_types().values() if t.navigator and t.navigator.get("says_tops") and t.owner
-                         and not t.part_of and any(rt.is_a(x) for x in t.owner["target"])), None)
+                         and not t.part_of and not rt.part_of and self.may_read(member, t.id)
+                         and any(self.is_a(h, x) for h in homes for x in t.owner["target"])), None)
             if host is not None and rt.id not in self.tree_types(host.id):
                 rtype, rt = host.id, host
         if rt and (not rt.navigator or (schema.tree_base(rt) and not rt.navigator["says_tops"])):
@@ -8990,13 +8992,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not trt or not trt.lifecycle:
                 return True
             # a kind in a tree by a base hides only the states its own type names; any other tree: the one navigator's
-            hide = set((trt.navigator or ({"hide": []} if schema.tree_base(trt) else rt.navigator))["hide"]) \
+            # (and a kind another module keeps in the spaces hides its own)
+            hide = set((trt.navigator or ({"hide": []} if schema.tree_base(trt) or trt.id not in family else rt.navigator))["hide"]) \
                 | set(trt.lifecycle.get("gone") or ())   # a state it puts a record aside in is left out too
             return schema.first(r, trt.lifecycle["path"]) not in hide
-        rows = self.tree(member, rtype, where=shown)
+        family = set(self.tree_types(rtype))
         spaces = self._navigator_spaces(rt, rtype)
         if spaces:  # the tree's pages are owned by records outside it (document control's spaces): they are its tops
-            return self._space_navigator(member, rt, rtype, ref, rows, above, spaces, keep)
+            return self._space_navigator(member, rt, rtype, ref, shown, above, spaces, keep)
+        rows = self.tree(member, rtype, where=shown)
         tops = [r for d, r in rows if d == 0]
         top = next((refof(a) for a in above), ref) if ref else None
         tree, inside = [], False
@@ -9042,30 +9046,27 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         tree = set(self.tree_types(rtype))
         return [t for t in self.concrete(rt.owner["target"]) if t not in tree]
 
-    def _space_navigator(self, member: dict, rt, rtype: str, ref: str | None, rows: list, above: list[dict],
+    def _space_navigator(self, member: dict, rt, rtype: str, ref: str | None, shown, above: list[dict],
                          space_types: list[str], keep: set) -> dict:
-        """The navigator of a tree whose pages are owned by spaces: the spaces the member may read, then the pages of
-        the open space (a page's space is its top page's owner, up its owner chain), and in ``branches`` the pages of
-        every space the member may read."""
+        """The navigator of a tree whose pages are owned by spaces: the spaces the member may read and, in ``branches``, all that each
+        holds that they may read, of whatever kind (``held_in``), as rows of a tree. ``kinds``: the kinds it draws. ``top`` is the open
+        space, the one ``ref`` is in, and ``tree`` its branch. ``shown``: whether a record is in it, by its state."""
         refof = lambda r: f"{r['resourceType']}/{r['id']}"
-        tops = [self.redact(member, r) for t in space_types if self.may_read(member, t)
-                for r in self.records.search(t, limit=None, **self._reach_arg(member, [t]))]
-        tops = sorted(self.reachable(tops), key=lambda r: natural_key(self.title(r)))
-        known = {refof(r) for r in tops}
+        nodes = self.held_in(member, space_types, where=shown)
+        known = {n["ref"] for n in nodes}
         top = None
-        if ref and ref.split("/", 1)[0] in space_types:
-            top = ref
-        elif ref:
-            root = refof(above[0]) if above else ref
-            top = next((o for o in self.owner_chain(self.records.read(*root.split("/", 1))) if o in known), None)
-        branches: dict[str, list] = {}   # each space's pages, as the rows of the tree give them: the whole tree is drawn
-        mine = None
-        for d, r in rows:
-            if d == 0:
-                mine = self.direct_owner(r)
-            if mine in known:
-                branches.setdefault(mine, []).append((d, r))
-        return {"label": rt.navigator["tops"], "type": rtype, "tops": tops, "top": top, "tree": branches.get(top, []),
+        if ref:   # the space itself, or the one above it: over the records it sits under, else the one that owns the uppermost of them
+            ups = [refof(a) for a in above] or [ref]
+            top = next((o for o in (ref, *ups, *self.owner_chain(self.records.read(*ups[0].split("/", 1)))) if o in known), None)
+
+        def rows(kids: list[dict], depth: int = 0):
+            for k in kids:
+                yield depth, k["rec"]
+                yield from rows(k["kids"], depth + 1)
+        branches = {n["ref"]: list(rows(n["kids"])) for n in nodes if n["kids"]}
+        return {"label": rt.navigator["tops"], "type": rtype, "tops": [n["rec"] for n in nodes], "top": top, "tree": branches.get(top, []),
+                "kinds": [t for t in dict.fromkeys([*self.tree_types(rtype), *(k for s in space_types for k in self.outline_kinds(s))])
+                          if self.may_read(member, t)],
                 "branches": branches, "open": keep, "spaces": True}
 
     def _member_ids(self) -> set[str]:

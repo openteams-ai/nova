@@ -9,6 +9,8 @@ import pytest
 from conftest import M, make_doc
 from nova.hub import member_ref
 from test_dms_spaces import _folder, _space
+from dmstree import in_force
+from test_kept_in_a_place import QUOTE
 from notes import notes  # noqa: F401 - a fixture: dms and its test data, with a few notes in notebooks
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -34,7 +36,7 @@ def _tree(hub):
     return space, other, procedures, nested, doc, top
 
 
-def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_type(dms, monkeypatch):
+def test_the_outline_nests_spaces_folders_and_documents_in_one_read(dms, monkeypatch):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     nodes = {n["ref"]: n for n in hub.outline(M(hub, "rana"), "Space")}
@@ -51,14 +53,19 @@ def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_typ
     monkeypatch.setattr("nova.restrictions._TTL", 3600)
     hub.restrictions.reset()
     hub.restrictions._load()
-    reads: list[str] = []
-    real = hub.records.search
+    reads = _reads(hub, lambda: hub.outline(M(hub, "rana"), "Space"))
+    assert len(reads) == 1 and {"Space", "DocumentFolder", "Document"} <= set(reads[0])   # one query for all of them, never one a type or a record
+
+
+def _reads(hub, work) -> list:
+    """What ``work`` searches the store for: the types of each search."""
+    reads, real = [], hub.records.search
     hub.records.search = lambda t, *a, **k: (reads.append(t), real(t, *a, **k))[1]
     try:
-        hub.outline(M(hub, "rana"), "Space")
+        work()
     finally:
         hub.records.search = real
-    assert sorted(reads) == sorted(set(reads))   # one query a type, never one a record
+    return reads
 
 
 def test_the_outline_shows_only_what_the_person_may_read_and_not_what_a_type_hides(dms):
@@ -133,6 +140,48 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     assert '>New space</a>' not in nav("liam")
     docnav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/{ref_of(doc)}"), re.S).group(0)
     assert 'href="/records/Space/new"' in docnav("rana") and "New space" not in docnav("liam")   # only a controller makes a space
+
+
+JOB = {"id": "Job", "key": "JOB", "label": "Job", "plural": "Jobs", "scheme": "workshop-billing", "title": "{title}", "owner": ["Space", "Job"],
+       "parent": "owned_by", "navigator": {"tops": "Spaces", "hide": ["dropped", "sent"]}, "field": [{"name": "title", "required": True}, {"name": "owned_by"},
+       {"name": "status", "type": "choice", "choices": ["open", "sent", "dropped"]}],
+       "lifecycle": {"field": "status", "initial": "open", "final": ["sent", "dropped"], "terminal": ["sent", "dropped"],
+                     "transition": [{"from": ["open"], "to": "sent"}, {"from": ["open"], "to": "dropped"}]}}
+
+
+def test_the_side_tree_holds_every_kind_kept_in_a_space_whichever_module_keeps_it(dms, server, monkeypatch):
+    """Jobs have a tree of their own in the same spaces as the documents; a quote has none. All are in the one tree, on the page of each."""
+    hub = dms
+    space, other, procedures, nested, doc, top = _tree(hub)
+    for t in (JOB, QUOTE):
+        in_force(hub, t)
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing"])
+    sam, sref = M(hub, "sam"), ref_of(space)
+    job = hub.create_record(sam, "Job", {"title": "Paint the hull", "owned_by": {"reference": sref}})
+    part = hub.create_record(sam, "Job", {"title": "Sand it first", "owned_by": {"reference": ref_of(job)}})
+    quote = hub.create_record(sam, "Quote", {"title": "The paint", "owned_by": {"reference": sref}})
+    hub.move_record(sam, ref_of(quote), "sent")   # a state that jobs hide too: it is theirs to hide
+    dropped = hub.create_record(sam, "Job", {"title": "Varnish the deck", "owned_by": {"reference": sref}})
+    hub.move_record(sam, ref_of(dropped), "dropped")
+    theirs, docs = {ref_of(job), ref_of(part), ref_of(quote)}, {ref_of(x) for x in (procedures, nested, doc, top)}
+
+    def drawn(who, at) -> set:
+        nav = hub.navigator(M(hub, who), at.split("/")[0], at)
+        assert [ref_of(r) for _, r in nav["tree"]] == [ref_of(r) for _, r in nav["branches"][sref]] and nav["top"] == sref, at
+        return {ref_of(r) for _, r in nav["tree"]}
+    for at in (sref, ref_of(doc), ref_of(job), ref_of(part), ref_of(quote)):   # the same tree beside each, but the job that was dropped
+        assert drawn("rana", at) == docs | theirs, at
+    assert drawn("rana", ref_of(dropped)) == docs | theirs | {ref_of(dropped)}   # its own page keeps it
+    assert drawn("jo", sref) == drawn("jo", ref_of(doc)) == docs   # who reads documents and no jobs
+    depth = {ref_of(r): d for d, r in hub.navigator(M(hub, "rana"), "Space", sref)["tree"]}
+    assert depth[ref_of(job)] == 0 and depth[ref_of(part)] == 1
+    monkeypatch.setattr("nova.restrictions._TTL", 3600)
+    hub.restrictions._load()
+    assert len(_reads(hub, lambda: hub.navigator(M(hub, "rana"), "Space", sref))) == 1   # one query, however many kinds there are
+    page = _page(server, hub, "rana", f"/records/{sref}")
+    nav = re.search(r'<nav class="subnav".*?</nav>', page, re.S).group(0)
+    assert "Paint the hull" in nav and "The paint" in nav and "Supplier checklist" in nav
+    assert "<table" in _page(server, hub, "rana", "/records/Quote")   # the list of a kind with no tree of its own stays a list
 
 
 def _rows(html):

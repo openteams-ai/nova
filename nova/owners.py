@@ -769,43 +769,49 @@ class OwnersMixin:
         return self._worked_out(("side tree types",), work)
 
     def outline(self, member: dict, space_type: str) -> list[dict] | None:
-        """Every space of a type and what it holds, as nested nodes for the member: ``{"ref", "rec", "kids", "n"}``
-        (``n``: how many records are below it, to the bottom). One read of the store for each type (never one per
-        record), each through the member's own reading: a type their data classes do not give them is absent, so are
-        the records out of their reach and those in the states a type's navigator hides or its lifecycle puts aside
-        (``gone``), and a record whose owner
-        they may not see is not shown. Spaces by title, then in each space and folder the folders first, each by
-        title (the numbers in it by value), or in the order somebody has given what is in it (``in_order``). None: the type is
-        no space (``space_types``) or they may not read it."""
+        """Every space of a type and what it holds, as nested nodes for the member (``held_in``). None: the type is no space
+        (``space_types``) or they may not read it."""
         if space_type not in self.space_types() or not self.may_read(member, space_type):
             return None
-        refof = lambda r: f"{r['resourceType']}/{r['id']}"
+        return self.held_in(member, [space_type])
 
-        def read(t: str) -> list[dict]:
-            if not self.may_read(member, t):
-                return []
+    def held_in(self, member: dict, space_types: list[str], where=None) -> list[dict]:
+        """Every space of the types and what it holds, whatever kinds of record that is, as nested nodes for the member:
+        ``{"ref", "rec", "kids", "n"}`` (``n``: how many records are below it, to the bottom). One read of the store for all of them,
+        however many kinds there are and never one per record, through the member's own reading: a type their data classes do not give
+        them is absent, so are the records out of their reach and those in the states a type's navigator hides or its lifecycle puts
+        aside (``gone``), and a record whose owner they may not see is not shown. ``where``: which records are shown, in place of
+        that question about their states. Spaces by title, then in each space and folder the folders first, each by title (the numbers
+        in it by value), or in the order somebody has given what is in it (``in_order``)."""
+        refof = lambda r: f"{r['resourceType']}/{r['id']}"
+        tops = [t for t in space_types if self.may_read(member, t)]
+        types = [t for t in dict.fromkeys([*tops, *(k for t in tops for k in self.outline_kinds(t))]) if self.may_read(member, t)]
+        if not tops:
+            return []
+        hidden = {}
+        for t in types:
             rt = self.record_type(t)
             hide = set((rt.navigator or {}).get("hide") or ()) | set((rt.lifecycle or {}).get("gone") or ())
-            got = self.reachable(self.redact_all(member, self.records.search(t, limit=None, **self._reach_arg(member, [t]))))
             if hide and rt.lifecycle:
-                got = [r for r in got if schema.first(r, rt.lifecycle["path"]) not in hide]
-            return got
+                hidden[t] = (rt.lifecycle["path"], hide)
+
+        def in_sight(r) -> bool:
+            path, hide = hidden.get(r["resourceType"]) or (None, ())
+            return path is None or schema.first(r, path) not in hide
+        got = self.reachable(self.redact_all(member, self.records.search(types, limit=None, **self._reach_arg(member, types))))
+        roots, owned, read_types = [], [], {}
         nodes: dict[str, dict] = {}   # by the record's id: an owner's reference may name a type above its own
-        roots: list[dict] = []
-        for r in read(space_type):
+        for r in filter(where or in_sight, got):
             node = {"ref": refof(r), "rec": r, "kids": [], "n": 0}
             nodes[r["id"]] = node
-            roots.append(node)
-        owned: list[tuple[dict, str]] = []
-        for t in self.outline_kinds(space_type):
-            rt = self.record_type(t)
-            for r in read(t):
-                node = {"ref": refof(r), "rec": r, "kids": [], "n": 0}
-                nodes[r["id"]] = node
-                owned.append((node, (schema.ref_of(schema.first(r, rt.owner["path"])) or "").partition("/")[2]))
-        for node, up in owned:
-            if up in nodes and nodes[up] is not node:
-                nodes[up]["kids"].append(node)
+            if r["resourceType"] in tops:
+                roots.append(node)
+            else:
+                own = schema.ref_of(schema.first(r, self.record_type(r["resourceType"]).owner["path"]))
+                owned.append((node, [(x or "").partition("/")[2] for x in (self.order_parent(r, read_types), own)]))
+        for node, ups in owned:   # under the record it sits under, where that is shown, else under the one that owns it
+            if up := next((nodes[u] for u in ups if u in nodes and nodes[u] is not node), None):
+                up["kids"].append(node)
 
         def settle(node: dict, seen: frozenset) -> int:
             node["kids"] = self.in_order(node["kids"], self.folders_first, rec=lambda k: k["rec"])

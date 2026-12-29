@@ -4074,7 +4074,7 @@ class RecordPages:
         gone_whole = bool((visibility.withheld(rec) or {}).get("whole"))
         navdata = None if retired else hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
         # a record the column draws in a tree of spaces: its children are under it there, each row with a "+" to add
-        drawn = tuple(hub.tree_types(navdata["type"])) if navdata and navdata.get("spaces") else ()
+        drawn = tuple(navdata["kinds"]) if navdata and navdata.get("spaces") else ()
         of_views = {f"view-{v.id}": v for v in hub.record_views(me, rtype)
                     # the tab a type's default makes for what it owns repeats the tree for the types the column draws
                     if not (drawn and v.generated and v.widgets and all(w.get("type") in drawn for w in v.widgets))
