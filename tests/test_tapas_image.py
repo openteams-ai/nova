@@ -144,7 +144,7 @@ def test_collabora_is_in_the_pod_as_the_cool_user_with_its_welcome_off(container
     log = _docker("logs", name, check=False)
     assert "nova start: coolwsd answers" in log.stdout + log.stderr
     page = _cool_page(name)
-    # (home_mode is what turns the first-run dialog off in CODE 26.04.5.2: welcome.enable changes nothing, and
+    # (home_mode is what turns the first-run dialog off in CODE 26.04.7.1: welcome.enable changes nothing, and
     # data-enable-welcome-message stays true, which only keeps the Help menu's entry)
     assert re.search(r'data-auto-show-welcome\s*=\s*"false"', page), "the first-run welcome dialog would show"
 
@@ -179,7 +179,7 @@ def test_an_empty_organization_is_set_up_and_the_self_check_line_is_in_the_log(c
     assert not [f for f in failed if f != "outside hosts"], log[-2000:]
     if _has_cool(container["name"]):
         assert re.search(r"^nova selfcheck: note: collabora: coolwsd answers on 127.0.0.1:9982, and its discovery offers to "
-                         r"view .docx and .xlsx$", log, re.M), log[-2000:]
+                         r"view .docx, .xlsx and .pptx$", log, re.M), log[-2000:]
     assert container["secret"] not in log
     assert not re.search(r"mongodb://[^\s'\"]*:[^\s'\"@]+@", log)
 
