@@ -183,6 +183,8 @@ FUNCTIONS = {
     ("nova/web/server.py", "post_retry"): "reads the record of the run only to read the stuck box's form values as "
                                           "the record's own form does; engine.retry then checks the member, and "
                                           "nothing of the record is shown",
+    ("nova/web/records_pages.py", "_sits_below"): "which places a form leaves out, since they are under the record itself: "
+                                                  "nothing of what it reads is said",
     ("nova/web/records_pages.py", "_record_moves"): "a card of a list or board already reached (search_records); the "
                                                    "raw copy is what the moves are worked out from, never shown",
     ("nova/people.py", "_keep_member_record"): "Nova's own bookkeeping, as the hub: reads the member's record only to put it in step with "
