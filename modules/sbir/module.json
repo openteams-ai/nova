@@ -14,7 +14,7 @@
     "requires_core": "1.254",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "33",
+    "version": "34",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -123,6 +123,7 @@
       }
     },
     "changes": [
+      "34: the lead and whoever keeps a batch stand in the documents by their name also since a person's record is of the type Person (#753). No stored data changes.",
       "33: the words a topic must name, the programs and the most topics a batch holds are set on SBIR work, under Settings, as the lead and the space are (#753). What an overlay's file says of them is what holds until the organization approves another value there, and the page says which of the two it is. While no agency is chosen, the form that starts a batch says that it takes topics of every agency. No stored data changes. Needs core 1.254.",
       "32: the module says what its agents' steps read outside: a web search, and Nova's own server of public awards and papers (#753). Installing or upgrading it approves neither: both stand on Settings, Where data goes, until the organization approves them. An organization whose overlay names them keeps what it has, and nothing it stored changes. Needs core 1.252.",
       "31: a space it makes, for the month's work and for the templates, is limited to the SBIR groups on its page, as any record may be (#682), in place of the fields that said so. Where Settings names a space that is there and is open to everyone who may see spaces, the month's work stops and says so, until somebody limits that space; before, the module made it private by itself. A space that is limited already stays as it is. No stored data changes. Review it with spaces 9: the two are upgraded in one go. Needs core 1.238.",

@@ -135,7 +135,7 @@ def _is_word(rec: dict, file_field: str) -> bool:
 
 # ----------------------------------------------------------------------------------------------------- what a cell says
 def _member_name(hub, v) -> str:
-    mid = _one(v.get("reference") if isinstance(v, dict) else v).removeprefix("member:").removeprefix("Member/")
+    mid = _one(v.get("reference") if isinstance(v, dict) else v).removeprefix("member:").rpartition("/")[2]
     if not mid:
         return ""
     try:

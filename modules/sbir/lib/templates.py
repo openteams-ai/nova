@@ -244,7 +244,7 @@ def fill(hub, data: bytes, values: dict) -> bytes:
 
 # ------------------------------------------------------------------------------------------- what Nova knows to put in
 def _name(hub, mid) -> str:
-    mid = _one(mid.get("reference") if isinstance(mid, dict) else mid).removeprefix("member:").removeprefix("Member/")
+    mid = _one(mid.get("reference") if isinstance(mid, dict) else mid).removeprefix("member:").rpartition("/")[2]
     if not mid:
         return ""
     try:
