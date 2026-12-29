@@ -116,9 +116,11 @@ def test_a_row_says_its_type_once(yard):
 
 @pytest.mark.parametrize("widget, words", [
     ({"kind": "chart", "group_by": "type"}, "name one type for a chart"),
-    ({"columns": ["due"]}, "a record of any type has no column 'due' (its columns: title, type, state, place, updated, assignee, reporter)"),
-    ({"sort": "state"}, "not ordered by 'state' (by: type, key, updated, assignee, reporter)"),
-    ({"where": "record.due <= today"}, "a record of any type is asked by type, state, place, key, updated, assignee, reporter, not by 'due'"),
+    ({"columns": ["cause"]}, "a record of any type has no column 'cause' (its columns: title, type, state, place, due, updated, assignee, reporter)"),
+    ({"sort": "state"}, "not ordered by 'state' (by: type, due, key, updated, assignee, reporter)"),
+    ({"where": "record.cause == 'rot'"}, "a record of any type is asked by type, state, place, due, key, updated, assignee, reporter, not by 'cause'"),
+    ({"where": "record.due <= '2026-12-10T12:00'"}, "due is compared with a day ('2026-01-31', today + 7d)"),
+    ({"where": "record.assignee > 'mel'"}, "assignee is compared by ==, !=, in, not by >"),
     ({"where": "record.type == 'Raft'"}, "there is no record type 'Raft'"),
     ({"where": "record.state == 'afloat'"}, "no type has a state 'afloat'"),
     ({"where": "record.state < 'open'"}, "state is compared by ==, !=, in, not by <"),

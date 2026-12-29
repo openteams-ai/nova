@@ -12,15 +12,17 @@ A widget of one type reads that type's fields. Records of several types share no
 so this one reads what every record has, by the names advanced search has for them (``nova/query.py``):
 
 - ``title``: what the record is called. ``type``: its type, by its label. ``state``: where it is in its own workflow, in that
-  workflow's words. ``place``: the record it is kept in. ``updated``: when it last changed. ``assignee``, who has it, and
-  ``reporter``, who asked for it. These are its columns.
-- A condition reads ``type`` (a type takes in those under it), ``state`` (by its name or its words), ``place``, ``key`` and
+  workflow's words. ``place``: the record it is kept in. ``due``: the day its own type says it is due by (``"due"``), whatever that
+  field is called there. ``updated``: when it last changed. ``assignee``, who has it, and ``reporter``, who asked for it. These are its
+  columns.
+- A condition reads ``type`` (a type takes in those under it), ``state`` (by its name or its words), ``place``, ``due`` (a day), ``key`` and
   ``updated`` (a day is the whole of that day, in the organization's time zone). ``place ==`` is what is kept in that very place, ``place under`` what is kept
   anywhere below it too; a place is named by its key, its title or its address, or it is ``of``, the record the view is of.
   ``assignee`` and ``reporter`` are a person's id or ``me``, and one name may follow either: a field of the record Nova keeps of that
   person (``record.assignee.manager == me``: the work of my team). ``record is open`` and ``record is finished`` ask whether the work on
-  it is finished, by its own type's marks (``nova/finished.py``). A list is ordered by ``type``, ``key``, ``updated``, ``assignee`` or
+  it is finished, by its own type's marks (``nova/finished.py``). A list is ordered by ``type``, ``due``, ``key``, ``updated``, ``assignee`` or
   ``reporter`` (by the person's name), else newest first.
+- A record whose type names no due date, or keeps it from the viewer, has none: it is on no day, and last in that order.
 
 It is an advanced search: the condition becomes that search's (``query.compile``) and the database finds, orders and counts
 the records, so a long list costs what one page of it does. Each is found and shown as its own page shows it to the viewer,
@@ -36,12 +38,14 @@ from datetime import datetime, timedelta, timezone
 from functools import partial
 
 from . import clock, expr, query, schema
+from . import views_query as vq
 from .finished import Finished
 from .person_paths import BY_NAME as PEOPLE, EVERY, in_database
 from .views_query import NoPlace, named_refs, places_of, under_problem
 
 DAY = re.compile(r"\d{4}-\d\d-\d\d(T.*)?")
 SAME = ("==", "!=", "in")
+BEFORE = ("==", "!=", "<", "<=", ">", ">=")
 # What a widget reads of every record. ``ops``: what a condition compares it by, none for one it doesn't read (a name is made of a
 # type's own fields, so the database can't look for it). ``sort``: a list may be ordered by it. ``column``: a list may show it (a key is
 # shown before each name already).
@@ -50,9 +54,9 @@ FIELDS = (
     {"name": "type", "label": "Type", "type": "choice", "ops": SAME, "sort": True, "column": True},
     {"name": "state", "label": "Status", "type": "choice", "ops": SAME, "sort": False, "column": True},
     {"name": "place", "label": "Kept in", "type": "reference", "ops": ("under", *SAME), "sort": False, "column": True},
+    {"name": "due", "label": "Due", "type": "date", "ops": BEFORE, "sort": True, "column": True},
     {"name": "key", "label": "Key", "type": "string", "ops": SAME, "sort": True, "column": False},
-    {"name": "updated", "label": "Last changed", "type": "datetime", "ops": ("==", "!=", "<", "<=", ">", ">="), "sort": True,
-     "column": True},
+    {"name": "updated", "label": "Last changed", "type": "datetime", "ops": BEFORE, "sort": True, "column": True},
     *({"name": f["name"], "label": f["label"], "type": "member", "ops": SAME, "sort": True, "column": True} for f in EVERY),
 )
 BY_NAME = {f["name"]: f for f in FIELDS}
@@ -177,8 +181,8 @@ def asked(n, fixed: dict, places):
     if v is None or v == "":
         return _empty(f) if sym == "==" else ("not", _empty(f))
     for x in values:
-        if not isinstance(x, str) or f["type"] == "datetime" and not _is_time(x):
-            what = "a day or a time ('2026-01-31', today - 7d)" if f["type"] == "datetime" else "words"
+        if not isinstance(x, str) or f["type"] in ("date", "datetime") and not (_is_time(x) and (f["type"] == "datetime" or len(x) == 10)):
+            what = {"datetime": "a day or a time ('2026-01-31', today - 7d)", "date": "a day ('2026-01-31', today + 7d)"}.get(f["type"], "words")
             raise ValueError(f"{f['name']} is compared with {what}, not with {x!r}")
     left = ("path", f["name"], 0)
     if f["type"] == "datetime":
@@ -276,9 +280,28 @@ class _Condition(query._Compiler):
             rt = hub.record_type(t)
             if rt.lifecycle:
                 self.stages.setdefault(tuple(tuple(st for st in rt.states() if rt.progress(st) == c) for c in ("todo", "done")), []).append(t)
+        self.exprs["$due"] = self._due(kinds)
 
     def placed(self) -> list[str]:
         return self.kinds
+
+    def _due(self, kinds):
+        """The day each record is due on in the organization's time zone, by its own type's field; None for one whose type names none, or
+        keeps it from the viewer."""
+        said: dict[str, list] = {}
+        for t in kinds:
+            rt = self.hub.record_type(t)
+            f = rt.field(rt.due) if rt.due else None
+            if f is not None and not self.columns(rt).hidden(f):
+                day = vq._bucket_expr(self.columns(rt).column(f)(f["path"]), "day", self.hub.engine.zone().key, f["type"] == "datetime")
+                said.setdefault(repr(day), [day, []])[1].append(t)
+        return {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()], "default": None}} \
+            if said else None
+
+    def order(self):
+        if [name for name, *_ in self.q.order] != ["due"]:
+            return super().order()
+        return {"_k": self.exprs["$due"], "dir": -1 if self.q.order[0][1] else 1}
 
     def _column(self):
         """The column of a board each record is in (``RecordType.progress``), by its own type and the state its page shows; None for one
@@ -305,6 +328,9 @@ class _Condition(query._Compiler):
         if n[0] == "column":
             self.exprs["$column"] = self._column()
             return ("cmp", "==", ("path", "record.$column"), ("lit", n[1]))
+        if n[0] in ("cmp", "empty") and (n[2] if n[0] == "cmp" else n[1])[1] == "due":
+            due = ("path", "record.$due")
+            return ("cmp", n[1], due, n[3]) if n[0] == "cmp" else ("cmp", "==", due, ("lit", None))
         return self.kept(n[1]) if n[0] == "kept" else super().rewrite(n)
 
     def _type(self, text: str, at: int):
@@ -372,6 +398,12 @@ def _narrowed(hub, node, kinds) -> list[str]:
     return out
 
 
+def due_of(hub, row: dict) -> str | None:
+    """The date or time a record is due by, in the field its own type says it is in; None for one with none."""
+    rt = hub.record_type_for_reading(row.get("resourceType") or "")
+    return schema.first(row, rt.due) if rt is not None and rt.due else None
+
+
 def value(hub, member: dict, rows: list[dict]):
     """What a cell of ``rows`` says: ``value(row, name)``, each row read by its own type."""
     from .views import ref_words
@@ -388,6 +420,8 @@ def value(hub, member: dict, rows: list[dict]):
             return hub.key_shown(row) or None
         if name == "updated":
             return (row.get("meta") or {}).get("lastUpdated")
+        if name == "due":
+            return due_of(hub, row)
         if name == "state" and rt is not None and rt.lifecycle:
             ref = f"{rt.id}/{row.get('id')}"
             s = stops.get(ref)

@@ -2838,7 +2838,8 @@ A calendar (`"kind": "calendar"`, `type`, `date`, optionally `where`, `columns`,
 }
 ```
 
-- `date` is a date or time field of the type, or `meta.lastUpdated`. Over records of any type it is `updated`.
+- `date` is a date or time field of the type, or `meta.lastUpdated`. Over records of any type it is
+  `due`, the date each one's own type says it is due by, or `updated`.
 - A day is the organization's, in its time zone: a time kept in another zone is on the day it is there. A time is said before the
   name.
 - The month is this one, and links go to the months beside it. The month is in the page's address
@@ -2942,7 +2943,7 @@ A number, a table, a list, a board or a calendar with `"type": "Record"` holds r
       "title": "Changed this week",
       "type": "Record",
       "where": "record.type in ['Task', 'Document'] and record.state != 'done' and record.updated >= today - 7d",
-      "columns": ["title", "type", "state", "place", "updated"],
+      "columns": ["title", "type", "state", "place", "assignee", "due", "updated"],
       "sort": "updated",
       "descending": true
     }
@@ -2951,7 +2952,7 @@ A number, a table, a list, a board or a calendar with `"type": "Record"` holds r
 ```
 
 Types share no field that is sure to mean the same in each, so it reads what every record has, by the names
-advanced search uses:
+advanced search uses, and `due`:
 
 | Name | Is | In a condition | Orders a list | A column |
 |---|---|---|---|---|
@@ -2959,9 +2960,13 @@ advanced search uses:
 | `type` | its type, by its label | `==`, `!=`, `in`; a type takes in those under it | yes | yes |
 | `state` | where it is in its own workflow, in that workflow's words | `==`, `!=`, `in`; by its name or its words, in any type that has it | no | yes |
 | `place` | the record it is kept in | `under`, `==`, `!=`, `in` ([Anywhere under a place](#anywhere-under-a-place)) | no | yes |
+| `due` | the date it is due by: the field its own type names (`"due"`), whatever it is called there | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day, in the organization's time zone | yes | yes |
 | `key` | its key | `==`, `!=`, `in` | yes | shown before the name |
 | `updated` | when it last changed | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day is the whole of that day in the organization's time zone | yes | yes |
 | `assignee`, `reporter` | who has it, and who asked for it | `==`, `!=`, `in`; and what their own record says, one name on (`record.assignee.manager == me`), where that is words, a choice or a person | by their name | yes |
+
+`due` is read since core contract 1.158. A record whose type names no due date, or keeps it from the reader, has none: it
+comes last in a list ordered by it, and is on no day of a calendar.
 
 Whether the work on a record is finished is asked with `record is open` and `record is finished`
 ([Open and finished](#open-and-finished)).

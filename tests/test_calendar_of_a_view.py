@@ -133,7 +133,7 @@ def test_a_month_of_more_than_it_draws_says_how_many(yard):
     ({"kind": "table", "type": "Chore", "date": "due"}, "date is for a calendar"),
     ({"kind": "calendar", "type": "Chore", "date": "name"}, "a calendar's date is a date field (its date fields: due)"),
     ({"kind": "calendar", "type": "Chore", "date": "seen"}, "Chore has no field 'seen' (its date fields: due)"),
-    ({"kind": "calendar", "date": "due"}, "a record of any type has no date 'due' (its dates: updated)"),
+    ({"kind": "calendar", "date": "cause"}, "a record of any type has no date 'cause' (its dates: due, updated)"),
 ])
 def test_a_calendar_of_no_date_is_refused(yard, widget, words):
     _, wrong = view_of(yard[0], widget)
@@ -166,5 +166,5 @@ def test_a_calendar_put_on_a_view_takes_the_types_first_date_and_reads_as_a_list
   await written(); out.push(said() === undefined);   // another kind of widget has no date
   return JSON.stringify(out);
 })()"""))
-    assert [d for d, _ in got[:3]] == ["seen", "due", "updated"] and got[2][1][1:] == ["Last changed"], got
+    assert [d for d, _ in got[:3]] == ["seen", "due", "due"] and got[2][1][1:] == ["Due", "Last changed"], got
     assert got[3] == [True, "none"] and got[4] is True

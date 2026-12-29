@@ -7,8 +7,8 @@
       "where": "record.status != 'done'"
     }
 
-``date`` is a date or a time field of the type, or when the record last changed (``meta.lastUpdated``; ``updated`` over records of any
-type, which have no other date). A day is the organization's: a time that says its zone, or is kept in UTC, is on the day it is in the
+``date`` is a date or a time field of the type, or when the record last changed (``meta.lastUpdated``). Over records of any type it is
+``due``, the date each one's own type says it is due by, or ``updated``. A day is the organization's: a time that says its zone, or is kept in UTC, is on the day it is in the
 organization's time zone, and one that says none is the organization's already.
 
 The month is in the address (``month<n>=2026-12``, ``n`` the widget's place among the view's), so a month is a link, shared and
@@ -70,21 +70,23 @@ def day_of(value, tz) -> date | None:
         return None
 
 
-def date_path(hub, w: dict) -> str | None:
-    """Where the widget's date is in a record; None when the field is gone since."""
+def date_of(hub, w: dict):
+    """What reads the widget's date in a record: ``date_of(hub, w)(record)``, None for one without it."""
     from .views_query import CHANGED
-    if w["type"] == schema.ROOT or w["date"] == CHANGED:
-        return CHANGED
-    return (hub.record_type(w["type"]).field(w["date"]) or {}).get("path")
+    if w["type"] == schema.ROOT and w["date"] == "due":
+        from .any_record import due_of
+        return lambda r: due_of(hub, r)
+    path = CHANGED if w["type"] == schema.ROOT or w["date"] == CHANGED else (hub.record_type(w["type"]).field(w["date"]) or {}).get("path")
+    return lambda r: schema.first(r, path) if path else None   # (no path: the field is gone since)
 
 
 def month(hub, w: dict, rows: list[dict]) -> dict:
     """The widget's month from its rows: ``days``, the records of each day drawn that has some (``2026-12-10``), by their time and then their name,
     ``rows``, all of those, at most the widget's ``limit``, and ``total``, how many there are."""
-    tz, path, (lo, hi) = hub.engine.zone(), date_path(hub, w), span(w["first"])
+    tz, dated, (lo, hi) = hub.engine.zone(), date_of(hub, w), span(w["first"])
     on = []
     for r in rows:
-        v = schema.first(r, path) if path else None
+        v = dated(r)
         d = day_of(v, tz)
         if d and lo <= d <= hi:
             on.append((clock.shown(v, tz), natural_key(hub.title(r)), d, r))

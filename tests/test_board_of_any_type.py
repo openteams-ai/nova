@@ -154,7 +154,7 @@ def test_a_record_with_no_status_is_on_no_column(yard):
 @pytest.mark.parametrize("more, words", [
     ({"group_by": "state"}, "group_by reads the fields of one type"), ({"lanes": "place"}, "lanes reads the fields of one type"),
     ({"column": [{"label": "All", "states": ["todo"]}]}, "column reads the fields of one type"),
-    ({"quick": [{"label": "Mine", "where": "record.due < today"}]}, "quick filter 1: where: a record of any type is asked by"),
+    ({"quick": [{"label": "Mine", "where": "record.cause == 'rot'"}]}, "quick filter 1: where: a record of any type is asked by"),
 ])
 def test_what_such_a_board_cannot_say_is_refused(yard, more, words):
     hub, _ = yard

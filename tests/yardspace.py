@@ -31,14 +31,14 @@ BASIN = {"id": "Basin", "label": "Basin", "key": "BSN", "scheme": "yardwork", "t
          "field": [{"name": "name", "required": True}, {"name": "people", "type": "member", "list": True},
                    {"name": "private", "type": "boolean"}]}
 LOCKER = _kind("Locker", "Locker", key="LKR")
-CHORE = _kind("Chore", "Chore", key="CHR", fields=[{"name": "due", "type": "date"}, {"name": "rank", "rank": True, "show": False}],
+CHORE = _kind("Chore", "Chore", key="CHR", due="due", fields=[{"name": "due", "type": "date"}, {"name": "rank", "rank": True, "show": False}],
               lifecycle=(["todo", "doing", "done"], [("todo", "doing"), ("doing", "done"), ("doing", "todo"), ("done", "doing")],
                          {"labels": {"todo": "To do", "doing": "Under way", "done": "Done"}}))
 FAULT = _kind("Fault", "Fault", key="FLT", fields=[{"name": "seen", "type": "datetime"}, {"name": "cause"}],
               lifecycle=(["reported", "mending", "checking", "closed", "dropped"],
                          [("reported", "mending"), ("mending", "checking"), ("checking", "closed", {"asks": ["cause"]}), ("reported", "dropped")],
                          {"field": "stage", "labels": {"checking": "Being checked"}, "terminal": ["closed", "dropped"]}))
-CLAIM = _kind("Claim", "Scrape claim", "berths", key="CLM", owner=["Locker"], fields=[{"name": "due", "type": "date"}],
+CLAIM = _kind("Claim", "Scrape claim", "berths", key="CLM", due="due", owner=["Locker"], fields=[{"name": "due", "type": "date"}],
               lifecycle=(["open", "settled"], [("open", "settled")], {"terminal": ["settled"]}))
 NOTE = _kind("YardNote", "Yard note")
 TYPES = (BASIN, LOCKER, CHORE, FAULT, CLAIM, NOTE)
