@@ -292,6 +292,7 @@ main{padding:24px 32px 32px;min-width:0}main:focus{outline:none}
 .pagehead{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 16px}
 .pagehead h1{flex:1;min-width:min(420px,100%)}
 .pagehead .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media (max-width:640px){.pagehead+:is(section,.card){margin-top:16px}}   /* the actions wrap below the heading there, and a card has no room of its own above it */
 /* its menu hangs from the heading's right edge, not from its button, which is at the left where the actions wrap (a phone) */
 .pagehead{position:relative}.pagehead .actions details.menu-pop{position:static}.pagehead .actions details.menu-pop>ul{top:auto;margin-top:4px}
 #proposed-profile .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -511,6 +512,7 @@ dialog.form-modal::backdrop{background:var(--backdrop)}
 dialog.form-modal .fm-head{display:flex;align-items:center;gap:8px;padding:20px 24px 8px}
 dialog.form-modal .fm-head h2{margin:0;font-size:20px;flex:1}
 dialog.form-modal .fm-body{padding:0 24px;overflow:auto;max-height:calc(100vh - 200px)}
+dialog.form-modal .fm-body:not(:has(form)){padding-bottom:24px}   /* a form ends in a bar of buttons with room of its own; a list to choose from does not */
 dialog.form-modal .fm-body form.card{box-shadow:none;padding:0;background:transparent}
 dialog.form-modal .fm-close{background:transparent;border:0;color:var(--fg);font-size:20px;min-width:32px;height:32px}
 dialog.form-modal .fm-close:hover{background:var(--neutral-hover)}
