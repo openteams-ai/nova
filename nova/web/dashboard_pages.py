@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from html import escape as e
 
+from .. import any_record
 from .. import remarks
 from .. import schema
 from .. import views as viewmod
@@ -70,14 +71,29 @@ class DashboardPages:
             types.append({"id": tid, "label": rt.label, "plural": rt.plural, "fields": fields, "hops": hops,
                           "cells": cells, "tables": self._row_tables(rt),
                           "tree": bool(rt.parent), "lifecycle": (rt.lifecycle or {}).get("field")})
+        types.append(self._any_type(types))
         flows = [{"id": w["workflow"].id, "title": w["workflow"].title} for w in hub.workflows()]
         roles = [{"id": r["id"], "name": r.get("name") or r["id"]} for r in hub.roles()]
         pages = [{"label": v.title, "href": f"/views/{v.id}"} for v in
                  (hub.view(i) for i in hub.view_ids()) if v]
-        pages += [{"label": t["plural"] or t["label"], "href": f"/records/{t['id']}"} for t in types]
+        pages += [{"label": t["plural"] or t["label"], "href": f"/records/{t['id']}"} for t in types if not t.get("kinds")]
         pages += [{"label": "Inbox", "href": "/"}, {"label": "Board", "href": "/board"},
                   {"label": "Start work", "href": "/start"}, {"label": "Runs", "href": "/runs"}]
         return {"types": types, "workflows": flows, "roles": roles, "pages": pages}
+
+    def _any_type(self, types: list[dict]) -> dict:
+        """Records of any type, last among the types a widget may be of (``nova/any_record.py``): what is read of each, the kinds of
+        widget it is for (``kinds``), and the types and the states a condition picks from."""
+        states: dict = {}
+        for tid, rt in self.hub.record_types().items():
+            for st in rt.states():
+                words = states.setdefault(st, [])
+                words += [w for w in [rt.state_label(st)] if w not in words]
+        picks = {"type": {t["id"]: t["label"] for t in types}, "state": {st: " / ".join(ws) for st, ws in states.items()}}
+        fields = [{**f, "path": f["name"], "ops": list(f["ops"]), "filter": bool(f["ops"]), "choices": list(picks.get(f["name"], {})),
+                   "labels": picks.get(f["name"], {})} for f in any_record.FIELDS]
+        return {"id": schema.ROOT, "label": "Any type of record", "plural": "Records", "kinds": list(any_record.KINDS), "fields": fields,
+                "hops": [], "cells": [], "tables": [], "tree": False, "lifecycle": None}
 
     def _row_tables(self, rt) -> list[dict]:
         """A type's tables, for a widget that counts each row (``rows``): each one's columns, and the fields a

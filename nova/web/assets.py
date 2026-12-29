@@ -6597,6 +6597,8 @@ function dashEditor(root) {
   const kindOf = (w) => spec.kinds[w.kind] || spec.kinds.table;
   const has = (w, opt) => (kindOf(w).options || []).includes(opt);
   const typeOf = (w) => cat.types.find((t) => t.id === w.type);
+  // the types a widget may be of: "any type of record" only for the kinds of widget it is for (its kinds)
+  const typesFor = (w) => cat.types.filter((t) => !t.kinds || t.kinds.includes(w.kind));
   const src = (w) => (w.kind === "links" ? null : w.source || "records");
   const fieldsOf = (w) => (src(w) === "records" ? (typeOf(w) || { fields: [] }).fields : spec.row_fields[src(w)] || []);
   // columns, group_by and sort name a record type's field by its name; a filter reads the stored path
@@ -6665,6 +6667,7 @@ function dashEditor(root) {
   });
 
   function defaults(w) {
+    if (typeOf(w) && !typesFor(w).includes(typeOf(w))) for (const k of ["type", "where", "filter", "columns", "sort"]) delete w[k];
     const t = cat.types.find((x) => (w.kind === "tree" ? x.tree : true)) || cat.types[0];
     if (kindOf(w).sources.length && !w.type && src(w) === "records" && t) w.type = t.id;
     if ((w.kind === "board" || w.kind === "chart") && !w.group_by) {
@@ -6917,7 +6920,7 @@ function dashEditor(root) {
       })));
     }
     if (s === "records") {
-      panel.append(field("Record type", select_(cat.types.map((t) => [t.id, t.label]), w.type, (v) => {
+      panel.append(field("Record type", select_(typesFor(w).map((t) => [t.id, t.label]), w.type, (v) => {
         for (const k of ["where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
@@ -6932,7 +6935,7 @@ function dashEditor(root) {
         }, "Record"), "Each row once, with its record's fields; a row's column is read from the row."));
       }
     } else if (s === "signatures") {
-      panel.append(field("Signed on", select_(cat.types.map((t) => [t.id, t.label]), w.type,
+      panel.append(field("Signed on", select_(cat.types.filter((t) => !t.kinds).map((t) => [t.id, t.label]), w.type,
         (v) => set(w, "type", v, true), "Any type"), "Sign-offs on the records you may read"));
     } else {
       panel.append(field("Workflow", select_(cat.workflows.map((x) => [x.id, x.title]), w.workflow,
@@ -6944,7 +6947,7 @@ function dashEditor(root) {
         (v) => set(w, "role", v), "Any group")));
     }
     if (has(w, "filter")) filterPanel(w);
-    if (has(w, "measure") && s === "records") measurePanel(w);
+    if (has(w, "measure") && s === "records" && !(typeOf(w) || {}).kinds) measurePanel(w);
     if (has(w, "group_by")) {
       const fs = fieldsOf(w).filter((f) => f.filter !== false);
       const far = w.kind === "chart" ? hopsOf(w) : [];  // a board's columns are its records' own values
@@ -6993,12 +6996,12 @@ function dashEditor(root) {
         "At most eight lines; the rest are added up as Other."));
     }
     if (has(w, "columns")) columnsPanel(w);
-    if (has(w, "edit") && s === "records") panel.append(
+    if (has(w, "edit") && s === "records" && !(typeOf(w) || {}).kinds) panel.append(
       el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-edit", checked: !!w.edit,
         onchange: (ev) => set(w, "edit", ev.target.checked || undefined) }), "Change values in the list"),
       el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status is changed by a move."));
     if (has(w, "sort")) {
-      const fs = fieldsOf(w).filter((f) => f.filter !== false);
+      const fs = fieldsOf(w).filter((f) => f.sort ?? f.filter !== false);
       const box = el("div", { class: "dz-row" },
         select_(fs.map((f) => [colKey(w, f), f.label]), w.sort, (v) => { set(w, "sort", v, true); }, "Newest first"));
       box.firstChild.id = "dz-sort";
@@ -7049,7 +7052,8 @@ function dashEditor(root) {
   function opsFor(f) {
     const o = spec.ops, all = ["==", "!=", "in", "not in", "<", "<=", ">", ">=", "empty", "set"];
     let ks = all;
-    if (!f) ks = all;
+    if (f && f.ops) ks = all.filter((k) => f.ops.includes(k.replace("not in", "in")) || (["empty", "set"].includes(k) && f.name !== "type"));
+    else if (!f) ks = all;
     else if (f.choices && f.choices.length || f.type === "role" || f.type === "choice") ks = ["==", "!=", "in", "not in", "empty", "set"];
     else if (f.type === "boolean") ks = ["==", "!=", "empty", "set"];
     else if (f.type === "number" || f.type === "decimal" || f.type === "integer" || isDate(f)) ks = ["==", "!=", "<", "<=", ">", ">=", "empty", "set"];
@@ -7205,11 +7209,11 @@ function dashEditor(root) {
           onclick: () => { cols.splice(i, 1); commit(); } }, "×")));
     });
     const used = new Set(cols.map((c) => c.path));
-    const addSel = select_(fieldsOf(w).filter((f) => !used.has(colKey(w, f))).map((f) => [colKey(w, f), f.label]), "",
+    const addSel = select_(fieldsOf(w).filter((f) => f.column !== false && !used.has(colKey(w, f))).map((f) => [colKey(w, f), f.label]), "",
       (v) => { if (v) { cols.push({ path: v }); commit(); } }, "+ Add a column");
     addSel.setAttribute("aria-label", "Add a column");
     box.append(addSel);
-    if (!cols.length) box.append(el("p", { class: "muted small" }, "None chosen: the title."));
+    if (!cols.length) box.append(el("p", { class: "muted small" }, (typeOf(w) || {}).kinds ? "None chosen: the name, the type and the status." : "None chosen: the title."));
     panel.append(box);
   }
 

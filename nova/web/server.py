@@ -39,6 +39,7 @@ from .. import blocks as blockmod
 from .. import expr
 from .. import defaults
 from .. import listing
+from .. import views_access
 from .. import views_query as vq
 from .. import export as exportmod
 from .. import fields as fieldmod
@@ -1575,7 +1576,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             whether the view has rows today. A view with any other widget (links, work, another type) stays."""
             return bool(v.widgets) and all(
                 w.get("source", "records") == "records" and isinstance(w.get("type"), str) and w.get("kind") != "links"
-                and not self._may_read(me, w["type"]) for w in v.widgets)
+                and not views_access.reads(self.hub, me, w["type"]) for w in v.widgets)
         return [v for v in views if not covered(v) and not roled_away(v) and not unreadable(v)]
 
     def _legal_html(self) -> str:
