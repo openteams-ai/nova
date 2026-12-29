@@ -42,7 +42,9 @@ from .. import actions as actionsmod
 from .. import blocks as blockmod
 from .. import expr
 from .. import defaults
+from .. import drawings
 from .. import listing
+from .. import pictures
 from .. import views_access
 from .. import views_query as vq
 from .. import export as exportmod
@@ -1610,8 +1612,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         something else already gives it: the outline of a family of pages (an ``every_kind`` tree: a record page's
         navigator column is that tree); a list of a type that has its entry, a subject's own or a shortcut of the
         organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
-        whole family); a list of a tree that hangs under a type with its entry (documents under their space: that record's
-        page and its navigator browse it); a list whose types a written view the person sees already shows (the type
+        whole family); a list of a tree, or of pictures, that hangs under a type with its entry (documents under their
+        space: that record's page and its navigator browse it); the list of the drawings (one is reached from the
+        picture it draws); a list whose types a written view the person sees already shows (the type
         or a kind of it, in any widget); a list of a type the organization's written views show only to roles the person
         does not hold (the organization already says who lists it; a person who holds one of those roles has the
         written view, which covers the list as above); a list of records of a type the person's access never reads.
@@ -1625,9 +1628,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         shown = {t for v in views if not v.generated for w in v.widgets for t in
                  ([w["type"]] if isinstance(w.get("type"), str) else [])}
 
-        def hangs(t) -> bool:  # a tree (pages, say) under a type with its entry: browsed from that record's page
+        def hangs(t) -> bool:  # a tree (pages, say) or a picture under a type with its entry: browsed from that record's page
             rt = self.hub.record_type(t)
-            if rt is None or not (rt.parent or schema.tree_base(rt) is not None):
+            if rt is None or not (rt.parent or schema.tree_base(rt) is not None or rt.is_a(pictures.PICTURE)):
                 return False
             return any(not self.hub.is_a(t, o) and any(self.hub.is_a(o, h) for h in have)
                        for o, _ in defaults.owners(self.hub, rt))
@@ -1638,7 +1641,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             if any(w.get("kind") == "tree" and w.get("every_kind") for w in v.widgets):
                 return True
             types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
-            return bool(types) and all(t and (any(self.hub.is_a(t, h) for h in have) or hangs(t)
+            return bool(types) and all(t and (t == drawings.DRAWING_TYPE or any(self.hub.is_a(t, h) for h in have) or hangs(t)
                                               or any(self.hub.is_a(s, t) for s in shown)) for t in types)
 
         # the types a written view lists, for roles the person does not hold: the organization says who lists them

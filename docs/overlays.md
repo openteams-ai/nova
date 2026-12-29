@@ -871,7 +871,9 @@ The overlay is not changed: what it says by the old names (its access lists, its
   seal before and sealed anew after (`<kind>.renamed`), and the text as it was approved is kept beside it.
 
 At the end Nova asks again, for every member, what they may do with each type and how many of its records
-they reach. One answer that is not what it was undoes the upgrade, and the refusal names who and what.
+they reach. One answer that is not what it was undoes the upgrade, and the refusal names who and what. The receiving module may have
+brought another type under the same scheme (a picture of a room): as long as there is no record of it and nobody may do anything with
+one, the lists it now gets are its first, and it is not compared.
 
 **How long it takes** goes by how many records are handed over and how much points at them. Nobody else's change is written meanwhile.
 On a busy test server 10 records of the type took 3 seconds, 100 took 10, and 500 (with 4,000 records under them, and 63 members) took 34.

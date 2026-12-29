@@ -20,7 +20,7 @@ from test_leave_out import modules, write  # noqa: F401 - the invented yard modu
 from test_model_choices import api  # noqa: F401 - what the boatyard needs: the models' provider, a stand-in
 from test_not_used_here import KAI, LEE, _out, _yard
 from test_owner_alone_every_approval import block, own_action, workflow
-from test_reach_core import CLIENT, _in_force
+from test_reach_core import AT_FIRST, CLIENT, _in_force
 from test_trial_apart import LONG
 
 
@@ -198,7 +198,7 @@ def test_a_module_upgrade(tmp_path, modules, other, monkeypatch):  # noqa: F811
     version(modules / "yard" / "module.json", "module", "2")
     hub.approve_module_code(M(hub, LEE), "yard")
     undone_then_made(hub, other, monkeypatch, lambda: hub.upgrade_module(M(hub, KAI), "yard"), "type.installed")
-    assert hub.scoped_types() == {"Space": "people", "Crew": "people"}
+    assert hub.scoped_types() == {**AT_FIRST, "Crew": "people"}
 
 
 def crews_waits(tmp_path, modules) -> Hub:  # noqa: F811
@@ -216,7 +216,7 @@ def test_a_module_that_comes_and_one_that_goes(tmp_path, modules, other, monkeyp
     undone_then_made(hub, other, monkeypatch, lambda: hub.install_module(M(hub, KAI), "crews"), "type.installed")
     hub.uninstall_module(M(hub, LEE), "crews", "not used")
     undone_then_made(hub, other, monkeypatch, lambda: hub.approve_module_removal(M(hub, KAI), "crews"), "type.retired")
-    assert hub.scoped_types() == {"Space": "people"}
+    assert hub.scoped_types() == AT_FIRST
 
 
 def test_a_module_that_was_to_go_when_the_commit_is_lost(tmp_path, modules, other, monkeypatch):  # noqa: F811
@@ -251,4 +251,4 @@ def test_an_upgrade_of_the_overlay(tmp_path, modules, other, monkeypatch):  # no
     write(root / "pack.json", {**json.loads((root / "pack.json").read_text()), "record_labels": {"Job": "Job card"}})
     hub.review_pack(M(hub, LEE))
     undone_then_made(hub, other, monkeypatch, lambda: hub.upgrade_pack(M(hub, KAI)), "type.installed")
-    assert hub.scoped_types() == {"Space": "people", "Crew": "people"}
+    assert hub.scoped_types() == {**AT_FIRST, "Crew": "people"}

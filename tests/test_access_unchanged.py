@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
 # kinds of record, and the workflows watching a page adds, that came after the tables were made: not in them, and not a change
 NEWER = ("type:UserGroup:", "type:Member:",   # #627: the members' records, which every person may view
+         "type:Drawing:", "type:SpacePicture:",   # #511: a picture of what a space holds, and the code one is drawn with
          "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/",
          "type:SolicitationPage:", "workflow:dms-check-page-now:",   # #162: a solicitation's page, a kind of watched page, its watchers may check it now
          "workflow:dms-template-definitions:",   # #78: Refresh the field list, started by hand on a draft template
@@ -46,7 +47,11 @@ def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     before = {who: sorted(map(as_called_now, may)) for who, may in json.loads((BEFORE / f"{case}.json").read_text()).items()}
     there = any(a.startswith("type:Space:") for may in before.values() for a in may)   # without document control there were no spaces
-    same_as_before(am.case_matrix(ROOT, case, tmp_path), before, NEWER if there else (*NEWER, "type:Space:"))
+    table = am.case_matrix(ROOT, case, tmp_path)
+    same_as_before(table, before, NEWER if there else (*NEWER, "type:Space:"))
+    of = lambda may, kind: [a.replace(kind, "") for a in may if a.startswith(kind)]  # noqa: E731
+    for who, may in table.items():   # a picture is made, seen and changed by whoever may do the same with the space it is kept in
+        assert of(may, "type:SpacePicture:") == of(may, "type:Space:"), who
 
 
 def test_every_case_has_its_table():

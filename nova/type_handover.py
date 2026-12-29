@@ -21,7 +21,8 @@ nothing at all:
   would no longer find the records. It is reviewed first too.
 
 Then who may do what is asked again, for every member: which actions on which types, and how many of the records kept in a
-private place they reach. One answer that is not what it was before undoes all of it.
+private place they reach. One answer that is not what it was before undoes all of it. Not asked before is what comes new: a type
+the other module brought beside the one that takes over, under the same scheme, gets its first lists with it (``_first_lists``).
 
 Refused, in words, before anything is written: a change to one of these definitions or to the scheme's lists that waits for
 approval; lists the other scheme already has, unless they are the same; a new type that says something else about who sees its
@@ -331,23 +332,34 @@ class TypeHandOverMixin:
     def _who_may_now(self, g: GivenTypes) -> dict[str, dict]:
         """What each active member may do with the records of each type, and how many of them they reach, by the names as they are
         after: what must be the same after as before. What may be done with the type that takes over is asked only after:
-        ``_types_ready`` has seen that nobody had anything of it that the other's lists do not say."""
+        ``_types_ready`` has seen that nobody had anything of it that the other's lists do not say. So is a type of ``_first_lists``."""
         from .hub import SCHEME_RELATIONS
-        done = all(self._active_row("type", old) is None for old in g.types)
         types = list(self.record_types())
         every, out = {t: self.db.records.count({"type": t}) for t in types}, {}
+        done = all(self._active_row("type", old) is None for old in g.types)
+        later = set() if done else {*g.types.values(), *self._first_lists(g, every)}
         for m in self.members():
             if m["status"] != "active":
                 continue
             here, may = self.reach(m), {}
             for t in types:
                 new, limit = g.types.get(t, t), here.filter(t)
-                if done or t not in g.types.values():
+                if t not in later:
                     may[new] = sorted(a for a in SCHEME_RELATIONS if self.allowed(m, a, ("type", t)))
                 # (of every type, one nobody can be kept out of too: what is kept in it may be closed to somebody after)
                 may[f"{new}, reached"] = may.get(f"{new}, reached", 0) + (self.db.records.count({"$and": [{"type": t}, limit]}) if limit else every[t])
             out[m["id"]] = {"name": m["name"], **may}
         return out
+
+    def _first_lists(self, g: GivenTypes, every: dict[str, int]) -> set[str]:
+        """The types that get their first lists from the hand-over: each came with the module that takes a type over, under the scheme
+        that type is in, whose lists are empty, and there is no record of it (``every``: how many of each type). What the lists let people do
+        from then on takes nothing from anybody and opens nothing that is there. A type of which one of these does not hold is compared as
+        any other."""
+        rts = self.record_types()
+        come = {(self._owner_of("type", new), rts[new].scheme) for new in g.types.values() if new in rts and rts[new].scheme in g.schemes.values()}
+        bare = {scheme for _, scheme in come if not any(self.scheme_lists(scheme).values())}
+        return {t for t, rt in rts.items() if rt.scheme in bare and not every[t] and (self._owner_of("type", t), rt.scheme) in come}
 
     def _same_as_before(self, g: GivenTypes, before: dict[str, dict]) -> None:
         """Raises when who may do what is not what it was (``before``): the transaction around it then undoes everything. A type

@@ -13,6 +13,7 @@ from nova import portal, schema
 from nova.hub import Denied, Invalid
 from nova.records import LocalRecordStore
 
+AT_FIRST = {"Space": "people", "SpacePicture": "owned_by"}   # what every organization has: spaces list their members, and their pictures are under them
 CLIENT = """id = "Client"
 label = "Client"
 scheme = "workshop-service"
@@ -147,7 +148,7 @@ def test_a_scope_record_lists_members_and_what_falls_under_it_keeps_the_scope_in
     assert _row(hub, refs["audit_acme"])["scope"] == refs["acme"] and "scope_members" not in _row(hub, refs["audit_acme"])
     assert _row(hub, refs["memo"])["scope"] == refs["acme"]  # a part: its owner's
     assert "scope" not in _row(hub, refs["plain"])  # an unscoped type stores nothing more
-    assert hub.scoped_types() == {"Space": "people", "Client": "people", "Engagement": "client", "Audit": "client", "Memo": "audit"}
+    assert hub.scoped_types() == {**AT_FIRST, "Client": "people", "Engagement": "client", "Audit": "client", "Memo": "audit"}
     assert set(hub.scope_types()) == {"Space", "Client"}
 
 
@@ -446,7 +447,7 @@ def test_a_type_change_with_no_scope_hides_nothing_and_a_limited_scope_limits_at
     audit = hub.create_record(amara, "Audit", {"title": "Before", "client": {"reference": f"Client/{old['id']}"}})
     memo = hub.create_record(amara, "Memo", {"text": "Before", "audit": {"reference": f"Audit/{audit['id']}"}})
     audit_ref = f"Audit/{audit['id']}"
-    assert hub.scoped_types() == {"Space": "people"} and "scope" not in _row(hub, audit_ref)
+    assert hub.scoped_types() == AT_FIRST and "scope" not in _row(hub, audit_ref)
     assert hub.read_record(liam, audit_ref)["title"] == "Before"
     _in_force(hub, CLIENT)
     _in_force(hub, ENGAGEMENT)

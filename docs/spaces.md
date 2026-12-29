@@ -31,9 +31,10 @@ place for all of them.
 
 ## Pictures of what a space holds
 
-A `SpacePicture` (key `PIC`) is a chart or a drawing of what is kept in a space, in the outline beside the rest of it. A space offers **New
-picture**, a form, and **Draw a picture…**, where you say in words what you want to see. How either works, and who approves the code of a
-drawing, is in [Customizing Nova](customizing.md#a-picture-of-your-data-and-the-drawing-it-is-drawn-with).
+A `SpacePicture` (key `PIC`) is a chart or a drawing of what is kept in a space, in the outline beside the rest of it; the sidebar has no list
+of them. A space offers **New picture**, a form, and **Draw a picture…**, where you say in words what you want to see. How either works,
+and who approves the code of a drawing, is in
+[Customizing Nova](customizing.md#a-picture-of-your-data-and-the-drawing-it-is-drawn-with).
 
 - **Who.** The lists of the scheme `spaces`: who may make a space makes its pictures, and who may edit one changes them. A private space's
   pictures are as private as the space.

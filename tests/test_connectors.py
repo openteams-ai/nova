@@ -399,6 +399,7 @@ def test_what_a_connector_changes_counts_for_nobody_else_until_it_is_committed(t
 
     from conftest import M
     from test_change_apart import undone_then_made
+    from test_reach_core import AT_FIRST
     d = _connector(tmp_path)
     state, root, _ = _installed(tmp_path, attach="")
     _attach(root, 'connectors = ["beacon"]\n')
@@ -407,7 +408,7 @@ def test_what_a_connector_changes_counts_for_nobody_else_until_it_is_committed(t
     with ThreadPoolExecutor(1) as other:
         hub.approve_connector_code(M(hub, owners[0]), "beacon")
         undone_then_made(hub, other, monkeypatch, lambda: hub.install_connector(M(hub, owners[1]), "beacon"), "type.installed")
-        assert hub.scoped_types() == {"Space": "people"}
+        assert hub.scoped_types() == AT_FIRST
         (d / "types" / "BeaconCrew.json").write_text(json.dumps({
             "id": "BeaconCrew", "label": "Beacon crew", "plural": "Beacon crews", "scheme": "beacon", "title": "{name}",
             "members": {"field": "people"},
@@ -415,7 +416,7 @@ def test_what_a_connector_changes_counts_for_nobody_else_until_it_is_committed(t
         hub = Hub(state)
         hub.approve_connector_code(M(hub, owners[0]), "beacon")
         undone_then_made(hub, other, monkeypatch, lambda: hub.upgrade_connector(M(hub, owners[1]), "beacon"), "type.installed")
-    assert hub.scoped_types() == {"Space": "people", "BeaconCrew": "people"}
+    assert hub.scoped_types() == {**AT_FIRST, "BeaconCrew": "people"}
 
 
 def test_a_connector_s_screens_go_in_before_the_types_that_name_them(tmp_path):

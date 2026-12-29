@@ -8,6 +8,7 @@ import pytest
 from conftest import M
 from nova import data_request, drawings, pictures
 from nova.hub import Denied, member_ref
+from nova.web.server import App
 from test_module_added_pages import _get
 from test_pictures import CODE
 from yard_world import approved, at
@@ -69,6 +70,18 @@ def test_a_space_offers_a_new_picture_to_who_may_make_one_and_holds_it(spaces):
     assert f'href="/records/{ref}"' in spaces.form("liam", f"/records/{spaces.website}")
     with pytest.raises(Denied):
         hub.create_record(M(hub, "liam"), "SpacePicture", {"title": "Mine", "owned_by": at(spaces.website), "data": [LIST]})
+
+
+def test_pictures_are_seen_from_their_space_and_are_no_entry_of_the_sidebar(spaces):
+    """As documents are. One kept in something the sidebar has no entry for is still listed there; a drawing is reached from what it draws."""
+    hub, rana = spaces.hub, M(spaces.hub, "rana")
+    approved(hub, 'id = "Sketch"\nlabel = "Sketch"\nplural = "Sketches"\nkey = "SKE"\nscheme = "workshop-visits"\n'
+                  'extends = "Visualization"\nowner = ["Errand"]\ntitle = "{title}"\n')
+    kinds = {f"base-{x}-list" for x in ("spacepicture", "drawing", "sketch")}
+    assert kinds <= {v.id for v in hub.views_for(rana)}
+    assert kinds & {v.id for v in App(hub, dev=True)._sidebar_views(rana)} == {"base-sketch-list"}
+    ref = spaces.picture(spaces.website)
+    assert all(f'href="/records/{ref}"' in spaces.form("rana", at) for at in (f"/records/{spaces.website}", "/views/base-spacepicture-list"))
 
 
 def test_a_private_space_s_picture_is_unseen_outside_it(spaces):

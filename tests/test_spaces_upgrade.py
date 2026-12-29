@@ -66,8 +66,13 @@ def seen(h, spaces: str) -> str:
 
 
 def might(h) -> dict:
-    """What each member, and a probe for each group, may do (``access_matrix``); the probes are taken out again."""
+    """What each member, and a probe for each group, may do (``access_matrix``); the probes are taken out again. Left out is what spaces bring:
+    their pictures (#511), with which each may do what they may with a space, and the drawings of those."""
+    of = lambda may, kind: [a.replace(kind, "") for a in may if a.startswith(kind)]  # noqa: E731
     out = am.matrix(h)
+    for who, may in out.items():
+        assert of(may, "type:SpacePicture:") == (of(may, "type:Space:") if h.record_type("SpacePicture") else []), who
+        out[who] = [a for a in may if not a.startswith(("type:SpacePicture:", "type:Drawing:"))]
     h.authz.delete([t for t in h.authz.read(relation="member") if t[2].startswith("member:probe:")])
     return out
 

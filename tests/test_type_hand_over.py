@@ -112,6 +112,16 @@ def rooms(root, **room):
     module(root, "rooms", 1, schemes=[("rooms", ["Room"])], types=[place("Room", "Room", "RM", "rooms", **room)])
 
 
+def shelf(tid="Shelf", key="SH"):
+    return {"id": tid, "extends": "Record", "owner": ["Room"], "key": key, "label": tid, "plural": f"{tid}s", "scheme": "rooms", "title": "{name}",
+            "field": [{"name": "name", "label": "Name", "required": True}]}
+
+
+def rooms_with_shelves(root):
+    """The rooms module with a type more, that is under the scheme of its rooms."""
+    module(root, "rooms", 1, schemes=[("rooms", ["Room", "Shelf"])], types=[place("Room", "Room", "RM", "rooms"), shelf()])
+
+
 def tags(root, version, tid="Den", code=CODE):
     module(root, "tags", version, requires=["files" if version == 1 else "files>=2"], schemes=[("tags", ["Tag"])], types=[note(tid)],
            extends=tid, code=code and code.format(tid=tid))
@@ -287,6 +297,89 @@ def test_each_person_may_do_exactly_what_they_could(tmp_path, mods):
     inner = h.create_record(lee, "Box", {"title": "In it", "owned_by": {"reference": den}})
     with pytest.raises(Denied):
         h.read_record(M(h, "mia"), made(inner))
+
+
+def test_what_the_other_module_brought_beside_it_takes_the_lists_too(tmp_path, mods):
+    """Nobody could do anything with a shelf, and there was none: whoever may do something with a room may do the same with one from then on."""
+    h = organization(tmp_path)
+    refs = fill(h)
+    was = may(h, refs.values())
+    to_two(mods)
+    rooms_with_shelves(mods)
+    upgrade(h)
+    for hub in (h, Hub(tmp_path / "state")):
+        assert may(hub, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
+        for m in hub.members():
+            assert [hub.allowed(m, a, ("type", "Shelf")) for a in ACTIONS] == [hub.allowed(m, a, ("type", "Room")) for a in ACTIONS], m["id"]
+    lee = M(h, "lee")
+    kept = made(h.create_record(lee, "Shelf", {"name": "Top", "owned_by": {"reference": now(refs["closed"])}}))   # in a room not all may open
+    assert h.read_record(M(h, "ann"), kept)["name"] == "Top"
+    with pytest.raises(Denied):
+        h.read_record(M(h, "mia"), kept)
+
+
+def test_a_type_is_left_out_of_the_comparison_only_while_it_is_new_to_everybody(tmp_path, mods):
+    """Not one that is not the module's, one that has a record, or one that somebody may do something with."""
+    h = organization(tmp_path)
+    fill(h)
+    lee, kai = M(h, "lee"), M(h, "kai")
+    to_two(mods)
+    rooms_with_shelves(mods)
+    h.approve_module_code(kai, "rooms")
+    h.install_module(lee, "rooms")
+    v = h.propose("type", lee, remarks.dumps(shelf("Rack", "RCK")))["version"]   # the organization's own, under the same scheme
+    h.approve(kai, "type", "Rack", v)
+
+    def compared():
+        given = h.types_to_hand_over(h._module_target("files")[1])
+        return {t for may in h._who_may_now(given).values() for t in may if t in ("Shelf", "Rack", "Box")}
+
+    def let(who):
+        asked = h.propose_access(lee, ("scheme", "rooms"), who)
+        h.approve_policy(kai, asked["kind"], asked["key"], asked["version"])
+
+    def stopped(says):
+        held = everything(h)
+        with pytest.raises(Invalid) as err:
+            h.upgrade_module(lee, "files")
+        assert any(says in p for p in err.value.problems) and everything(h) == held
+    for mid in ("files", "tags"):
+        h.approve_module_code(kai, mid)
+    assert compared() == {"Rack", "Box"}
+    stopped("Mia Clark: Rack: [], and it would be ['view']")
+    let({"create": ["keepers"], "edit": ["keepers"]})
+    assert compared() == {"Rack", "Box", "Shelf"}
+    top = made(h.create_record(lee, "Shelf", {"name": "Top", "owned_by": {"reference": made(h.create_record(lee, "Room", {"name": "Hall"}))}}))
+    let({"create": [], "edit": []})
+    assert not any(h.allowed(m, a, ("type", "Shelf")) for m in h.members() for a in ACTIONS) and h.db.records.exists({"_id": top})
+    assert compared() == {"Rack", "Box", "Shelf"}
+    stopped("the scheme rooms has access lists or records of its own")
+
+
+def test_a_type_somebody_could_open_already_is_not_opened_further(tmp_path, mods, monkeypatch):
+    h = organization(tmp_path)
+    fill(h)
+    lee, kai = M(h, "lee"), M(h, "kai")
+    to_two(mods)
+    rooms_with_shelves(mods)
+    h.approve_module_code(kai, "rooms")
+    h.install_module(lee, "rooms")
+    asked = h.propose_access(lee, ("scheme", "rooms"), {**LISTS["dens"], "view": ["staff", "clerks", "readers"]})
+    h.approve_policy(kai, asked["kind"], asked["key"], asked["version"])
+    moved = Hub._move_schemes
+
+    def lets_in(self, g):
+        moved(self, g)
+        self.authz.write([("scheme:rooms", "editor", "group:staff#member")])
+    for mid in ("files", "tags"):
+        h.approve_module_code(kai, mid)
+    held = everything(h)
+    with monkeypatch.context() as m:
+        m.setattr(Hub, "_move_schemes", lets_in)
+        with pytest.raises(Invalid, match="would change who may do what") as err:
+            h.upgrade_module(lee, "files")
+    assert "Mia Clark: Shelf: ['view'], and it would be ['edit', 'view']" in err.value.problems and everything(h) == held
+    assert h.upgrade_module(lee, "files")["retyped"] == {"Room": 3}
 
 
 def test_work_under_way_and_what_people_set_go_on(tmp_path, mods):
