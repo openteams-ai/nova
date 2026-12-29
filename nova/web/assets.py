@@ -4409,16 +4409,26 @@ function ranked(modal) {
   });
 }
 
-// The parts of a record's page that keep themselves current while something is going on that no one here is doing:
-// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey, by stage,
-// JourneyPages._journey_html; #changes, the list, HistoryPages._history_changes). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
-// (every 1.5 s while a job is in the queue or under way: data-busy; every 15 s after two minutes; only while the tab
-// is shown) and swapped when its ETag changes, saying what changed in a polite live region; what the reader opened or
-// closed stays so. It stops when the section comes back without data-live, or after ten minutes with nothing new.
+// Whether something is typed or chosen in a part of the page that was not so when it came.
+const typed = (n) => [...n.querySelectorAll("input, textarea, select")].some((x) => {
+  if (x.type === "hidden") return false;
+  if (x.type === "checkbox" || x.type === "radio") return x.checked !== x.defaultChecked;
+  if (x.tagName === "SELECT") return [...x.options].some((o, i) => o.selected !== o.defaultSelected && !(i === 0 && o.selected));
+  return x.value !== x.defaultValue;
+});
+
+// The parts of a page that keep themselves current while something is going on that no one here is doing: what a record's
+// latest move set going (#activity, RecordWork._activity_html), its History (#journey, by stage, JourneyPages._journey_html;
+// #changes, the list, HistoryPages._history_changes), and wherever a mark of an agent's work turns (nova/web/part_pages.py:
+// its strip, open work and threads, the board, Your work). Each says where it alone is fetched from (data-live). It is fetched
+// again every 4 s (every 1.5 s while a job is in the queue or under way: data-busy; every 15 s after two minutes; only while the
+// tab is shown) and swapped when its ETag changes, saying what changed in a polite live region; what the reader opened or
+// closed stays so, and so does the focus. While the reader is writing in it, or has a card in hand, it is left as it is and asked
+// for again later. It stops when the section comes back without data-live, or after ten minutes with nothing new.
 // When the record itself has moved on, the page's forms are left as they are and a status line offers the page as it
 // is now, so nothing typed is lost. Without the script: the section's Refresh link.
 function liveSections(root) {
-  const first = [...root.querySelectorAll("section[data-live][id]")].filter((s) => !s.dataset.wired);
+  const first = [...root.querySelectorAll("section[data-live][id], div[data-live][id]")].filter((s) => !s.dataset.wired);
   first.forEach((s) => { s.dataset.wired = "1"; });
   if (!first.length) return;
   const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
@@ -4426,7 +4436,7 @@ function liveSections(root) {
   const words = (n) => (n.textContent || "").replace(/\s+/g, " ").trim();
   // a line's words (a row of the list of changes is one), without an agent's thinking or a long difference under it: that is
   // followed or opened, not read out
-  const lines = (n) => [...n.querySelectorAll("li, .history-table tbody tr")].filter((x) => !x.closest(".hist-ran")).map((li) => {
+  const lines = (n) => (n.id === "item-now" ? [n] : [...n.querySelectorAll("li, .history-table tbody tr, .tile, .wfs-waits, .wfs-did, .wfs-package, .rs-item")]).filter((x) => !x.closest(".hist-ran")).map((li) => {
     if (!li.querySelector(".jr-think, .hist-diff")) return words(li);
     const c = li.cloneNode(true);
     c.querySelectorAll(".jr-think, .hist-diff").forEach((x) => x.remove());
@@ -4445,6 +4455,11 @@ function liveSections(root) {
   const key = (d) => d.dataset.key || (((d.parentElement && d.parentElement.closest("details[data-key]")) || { dataset: {} }).dataset.key || "")
     + "|" + words(d.querySelector("summary") || d).replace(/\d+/g, "#");
   const mark = (n) => (n.dataset.version !== undefined ? n.dataset.version : n.dataset.at);
+  const at = () => document.activeElement;
+  const inHand = (n) => typed(n) || (n.contains(at()) && at().matches("input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]"))
+    || !!n.querySelector(".dragging, .pending, dialog[open]") || !!(n.querySelector(".tile") && document.querySelector("dialog[open]"));
+  const sameAs = (n, x) => [...n.querySelectorAll(x.tagName)].find((y) => (x.id ? y.id === x.id
+    : y.getAttribute("href") === x.getAttribute("href") && y.getAttribute("name") === x.getAttribute("name") && words(y) === words(x)));
   let told = false;
   first.forEach((start) => {
     let sec = start;
@@ -4459,10 +4474,14 @@ function liveSections(root) {
       try {
         res = await fetch(sec.dataset.live, { credentials: "same-origin", headers: tag ? { "If-None-Match": tag } : {} });
       } catch (e) { res = null; }
+      if (res && res.status === 304) tag = res.headers.get("ETag") || tag;
       if (!res || res.status === 304) { later(); return; }
       if (!res.ok) { if (res.status >= 500) later(); return; }  // refused or gone: stop asking
+      const next = await res.text();
+      if (inHand(sec)) { later(); return; }  // asked for again with the tag of what is shown
       tag = res.headers.get("ETag");
-      const fresh = new DOMParser().parseFromString(await res.text(), "text/html").getElementById(id);
+      const held = sec.contains(at()) ? at() : null;
+      const fresh = new DOMParser().parseFromString(next, "text/html").getElementById(id);
       if (!fresh) return;
       const before = new Set(lines(sec)), thought0 = thought(sec);
       const open = new Map([...sec.querySelectorAll("details")].map((d) => [key(d), d.open]));
@@ -4475,8 +4494,13 @@ function liveSections(root) {
         d.open = d.dataset.key || id !== "activity" ? open.get(k) : open.get(k) || !!fresh.dataset.live;
       });
       const node = document.adoptNode(fresh);
+      node.dataset.wired = "1";
       sec.replaceWith(node);
       sec = node;
+      wire(sec);
+      if (window.PH.said) window.PH.said(sec);
+      const again = held && sameAs(sec, held);
+      if (again) again.focus({ preventScroll: true });
       sec.querySelectorAll("[data-scroll-key]").forEach((x) => {
         const was = scrolled.get(x.dataset.scrollKey);
         if (was !== undefined) x.scrollTop = was < 0 ? x.scrollHeight : was;
@@ -4485,7 +4509,7 @@ function liveSections(root) {
       if (thought(sec) !== thought0) news = Date.now();  // a model still thinking is something going on
       if (changed.length) { news = Date.now(); say.textContent = "Updated: " + changed.slice(0, 3).join("; "); }
       else if (!sec.dataset.live) say.textContent = id === "activity" ? "Everything this move set going has settled." : "Nothing more is going on here.";
-      if (!told && mark(sec) !== undefined && mark0 !== undefined && mark(sec) !== mark0) {
+      if (!told && !sec.querySelector("[data-as-now]") && mark(sec) !== undefined && mark0 !== undefined && mark(sec) !== mark0) {
         told = true;
         const work = document.getElementById("work");
         const note = el("p", { class: "flash info moved-on", role: "status" },
@@ -4514,12 +4538,6 @@ function redrawOnSave() {
   document.body.appendChild(say);
   const parts = (root) => [root.querySelector("[data-redraw-cards]"), root.querySelector("#tabs"), root.querySelector(".rec-tab"),
     ...root.querySelectorAll("figure[data-doc] > .rec-file-head")];
-  const typed = (n) => [...n.querySelectorAll("input, textarea, select")].some((x) => {
-    if (x.type === "hidden") return false;
-    if (x.type === "checkbox" || x.type === "radio") return x.checked !== x.defaultChecked;
-    if (x.tagName === "SELECT") return [...x.options].some((o, i) => o.selected !== o.defaultSelected && !(i === 0 && o.selected));
-    return x.value !== x.defaultValue;
-  });
   const words = (d) => ((d.querySelector("summary") || d).textContent || "").replace(/\d+/g, "#").trim();
   let tag = box.dataset.filesStamp, fresh = null, left = new Set(), news = Date.now(), timer = 0, asking = false;
   function apply() {
@@ -4997,6 +5015,10 @@ LIVE_JS = r"""
 const { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick } = window.PH || {};
 if (!MD) return;
 window.PH.atPicker = atPicker; window.PH.atPickerCE = atPickerCE;  // the page editor's text box uses the same @ list
+window.PH.said = (root) => {  // what a part with text boxes and comments needs once it is there again (liveSections)
+  for (const t of root.querySelectorAll("textarea[data-at]")) atPicker(t, t.dataset.at);
+  if (quotesOn) quotesOn(root);
+};
 
 // ---- operations (nova/ot.py)
 const OT = (() => {
@@ -6262,27 +6284,28 @@ function liveEditor(article, cfg) {
 }
 
 // ---- comments on words of the page
+let quotesOn = null;
 function comments(article) {
   const form = document.getElementById("c-new");
   if (!form) return;
   const plainOf = () => article.textContent.replace(/\s+/g, " ");
-  // mark what each open comment is about, where it still is
-  const marks = [...document.querySelectorAll(".page-comments .thread:not(.resolved) .c-quote:not(.gone)")];
   const flash = (el) => { el.classList.add("active"); setTimeout(() => el.classList.remove("active"), 2000); };
-  for (const q of marks) {
-    const id = q.closest("[data-comment]").dataset.comment;
-    highlight(article, q.dataset.quote, q.dataset.before, id);
-    // the words a comment is on link up to where they stand in the text
-    const up = () => {
-      const m = article.querySelector('mark.c-mark[data-for="' + id + '"]');
-      if (m) { m.scrollIntoView({ block: "center", behavior: "smooth" }); flash(m); }
-    };
-    if (article.querySelector('mark.c-mark[data-for="' + id + '"]')) {
-      q.classList.add("up"); q.tabIndex = 0; q.setAttribute("role", "link"); q.title = "Show these words in the text";
-      q.addEventListener("click", up);
-      q.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); up(); } });
+  // mark what each open comment is about, where it still is (again for the threads that came since, ``PH.said``)
+  quotesOn = (root) => {
+    for (const q of root.querySelectorAll(".thread:not(.resolved) .c-quote[data-quote]:not(.gone)")) {
+      const id = q.closest("[data-comment]").dataset.comment;
+      const words = () => article.querySelector('mark.c-mark[data-for="' + id + '"]');
+      if (!words()) highlight(article, q.dataset.quote, q.dataset.before, id);
+      // the words a comment is on link up to where they stand in the text
+      const up = () => { const m = words(); if (m) { m.scrollIntoView({ block: "center", behavior: "smooth" }); flash(m); } };
+      if (words()) {
+        q.classList.add("up"); q.tabIndex = 0; q.setAttribute("role", "link"); q.title = "Show these words in the text";
+        q.addEventListener("click", up);
+        q.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); up(); } });
+      }
     }
-  }
+  };
+  quotesOn(document);
   // a marked passage, clicked, takes you to its comment below the text
   article.addEventListener("click", (ev) => {
     const m = ev.target.closest("mark.c-mark");
@@ -7674,6 +7697,14 @@ ol.jr-stages .jr-fold li{padding:1px 0}
 border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:jr-spin .9s linear infinite}
 @keyframes jr-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.jr-spin{animation:none}}
+/* the mark of work an agent or an automation has (web/holder.py, agent_work_mark): it turns only while queued or worked on */
+.aw-mark .jr-spin{margin-right:4px}
+.c-asked{margin:0 0 12px}
+.aw-still{width:14px;height:14px;margin-right:4px;vertical-align:-2px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.aw-done .aw-still{color:var(--success-icon)}.aw-failed .aw-still{color:var(--danger-icon)}
+.aw-passed .aw-still,.aw-no-worker .aw-still{color:var(--subtle)}
+.aw-mark:has(>.visually-hidden) :is(.jr-spin,.aw-still){margin-right:0}
+.tile .foot .aw-mark{display:inline-flex;align-items:center}
 @media (max-width:640px){.jr-at{margin-left:0;flex-basis:100%}}
 .jr-think{flex-basis:100%;margin:0 0 2px 32px;min-width:0}
 .jr-think>summary{cursor:pointer;color:var(--subtle);font-size:13px}

@@ -57,6 +57,7 @@ def line(server, hub, ref, title, who="amara"):  # noqa: F811
 def asked(hub):
     """A visit whose next work is the scheduling agent's: (hub, its record, the open item)."""
     run, ref = _visit(hub, upto="requested")
+    hub.note_worker("scheduling-agent")
     return hub, ref, item_for(hub, run, "propose")
 
 
@@ -109,6 +110,23 @@ def test_a_job_in_the_queue_or_under_way_is_a_row_of_the_automation(hub, server)
     assert going(page) == [] and SPIN not in changes(page) and "data-live" not in changes(page)
     by_stage = tab(server, hub, ref, query="&hv=stages").split('<section id="journey"', 1)[1].split("</section>", 1)[0]
     assert "did not go through" in by_stage and SPIN not in by_stage
+
+
+def test_with_no_worker_both_views_say_that_it_waits_for_one_and_nothing_turns(asked, server):  # noqa: F811
+    hub, ref, item = asked
+    token_before = hub.record_journey_token(M(hub, "amara"), ref)
+    hub.db.agent_workers.delete({})   # its worker is seen no more
+    assert hub.record_journey_token(M(hub, "amara"), ref) != token_before   # an open page is told
+    for state in ("queued", "running"):
+        page = tab(server, hub, ref)
+        (row,) = going(page)
+        assert "Scheduling agent" in row and row.endswith(f"Waiting: no agent worker is running {TITLE}"), state
+        section = changes(page)
+        assert SPIN not in section and 'data-live="' in section and " data-busy" not in section.split(">", 1)[0]
+        told = line(server, hub, ref, TITLE)
+        assert SPIN not in told and words(told).count("Waiting: no agent worker is running") == 1
+        if state == "queued":
+            hub.engine.claim(M(hub, "scheduling-agent"), item)
 
 
 # ------------------------------------------------------------------------------------------------ ended, or a person's
@@ -175,6 +193,7 @@ def test_a_reader_who_may_not_see_the_work_gets_no_row_and_nothing_that_tells_of
     hub.engine.complete(M(hub, "amara"), item_for(hub, run, "end"), {"transcript": "x" * 50, "visit_type": "minor", "minutes": 10})
     draft = hub.engine.item(item_for(hub, run, "draft"))
     title = hub.engine.step_of(draft)[2].title
+    hub.note_worker("scribe-agent")
     assert any("Scribe agent" in g and title in g for g in going(tab(server, hub, ref)))
     for state in ("queued", "running"):
         page = changes(tab(server, hub, ref, "jo"))   # the desk reads the visit, not what is written of it

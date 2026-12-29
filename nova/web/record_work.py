@@ -18,6 +18,7 @@ that the work is at a step kept from them and who holds it.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 import urllib.parse
@@ -30,16 +31,10 @@ from ..following import FOLLOW_WORKFLOW
 from ..given import GIVEN_WORKFLOW
 from ..mentions import MENTION_WORKFLOW
 from ..visibility import Viewer
-from .holder import SPIN
+from .holder import SPIN, agent_work_mark, holder, live_attrs, names_an_agent, work_words
 from .records_pages import REQ, keep_dates
 
 e = html.escape
-
-
-def names_an_agent(name: str) -> bool:
-    """Whether a member's own name already says it is an agent (the word "agent" on its own, any case), so a line
-    naming it need not add ", an agent,"."""
-    return re.search(r"\bagent\b", name or "", re.I) is not None
 
 
 class RecordWork:
@@ -232,14 +227,18 @@ class RecordWork:
         said = what.split(": ", 1)[1] if settled and what.startswith("waiting: ") else "; ".join(parts)
         return said[:1].upper() + said[1:] + ("" if said[-1:] in ".!?" else ".")
 
-    def _waits_for(self, item: dict, where: str, visible: bool, me: dict | None = None) -> str:
+    def _waits_for(self, item: dict, where: str, visible: bool, me: dict | None = None, work: dict | None = None) -> str:
         """The one sentence under the workflow strip on what the record waits for and who, with the due date, each said once:
         "Waiting for Priya: <b>Attach the month's export</b>, due 2026-12-12 14:00." and to Priya (``me``) "Yours: ...". Red is
-        kept for what is late or urgent. ``where``: the step, as its title or "a step you may not see"."""
-        from .holder import holder
-        h = holder(item)
+        kept for what is late or urgent. ``where``: the step, as its title or "a step you may not see". ``work``
+        (``Hub.agent_work_state``): while an agent has it or it is in its queue, the turning mark says who; that no worker runs, or that an
+        agent passed it to people, is said after it."""
+        h, said = holder(item), ""
+        name = self.member_name(work["agent"]) or work["agent"] if work else ""
         if me is not None and h["member"] == me.get("id"):
             lead = "Yours"
+        elif work and work["state"] in ("queued", "running"):
+            lead = agent_work_mark(work["state"], name)
         else:
             who = self.holder_html(item)
             agent = bool(h["member"]) and (self.hub.db.members.get(h["member"]) or {}).get("kind") == "agent"
@@ -249,7 +248,38 @@ class RecordWork:
         when = (f', due {keep_dates(clock.shown(due, self.hub.engine.zone()))}'
                 if due and item.get("status") in ("open", "claimed", "held") else "")
         marks = "".join(f" {x}" for x in re.findall(r'<span class="badge (?:urgent|overdue)".*?</span>', self._urgency(item)))
-        return f'{lead}: {where}{when}.{marks}'
+        if work and work["state"] in ("no-worker", "passed", "failed"):
+            words = work_words(work["state"], name, work["why"]).removeprefix("Waiting: ")
+            said = " " + agent_work_mark(work["state"], words=f"{words[:1].upper()}{words[1:]}{'' if words[-1:] in '.!?…' else '.'}")
+        return f'{lead}: {where}{when}.{said}{marks}'
+
+    def _agent_did(self, me, ref: str) -> str:
+        """What is said of a record nothing is waited for on, whose last work ended with an agent's step: who did it, and what."""
+        run = next(iter(self.hub.db.runs.find({"record": ref}, sort=[("created_at", -1), ("n", -1)], limit=1)), None)
+        item = self.hub.db.items.get(run["item"]) if run and run.get("status") == "completed" and run.get("item") else None
+        if not item or not self.may_see_item(me, item, run):
+            return ""
+        mark = self.work_mark(item, only=("done",))
+        title = item.get("step_title") or item.get("title") or ""
+        return f'<p class="wfs-did">{mark}: <b>{e(title)}</b>.</p>' if mark else ""
+
+    def _package_work(self, me, ref: str, rec: dict | None, rt) -> str:
+        """What is said on a record of a package an agent is working on as a whole (filling it, reading it): which package, who and
+        what ("" when there is none, or none the reader may see)."""
+        hub = self.hub
+        pkg = hub.package_of(rec, rt) if rec and rt is not None else None
+        if pkg is None or not hub.may_read(me, pkg.rt.id) or self.reach_of(me).keeps_from(pkg.ref):
+            return ""
+        for run in hub.db.runs.find({"record": pkg.ref, "status": "running"}, sort=[("created_at", 1), ("n", 1)]):
+            for item in hub.db.items.find({"run_id": run["id"], "kind": {"$in": ["task", "gate"]}, "status": {"$in": ["open", "claimed"]}},
+                                          sort=[("n", 1)]):
+                work = hub.agent_work_state(item) if self.may_see_item(me, item, run) else None
+                if work and work["state"] in ("queued", "running", "no-worker"):
+                    name = hub.key_of(pkg.ref) or hub.short_title(hub.records.read(*pkg.ref.split("/", 1)))
+                    return (f'<span class="muted">All of</span> <a href="{e(self.record_href(pkg.ref))}">{e(name)}</a>: '
+                            f'{self.work_mark(item)}: <b>{e(item.get("step_title") or item.get("title") or "")}</b>.')
+        return ""
+
 
     def record_work_parts(self, req, ref: str, rt, rec: dict | None, st, url: str, *, editing: bool = False,
                           in_force: str | None = None, beside: str = "") -> dict:
@@ -267,7 +297,7 @@ class RecordWork:
         workflow's stages and the one it is at), ``aside`` (for a type whose lifecycle only puts a
         record aside, ``RecordType.only_aside``: that move's button, when they may make it) and ``stop_at`` (the id of that stop, or of the
         state its work ended at); ``now`` (what the workflow strip says under its stages: the one sentence on what the
-        record waits for and who, with its due date, and the rest of where it is: a pass, other work about it); ``alerts``
+        record waits for and who, with its due date, and the rest of where it is: a pass, other work about it); ``at`` (what the rest of the page goes by); ``alerts``
         (what is wrong or was refused: a stuck step, a refused move, an older version, which the page shows above the
         content, while ``open`` (the step to do) goes under it). ``head`` is what is said under the title: what it came from; no status: the status is only in the strip (a record
         with no lifecycle has no strip: its flag and its work are here). ``hand``: the ways to hand its open work on, for the "…" menu. ``req["_work"]``, after a refused step or move sent from this page: ``{"iid", "kept",
@@ -282,6 +312,7 @@ class RecordWork:
         if status and beside:
             status.append(f'<span class="rs-item">{e(beside)}</span>')
         waits: list[str] = []  # what the record waits for and who (the strip's sentence), one for each piece of work
+        told: list[str] = [str(((rec or {}).get("meta") or {}).get("versionId", ""))]  # what the page around the strip goes by
         hand: list[dict] = []  # the ways to hand on the open steps (``hand_on_ways``): in the header's "…" menu
         meta: list[str] = []  # beside the title: what it came from
         if rt is not None and not rt.stages and rec:  # no lifecycle: its flag, when that is a choice, says its state
@@ -289,6 +320,7 @@ class RecordWork:
         stuck: list[str] = []  # what is wrong with the work: told whoever is looking
         context: list[str] = []  # what a step of theirs is read with: told only beside that step
         steps: list[str] = []
+        pieces: list[str] = []  # the work done in pieces: as sub-tasks, or side by side
         scratch: list[str] = []  # the scratchpads of the open steps an agent wrote in
         theirs = False  # a step here is theirs to do: its buttons may be up in the strip, with no box of its own
         quiet: list[str] = []
@@ -371,6 +403,9 @@ class RecordWork:
                 at = getattr(step, "at_state", None) if step else None
                 settled = bool(at) and rt is not None and rt.is_terminal(at)
                 said = e(self._wait_says(what, settled))
+                job = next((x["state"] for x in (run.get("steps") or {}).values() if (x or {}).get("state") in ("queued", "running")), None)
+                if job and (visible or not step):  # an automation's work: it goes on by itself
+                    said = agent_work_mark(job, words=html.unescape(said))
                 waits.append(said if visible or not step else
                              '<span class="muted">Waiting at a step you may not see.</span>')
                 if visible:
@@ -378,7 +413,11 @@ class RecordWork:
             elif live:
                 where = (f"<b>{e(step.title)}</b>" if visible else
                          '<span class="muted">a step you may not see</span>')
-                waits.append(self._waits_for(item, where, visible, me))
+                may_do = eng.eligibility(me, item)[0] if visible else False
+                work = hub.agent_work_state(item) if visible else None
+                told.append(f'{item["id"]}.{item.get("step_id")}.{int(may_do)}.{int(bool(item.get("persons_only")))}')  # (passed to people: with why)
+                # (whoever may do what an agent passed up reads why on its card, ``_passed_up_html``)
+                waits.append(self._waits_for(item, where, visible, me, None if may_do and work and work["state"] in ("passed", "failed") else work))
                 stuck.append(self._blocked_html(item))
                 if visible and item.get("note", "").startswith("Note from "):  # the Note on the move that gave it
                     context.append(f'<div class="card hand-note" role="note">{e(item["note"])}</div>')
@@ -391,7 +430,6 @@ class RecordWork:
                     done_by_move = step.state and step.state in by_move
                     mine = again if again.get("iid") == item["id"] else {}
                     form = ""
-                    may_do = eng.eligibility(me, item)[0]
                     theirs = theirs or bool(may_do)
                     if in_strip and may_do and done_by_move:  # the move is the step: its words go up with its title
                         acts.append({"title": step.title, "about": step.instructions, "ways": [], "own": True})
@@ -441,9 +479,9 @@ class RecordWork:
                 if visible and self._pad_open(item, step) and (panel := self._scratch_html(me, item, step)):
                     scratch.append(panel)  # what the agent has written so far, read only, with how far it is: in the Details tab
             if item and (subs := self._subtasks_html(me, run, wf, viewer, again, back)):
-                steps.append(subs)  # work done as sub-tasks: every one planned, and how far each is
+                pieces.append(subs)  # work done as sub-tasks: every one planned, and how far each is
             if item and (kids := self._child_work_html(me, run, wf, item, again, back)):
-                steps.append(kids)  # work side by side (or once per person): each piece, who holds it, its button
+                pieces.append(kids)  # work side by side (or once per person): each piece, who holds it, its button
             # the work as a whole: cancelling it, or why not
             if run["status"] == "running":
                 why = eng.cancel_refusal(me, run)
@@ -497,11 +535,19 @@ class RecordWork:
                             f'{self._family_link(to, seen)}</span>')
         # the status is the strip's alone (the stage it rings, a sentence under it); a record with no strip keeps it here
         strip_says = rt is not None and bool(rt.stages)
-        head_items = meta if strip_says else [*status, *[f'<span class="rs-item">{w}</span>' for w in waits], *meta]
-        head = f'<div class="rec-status">{"".join(head_items)}</div>' if head_items else ""
+        whole = self._package_work(me, ref, rec, rt) if not editing else ""
+        head_items = meta if strip_says else [*status, *[f'<span class="rs-item">{w}</span>' for w in waits],
+                                              *([f'<span class="rs-item">{whole}</span>'] if whole else []), *meta]
+        at = hashlib.sha256("|".join(told).encode()).hexdigest()[:12]  # when it changes, the rest of the page has gone stale
+        head = "".join(head_items)
+        if head:
+            live = f' id="strip" data-version="{at}"{live_attrs(head, f"/records/{ref}/strip?at={at}")}' if not strip_says else ""
+            head = f'<div class="rec-status"{live}>{head}</div>'
         now = ""
         if strip_says:  # under the strip's stages: what it waits for and who, then the rest of where it is
-            now = "".join(f'<p class="wfs-waits">{w}</p>' for w in waits)
+            now = "".join(f'<p class="wfs-waits">{w}</p>' for w in waits) + (f'<p class="wfs-package">{whole}</p>' if whole else "")
+            if not waits and rec and not editing:
+                now += self._agent_did(me, ref)
             also = ([f'<span class="rs-item"><span class="muted">In force:</span> {in_force_loz}</span>']
                     if in_force_loz else []) + status[1:]
             if also:  # beside the stage: the revision in force, the draft beside it, a pass, other work about the record
@@ -513,6 +559,9 @@ class RecordWork:
         if moved_err is not None:
             alerts.insert(0, f'<div class="flash error" role="alert">{self.refusal_html(moved_err)}</div>')
         parts = []
+        if pieces:  # they keep themselves current: an agent does one after another
+            done = "".join(pieces)
+            steps.append(f'<div id="pieces"{live_attrs(done, f"/records/{ref}/pieces")}>{done}</div>')
         if steps or theirs or hand:  # given to them and not yet taken, it is still theirs, as is work they may hand on: the Note it came with is read with it
             parts += [p for p in context if p]
         parts += steps
@@ -533,7 +582,7 @@ class RecordWork:
         states = [html.unescape(x) for h in [*status[:1], *([stopped] if stopped else [])] for x in re.findall(r">([^<>]+)<", h)]
         return {"head": head, "states": states, "now": now, "alerts": "".join(alerts), "open": body, "been": been, "stages": stages, "here": here,
                 "moves": moves, "later": later, "set_aside": "".join(dict.fromkeys([*set_aside, *put_aside, drop])), "act": act, "acts": acts, "screen": screen,
-                "quiet": quiet, "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
+                "quiet": quiet, "at": at, "pieces": steps[-1] if pieces else "", "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
                 "asks": theirs or any("<button" in x or 'class="btn' in x for x in steps),  # something here is theirs to do
                 "stop_at": stopped_at, "waits": waits, "aside": aside, "hand": hand, "scratch": "".join(scratch)}
 
@@ -566,7 +615,7 @@ class RecordWork:
             live = kid.get("status") in ("open", "claimed", "held")
             do = self._child_do(me, kid, cstep, again, back) if live else ""
             lines.append(f'<li class="rw-kid"><b>{e(cstep.title)}</b> <span class="muted">·</span> '
-                         f'{self.holder_html(kid)} <span class="muted">·</span> '
+                         f'{self.holder_html(kid, mark=bool(live))} <span class="muted">·</span> '
                          f'<span class="rw-kid-state">{e(said.get(kid.get("status"), str(kid.get("status") or "")))}</span>'
                          f'{self._urgency(kid) if live else ""}{do}</li>')
         if not lines:
@@ -608,7 +657,7 @@ class RecordWork:
                 kid = {**kid, "id": s["item"]} if kid and self.may_see_item(me, kid, run) else None
                 live = kid and kid.get("status") in ("open", "claimed", "held")
                 rows.append(f'<li class="rw-kid"><b>{e(s["title"])}</b> {self._loz(self.SUBTASK, s["state"])}'
-                            + (f' {self.holder_html(kid)}' if kid else "") + (self._urgency(kid) if live else "")
+                            + (f' {self.holder_html(kid, mark=bool(live))}' if kid else "") + (self._urgency(kid) if live else "")
                             + (self._child_do(me, kid, step, again, back) if live else "") + "</li>")
             done = sum(s["state"] == "done" for s in subs)
             out.append(f'<div class="rw-step rw-kids rw-subtasks"><h3>{e(step.title)} <span class="muted">{done} of {len(subs)} done</span></h3>'
@@ -914,7 +963,7 @@ class RecordWork:
         readable = s.get("readable", True) and hub.may_read(me, rtype)
         name = (self._family_link(ref, rec) if readable and rec else
                 f'<span class="muted">{e(krt.label if krt else "a record")}</span>')
-        work = self._child_work(run or {}, viewer, bool(st))[0]
+        work = self._child_work(run or {}, viewer, bool(st), marks=False)[0]
         return f'<li>{name} {self._state_loz(st, krt) if st else ""} {work}</li>'
 
     def move_buttons_by_state(self, rt, rec, st, url: str, may: list[dict], *, here: str | None = None,
@@ -1134,7 +1183,7 @@ class RecordWork:
                 f'<div class="wfs-why"><p id="wfs-why-{n}">{e(first)}</p>'
                 + (f'<details><summary>More</summary><p>{e(rest)}</p></details>' if rest else "") + '</div>')
 
-    def workflow_strip(self, me, ref: str, rt, rec: dict, st, url: str, parts: dict) -> str:
+    def workflow_strip(self, me, ref: str, rt, rec: dict, st, url: str, parts: dict, *, opened: str | None = None) -> str:
         """The record's workflow, above its content: the stage it came from, the one it is at, ringed with a slow pulse, and each
         one it can come to next (``_near_stages``; View workflow has them all), but none that only sets it aside, whose move is
         in the "…" menu; under them one sentence on what it waits for and who, with the due date (``parts["now"]``), and that
@@ -1144,12 +1193,17 @@ class RecordWork:
         they hold more than one step, each one's buttons are under its title. A next move the record's own checks refuse now
         stays there, greyed, with why in one line, and so does one a gate of its workflow keeps shut; a way out of a step that a
         gate keeps for others is said in a line, with whose it is; why they may not make any other is in the menu's dialog. A step's own words
-        are under "How this step works". Empty for a type with no lifecycle. ``parts``: ``record_work_parts``."""
+        are under "How this step works". Empty for a type with no lifecycle. ``parts``: ``record_work_parts``. While an agent or an
+        automation has work on it, the strip fetches itself again (``page_record_strip``), and says what it was opened at
+        (``parts["at"]``): put into a page ``opened`` at another, it gives no step's buttons, as what that step is read with is
+        not on that page, but one that opens it as it is now."""
         lc = rt.lifecycle
         if not lc:
             return ""
         been, stages, here, buttons, later = (parts[k] for k in ("been", "stages", "here", "moves", "later"))
         acts = parts["acts"] if "acts" in parts else ([parts["act"]] if parts.get("act") else [])  # a person may hold more than one
+        stale = opened is not None and opened != parts.get("at") and bool(acts)
+        acts = [] if stale else acts
         shape, wf = self._stage_shape(rt)
         told = wf is None or not getattr(wf, "shape", None) or Viewer(self.hub, me).full(wf)
         offered = {to: v for to, v in buttons.items() if v}
@@ -1202,6 +1256,8 @@ class RecordWork:
                 name = "Other moves" if multi else one["title"] if one else "What you can do now"
                 groups.append(f'<div class="wfs-act" role="group" aria-label="{e(name)}">'
                               + (f'<span class="wfs-k">{name}</span> ' if multi else "") + f'<span class="wfs-do">{does}</span></div>')
+        if stale:
+            groups.append(f'<div class="wfs-act"><span class="wfs-do"><a class="btn primary" href="{url}" data-as-now>Show what is yours to do</a></span></div>')
         if parts.get("starts"):
             groups.insert(0, f'<div class="wfs-act wfs-starts" role="group" aria-label="Start work on it"><span class="wfs-do">{parts["starts"]}</span></div>')
         now = parts.get("now", "")
@@ -1209,6 +1265,8 @@ class RecordWork:
             now += '<p class="wfs-nothing">Nothing is waiting for you.</p>'
         how = "".join(f'<details class="wfs-how"><summary>{"How “" + e(a["title"]) + "” works" if multi else "How this step works"}</summary>'
                       f'<p class="wfs-about">{e(a["about"])}</p></details>' for a in acts if a["about"])
-        return (f'<section class="wf-strip" aria-label="Its workflow"><div class="wfs-where"><ol class="wfs">{"".join(items)}</ol>'
+        at_ = parts.get("at", "")
+        live = f' data-version="{at_}"' + live_attrs(now, f"/records/{ref}/strip?at={opened or at_}")
+        return (f'<section class="wf-strip" id="strip" aria-label="Its workflow"{live}><div class="wfs-where"><ol class="wfs">{"".join(items)}</ol>'
                 f'{now}{"".join(whys)}{later and f"<div class=wfs-later>{later}</div>"}{how}</div>'
                 + (f'<div class="wfs-acts">{"".join(groups)}</div>' if groups else "") + '</section>')

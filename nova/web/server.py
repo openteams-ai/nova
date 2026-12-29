@@ -99,7 +99,7 @@ def client_address(peer: str, headers: dict) -> str:
     return str(near)
 from ..visibility import Viewer, without_kept, workflow_classes as visibility_classes
 from . import prefix as prefixmod
-from .holder import HolderWords, holder
+from .holder import HolderWords, holder, live_attrs
 from .analytics_pages import AnalyticsPages
 from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file, vendor_scripts, vendor_url
 from .bpmn_pages import BpmnPages
@@ -124,6 +124,7 @@ from ..people import MEMBER_TYPE
 from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
+from .part_pages import PartPages
 from .work_panel import WorkPanel
 from .workflow_editor import condition_words, editor_text, from_lifecycle, is_old_form, places, source_of
 from .mcp_pages import McpPages
@@ -183,7 +184,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, PartPages, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -336,6 +337,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         self.calendar_routes(R)
         self.live_routes(R)
         self.work_routes(R)
+        self.part_routes(R)
         self.in_place_routes(R)
         self.head_routes(R)
         self.record_routes(R)
@@ -2176,7 +2178,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             rows.append(f'<tr><td style="white-space:nowrap">{self._ki(it["kind"])} <span class="key">{self._key(it["id"])}'
                         f'</span></td><td><a href="{e(self.item_href(it))}">{e(self.hub.engine.what(it))}</a>{self._urgency(it)}{flag}{note}{reason}</td>'
                         f'<td><a href="{e(self.run_href(it["run_id"]))}">{e(it.get("run_title", ""))}</a></td>'
-                        f'<td>{e(self._role_words(it["role"]))}</td><td>{self.holder_html(it) if it["kind"] != "notice" else ""}</td>'
+                        f'<td>{e(self._role_words(it["role"]))}</td><td>{self.holder_html(it, mark=True) if it["kind"] != "notice" else ""}</td>'
                         f'<td>{self._item_status(me, it, reach) if me else self._item_loz(it)}</td>'
                         f'<td class="muted" style="white-space:nowrap">{self._at(handed_at(it))}</td></tr>')
         rows += self.given_rows(me, given)
@@ -2462,7 +2464,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                     go = f'<a class="btn secondary" href="{e(self.item_href(w, run))}">Open</a>'
                 asks.append(f'<div class="u-work"><span class="key">{self._key(w["id"])}</span> '
                             f'<a href="{e(self.item_href(w, run))}">{e(w.get("step_title") or w["title"])}</a>'
-                            f'{self._urgency(w)} <span class="muted">·</span> {self.holder_html(w, avatar=False)}'
+                            f'{self._urgency(w)} <span class="muted">·</span> {self.holder_html(w, avatar=False, mark=not about)}'
                             f'<span class="u-go">{go}</span></div>')
             count = sum(int(n.get("repeats") or 1) for n in g["notices"])  # one notice counts its repeats
             told = (f' <span class="badge overdue" title="Escalation notices sent to you about this">Escalated '
@@ -2491,9 +2493,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 continue  # acknowledged already, or not this member's: the others still go
         raise Redirect(self.safe_back(f.get("_back")) or "/")
 
-    def page_inbox(self, req):
-        me = req["me"]
-        items = self.hub.engine.inbox(me, include_ineligible=True)
+    def inbox_html(self, me, items: list[dict] | None = None) -> str:
+        """The lists of Your work: what is urgent, waits for an approval, is in progress, ready or only told, and what the member
+        may not take. They keep themselves current while an agent or an automation has work in them (``page_inbox_now``).
+        ``items``: their work (``Engine.inbox``), when the page has read it already."""
+        items = self.hub.engine.inbox(me, include_ineligible=True) if items is None else items
         mine = [i for i in items if i["eligible"]]
         notices = [i for i in mine if i["kind"] == "notice"]
         holds = [i for i in mine if i["kind"] == "hold"]
@@ -2510,8 +2514,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         waiting = self.hub.waiting_approvals(me)
         if waiting:   # a change waiting for approval is in its own section: the notice that said so is not listed again
             notices = [n for n in notices if not (n.get("output") or {}).get("waits")]
-        parts = [self._modules_stopped_band(me), self._get_set_up(me),
-                 self._urgent_band(me, urgent, given=[g for g in given if g["late"]]),
+        parts = [self._urgent_band(me, urgent, given=[g for g in given if g["late"]]),
                  self._late_line(me, self._urgent(me, items, whose="others"))]
         if holds:
             parts.append(f'<h2>Waiting for your approval ({len(holds)})</h2>'
@@ -2526,7 +2529,15 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         if other:
             parts.append(f'<details class="section"><summary><b>Work for your groups that you cannot take ({len(other)})</b>'
                          f'</summary>{self._item_rows(other, True, me)}</details>')
-        parts.append(self._home_records(me, listed=[g["ref"] for g in given]))
+        lists = "".join(parts)
+        return f'<section id="your-work" aria-label="Your work"{live_attrs(lists, "/your-work/now")}>{lists}</section>'
+
+    def page_inbox(self, req):
+        me = req["me"]
+        items = self.hub.engine.inbox(me, include_ineligible=True)
+        given = self.given_work(me, [i for i in items if i["eligible"]])
+        parts = [self._modules_stopped_band(me), self._get_set_up(me), self.inbox_html(me, items),
+                 self._home_records(me, listed=[g["ref"] for g in given])]
         sponsored = [m for m in self.hub.members() if m["sponsor"] == me["id"]]
         if sponsored:
             rows = "".join(f'<tr><td>{self.who(m["id"])}</td><td>{e(self._role_words(m["roles"]))}</td>'
@@ -2714,7 +2725,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         on = (query.get(key) or "") == value
         return f'<a class="chip{" on" if on else ""}" href="?{e(urllib.parse.urlencode(q))}">{e(label)}</a>'
 
-    def page_board(self, req):
+    def board_html(self, req) -> str:
+        """The board's lanes and columns, filtered as the address asks, which keep themselves current while an agent or an
+        automation has work on them (``page_board_now``)."""
         me, eng, q = req["me"], self.hub.engine, req["query"]
         who, group = q.get("who", ""), q.get("group", "")
         reach = self.hub.reach(me)  # one for the board: each scope is read once, not once per card
@@ -2812,7 +2825,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 if it["status"] == "done":
                     return "done"
                 return f"step-{it['step_id']}" if it.get("step_id") in sids else f"step-{sids[0]}" if sids else ""
-        back = self.here(req)
+        asked = urllib.parse.urlencode({k: v for k, v in q.items() if k in ("who", "group", "workflow")})
+        asked = f"?{asked}" if asked else ""
+        back = f"/board{asked}"
 
         def lane_of(it):
             if self._is_urgent(it):
@@ -2847,6 +2862,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         if kept_back:
             out.append(f'<p class="muted">{kept_back} item{"s" if kept_back != 1 else ""} you may not open '
                        f'{"are" if kept_back != 1 else "is"} not shown.</p>')
+        board = "".join(out)
+        return f'<section id="board" aria-label="The work"{live_attrs(board, f"/board/now{asked}")}>{board}</section>'
+
+    def page_board(self, req):
+        q = req["query"]
+        group, wid = q.get("group", ""), q.get("workflow", "")
+        wid = wid if group == "step" else ""
         filters = ('<div class="filters"><span class="lbl">Show</span>'
                    + self._chip(q, "who", "", "Everyone") + self._chip(q, "who", "mine", "Only my work")
                    + self._chip(q, "who", "agents", "Agents") + self._chip(q, "who", "people", "People")
@@ -2860,12 +2882,14 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             filters += (f'<form method="get" action="/board" class="filters"><input type="hidden" name="group" '
                         f'value="step"><label>One workflow, by stage <select name="workflow">{opts}</select></label>'
                         f'<button class="secondary">Show</button></form>')
-        return self.layout(req, "Board", filters + self._board_legend() + "".join(out),
+        return self.layout(req, "Board", filters + self._board_legend() + self.board_html(req),
                            crumbs=[("/", "Organization"), ("", "Board")],
                            actions='<a class="btn secondary" href="/runs">All work</a>')
 
     BOARD_COLS = [("todo", "To do", ""), ("prog", "In progress", "prog"), ("wait", "Waiting", "wait"),
                   ("done", "Done recently", "done")]
+
+    OPEN_MARKS = ("queued", "running", "no-worker", "passed", "failed")   # where its status says already that it is done
 
     def _tile(self, it, moves: dict | None = None, back: str = "/board") -> str:
         flag = ('<span class="badge person" title="No agent may take this">a person must do this</span>'
@@ -2876,7 +2900,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         about = it.get("run_title", "") if it.get("run_title", "") != it["title"] else ""
         inner = (f'<div class="t">{e(it["title"])}{self._urgency(it)}</div>'
                  f'<div class="about">{e(" · ".join(x for x in (now, about) if x))}</div>{note}<div class="foot">{self._ki(it["kind"])}'
-                 f'<span class="key">{self._key(it["id"])}</span>{flag}{self.holder_avatar(it)}</div>')
+                 f'<span class="key">{self._key(it["id"])}</span>{flag}{self.work_mark(it, compact=True, only=self.OPEN_MARKS)}{self.holder_avatar(it)}</div>')
         return self.board_card(inner, self.item_href(it), urgent, it["id"], it["title"], moves or {},
                                "/board/move", {"item": it["id"], "_back": back})
 
@@ -3293,7 +3317,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         except KeyError:
             step = None
         crumbs = [("/board", "Board"), (self.run_href(run), self.hub.run_title(req["me"], run)), ("", self._key(iid))]
-        dl = [("Status", self._item_loz(item) + self._urgency(item)), ("Assignee", self.holder_html(item)),
+        dl = [("Status", self.item_now_html(item)), ("Assignee", self.holder_html(item)),
               ("Group", e(self._role_words(item["role"]) or "—")),
               ("Type", f'{self._ki(item["kind"])} {e({"gate": "decision", "hold": "approval"}.get(item["kind"], item["kind"]))}')]
         if step and item["kind"] in ("task", "gate"):
@@ -3397,6 +3421,12 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         main.append(f'<div class="section"><h2>Activity</h2>{self._activity(list(reversed(events)), me)}</div>')
         body = f'<div class="issue wide"><div data-modal-body>{"".join(main)}</div>{details}</div>'
         return self.layout(req, item["title"], body, crumbs=crumbs, actions=actions)
+
+    def item_now_html(self, item) -> str:
+        """The status of a piece of work on its own page, with the mark of what an agent has of it, which keeps itself current while it
+        has (``page_item_now``). What an agent said when it passed it up is in the card on the page."""
+        said = f"{self._item_loz(item)}{self._urgency(item)} {self.work_mark(item, why=False, only=self.OPEN_MARKS)}".rstrip()
+        return f'<div id="item-now"{live_attrs(said, f"/items/{item["id"]}/now")}>{said}</div>'
 
     def _passed_up_html(self, me, item) -> str:
         """A card saying an agent passed this work up to people, and why in its own words; empty when none did. Shown to

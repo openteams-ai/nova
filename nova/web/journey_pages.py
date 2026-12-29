@@ -265,6 +265,8 @@ class JourneyPages:
 
     def _work_html(self, ln: dict, day=None) -> str:
         status, what, by = ln["status"], ln["what"], ln.get("by")
+        going = ln.get("going") or {"state": ""}   # what agents have of it now
+        spin = self.SPIN if going["state"] in ("queued", "running") else ""
         title = f'<b>{e(ln["title"])}</b>'
         took = f', after {e(span_words(ln["seconds"]))}' if ln.get("seconds") else ""
         cls, said, who = "person", "", self._by(by)
@@ -293,20 +295,22 @@ class JourneyPages:
             if ln.get("error"):
                 said += f' <span class="muted small">{e(str(ln["error"])[:200])}</span>'
         elif status in ("queued", "running"):
-            said = agent_work_mark(status, self.STEP_WORDS[status])
+            said = agent_work_mark(status, words=self.STEP_WORDS[status])
         elif status == "open":
             # who it is waiting for: the one it is assigned to, else whoever of the role takes it
             to = ln.get("assigned")
             said = "to do" + (f', for {e(to["name"])}' if to else f', for the {e(ln["for"])}' if ln.get("for") else "")
             said += "" if to else ", no one has taken it"
             if ln.get("people") or ln.get("unseen"):  # once per person: who each piece is with, and how many are left
-                said = (self.SPIN if ln.get("going") else "") + f'to do, for {self._people_said(ln)}'
-            elif ln.get("going"):  # in an agent's queue: it takes the work by itself
-                said = agent_work_mark("queued", f'{self.STEP_WORDS["queued"]}, for {self._names(ln["going"]["by"])}')
+                said = spin + f'to do, for {self._people_said(ln)}'
+            elif going["state"] == "queued":  # in an agent's queue: it takes the work by itself
+                said = agent_work_mark("queued", words=f'{self.STEP_WORDS["queued"]}, for {self._names(going["by"])}')
+            elif going["state"]:
+                said = f'to do, for {e(self._names(going["by"]))}'
         elif status == "taken":
-            said = self.SPIN + "being worked on" if cls == "agent" else "to do, taken"
+            said = "to do, taken" if cls != "agent" else self.SPIN + "being worked on" if going["state"] != "no-worker" else "taken"
             if ln.get("people") or ln.get("unseen"):
-                said = (self.SPIN if ln.get("going") else "") + f'to do, taken by {self._people_said(ln)}'
+                said = spin + f'to do, taken by {self._people_said(ln)}'
         elif status == "held":
             said = "waiting for approval"
         elif status == "withdrawn":
@@ -317,6 +321,8 @@ class JourneyPages:
             said += f' ({ln["still"]} of {ln["of"]} still to do)'
         if status in ("open", "taken", "held") and ln.get("since"):
             said += f', open since {e(ln["since"])}'
+        if going["state"] == "no-worker":
+            said += ". " + agent_work_mark("no-worker", self._names(going["by"]), why=going["why"])
         mark = {"auto": '<span class="jr-mark auto" aria-hidden="true">⚙\ufe0e</span>'}.get(cls, "")
         if what == "wait":
             mark = '<span class="jr-mark auto" aria-hidden="true">◷</span>'
