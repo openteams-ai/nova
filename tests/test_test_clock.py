@@ -4,6 +4,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import pytest
+
+import conftest
 from nova import clock
 
 HALIFAX = ZoneInfo("America/Halifax")
@@ -37,6 +40,18 @@ def test_a_frozen_clock_stands_at_mid_day_whatever_the_clock_it_replaces_was_doi
     assert first.hour == 13 and first.date() == frozen_clock.astimezone(HALIFAX).date()
     assert hub.engine.instant() == frozen_clock and clock.instant() == frozen_clock
     assert hub.engine.utc(hub.engine.now())[:10] == frozen_clock.date().isoformat()
+
+
+@pytest.mark.parametrize("on_disk", [False, True], ids=["in memory", "in the shared directory"])
+def test_a_hub_kept_for_other_tests_is_dated_by_the_process_s_clock_though_its_first_test_stopped_it(on_disk, frozen_clock, monkeypatch, tmp_path):
+    """Which test builds a shared hub is chance: the times in it are never ahead of the clock the next test reads. Undo: build it under the
+    test's own clock (``_the_process_clock`` yields alone)."""
+    monkeypatch.setattr(conftest, "_SNAPSHOTS", {})
+    monkeypatch.setenv("NOVA_SNAPSHOTS", str(tmp_path)) if on_disk else monkeypatch.delenv("NOVA_SNAPSHOTS", raising=False)
+    before = conftest._CLOCK.read()
+    (_, built), made = conftest._shared("clock-of-a-kept-hub", lambda: ({}, clock.instant()))
+    assert made and before <= built <= conftest._CLOCK.read()
+    assert clock.real() == frozen_clock                         # and the test has its own again
 
 
 def test_back_dating_counts_from_the_test_clock(hub, frozen_clock):

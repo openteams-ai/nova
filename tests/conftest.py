@@ -80,6 +80,17 @@ class _ProcessClock:
 _CLOCK = _ProcessClock()
 
 
+@contextlib.contextmanager
+def _the_process_clock():
+    """The process's clock, though the test that asks has stopped or set its own: a hub that is kept for other tests is dated by it. One
+    built at 17:00 by a test with ``frozen_clock`` was ahead of every test after it, whose new runs then sorted behind the old ones."""
+    was, clock.real = clock.real, _CLOCK.read
+    try:
+        yield
+    finally:
+        clock.real = was
+
+
 @pytest.fixture(autouse=True)
 def _the_clock(monkeypatch):
     monkeypatch.setattr(clock, "real", _CLOCK.read)
@@ -570,7 +581,8 @@ def _shared(key: str, make):
         return got, False
     where = os.environ.get("NOVA_SNAPSHOTS")
     if not where:
-        got = _SNAPSHOTS[key] = make()
+        with _the_process_clock():
+            got = _SNAPSHOTS[key] = make()
         return got, True
     import fcntl
     import pickle
@@ -587,7 +599,8 @@ def _shared(key: str, make):
             if USES:
                 USES.made.setdefault(key, set()).update(json.loads(path.with_suffix(".uses").read_text()))
         else:
-            got, made = make(), True
+            with _the_process_clock():
+                got, made = make(), True
             snap = {n: ([bytes(d.raw) for d in docs], idx) for n, (docs, idx) in got[0].items()}
             tmp = path.with_suffix(".tmp")
             if USES:
