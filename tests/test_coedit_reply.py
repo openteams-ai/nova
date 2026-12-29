@@ -360,6 +360,16 @@ def test_a_file_nobody_has_open_is_written_as_before_and_no_seat_is_made(ready):
     assert len(mine) == 1 and mine[0]["parent"] == rows[0]["key"]
 
 
+def test_an_agent_s_reply_is_written_in_a_file_it_is_given_only_in_part(ready, monkeypatch):
+    """Nova writes the words in the file and gives the agent nothing of it (``AGENT_READS``, core 1.149). Undo: take ``within`` from the
+    ``read_file`` of ``_write_reply``."""
+    hub, ref, blob, w = ready
+    row, _ = asked_in_file(hub, w, ref, blob)
+    monkeypatch.setitem(hub.pack.agent_reads, "desk.rota", lambda *a: {})
+    assert w.reply_in_file(M(hub, AGENT), row, WORDS)["where"] == "file"
+    assert len(agent_replies(hub, ref)[0]) == 1
+
+
 # ------------------------------------------------------------------------------------------------ with Collabora
 def listed(sock) -> list[dict]:
     at = sock.send("commandvalues command=.uno:ViewAnnotations")

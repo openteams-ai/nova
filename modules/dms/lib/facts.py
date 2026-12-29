@@ -40,6 +40,12 @@ def title_of(hub) -> str:
     return " ".join(str(named or "").split())[:200]
 
 
+def is_workbook(hub, rec: dict | None) -> bool:
+    """Whether the record is the facts workbook the organization names: the Document of that title, in whatever state."""
+    title = title_of(hub)
+    return bool(title) and (rec or {}).get("resourceType") == "Document" and _one(rec.get("title")) == _one(title)
+
+
 def named_by(source) -> tuple[str, str] | None:
     """``(sheet, row)`` when a definition's Source names a fact (``Company Profile / Registration number``: the words before the
     first ``/`` are the sheet, the rest is the row), else None: both parts must have words. A sheet's name has no ``/`` in

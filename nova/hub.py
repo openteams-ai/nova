@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import acting
 from . import actions as actionsmod
+from . import agent_reads
 from . import blocks as blockmod
 from . import clock
 from . import filetext
@@ -7718,10 +7719,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"type": rtype, "size": len(data), "contentType": ctype})
         return {"blob": sha, "name": name or f"{sha[:12]}", "contentType": ctype, "size": len(data)}
 
-    def read_file(self, member: dict, ref: str, blob: str) -> tuple[bytes, dict]:
+    def read_file(self, member: dict, ref: str, blob: str, *, within: bool = False) -> tuple[bytes, dict]:
         """A file a record names (now or in an earlier version), for a member who may read that record. Reading it
         is a view of the record, on the track like opening it. An agent answered off the premises reads no file
-        unless the organization's pack lets it (:meth:`kept_from_files`)."""
+        unless the organization's pack lets it (:meth:`kept_from_files`), and no agent is handed one agents are given only in
+        part (``nova/agent_reads.py``). ``within``: the bytes stay in Nova, and what the member is given of them is the caller's to
+        see to."""
         rtype, _, rid = ref.partition("/")
         self.require_allowed(member, "view", ("type", rtype), f"read {self.records_words(rtype)}")
         self.require_reach(member, ref)  # before the file is looked up: out of reach is refused as the record is
@@ -7748,6 +7751,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         got = self.db.get_file(blob) if named else None
         if got is None:
             raise NotFound(f"{ref} has no such file")
+        if not within and agent_reads.of(self, member, ref, named) is not None:
+            self.track.append(member, "access.denied", ref, data={"relation": "reader", "what": "read a file agents are given only in part"})
+            raise Denied(agent_reads.NOT_WHOLE)
         data, meta = got
         self.note_view(member, ref, how="file")
         return data, {"name": named.get("name") or blob[:12], "contentType": meta.get("contentType")

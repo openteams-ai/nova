@@ -137,12 +137,12 @@ def _odf_inline(el) -> str:
     return "".join(s)
 
 
-def _odf_text(root, marks: list | None = None) -> str:
+def _odf_text(root, marks: list | None = None, part=None) -> str:
     """Paragraphs and headings, in order; a table's cells on one line, separated by tabs. ``marks``: when given, each
     line is also appended to it as ``(heading level, text)``, level 0 for a paragraph or a table row. A spreadsheet or
     a presentation is read as :func:`_odf_office` reads it."""
     T = "{%s}" % _ODF_TEXT
-    got = _odf_office(root)
+    got = _odf_office(root, part)
     if got is not None:
         if marks is not None:
             marks.extend(got.marks)
@@ -443,15 +443,19 @@ def _col_letters(i: int) -> str:
     return out
 
 
-def _sheet_lines(rows: list[tuple[int, list[str]]]) -> list[str]:
+def _sheet_lines(rows: list[tuple[int, list[str]]], sheet: str = "", part=None) -> list[str]:
     """A sheet's kept rows as lines: first the column letters (a blank where a row's number goes), as wide as the widest
-    row, then each row led by its real 1-based row number, so a skipped empty row never shifts the numbers."""
+    row, then each row led by its real 1-based row number, so a skipped empty row never shifts the numbers. ``part``: what of
+    ``sheet`` an agent is given (``agent_reads.Part``); a sheet not given whole starts with a note and has no row numbers."""
+    rows, note = part.rows(sheet, rows) if part is not None else (rows, "")
+    if not rows:
+        return [note]
     width = max(len(cells) for _, cells in rows)
-    return ["   | " + " | ".join(_col_letters(i) for i in range(width))] + [
-        f"{num} | " + " | ".join(cells) for num, cells in rows]
+    return [*([note] if note else []), "   | " + " | ".join(_col_letters(i) for i in range(width))] + [
+        f"{'  ' if note else num} | " + " | ".join(cells) for num, cells in rows]
 
 
-def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
+def _xlsx_marks(zf: zipfile.ZipFile, part=None) -> _Budget | None:
     """The sheets of a workbook in its order, each a heading (level 1) of its name and its non-empty rows (level 0), a
     row's cells separated by `` | `` with the empty ones kept so that the columns line up. A line of column letters
     leads each sheet's rows and each row starts with its own number (:func:`_sheet_lines`). A hidden sheet is not read."""
@@ -473,7 +477,8 @@ def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
         root = _xml(zf, target[1]) if target else None
         if root is None:
             continue
-        if not out.add(1, sheet.get("name") or f"Sheet {n + 1}"):
+        title = sheet.get("name") or f"Sheet {n + 1}"
+        if not out.add(1, title):
             break
         kept: list[tuple[int, list[str]]] = []
         cut = False
@@ -496,9 +501,9 @@ def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
                 cut = True
                 break
             kept.append((number, [cells.get(i, "") for i in range(max(cells) + 1)]))
-        if kept and not all(out.add(0, line) for line in _sheet_lines(kept)):
+        if kept and not all(out.add(0, line) for line in _sheet_lines(kept, title, part)):
             return out
-        if cut:
+        if cut and not (part is not None and part.partly(title)):   # how many rows it has is not said of one given in part
             out.note(f"(sheet cut at {MAX_SHEET_ROWS} rows)")
     return out if out.content else None
 
@@ -620,8 +625,8 @@ def _converted(data: bytes, ext: str, ctype: str) -> tuple[bytes, str] | None:
     return (out, target[0]) if out is not None else None
 
 
-def _office_marks(zf: zipfile.ZipFile, ext: str, ctype: str) -> _Budget | None:
-    return _xlsx_marks(zf) if _is_xlsx(ext, ctype) else _pptx_marks(zf)
+def _office_marks(zf: zipfile.ZipFile, ext: str, ctype: str, part=None) -> _Budget | None:
+    return _xlsx_marks(zf, part) if _is_xlsx(ext, ctype) else _pptx_marks(zf)
 
 def _odf_rows(table):
     """The rows of an OpenDocument table, those in its header and row groups too."""
@@ -694,7 +699,7 @@ def _odp_page(page) -> tuple[str, list[str], list[str]]:
     return " ".join(title), body, notes
 
 
-def _odf_office(body) -> "_Budget | None":
+def _odf_office(body, part=None) -> "_Budget | None":
     """A spreadsheet or a presentation, as :func:`_xlsx_marks` and :func:`_pptx_marks` write theirs: a heading for each
     sheet (its name) or slide (``Slide N``, and its title), the sheet's non-empty rows with `` | `` between cells (column letters above them, each row's number first),
     the slide's paragraphs, its notes under ``Notes``. A hidden sheet is read like another. None for any other
@@ -710,7 +715,8 @@ def _odf_office(body) -> "_Budget | None":
             if n >= MAX_SHEETS:
                 out.note(f"(workbook cut at {MAX_SHEETS} sheets)")
                 break
-            if not out.add(1, table.get(T + "name") or f"Sheet {n + 1}"):
+            title = table.get(T + "name") or f"Sheet {n + 1}"
+            if not out.add(1, title):
                 break
             kept: list[tuple[int, list[str]]] = []
             cut = False
@@ -727,9 +733,9 @@ def _odf_office(body) -> "_Budget | None":
                     cut = True
                     break
                 kept.append((first, cells))
-            if kept and not all(out.add(0, line) for line in _sheet_lines(kept)):
+            if kept and not all(out.add(0, line) for line in _sheet_lines(kept, title, part)):
                 return out
-            if cut:
+            if cut and not (part is not None and part.partly(title)):
                 out.note(f"(sheet cut at {MAX_SHEET_ROWS} rows)")
     else:
         pages = [p for p in deck if p.tag == "{%s}page" % _ODF_DRAW]
@@ -1084,18 +1090,21 @@ def page_pictures(data: bytes) -> tuple[list[dict], list[int]]:
 
 
 def text_of(data: bytes, name: str = "", content_type: str = "", *, max_chars: int | None = _DEFAULT,
-            max_pages: int | None = _DEFAULT, page_breaks: bool = False) -> str | None:
+            max_pages: int | None = _DEFAULT, page_breaks: bool = False, part=None) -> str | None:
     """The file's words, or None when this kind of file has no text here (or it cannot be read). Words past ``max_chars``
     are cut, and said to be (None: nothing is cut). ``max_pages`` and ``page_breaks`` are for a PDF (:func:`_pdf_text`).
-    A limit not passed is :data:`MAX_TEXT` or :data:`MAX_PAGES` as it is when the call is made."""
+    A limit not passed is :data:`MAX_TEXT` or :data:`MAX_PAGES` as it is when the call is made. ``part``: the part of a workbook an
+    agent is given (``agent_reads.Part``); any other file with one has no words here."""
     if max_chars is _DEFAULT:
         max_chars = MAX_TEXT
     ext = extension(name)
     ctype = (content_type or "").split(";", 1)[0].strip().lower()
     text = None
+    if part is not None and _kind_for_words(ext, ctype) not in ("xlsx", "ods"):
+        return None
     conv = _converted(data, ext, ctype)
     if conv is not None:
-        text = text_of(conv[0], "converted." + conv[1], max_chars=max_chars, max_pages=max_pages, page_breaks=page_breaks)
+        text = text_of(conv[0], "converted." + conv[1], max_chars=max_chars, max_pages=max_pages, page_breaks=page_breaks, part=part)
         if text is not None:
             return text
     office = _is_xlsx(ext, ctype) or _is_pptx(ext, ctype)
@@ -1107,7 +1116,7 @@ def text_of(data: bytes, name: str = "", content_type: str = "", *, max_chars: i
             return None
         with zf:
             if office:
-                got = _office_marks(zf, ext, ctype)
+                got = _office_marks(zf, ext, ctype, part)
                 text = "\n".join(t for _, t in got.marks) if got is not None else None
             elif ext == "docx" or "wordprocessingml" in ctype:
                 root = _xml(zf, "word/document.xml")
@@ -1115,7 +1124,7 @@ def text_of(data: bytes, name: str = "", content_type: str = "", *, max_chars: i
             else:
                 root = _xml(zf, "content.xml")
                 body = root.find("{urn:oasis:names:tc:opendocument:xmlns:office:1.0}body") if root is not None else None
-                text = _odf_text(body) if body is not None else None
+                text = _odf_text(body, part=part) if body is not None else None
     elif data[:5] == b"%PDF-":  # by its first bytes, whatever it is called
         text = _pdf_text(data, max_pages, page_breaks)
     elif ext in PLAIN or ext in ("ofx", "qfx") or ctype.startswith("text/") or ctype == OFX:
@@ -1315,21 +1324,23 @@ def markdown_blocks(text: str) -> list[dict]:
     return [b for b in out if b["text"]]
 
 
-def blocks_of(data: bytes, name: str = "", content_type: str = "") -> dict | None:
+def blocks_of(data: bytes, name: str = "", content_type: str = "", part=None) -> dict | None:
     """A file's words in the order of the file, with their place: ``{"blocks": [{"text", "level", "page"}], "pages":
     n or None, "cut": whether the end was left out}``. ``level`` is 0 for a paragraph and 1 to 9 for a heading (a Word
     heading style, an OpenDocument heading, a ``#`` line); ``page`` is a PDF's page (from 1), None for a file that has
     none. A PDF is read to :data:`MAX_INDEX_PAGES` pages, any file to :data:`MAX_INDEX_CHARS` characters. None when
-    the file has no text here (a picture, a scan, a kind not read), as :func:`text_of`. What is in the file is only
+    the file has no text here (a picture, a scan, a kind not read), as :func:`text_of`, which says what ``part`` is. What is in the file is only
     read: nothing is run or followed (see the top of this module)."""
     ext = extension(name)
     ctype = (content_type or "").split(";", 1)[0].strip().lower()
     blocks: list[dict] = []
     pages = None
     cut = False
+    if part is not None and _kind_for_words(ext, ctype) not in ("xlsx", "ods"):
+        return None
     conv = _converted(data, ext, ctype)
     if conv is not None:
-        got = blocks_of(conv[0], "converted." + conv[1])
+        got = blocks_of(conv[0], "converted." + conv[1], part=part)
         if got is not None:
             return got
     office = _is_xlsx(ext, ctype) or _is_pptx(ext, ctype)
@@ -1342,7 +1353,7 @@ def blocks_of(data: bytes, name: str = "", content_type: str = "") -> dict | Non
         marks: list = []
         with zf:
             if office:
-                got = _office_marks(zf, ext, ctype)
+                got = _office_marks(zf, ext, ctype, part)
                 if got is None:
                     return None
                 marks, cut = got.marks, got.cut
@@ -1356,7 +1367,7 @@ def blocks_of(data: bytes, name: str = "", content_type: str = "") -> dict | Non
                 body = root.find("{urn:oasis:names:tc:opendocument:xmlns:office:1.0}body") if root is not None else None
                 if body is None:
                     return None
-                got = _odf_office(body)
+                got = _odf_office(body, part)
                 if got is not None:
                     marks, cut = got.marks, got.cut
                 else:

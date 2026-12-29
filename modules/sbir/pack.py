@@ -254,6 +254,9 @@ PROVIDERS = {"sbir-batch": _provide_batch, "sbir-topic": _provide_topic, "sbir-k
              "sbir-solicitation": lib.solicitation.provide,
              "sbir-asks": lib.solicitation.provide_asks}
 
+# Of the company's bid workbook, no agent finds or reads the rows that no chunk is given (nova/agent_reads.py).
+AGENT_READS = {"sbir.bid-workbook": lib.facts.agent_part}   # noqa: F821
+
 # What the core's check of outside work reads (nova/web_access.py): the providers whose words strangers wrote. A step an agent
 # does that reads one is outside work, so its answer is only a draft a person decides on. sbir-kept-review is listed too: it carries
 # the kept review, itself made of words from outside. Written as a literal table: it is read with ast, never run.

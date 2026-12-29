@@ -6858,13 +6858,13 @@ class Engine:
 
     def _file_context(self, member: dict, run: dict, step, name: str) -> dict | None:
         """``file:<field>``: the file in that attachment field of the run's record, as the member may read it: what
-        it is, its words (``filetext.text_of``), whether it is a picture a model that can see is shown, and, for a
+        it is, its words (``filetext.text_of``; an agent's, the part it is given: ``nova/agent_reads.py``), whether it is a picture a model that can see is shown, and, for a
         scan (a PDF with no words), how many of its pages are pictures (``pages``: a model that can see is shown
         each, ``filetext.page_pictures``). No bytes: an agent fetches those through the record (``Hub.read_file``),
         on the track. For an agent kept from files (``Hub.kept_from_files``), what the file is and nothing it says
         (``models.files_withheld``). Only a record of a data class the step reads (``record:<class>`` beside it):
         what the step's answer carries stays what the workflow says. None: no such file."""
-        from . import filetext
+        from . import agent_reads, filetext
         hub, ref = self.hub, run.get("record")
         rtype = (ref or "").split("/", 1)[0]
         rt = hub.record_type(rtype) if ref else None
@@ -6884,7 +6884,10 @@ class Engine:
             from .models import WITHHELD
             return {**facts, "withheld": WITHHELD}
         hub.note_view(member, ref, how="file")
-        text = hub.file_words(att["blob"], data, att.get("name") or "", ctype)
+        part = agent_reads.of(hub, member, ref, att)
+        text = agent_reads.words(hub, part, att["blob"], data, att.get("name") or "", ctype, filetext.text_of)
+        if part is not None:   # what it is given of it is words, never its pages or the picture itself
+            return {**facts, "text": text, "picture": None}
         pages = filetext.scanned_pages(data) if text is None else 0
         return {**facts, "text": text, "picture": filetext.picture_type(data, ctype), **({"pages": pages} if pages else {})}
 

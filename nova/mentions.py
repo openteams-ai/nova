@@ -43,7 +43,7 @@ or presentation's comment that is no one offered, or more than one: no words, no
 
 from __future__ import annotations
 
-from . import acting, filetext, hooks, markup, visibility
+from . import acting, agent_reads, filetext, hooks, markup, visibility
 from . import sources as srcs
 from . import ids as newid
 
@@ -51,7 +51,7 @@ import re
 from contextlib import contextmanager, nullcontext
 
 from . import web_access
-from .hub import Denied, Invalid, NotFound, member_ref
+from .hub import Denied, HubError, Invalid, NotFound, member_ref
 from .store import utcnow
 from .workflows import acts_only_source
 
@@ -502,7 +502,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                   as_open: bool = False) -> dict:
         """The words of the file ``name`` in ``field`` of ``ref``, as ``member`` may read them: the record read as
         theirs (a field of a class they may not read is not there, so neither is its file), then the stored file.
-        ``as_open``: as the people who have it open last saved it (:meth:`_open_copy`), for a comment made in it."""
+        ``as_open``: as the people who have it open last saved it (:meth:`_open_copy`), for a comment made in it. An agent's are
+        those of the part it is given (``nova/agent_reads.py``)."""
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
         f = rt.field(field) if rt else None
         out = {"field": field, "name": name, "available": False, "text": "", "why": "text not available"}
@@ -516,10 +517,14 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         if not a:
             out["why"] = "the record does not hold this file now"
             return out
-        data, meta = self.hub.read_file(member, ref, a["blob"])
+        data, meta = self.hub.read_file(member, ref, a["blob"], within=True)
         ctype = a.get("contentType") or meta.get("contentType") or ""
         copy = self._open_copy(member, ref, field, a) if as_open else None
-        text = filetext.text_of(copy, name, ctype) if copy else self.hub.file_words(a["blob"], data, name, ctype)
+        part = agent_reads.of(self.hub, member, ref, a, (lambda: copy) if copy else None)
+        if part is not None and part.nothing:
+            return {**out, "why": agent_reads.NONE_GIVEN}
+        text = (filetext.text_of(copy, name, ctype, part=part) if copy
+                else agent_reads.words(self.hub, part, a["blob"], data, name, ctype, filetext.text_of))
         out["blob"] = a["blob"]
         if text is None:
             return out
@@ -612,7 +617,20 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             return hooks.not_edited(self.hub.pack)
         if member.get("kind") != "agent" or row.get("answered") or row.get("declined") or row.get("edited"):
             return "this was answered, put aside or edited for already, or is not for an agent"
-        return editing["refusal"](self.hub, row["id"])
+        return editing["refusal"](self.hub, row["id"]) or self._given_in_part(member, row, editing)
+
+    def _given_in_part(self, member: dict, row: dict, editing: dict) -> str:
+        """Why the agent does not edit the file this mention is about: it is given only a part of it (``nova/agent_reads.py``), so it
+        would change, and be told of, what it cannot see. ``""`` for any other file."""
+        rtype, _, rid = row["ref"].partition("/")
+        rec = self.hub.records.read(rtype, rid) if getattr(self.hub.pack, "agent_reads", None) else None
+        if rec is None:
+            return ""
+        try:
+            _, att = editing["file_of"](self.hub, row, rec, rtype)
+        except HubError:   # no file, or several: what edits files says so itself
+            return ""
+        return agent_reads.NOT_WHOLE if agent_reads.of(self.hub, member, row["ref"], att, rec=rec) is not None else ""
 
     def _editing(self) -> dict:
         """What edits files here (``EDITING``, nova/hooks.py), empty where nothing does or it is not set up in this process."""
@@ -773,6 +791,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             return {"body": text, "error": True, "refused": True, "spent": True, "edit": {"done": False, "report": text}}
         if not editing:
             return refuse(hooks.not_edited(hub.pack))
+        if why := self._given_in_part(member, row, editing):
+            return refuse(why, spent=True)
         try:
             steps = editing["check_plan"](args)
         except Invalid as exc:
@@ -805,8 +825,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         out = []
         for d in srcs.resolve(self.hub, [{"kind": "record", "ref": row["ref"]}, *self._answer_sources(member)], memo):
             if d["key"] in keys and srcs.readable(self.hub, member, d, memo, self.hub.reach(member)):
-                srcs.index_doc(self.hub, d)
-                out += [p["text"] for p in self.hub.db.source_passages.find({"doc": d["key"]}, sort=[("n", 1)])]
+                held = srcs.index_doc(self.hub, srcs.as_read(self.hub, d, member, memo=memo))
+                out += [p["text"] for p in self.hub.db.source_passages.find({"doc": held["_id"]}, sort=[("n", 1)])]
         return out
 
     def _known_words(self, member: dict, row: dict) -> str:

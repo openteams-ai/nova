@@ -645,6 +645,9 @@ an empty value, a row found twice with different values, and a value the field's
 person making the package may not read is not used; one that cannot be read is said in the package's summary. An organization whose own
 action makes its packages fills them the same way by calling `facts.fill_package` last, after what it knows itself.
 
+Another module may leave rows of the workbook out of what agents find and read in it (`AGENT_READS`, [overlays.md](overlays.md)): the
+SBIR module does, for past performance nobody has verified. A person reads all of it.
+
 ## PowerPoint templates (version 70)
 
 A `.potx` is a template like a `.dotx` or `.xltx`. Its fields are **text shapes whose name starts with `fill_`** (PowerPoint's

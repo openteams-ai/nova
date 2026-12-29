@@ -1,6 +1,6 @@
 """What a module may add to the web server, to a record's page and to the install's checks, from its pack.py.
 
-Five tables, each read at load (``read_*``, checked in words) and merged into the organization with the module's other
+Six tables, each read at load (``read_*``, checked in words) and merged into the organization with the module's other
 code (``nova/pack.py`` ``CODE_TABLES``):
 
 ``ROUTES``  ``{"<module>.<name>": spec}``, an address the module answers. Three kinds:
@@ -57,8 +57,12 @@ server says which modules it runs (``/api/selfcheck``): a plain ``nova selfcheck
 
 ``ENV``  ``{"NOVA_NAME": words}``, an environment variable the module reads, listed in ``nova --help``.
 
+``AGENT_READS``  ``{"<module>.<name>": fn(hub, record, file, data) -> None or {sheet: {row number: {column number: words}}}}``,
+the files agents are given only in part, whatever they search or read them with (``nova/agent_reads.py``, which gives the
+arguments and the answer).
+
 The core has no entry of its own in any of them: where no part gives one, its addresses are not there, a file is a box to
-download, and nothing edits a file. The office editor is document control's (``modules/dms/lib/editor.py``)."""
+download, nothing edits a file, and an agent reads all of a file it may read. The office editor is document control's (``modules/dms/lib/editor.py``)."""
 
 from __future__ import annotations
 
@@ -354,6 +358,18 @@ def read_editing(table, module: str | None, where: str) -> dict:
             raise ValueError(f"{where}: EDITING {key}: without is words")
         out[key] = {k: v for k, v in spec.items() if k in {*_EDITING_FNS, "blanks", "without"}}
     return out
+
+
+def read_agent_reads(table, module: str | None, where: str) -> dict:
+    """``AGENT_READS`` of a pack.py, checked in words."""
+    if not isinstance(table, dict):
+        raise ValueError(f"{where}: AGENT_READS is a table of \"<module>.<name>\" = fn(hub, record, file, data)")
+    for key, fn in table.items():
+        _id_of(key, module, "AGENT_READS", where)
+        if not callable(fn):
+            raise ValueError(f"{where}: AGENT_READS {key}: a function fn(hub, record, file, data) giving None, or the sheets of the "
+                             f"file agents are given in part")
+    return dict(table)
 
 
 def read_selfchecks(table, where: str) -> dict:

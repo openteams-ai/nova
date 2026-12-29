@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.138",
+    "requires_core": "1.149",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "15",
+    "version": "16",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "16: no agent finds the past performance rows of the bid workbook that it is not given (part of #269). A row whose verification status is neither Verified nor Verify paper (Gap, Unverified, none), and a capability claim that rests on no other row, are left out of whatever an agent searches or reads in that workbook, with no count, place or row number that tells of them; before, only what the analyst was handed left them out. A workbook that cannot be read as tables is not shown to agents at all, no agent edits the workbook, and none is handed the file itself. A person finds, reads and edits all of it as before. No stored data changes. Needs core 1.149 and dms 100.",
       "15: a submission is not sent to management, approved for the agency or approved for release while a tracked change an agent made is still open in one of its documents (#491): the document control module's gate on those three ways out. Work under way keeps the workflow it began on. No stored data changes. Needs core 1.138 and the dms module at version 98.",
       "14: who has a record (#553). Every record has an assignee now, and an agency and a solicitation profile name theirs by the field they had for it: Owner. No stored data changes. Needs core 1.136.",
       "13: the month's page asks Nova which batches and submissions are finished (#602), as their workflows mark it, and reads no field for it.",
@@ -34,7 +35,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=98"],
+    "requires": ["dms>=100"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {

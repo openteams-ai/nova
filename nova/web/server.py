@@ -48,6 +48,7 @@ from .. import module_package
 from .. import pack as packmod
 from .. import reach as reachmod
 from .. import schema
+from .. import sources
 from .. import visibility
 from .. import web_access
 from ..track import SIGNED_IN_THROUGH
@@ -4084,7 +4085,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         rtype = ref.split("/", 1)[0]
         seen = self._may_read(me, rtype) and not self.reach_of(me).keeps_from(ref)
         if part.startswith("file:"):
-            row = self.hub.db.source_docs.get(doc) if seen else None
+            index = self.hub.db.source_docs
+            row = (index.get(doc) or index.get(doc + sources.FOR_AGENTS)) if seen else None
             what = (row or {}).get("name") or "a file"
         else:
             rt = self.hub.record_type(rtype)

@@ -798,7 +798,7 @@ class Wopi:
             web = hub.is_web_agent(agent)  # it holds no write: it may reply only as ``_replying`` lets it
             if self.locked(rec) or not f.get("office"):
                 return "the document is locked"
-            data, meta = hub.read_file(agent, ref, a["blob"])
+            data, meta = hub.read_file(agent, ref, a["blob"], within=True)   # to write the reply in it: the agent is not given it
             ctype = a.get("contentType") or meta.get("contentType") or lib.collabora.mime_of(ext)
             when = _now().strftime("%Y-%m-%dT%H:%M:%S")
             initials = "".join(w[0] for w in agent["name"].split()[:2]).upper()
