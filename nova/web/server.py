@@ -137,6 +137,7 @@ from .model_picks import model_options
 from .picture_pages import PicturePages
 from .module_pages import ModulePages
 from .record_head import RecordHead
+from .state_menu import StateMenu
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
 from .history_pages import HistoryPages
@@ -184,7 +185,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, AddHere, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, AddHere, StateMenu, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -339,6 +340,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         self.work_routes(R)
         self.in_place_routes(R)
         self.add_here_routes(R)
+        self.state_menu_routes(R)
         self.head_routes(R)
         self.record_routes(R)
         self.assignee_routes(R)

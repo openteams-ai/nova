@@ -5042,6 +5042,11 @@ def in_place(rt: RecordType, path: str, screen=None) -> dict | None:
     return next((g for g in in_place_fields(rt, screen) if g is f), None)
 
 
+def shows_state(rt: RecordType, path: str) -> bool:
+    """Whether a list's column (named by its field's name or path) is the state of the type's records: a move changes it."""
+    return bool(rt.lifecycle) and path in (rt.lifecycle["path"], rt.lifecycle.get("field"))
+
+
 def typed_title(rt: RecordType) -> dict | None:
     """The field typed when a record is added where a list shows its like: the one line of text its title is wholly made of
     (``title = "{name}"``, its own or its base type's), where a person fills it in on the create form. None: the title is made of

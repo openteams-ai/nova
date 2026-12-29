@@ -138,9 +138,10 @@ def test_the_switch_is_checked_with_the_view(chores):
         return problems or chores.check_view(viewmod.View(id="t", title="T", widgets=[one]))
     assert wrong() == []
     assert "edit is true or false" in wrong(edit="yes")[0]
-    assert "edit is for a table or a list of records" in wrong(kind="chart", group_by="size")[0]
-    assert "edit is for a table or a list of records" in wrong(source="items", type=None, columns=["title"])[0]
-    said = wrong(columns=["status", "tags"])[0]
+    assert "edit is for a table, a list or a tree of records" in wrong(kind="chart", group_by="size")[0]
+    assert "edit is for a table, a list or a tree of records" in wrong(source="items", type=None, columns=["title"])[0]
+    assert wrong(columns=["status", "tags"]) == []                                           # its status opens its moves
+    said = wrong(columns=["tags"])[0]
     assert "none of its columns is a field of Chore that is changed in a list (those are: name, due, lead, size, cost, rated, fault)" in said
 
 

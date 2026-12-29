@@ -544,7 +544,7 @@ ul.tree.cols li.tree-head>span:first-of-type{flex:1 1 auto}ul.tree.cols .tree-cs
   ul.tree.cols .tree-cs{display:flex;flex:1 1 100%;flex-wrap:wrap;gap:0 12px;min-width:0;padding-left:14px;font-size:13px}
   ul.tree.cols .tree-c{flex:0 1 auto;width:auto;max-width:100%}
   ul.tree.cols .tree-c.none{display:none}
-  ul.tree.cols .tree-c .vh{position:static;width:auto;height:auto;clip:auto;overflow:visible}}
+  ul.tree.cols .tree-c>.vh{position:static;width:auto;height:auto;clip:auto;overflow:visible}}
 ul.toc li.l2{padding-left:12px}ul.toc li.l3,ul.toc li.l4{padding-left:24px}
 section.children h2{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 section.back-links{margin:0 0 16px}section.back-links li{padding:2px 0}
@@ -7091,7 +7091,7 @@ function dashEditor(root) {
     if (has(w, "edit") && s === "records" && !(typeOf(w) || {}).kinds) panel.append(
       el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-edit", checked: !!w.edit,
         onchange: (ev) => set(w, "edit", ev.target.checked || undefined) }), "Change values in the list"),
-      el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status is changed by a move."));
+      el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status opens the record's moves."));
     if (has(w, "add") && s === "records" && (w.add || !(typeOf(w) || {}).kinds)) panel.append(  // (records of any type: which one is added is said in the text)
       el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-add", checked: !!w.add,
         onchange: (ev) => set(w, "add", ev.target.checked ? w.type : undefined) }), "Add records here"),
@@ -8466,6 +8466,10 @@ JS = JS + IN_PLACE_JS
 from .add_here_assets import ADD_HERE_CSS, ADD_HERE_JS  # noqa: E402
 CSS = CSS + ADD_HERE_CSS
 JS = JS + ADD_HERE_JS
+
+from .state_menu_assets import STATE_MENU_CSS, STATE_MENU_JS  # noqa: E402
+CSS = CSS + STATE_MENU_CSS
+JS = JS + STATE_MENU_JS
 
 # the settings' columns (``settings_pages.py``)
 from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402

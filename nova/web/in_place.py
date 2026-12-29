@@ -1,4 +1,4 @@
-"""A value changed where a list shows it (``"edit": true`` on a view's table or list of records, ``nova/views.py``).
+"""A value changed where a list shows it (``"edit": true`` on a view's table, list or tree of records, ``nova/views.py``).
 
 The page draws each value a member may change as a link (``cell_changer``). The link opens a form of that one field, with the
 control the record's own Edit form has. The script (``in_place_assets.py``) puts the form in the cell and the list as it is
@@ -8,7 +8,7 @@ It is the same edit as on the record's page. The form is of the version it was o
 ``Hub.update_record`` with that version: the same checks, the same version and the same event on the track. Which fields a
 list may offer is the type's (``schema.in_place_fields``); whether this member may change this one, on this record, as it
 stands, is asked of the hub (``Hub.edit_refusal``, ``Hub.field_refusal``), alike when the list is drawn, when the form is
-opened and when it is sent."""
+opened and when it is sent. A record's state is not such a value: its cell opens the moves (``state_menu.py``)."""
 
 from __future__ import annotations
 
@@ -36,13 +36,15 @@ class InPlace:
         empty value is of; in a list the field's name does."""
         hub, back = self.hub, self.here(req)
         ref_of = lambda r: f"{r.get('resourceType') or w['type']}/{r['id']}"  # noqa: E731
-        stored = hub.records.read_many([ref_of(r) for r in w["rows"]])  # the rules read the record whole, not as shown
+        stored = hub.records.read_many([ref_of(r) for r in (w["rows"] or [r for _, r in w.get("tree") or ()])])  # the rules read the record whole, not as shown
         whys: dict = {}
         shown = {t: rt and hub.screen_for(rt, "edit") for t in {ref.split("/", 1)[0] for ref in stored} for rt in [hub.record_type(t)]}
 
         def draw(r, c, html_: str, first: bool, headed: bool) -> str:
             ref = ref_of(r)
             rec, rt = stored.get(ref), hub.record_type(ref.split("/", 1)[0])
+            if rec and rt and not first and schema.shows_state(rt, c["path"]):
+                return self.state_link(me, rt, ref, rec, html_, back)   # its state: the moves (state_menu.py)
             f = schema.in_place(rt, c["path"], shown[rt.id]) if rec and rt else None
             if f is None:
                 return html_

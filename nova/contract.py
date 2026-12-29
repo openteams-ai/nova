@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.145"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.146"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -193,6 +193,7 @@ CORE_CONTRACT = "1.145"  # 1.1: a decimal field (exact text) and a table field (
 # 1.143: Nova brings one more gate, ``under-finished`` (#552): the work on every record under this one, at every level, is finished. ``Hub.open_under`` gives those that are open.
 # 1.144: the open records a person has are in their Your work, each once, and they are told once when someone else gives them one (``Hub.given``, ``nova/given.py``; the notice of the built-in ``given-notice`` workflow; ``given.told`` on the track). A type names the date its records are due by with ``due``. ``Following.changed`` takes ``besides``.
 # 1.145: a widget's ``add`` is a box at the end of the list, a section or a column that takes a title and Enter (#510), where the type's title is one line a person types; it no longer needs ``via``: the new record is kept in the record the view is of, or in none when it is of none.
+# 1.146: in a view's table or list that says ``edit``, a column of the state opens the record's moves (#510), and a tree may say ``edit`` too. A list of nothing else but the state may say it.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
