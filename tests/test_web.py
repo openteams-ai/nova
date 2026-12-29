@@ -3287,7 +3287,9 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
     # nobody chosen: refused in words, nothing moves
     status, said = call(server, "POST", f"/items/{iid}/take-over", amara,
                         form={"pick": "1", "to": "", "note": "away"})
-    assert status == 422 and "Choose who the work goes to" in said
+    assert status == 422 and "That did not go through: choose who the work goes to" in said
+    again = said.split(f'action="/items/{iid}/take-over"', 1)[1].split("</form>", 1)[0]     # the same form, still on nobody, with the why kept
+    assert '<option value="" selected>Choose a person…</option>' in again and 'name="note" required value="away"' in again
     assert eng.item(iid)["assignee"] == "noor" and eng.item(iid)["status"] == "open"
     # a named person
     status, _ = call(server, "POST", f"/items/{iid}/take-over", amara,
