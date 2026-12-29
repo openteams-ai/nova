@@ -2087,6 +2087,22 @@ def _grouped(hub, member: dict, w: dict, path: str, rows: list):
     return views_access.group_of(hub, member, w, path, rows, plain) if hub is not None else plain
 
 
+def _field_at(hub, w: dict, path: str) -> dict | None:
+    """The field a widget groups its records by, named or by its path; None for none it has."""
+    rt = hub.record_type(w["type"]) if hub is not None and w.get("type") else None
+    return (rt.field(path) or next((g for g in rt.fields if g["path"] == path), None) or person_paths.person_field(rt, path)) if rt else None
+
+
+def _named(hub, member: dict | None, w: dict, path: str, one: dict) -> dict:
+    """The groups by ``path`` in words, as a card shows the field's value: a reference by its record's title. ``one``: a row of each."""
+    f = _field_at(hub, w, path)
+    if f is None or f.get("list"):
+        return {}
+    words = _words_value(hub, member or {}, w["type"])
+    said = {k: words(r, path) for k, r in one.items() if k != "none"}
+    return {k: v for k, v in said.items() if isinstance(v, str) and v}
+
+
 def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, key=None, places=None) -> None:
     """A board's lanes: ``d["lanes_of"]`` is each value of the ``lanes`` field (none last) with its own columns, a
     column's rows at most ``limit``, ``d["lane_counts"]`` how many rows each holds and ``d["lane_columns"]`` how many each
@@ -2101,17 +2117,9 @@ def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, k
     for r in rows:
         lane = by.setdefault(in_lane(r), {})
         lane.setdefault(key(r), []).append(r)
-    names: dict = {}
-    rt = hub.record_type(w["type"]) if hub is not None and w.get("type") else None
-    f = (rt.field(w["lanes"]) or next((g for g in rt.fields if g["path"] == w["lanes"]), None) or person_paths.person_field(rt, w["lanes"])) \
-        if rt else None
-    if f is not None and f["type"] in ("member", "reference", "choice") and not f.get("list"):
-        words = _words_value(hub, member or {}, w["type"])
-        for k, lane in by.items():
-            if k != "none":
-                said = words(next(iter(lane.values()))[0], w["lanes"])
-                if isinstance(said, str) and said:
-                    names[k] = said
+    f = _field_at(hub, w, w["lanes"])
+    names = _named(hub, member, w, w["lanes"], {k: next(iter(lane.values()))[0] for k, lane in by.items()}) \
+        if f is not None and f["type"] in ("member", "reference", "choice") else {}
     if f is not None and f["type"] == "member":
         names["none"] = "Unassigned"
     order = sorted((k for k in by if k != "none"), key=lambda k: (names.get(k, k).casefold(), k)) + \
@@ -2315,7 +2323,11 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             reach = _reach(hub, member, w, rows, ctx, stops) if w["kind"] == "board" and w["source"] == "records" else None
             places = {s: i for i, s in enumerate(reach)} if reach else \
                 choice_rank(hub, w.get("type"), w["group_by"]) if w["source"] == "records" else None
-            ordered = sorted(groups.items(), key=lambda kv: _by_rank(places)(kv[0]))  # a choice in its own order
+            by = _by_rank(places)  # a choice in its own order
+            if w["source"] == "records" and (_field_at(hub, w, w["group_by"]) or {}).get("type") == "reference":
+                d["group_names"] = said = _named(hub, member, w, w["group_by"], {k: v[0] for k, v in groups.items()})
+                by = lambda k: ({views_access.NOT_SHOWN: 1, "none": 2}.get(k, 0), said.get(k, k).casefold())  # noqa: B023, E731 (used at once: records by their titles)
+            ordered = sorted(groups.items(), key=lambda kv: by(kv[0]))  # noqa: B023
             d["groups"] = {k: v[: w["limit"]] for k, v in ordered}
             d["counts"] = {k: len(v) for k, v in ordered}
             if w["kind"] == "board" and w.get("lanes"):

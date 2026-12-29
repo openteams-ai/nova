@@ -3120,6 +3120,8 @@ class RecordPages:
         as it is."""
         if str(k) == "none":  # no value: a lane or column of the records that have none
             return "Not set"
+        if k in (w.get("group_names") or {}):   # records, by their titles
+            return w["group_names"][k]
         f = next((x for x in (rt.fields if rt is not None else []) if w["group_by"] in (x["path"], x["name"])), None)
         if f is not None and f["type"] == "choice" and str(k) in (f.get("labels") or {}):
             return schema.choice_words(f, k)

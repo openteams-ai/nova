@@ -316,7 +316,7 @@ def computed(hub, w: dict) -> bool:
         return False
     try:
         c = resolve(hub.record_type, rt, g)
-        return c.hop is not None or c.field in person_paths.EVERY
+        return c.hop is not None or c.field in person_paths.EVERY or c.type == "reference"   # (named by its title, for whoever may open it)
     except ValueError:  # a path through a reference that cannot be followed: worked out here, so it is said
         if person_paths.reaches(rt, g):
             return True

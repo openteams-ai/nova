@@ -385,6 +385,21 @@ def test_the_text_of_one_is_checked_as_it_stands_in_its_space(spaces):  # noqa: 
     assert checked == [True, False]   # (its box adds whatever kinds the space keeps: not in a view of the whole organization)
 
 
+def test_a_chart_and_a_board_by_where_each_is_kept_name_the_places(spaces):  # noqa: F811
+    h, manual, hidden = spaces
+    app = App(h, dev=True)
+    save(h, "rana", None, widget=[{"kind": kind, "title": kind, "type": "Document", "group_by": "owned_by"} for kind in ("chart", "board")])
+    for who, seen in (("rana", {"Hidden plans": hidden, "Manual": manual}), ("liam", {"Manual": manual})):
+        chart, board = viewmod.compute(h, M(h, who), h.view("more"))
+        assert {k: n for k, n in chart["counts"].items() if k in ("Manual", "Hidden plans")} == dict.fromkeys(seen, 1)
+        assert not any("/" in k for k in [*chart["counts"], *board["group_names"].values()])   # no address
+        assert {n: ref for ref, k in board["group_names"].items() if (n := k.partition(" ")[2]) in ("Manual", "Hidden plans")} == seen   # after its key
+        titles = [board["group_names"][ref].casefold() for ref in board["groups"] if ref != "none"]
+        assert titles == sorted(titles)
+        said = page(app, "/views/more", who)
+        assert all(said.count(name) > 1 for name in seen) and f">{manual}<" not in said and f">{hidden}<" not in said and ("Hidden" in said) == (who == "rana")
+
+
 def test_what_differs_between_two_versions_is_shown_and_the_older_is_put_back(spaces):  # noqa: F811
     """A view's record has no row for its widgets: the page that compares two versions shows them as the view's text has them."""
     h, manual, _ = spaces
