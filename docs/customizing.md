@@ -1665,6 +1665,8 @@ What holds, whichever way you import:
 - If any row has a problem, nothing is written, and every row's problem is listed (`rows 4 and 5: Account: no
   account has number '9999' within its client`). Put them right and import the file again. A dry run is the same
   run, undone. A file has at most 2,000 rows; split a larger one.
+- Rows that move a record to [another space](spaces.md#moving-a-record-to-another-space) are asked about together: nothing is written, a dry
+  run included, until the import is run again with the mark it gives (`--confirm`, or the box on the page).
 - A blank cell leaves its field as it is. A row for a record already there (`match`) changes only what differs, and
   one that changes nothing writes nothing, so an exported list imports back as it was.
 - A reference cell that says `Not shown` (an export's words for a record its reader can't open) leaves its field as it is too.

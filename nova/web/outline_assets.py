@@ -142,9 +142,9 @@ display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 14px;bor
 background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 6px 20px rgba(0,0,0,.18);font-size:14px;line-height:20px}
 .ot-note.error{box-shadow:0 0 0 2px var(--loz-removed-fg,#c9372c),0 6px 20px rgba(0,0,0,.18)}
 .ot-note a,.ot-note button{color:var(--link,var(--brand));background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline}
-dialog.ot-confirm{border:0;border-radius:var(--radius-md);padding:16px 18px;max-width:420px;background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 10px 30px rgba(0,0,0,.25)}
+dialog.ot-confirm{border:0;border-radius:var(--radius-md);padding:16px 18px;max-width:min(520px,calc(100vw - 32px));max-height:85vh;overflow:auto;background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 10px 30px rgba(0,0,0,.25)}
 dialog.ot-confirm::backdrop{background:rgba(0,0,0,.35)}
-dialog.ot-confirm p{margin:0 0 12px}.ot-confirm .ot-actions{display:flex;gap:8px;justify-content:flex-end}
+dialog.ot-confirm h2{font-size:1.05rem;margin:0 0 8px}dialog.ot-confirm ul{margin:0 0 12px;padding-left:18px}dialog.ot-confirm li{margin:4px 0;overflow-wrap:anywhere}dialog.ot-confirm label.check{margin:0 0 12px}.ot-confirm .ot-actions{display:flex;gap:8px;justify-content:flex-end}
 /* "Move to…" and the box that selects a row to move with others (beside the row, as the "+" is); the bar says what is selected */
 .otree .ot-tools{position:absolute;top:0;right:34px;height:30px;display:flex;align-items:center;gap:6px;opacity:0}
 .ot-node:has(>details>summary.ot-row:hover)>.ot-tools,.ot-node:has(>details>summary.ot-row:focus-within)>.ot-tools,
@@ -265,7 +265,8 @@ OUTLINE_JS = r"""
   // takes (data-takes), those it refuses now and why (data-refuses, from Places.problem), and once on the tree the words for a
   // place that never holds a type (data-not-a-place); the page adds what the tree itself says (a place is never the row
   // dragged or inside it). The drop is asked of the server, which checks again and answers in JSON: the path it is in now, or
-  // why not. Another space asks first. After a move the tree is drawn again, and a notice says what moved, with Undo (a second move).
+  // why not. Another space asks first: the server says what the move does, and the page sends it again when that is agreed to
+  // (nova/move_space.py). After a move the tree is drawn again, and a notice says what moved, with Undo (a second move).
   // Dropped on the edge of a row, it goes between that row and the next, under the record they are under: the server is told the
   // two it was put between, and keeps its place there (nova/order.py). A row with data-order may be put in order where it is, whatever
   // its type; Alt with the up and down arrows does the same, and "Move up" and "Move down" in the "Move to…" dialog.
@@ -291,17 +292,26 @@ OUTLINE_JS = r"""
     document.body.appendChild(note);
     noteTimer = setTimeout(() => { if (note && !note.querySelector(".ot-undo")) { note.remove(); note = null; } }, error ? 12000 : 20000);
   }
-  function confirmMove(text) {   // a dialog of the page's own: Move or Cancel
+  function confirmMove(asks) {   // the server's questions in one dialog, Move or Cancel: {keep: whether the space it leaves goes on listing it}, or null
     return new Promise((resolve) => {
       const d = document.createElement("dialog"); d.className = "ot-confirm";
-      const p = document.createElement("p"); p.textContent = text; d.appendChild(p);
+      d.setAttribute("aria-label", asks.length === 1 ? asks[0].title : "Move " + asks.length + " items?");
+      asks.forEach((a) => {
+        const h = document.createElement("h2"), ul = document.createElement("ul"); h.textContent = a.title; d.append(h, ul);
+        a.says.forEach((s) => { const li = document.createElement("li"); li.textContent = s; ul.appendChild(li); });
+      });
+      const may = asks.filter((a) => a.keep), keep = document.createElement("input");
+      if (may.length) {
+        const l = document.createElement("label"); l.className = "check"; keep.type = "checkbox"; keep.className = "ot-keep";
+        l.append(keep, asks.length === 1 ? " “" + may[0].keep + "” goes on listing it" : " The space they leave goes on listing them"); d.appendChild(l);
+      }
       const row = document.createElement("div"); row.className = "ot-actions";
       const no = document.createElement("button"); no.type = "button"; no.className = "btn secondary ot-cancel"; no.textContent = "Cancel";
       const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn ot-ok"; ok.textContent = "Move";
       let done = false;
       const end = (v) => { if (done) return; done = true; try { d.close(); } catch (_) { /* gone */ } d.remove(); resolve(v); };
-      no.addEventListener("click", () => end(false)); ok.addEventListener("click", () => end(true));
-      d.addEventListener("cancel", () => end(false));
+      no.addEventListener("click", () => end(null)); ok.addEventListener("click", () => end({ keep: keep.checked }));
+      d.addEventListener("cancel", () => end(null));
       row.appendChild(no); row.appendChild(ok); d.appendChild(row);
       document.body.appendChild(d);
       if (d.showModal) d.showModal(); else d.setAttribute("open", "");
@@ -312,14 +322,23 @@ OUTLINE_JS = r"""
   const nodesIn = (ul) => Array.from(ul.children).filter((x) => x.matches("li.ot-node"));
   const linkIn = (li) => li.querySelector("a.ot-name");   // its own: the first in it
   const above = (li) => li.parentElement.closest("li.ot-node");   // what a row is under
-  async function send(ref, to, at) {   // at: {after, before}, the records it is put between there
+  const agreedTo = (ask, yes) => ({ agreed: ask.mark, ...(yes.keep && ask.keep ? { keep_listed: "1" } : {}), ...(ask.lock_out ? { lock_out: "1" } : {}) });
+  async function sendAsked(ref, to, at, agreed) {   // the same; where the server asks first, the person is asked. null: they said no
+    const got = await send(ref, to, at, agreed);
+    if (!got.ask) return got;
+    const yes = await confirmMove([got.ask]);
+    return yes ? send(ref, to, at, agreedTo(got.ask, yes)) : null;
+  }
+  async function send(ref, to, at, agreed) {   // at: {after, before}, the records it is put between there. agreed: the answer to its question
     let res = null, body = null;
     try {
       res = await fetch("/records/" + ref + "/place", { method: "POST", credentials: "same-origin",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ to, ...(at && at.after ? { after: at.after } : {}), ...(at && at.before ? { before: at.before } : {}) }).toString() });
+        headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ to, ...(at && at.after ? { after: at.after } : {}), ...(at && at.before ? { before: at.before } : {}), ...(agreed || {}) }).toString() });
       body = await res.json();
     } catch (_) { /* no answer, or not JSON */ }
+    if (res && res.ok && body && body.locked) { location.reload(); return new Promise(() => {}); }   // everyone is locked out until it is done
     if (res && res.ok && body && body.ok) return body;
+    if (body && body.ask) return { ok: false, ask: body.ask, error: "What the move does changed since you were asked. Move it again." };
     return { ok: false, error: (body && body.error) || "It was not moved: Nova did not answer. Reload the page and try again." };
   }
   async function redraw(tree) {   // the tree drawn again by the server (the counts and the order are its)
@@ -479,22 +498,24 @@ OUTLINE_JS = r"""
         const no = why(src, place);
         if (no) refused.push("“" + title(src) + "” was not moved: " + no); else todo.push(src);
       }
-      const names = todo.map(title);
-      const there = pathOf(place);
-      if (todo.some((src) => spaceOf(src) !== spaceOf(place))) {
-        const sp = title(spaceOf(place).querySelector(".ot-row"));
-        const what = todo.length === 1 ? "“" + names[0] + "”" : todo.length + " items";
-        if (!(await confirmMove("Move " + what + " to the space “" + sp + "”? Who may read it there may be different."))) return;
-      }
       if (waiting) await queue;   // what was put in order just before this
       if (lost) return;
+      const asks = [], early = {}, agreed = {};   // those of another space are asked about first, together: with a no, nothing moves
+      for (const src of todo.filter((x) => spaceOf(x) !== spaceOf(place))) {
+        const ref = src.dataset.move, got = await send(ref, to, at);
+        if (got.ask) asks.push([ref, got.ask]); else early[ref] = got;
+      }
+      const yes = asks.length ? await confirmMove(asks.map((x) => x[1])) : null;
+      if (yes) asks.forEach(([ref, ask]) => { agreed[ref] = agreedTo(ask, yes); });
+      else if (asks.length) todo.splice(0, todo.length, ...todo.filter((x) => (early[x.dataset.move] || {}).ok));
       const done = [], away = todo.map((src) => src.closest("li.ot-node"));
       let prev = at && at.after;
       for (const src of todo) {
         const li = src.closest("li.ot-node"), all = nodesIn(li.parentElement), i = all.indexOf(li), next = all.slice(i + 1).find((x) => !away.includes(x));
         const was = li.parentElement.dataset.ordered === undefined && placeOf(src) !== to ? null   // by title there: it goes back by its own
           : { after: i > 0 ? refOf(linkIn(all[i - 1])) : "", before: next ? refOf(linkIn(next)) : "" };
-        const got = await send(src.dataset.move, to, at && { after: prev, before: at.before });
+        const got = early[src.dataset.move] || await sendAsked(src.dataset.move, to, at && { after: prev, before: at.before }, agreed[src.dataset.move]);
+        if (!got) continue;
         if (got.ok) { done.push({ ref: src.dataset.move, name: title(src), got, was }); if (at) prev = src.dataset.move; } else refused.push("“" + title(src) + "” was not moved: " + got.error);
       }
       picked.clear();
@@ -505,7 +526,8 @@ OUTLINE_JS = r"""
                                        : "Moved " + done.length + " items to " + done[0].got.path + ".", ...refused];
       say(lines, refused.length > 0, async () => {
         const back = [], stuck = [];
-        for (const d of done) { const r = await send(d.ref, d.got.from, d.was); if (r.ok) back.push(r); else stuck.push("“" + d.name + "” was not moved back: " + r.error); }
+        for (const d of done) { const r = await sendAsked(d.ref, d.got.from, d.was); if (!r) continue; if (r.ok) back.push(r); else stuck.push("“" + d.name + "” was not moved back: " + r.error); }
+        if (!back.length && !stuck.length) return;
         const again = await redraw(fresh || tree);
         done.forEach((d) => reveal(again, d.got.from));
         say([back.length === 1 ? "Moved “" + (back[0].title || done[0].name) + "” back to " + back[0].path + "."

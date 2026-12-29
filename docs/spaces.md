@@ -50,10 +50,10 @@ What follows from them:
   the order the specification lists them, and a form's list of places leaves the space out. Anything else that would put one there (a
   move, an import, the chat, an agent, a workflow) is refused in words: "Shed does not offer sketches: its record specification, Loans,
   lists only equipment loans." A part of a record, and what only its workflow makes, are not asked about: they come with what makes them.
-- **A new record starts on the workflow the space gives its type**, and keeps it, as any record keeps the one it was made with.
+- **A new record starts on the workflow the space gives its type**, and keeps it for as long as it is kept in that space.
 - **A record that is there stays.** When a specification no longer offers its type it is still read, changed and finished.
-- **A record moved to another space** goes with all it holds, or not at all where the space does not offer one of the types. It keeps the
-  workflow it has.
+- **A record moved to another space** goes with all it holds, or not at all where the space does not offer one of the types. It is asked
+  first, and then works as that space says ([below](#moving-a-record-to-another-space)).
 - **A record is shown on the screens its space gives its type**: its page, its forms, a change in a list and its export. Moved to another
   space, it is shown on that one's; what it holds stays, whether a screen shows it or not. A new record's form is the one of the place it was
   opened for: another place chosen on the form does not change what it asks.
@@ -143,6 +143,38 @@ in `extends/types/Space.json`, as `sbir` does.
 
 A type is a space because it says so (`"space": true`, core contract 1.146), not because of its name or of what it holds. A space is
 kept in nothing: the core refuses the key on a type that has an owner.
+
+## Moving a record to another space
+
+A record is dragged to another space, sent there with *Move to…*, or given a place there as its Location; a chat (`move_to_place`), the
+API and an import do the same. It goes with everything under it, and Nova asks first. The question says, for this very move:
+
+- **The key** it gets, and how many under it get new ones. The next number of the space is given; a record that comes back has the
+  number it had there. The old key goes on finding it, and History shows both.
+- **The workflow** each kind of record follows there, where the new space gives it another one than the space it leaves:
+  - What has not begun begins at that workflow's first state.
+  - What is under way goes on from the state it is in, if the new workflow has that state and a record gets there without anybody being
+    asked for a signature, an approval or a gate. If not, nothing moves, and the words name the record and what to do first.
+  - What is finished, in force, locked or signed, or held by a package, stays as it is, with its signatures. It follows the new workflow
+    from its next change on.
+- **Who may open it afterwards**, and who no longer may. What somebody has and cannot open there goes to whoever has what it is under.
+- **What stays behind:** its section, and its line in the old space's list. That space goes on listing it only if you ask for that
+  ([below](#in-the-list-of-another-space-too)).
+
+Nothing moves until it is agreed to, and all of it moves or none. What the question says may change meanwhile: then it is asked again.
+The work under way under the old workflow ends as moved, and the new one gives it to whoever had it, if they may have it. Everyone whose
+work it is gets one notice, however many records it is about. No record has a new version, and no signature is touched.
+Where the new space follows another permission specification, open work goes to the groups that do it there: whoever has it keeps it only as
+one of them.
+
+Whoever moves a record may edit it, and may make one of its type in the space it goes to: a move gives it a place there, as making one
+does. The space must offer every type that goes, and take it: a locked package, a closed folder or period, a place out of your reach
+at either end, and more than 16 levels are refused as for any move. A move of more than about 300 records is made with everyone locked
+out of Nova, as [a large upgrade](overlays.md) is. Only a policy owner starts one, in the tree.
+
+From code: `hub.place(member, ref, to)` raises `MoveAsks`, whose `ask` has the question and its `mark`; `agreed=mark` moves it. An API
+write of a Location there answers 409 with the same `ask`, and takes the mark as `_agreed`; `nova import` takes it as `--confirm`. A type
+that has more to say of such a move answers in `nova/move_words.py`.
 
 ## In the list of another space too
 

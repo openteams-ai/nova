@@ -1158,8 +1158,8 @@ code, never reused. Every use of a key works as before (`/WEB-2`, the search box
 exports, the track). A code is one to eight capital letters and digits, starting with a letter. No two records share
 one, and it is never a key a type has (or had) or the organization's code; writing one claims it at once, so no type is
 given it later. A code may change only while no record is keyed by it (`WEB-1`); then it stays. A record that is
-moved to another client is keyed anew in that write (`OPS-2`; `record.rekeyed` on the track names both), and its old
-key still finds it. The types under such a type share its key (they set none of their own), so an audit and a review of
+moved to another client is keyed anew in that write (`OPS-2`; `record.rekeyed` on the track names both, or `record.moved` where it is
+[moved to another space](spaces.md#moving-a-record-to-another-space)), and its old key still finds it. The types under such a type share its key (they set none of their own), so an audit and a review of
 one client are `WEB-1` and `WEB-2`; a record converted within the family keeps its key unless it also moves to another
 client. A type with no `from` is keyed exactly as above. A store of another kind
 keys nothing from a record.
@@ -1887,7 +1887,8 @@ workflow are two fields of one record, and a record moved to another client take
   (`run.stopped`); the record follows the new workflow (no new version, `record.handed_over` on the track); and the
   new workflow starts where the record is, with the work of the state it is in. A record in a final state keeps its
   workflow. A new workflow with no state for where a record is refuses the change, naming the state: move the record
-  to a state both have first.
+  to a state both have first. A record [moved to another space](spaces.md#moving-a-record-to-another-space) that gives it another workflow is
+  handed over in that move, once it was agreed to, and one that has not begun begins it.
 - **A run started because of a condition ends when the record no longer meets it.** An event workflow about a record
   may say `trigger.where` (over `record`, and `scope`: the record its type is keyed from) and `trigger.ends_when_not`
   as `true`: it starts only for a record the condition holds for, and on each save of the record a run nobody has begun

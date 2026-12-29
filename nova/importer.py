@@ -49,12 +49,13 @@ from __future__ import annotations
 
 import copy
 import csv
+import hashlib
 import io
 import json
 import re
 
 from . import decimals, remarks, schema
-from .hub import Conflict, Denied, HubError, Invalid, NotFound, _unique_value
+from .hub import Conflict, Denied, HubError, Invalid, MoveAsks, NotFound, _unique_value
 from .records import fold
 from .view_records import is_view_type
 from .views_access import NOT_SHOWN
@@ -576,12 +577,13 @@ class _Undone(Exception):
 
 
 def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool = False,
-        of: str | None = None) -> dict:
+        of: str | None = None, agreed: str | None = None) -> dict:
     """Import ``data`` (the file's bytes) as ``spec`` maps it, as ``member``. Returns what it did, or would have:
     ``{type, rows, records, created, updated, unchanged, skipped, problems, dry_run, written, import, file}`` (refs
     in the lists, of what the rows did or would have done; ``problems`` each row's, in the hub's words). ``written``
     is whether it stands: with any problem nothing was written, nor in a dry run. ``of``: as for
-    :func:`parse_mapping`. A mapping that is not sound, a file that cannot be read, or a member who may not import
+    :func:`parse_mapping`. ``asks``: the question of each row that moves its record to another space (``Hub.place``), with ``confirm``, the
+    mark of them all: nothing is written either until it is given back as ``agreed``. A mapping that is not sound, a file that cannot be read, or a member who may not import
     is refused at once."""
     if member.get("kind") == "agent":
         hub.db.surviving(lambda: hub.track.append(member, "access.denied", "records:import",
@@ -614,7 +616,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
 
     def body() -> dict:
         report = {"type": m.rt.id, "rows": len(rows), "records": 0, "created": [], "updated": [], "unchanged": [],
-                  "skipped": [], "problems": [], "dry_run": dry_run, "written": False, "import": None,
+                  "skipped": [], "problems": [], "asks": [], "confirm": None, "dry_run": dry_run, "written": False, "import": None,
                   "file": None}
         problems = report["problems"]
         groups = _records(m, rows, problems)
@@ -650,8 +652,12 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                         report["unchanged"].append(ref)
                         continue
                     ask("edit", "change", ref)
-                    hub.update_record(member, ref, change, imported=prov,
-                                      expected_version=str((there.get("meta") or {}).get("versionId", "")))
+                    write = {"imported": prov, "expected_version": str((there.get("meta") or {}).get("versionId", ""))}
+                    try:
+                        hub.update_record(member, ref, change, **write)
+                    except MoveAsks as asks:   # asked with those of the other rows, which are checked as if it had been agreed to
+                        hub.update_record(member, ref, change, **write, agreed=asks.ask["mark"])
+                        report["asks"].append({"rows": where, **{k: asks.ask[k] for k in ("title", "says", "mark")}})
                     report["updated"].append(ref)
             except (Denied, NotFound, Conflict, Invalid) as exc:
                 said = [p for p in getattr(exc, "problems", None) or [str(exc)]]
@@ -661,7 +667,9 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                 problems.append(f"{where}: {exc}")
         if len(problems) > MAX_PROBLEMS:
             report["problems"] = problems[:MAX_PROBLEMS] + [f"and {len(problems) - MAX_PROBLEMS} more"]
-        if problems or dry_run:
+        if report["asks"]:
+            report["confirm"] = hashlib.sha256(" ".join(a["mark"] for a in report["asks"]).encode()).hexdigest()[:24]
+        if problems or dry_run or report["confirm"] != agreed and report["asks"]:
             raise _Undone(report)
         f = hub.add_file(member, m.rt.id, data, name or f"import-{n}.{m.format}",
                          "text/csv" if m.format == "csv" else "application/x-ndjson")

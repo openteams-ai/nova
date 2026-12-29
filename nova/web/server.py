@@ -69,7 +69,7 @@ from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
 from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
 from ..owners import MAX_OWNER_DEPTH
-from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
+from ..hub import Denied, Duplicate, HubError, Invalid, MoveAsks, NotFound, ProviderMissing, _and, member_ref
 from ..store import RUNS_NEWEST, Shut, Transient
 
 CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
@@ -511,7 +511,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             SIGNED_IN_THROUGH.set(None)
 
     def being_upgraded(self, req, exc: Shut, is_api: bool) -> tuple[int, dict, bytes]:
-        """The answer to everyone while Nova is upgraded with everyone locked out: a page that opens again by itself, and for a
+        """The answer to everyone while Nova is upgraded, or a great deal is moved, with everyone locked out: a page that opens again by itself, and for a
         program the same words. Nothing of the database is read for it."""
         h, said = {"Retry-After": "5", "Cache-Control": "no-store"}, f"{exc}."
         if req["path"].startswith("/mcp/"):
@@ -528,10 +528,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                      "What you sent was not saved. Send it again when that is done.")
         back = "" if reads else f'<p><a href="{e(self._back_link(req))}">Back to the page you were on</a></p>'
         return 503, {**h, "Content-Type": "text/html; charset=utf-8"}, (
-            f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Nova is being upgraded</title>'
+            f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{e(exc.doing)}</title>'
             f'{"<meta http-equiv=refresh content=5>" if reads else ""}<meta name="viewport" content="width=device-width">'
             f'<link rel="stylesheet" href="/static/app.css"></head><body><main style="max-width:560px;margin:15vh auto;padding:0 20px">'
-            f'<h1>Nova is being upgraded</h1><div class="error" role="alert"><p>{e(said)}</p><p>{e(next_step)}</p></div>{back}'
+            f'<h1>{e(exc.doing)}</h1><div class="error" role="alert"><p>{e(said)}</p><p>{e(next_step)}</p></div>{back}'
             f'</main></body></html>').encode()
 
     STATIC = {"/static/app.css": ("text/css; charset=utf-8", CSS), "/static/app.js": ("text/javascript; charset=utf-8", JS),
@@ -628,12 +628,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                     return 401, {"Content-Type": "text/html; charset=utf-8"}, page.encode()
                 return 303, {"Location": "/login"}, b""
             except HubError as exc:  # a refusal: always a 4xx (never a 500, never a page that says 200)
-                code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
+                code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 409 if isinstance(exc, MoveAsks) else 422
                 specifications.tell(self.hub, exc, req.get("me"))
                 problems = getattr(exc, "problems", None) or []
                 if is_api:
                     return code, {"Content-Type": "application/json"}, _json({
-                        "error": str(exc), "problems": problems, **({"once": True} if getattr(exc, "once", False) else {})})
+                        "error": str(exc), "problems": problems, **({"once": True} if getattr(exc, "once", False) else {}),
+                        **({"ask": exc.ask} if isinstance(exc, MoveAsks) else {})})
                 return code, {"Content-Type": "text/html; charset=utf-8"}, self.error_page(req, exc, problems).encode()
         code = 404 if not any(rx.match(path) for _, rx, _, _ in routes) else 405
         if is_api:
@@ -1078,14 +1079,16 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def api_update_record(self, req, rtype, rid):
         """Change a record. The ``If-Match`` header (or ``_version`` in the body) names the version the caller read;
-        it is required, so one client never overwrites another's change unseen. ``_comment``: why, kept with the version."""
+        it is required, so one client never overwrites another's change unseen. ``_comment``: why, kept with the version. One that
+        keeps the record in another space is asked first: a 409 with the question (``ask``), whose ``mark`` agrees to it as ``_agreed``."""
         b = self.body_json(req)
         ver = (req.get("headers") or {}).get("if-match") or b.pop("_version", None)
         if not ver:
             raise Invalid("say which version you changed: the If-Match header, or _version in the body")
-        comment = b.pop("_comment", None)
+        comment, agreed, listed = b.pop("_comment", None), b.pop("_agreed", None), b.pop("_keep_listed", None)
         return self.hub.update_record(req["me"], f"{rtype}/{rid}", b, expected_version=str(ver).strip('"W/'),
-                                      comment=str(comment) if comment else None)
+                                      comment=str(comment) if comment else None, agreed=str(agreed) if agreed else None,
+                                      keep_listed=listed is True)
 
     def api_delete_record(self, req, rtype, rid):
         """Delete a record (``Hub.delete_record``: put aside, never erased): ``{"reason": why}``, and the version the caller read

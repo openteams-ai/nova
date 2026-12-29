@@ -193,16 +193,17 @@ def test_a_place_a_package_locks_is_dimmed_with_the_servers_words(dms, server):
 
 
 @pytest.mark.integration   # a browser
-def test_another_space_asks_first_and_cancel_asks_nothing(dms, server):
+def test_another_space_asks_first_in_the_server_s_words_and_cancel_moves_nothing(dms, server):
     h = dms
     a, b = space(h, "Alpha"), space(h, "Beta")
     d = ref(doc(h, "rana", "Plan", a))
     tree = opened(tree_html(server, "rana", h))
     got = in_chrome(tree, f"""
-    answers.push({{ ok: true, ref: "{d}", from: "{ref(a)}", to: "{ref(b)}", path: "Beta", title: "Plan" }});
+    const ask = {{ ok: false, error: "x", ask: {{ title: "Move “Plan” to the space “Beta”?", says: ["It gets a new key."], keep: "Alpha", lock_out: false, mark: "m1" }} }};
+    answers.push(ask, ask, {{ ok: true, ref: "{d}", from: "{ref(a)}", to: "{ref(b)}", path: "Beta", title: "Plan" }});
     drag(link("{d}"), row("{ref(b)}"));
     until(() => document.querySelector("dialog.ot-confirm"), "the question").then(() => {{
-      out.asked = document.querySelector("dialog.ot-confirm p").textContent;
+      out.asked = document.querySelector("dialog.ot-confirm").textContent;
       out.before = posted.length;
       document.querySelector("dialog.ot-confirm .ot-cancel").click();
       return until(() => !document.querySelector("dialog.ot-confirm"), "the question to close");
@@ -211,12 +212,14 @@ def test_another_space_asks_first_and_cancel_asks_nothing(dms, server):
       drag(link("{d}"), row("{ref(b)}"));
       return until(() => document.querySelector("dialog.ot-confirm"), "the question again");
     }}).then(() => {{
+      document.querySelector("dialog.ot-confirm .ot-keep").checked = true;
       document.querySelector("dialog.ot-confirm .ot-ok").click();
       return until(() => document.querySelector(".ot-note .ot-undo"), "the notice");
     }}).then(say).catch((e) => {{ out.error = e.message; say(); }});
     """)
-    assert "Plan" in got["asked"] and "Beta" in got["asked"] and got["before"] == 0 and got["after_cancel"] == 0
-    assert len(got["posted"]) == 1 and dict(urllib.parse.parse_qsl(got["posted"][0]["body"])) == {"to": ref(b)}
+    assert all(x in got["asked"] for x in ("Move “Plan” to the space “Beta”?", "It gets a new key.", "“Alpha” goes on listing it"))
+    said = [dict(urllib.parse.parse_qsl(p["body"])) for p in got["posted"]]
+    assert got["before"] == got["after_cancel"] == 1 and said == [{"to": ref(b)}] * 2 + [{"to": ref(b), "agreed": "m1", "keep_listed": "1"}]
 
 
 @pytest.mark.integration   # a browser

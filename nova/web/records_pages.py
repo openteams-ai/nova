@@ -23,7 +23,7 @@ from .. import query as querymod, query_help
 from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
-from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, NotFound
+from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, MoveAsks, NotFound
 from .. import clock, decimals
 from ..people import MEMBER_TYPE, is_member_type
 from ..records import fold
@@ -303,7 +303,7 @@ class RecordPages:
                     and (self.hub.may_write(me, rtype) or self._may_create(me, rtype)))
 
     def _import_page(self, req, rtype, *, mapping: str | None = None, dry: bool = True, flash: str = "",
-                     code: int = 200) -> str:
+                     code: int = 200, asks: dict | None = None) -> str:
         from .server import Rendered
         from .. import importer
         me, hub = req["me"], self.hub
@@ -324,6 +324,8 @@ class RecordPages:
                 f'<label>File<input type="file" name="file" required accept=".csv,.ndjson,.jsonl,.txt,text/csv" data-max-bytes="{self.hub.MAX_FILE}">'
                 f'</label><label class="check"><input type="checkbox" name="dry_run" value="1"'
                 f'{" checked" if dry else ""}> Check only: say what it would do, and write nothing</label>'
+                + (f'<label class="check"><input type="checkbox" name="agreed" value="{e(asks["confirm"])}"> Move '
+                   f'{"it" if len(asks["asks"]) == 1 else "them"} as said above</label>' if asks else "") +
                 f'<div class="filters"><button class="primary">Import</button>'
                 f'<a class="btn secondary" href="/records/{e(rtype)}" data-modal-close>Cancel</a></div>'
                 f'</form></div>')
@@ -355,7 +357,7 @@ class RecordPages:
         mapping = form.get("mapping") if isinstance(form.get("mapping"), str) else None
         try:
             mapping, data, name, dry = self._import_form(form)
-            got = importer.run(hub, me, mapping, data, name=name, dry_run=dry, of=rtype)
+            got = importer.run(hub, me, mapping, data, name=name, dry_run=dry, of=rtype, agreed=str(form.get("agreed") or "") or None)
         except Invalid as exc:
             said = [p for p in exc.problems or [] if p != str(exc)]
             flash = (f'<div class="flash error" role="alert"><p>{e(str(exc))}</p>'
@@ -370,6 +372,13 @@ class RecordPages:
                      f'problem. Put them right in the file and try again.</p><ul>'
                      + "".join(f"<li>{e(p)}</li>" for p in got["problems"]) + "</ul></div>")
             return self._import_page(req, rtype, mapping=mapping, dry=dry, flash=flash, code=422)
+        if got["asks"] and not got["written"]:   # rows that move a record to another space: asked together, before anything is written
+            flash = (f'<div class="flash warning" role="alert"><p>Nothing was written yet. The {rows} would give {e(counts)}, and '
+                     f'{e(schema.counted(len(got["asks"]), "record"))} would move to another space:</p>'
+                     + "".join(f'<h3>{e(a["rows"][:1].upper() + a["rows"][1:])}: {e(a["title"])}</h3><ul>{"".join(f"<li>{e(s)}</li>" for s in a["says"])}</ul>'
+                               for a in got["asks"][:50]) + f'<p>To go on, choose the file again, clear <b>Check only</b> and tick <b>Move '
+                                                            f'{"it" if len(got["asks"]) == 1 else "them"} as said above</b>.</p></div>')
+            return self._import_page(req, rtype, mapping=mapping, dry=False, flash=flash, code=200 if dry else 409, asks=got)
         if got["dry_run"]:
             flash = (f'<div class="flash info" role="status"><p>Every row is in order: the {rows} would '
                      f'give {e(counts or "no change")}. Nothing was written; choose the file again and clear '
@@ -395,13 +404,15 @@ class RecordPages:
     def api_import(self, req, rtype):
         """Records from a file: multipart/form-data with ``mapping`` (TOML, a field or a file; its type is this one
         when it names none), ``file`` and ``dry_run`` (1: only check). What it did, or with any row's problem the
-        same report as a 422, nothing written (``importer.run``)."""
+        same report as a 422, nothing written (``importer.run``). Rows that move a record to another space are asked first: a 409 with
+        the questions (``asks``) and the mark to send back as ``agreed`` (``confirm``)."""
         from .server import Rendered, _json
         from .. import importer
-        mapping, data, name, dry = self._import_form(multipart(req))
-        got = importer.run(self.hub, req["me"], mapping, data, name=name, dry_run=dry, of=rtype)
-        if got["problems"]:
-            raise Rendered(422, _json(got).decode(), headers={"Content-Type": "application/json"})
+        form = multipart(req)
+        mapping, data, name, dry = self._import_form(form)
+        got = importer.run(self.hub, req["me"], mapping, data, name=name, dry_run=dry, of=rtype, agreed=str(form.get("agreed") or "") or None)
+        if got["problems"] or got["asks"] and not got["written"] and not dry:
+            raise Rendered(422 if got["problems"] else 409, _json(got).decode(), headers={"Content-Type": "application/json"})
         return got
 
     def page_export_subject(self, req, sp, pid):
@@ -2865,9 +2876,12 @@ class RecordPages:
 
     def _conflict_html(self, rt, rec: dict, shown: dict, kept: dict) -> str:
         """The edit form's card for a record changed by someone else meanwhile: each field both changed, their value
-        beside this person's, to choose between, with who and when. Nothing is chosen until the person chooses."""
+        beside this person's, to choose between, with who and when. Nothing is chosen until the person chooses. Before it, for a
+        Location in another space, what moving it there does (``_ask``)."""
         keys = (kept or {}).get("conflicts") or []
-        hidden = ""
+        ask = (kept or {}).get("_ask")
+        hidden = (f'<div class="flash warning" role="alert"><h3>{e(ask["title"])}</h3>{self._move_asked(ask)}<p>Save moves it. Until then nothing '
+                  f'is saved.</p></div>' if ask else "")
         for name in ("_base", "_cancel"):
             if (kept or {}).get(name):
                 hidden += f'<input type="hidden" name="{name}" value="{e(str(kept[name]))}">'
@@ -4150,7 +4164,7 @@ class RecordPages:
         typed = (kept or {}).get("_typed") if editing else None  # a refused edit: what was typed, not what is saved
         shown = typed or rec
         refused = (f'<div class="flash error" role="alert">{self.refusal_html(error, doing="save")}</div>'
-                   if error and (editing or tab == "links") else "")  # a refused edit, or a refused unlink
+                   if error and (editing or tab == "links") and not (kept or {}).get("_ask") else "")  # a refused edit, or a refused unlink
         is_page = rt.layout == "page"
         change_kind = (editable and not editing and not rt.abstract and bool(hub.kinds_for_change(me, ref))
                        and not isinstance(hub.kind_change_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec), Denied))
@@ -5153,7 +5167,8 @@ class RecordPages:
                 if found.get("conflicts"):
                     raise Conflict(found["said"])
                 if changes:
-                    hub.update_record(me, ref, changes, expected_version=(found.get("now") or f.get("_version")) or None)
+                    hub.update_record(me, ref, changes, expected_version=(found.get("now") or f.get("_version")) or None,
+                                      agreed=f.get("agreed") or None, keep_listed=bool(f.get("keep_listed")))
             except Invalid as exc:  # the form again, saying why, with everything typed kept
                 from .server import Rendered
                 typed = self._typed(rt, f, op="edit", before=before)
@@ -5164,8 +5179,10 @@ class RecordPages:
                     k: found[k] for k in ("conflicts", "who", "at") if found.get(k)}}
                 kept["picks"] = {k: f[f"_pick_{k}"] for k in found.get("conflicts", [])
                                  if f.get(f"_pick_{k}") and not found.get("stale")}
+                if isinstance(exc, MoveAsks):   # another space as its location: asked above the form, whose Save then agrees
+                    kept["_ask"] = exc.ask
                 page = self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept=kept, error=exc)
-                raise Rendered(409 if found.get("conflicts") else 422, page) from None
+                raise Rendered(409 if found.get("conflicts") or kept.get("_ask") else 422, page) from None
             raise self._redirect(f"/records/{rtype}/{rid}")
         if verb == "move":
             return self._post_move(req, rt, ref, f)
@@ -5257,15 +5274,23 @@ class RecordPages:
         if not hub.record_type(rtype):
             raise Invalid(f"there is no record type {rtype}")
         f = self.form(req)
+        agreed = {"agreed": f.get("agreed") or None, "keep_listed": bool(f.get("keep_listed"))}
         if "to" in f:   # not a place in a list's order: where the record is kept, and its place among those there (``Hub.place``)
-            return self._post_move_to_place(me, ref, str(f.get("to") or ""), after=f.get("after") or None, before=f.get("before") or None)
+            return self._post_move_to_place(me, ref, str(f.get("to") or ""), after=f.get("after") or None, before=f.get("before") or None,
+                                            lock_out=bool(f.get("lock_out")), **agreed)
         back = self.safe_back(f.get("_back"))
         try:
             hub.place_record(me, ref, after=f.get("after") or None, before=f.get("before") or None,
                              rank=f.get("rank") or None, sections=f.get("sections") if "sections" in f else None,
                              section=f.get("section") or "", expected_version=f.get("_version") or None,
                              list_of=(f.get("view"), int(f.get("widget") or 0), f.get("of") or "")
-                             if f.get("view") else None)
+                             if f.get("view") else None, **agreed)
+        except MoveAsks as exc:   # into a section that is another space
+            sent = "".join(f'<input type="hidden" name="{e(k)}" value="{e(str(v))}">' for k, v in f.items() if k not in ("agreed", "keep_listed"))
+            body = (f'<div data-modal-body><form method="post" action="/records/{e(ref)}/place" class="stack">{sent}{self._move_asked(exc.ask)}'
+                    f'<div class="filters"><button class="primary">Move</button><a class="btn secondary" '
+                    f'href="{e(back or self.record_href(ref))}" data-modal-close>Cancel</a></div></form></div>')
+            raise Rendered(409, self.layout(req, exc.ask["title"], body)) from None
         except (Denied, Invalid) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 422
             if back:  # from a list or board: why, in the dialog, the row back where it was
@@ -5276,10 +5301,21 @@ class RecordPages:
             raise Rendered(code, self.page_record({**req, "query": {}, "_work": {"error": exc}}, rtype, rid)) from None
         raise self._redirect(back or self.record_href(ref))
 
-    def _post_move_to_place(self, me, ref: str, to: str, *, after: str | None = None, before: str | None = None):
+    @staticmethod
+    def _move_asked(ask: dict) -> str:
+        """The question before a record goes to another space (``hub.MoveAsks``), inside the form that is sent again to agree: what it
+        does, the mark that answers it, and whether the space it leaves goes on listing it."""
+        keep = (f'<label class="check"><input type="checkbox" name="keep_listed" value="1"> “{e(ask["keep"])}” goes on listing it</label>'
+                if ask["keep"] else "")
+        return (f'<ul class="move-asks">{"".join(f"<li>{e(s)}</li>" for s in ask["says"])}</ul>{keep}'
+                f'<input type="hidden" name="agreed" value="{e(ask["mark"])}">')
+
+    def _post_move_to_place(self, me, ref: str, to: str, *, after: str | None = None, before: str | None = None, agreed: str | None = None,
+                            keep_listed: bool = False, lock_out: bool = False):
         """A record moved to another place, or put in order where it is, between ``after`` and ``before`` (``Hub.place``): no new
         version, and nothing of what it says changes. Answers in JSON: the place it is in now (its path, as the member reads it),
-        or why it was refused, in words."""
+        or why it was refused, in words; or, before it goes to another space, the question (``ask``, a 409): sent again with its mark as
+        ``agreed``, it moves. ``lock_out``: with everyone locked out, as the question said."""
         from nova.places import kept_at
         from .server import Rendered, _json
         hub = self.hub
@@ -5288,10 +5324,14 @@ class RecordPages:
         try:
             held = hub.read_record(me, ref, raw=True)   # (one the member may not read is refused as opening it is)
             was = kept_at(rt0, held) if rt0 else None   # as the move notes it, so Undo goes back there
-            rec = hub.place(me, ref, to, after=after, before=before)
+            if lock_out and agreed:
+                hub.start_move_locked_out(me, ref, to, agreed=agreed, keep_listed=keep_listed)
+                raise Rendered(200, _json({"ok": True, "ref": ref, "locked": True}).decode(), headers=head)
+            rec = hub.place(me, ref, to, after=after, before=before, agreed=agreed, keep_listed=keep_listed)
         except (Denied, Invalid, NotFound) as exc:
-            code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
-            raise Rendered(code, _json({"ok": False, "error": str(exc), "problems": list(getattr(exc, "problems", None) or [])}).decode(),
+            code = 409 if isinstance(exc, (Conflict, MoveAsks)) else 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
+            raise Rendered(code, _json({"ok": False, "error": str(exc), "problems": list(getattr(exc, "problems", None) or []),
+                                        **({"ask": exc.ask} if isinstance(exc, MoveAsks) else {})}).decode(),
                            headers=head) from None
         rt = hub.record_type(rec["resourceType"])
         now = kept_at(rt, rec)

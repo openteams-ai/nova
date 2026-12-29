@@ -1,0 +1,84 @@
+"""A task sent to another space in the tree, in headless Chrome over the running app: the server's question is shown, nothing moves on
+Cancel, and with Move it is there with its new key, on a wide window and on a phone (``nova/move_space.py``, #510).
+
+Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
+import json
+import os
+import threading
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from chrome_helper import chrome_tab
+from conftest import M
+from nova.web.server import App, make_handler
+from tasks_yard import a_yard, space, task
+from test_change_in_place_in_browser import sideways
+from test_workflow_editor_in_browser import Driven
+
+pytestmark = pytest.mark.integration   # it needs a browser
+
+ASKED = "document.querySelector('dialog.ot-confirm[open]')"
+# whether the question and both its buttons are whole on the screen, with nothing cut off at its side
+FITS = """(() => { const d = document.querySelector('dialog.ot-confirm'), r = d.getBoundingClientRect();
+  const on = (n) => { const b = n.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; };
+  return [r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth,
+    ...[...d.querySelectorAll('button')].map((b) => { b.scrollIntoView({ block: 'nearest' }); return on(b); })].join(); })()"""
+
+
+@pytest.mark.parametrize("window", [(1280, 900), (390, 844)], ids=["wide", "phone"])
+def test_a_task_is_sent_to_another_space_once_the_question_is_agreed_to(tmp_path_factory, monkeypatch, window):
+    hub = a_yard(tmp_path_factory, monkeypatch)
+    home, other = space(hub, "Website"), space(hub, "Winter storage")
+    sign = task(hub, home, "Paint the sign over the door of the long shed by the water")
+    task(hub, sign, "Dig the post in")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    row = f"document.querySelector('.otree a.ot-name[data-move=\"{sign}\"]')"
+
+    def send(d, answer):
+        """*Move to…* of the task's row, by the keyboard: the other space is picked, and the question answered."""
+        d.run(f"for (let n = {row}.closest('details'); n; n = n.parentElement.closest('details')) n.open = true; {row}.focus()")
+        d.run(f"{row}.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'm', bubbles: true, cancelable: true }}))")
+        d.until("document.querySelector('dialog.ot-picker[open]')")
+        d.run(f"(() => {{ const s = document.querySelector('dialog.ot-picker select'); s.value = {json.dumps(other)}; "
+              f"document.querySelector('dialog.ot-picker .ot-ok').click(); }})()")
+        answer(d)
+    try:
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}/records/Space", cookie=("nova_as", "bo"), window=window) as (chrome, tab, _):
+            d = Driven(chrome, tab)
+            d.until(row)
+            if d.run("document.documentElement.classList.contains('nav-hidden')"):   # a phone opens its tree first
+                d.click(".pane-toggle[data-col=nav]")
+
+            def no(d):
+                d.until(ASKED)
+                d.settle()
+                said = d.run(f"{ASKED}.textContent")
+                assert "to the space “Winter storage”?" in said and "Its key WEB-1 becomes WS-1" in said and "What is under it goes with it: 1 record." in said
+                assert d.run(FITS) == "true,true,true,true" and sideways(d) <= 0
+                if shots := os.environ.get("NOVA_TEST_SHOTS"):
+                    d.screenshot(f"{shots}/move-{window[0]}.png")
+                d.click("dialog.ot-confirm .ot-cancel")
+                d.until(f"!{ASKED}")
+            send(d, no)
+            assert hub.key_of(sign) == "WEB-1"
+
+            def yes(d):
+                d.until(ASKED)
+                d.click("dialog.ot-confirm .ot-keep")
+                d.click("dialog.ot-confirm .ot-ok")
+                d.until("document.querySelector('.ot-note .ot-undo')")
+            send(d, yes)
+            assert hub.key_of(sign) == "WS-1" and [hub.title(x["space"]) for x in hub.spaces_listing(M(hub, "bo"), sign)[0]] == ["Website"]
+            assert "to Winter storage" in d.run("document.querySelector('.ot-note').textContent")
+            assert d.run(f"{row}.closest('.ot-top > li').querySelector('.ot-title').textContent.trim()") == "Winter storage"
+            d.click(".ot-note .ot-undo")   # undone the same way: asked, and it has its old key again
+            d.until(ASKED)
+            assert "Its key WS-1 becomes WEB-1" in d.run(f"{ASKED}.textContent")
+            d.click("dialog.ot-confirm .ot-ok")
+            d.until("(document.querySelector('.ot-note') || {}).textContent.includes('back to Website')")
+            assert hub.key_of(sign) == "WEB-1"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

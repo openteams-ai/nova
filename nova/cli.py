@@ -1159,12 +1159,17 @@ def cmd_import(args):
     hub = build_hub(args)
     me = _person(hub, args.as_member)
     got = importer.run(hub, me, Path(args.mapping).read_text(encoding="utf-8"), Path(args.file).read_bytes(),
-                       name=Path(args.file).name, dry_run=args.dry_run)
+                       name=Path(args.file).name, dry_run=args.dry_run, agreed=args.confirm)
     counts = ", ".join(f"{len(got[k])} {k}" for k in ("created", "updated", "unchanged", "skipped") if got[k])
     rows = f"{got['rows']} row{'' if got['rows'] == 1 else 's'}"
     if got["problems"]:
         raise SystemExit("\n".join([f"nothing was imported: {len(got['problems'])} of {got['records']} "
                                      f"{got['type']} records have problems", *("  " + x for x in got["problems"])]))
+    if got["asks"] and not got["written"]:
+        asks = [f"  {a['rows']}: {a['title']} {' '.join(a['says'])}" for a in got["asks"]]
+        print("\n".join([f"nothing was written yet: {rows} would make {counts}, and move records to another space:", *asks,
+                         f"to go on, run it again with --confirm {got['confirm']}"]))
+        raise SystemExit(0 if got["dry_run"] else 1)
     if got["dry_run"]:
         print(f"a dry run, so nothing was written: {rows} would make {counts or 'no change'}")
         return
@@ -1979,6 +1984,8 @@ def main(argv=None):
                    "[columns]; see docs/records.md")
     p.add_argument("--file", required=True, help="the data file")
     p.add_argument("--dry-run", action="store_true", help="check every row and say what it would do; write nothing")
+    p.add_argument("--confirm", metavar="MARK", help="the mark of the questions a run before this one asked: records that move to another "
+                   "space do so only with it")
     p.set_defaults(fn=cmd_import)
     p = sub.add_parser("selfcheck", help="check that this install works, in one line for the log (reads only)")
     p.add_argument("--port", type=int, default=int(os.environ.get("NOVA_PORT") or 8200), help="Nova's port (default 8200)")
