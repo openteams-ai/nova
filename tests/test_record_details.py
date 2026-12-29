@@ -5,6 +5,8 @@ import html
 import json
 import re
 
+import pytest
+
 from chrome_helper import chrome_tab
 from conftest import M, visit_run
 from nova.live import live_of
@@ -91,6 +93,7 @@ CELLS = """[...document.querySelectorAll('.rec-details>tbody>tr:not(.kv-long):no
   .map((r) => [...r.children].map((c) => { const b = c.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)]; }))"""
 
 
+@pytest.mark.integration   # a browser
 def test_the_details_stand_in_two_columns_where_there_is_room_and_in_one_on_a_phone(hub, site):  # noqa: F811
     at = visit_of(hub)
     for width, columns in ((1280, 2), (700, 1), (390, 1)):
@@ -109,6 +112,7 @@ BOX = "document.querySelector('.c-new textarea')"
 OPEN = f"[{BOX}.getBoundingClientRect().height > 50, getComputedStyle(document.querySelector('.c-new .filters')).display !== 'none']"
 
 
+@pytest.mark.integration   # a browser
 def test_the_box_is_one_line_until_it_is_pressed_and_never_hides_or_loses_what_was_typed(hub, site):  # noqa: F811
     ellen = _ellen(hub)
     with chrome_tab(f"{site}/records/{ellen}", cookie=("nova_as", "amara"), window=(1280, 800)) as (chrome, tab, run):
@@ -136,6 +140,7 @@ def test_the_box_is_one_line_until_it_is_pressed_and_never_hides_or_loses_what_w
         assert run(OPEN) == [False, False]
 
 
+@pytest.mark.integration   # a browser
 def test_a_link_to_a_comment_opens_at_it_folded_away_or_not(hub, site):  # noqa: F811
     ellen, amara = _ellen(hub), M(hub, "amara")
     old, new = (live_of(hub).comment(amara, ellen, x)["id"] for x in ("The old belt.", "The new belt."))

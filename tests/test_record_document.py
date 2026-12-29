@@ -90,6 +90,7 @@ def test_where_nothing_opens_the_file_its_details_are_what_is_edited(dms):  # no
 
 
 # ---- in a browser
+@pytest.mark.integration   # a browser
 def test_the_document_starts_in_sight_and_the_keyboard_finds_the_ways_past_it(cooled, site):  # noqa: F811
     d = cooled.d
     with chrome_tab(f"{site}/records/{d}", cookie=("nova_as", "liam"), window=(1280, 800)) as (chrome, tab, run):
@@ -115,6 +116,7 @@ def test_the_document_starts_in_sight_and_the_keyboard_finds_the_ways_past_it(co
         assert plain == ["rgba(0, 0, 0, 0)", "0px", "none"]                      # what is so and asks nothing of anyone is no box
 
 
+@pytest.mark.integration   # a browser
 def test_alt_e_edits_the_details_from_inside_the_closed_menu(cooled, site):  # noqa: F811
     h = cooled.h
     ref = ref_of(doc(h, "sam", "Rota", space(h, "Rotas"), ("Rota.docx", docx())))

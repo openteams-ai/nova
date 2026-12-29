@@ -59,6 +59,7 @@ def pages(hub):
             "folder": ("sam", f"/records/{drafts}")}
 
 
+@pytest.mark.integration   # a browser
 def test_on_a_phone_nothing_runs_off_the_side_and_what_is_pressed_is_44_px_high(pages, site):  # noqa: F811
     for name, (who, at) in pages.items():
         for more in ("", "?tab=links", "?tab=history", "?tab=work"):
@@ -73,6 +74,7 @@ def test_on_a_phone_nothing_runs_off_the_side_and_what_is_pressed_is_44_px_high(
                     assert items and all(h >= 44 and seen for _, h, seen in items), (name, items)
 
 
+@pytest.mark.integration   # a browser
 def test_tab_goes_down_the_page_as_it_is_read(pages, site):  # noqa: F811
     for name, (who, at) in pages.items():
         with chrome_tab(f"{site}{at}", cookie=("nova_as", who), window=(1280, 800)) as (chrome, tab, run):
@@ -91,6 +93,7 @@ def test_tab_goes_down_the_page_as_it_is_read(pages, site):  # noqa: F811
             assert all(ring for _, _, ring in stops), (name, [s for s in stops if not s[2]])   # where the keyboard is can be seen
 
 
+@pytest.mark.integration   # a browser
 def test_every_word_can_be_read_in_the_light_and_in_the_dark(pages, site):  # noqa: F811
     for name, (who, at) in pages.items():
         with chrome_tab(f"{site}{at}", cookie=("nova_as", who), window=(1280, 800)) as (_, _, run):

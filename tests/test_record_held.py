@@ -261,6 +261,7 @@ def test_a_record_with_nothing_waiting_has_no_such_part(hub):
 
 
 # ---- in a browser
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("wide", [1280, 390])
 def test_dates_and_states_line_up_down_the_page_and_nothing_is_wider_than_a_phone(hub, site, wide):  # noqa: F811
     at = _ellen(hub)
@@ -278,6 +279,7 @@ def test_dates_and_states_line_up_down_the_page_and_nothing_is_wider_than_a_phon
             assert got["date"] > got["top"] and got["dated"] <= 24 and len(got["when"]) == 1, got
 
 
+@pytest.mark.integration   # a browser
 def test_add_is_used_with_the_keyboard_and_closes_back_onto_its_button(hub, site):  # noqa: F811
     with chrome_tab(f"{site}/records/{_ellen(hub)}", cookie=("nova_as", "amara"), window=(1280, 800)) as (chrome, tab, run):
         def press(key):
@@ -297,6 +299,7 @@ def test_add_is_used_with_the_keyboard_and_closes_back_onto_its_button(hub, site
         assert run(f"[{is_open}, document.querySelector('.rec-menu:not(.rec-add)').open]") == [False, True]   # one menu at a time
 
 
+@pytest.mark.integration   # a browser
 def test_a_row_that_changes_while_the_page_is_open_is_read_out(hub, site):  # noqa: F811
     of = _ellen(hub)
     hub.note_worker("service-admin-agent")
