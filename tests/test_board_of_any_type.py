@@ -119,6 +119,23 @@ def test_each_card_makes_its_own_types_moves(yard):
     assert f'action="/records/{ids["Bent cleat"]}/move"' in page and f'action="/records/{ids["Paint the bollards"]}/move"' in page
 
 
+def test_a_card_dropped_on_done_is_never_given_up(yard):
+    """What was never done and what is put aside are in Done, and a card gets there by its own list of moves alone: whoever drops it on
+    the column says that it is done."""
+    hub, ids = yard
+    leak = {**CHORE, "id": "Leak", "label": "Leak", "key": "LEK", "field": [f for f in CHORE["field"] if f["name"] != "status"] + [
+        {"name": "status", "type": "choice", "choices": ["found", "plugging", "plugged", "left", "scrapped"]}],
+        "lifecycle": {"field": "status", "initial": "found", "terminal": ["plugged", "left", "scrapped"], "uncounted": ["left"], "gone": ["scrapped"],
+                      "transition": [{"from": ["found"], "to": "plugging"}, {"from": ["plugging"], "to": "plugged"},
+                                     {"from": ["found", "plugging"], "to": "left"}, {"from": ["found", "plugging"], "to": "scrapped"}]}}
+    hub.approve(hub.member("finn"), "type", "Leak", hub.propose("type", hub.member("una"), json.dumps(leak), "leaks")["version"])
+    found, under_way = make(hub, "Leak", "Bow seam", ids["Harbour"]), make(hub, "Leak", "Stern seam", ids["Harbour"])
+    hub.move_record(hub.member("una"), under_way, "plugging")
+    page = html(hub, "una", _board(hub, "una", where="record.type == 'Leak'"))
+    assert set(_card(page, found)["moves"]) == {"plugging", "left", "scrapped"} and _card(page, found)["cols"] == {"todo": [], "doing": ["plugging"], "done": []}
+    assert _card(page, under_way)["cols"]["done"] == ["plugged"]
+
+
 def test_a_card_the_viewer_may_only_read_has_no_moves(yard):
     hub, ids = yard
     page = html(hub, "una", _board(hub, "una"), live=False)

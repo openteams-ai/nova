@@ -912,6 +912,11 @@ class RecordType:
         """Whether a record in state ``st`` is part of how far the work above it is: not one whose work is over and was never done."""
         return not (self.is_terminal(st) and st in (self.lifecycle.get("uncounted") or []))
 
+    def given_up(self, st) -> bool:
+        """Whether a record in state ``st`` was given up: put aside (``gone``), or over and never done (``counts``). A card dropped on
+        Done is never moved there: whoever drops it there says that it is done."""
+        return st in ((self.lifecycle or {}).get("gone") or ()) or not self.counts(st)
+
     def is_final(self, st) -> bool:
         """Whether a record in state ``st`` is final (``lifecycle.final``): nothing changes it or moves it again."""
         return st is not None and st in ((self.lifecycle or {}).get("final") or [])

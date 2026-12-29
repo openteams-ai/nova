@@ -6047,8 +6047,8 @@ class RecordPages:
         ver = str((r.get("meta") or {}).get("versionId", ""))
         own = r.get("resourceType") or moving.id  # a board of an abstract type holds records of the types under it
         moves, cols = self._record_moves(moving, r, me, back), None
-        if w.get("mixed"):  # the states of its own type it may go to in each column, in their order: a drop makes the first
-            cols = {c: [st for st in moves if moving.progress(st) == c] for c in schema.PROGRESS}
+        if w.get("mixed"):  # the states of its own type it may go to in each column, in their order: a drop makes the first, and gives nothing up
+            cols = {c: [st for st in moves if moving.progress(st) == c and not moving.given_up(st)] for c in schema.PROGRESS}
         return self.board_card(inner, self._view_href(w, r), "", f"{own}/{r['id']}", str(first or r["id"]),
                                moves, f"/records/{own}/{r['id']}/move",
                                {"_version": ver, "_back": back, "_ask": "1"}, cols)
