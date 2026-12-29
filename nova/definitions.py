@@ -75,6 +75,8 @@ def is_definition(rel: Path) -> bool:
         return False
     if len(rel.parts) == 1:
         return rel.stem in UNIT_STEMS
+    if rel.parts[0] == "records" and len(rel.parts) == 3 or rel.parts[:2] == ("extends", "records") and len(rel.parts) == 4:
+        return True   # a record it ships, in its type's folder (nova/shipped.py)
     return rel.parent.as_posix() in DEFINITION_DIRS
 
 

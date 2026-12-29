@@ -891,8 +891,8 @@ class Live:
     # ------------------------------------------------------------------ versions
     def restore(self, member: dict, ref: str, version: int) -> dict:
         """Make an earlier version's content the record's again, as a new version (nothing in between is lost: it
-        stays in the history). Not while people are editing it live; not its place in its lifecycle, nor what only
-        workflows set."""
+        stays in the history), for whoever may edit the record. Not while people are editing it live; not where it stands
+        (its place in its lifecycle, its number, its place in a manual order: ``own_standing``) nor where it is kept."""
         rtype, rid = ref.split("/", 1)
         rt = self.hub.record_type(rtype)
         if not rt:
@@ -905,8 +905,8 @@ class Live:
         if not row:
             raise NotFound(f"{ref} has no version {version}")
         cur = self._record(ref)
-        held = {rt.lifecycle["path"].split(".")[0]} if rt.lifecycle else set()
-        held |= {f["path"].split(".")[0] for f in rt.fields if f.get("by") in ("workflow", "move")}  # not by hand
+        held = self.hub.own_standing(rt)   # where it stands is not what somebody wrote: its state, its number, its place in an order
+        held |= {p.split(".")[0] for p in ((rt.owner or {}).get("path"), rt.parent and rt.field(rt.parent)["path"]) if p}  # nor where it is kept
         held |= visibility.hidden_keys(self.hub, member, rtype, write=True)  # a field they may not write stays
         if rt.strict:  # a key no field declares any more is kept as the record holds it, never restored or cleared (1.46)
             held |= {k for k in {*cur, *row["data"]} if k not in rt.top_keys()}

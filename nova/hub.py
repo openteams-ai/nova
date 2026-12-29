@@ -82,6 +82,7 @@ from .deletion import DeletionMixin
 from .revisions import DropRevisionMixin
 from .assignees import AssigneesMixin
 from .reporters import ReportersMixin
+from .shipped import ShippedRecordsMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -354,7 +355,7 @@ class _OutsideCalls:
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
-          DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, AssigneesMixin, ReportersMixin):
+          DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, AssigneesMixin, ReportersMixin, ShippedRecordsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -476,6 +477,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.walk_failed",
                                   f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                                   data={"error": str(exc)[:500]})
+            self.shipped_after()   # (``_upgrades_after`` ends so too)
 
     # What was stored under the word "practice" before Nova said "organization": a setting (and where a setting names
     # one), a key inside the pinned pack settings, the MCP server of the organization's own definitions, and the
@@ -1746,6 +1748,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.walk_failed",
                               f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                               data={"error": str(exc)[:500]})
+        self.shipped_after()   # a record a part ships whose type is in force now
 
     UPGRADE_PROGRESS = "pack_upgrade_progress"  # setting: {upgrade id: {"batches": n, "state": {...}, "done": {...}}}
 
@@ -2997,6 +3000,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._install_extensions(installer, c, croots[c.id])
             self._defs_reset()
             self._modules_changed()
+            self.keep_shipped(strict=True, cause=root)   # the records its files and its modules' ship
         self._modules_noted()
         self.keep_groups()   # one record for each group the organization and its modules define
 
@@ -3436,6 +3440,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._defs_reset()
         self._scopes_ready()
         self._modules_changed()
+        self.keep_shipped(strict=m.id, cause=root)
         return self.reach_sweep(actor, f"the {m.id} module was installed")
 
     def _extended_source(self, src: str, mid: str, fragment: str | None) -> str:
@@ -3647,6 +3652,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             if self.records.search(old, limit=1, aside=True)]}
         plan["unread"] = web_access.unread_declared(m)  # what its code (read, not run) lets send an agent's words unread
         plan["reviewed_by"] = self.module_code_reviewers(m.id, m)
+        plan["records"] = self.shipped_plan(m)
         plan["changes"] = str(m.organization.get("changes") or "").strip()  # its own note of what this version changed
         plan["needs_review"] = not self._digest_ok(self._module_digest(m.id), m)
         old_grants, new_grants = set(map(tuple, self._module_grants(m.id))), set(self._grant_tuples(m))
@@ -3966,6 +3972,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._scopes_ready()
                 self._modules_changed()
                 self.retire_undefined_role_assignments(actor, f"the {new.id} module {new.version}")
+                self.keep_shipped(cause=root)   # one that needs what is only proposed waits for its approval
                 reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
         except Exception:
             packmod.remove_module(self.pack, new)
@@ -4033,9 +4040,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 got = self.roll_back(actor, kind, did, prev["version"],
                                      reason or f"Rolling back the {name} module upgrade (back to v{prev['version']})")
                 proposed.append({"kind": kind, "id": did, **got})
-        self.track.append(actor, "module.rolled_back", f"module:{name}", data={
-            "module": name, "upgrade": up["seq"], "withdrawn": withdrawn, "proposed": proposed, "reason": reason})
-        return {"module": name, "withdrawn": withdrawn, "proposed": proposed}
+        with self.db:
+            ev = self.track.append(actor, "module.rolled_back", f"module:{name}", data={
+                "module": name, "upgrade": up["seq"], "withdrawn": withdrawn, "proposed": proposed, "reason": reason})
+            records = self._roll_back_shipped(name, str((up.get("data") or {}).get("version")), ev)
+        return {"module": name, "withdrawn": withdrawn, "proposed": proposed, "records": records}
 
     def uninstall_module(self, actor: dict, name: str, reason: str = "") -> dict:
         """Ask to take a module out. Like every retirement it takes two people: a second policy owner approves it
@@ -4159,6 +4168,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._prune_module(name)  # nor anything that reads its files: its records need none of them (a package waits on)
             self._modules_changed()
             self._defs_reset()
+            self.keep_shipped(cause=root)   # what it shipped is put aside, and what it added to others' records taken out
         if m is not None:
             with self._modules_lock:  # off to the side, then in place: other threads never see it half taken out
                 new = packmod.forked(self.pack)

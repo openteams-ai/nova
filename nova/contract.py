@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.167"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.168"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -204,6 +204,7 @@ CORE_CONTRACT = "1.167"  # 1.1: a decimal field (exact text) and a table field (
 # 1.165: the tabs of a record's ``view`` screen are tabs of its page (#592), each with an address (``?tab=screen-<its label>``); a long text on a later tab is read there and no longer above the tabs; one with nothing its reader may read isn't there (``screens.page_tabs``).
 # 1.166: a way out's or a task's ``screen`` may be a list of ``{"when", "screen"}``, the first that holds of the record being asked (#592); the action ``screen.show`` asks someone to fill in a screen of a record after something happened: at once if they are there (``Engine.someone_there``), else in Your work, as a run of the hub's workflow ``show-screen`` (``nova/shown.py``), which holds nothing up.
 # 1.167: an agent fills in the screens its work asks (#592): the fields it may read, each ``record.<name>``, are among the step's for a model (an agent, or a chat acting for a person), a field left empty says why (``left_empty``), and work whose way out asks a screen and is signed is for people only; ``screen.show`` takes an agent (``to``) with its ``skill`` (``nova/agent_screens.py``).
+# 1.168: a module, a connector and an overlay may ship records (#554): ``records/<Type>/<id>.json`` (the record's fields; the file's name is its id, a module's starting with ``<module id>-``), made when the part is installed and kept in step with its files from then on (``nova/shipped.py``): one nobody changed here takes a new version's text at once, one changed here stays and its page offers the newer text (``Hub.shipped_offer``, ``take_shipped``, ``keep_ours``, ``record.kept_ours`` on the track), one deleted here isn't made again, and what a removed module shipped is put aside and comes back with it. ``extends/records/<Type>/<id>.json`` adds rows to a list of a record another part ships. ``Live.restore`` keeps a record's number, its place in a manual order and where it is kept, for a record of any type. A new collection, ``shipped_records``; no stored data changes.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

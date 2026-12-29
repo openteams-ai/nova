@@ -13,6 +13,7 @@ the base organization (``base/``) and on the modules it ``requires``. It is a di
     blocks/*.json      reusable, parameterised steps: python code, injected prompts, external engine calls
     views/*.json       lists, boards and dashboards (``nova/views.py``)
     prompts/*.json     ready-made prompts a person's MCP client offers (``nova/prompts.py``)
+    records/<Type>/*.json  records it ships, made when it is installed (``nova/shipped.py``)
     scripts/*.py       its own code (``nova/overlay_scripts.py``): actions, providers, stand-ins, guards, checks, ticks,
                        ``UPGRADES``, ``OUTSIDE`` and ``UNREAD`` (literal tables); ids start with
                        the overlay's name. It has no pack.py or lib/
@@ -145,6 +146,8 @@ class Pack:
     view_sources: dict = field(default_factory=dict)
     prompts: dict = field(default_factory=dict)      # prompts/*.json: id -> the prompt as read (``nova/prompts.py``)
     gate_sources: dict = field(default_factory=dict)
+    record_sources: dict = field(default_factory=dict)    # records/<Type>/<id>.json: "Type/id" -> its fields (``nova/shipped.py``)
+    record_additions: dict = field(default_factory=dict)  # extends/records/<Type>/<id>.json: "Type/id" -> {a list's field: rows added to it}
     events: list = field(default_factory=list)
     version: str = "0"
     kind: str = "organization"           # or "module", or "connector" (``nova/connectors.py``)
@@ -756,6 +759,27 @@ def _extensions(d: Path) -> dict:
     return out
 
 
+RECORD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,63}")
+
+
+def _records(d: Path, adds: bool = False) -> dict[str, dict]:
+    """``records/<Type>/<id>.json``: the fields of each record the part ships, by "Type/id" (``nova/shipped.py``). ``adds``:
+    ``extends/records/<Type>/<id>.json``, rows for lists of a record another part ships."""
+    out, where = {}, "extends/records" if adds else "records"
+    for folder in sorted(p for p in (d / where).iterdir() if p.is_dir()) if (d / where).is_dir() else []:
+        for p in definitions.files(folder):
+            what, doc = f"{where}/{folder.name}/{p.name}", remarks.loads(remarks.read(p))
+            if not RECORD_ID.fullmatch(p.stem):
+                raise ValueError(f"{what}: a record's id is letters, digits, dots and dashes, at most 64")
+            if own := sorted({"id", "resourceType", "meta"} & set(doc)):
+                raise ValueError(f"{what}: it holds the record's fields only, not {', '.join(own)}: the file's name is the record's id "
+                                 f"and its folder the type")
+            if adds and (not doc or not all(isinstance(v, list) and v for v in doc.values())):
+                raise ValueError(f"{what}: only adds rows to lists the record has ({{\"<field>\": [...]}})")
+            out[f"{folder.name}/{p.stem}"] = doc
+    return out
+
+
 def _merged_ext(layers: list[Path]) -> dict:
     return {k: v for d in layers for k, v in _extensions(d).items()}
 
@@ -1334,6 +1358,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 screen_sources={k: v for d in layers for k, v in _sources(d / "screens").items()},
                 view_sources={k: v for d in layers for k, v in _sources(d / "views").items()},
                 gate_sources={k: v for d in layers for k, v in _sources(d / "gates").items()},
+                record_sources={k: v for d in layers for k, v in _records(d).items()},
+                record_additions={k: v for d in layers for k, v in _records(d, adds=True).items()},
                 prompts=ready, events=list(doc.get("events", [])), version=str(doc.get("version") or doc["organization"].get("version", "0")),
                 kind=kind, module_sha256=mod_sha, digest=digest(pack_dir), byte_digest=byte_digest(pack_dir), requires=[r for r, _ in needs],
                 requires_version={r: v for r, v in needs if v},
@@ -1363,7 +1389,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                              f"does not (each starts with {pack_id + '-'!r}), the work done another way")
         prefix = pack_id + "-"
         for what, ids in (("workflow", workflows), ("block", blocks), ("view", pack.view_sources),
-                          ("prompt", ready), ("gate", pack.gate_sources), ("screen", pack.screen_sources)):
+                          ("prompt", ready), ("gate", pack.gate_sources), ("screen", pack.screen_sources),
+                          ("record", [r.split("/", 1)[1] for r in pack.record_sources])):
             bad = [i for i in ids if not i.startswith(prefix)]
             if bad:
                 raise ValueError(f"module {pack_id}: {what} ids start with {prefix!r}: {', '.join(bad)}")

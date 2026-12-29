@@ -48,6 +48,7 @@ modules/<id>/
   skills/*.json       skills, ids "<id>-..." (by convention)
   blocks/*.json       blocks, ids "<id>-..."
   prompts/*.json      ready-made prompts for a person's chat over MCP, ids "<id>-..."
+  records/<Type>/*.json   records it brings, ids "<id>-...": the fields only (docs/customizing.md, section 5)
   extends/{types,views,workflows}/<target>.json   additions to what another unit owns (additions only)
   pack.py             optional: ACTIONS, PROVIDERS, GUARDS, CHECKS, WRITES, STANDINS, TICKS, OUTSIDE, UNREAD, UPGRADES, summarize
   lib/*.py            optional, with pack.py: more of its code, one module a file

@@ -92,7 +92,8 @@ def check_ids(c: packmod.Pack, pack_dir: Path, workflows: dict, blocks: dict) ->
                          f"name (lower-case letters, digits and dashes), so the overlay finds it again")
     prefix = cid + "-"
     for what, ids in (("workflow", workflows), ("block", blocks), ("view", c.view_sources), ("skill", c.skills),
-                      ("prompt", c.prompts), ("gate", c.gate_sources), ("screen", c.screen_sources)):
+                      ("prompt", c.prompts), ("gate", c.gate_sources), ("screen", c.screen_sources),
+                      ("record", [r.split("/", 1)[1] for r in c.record_sources])):
         bad = [i for i in ids if not i.startswith(prefix)]
         if bad:
             raise ValueError(f"connector {cid}: {what} ids start with {prefix!r}: {', '.join(bad)}")

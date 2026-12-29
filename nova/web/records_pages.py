@@ -3994,6 +3994,8 @@ class RecordPages:
                          + '</p></div>')
         if (gone_note := self.deleted_note(me, rt, rec, ref)) and not editing:
             notes.insert(0, gone_note)
+        elif not editing and not retired and may_write and (offered := self.offered_note(me, rt, ref)):
+            notes.append(offered)
         if retired:
             notes.append(f'<div class="flash info"><p>This {e(self._lower(rt.label))} belongs to a module that was removed: '
                          f'it stays here to read, with its history and signatures, and can no longer be changed. A policy '
@@ -5923,6 +5925,9 @@ class RecordPages:
             out.append(f"<div class='section'><h2>Version {e(package['version'])} was added</h2>" + self._module_other_html(mid)
                        + self._module_package_html(package) + f"<div class='filters'>{drop}</div></div>")
             package, drop = None, ""
+        if installed and (waits := hub.shipped_waiting(mid)):
+            out.append('<div class="flash warning" role="status"><p><b>Records it ships that could not be written yet.</b> Nova tries '
+                       'again after the next approval.</p><ul>' + "".join(f"<li>{e(r)}: {e(why)}</li>" for r, why in waits) + "</ul></div>")
         if look is None:   # nothing to say of it but that; an installed one can still be removed
             return self.layout(req, f"Module {mid}", "".join(out) + (self._module_removal_html(me, mid) if installed else ""),
                                crumbs=[("/modules", "Modules")])
@@ -5936,6 +5941,7 @@ class RecordPages:
                 ("pending", "Already proposed, waiting for approval"),
                 ("removed", "Retired: this version no longer has them"),
                 ("stays_retired", "Left retired: a policy owner retired these here, and the module has not changed them"),
+                ("records", "Records it ships"),
                 ("roles", "New groups"), ("data_classes", "New access classes"),
                 ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back")]
         reviewers = [r for r in plan["reviewed_by"]]
@@ -5986,7 +5992,7 @@ class RecordPages:
                 out.append("<p class='muted'>Nothing waits for approval: another policy owner reviewed the module, and "
                            "installing it is signed by you." + (" Records it left when it was removed open again, and "
                            "people who were in its groups are in them again." if again else "") + "</p>")
-                shown = [r for r in rows if r[0] in ("unread", "clashes", "roles", "data_classes", "grants_added")]
+                shown = [r for r in rows if r[0] in ("unread", "clashes", "records", "roles", "data_classes", "grants_added")]
             for key, label in shown:
                 if plan[key]:
                     lines = [self._grant_line(x) if key.startswith('grants_') else ' '.join(x) if isinstance(x, list) else x

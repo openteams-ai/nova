@@ -65,7 +65,8 @@ class DeletionMixin:
             n = self.why_field(rt, t) if t else None   # (put aside by the move's own page, the reason is in the field it asks)
             got = {"by": ev.get("actor"), "at": ev.get("at") or (rec.get("meta") or {}).get("lastUpdated"), "from": was,
                    "why": data.get("comment") or str(schema.first(rec, rt.field(n)["path"]) or "" if n else "")}
-        return {**got, "name": (self.db.members.get(got["by"] or "") or {}).get("name") or got["by"] or "Nova"}
+        by = got["by"] if got["by"] != "hub" else None   # (Nova itself: a record its module took with it, nova/shipped.py)
+        return {**got, "name": (self.db.members.get(by or "") or {}).get("name") or by or "Nova"}
 
     def gone_among(self, refs) -> set[str]:
         """Those of ``refs`` that are put aside, by the mark or by their lifecycle, found in one query: for what reads the link index,

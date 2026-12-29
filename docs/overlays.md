@@ -32,6 +32,7 @@ blocks/*.json      its own blocks, or a module's replaced by id
 views/*.json       its own lists, boards and dashboards, or a module's or the base's replaced by id
 prompts/*.json     its own ready-made prompts, or a module's replaced by id (docs/customizing.md, section 5)
 gates/*.json       its own gates: what has to hold before a record takes a way out of a state (workflows.md)
+records/<Type>/*.json  records it starts with, or a module's replaced by id (docs/customizing.md, section 5)
 scripts/*.py       its own code: actions, guards and checks, stored-data upgrades (below)
 ```
 
@@ -115,7 +116,8 @@ approve; an agent read the text and was steered by it). To explain a definition,
 
 File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `connector.json`, `base/base.json`,
 `types/<Id>.json`, `screens/<id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json`, `prompts/<id>.json`, `gates/<id>.json` and
-`extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`, its own gates `nova/base/gates/*.json`.
+`extends/{types,views,workflows}/<id>.json`. A record one brings is `records/<Type>/<id>.json`, and rows added to one
+`extends/records/<Type>/<id>.json`. The core's base types are `nova/base/*.json`, its own gates `nova/base/gates/*.json`.
 
 **What TOML's tables become.** The data is exactly what the TOML said; only the notation changes.
 
