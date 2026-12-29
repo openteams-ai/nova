@@ -1,0 +1,102 @@
+{
+  "remark": [
+    "Core base type: a picture of data (``nova/pictures.py``). It keeps what it asks for and what draws it, never the data: that",
+    "is worked out for whoever looks, each time. A type under it says what owns a picture (``here`` is that record).",
+    "data: the requests, one a line, as ``nova/data_request.py`` reads them; a drawing is given each by its name",
+    "chart: one of Nova's own charts (``pictures.CHARTS``), drawn from the first request; it needs no approval",
+    "drawing: code to draw it with, in place of a chart; only an approved version runs for other people (``nova/drawings.py``)"
+  ],
+  "id": "Visualization",
+  "label": "Picture",
+  "plural": "Pictures",
+  "abstract": true,
+  "extends": "Record",
+  "summary": "A picture of data, drawn for whoever looks from what they may read.",
+  "title": "{title}",
+  "field": [
+    {
+      "name": "title",
+      "label": "Title",
+      "type": "string",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "about",
+      "label": "What it should show",
+      "type": "text",
+      "max_length": 4000
+    },
+    {
+      "name": "data",
+      "label": "Data",
+      "type": "table",
+      "required": true,
+      "max_rows": 5,
+      "help": "what is drawn: a row for each record (columns), or for each group (by and totals)",
+      "column": [
+        {
+          "name": "name",
+          "label": "Name",
+          "type": "string",
+          "max_length": 40,
+          "help": "what a drawing calls it, when there are several"
+        },
+        {
+          "name": "place",
+          "label": "Place",
+          "type": "string",
+          "max_length": 200,
+          "help": "here (all that is kept where the picture is), everywhere, or a record's key"
+        },
+        {
+          "name": "query",
+          "label": "Query",
+          "type": "text",
+          "max_length": 2000,
+          "help": "as in the advanced search: type = Task AND status != done"
+        },
+        {
+          "name": "columns",
+          "label": "Columns",
+          "type": "string",
+          "max_length": 500,
+          "help": "record, due, points as size"
+        },
+        {
+          "name": "by",
+          "label": "By",
+          "type": "string",
+          "max_length": 200,
+          "help": "status, or due:month"
+        },
+        {
+          "name": "totals",
+          "label": "Totals",
+          "type": "string",
+          "max_length": 200,
+          "help": "count, sum(points)"
+        }
+      ]
+    },
+    {
+      "name": "chart",
+      "label": "Chart",
+      "type": "choice",
+      "choices": ["bars", "lines"],
+      "labels": {
+        "bars": "Bars",
+        "lines": "Lines"
+      },
+      "empty": "Only the table, unless a drawing is chosen",
+      "help": "one of Nova's own, drawn from the first line of the data"
+    },
+    {
+      "name": "drawing",
+      "label": "Drawing",
+      "type": "reference",
+      "target": ["Drawing"],
+      "help": "code to draw it with, in place of a chart"
+    }
+  ]
+}

@@ -788,6 +788,7 @@ button.link{background:transparent;color:var(--link);padding:0 4px}
 button.link:hover{text-decoration:underline;color:var(--link-hover)}
 
 pre{background:var(--sunken);padding:8px 12px;border-radius:var(--radius);overflow-x:auto;font-size:12px;line-height:16px}
+pre.code{max-height:480px;overflow:auto}.picture{margin:0 0 24px}.pic-tabs{margin:0 0 12px}.pic-tabs[hidden]{display:none}.pic-data{max-height:480px;overflow:auto}.code-host{margin-top:4px}
 pre.wrap{white-space:pre-wrap}.lines{white-space:pre-wrap;overflow-wrap:anywhere}.nobr{white-space:nowrap}
 .paras p{margin:0 0 8px;overflow-wrap:anywhere}.paras p:last-child{margin-bottom:0}
 pre.diff .add{color:var(--success-fg)}pre.diff .del{color:var(--danger-fg)}
@@ -4836,6 +4837,29 @@ function graphs(root) {
     });
   });
 }
+// A text field that holds code (``language``): the code editor in place of its box, which still carries the text to the server.
+// The editor's script is loaded when the first one is met; until then, and without it, the box is edited as it is.
+let codeScript = null;
+function codeEditors(root) {
+  root.querySelectorAll("textarea[data-code]").forEach((box) => {
+    if (box.dataset.ready) return;
+    box.dataset.ready = "1";
+    if (!codeScript) codeScript = new Promise((ok, no) => {
+      const s = el("script", { src: NovaPfx.url(box.dataset.codeSrc) });
+      s.onload = ok;
+      s.onerror = () => { codeScript = null; s.remove(); no(new Error("the code editor's script did not arrive")); };
+      document.head.appendChild(s);
+    });
+    codeScript.then(() => {
+      if (!box.isConnected) return;  // its dialog was closed while the script loaded
+      const label = box.closest("label"), host = el("div", { class: "code-host" });
+      (label || box).after(host);
+      box.editor = window.NovaCodeMirror.create(host, { doc: box.value, language: box.dataset.code, label: label ? label.textContent.trim() : "Code",
+        onChange: (text) => { box.value = text; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+      box.hidden = true;
+    }).catch((err) => console.error(err));
+  });
+}
 function dropGraphs(root) {
   root.querySelectorAll(".ng-host").forEach((host) => { if (host.graph) { host.graph.destroy(); host.graph = null; } });
 }
@@ -4856,6 +4880,7 @@ function wire(root) {
   pickLists(root);
   grids(root);
   graphs(root);
+  codeEditors(root);
   // a workflow's page and its proposed versions: the graph read only, each part opening its details
   root.querySelectorAll("[data-wf-view]").forEach((v) => {
     const src = document.getElementById(v.dataset.wfView);

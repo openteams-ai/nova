@@ -50,7 +50,8 @@ def type_source() -> str:
                   "help": "a column's name, or request.column where a picture has several requests"},
                  {"name": "kind", "type": "choice", "label": "Kind", "choices": list(KINDS)},
                  {"name": "about", "type": "string", "label": "What for", "max_length": 200}]},
-            {"name": "code", "type": "text", "label": "Code", "max_length": MAX_CODE, "help": "JavaScript that defines draw({rows, width})"},
+            {"name": "code", "type": "text", "label": "Code", "max_length": MAX_CODE, "language": "javascript",
+             "help": "JavaScript that defines draw({rows, data, width, rowOf}) and returns an SVG; D3 is there as d3, Observable Plot as Plot"},
         ],
         "lifecycle": {
             "field": "status", "states": [DRAFT, REVIEW, IN_FORCE, RETIRED], "initial": DRAFT, "in_use": IN_FORCE,
@@ -169,6 +170,16 @@ def draft(hub, member: dict, ref: str) -> Code | None:
 def runs(hub, member: dict, ref: str) -> Code | None:
     """The code a picture is drawn with for ``member``: what is in force, else their own draft, else none (they get the table)."""
     return in_force(hub, member, ref) or draft(hub, member, ref)
+
+
+def why_not(hub, member: dict, ref: str) -> str:
+    """Why a drawing with no code to run for ``member`` has none, in words."""
+    rec = _readable(hub, member, ref)
+    if rec is None:
+        return "Its drawing is not there, or is not one you may open."
+    if rec.get("status") == RETIRED:
+        return "Its drawing is retired, so it is not drawn."
+    return "Its drawing is not approved yet. Until it is, it is drawn only for the one who wrote the code."
 
 
 # ------------------------------------------------------------------------------------------------ what it needs, and what it reaches

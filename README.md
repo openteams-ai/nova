@@ -224,7 +224,9 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   - A guard lives in its module's (or overlay's) code, which runs only as reviewed. While that code waits for review
     and no reviewed copy of it runs (or the module was left out), the steps it guards take no answer: a guard fails closed, as
     an action does.
-  - Nothing a model returns is executed, and conditions use a small safe expression language, not `eval`.
+  - Nothing a model returns is executed by Nova, and conditions use a small safe expression language, not `eval`. The one exception is
+    the code of a drawing: it runs in the reader's own browser, in a sealed frame that can reach nothing, and for anyone but its writer
+    only once a policy owner has read and signed it.
   - An unsure agent escalates to people instead of guessing.
 - **Blocks are approved code, prompts and engine calls.**
   - Only a person may write a Python or engine block; agents may propose prompt blocks.
