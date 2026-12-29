@@ -67,9 +67,9 @@ class WhereUsedMixin:
                 if g["screen"] == did:
                     names.setdefault(g["type"], set()).add(g["action"])
 
-            def shown(t, w, s):
-                rt = self.record_type(t)
-                return any((specifications.screen_of(self, rt, n, spaces.get(s)) or rt.shared_screens.get(n)) == did for n in names[t])
+            def shown(t, w, s):   # as the page asks it, of a record in that space, or in none
+                rt, at = self.record_type(t), spaces.get(s) or {"resourceType": t}
+                return any(self.shared_screen_of(rt, n, at)[0] == did for n in names[t])
             return set(names), shown
         flows = {did} if kind == "workflow" else {wf.id for wf in self.workflows_using(kind, did)}
         about = {wf.record for wid in flows if (wf := self._active_workflow(wid)) is not None and wf.record}

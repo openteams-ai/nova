@@ -9,9 +9,10 @@ from conftest import M
 from nova import approved, specifications
 from nova.setup_space import SETUP_REF
 from nova.where_used import Reach
-from specs import RECORDS, WORKFLOWS, approve, change, draft, follows, offers, space
-from test_carried_workflow import HAND, POST
+from specs import HOME, RECORDS, SCREENS, WORKFLOWS, approve, change, draft, follows, offers, space
+from test_carried_workflow import BY_HAND, HAND, POST
 from test_module_added_pages import _get
+from test_screens import but, put
 from test_spaces_follow import lend
 
 
@@ -82,6 +83,17 @@ def test_a_specification_reaches_the_spaces_that_follow_it(yard):
     assert reach(yard, (kind, sid)) == ((yard.shed,), 1) == (tuple(specifications.spaces_using(yard, yard.by_post)), 1)
     none = approve(yard, draft(yard, RECORDS, name="Nothing yet", types=offers("Sketch")))
     assert reach(yard, tuple(none.split("/"))) == ((), 0)
+
+
+def test_a_shared_screen_reaches_the_records_whose_pages_show_it(yard):
+    put(yard, "screen", *({"id": i, "title": t, "tab": [{"label": "Loan", "fields": ["item"]}]} for i, t in (("loan-usual", "Usual"), ("loan-short", "Short"))))
+    put(yard, "type", but({**BY_HAND, **HOME}, screens={"view": "loan-usual"}))
+    short = approve(yard, draft(yard, SCREENS, name="Short", screens=[{"type": "EquipmentLoan", "action": "view", "screen": "loan-short"}]))
+    pier = space(yard, "Pier", screen_specification=short)
+    rt, at_pier = yard.record_type("EquipmentLoan"), lend(yard, pier, "rope")
+    of = {r: yard.shared_screen_of(rt, "view", yard.records.read(*r.split("/")))[0] for r in [*yard.loans, at_pier]}   # as its page asks
+    assert of == {**dict.fromkeys(yard.loans, "loan-usual"), at_pier: "loan-short"}
+    assert reach(yard, ("screen", "loan-usual")) == (both(yard), 4) and reach(yard, ("screen", "loan-short")) == ((pier,), 1)
 
 
 # ------------------------------------------------------------------------------------------ who is told

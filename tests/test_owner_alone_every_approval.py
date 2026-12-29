@@ -348,7 +348,7 @@ def test_not_by_holds_for_the_owner_and_a_signed_exit_takes_no_reason_to_go_alon
 def test_every_way_to_approve_alone_is_walked_here():
     """Whatever takes ``alone`` is one of these: a new one is added to this list, and to the controls above (code put into force
     after a review, ``_review_alone``, is walked in test_owner_alone, test_connectors, test_overlay_scripts,
-    test_overlay_replace and test_module_controls)."""
+    test_overlay_replace and test_module_controls; Setup's own workflow put back, ``restore_setup_flow``, in test_setup_flow)."""
     named = {n for of in (Hub, catalog, mcp) for n, f in inspect.getmembers(of, callable)
              if inspect.isroutine(f) and "alone" in inspect.signature(f).parameters and not n.startswith("_")}
     assert named == {"approve", "approve_action", "approve_agent_profile", "approve_block", "approve_leave_out",
@@ -358,6 +358,6 @@ def test_every_way_to_approve_alone_is_walked_here():
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_overlay", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
     assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in", "group", "own_access"}
-    approves = {n for n, _ in inspect.getmembers(Hub, callable) if re.match(r"approve(_|$)", n)}
+    approves = {n for n, _ in inspect.getmembers(Hub, callable) if re.match(r"approve(_|$)", n)} - {"approve_refusal"}   # (it only says why not)
     plain = approves - named
     assert plain == {"approve_module_code", "approve_connector_code"}, plain   # reviews: one signature of the two, never both
