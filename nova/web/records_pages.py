@@ -4061,7 +4061,8 @@ class RecordPages:
                 notes.insert(0, member["told"])
                 belongs.insert(0, card + self.member_section(member, me, who))
             under = hub.under(me, ref)
-            section, beneath = self.under_section(me, rt, rec, ref, under, contents=container, drawn=drawn, query=req["query"], read=read)
+            section, beneath = self.under_section(me, rt, rec, ref, under, contents=container, drawn=drawn, query=req["query"], read=read,
+                                                       here=self.here(req))
             belongs.append(section)   # what is under it: for a space, a folder, a template or a package, its content
             listed_here |= beneath
             sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here, beneath=beneath) if not is_page else ("", [], 0)

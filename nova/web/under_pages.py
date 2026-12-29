@@ -20,10 +20,12 @@ SHOWN = 200   # how many rows are drawn under one record
 class UnderPages:
     """Mixed into the web App."""
 
-    def under_section(self, me, rt, rec: dict, ref: str, under, *, contents: bool, drawn: tuple, query: dict, read) -> tuple[str, set[str]]:
+    def under_section(self, me, rt, rec: dict, ref: str, under, *, contents: bool, drawn: tuple, query: dict, read,
+                      here: str) -> tuple[str, set[str]]:
         """The section, and what it lists or holds folded, for the rest of the page to leave out. ``contents``: the record is a place
-        (its section is always there); ``drawn``: the types the side tree beside it draws, with a "+" to add on each row. There is no
-        section for a record of a type with no tree, or one in the side tree, while nothing is under it."""
+        (its section is always there); ``drawn``: the types the side tree beside it draws, with a "+" to add on each row; ``here``:
+        the page's address, which a change made from a row comes back to. There is no section for a record of a type with no tree, or
+        one in the side tree, while nothing is under it."""
         kids, open_ = under.kids.get(ref, []), {r for r in str(query.get("open") or "").split(",") if r in under.kids}
         add = "" if contents else self._add_under(me, rt, rec, ref, kids, drawn)
         if not (kids or contents or rt.parent and not drawn):
@@ -41,7 +43,7 @@ class UnderPages:
         head = (f"<section class='children contents' id='under' aria-labelledby='contents-h'><h2 id='contents-h'>Contents {count}</h2>" if contents else
                 f"<section class='children' id='under' aria-labelledby='under-h'><h2 id='under-h'>Under this {e(self._lower(rt.label))} {count}</h2>")
         if kids:
-            body = self._how_far_html(under) + add + self._under_table(me, ref, under, lists, open_, query) + (
+            body = self._how_far_html(under) + add + self._under_table(me, ref, under, lists, open_, query, f"{here}#under") + (
                 f"<p class='muted'>The first {SHOWN} of {len(kids)}. The rest are in the Linked tab.</p>" if more else "")
         elif under.hidden:
             body = add + f"<p class='muted'>Nothing {'in it' if contents else 'under this'} that you can open.</p>"
@@ -88,7 +90,7 @@ class UnderPages:
                  *(["at every level"] if under.deep else [])]
         return (f'<p class="under-far"><span class="under-bar" aria-hidden="true">{bar}</span><span>{", ".join(words)}</span></p>')
 
-    def _under_table(self, me, ref: str, under, lists: dict, open_: set, query: dict) -> str:
+    def _under_table(self, me, ref: str, under, lists: dict, open_: set, query: dict, back: str) -> str:
         """The rows, those of an open one right after it."""
         hub, rows = self.hub, []
 
@@ -105,7 +107,7 @@ class UnderPages:
         plain = [r for r in recs.values() if not (visibility.withheld(r) or {}).get("whole")]   # of the others: what it is, never where it is
         stops, cells = self.stop_lozenges(me, plain), {}
         for r in plain:
-            cells[_ref(r)] = self._under_cells(r, stops.get(_ref(r)))
+            cells[_ref(r)] = self._under_cells(me, r, stops.get(_ref(r)), back)
         others = any(r["resourceType"] != ref.partition("/")[0] for r in recs.values())
         names = {"type": "Type", "status": "Status", "who": "Assignee", "due": "Due"}
         shown = [c for c in names if (others if c == "type" else any(x[c] for x in cells.values()) or c == "status" and len(plain) < len(recs))]
@@ -132,9 +134,9 @@ class UnderPages:
                 + "".join(f'<th scope="col" role="columnheader">{x}</th>' for x in ("Name", *(names[c] for c in shown)))
                 + f'</tr></thead><tbody role="rowgroup">{"".join(out)}</tbody></table></div>')
 
-    def _under_cells(self, r: dict, stop: str | None) -> dict[str, str]:
+    def _under_cells(self, me, r: dict, stop: str | None, back: str) -> dict[str, str]:
         """A record's status as its page says it, who has it and when it is due: the last two for a record there is work in, and
-        whether it is late while that isn't done."""
+        whether it is late while that isn't done. Who has it is changed here, by whoever may say so (``assignee_pages.py``)."""
         hub = self.hub
         rt = hub.record_type(r["resourceType"])
         who, due = hub.assignee_of(r) if rt.stages else None, ""
@@ -143,7 +145,7 @@ class UnderPages:
             late = rt.stages and rt.progress(schema.first(r, rt.lifecycle["path"])) != "done" and self._overdue(
                 {"status": "open", "due_at": hub.given.due_at(rt, r)})
             due = e(self._day(when)) + (' <span class="badge overdue">Overdue</span>' if late else "")
-        return {"status": stop or self._status_of(rt, r), "who": self.who(who) if who else "", "due": due}
+        return {"status": stop or self._status_of(rt, r), "who": self.assignee_link(me, r, who, back) if who else "", "due": due}
 
 
 def _ref(r: dict) -> str:

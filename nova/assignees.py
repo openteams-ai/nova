@@ -143,7 +143,7 @@ class AssigneesMixin:
             return "a person has their own record, and the owner of an agent or a service has its"
         if rt.assignee:
             f = next(f for f in rt.fields if f["path"] == rt.assignee)
-            return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, rec, f)
+            return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, f, rec)
         if self.assignee_of(rec) == member["id"] or self.may_write(member, rt.id) and self.writes_directly(member):
             return None
         return f"{member['name']} may not write {self.records_words(rt.id)}"

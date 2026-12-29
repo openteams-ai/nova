@@ -65,6 +65,7 @@ def section(got: str) -> str:
 
 
 def words(piece: str) -> str:
+    piece = re.sub(r'<span class="visually-hidden">, change [^<]*</span>', "", piece)   # (what a link that changes the value adds to it)
     return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", piece)).split())
 
 

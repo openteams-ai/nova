@@ -1218,6 +1218,8 @@ Above the rows a bar says how far the work is: how many of the records under it 
 state counts as `lifecycle.progress` says, else by what the state is, as on a board of records of any type. A record of a type with no
 states, or with none in which the work is done (mark one `terminal`), isn't counted, nor is one that was put aside.
 
+The assignee is changed from the row, by whoever may change it on the record's own page. The page comes back as it was open.
+
 A reader sees what they may open. The page says when some is left out, and not how much.
 
 ### What a tree's page offers to add
