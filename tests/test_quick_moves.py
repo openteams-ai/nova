@@ -240,7 +240,9 @@ def test_a_move_by_hand_asks_only_for_what_it_needs_on_the_board_and_on_the_page
     assert how == {"filed": "post", "parked": "screen", "noted": "screen", "put-off": "screen", "sent": "screen", "aside": "screen"}
     row = strip(hub, ref)
     dialogs = set(re.findall(r'<a class="btn [^"]*" href="[^"]*/move\?to=([^"]+)" data-modal>', row))
-    assert dialogs == {"parked", "noted", "sent", "aside"}
+    assert dialogs == {"parked", "noted", "sent"}
+    menu = ask(hub, "GET", f"/records/{ref}")[2].split("class=menu-end", 1)[1].split("</details>", 1)[0]
+    assert f'href="/records/{ref}/move?to=aside" data-modal' in menu                 # what sets it aside is in the page's "…" menu
     quick = {to: said for to, said in re.findall(r'data-quick><input type="hidden" name="to" value="([^"]+)">.*?<button class="[^"]+"([^>]*)>', row)}
     assert set(quick) == {"filed", "put-off"} and quick["filed"] == ""               # nothing to ask: no question
     assert "someone else" in quick["put-off"] and "data-confirm" in quick["put-off"]   # one that says something first keeps it

@@ -1022,25 +1022,23 @@ def _two_steps_page(hub, fake, *, fill: bool):
 
 
 def test_with_two_open_steps_each_steps_moves_sit_under_a_line_that_names_it(tree, fake):
-    """W5 ui5 item 1: the strip said which step a group of moves was for only to a screen reader, and Discard draft sat below the
-    fill-in's Waiting line as if it were the fill-in's. With two open steps each group of moves has its step's title in sight, and
-    Discard draft is in the revision step's. Undo: in ``workflow_strip`` make ``multi`` always False."""
+    """W5 ui5 item 1: the strip said which step a group of moves was for only to a screen reader. With two open steps each group of
+    moves has its step's title in sight; Discard draft is no step's, but in the page's menu (#610). Undo: in ``workflow_strip``
+    make ``multi`` always False."""
     strip = _two_steps_page(tree, fake, fill=True)
     revise, supply = "Write the revision and send it for review", "Supply the values for the document&#x27;s fields"
     groups = re.findall(r'<div class="wfs-act wfs-step" role="group" aria-label="([^"]*)"><span class="wfs-k">([^<]*)</span>(.*?)</div>',
                         strip, re.S)
-    assert sorted((a, k) for a, k, _ in groups) == sorted([(revise, revise), (supply, supply)])   # the title is text, not only a label
-    by = {a: body for a, _, body in groups}
-    assert "Discard draft…" in by[revise] and "Discard draft" not in by[supply]
-    assert "Fill in its fields…" in by[supply] and "Fill in" not in by[revise]
+    assert [(a, k) for a, k, _ in groups] == [(supply, supply)]    # the title is text, not only a label; the other step's move is on its stage
+    assert "Fill in its fields…" in groups[0][2] and "Send for review…" not in groups[0][2] and revise not in groups[0][2]
+    assert "Discard draft" not in strip
     assert "Other moves" not in strip
 
 
 def test_with_one_open_step_the_strip_is_as_before(tree, fake):
-    """W5 ui5 item 1: one step only, no heading per step: Discard draft stays in the group of other moves. Undo: in
-    ``workflow_strip`` make ``multi`` always True."""
+    """W5 ui5 item 1: one step only, no heading per step. Undo: in ``workflow_strip`` make ``multi`` always True."""
     strip = _two_steps_page(tree, fake, fill=False)
-    assert "wfs-step" not in strip and 'aria-label="Other moves"' in strip and "Discard draft…" in strip
+    assert "wfs-step" not in strip and "Send for review…" in strip and "Discard draft" not in strip
     assert 'class="wfs-k">Other moves' not in strip
 
 

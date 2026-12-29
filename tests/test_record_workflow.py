@@ -856,11 +856,9 @@ def test_a_visit_is_part_of_its_customer(hub):
     pat = hub.engine.run(run["id"])["subject"]
     app = App(hub, dev=False)
     req = lambda path: {"me": amara, "query": {}, "path": path}
-    visit = hub.records.read(*ref.split("/", 1))
-    ptitle, vtitle = hub.short_title(hub.records.read(*pat.split("/", 1))), hub.short_title(visit)
     page = app.page_record(req("/records/" + ref), *ref.split("/", 1))
-    crumbs = page.split('class="crumbs"', 1)[1].split("</div>", 1)[0]
-    assert crumbs.index(ptitle) < crumbs.index("Visits") < crumbs.index(vtitle), crumbs
+    crumbs = _re.findall(r">([^<>]+)</a>", page.split('class="crumbs"', 1)[1].split("</nav>", 1)[0])
+    assert crumbs == ["Visits", hub.key_of(ref)] and f'<a class="rl-name" href="{app.record_href(pat)}">' in page   # whose it is: in the line
     side = page.split('<aside class="side"', 1)[1].split("</nav>", 1)[0]
     lit = _re.findall(r'<a class="nav on" href="([^"]+)"', side)
     assert lit == [f"/{hub.pack.subject['path']}"], lit
@@ -870,8 +868,8 @@ def test_a_visit_is_part_of_its_customer(hub):
     (note,) = [c for c in hub.records.search("Composition", limit=None)
                if (c.get("encounter") or {}).get("reference") == ref]
     npage = app.page_record(req(f"/records/Composition/{note['id']}"), "Composition", note["id"])
-    ncrumbs = npage.split('class="crumbs"', 1)[1].split("</div>", 1)[0]
-    assert ncrumbs.index(ptitle) < ncrumbs.index("Visits") < ncrumbs.index(vtitle) < ncrumbs.index("Notes"), ncrumbs
+    ncrumbs = _re.findall(r">([^<>]+)</a>", npage.split('class="crumbs"', 1)[1].split("</nav>", 1)[0])
+    assert ncrumbs == ["Visits", hub.key_of(ref), "Notes", hub.key_of(f"Composition/{note['id']}")]
     nside = npage.split('<aside class="side"', 1)[1].split("</nav>", 1)[0]
     assert _re.findall(r'<a class="nav on" href="([^"]+)"', nside) == [f"/{hub.pack.subject['path']}"]
     other = _pat(hub, "Rahimi")

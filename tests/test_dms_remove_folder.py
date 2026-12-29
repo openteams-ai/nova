@@ -295,7 +295,8 @@ def test_the_button_is_on_the_page_and_the_row_only_when_it_may_be_pressed(dms, 
     assert "Remove folder…</a>" in html and row(html, t["final"])
     assert 'class="wf-strip"' not in html and "Active" not in re.sub(r"<script.*?</script>", "", html, flags=re.S)
     html = page(t["working"])                     # it holds a document: no button, and why is said
-    assert "Remove folder…</a>" not in html and not row(html, t["working"]) and "It still holds 1 controlled document" in html
+    assert "Remove folder…</a>" not in html and not row(html, t["working"]) and f'href="/records/{t["working"]}/not-allowed"' in html
+    assert "It still holds 1 controlled document" in page(f"{t['working']}/not-allowed")
     html = page(t["final"], liam)                 # he may not
     assert "Remove folder…</a>" not in html and "ot-away" not in html
     loose = ref(folder(h, "sam", "Loose", space(h, "Manual")))

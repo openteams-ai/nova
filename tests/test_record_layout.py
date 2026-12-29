@@ -144,7 +144,7 @@ def test_a_state_only_its_workflow_reaches_says_so_and_has_no_button(hub, server
     assert "Its workflow moves it" not in page
 
 
-def test_a_move_the_viewer_may_not_make_has_no_button_and_its_reason_is_under_the_strip(hub, server):
+def test_a_move_the_viewer_may_not_make_has_no_button_and_its_reason_is_in_the_pages_menu(hub, server):
     from test_rules import _jobs
     _jobs(hub, walked=False)
     amara = M(hub, "amara")
@@ -160,9 +160,9 @@ def test_a_move_the_viewer_may_not_make_has_no_button_and_its_reason_is_under_th
     approved = item_of(strip, "Approved")
     assert "<button" not in approved and "<a class=\"btn" not in approved  # not theirs to make: no button
     assert "by its workflow" not in approved  # and not the workflow's either: a person's move
-    why = page.split('class="rw-not"', 1)[1].split("</details>", 1)[0]
-    assert "What you may not do here, and why" in why and "Approve" in why  # the reason stays, folded
-    assert 'class="rw-not"' in strip and page.count('class="rw-not"') == 1  # in the workflow's own box, at its foot
+    assert page.count('class="rw-not"') == 1 and 'class="rw-not"' not in strip
+    why = call(server, "GET", f"/records/{ref}/not-allowed", token(hub, other))[1].split("data-modal-body", 1)[1]
+    assert "What I can’t do here, and why" in page and "Approve" in why  # the reason is a dialog away
 
 
 def test_no_strip_for_a_type_without_a_lifecycle_and_its_text_is_still_the_content(hub, server):

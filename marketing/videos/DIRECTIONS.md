@@ -115,7 +115,7 @@ Record page (`/CMP-3`, or `/records/Complaint/<id>`):
 | a Details row | `row=Received on`, `row=Harm`, `row=May be reportable` |
 | the tabs | `exact=Details`, `exact=History`, `exact=Linked`, `exact=Signatures`, `exact=Work` |
 | a History row (on the History tab) | the first: `css=li.jr-line`; one by its step and who did it: `"Read the complaint && Complaint agent"` |
-| the workflow diagram (opened with `"View workflow"`, `dialog = true`) | one state: `css=svg.wf-graph g.wf-node[data-state=triage]` |
+| the workflow diagram (opened with `"View workflow"`, `dialog = true`, from the record's "…" menu, which is opened first) | one state: `css=svg.wf-graph g.wf-node[data-state=triage]` |
 
 Who is signed in changes the page. Kayla, who logged the complaint, sees no step or moves while the agent holds
 triage; Omar, after it, sees "Decide reportability…". Check a target as the person the scene signs in as.

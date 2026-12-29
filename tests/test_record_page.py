@@ -170,20 +170,21 @@ def test_a_step_is_done_on_the_record_and_its_verbs_return_there(hub, server):
     iid = item_for(hub, run, "propose")
     back = addr(hub, run['record']) + "#work"
     page = call(server, "GET", back.split("#")[0], token(hub, "jo"))[1]
-    step = page.split('class="rw-step"', 1)[1]
+    step = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]            # "Assign to me", where the strip says whom it waits for
     assert f'action="/items/{iid}/claim"' in step and f'name="_back" value="{back}"' in step
     code, _ = call(server, "POST", f"/items/{iid}/claim", token(hub, "jo"), form={"_back": back})
     assert code == 303 and hub.engine.item(iid)["status"] == "claimed"
 
 
-def test_a_visit_is_under_its_customer_in_the_crumbs_of_its_page_and_its_move_screen(hub, server):
+def test_a_visits_path_leads_to_its_customers_visits_and_its_move_screen_names_the_customer(hub, server):
     run = visit_run(hub)
     pid = run["subject"].split("/")[1]
     amara = token(hub, "amara")
     page = call(server, "GET", f"/records/{run['record']}", amara)[1]
     crumbs = page.split('class="crumbs"', 1)[1].split("</nav>", 1)[0] if 'class="crumbs"' in page else \
         page.split("aria-label=\"Breadcrumb\"", 1)[1].split("</nav>", 1)[0]
-    assert f'href="/customers/{pid}"' in crumbs and "Records" not in crumbs
+    assert f'href="/customers/{pid}#part-Visit"' in crumbs and "Records" not in crumbs
+    assert f'<a class="rl-name" href="/customers/{pid}">' in page                    # whom it is about is said once, under the title
     screen = call(server, "GET", f"/records/{run['record']}/move?to=entered-in-error", amara)[1]
     crumbs = screen.split('class="crumbs"', 1)[1].split("</nav>", 1)[0] if 'class="crumbs"' in screen else \
         screen.split("aria-label=\"Breadcrumb\"", 1)[1].split("</nav>", 1)[0]
@@ -216,9 +217,9 @@ def test_a_meter_result_is_under_its_customer_in_its_crumbs(hub, server):
     meter = next(o for o in hub.records.search("Reading", limit=None)
                if (o.get("subject") or {}).get("reference") == f"Customer/{pid}")
     page = call(server, "GET", f"/records/Reading/{meter['id']}", token(hub, "amara"))[1]
-    crumbs = page.split('class="crumbs"', 1)[1].split("</div>", 1)[0]
-    ptitle = hub.short_title(hub.records.read("Customer", pid))
-    assert crumbs.index(ptitle) < crumbs.index("Readings") < crumbs.index(hub.short_title(meter)), crumbs
+    crumbs = page.split('class="crumbs"', 1)[1].split("</nav>", 1)[0]
+    assert re.findall(r">([^<>]+)</a>", crumbs) == ["Readings", hub.key_of(f"Reading/{meter['id']}")]
+    assert f'href="/customers/{pid}#part-Reading"' in crumbs and f'<a class="rl-name" href="/customers/{pid}">' in page
 
 
 def test_on_the_record_a_decision_leads_its_step_before_the_request_it_is_about(worked, server):
@@ -417,7 +418,7 @@ def test_a_part_is_addressed_under_its_owner_layer_by_layer(hub, server):
     code, page = call(server, "GET", nested, tok)
     assert code == 200
     crumbs = page.split('class="crumbs"', 1)[1].split("</nav>", 1)[0]
-    assert f'href="/customers/{pid}"' in crumbs and "Readings" in crumbs and "Records" not in crumbs
+    assert f'href="/customers/{pid}#part-Reading"' in crumbs and "Readings" in crumbs and "Records" not in crumbs
     # it is read inside its customer: the customer's sections beside it, its own kind marked; its actions nested too
     rail = page.split('class="subnav owner-rail"', 1)[1].split("</nav>", 1)[0]
     assert f'href="/customers/{pid}#part-Visit"' in rail

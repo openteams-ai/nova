@@ -222,7 +222,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
     edge's `when` decides whether it is offered at all: "File as normal" only when the supplier, the sort and the range
     check all call a result normal. With one edge out, the record takes it once the work is done. A gate decides
     between edges, so a state with a gate has more than one edge out.
-  - `"main": true` marks **the main way on**, the one button a record's page draws filled (core 1.123). It is said of one edge
+  - `"main": true` marks **the main way on**, the one button a record's page draws filled (core 1.126). It is said of one edge
     out of a state (of more only when each has its own `when`). Without the mark, the only edge that goes forward is the main
     one: not one back round a loop, not one to a side end (tone `ended`), and not a side step from which every way leads back
     here. Where several go forward and none is marked, or the state is where the record is finished (tone `done`), no button is
@@ -953,14 +953,17 @@ Discarded). Where every such edge leads only to side ends, the first edge with a
 taken (a package sorted into Submitted). Write the edge a record normally takes first. A record at a stop off
 that course goes on from it by the same rule. View workflow draws the same
 stages (with the same names) above its map. A move is offered only where it can happen: a lifecycle move may carry a
-`check` with `must` and `message`, and a move it fails is not a button but is listed, with the reason, under "What you may
-not do here" (a document never released has no "Propose superseding it"; it is discarded instead).
+`check` with `must` and `message`, and a move it fails is not a button but is listed, with the reason, under "What I can't
+do here, and why" in the page's "…" menu (a document never released has no "Propose superseding it"; it is discarded instead).
 
 ### The record page: one header, a content area, tabs
 
-Every kind of record has the same page: a header of the key and title with one row of actions (Edit, never filled: the one
-filled button on the page, at most, is the main way on in the strip, see "An edge" above) with the rest in the "…" menu (Follow, Export, Change type); then the
-strip; then the content (the main file, or a placeholder saying what will come and from whom; a contents table on a
+Every kind of record has the same page. Its top says each thing once: the path to it, ending in its key; its title, without its
+state; one line on whom it is about, with the rest under **More**; and any warning, never folded away. **Edit** is beside the
+title, never filled: the one filled button on the page, at most, is the main way on in the strip (see "An edge" above). What is
+done now and then is in the "…" menu: giving the work to someone else or back, Follow, **View workflow**, **What I can't do here,
+and why**, Export, Change type, and last, in red, what sets the record aside. Then the strip;
+then the content (the main file, or a placeholder saying what will come and from whom; a contents table on a
 space, folder, template or package); then the open work; then the tabs (Details as one table, Signatures, Linked, History,
 Work, each with its count) and the comments, as wide as the tabs. An office file on a draft its reader may edit is framed
 editable and listed once. The frame takes the keyboard only on a click, or on Enter on "Work in the document", with a
@@ -974,13 +977,13 @@ changes hands afterwards.
 
 - **Giving queued work to a named person.** Work nobody holds (waiting in the queue for its groups) is given to a named
   person by whoever may reassign it: a person in the step's `escalate_to` group, the organization's
-  `escalation_role` group, or a policy owner (`Engine.may_reassign`; it needs no holder). The record page shows **Give it
-  to** on the work, with the people who could do it and a required reason (they will see it). The person must be able
+  `escalation_role` group, or a policy owner (`Engine.may_reassign`; it needs no holder). The record page's "…" menu has **Give
+  it to someone else**, a dialog with the people who could do it and a required reason (they will see it). The person must be able
   to do the step, as when picking them; one who could not is refused in words. A step that says `reassign_by` (a list of
   groups, see "Timing") narrows this to those groups and whoever has the work, and the refusal says who may. Only when no
   other active person in one of those groups is left (beside the one who has it, and anyone the step's `not_by`
   keeps off it) may the escalation group or a policy owner move it, so work is never stuck.
-- **Reassigning work someone holds**, or **taking over** overdue work, is the same form: **Move from X to** a named
+- **Reassigning work someone holds**, or **taking over** overdue work, is the same dialog: **Move from X to** a named
   person (the choice is required), or **Back to the queue (anyone who can)**, where whoever is in those groups takes it.
   Work already in the queue cannot be sent "back" to it. Taking over is only for overdue work someone holds, and
   claims it for the one who takes it when they may do it. A piece of work no group may take (no exit lists one and the type's

@@ -26,6 +26,7 @@ from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
 from ..records import fold
 from .empty_tree import empty_tree
+from .record_head import unsaid
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
 e = html.escape
@@ -3093,8 +3094,8 @@ class RecordPages:
                    + "".join(a(f"#{x[0]}", x[1], x[2]) for x in mine) + "</ul>" if mine else "")
                 + "</nav>")
 
-    def alerts(self, me, ref: str) -> str:
-        """Active records of ``alert`` types that are parts of (or link to) this record: one banner."""
+    def alerting(self, me, ref: str) -> list[tuple]:
+        """Active records of ``alert`` types that are parts of (or link to) this record, by type: ``[(type, [record])]``."""
         hub = self.hub
         rtype = ref.split("/", 1)[0]
         found = []
@@ -3106,14 +3107,17 @@ class RecordPages:
                 r = self._seen(me, x["from_ref"])
                 if r and schema.is_active(rt, r) and not hub.is_gone(r):
                     found.append((rt, r))
-        if not found:
-            return ""
         by: dict = {}
         for rt, r in found:
             by.setdefault(rt.id, (rt, []))[1].append(r)
+        return list(by.values())
+
+    def alerts(self, me, ref: str) -> str:
+        """Those as one banner, over a subject's file."""
+        by = self.alerting(me, ref)
         return '<div class="alert-banner" role="note">' + "; ".join(
             f'{e(rt.plural)}: ' + ", ".join(f'<a href="{e(self.record_href(f"{rt.id}/{r["id"]}"))}">{e(self.hub.title(r))}</a>'
-                                           for r in recs) for rt, recs in by.values()) + "</div>"
+                                           for r in recs) for rt, recs in by) + "</div>" if by else ""
 
     @staticmethod
     def left_waiting_states(rt) -> set:
@@ -3156,24 +3160,6 @@ class RecordPages:
         return (f'<div class="subject-banner">{name}<dl class="facts">{facts}</dl></div>' + self.alerts(me, ref)
                 + self.withheld_banner(me, ref))
 
-    def record_banner(self, me, rec: dict) -> str:
-        """An owner that is not a subject (a visit), as the banner over its parts: its name (a link), status and
-        date, and the subject it links to, with that subject's alerts."""
-        hub = self.hub
-        rt = hub.record_type(rec["resourceType"])
-        ref = f"{rt.id}/{rec['id']}"
-        facts = [(rt.label, self._status_of(rt, rec))]
-        when = schema.record_date(rt, rec) if rt.date else ""
-        if when:
-            facts.append(("Date", e(self._day(when))))
-        subs = self._subjects_of(rt, rec)
-        facts += [(lbl, f'<a href="{e(self.record_href(s))}">{e(hub.short_title(self._seen(me, s) or {}) or s)}</a>')
-                  for lbl, s in subs]
-        dl = "".join(f'<div><dt>{e(k)}</dt><dd>{v}</dd></div>' for k, v in facts if v)
-        return (f'<div class="subject-banner"><p class="name"><a href="{e(self.record_href(ref))}">'
-                f'{e(hub.short_title(rec))}</a></p><dl class="facts">{dl}</dl></div>'
-                + "".join(self.alerts(me, s) for _, s in subs[:1]))
-
     def _subjects_of(self, rt, rec) -> list[tuple[str, str]]:
         """The subjects a record links to by its own single reference fields: (field label, ref). The one it is
         about (``rel = "subject"``) comes first."""
@@ -3210,13 +3196,6 @@ class RecordPages:
         up = up[:-1] if up else []
         href = self.record_href(owner)
         return [*up, (href, self.hub.labelled(o, short=True)), (f"{href}#part-{rt.id}", rt.plural), (None, self.hub.short_title(rec))]
-
-    def owner_banner(self, me, owner: str) -> str:
-        t = owner.split("/", 1)[0]
-        if self.is_subject_type(t):
-            return self.subject_banner(me, owner)
-        o = self._seen(me, owner)
-        return self.record_banner(me, o) if o and self._may_read(me, t) else ""
 
     # ------------------------------------------------------------------------------------------ restrictions
     def withheld_banner(self, me, subject: str) -> str:
@@ -3357,35 +3336,6 @@ class RecordPages:
         me, ref = req["me"], f"{rtype}/{rid}"
         (self.hub.following.follow if verb == "follow" else self.hub.following.unfollow)(me, ref)
         raise self._redirect(self.safe_back(self.form(req).get("_back")) or self.record_href(ref))
-
-    def follow_button(self, me, ref: str) -> str:
-        """The record page's Follow or Unfollow: a plain form (people only; agents never follow)."""
-        if me.get("kind") != "person":
-            return ""
-        on = self.hub.following.is_following(me, ref)
-        return (f'<form method="post" action="/records/{e(ref)}/{"unfollow" if on else "follow"}" class="inline">'
-                f'<button class="btn secondary" aria-pressed="{"true" if on else "false"}">'
-                f'{"Unfollow" if on else "Follow"}</button></form>')
-
-    def header_actions(self, me, rt, ref: str, rec: dict, url: str, *, editable: bool, change_kind: bool,
-                       edit_live: str | None = None) -> str:
-        """The one action row of a record's header, the same for every kind: Edit, when the member may edit (outlined: the
-        page's filled button is the main way on, in the workflow strip) and a "…" menu with the rest: Follow, Export, Change type, and Delete for whoever is on the type's Delete list. ``edit_live``: the
-        page's own Edit (a page edited together in the live editor), in the place of the plain one."""
-        main = edit_live or (f'<a class="btn secondary" href="{url}?edit=1#edit" '
-                             f'accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>' if editable else "")
-        if edit_live:
-            main = main.replace('class="btn primary"', 'class="btn secondary"')
-        if editable and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
-            main = f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + main
-        more = [self.follow_button(me, ref), f'<a href="{url}/export" data-modal>Export</a>']
-        if change_kind:
-            more.append(f'<a href="{url}/kind" data-modal>Change type</a>')
-        if self.hub.may_delete(me, rt.id) and not self.hub.is_gone(rec, rt):   # (its dialog says why one is not deleted now)
-            more.append(f'<a href="{url}/delete" data-modal>Delete…</a>')
-        menu = ('<details class="menu-pop"><summary class="btn secondary" aria-label="More actions" title="More actions">'
-                '…</summary><ul class="plain toc">' + "".join(f"<li>{x}</li>" for x in more if x) + "</ul></details>")
-        return main + menu
 
     def facts_rows(self, me, rt, rec: dict, ref: str) -> str:
         """What the Details tab's one table holds besides the record's values, as rows of it: who follows it (by
@@ -3932,24 +3882,20 @@ class RecordPages:
         beside = self._draft_name(me, rt, rec, ref, st) if used and not editing else ""
         parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing,
                                        in_force=lc["in_use"] if used and not editing else None, beside=beside)
-        status, work, alerts = parts["head"], parts["open"], parts["alerts"]
+        work, alerts = parts["open"], parts["alerts"]
         sigs = hub.signatures(me, ref)
         title = hub.short_title(face, seen=True)
         owner = hub.owner_of(rec)
-        part_crumbs = self.owner_crumbs(me, rt, rec)
-        banner = ""
-        if owner:  # a part sits under its owner: the owner's banner (a client's, with their alerts) above it
-            banner = self.owner_banner(me, owner)
-        elif not self.is_subject_type(rtype):  # a record about a subject (a visit): the subject, as its first fact
-            subs = self._subjects_of(rt, rec)
-            if subs and self._may_read(me, subs[0][1].split("/", 1)[0]):
-                banner = self.subject_banner(me, subs[0][1])
+        line, said = self.record_line(me, rt, face, ref, beside=parts["head"])
+        states = [*self.state_words_of(rt, st), *(self.state_words_of(rt, lc["in_use"]) if used else []), *parts["states"]]
+        heading = unsaid(title, [*states, *said])  # the strip says the state, the line under the title these facts
+        frame = lambda title, actions="": self.record_frame(me, rt, rec, ref, title=title, line=line, actions=actions,  # noqa: E731
+                                                            warnings=self.warnings_html(me, rt, rec, ref))
         nav = self.navigator(me, rtype, ref, data=navdata)
         if not nav and owner and not editing:  # a part is read inside its owner: the owner's sections beside it
             nav = self.part_rail(me, owner, rtype, rail, rt.label)
         if not nav and not editing and len(rail) >= 3:  # a few sections need no column
             nav = self.owner_rail(title, rail, label=rt.label)
-        crumbs = part_crumbs or [*self.location_crumbs(me, rt, ref), (None, title)]
 
         if editing and not is_page:  # the form, where the page stood
             inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ()),
@@ -3961,8 +3907,8 @@ class RecordPages:
                     f'{self._conflict_html(rt, rec, shown, kept or {})}{self._req_note(inputs)}{inputs}'
                     f'<div class="filters"><button class="primary">Save</button>'
                     f'<a class="btn secondary" href="{e(cancel)}">Cancel</a></div></form>')
-            return self.layout(req, f"Editing {hub.key_of(ref) or title}", body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
-                               status="")
+            words = f"Editing {hub.key_of(ref) or title}"
+            return self.layout(req, words, body, subnav=nav, frame=frame(words))
         lp = self.live_parts(req, rt, rec, ref, st, "details", may_write, locked or held is not None) if is_page and not editing else {}
         body_rec = lp.get("rec", rec)  # a page being revised: the version in use, for who only reads
         if is_page and editing:
@@ -3970,18 +3916,16 @@ class RecordPages:
             body = refused + self._page_body(req, rt, shown, graphs, prose, st, url, ver, edit_btn, cancel=cancel,
                                              extra=f'<input type="hidden" name="_cancel" value="{e(cancel)}">'
                                              + self._conflict_html(rt, rec, shown, kept or {}))
-            return self.layout(req, f"Editing {hub.key_of(ref) or hub.short_title(rec)}", body, heading=False, crumbs=crumbs, subnav=nav, above=banner,
-                               status="")
+            words = f"Editing {hub.key_of(ref) or hub.short_title(rec)}"
+            return self.layout(req, words, body, subnav=nav, frame=frame(words))
 
         # the workflow strip, with the moves a person may make on it
         strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if rt.stages else ""
-        edit_btn = self.header_actions(me, rt, ref, rec, url, editable=editable, change_kind=change_kind, edit_live=lp.get("edit"))
-        reasons = "" if strip else self.reasons_html(parts)  # in the strip, where there is one
+        edit_btn = self.header_actions(me, rt, ref, rec, url, parts, editable=editable, change_kind=change_kind,
+                                       aside=parts["set_aside"], edit_live=lp.get("edit"))
         loose = ""  # work they may start and cancel, where no strip carries it
         if not rt.stages and parts["starts"]:
             loose = f'<div class="rw-starts" role="group" aria-label="Start work on it">{parts["starts"]}</div>'
-        if parts["aside"]:   # the move that puts it aside, for a record that goes through no stages
-            loose += f'<div class="rw-aside" role="group" aria-label="Other moves">{parts["aside"]}</div>'
         withheld = self.withheld_panel(me, rec, ref) if gone else ""
 
         # content: its text and contents, its file, its lead view, then what belongs to it (the comments go below the tabs)
@@ -4080,16 +4024,16 @@ class RecordPages:
         # the page: header, strip, open work, content, tabs, comments: one column, no side
         if is_page:
             bar = self._page_bar(rt, body_rec, st, prose, False, url, "")
-            head_ = alerts + bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
+            head_ = alerts + bar + "".join(notes) + strip + loose + lp.get("banner", "")
         else:
-            head_ = alerts + strip + reasons + loose + "".join(notes)
+            head_ = alerts + strip + loose + "".join(notes)
         # the page: a refusal, alerts, the strip with its moves, the content, the step to do under it, the tabs, the comments
         watching = (f' data-files-watch="/records/{e(rtype)}/{e(rid)}/files-stamp" '
                     f'data-files-stamp="{e(self.files_stamp(me, ref))}"') if watch else ""
         body = (refused + head_ + withheld + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
                 + comments)
-        return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
-                           above=banner, actions=edit_btn, status=status)
+        heading = unsaid(hub.short_title(rec), [*states, *said]) if is_page else heading
+        return self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn))
 
     @staticmethod
     def _outward(link) -> str:

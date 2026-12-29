@@ -2549,7 +2549,7 @@ whole is left out, with a note saying how many.
 
 ### Records of any type: `Record`
 
-A number, a table or a list with `"type": "Record"` holds records of every type the reader may read (core contract 1.121):
+A number, a table or a list with `"type": "Record"` holds records of every type the reader may read (core contract 1.123):
 
 ```json
 {

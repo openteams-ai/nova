@@ -269,7 +269,7 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
     sign = page.split('id="work"')[1]
     assert "What changed since the version in use" in sign and "Sharps bins.docx" in sign  # against the approved one (its file, by name)
     run_page = page  # the run's page is the record's
-    status = run_page.split('class="rec-status"', 1)[1].split('id="work"', 1)[0]  # the status and the workflow strip above the work, in words
+    status = run_page.split('class="wf-strip"', 1)[1].split('id="work"', 1)[0]  # the workflow strip above the work, in words
     # re-walk 3: the status carries no count of the times the record was walked ("Control a document, 5th time" after a few
     # revisions read like something had gone wrong); the time before is told beside the step, and which time is in History
     assert "3rd time" not in status and "Control a document" not in status and "pass 3" not in status

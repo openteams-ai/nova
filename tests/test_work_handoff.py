@@ -73,10 +73,13 @@ def test_the_record_page_offers_to_give_queued_work_and_the_queue_only_to_work_s
     app = App(hub, dev=True)
     item = queued(hub, ids)
     ref = hub.engine.run(item["run_id"])["record"]
-    page = get(app, app.record_href(ref))[2]
+    dialog = f'/items/{item["id"]}/take-over'                      # opened from the page's "…" menu
+    assert f'href="{dialog}?' in get(app, app.record_href(ref))[2]
+    page = get(app, dialog)[2]
     assert "Give it to" in page and '<select name="to" required>' in page and "Back to the queue" not in page
     hub.engine.take_over(hub.member("una"), item["id"], "Bo has the boat", to="bo")
-    held = get(app, app.record_href(ref))[2]
+    assert "Move it from Bo Zwicker to someone else…" in get(app, app.record_href(ref))[2]
+    held = get(app, dialog)[2]
     assert "Move from Bo Zwicker to" in held and "Back to the queue (anyone who can)" in held
 
 

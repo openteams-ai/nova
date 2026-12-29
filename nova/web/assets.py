@@ -129,8 +129,8 @@ unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+
 --series-1:#375bfa;--series-2:#319890;--series-3:#a78001;--series-4:#9547c0;--series-5:#00a148;--series-6:#e93f38;
 --series-7:#85858e;--series-8:#3d4956;--grid:#d4d4d7;
 --radius:10px;--radius-md:8px;--radius-sm:6px;--radius-xs:2px;--radius-pill:999px;
-/* the type scale: six sizes (see ``on_tokens`` at the end of this file) */
---fs-1:12px;--fs-2:14px;--fs-3:16px;--fs-4:20px;--fs-5:24px;--fs-6:32px;
+/* the type scale: seven sizes (see ``on_tokens`` at the end of this file); 28 is a record's title */
+--fs-1:12px;--fs-2:14px;--fs-3:16px;--fs-4:20px;--fs-5:24px;--fs-6:28px;--fs-7:32px;
 --font-sans:'Geist Variable',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
 --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 /* older names, kept so existing markup and the diagram keep working; they follow the tokens above */
@@ -3648,6 +3648,21 @@ function quickMoves(modal) {
   });
 }
 
+// A record's "…" menu closes on Escape (back on its button), on a press outside it, and when what it opens is a dialog: the
+// button then has the focus, so that closing the dialog comes back to it.
+function recordMenu() {
+  const menu = document.querySelector("details.rec-menu");
+  if (!menu) return;
+  const button = menu.querySelector("summary");
+  const shut = () => { menu.open = false; button.focus(); };
+  menu.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && menu.open) { ev.preventDefault(); shut(); } });
+  document.addEventListener("click", (ev) => {
+    if (!menu.open) return;
+    if (!menu.contains(ev.target)) menu.open = false;
+    else if (ev.target.closest("a[data-modal]")) shut();
+  }, true);
+}
+
 // A form in a dialog over the page, like Create in an issue tracker: a link marked data-modal loads its page and
 // shows that page's [data-modal-body] (or its main form) in a <dialog>. Sending stays in the dialog: a refusal is
 // shown there with what was typed kept; success goes where the server sends it. Without the script, links are pages.
@@ -4904,6 +4919,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".top form.search").forEach(searchSuggest);
   modal = formModal();
   quickMoves(modal);
+  recordMenu();
   wire(document);
   redrawOnSave();
   docFocus();
@@ -7496,8 +7512,7 @@ RECWORK_CSS = r"""
 .rw-scratch>summary{cursor:pointer}.rw-scratch progress{width:12em;vertical-align:middle;margin-right:8px}
 .rw-scratch .scratch-sec{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}.rw-scratch .scratch-sec>h4{margin:0 0 4px}
 .rw-scratch .scratch-text{border-left:3px solid var(--line-2);padding-left:12px;margin:4px 0 8px;overflow-wrap:anywhere}
-.rw-not>summary,.cancel-work>summary{cursor:pointer;color:var(--subtle);font-size:13px}
-.rw-not ul{margin:8px 0 0}
+.cancel-work>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .sign-move{border-left:3px solid var(--line-2);padding-left:12px}
 .wp-lifecycle{margin:0 0 12px}
 ol.timeline{list-style:none;padding:0;margin:0}
@@ -7645,8 +7660,7 @@ ol.wfs-stages{margin:12px 0}
 .wfs-end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
 .wfs-starts{display:flex;flex-wrap:wrap;gap:8px}
 .wfs-later{flex-basis:100%}.wfs-later p{margin:0}
-.rw-not{margin:0 0 12px}
-.wf-strip>.rw-not{flex-basis:100%;margin:0;padding-top:8px;border-top:1px solid var(--border)}
+
 .rw-starts,.rw-aside{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .rec-page{display:flex;flex-direction:column;gap:20px;margin:16px 0 28px}
 .rec-page>*{margin-top:0;margin-bottom:0}
@@ -7674,10 +7688,46 @@ dl.facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}dl.fact
 .rw-ends{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
 .page-comments.record-comments{max-width:none}.record-comments .c-new textarea{width:100%;box-sizing:border-box}
 details.menu-pop>ul form.inline{margin:0}details.menu-pop>ul .btn{border:0;background:none;padding:0;min-height:0;font-weight:400;color:var(--link,inherit);cursor:pointer}
-.pagehead .rec-status{min-height:0;font-size:var(--fs-2,14px)}
 @media (max-width:640px){.wf-strip{padding:8px 10px}.doc-frame{height:70vh;min-height:360px}.wfs-end{margin-left:0}}
 """
 CSS = CSS + RECPAGE_CSS
+
+# the top of a record's page (``record_head.py``), after the Nebari design system: its path, its title, the line under it and its menu
+RECHEAD_CSS = r"""
+.record .crumbs{margin:0 0 4px}.record .crumbs li{min-width:0;overflow-wrap:anywhere}
+.record .crumbs li+li::before{content:"\203A";content:"\203A" / "";padding:0 8px;color:var(--subtlest)}
+.record .crumbs a[aria-current=page]{color:var(--fg)}
+.record .pagehead{margin:0}.record .pagehead h1{margin:0;font-size:28px;line-height:36px;letter-spacing:-.2px}
+.rec-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin:4px 0 0}
+.rec-line .rl-name{font-weight:500}.rec-line .rl-k,.rl-rest dt{color:var(--subtle)}
+.rec-line .rec-status{display:contents}
+.rl-more>summary{list-style:none;cursor:pointer;color:var(--subtle);text-decoration:underline}.rl-more>summary::-webkit-details-marker{display:none}
+.rl-more>summary:hover{color:var(--fg)}.rl-more[open]{flex-basis:100%}
+.rl-rest{display:flex;flex-wrap:wrap;gap:4px 24px;margin:4px 0 0}.rl-rest>div{display:inline-flex;gap:4px;min-width:0}.rl-rest dd{margin:0;overflow-wrap:anywhere}
+.rec-alert{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0 0}
+.record .pagehead~.restriction{margin:12px 0 0}
+.record :is(.wf-strip,.rec-line,.rec-alert,.pagehead)+*{margin-top:16px}
+/* a badge is a pill in plain words; a state that needs nothing is plain text, on a record's page only */
+.record :is(.loz,.flag,.risk-low,.risk-medium,.risk-high,.flag-normal,.flag-abnormal,.flag-critical,.badge){padding:0 8px;border-radius:999px;font-weight:500;text-transform:none;letter-spacing:0}
+.record :is(.loz:not(.moved,.wait,.removed,.bad,.bold,.wfs *),.flag-normal){display:inline;padding:0;background:none;color:inherit;font-size:inherit;line-height:inherit;font-weight:400;vertical-align:baseline}
+.record :is(button.secondary,.btn.secondary,button:not([class])){background:var(--surface);color:var(--fg)}
+.record :is(button.secondary,.btn.secondary,button:not([class])):hover{background:var(--sunken)}
+details.rec-menu>ul{width:264px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--border),var(--shadow-overlay)}
+details.rec-menu ul{list-style:none;margin:0;padding:4px}details.rec-menu ul ul{padding:0}details.rec-menu ul li{margin:0;padding:0}
+.rec-menu li :is(a,.btn,button),details.rec-menu>ul .btn{display:block;width:100%;height:auto;min-height:0;margin:0;padding:6px 8px;border:0;border-radius:6px;
+background:none;box-shadow:none;color:var(--fg);font-size:14px;line-height:20px;font-weight:400;text-align:left;text-decoration:none;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.rec-menu li :is(a,.btn,button):is(:hover,:focus-visible){background:var(--neutral);color:var(--fg)}
+details.rec-menu ul li.menu-end{margin-top:4px;padding-top:4px;border-top:1px solid var(--border)}
+.rec-menu .menu-end :is(a,.btn,button),.rec-menu .menu-end :is(a,.btn,button):is(:hover,:focus-visible){color:var(--danger-fg)}
+/* its tabs: words 24 px apart over one thin line, the open one in the text's own colour over the brand's */
+.record nav.tabs{gap:0 24px;border-bottom-width:1px}.record nav.tabs a{padding:6px 0;margin-bottom:-1px}
+.record nav.tabs a[aria-current]{color:var(--fg);border-bottom-color:var(--brand)}
+.why-not li{padding:8px 0}.why-not li+li{border-top:1px solid var(--border)}
+@media (max-width:640px){.record .pagehead h1{font-size:24px;line-height:28px}
+.record .pagehead .actions:has(>:not(.rec-menu)){width:100%}.record .pagehead .actions>:not(.rec-menu){flex:1 1 0}
+.record .pagehead .actions :is(.btn,summary){min-height:44px}.rec-menu>summary{width:44px;padding-inline:0;justify-content:center}}
+"""
+CSS = CSS + RECHEAD_CSS
 
 STRUCTURE_CSS = """
 .st-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
@@ -8338,18 +8388,18 @@ JS = JS + SETTINGS_JS
 
 # ---- the tokens, once: type scale, radii and breakpoints
 # The style sheet is written in pieces, by many hands; this is the one place that holds it to the tokens (the type scale
-# --fs-1..6, the radii and ``BREAKPOINTS``), so a size or width written by hand lands on the nearest of them. A diagram's
+# --fs-1..7, the radii and ``BREAKPOINTS``), so a size or width written by hand lands on the nearest of them. A diagram's
 # text (SVG, drawn in the diagram's own units) keeps its size.
 import re  # noqa: E402
 
-TYPE_SCALE = (12, 14, 16, 20, 24, 32)
+TYPE_SCALE = (12, 14, 16, 20, 24, 28, 32)
 _RADII = {1: "xs", 2: "xs", 6: "sm", 7: "sm", 8: "md", 9: "pill", 10: "", 16: "pill", 999: "pill"}
 _SVG_PART = re.compile(r"^(?:text(?:[.:\[].*)?|\.(?:lc-\w+|st-svg|tl-tick|tl-band|tl-todaylabel|tl-name"
                        r"|vl-tick|vl-label)\b.*)$")
 
 
 def _scale_of(px: int) -> int:
-    """The step of the type scale (1..6) nearest a size; between two, the larger."""
+    """The step of the type scale (1..7) nearest a size; between two, the larger."""
     return 1 + min(range(len(TYPE_SCALE)), key=lambda i: (abs(TYPE_SCALE[i] - px), -TYPE_SCALE[i]))
 
 

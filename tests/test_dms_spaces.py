@@ -327,11 +327,13 @@ def test_the_way_up_from_a_folder_at_the_top_of_its_space_reaches_the_space(dms)
 
 
 def _crumb_texts(html):
+    if '<nav class="crumbs"' in html:                              # a record's own page: its path, by names, to its key
+        return re.findall(r">([^<>]+)</a>", html.split('<nav class="crumbs"', 1)[1].split("</nav>", 1)[0])
     bar = html.split('class="crumbs">', 1)[1].split("</div>", 1)[0]
     return [re.sub(r"<[^>]+>", "", c).strip() for c in bar.split('<span class="sep">/</span>')]
 
 
-def test_the_crumbs_of_every_record_in_a_space_go_records_then_the_space_with_no_type_list_between(dms, server):
+def test_the_path_of_every_record_in_a_space_starts_at_the_space_with_no_type_list_before_it(dms, server):
     hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
@@ -346,22 +348,24 @@ def test_the_crumbs_of_every_record_in_a_space_go_records_then_the_space_with_no
         code, html = call(server, "GET", f"/records/{kind}/{rec['id']}", tok)
         assert code == 200
         c = _crumb_texts(html)
-        assert c[0] == "Records" and "Crumb space" in c[1] and "Controlled documents" not in c and "Document folders" not in c, c
-        first[rec["id"]] = c[1]
-    assert len(set(first.values())) == 1, first
+        assert c[0] == "Crumb space" and c[-1] == hub.key_of(f"{kind}/{rec['id']}"), c
+        assert "Controlled documents" not in c and "Document folders" not in c, c
+        first[rec["id"]] = c
+    assert first[doc["id"]][1] == "Top folder" and len(first[loose["id"]]) == 2, first
     # the space's own page keeps its type list: its way up reaches no space
     code, html = call(server, "GET", f"/records/DocumentSpace/{space['id']}", tok)
-    assert _crumb_texts(html)[:2] == ["Records", hub.record_type("DocumentSpace").plural]
+    assert _crumb_texts(html) == [hub.record_type("DocumentSpace").plural, hub.key_of(sref)]
 
 
-def test_a_note_in_a_notebook_has_the_notebook_as_its_second_crumb_the_same_way(dms, server):
+def test_a_note_in_a_notebook_has_the_notebook_first_in_its_path_the_same_way(dms, server):
     hub = dms
     tok = token(hub, "rana")
     note = hub.records.search("Note", limit=1)[0]
     code, html = call(server, "GET", f"/records/Note/{note['id']}", tok)
     assert code == 200
     c = _crumb_texts(html)
-    assert c[0] == "Records" and c[1].startswith("NBK-") and hub.record_type("Note").plural not in c[:2], c
+    book = hub.ancestors(M(hub, "rana"), f"Note/{note['id']}")[0]
+    assert c[0] == hub.short_title(book) and not c[0].startswith("NBK-") and c[-1] == hub.key_of(f"Note/{note['id']}") and hub.record_type("Note").plural not in c, c
 
 
 def test_a_new_folders_in_folder_choices_are_its_owner_and_what_is_inside_it_never_another_spaces_or_a_templates(dms, server):
