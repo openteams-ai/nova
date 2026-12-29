@@ -11193,7 +11193,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return data  # a rank that cannot be split further: left unplaced, to be dragged
 
     def place(self, member: dict, ref: str, to: str, *, after: str | None = None, before: str | None = None, agreed: str | bool | None = None,
-              keep_listed: bool = False, alone: bool = False) -> dict:
+              keep_listed: bool = False, locked_out: bool = False) -> dict:
         """Move a record to another place it may be kept in (a space, a folder, or another record it may sit under, as its type says:
         ``places.moves_by_place``): ``to``, a reference ("Type/id"). Where a record is kept is not part of what it says, so a move
         changes only the record's place links, both of them: its owner is the place, and so is its parent, or none where the place
@@ -11206,7 +11206,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         To another space it goes with everything under it, and gets the key and the workflow of that space (``nova/move_space.py``). That
         is asked first: ``MoveAsks`` has the question, and nothing has moved. ``agreed``: the mark of the question that the person
         said yes to (True: from Nova's own code, which asks nobody). ``keep_listed``: the space it leaves goes on listing it.
-        ``alone``: everyone is locked out meanwhile (``move_locked_out``), so it may be more than one transaction holds.
+        ``locked_out``: everyone is, meanwhile (``move_locked_out``), so it may be more than one transaction holds.
 
         Its place among the records there (``nova/order.py``) is part of where it is kept: ``after`` (the record it is put under)
         and ``before`` (the one it is put above), either or both, put it between them, there or where it already is; whoever may
@@ -11235,11 +11235,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return self._put_in_order(member, rt, ref, before, target, above, below)
             if fixed:
                 raise Invalid(fixed)
-            self._place_at(member, rt, ref, before, target, above=above, below=below, agreed=agreed, keep_listed=keep_listed, alone=alone)
+            self._place_at(member, rt, ref, before, target, above=above, below=below, agreed=agreed, keep_listed=keep_listed, locked_out=locked_out)
             return self.face_of(member, self.records.read(rtype, rid))
 
     def _place_at(self, member: dict, rt, ref: str, before: dict, target: str, *, above: str | None = None, below: str | None = None,
-                  agreed: str | bool | None = None, keep_listed: bool = False, alone: bool = False, more: dict | None = None) -> None:
+                  agreed: str | bool | None = None, keep_listed: bool = False, locked_out: bool = False, more: dict | None = None) -> None:
         """``place``, in its transaction, once the record is read and may be written: ``target``, the place by reference. ``more``: what the
         event says beside the move (the import it came with)."""
         rtype, rid = ref.split("/", 1)
@@ -11271,7 +11271,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if going is None:
             self.track.append(member, "record.moved", ref, data=data)
         else:
-            self._moved_over(member, going, target, data, agreed=agreed, keep_listed=keep_listed, alone=alone)
+            self._moved_over(member, going, target, data, agreed=agreed, keep_listed=keep_listed, locked_out=locked_out)
 
     def _kept_in(self, rt, rec: dict, place: str) -> dict:
         """``rec`` as it is when it is kept in ``place``: it leaves what it sat under, whatever that was, and sits under the place if that is

@@ -435,18 +435,18 @@ class MoveSpaceMixin:
 
     # ------------------------------------------------------------------ the move itself
     def _moved_over(self, member: dict, mv: Moving, target: str, data: dict, *, agreed=None, keep_listed: bool = False,
-                    alone: bool = False) -> int:
+                    locked_out: bool = False) -> int:
         """The rest of a move, once the record is at ``target`` (``Hub.place``): the question, unless it was ``agreed`` to (its mark, or
-        True from Nova's own code), then what it says. ``data``: what the event says of the place. ``alone``: everyone is locked out.
+        True from Nova's own code), then what it says. ``data``: what the event says of the place. ``locked_out``: everyone is.
         The event."""
         from .hub import Invalid, MoveAsks
         self._given_there(member, mv)
         if not (mv.over or any(g.key or g.how for g in mv.going)):
             return self.track.append(member, "record.moved", mv.top.ref, data=data)
-        if self._too_many(mv) and not alone and not (member.get("kind") == "person" and self.is_policy_owner(member)):
+        if self._too_many(mv) and not locked_out and not (member.get("kind") == "person" and self.is_policy_owner(member)):
             raise Invalid(LOCKS_OUT)
         ask = self._move_question(member, mv, target)
-        if agreed is not True and agreed != ask["mark"] or ask["lock_out"] and not alone:
+        if agreed is not True and agreed != ask["mark"] or ask["lock_out"] and not locked_out:
             raise MoveAsks(ask)
         top, refs = mv.top, [g.ref for g in mv.going]
         spaces = {"spaces": {"from": mv.was and _ref(mv.was), "to": mv.now and _ref(mv.now)}} if mv.over else {}
@@ -691,7 +691,7 @@ class MoveSpaceMixin:
         with LockOut(self.db, self.engine.now().strftime("%H:%M"), begun, doing="Records are being moved to another space") as side:
             beside = type(self)(self.state_dir, database=side, authorizer=None if isinstance(self.authz, LocalAuthorizer) else self.authz)
             beside.alone_via = self.alone_via
-            out = beside.place(member, ref, to, agreed=agreed, keep_listed=keep_listed, alone=True)
+            out = beside.place(member, ref, to, agreed=agreed, keep_listed=keep_listed, locked_out=True)
         self.sync_modules()
         return out
 

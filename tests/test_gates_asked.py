@@ -449,7 +449,7 @@ def test_what_nova_does_by_itself_never_passes_a_gate_about_a_person(hub, way):
 WRITES = {
     ("nova/hub.py", "Hub.update_record"): "the one write that moves a record: it asks (require_gates)",
     ("nova/hub.py", "Hub.convert_record"): "an upgrade's, and change_kind's, which refuses another state",
-    ("nova/hub.py", "Hub.place"): "where a record is kept, not its state",
+    ("nova/hub.py", "Hub._place_at"): "where a record is kept, not its state",
     ("nova/hub.py", "Hub._give_code"): "the code of the record above, which had none: never its state",
     ("nova/hub.py", "Hub._parts_follow_scope"): "who may read it",
     ("nova/limits.py", "_write"): "which limits hold for it, beside the record",
@@ -473,6 +473,7 @@ WRITES = {
     ("nova/records.py", "LocalRecordStore.give_keys"): "its key",
     ("nova/records.py", "LocalRecordStore.update"): "what every write here goes through: its callers are in this list",
     ("nova/records.py", "LocalRecordStore.place"): "where a record is kept, not its state",
+    ("nova/records.py", "LocalRecordStore.moved_over"): "its key and which workflow it follows in the space it was moved to: never its state",
     ("nova/hub.py", "Hub._write_listed"): "its place in a list and the section it is in, a reference: never its state",
     ("nova/approved.py", "put_again"): "what Nova itself keeps in force (the standard permission specification), and leaves in force",
     ("nova/specifications.py", "_give"): "the specifications a space follows, references: never its state",
