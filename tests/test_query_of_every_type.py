@@ -74,6 +74,9 @@ def test_a_types_own_field_of_that_name_is_the_one_meant(hub):
          by="2026-12-01", due=40, finished="gloss")
     assert names(hub, "type = Order AND due > 39 AND finished = gloss") == ["Varnish"]
     assert "Varnish" in names(hub, "due < today") and "Varnish" in names(hub, "type in (Order, Chore) AND due < today")
+    offered = lambda src: [(i.put.strip(), i.note) for i in query_help.suggest(hub, una, src, len(src)).items]                 # noqa: E731
+    assert offered("type = Order AND du") == [("due", "Owed, number")]                       # once, as the type has it
+    assert offered("type in (Order, Chore) AND du") == [("due", "when it is due")] and offered("type = Order AND finished = gl")[0][0] == "gloss"
 
 
 def test_a_date_kept_from_the_reader_is_neither_asked_by_nor_shown(hub):

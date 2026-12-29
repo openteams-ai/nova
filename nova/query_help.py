@@ -178,8 +178,8 @@ def shared_fields(hub, member, types: list) -> list[dict]:
     per = [{f["name"]: f for f in listing.filterable(hub, member, rt)} for rt in types]
     for name, f in per[0].items():
         if all(name in p and (p[name]["type"], bool(p[name].get("list"))) == (f["type"], bool(f.get("list"))) for p in per) \
-                and query.NAME.fullmatch(name) and name.lower() not in query.KEYWORDS and name.lower() not in SAID \
-                and name.lower() not in query.NOT_YET:
+                and query.NAME.fullmatch(name) and name.lower() not in query.KEYWORDS and name.lower() not in query.NOT_YET \
+                and (name.lower() not in SAID or name in query.OWN_FIRST):   # (their own field so named is the one a query means)
             out.append(f)
     return out
 
