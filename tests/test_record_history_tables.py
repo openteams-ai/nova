@@ -52,6 +52,7 @@ def test_a_table_is_told_a_row_a_line_and_a_change_that_empties_it_has_no_end_va
     firm.update_record(lee, trip, {"legs": [{"title": "Day two", "days": 3}]})
     firm.update_record(lee, trip, {"legs": []})
     page = call(web, "GET", f"/records/{trip}?tab=history&order=oldest", token(firm, "lee"))[1]
+    page = re.sub(r'<tbody class="hist-group hist-now">.*?</tbody>', "", page, flags=re.S)   # the work an agent has now is on top: no change yet
     label = firm.record_type("Trip").field("legs")["label"]
     changes = [(r[2].removesuffix(" Compare versions"), r[3], r[4]) for r in _cells(page)]
     lines = [re.findall(r'<div class="diff-line">(.*?)</div>', c) for c in re.findall(r'<td class="hist-after">(.*?)</td>', page, re.S)]
