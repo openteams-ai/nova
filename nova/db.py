@@ -147,7 +147,8 @@ SHAPES = {
     "hosted_listings": ('"agent_id|spec"', "agent_id spec provider region version author approved_by approved_at files"),
     # custom agents on chosen documents (removed with Nova's own chat; what they left stays here, shown by nothing): one
     # document per version of an agent's instructions and sources. ``source_docs`` and ``source_passages`` are the index
-    # of a workflow step's documents (nova/sources.py), rebuilt by content hash
+    # of a workflow step's documents (nova/sources.py), rebuilt by content hash; a file agents are given only in part has a second
+    # row, "...~agent", made of that part (nova/agent_reads.py)
     "agent_source_versions": ('"agent_id@version"', "agent_id version status name title instructions sources "
                                                     "talk_roles model sponsor source author note created_at "
                                                     "approved_by approved_at based_on"),

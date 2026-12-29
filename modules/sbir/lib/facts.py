@@ -12,6 +12,10 @@ The workbook's tabs are the organization's own. This module knows five of them b
   backing row given, or whose backing column cannot be found, is left out; one that rests on a Verify paper row is marked);
 * Read Me, the workbook's own rules for citing and what never to say, whole, taken from the workbook and never copied here.
 
+What the two filtered tabs leave out is one answer, asked twice: :func:`past_rows` and :func:`claim_rows` say which rows may be given, for the
+chunk here and for whatever an agent finds or reads in the workbook itself (:func:`agent_part`, the module's ``AGENT_READS``). A person
+finds and reads the whole workbook.
+
 The company's own words, not words from outside, so nothing here is framed as untrusted. Each tab is held to a cap, and what
 does not fit is said (the search over the documents still finds it): of the two tabs that are filtered, each row left out for
 room is named, so a row that is withheld is never taken for one of them. ``names`` lists the facts of the two short tabs.
@@ -95,42 +99,65 @@ def whole(tables, sheet, cap, unknown: bool = False) -> str:
     return _held(lines, cap)
 
 
-def past_performance(tables) -> tuple[str, set, set]:
-    """``(text, ids given, ids marked verify paper)``: the rows the verification status lets through, the marked ones with the mark."""
+def past_rows(tables) -> list[tuple[int, bool]]:
+    """The past performance rows an agent may have, by their place in the tab, each with whether it is one to check against the paper."""
     t = _table(tables, PAST)
     col = _column(t, "verif") if t else None
-    if not t or not col:
-        return "", set(), set()
-    lines, called, ids, marked = [], [], set(), set()
-    for r in t["rows"]:
-        status = _f(r.get(col))
-        if status not in (VERIFIED, VERIFY_PAPER):   # Gap, Unverified, empty or anything unforeseen: never given
-            continue
-        key = _f(r.get(t["headers"][0]))
-        ids.add(key)
-        if status == VERIFY_PAPER:
-            marked.add(key)
-        lines.append(_line(t, r).replace("- ", "- " + (MARK if status == VERIFY_PAPER else ""), 1))
-        called.append(_name(t, r, status == VERIFY_PAPER))
-    return _held(lines, CAPS[PAST], called), ids, marked
+    status = [_f(r.get(col)) for r in t["rows"]] if t and col else []
+    return [(i, s == VERIFY_PAPER) for i, s in enumerate(status) if s in (VERIFIED, VERIFY_PAPER)]   # not Gap, Unverified, empty or anything unforeseen
 
 
-def capability(tables, ids: set, marked: set) -> str:
-    t = _table(tables, CAPABILITY)
+def _ids(tables) -> tuple[set, set]:
+    """What the rows of :func:`past_rows` are called (their first column), and which of them are to be checked against the paper."""
+    t, rows = _table(tables, PAST), past_rows(tables)
+    key = {i: _f(t["rows"][i].get(t["headers"][0])) for i, _ in rows}
+    return set(key.values()), {key[i] for i, paper in rows if paper}
+
+
+def claim_rows(tables) -> tuple[str | None, list[tuple[int, str, bool]]]:
+    """The backing column of the capability statements, and the claims an agent may have: each by its place in the tab, the past
+    performance rows behind it that may be given, and whether one of those is to be checked against the paper."""
+    t, (ids, marked) = _table(tables, CAPABILITY), _ids(tables)
     col = _column(t, "past performance") or _column(t, "backing") if t else None
-    if not t or not col:
-        return ""
-    lines, called = [], []
-    for r in t["rows"]:
+    out = []
+    for i, r in enumerate(t["rows"] if t and col else []):
         refs = [" ".join(p.split()) for p in re.split(r"[,;\n/]+", r.get(col, "")) if p.strip()]
-        given = [x for x in refs if _f(x) in ids]
-        if not given:
-            continue
-        shown = ", ".join(given)
-        line, paper = _line(t, r, {col: shown}), any(_f(x) in marked for x in given)
-        lines.append(line.replace("- ", "- " + (MARK if paper else ""), 1))
-        called.append(_name(t, r, paper))
-    return _held(lines, CAPS[CAPABILITY], called)
+        if given := [x for x in refs if _f(x) in ids]:
+            out.append((i, ", ".join(given), any(_f(x) in marked for x in given)))
+    return col, out
+
+
+def past_performance(tables) -> str:
+    """The rows the verification status lets through, those to check against the paper with the mark."""
+    t = _table(tables, PAST)
+    rows = [(t["rows"][i], paper) for i, paper in past_rows(tables)]
+    return _held([_line(t, r).replace("- ", "- " + (MARK if paper else ""), 1) for r, paper in rows], CAPS[PAST],
+                 [_name(t, r, paper) for r, paper in rows])
+
+
+def capability(tables) -> str:
+    t, (col, claims) = _table(tables, CAPABILITY), claim_rows(tables)
+    rows = [(t["rows"][i], shown, paper) for i, shown, paper in claims]
+    return _held([_line(t, r, {col: shown}).replace("- ", "- " + (MARK if paper else ""), 1) for r, shown, paper in rows], CAPS[CAPABILITY],
+                 [_name(t, r, paper) for r, _, paper in rows])
+
+
+def agent_part(hub, record, file, data) -> dict | None:
+    """``AGENT_READS["sbir.bid-workbook"]``: of the bid workbook, whatever an agent searches or reads it with, the header and the rows
+    of the two filtered tabs that a chunk may be given, a claim with the past performance rows that may be given; every other tab
+    whole. A workbook that cannot be read as tables raises, and none of it is given."""
+    lib = _dms(hub)
+    if not lib.facts.is_workbook(hub, record):
+        return None
+    tables = lib.xlsx_write.read_tables(data(), numbered=True)
+    out = {t["sheet"]: {} for t in tables if _f(t["sheet"]) in (_f(PAST), _f(CAPABILITY))}
+    t = _table(tables, PAST)
+    if t:
+        out[t["sheet"]] = {1: {}, **{t["numbers"][i]: {} for i, _ in past_rows(tables)}}
+    t, (col, claims) = _table(tables, CAPABILITY), claim_rows(tables)
+    if t:
+        out[t["sheet"]] = {1: {}, **{t["numbers"][i]: {t["columns"][col]: shown} for i, shown, _ in claims}}
+    return out
 
 
 def rules(tables) -> str:
@@ -160,7 +187,6 @@ def provide(engine, run, step, member) -> dict:
         tables = lib.xlsx_write.read_tables(found["data"])
     except (ValueError, OSError, KeyError) as e:
         return {"found": False, "problem": f"The facts workbook {found['key']} could not be read: {str(e)[:200].rstrip('.')}."}
-    past, ids, marked = past_performance(tables)
     return {"found": True, "key": found["key"], "revision": found.get("revision"), "names": names(tables),
             "profile": whole(tables, PROFILE, CAPS[PROFILE]), "compliance": whole(tables, COMPLIANCE, CAPS[COMPLIANCE], unknown=True),
-            "past_performance": past, "capability_statements": capability(tables, ids, marked), "rules": rules(tables), "note": NOTE}
+            "past_performance": past_performance(tables), "capability_statements": capability(tables), "rules": rules(tables), "note": NOTE}

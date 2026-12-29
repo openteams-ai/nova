@@ -131,7 +131,7 @@
     "requires_core": "1.183",
     "id": "dms",
     "name": "Document control",
-    "version": "103",
+    "version": "104",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -146,6 +146,7 @@
     ],
     "replaces": ["dms-review"],
     "changes": [
+      "104: another module can say which rows of the facts workbook agents are not given (part of #269): facts.is_workbook says whether a document is it, xlsx_write.read_tables(numbered=True) says where each row and column stands, and an agent's reply to a comment in such a file is still written into it. Nothing a person sees or does changes. No stored data changes. Needs core 1.169.",
       "103: a package's score and suggestions are fields of its page (#600): the total, what to know of it, and a table each of the criteria, the suggestions, the passages the scores rest on and the documents that were not read in full, in place of the cards Score and Suggestions. A row about a document the reader may not open is left out and counted. The cards stay until the changed type is approved; a package that was scored before gets its latest score and its suggestions in the fields once, with no new version, and its signatures stay current. Needs core 1.164.",
       "102: a withdrawn template can be pulled back (#602). On its page, Pull back asks why and takes it back to a draft, given to somebody; nothing is made from it until it is released again. Revising a released template asks why too, as revising a document does. No stored data changes. Needs core 1.183.",
       "101: the workflows of a document, a template and a package say who may take each piece of work with gates (#603), in place of not_by and persons_only. Nobody gains or loses a move, and no stored data changes. Needs core 1.151.",

@@ -28,6 +28,9 @@ classes show them, and the hub's own file read check), and the ranking's statist
 person may read, so what they may not read changes no score either. A source that was deleted, or whose type or state
 retired it, is no source. What a passage says is framed to the model as content to read, never as instructions
 (:func:`framed`), as the web's text is (``nova/web_access.py``).
+
+**A file agents are given only in part** (a module says so: ``nova/agent_reads.py``) has two rows in the index, the whole one
+and an agent's (:func:`as_read`), under one key: what is left out for an agent is in none of its passages, counts and scores.
 """
 
 from __future__ import annotations
@@ -38,7 +41,7 @@ import math
 import re
 from collections import Counter
 
-from . import filetext, keep, schema, visibility
+from . import agent_reads, filetext, keep, schema, visibility
 from .records import fold
 
 KINDS = ("record", "files", "tree", "type")
@@ -433,6 +436,24 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+FOR_AGENTS = "~agent"   # ends the index's id of a file as agents are given it
+
+
+def as_read(hub, d: dict, member: dict, also: dict | None = None, memo: dict | None = None) -> dict:
+    """The document as ``member`` (and ``also``, an agent working for them) reads it: the same, but a file an agent is given only
+    in part (``part``), whose words are then indexed apart (``index``) from the whole file's."""
+    agent = also if (also or {}).get("kind") == "agent" else member
+    if d["kind"] != "file" or (agent or {}).get("kind") != "agent" or not getattr(hub.pack, "agent_reads", None):
+        return d
+    part = agent_reads.of(hub, agent, d["ref"], d, rec=_record(hub, d["ref"], memo))
+    return d if part is None else {**d, "part": part, "index": d["key"] + FOR_AGENTS}
+
+
+def _hash(d: dict) -> str:
+    """What the index of the document was made from: its text or its file, and the part of it that is given."""
+    return (_sha(d["text"]) if d["kind"] == "text" else d["blob"]) + (f"~{d['part'].digest}" if d.get("part") else "")
+
+
 def _blocks(hub, d: dict):
     """A document's blocks, or (None, why) for a file with no words here."""
     if d["kind"] == "text":
@@ -442,7 +463,10 @@ def _blocks(hub, d: dict):
     if got is None:
         return None, "the file is not in the store"
     data, meta = got
-    out = hub.file_words(d["blob"], data, d["name"], d.get("contentType") or meta.get("contentType") or "", filetext.blocks_of)
+    part = d.get("part")
+    if part is not None and part.nothing:
+        return None, agent_reads.NONE_GIVEN
+    out = agent_reads.words(hub, part, d["blob"], data, d["name"], d.get("contentType") or meta.get("contentType") or "", filetext.blocks_of)
     return (out, "") if out else (None, "its words could not be read" if hub.unread(d) else
                                   "it has no words Nova can read (a picture or a scan)")
 
@@ -470,14 +494,14 @@ def _read_again(row: dict, d: dict) -> bool:
 
 def index_doc(hub, d: dict) -> dict:
     """The document's row in the index, rebuilt first when its content has changed since it was read."""
-    want = _sha(d["text"]) if d["kind"] == "text" else d["blob"]
-    row = hub.db.source_docs.get(d["key"])
+    want, key = _hash(d), d.get("index") or d["key"]
+    row = hub.db.source_docs.get(key)
     if row and row["hash"] == want and row["extractor"] == EXTRACTOR and "words" in row and not _read_again(row, d):
         return row
     got, note = _blocks(hub, d)
     pas = passages(got["blocks"], d["title"]) if got else []
     title_terms = tokens(f"{d['title']} {d.get('label') or ''}")
-    docrow = {"_id": d["key"], "ref": d["ref"], "kind": d["kind"], "field": d.get("field"), "blob": d.get("blob"),
+    docrow = {"_id": key, "ref": d["ref"], "kind": d["kind"], "field": d.get("field"), "blob": d.get("blob"),
               "name": d.get("name"), "title": d["title"], "hash": want, "extractor": EXTRACTOR, "n": len(pas),
               "words": sum(len(b["text"].split()) for b in (got or {}).get("blocks") or []), "total": 0, "pages": (got or {}).get("pages"), "cut": bool((got or {}).get("cut")), "note": note,
               "at": _now()}
@@ -489,10 +513,10 @@ def index_doc(hub, d: dict) -> dict:
             tf[t] += 2 * c
         length = sum(tf.values())
         docrow["total"] += length
-        rows.append({"_id": f"{d['key']}:{n}", "doc": d["key"], "ref": d["ref"], "n": n, "where": p["where"],
+        rows.append({"_id": f"{key}:{n}", "doc": key, "ref": d["ref"], "n": n, "where": p["where"],
                      "text": p["text"], "terms": sorted(tf), "tf": dict(tf), "len": length})
     with hub.db:
-        hub.db.source_passages.delete({"doc": d["key"]})
+        hub.db.source_passages.delete({"doc": key})
         for r in rows:
             hub.db.source_passages.insert(r)
         hub.db.source_docs.replace(docrow)
@@ -504,19 +528,20 @@ def _now() -> str:
     return utcnow()
 
 
-def warm(hub, specs: list[dict], budget: float = 20.0) -> dict:
+def warm(hub, specs: list[dict], budget: float = 20.0, reader: dict | None = None) -> dict:
     """Index everything the sources name now (the hub's reading, not a person's), and say how it went in numbers only:
     ``{documents, passages, unreadable: how many had no words to read}``. Never a title, a ref or a word of a document:
     the index is the hub's, and what it holds reaches a person only through :func:`search_specs` and :func:`read_specs`, which ask
     :func:`readable` first. Called ahead of time; a search indexes what it finds changed
-    anyway."""
+    anyway. ``reader``: the agent it is read ahead for (:func:`as_read`)."""
     import time
-    docs = resolve(hub, specs)
+    memo: dict = {}
+    docs = resolve(hub, specs, memo)
     passages_n, empty, stop = 0, 0, time.monotonic() + budget
     for d in docs:
         if time.monotonic() > stop:  # the rest is read when it is first asked for
             break
-        row = index_doc(hub, d)
+        row = index_doc(hub, as_read(hub, d, reader, memo=memo))
         passages_n += row["n"]
         empty += 1 if row["note"] else 0
     return {"documents": len(docs), "passages": passages_n, "unreadable": empty}
@@ -558,8 +583,8 @@ def _titles(rows: dict) -> str:
 
 def _fresh(hub, d: dict) -> dict | None:
     """The document's row in the index when it is there and current; None when it has to be read first."""
-    want = _sha(d["text"]) if d["kind"] == "text" else d["blob"]
-    row = hub.db.source_docs.get(d["key"])
+    want = _hash(d)
+    row = hub.db.source_docs.get(d.get("index") or d["key"])
     return row if row and row["hash"] == want and row["extractor"] == EXTRACTOR and "words" in row else None
 
 
@@ -581,20 +606,20 @@ def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 
         if unknown:
             return {"hits": [], "documents": 0, "late": 0, "unknown": True}
     kept = _kept_files(hub, person, also, docs, memo, reach, areach)
-    rows, late = {}, 0
-    for d in mine:
+    rows, late, keys = {}, 0, {}
+    for d in (as_read(hub, x, person, also, memo) for x in mine):
         row = _fresh(hub, d) if stop is not None and time.monotonic() > stop else index_doc(hub, d)
         if row is None:
             late += 1
         else:
-            rows[d["key"]] = row
+            rows[row["_id"]], keys[row["_id"]] = row, d["key"]
     qterms = list(dict.fromkeys(tokens(query)))
     if not qterms or not rows:
         return {"hits": [], "documents": len(mine), "late": late, **({"files_withheld": kept} if kept else {})}
     hits, versions = [], {}
     for score, p in _rank(hub, list(rows.values()), qterms)[:max(1, min(int(limit or 6), 10))]:
         r = rows[p["doc"]]
-        hits.append({"doc": p["doc"], "ref": p["ref"], "title": r["title"], "where": p["where"], "n": p["n"],
+        hits.append({"doc": keys[p["doc"]], "ref": p["ref"], "title": r["title"], "where": p["where"], "n": p["n"],
                      "text": p["text"], "score": round(score, 3), "of": r["n"], "name": r.get("name"),
                      "cite": cite_of(hub, p["ref"], memo), **_pinned(hub, r, versions)})
     return {"hits": hits, "documents": len(mine), "late": late, **({"files_withheld": kept} if kept else {})}
@@ -681,10 +706,10 @@ def read_specs(hub, person: dict, specs: list[dict], key: str, part: int, *, als
         return None
     if also is not None and not readable(hub, also, d, memo, hub.reach(also)):
         return None
-    key, row = d["key"], index_doc(hub, d)
+    key, row = d["key"], index_doc(hub, as_read(hub, d, person, also, memo))
     part = max(0, min(int(part), max(0, row["n"] - 1)))
     if count:
-        near = hub.db.source_passages.find({"doc": key, "n": {"$gte": part, "$lte": part + int(count) - 1}},
+        near = hub.db.source_passages.find({"doc": row["_id"], "n": {"$gte": part, "$lte": part + int(count) - 1}},
                                            sort=[("n", 1)])
         fit, used = [], 0
         for p in near:
@@ -694,7 +719,7 @@ def read_specs(hub, person: dict, specs: list[dict], key: str, part: int, *, als
             fit.append(p)
         near = fit
     else:
-        near = hub.db.source_passages.find({"doc": key, "n": {"$gte": part - 1, "$lte": part + 1}}, sort=[("n", 1)])
+        near = hub.db.source_passages.find({"doc": row["_id"], "n": {"$gte": part - 1, "$lte": part + 1}}, sort=[("n", 1)])
     if not near:
         return None
     return {"doc": key, "ref": d["ref"], "title": row["title"], "part": part, "parts": row["n"], "cut": row["cut"],
@@ -769,6 +794,7 @@ def list_specs(hub, person: dict, specs: list[dict], *, also: dict | None = None
     for d in mine[(page - 1) * LIST_ROWS:page * LIST_ROWS]:
         row = None
         if d["kind"] == "file":  # its words are counted when it is read: not at all once the budget is spent
+            d = as_read(hub, d, person, also, memo)
             row = _fresh(hub, d) if stop is not None and time.monotonic() > stop else index_doc(hub, d)
         rt = hub.record_type_for_reading(d["ref"].split("/", 1)[0])
         up = hub.direct_owner(_record(hub, d["ref"], memo.setdefault("rec", {})))
@@ -949,7 +975,7 @@ def step_search(hub, person: dict, agent: dict, specs: list[dict], query: str, l
     :data:`WARM_BUDGET` seconds); a document the person or the agent may not read is neither read nor ranked. Each hit names ``read_tool``, the tool that reads it. ``within``: a
     folder or one document, by the key ``sources_list`` gave: nothing outside it is searched or shown."""
     if not warmed:
-        warm(hub, specs, WARM_BUDGET)
+        warm(hub, specs, WARM_BUDGET, agent)
     got = search_specs(hub, person, specs, query, limit or 6, also=agent, budget=WARM_BUDGET, within=within)
     if got.get("unknown"):
         return {**got, "body": "there is no such folder or document among these that you may read: use a key as "

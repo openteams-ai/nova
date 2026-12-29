@@ -14,9 +14,10 @@
     "requires_core": "1.218",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "21",
+    "version": "22",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "22: no agent finds the past performance rows of the bid workbook that it is not given (part of #269). A row whose verification status is neither Verified nor Verify paper (Gap, Unverified, none), and a capability claim that rests on no other row, are left out of whatever an agent searches or reads in that workbook, with no count, place or row number that tells of them; before, only what the analyst was handed left them out. A workbook that cannot be read as tables is not shown to agents at all, no agent edits the workbook, and none is handed the file itself. A person finds, reads and edits all of it as before. No stored data changes. Needs core 1.169 and dms 104.",
       "21: a submission's score is on its tab Submission, and its criteria, its suggestions, the passages the scores rest on and the documents not read in full are on the tab Agent review (#600), as document control 103 keeps them. The cards Score and Suggestions go once this type is approved. Whoever may read a batch and not one of its submissions still has that topic in the batch, with no word of the submission. Approve dms 103 first. No work, move or right changes. Needs core 1.218.",
       "20: a submission's page says less (#600). The card Ready in time? names only the fields still to fill, a document over its page limit, and the price where a workbook has one; it isn't there when it has nothing to say, or before there are documents. The closing date, the signatures and the score are on the page beside it, and all six stay on What is still open in each submission. Its fields are on tabs of its page: Submission, Topic, Agent review, Agency and More, each there once it has something to say. An organization that added a field of its own to a submission gives it a place on the type's view screen as it approves the change. No work, move, right or stored data changes. Needs core 1.163.",
       "19: a submission that was withdrawn before it went to the agency can be pulled back (#602). On its page, Pull back asks why and hands it to the SME again, with its documents as they were; it is not researched or filled over. One withdrawn while it waited for a template has no documents, and one withdrawn after it was submitted stays withdrawn. No stored data changes. Needs core 1.183.",
@@ -40,7 +41,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=103"],
+    "requires": ["dms>=104"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {

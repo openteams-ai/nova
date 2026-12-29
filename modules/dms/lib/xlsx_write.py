@@ -309,12 +309,13 @@ def _table_text(book, sh, row: int, col: int) -> str:
 
 
 def read_tables(data: bytes, *, sheets: int = TABLE_SHEETS, rows: int = TABLE_ROWS, columns: int = TABLE_COLUMNS,
-                cells: int = TABLE_CELLS) -> list[dict]:
+                cells: int = TABLE_CELLS, numbered: bool = False) -> list[dict]:
     """Every sheet of a workbook as a table, in the workbook's order: ``{"sheet": its name, "headers": [the words of its first
     row, in column order, a header repeated read once at its first column], "rows": [{header: the cell's text}, ...]}``. A row
     is one record for each later row that has any text under a header, in order (a row with none is skipped); a cell's text is
     as :func:`read_rows` gives it, except that a number in a date's format is the date, ``2027-01-31``. A sheet with a header row
-    and no more has no rows; a sheet with nothing in it has no headers. Formulas are not evaluated.
+    and no more has no rows; a sheet with nothing in it has no headers. Formulas are not evaluated. ``numbered``: each table also
+    says where it is on the sheet, ``numbers`` (the row number of each of ``rows``) and ``columns`` (``{header: column number}``).
 
     A workbook past ``sheets``, ``rows`` (under the header row), ``columns`` or ``cells`` (every cell that holds something) is
     refused in words, never read in part. A ValueError in words (an :class:`office_flip.OfficeError` for a file that is no
@@ -339,10 +340,12 @@ def read_tables(data: bytes, *, sheets: int = TABLE_SHEETS, rows: int = TABLE_RO
             h = " ".join(_table_text(book, sh, 1, c).split())
             if h and h.casefold() not in {x.casefold() for x in heads.values()}:
                 heads[c] = h
-        records = []
+        records, numbers = [], []
         for r in sorted({r for r, _ in full if r > 1}):
             record = {h: _table_text(book, sh, r, c) for c, h in heads.items()}
             if any(record.values()):
                 records.append(record)
-        out.append({"sheet": name, "headers": list(heads.values()), "rows": records})
+                numbers.append(r)
+        out.append({"sheet": name, "headers": list(heads.values()), "rows": records,
+                    **({"numbers": numbers, "columns": {h: c for c, h in heads.items()}} if numbered else {})})
     return out
