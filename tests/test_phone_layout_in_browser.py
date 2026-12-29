@@ -192,3 +192,12 @@ def test_on_a_phone_the_cards_of_a_board_on_a_record_s_tab_stand_apart(hub):
     assert max(map(len, got)) >= 3, got   # its head and two cards at least
     for col in got:
         assert all(below[0] >= above[1] for above, below in zip(col, col[1:])), got
+
+
+def test_the_shade_at_a_table_s_edge_is_the_ground_it_stands_on():
+    boxes = "".join(f'<div class="{c}"><div class="tablewrap"><table><tr><td>One</table></div></div>' for c in ("card", "dash-cell", "dz-w"))
+    page = f'<!doctype html><html data-theme="dark"><meta charset=utf-8><link rel="stylesheet" href="/static/app.css"><body><main>{boxes}</main></body></html>'
+    got = _measure(page, 390, """const probe = document.body.appendChild(document.createElement('i'));
+return [...document.querySelectorAll('.tablewrap')].map(t => { probe.style.color = getComputedStyle(t).getPropertyValue('--cover');
+  return [t.parentElement.className, getComputedStyle(probe).color, getComputedStyle(t.parentElement).backgroundColor]; });""")
+    assert len(got) == 3 and all(cover == ground for _, cover, ground in got), got

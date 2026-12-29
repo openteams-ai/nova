@@ -382,7 +382,7 @@ background:linear-gradient(to right,var(--cover) 30%,transparent) left center/40
 linear-gradient(to left,var(--cover) 30%,transparent) right center/40px 100% no-repeat local,
 radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.35),transparent) left center/12px 100% no-repeat scroll,
 radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.35),transparent) right center/12px 100% no-repeat scroll}
-.card .tablewrap,.dash-cell .tablewrap,.details .tablewrap{--cover:var(--raised)}
+.card .tablewrap,.dash-cell .tablewrap,.details .tablewrap,.dz-w .tablewrap{--cover:var(--raised)}
 .tablewrap::-webkit-scrollbar{height:8px}.tablewrap::-webkit-scrollbar-thumb{background:var(--control-border);border-radius:var(--radius-sm)}
 @media print{.tablewrap{background:none;overflow:visible}}
 .obsolete-mark{display:none}
