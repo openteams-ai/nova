@@ -11,7 +11,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import schema, visibility
+from .. import decimals, schema, visibility
 
 e = html.escape
 SHOWN = 200   # how many rows are drawn under one record
@@ -79,16 +79,27 @@ class UnderPages:
             f'Add {e(schema.a_an(self._lower(hub.record_type(t).label)))} under this one</a>' for t in kinds) + "</div>") if kinds else ""
 
     def _how_far_html(self, under) -> str:
-        """How far the work under the record is: a bar, and in words what it shows. Nothing where nothing under it is work."""
+        """How far the work under the record is: a bar, and in words what it shows; then what its type has added up. Nothing where
+        nothing under it is work, or has the value."""
         if under.progress is None:
             return "<p class='muted'>There is too much under this to say how far it is.</p>"
-        n, total = under.progress, under.total
+        n, total, sums = under.progress, under.total, self._totals_html(under)
         if not total:
-            return ""
+            return sums
         bar = "".join(f'<i class="{k}" style="flex-grow:{n[k]}"></i>' for k in ("done", "doing", "todo") if n[k])
         words = [f"<b>{n['done']} of {total} done</b>", *(f"{n[k]} {schema.PROGRESS[k].lower()}" for k in ("doing", "todo") if n[k]),
                  *(["at every level"] if under.deep else [])]
-        return (f'<p class="under-far"><span class="under-bar" aria-hidden="true">{bar}</span><span>{", ".join(words)}</span></p>')
+        return (f'<p class="under-far"><span class="under-bar" aria-hidden="true">{bar}</span><span>{", ".join(words)}</span></p>') + sums
+
+    @staticmethod
+    def _totals_html(under) -> str:
+        """What the record's type has added up over all of it: "Estimate 12.5 h", and that a part is left out for this reader."""
+        def words(unit, v) -> str:
+            return str(v) if unit is None else f"{decimals.words(v, unit)} {unit}".strip()
+        said = [f"<span>{e(x['label'])} <b>{e(', '.join(words(u, v) for u, v in sorted(x['values'].items(), key=lambda kv: kv[0] or '')) or 'not shown')}"
+                f"</b>{' without what is kept from you' if x['partial'] and x['values'] else ''}</span>"
+                for x in under.totals if x["values"] or x["partial"]]
+        return f'<p class="under-far under-totals">{"".join(said)}</p>' if said else ""
 
     def _under_table(self, me, ref: str, under, lists: dict, open_: set, query: dict, back: str) -> str:
         """The rows, those of an open one right after it."""

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.183"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.188"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -218,6 +218,7 @@ CORE_CONTRACT = "1.183"  # 1.1: a decimal field (exact text) and a table field (
 # 1.175: a space is set up by specifications (``nova/specifications.py``, #577), records that spaces share: a kind is a row of ``specifications.KINDS`` and a required reference field on a type of spaces that points at it. Nova makes the kind's type then, brings one of it, ``standard``, and gives that to each space that names none. ``specifications.followed(hub, kind, rec)`` says which one holds for a space or for a record kept in one (the kind's default for a record in no space), ``says`` what it says now. It counts once a policy owner approved it, as a drawing does (``nova/approved.py``, the one way for a definition that is a record: ``lifecycle``, ``keep_type``, ``in_force``). Code that makes a space gives it ``Hub.space_defaults(type)``.
 # 1.182: a view asks whether the work on a record is finished (``record is open``, ``record is finished``, #602), of one type or of any, by the marks of the workflow each record follows (``finished.Finished``). ``add_state`` and ``set_state`` of the setup tools take ``terminal``. Work given to someone is "In progress with you" while the work on its record has begun and isn't finished (``RecordType.progress``), whatever its state's colour.
 # 1.183: a finished record can be pulled back (#602): an edge of a workflow out of a state marked ``terminal`` that holds no work, to one that is not, is a move someone makes by hand (``shape["pull_backs"]``, ``RecordType.pulls_back``). It takes no ``when``, ``do`` or ``main``, may carry ``gates``, always asks why, and the work begins again where it lands. Any other move out of a finished state asks why too. ``event.pulled_back`` of ``record.transitioned`` says it was one. Whoever sent a record on may take it back until the next person has acted on it (``Hub.take_back``, ``event.taken_back``).
+# 1.188: a record type's ``totals`` (``[{"label", "measure"}]``, #551): what its page adds up over every record under it, at every level: ``sum()``, ``min()`` or ``max()`` of the field of that name in whatever types have it.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

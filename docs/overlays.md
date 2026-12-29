@@ -1220,6 +1220,18 @@ states, or with none in which the work is done (mark one `terminal`), isn't coun
 
 The assignee is changed from the row, by whoever may change it on the record's own page. The page comes back as it was open.
 
+`totals` on the type adds something up over every record under it, at every level, and says it under the bar:
+
+```json
+"totals": [
+  {"label": "Estimate", "measure": "sum(estimate)"},
+  {"label": "Last due", "measure": "max(due)"}
+]
+```
+
+A measure is `sum`, `min` or `max` of the field of that name, in whatever types under it have one: a number, or for `min` and `max` also
+a date. Numbers of different units are given side by side. A total that no record under it has a value for isn't shown.
+
 A reader sees what they may open. The page says when some is left out, and not how much.
 
 ### What a tree's page offers to add

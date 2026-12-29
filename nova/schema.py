@@ -146,6 +146,9 @@ answer that becomes a record, an engine calling the API.
                                   #   none loses nothing: every record has an assignee, kept by the core
     due = "due"                   # a date or datetime field of one value: when a record is due (a date: by the end of that
                                   #   day). Past it, it is urgent to whoever has it until it is finished (nova/given.py)
+    totals = [{ label = "Estimate", measure = "sum(estimate)" }]   # what its page adds up over every record under it, at every
+                                  #   level (nova/under.py): sum(), min() or max() of the field of that name in whatever types
+                                  #   have it, a number, or for min() and max() a date
     change_kind_by = { fields = ["keeper"], roles = ["admin"] }   # only a member named in one of these member fields
                                   #   (as the record stands) or holding one of these roles changes a record's kind
                                   #   (``Hub.change_kind``, to another kind of its family with the same lifecycle,
@@ -678,6 +681,7 @@ class RecordType:
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
     assignee: str | None = None  # the path of the member field that says who has a record, where its type has one for it
     due: str | None = None  # the path of the date or datetime field that says when a record of it is due
+    totals: list[dict] = field(default_factory=list)  # {"label", "fn", "field"}: what its page adds up over the records under it
     change_kind_by: dict | None = None  # {"fields": paths, "roles": role ids}: who changes a record's kind (``Hub.change_kind``)
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
     made_by: dict | None = None  # {"workflow", "says"}: only that workflow makes a record of it (``_check_made_by``)
@@ -932,7 +936,7 @@ KEYS = {
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "assignee", "due", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
+         "package", "period", "closing", "check", "contact", "followers", "assignee", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -944,6 +948,7 @@ KEYS = {
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "main", "drop"},
     "check": {"when", "must", "message", "code"},
+    "totals": {"label", "measure"},
     "signature": {"meaning", "roles", "power", "states", "moves_to", "readers", "not_by", "drop"},
     "link": {"rel", "label", "to", "many", "help", "back", "same_owner", "refuse_states"},
     "screen": {"id", "on", "tab", "fields", "label"},
@@ -2086,6 +2091,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         f, why = _one_field(rt, doc["due"], "a date or a time of one value", ("date", "datetime"), "due")
         problems += [why] if why else []
         rt.due = f["path"] if f else None
+    if doc.get("totals") is not None:
+        problems += _check_totals(rt, doc["totals"])
     if doc.get("change_kind_by") is not None:
         problems += _check_change_kind_by(rt, doc["change_kind_by"])
     if doc.get("made_by") is not None:
@@ -3262,6 +3269,31 @@ def _check_followers(rt: RecordType, names) -> list[str]:
     if not out:
         rt.followers = paths
     return out
+
+
+def _check_totals(rt: RecordType, raw) -> list[str]:
+    """``totals``: what a record's page adds up over the records under it (``Hub.under``), each a ``label`` and a ``measure`` as a view
+    has it. The field is one of the records under it, whose types may come later, so a name none of them has is no problem here: there
+    is nothing to add up. Sets ``rt.totals``."""
+    from .views_query import parse_measure
+    out, problems = [], []
+    for i, x in enumerate(_tables({"totals": raw}, "totals", problems, "totals")):
+        at = f"totals {i + 1}"
+        problems += _unknown(at, x, "totals")
+        if not isinstance(x.get("label"), str) or not x["label"].strip():
+            problems.append(f'{at}: label says what the total is, as in "label": "Estimate"')
+            continue
+        try:
+            fn, name = parse_measure(x.get("measure"))
+        except ValueError:
+            fn, name = "", ""
+        if fn not in ("sum", "min", "max") or not re.fullmatch(r"\w+", name):
+            problems.append(f'{at}: measure is sum(field), min(field) or max(field) of one field of the records under it, as in '
+                            f'"measure": "sum(estimate)"')
+            continue
+        out.append({"label": x["label"].strip(), "fn": fn, "field": name})
+    rt.totals = out
+    return problems
 
 
 def _check_change_kind_by(rt: RecordType, raw) -> list[str]:

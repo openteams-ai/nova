@@ -35,7 +35,7 @@ UNDER_JS = r"""
 UNDER_CSS = """
 /* ---- what is under a record */
 .under-far{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:0 0 12px;color:var(--subtle)}
-.under-far b{font-weight:600;color:var(--fg)}
+.under-far b{font-weight:600;color:var(--fg)}.under-totals{gap:4px 24px}
 .under-bar{display:flex;gap:2px;flex:0 1 240px;height:8px;border-radius:var(--radius-sm);overflow:hidden}
 .under-bar i{flex:1 1 0;min-width:4px;background:var(--border)}
 .under-bar .done{background:var(--success)}.under-bar .doing{background:var(--info-icon)}

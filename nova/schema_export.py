@@ -75,6 +75,7 @@ def _type() -> dict:
             "signature": _list(_table(k["signature"], closed=True)),
             "link": _list(_table(k["link"], closed=True)), "links": {"type": "object"},
             "check": _list(_table(k["check"], {"message": TEXT}, closed=True)),
+            "totals": _list(_table(k["totals"], {"label": {"type": "string"}, "measure": {"type": "string"}}, closed=True)),
             "also": {"type": "object"}, "summary": TEXT, "id": {"type": "string"}, "extends": {"type": "string"},
             "abstract": {"type": "boolean"}, "one_file": {"type": "boolean"}, "space": {"type": "boolean"},
             "instead_of": {"type": "object"}}
