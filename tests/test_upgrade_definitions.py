@@ -8,7 +8,7 @@ import pytest
 
 import defs
 from conftest import M
-from nova import cli
+from nova import approved, cli, specifications
 from nova.hub import Invalid
 from nova.web.server import App
 from test_definitions_elsewhere import asks
@@ -51,6 +51,16 @@ def test_a_type_waits_that_would_leave_one_of_the_organization_s_unread(hub, mod
     got = upgrade(hub, mods, "2", [PLAIN])
     assert set(got) == {("type", "Loan")} and hub.record_type("Rental") and hub.record_type("Loan").field("note")
     assert "Rental would no longer hold" in hub.db.type_versions.get(f"Loan@{got['type', 'Loan']}")["note"]
+
+
+def test_a_screen_waits_that_a_space_shows_on_a_type_of_the_organization_s_own(hub, mods):  # noqa: F811
+    ours(hub, named(LOAN, id="Repair", key="RP", label="Repair", plural="Repairs", screens={}))
+    approved.put(hub, specifications.SCREENS, "desk", {"name": "Front desk", "screens": [
+        {"type": "Repair", "action": "create", "screen": "loans-intake"}]})
+    got = upgrade(hub, mods, "2", [with_shelf(LOAN)], [with_shelf(INTAKE)])
+    assert set(got) == {("type", "Loan"), ("screen", "loans-intake")} and shown(hub) == ["item", "borrower"]
+    assert "Front desk gives it to a type that can't show it" in hub.db.screen_versions.get(
+        f"loans-intake@{got['screen', 'loans-intake']}")["note"]
 
 
 def test_a_proposal_the_next_version_replaces_is_closed(hub, mods):  # noqa: F811

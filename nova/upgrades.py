@@ -25,7 +25,7 @@ import hashlib
 import threading
 from graphlib import TopologicalSorter
 
-from . import ids, remarks
+from . import ids, remarks, specifications
 from .authz import LocalAuthorizer
 from . import workflows as wfmod
 from .screens import misfits
@@ -332,6 +332,8 @@ class UpgradesMixin:
                         if theirs := self._shown_by_others(did, coming) if kind == "screen" else \
                                 self._unread_under(src, coming, exc.problems) if kind == "type" else []:
                             breaks[kind, did] = theirs
+                        elif self._only_as_given(exc.problems):
+                            breaks[kind, did] = exc.problems
                         else:
                             wrong[kind, did] = exc.problems
                     except Invalid as exc:
@@ -358,6 +360,11 @@ class UpgradesMixin:
         """Why record types that are none of the version's (``coming``) could not show the screen ``sid`` as it changes it."""
         sc = self.screen(sid)
         return [p for rt, names in self.shown_as(sid) if ("type", rt.id) not in coming for n in names for p in misfits(rt, n, sc)] if sc is not None else []
+
+    def _only_as_given(self, problems: list[str]) -> bool:
+        """Whether all that is wrong is what a specification of the organization's spaces gives a type (``nova/specifications.py``)."""
+        names = {specifications.called(self, g["by"]) for g in [*specifications.workflows_given(self), *specifications.screens_given(self)]}
+        return bool(names) and all(any(n in p for n in names) for p in problems)
 
     def _unread_under(self, src: str, coming: set, problems: list[str]) -> list[str]:
         """Why record types that are none of the version's (``coming``) could not be read under the type as ``src`` has it, when that
