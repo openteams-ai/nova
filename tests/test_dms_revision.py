@@ -289,7 +289,7 @@ def test_the_draft_s_file_is_not_attached_cited_or_given_to_an_agent_for_someone
     assert h._check_files_named(sam, {"resourceType": "Document", "file": {"blob": draft, "name": "x.pdf"}}, None) == [draft]
     cite = lambda who, blob: sources.readable(h, M(h, who), {"ref": d, "kind": "file", "blob": blob}, {})
     assert cite("liam", first) and not cite("liam", draft) and cite("sam", draft)
-    step = SimpleNamespace(context=["record:documents", "file:file"])
+    step = SimpleNamespace(context=["record:documents", "file:file"], schemes={"documents"})
     context = lambda who: h.engine._file_context(M(h, who), {"record": d}, step, "file")
     assert context("liam")["blob"] == first and context("sam")["blob"] == draft
 
