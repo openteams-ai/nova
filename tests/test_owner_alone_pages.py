@@ -201,6 +201,9 @@ def _posts(hub, control):
         return [(f"/define/together/{tid}/approve", {})]
     if control is own_action:
         return [("/actions/tidy-note/1/approve", {})]
+    if control.__name__ == "drawing":
+        row = hub.db.records.find_one({"type": "Drawing"})["data"]
+        return [(f"/records/Drawing/{row['id']}/move", {"to": "in-force", "_screen": "1", "_sign_ok": "1", "_seen": hub._record_digest(row)})]
     newest = lambda table, **at: hub.db[table].find_one(at, sort=[("version", -1)])["version"]  # noqa: E731
     intake, fee = "workshop-new-customer-intake", "workshop-missed-appointment-fee"
     return {

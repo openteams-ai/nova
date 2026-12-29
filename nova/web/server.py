@@ -122,6 +122,7 @@ from .passes import PassPages
 from .in_place import InPlace
 from .live_pages import LivePages
 from .action_pages import ActionPages
+from .drawing_pages import DrawingPages
 from .model_picks import model_options
 from .module_pages import ModulePages
 from .record_work import RecordWork
@@ -172,7 +173,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -2222,6 +2223,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             return f"Who may connect to the {next((s['name'] for s in mcp.servers(hub) if s['id'] == rest), rest)} MCP server"
         if kind in ("module", "connector"):
             return f"The {rest.replace('-', ' ')} {kind}"
+        if (rt := hub.record_type(kind.partition("/")[0])) is not None and "/" in kind:   # a record a power signed into force: by its key, whoever reads this
+            key = ((hub.records.read(*kind.split("/", 1)) or {}).get("meta") or {}).get("key")
+            return f"The {schema.mid_sentence(rt.label)} {key or ''}".rstrip() + (f", version {version}" if version else "")
         return "The organization's overlay" if kind in ("organization", "practice") else str(subject)
 
     def _approved_by(self, v: dict, alone: set[int]) -> str:

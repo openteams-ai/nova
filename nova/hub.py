@@ -66,6 +66,7 @@ from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
+from .drawings import DRAWINGS_OPEN
 from .groups import GROUPS_SEEN, GroupsMixin
 from .deletion import DeletionMixin
 from .access_edit import AccessEditMixin
@@ -3678,8 +3679,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _is_grant_tuple(t) -> bool:
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
         starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
-        groups is Nova's own (``groups.GROUPS_SEEN``)."""
-        return bool(_group_of(t[2]) is not None and tuple(t) != GROUPS_SEEN and (
+        groups, and writes drawings, is Nova's own (``groups.GROUPS_SEEN``, ``drawings.DRAWINGS_OPEN``)."""
+        return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, *DRAWINGS_OPEN) and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
@@ -5424,6 +5425,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
         out += self.leave_out_waiting(actor, alone)
         out += self._people_waiting(actor, skip)
+        out += self._records_waiting(actor, skip)
         sets = set()   # those proposed together are one entry: they are approved once, on a page of their own
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
@@ -10534,6 +10536,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     rt = self.type_for(rt, rec)
                 if moved:
                     self._others_follow_move(rt, ref, member, run_id, moved[1], ev)
+                    self._power_follows(member, rt, ref, moved, rec, ev)
             if self.package_types() and (rt.package and moved or governed_by is not None):
                 self._package_follows(member, rt, ref, before, rec, governed_by,
                                       self.package_of(rec, rt) if governed_by is not None else None, ev)
@@ -10922,7 +10925,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         ev = self.db.events.find_one({"_id": signature}) if signature is not None else None
         sg = ((ev or {}).get("data") or {}).get("signed") or {}
-        if not ev or not ev.get("signature") or ev.get("actor_kind") != "person" or sg.get("meaning") != t["sign"]:
+        meant = {t["sign"], *([self._alone_meaning(t["sign"])] if sg.get("power") else ())}   # (the owner's alone: ``approve_record``)
+        if not ev or not ev.get("signature") or ev.get("actor_kind") != "person" or sg.get("meaning") not in meant:
             raise Denied(f"moving {schema.a_an(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(t['to']))} is signed "
                          f"{t['sign']!r} by the person who moves it")
 
@@ -11643,6 +11647,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is signed {meaning!r} only while it is "
                                   f"{' or '.join(schema.mid_sentence(rt.state_label(x)) for x in kind['states'])} "
                                   f"(it is {schema.mid_sentence(rt.state_label(st))})")
+            if kind.get("power"):   # it puts what it signs into force, so the move that does so is what is signed
+                raise Invalid(f"{meaning!r} is signed by the move that names it, not on its own")
             why = self.not_by_refusal(kind.get("not_by"), member, ref, self.records.read(rtype, rid))
             if why:
                 self.track.append(member, "access.denied", ref, data={"what": f"sign {meaning}", "why": why})

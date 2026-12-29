@@ -3403,7 +3403,7 @@ class RecordPages:
         """Who signs one signature of a type, and when, as a person reads it: "A document controller signs “I approve
         this” while it is in review", never the role's id or the status's code."""
         who = " or ".join(schema.a_an(schema.mid_sentence((self.hub.db.roles.get(r) or {}).get("name") or r))
-                          for r in g["roles"]) if g["roles"] else "Anyone"
+                          for r in g["roles"]) if g["roles"] else self.hub.policy_owners_words() if g.get("power") else "Anyone"
         when = (" while it is " + " or ".join(schema.mid_sentence(rt.state_label(x)) for x in g["states"])) if g["states"] else ""
         return f"{who[:1].upper()}{who[1:]} signs “{g['meaning']}”{when}"
 
@@ -4357,7 +4357,7 @@ class RecordPages:
                        'complete it.</p><ul class="plain">' + "".join(
                            f'<li><a href="{e(self.run_href(r))}">{e(self.hub.run_title(me, r))}</a></li>' for r in open_work) + "</ul></div>")
         if rt.signatures:
-            open_ = [g for g in rt.signatures if (not g["states"] or st in g["states"])
+            open_ = [g for g in rt.signatures if not g.get("power") and (not g["states"] or st in g["states"])
                      and (not g["roles"] or set(g["roles"]) & set(me["roles"]))]
             kept_off = [(g, hub.not_by_refusal(g.get("not_by"), me, ref)) for g in open_]  # who may not sign it
             kept_off = [(g, why) for g, why in kept_off if why]
@@ -4704,6 +4704,7 @@ class RecordPages:
                                                  f'</div>' if problem and not said else "")
                     + f'<div class="flash error" role="alert"><p>{e(why)}{"" if why[-1:] in ".!?" else "."}</p></div>'
                     f'<p>{e(hub.short_title(rec))} is {here}.</p>'
+                    + (self._sign_alone(me, rt, ref, rec, no, url, back) if no.get("alone") else "") +
                     f'<div class="filters"><a class="btn secondary" '
                     f'href="{e(back or url)}" data-modal-close>Back</a></div></div>')
             return self.layout(req, heading, body, crumbs=crumbs + [(None, heading)])
@@ -4733,7 +4734,7 @@ class RecordPages:
         if m["sign"]:
             raw = hub.records.read(rt.id, rec["id"]) or rec
             ticked = " checked" if (form or {}).get("_sign_ok") else ""
-            sign = (f'<div class="sign-move"><p class="sign">Moving it is your electronic signature: '
+            sign = (f'{self.signs_over(me, rt, ref, raw)}<div class="sign-move"><p class="sign">Moving it is your electronic signature: '
                     f'<b>“{e(m["sign"])}”</b>, over this {e(schema.mid_sentence(rt.label))} as it is now. If it changes before you '
                     f'move it, you are asked to read it again.</p>'
                     f'<label class="check"><input type="checkbox" name="_sign_ok" value="1" required{ticked}> '
@@ -4757,6 +4758,15 @@ class RecordPages:
                 f'<a class="btn secondary" href="{e(back or url)}" data-modal-close>Cancel</a></div>'
                 f'</form></div>')
         return self.layout(req, m["label"], body, crumbs=crumbs + [(None, m["label"])])
+
+    def _sign_alone(self, me, rt, ref: str, rec: dict, no: dict, url: str, back: str) -> str:
+        """For the organization's owner, a move only the rule of two people keeps from them: what they would sign, and the form that
+        signs it alone, with a reason."""
+        raw = self.hub.records.read(rt.id, rec["id"]) or rec
+        hidden = "".join(f'<input type="hidden" name="{k}" value="{e(v)}">' for k, v in (
+            ("to", no["to"]), ("_version", str((rec.get("meta") or {}).get("versionId", ""))), ("_screen", "1"), ("_sign_ok", "1"),
+            ("_seen", self.hub._record_digest(raw)), ("_back", back)) if v)
+        return self.signs_over(me, rt, ref, raw) + self._alone_form(me, f"{url}/move", hidden)
 
     def _move_answer_fields(self, me, ref: str, rt, m: dict, form: dict | None) -> str:
         """The fields of the step a move does (``Hub.move_answers``) that the move itself does not ask, as the step's
@@ -4852,9 +4862,10 @@ class RecordPages:
                 return self.post_item({**req, "body": urllib.parse.urlencode({k: v for k, v in sent.items() if v}).encode()},
                                       offer["item"], "complete")
         try:
+            no = None
             if t:  # a move this member may not make is refused for that, before anything asked of them
                 no = next((x for x in hub.transition_screen(me, ref)["may_not"] if x["to"] == to), None)
-                if no:
+                if no and not (no.get("alone") and f.get("alone")):
                     raise Denied(no["why"])
             values = {}
             if asked:
@@ -4868,6 +4879,9 @@ class RecordPages:
             if t and t.get("sign"):
                 if not f.get("_sign_ok"):
                     raise Invalid(f"tick that you have read it and sign it {t['sign']!r}")
+                if f.get("alone") and (rt.signature(t["sign"]) or {}).get("power"):   # the organization's owner approves it alone, with a reason
+                    hub.approve_record(me, ref, to, seen=f.get("_seen") or "-", alone=self._alone_reason(req, f))
+                    raise self._redirect(back or f"{self.record_href(ref)}")
                 self._confirm_signer(req, f)
                 signature = {"meaning": t["sign"], "comment": str(f.get("_comment") or ""),
                              "seen": f.get("_seen") or None}
