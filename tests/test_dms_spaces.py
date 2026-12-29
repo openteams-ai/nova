@@ -258,7 +258,7 @@ def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks
             assert re.findall(r">(New [^<]+)</a>", menu) == ["New space"] and "In " not in menu, menu
         mine = nav.split(f'aria-label="Add to Quality manual"', 1)[1].split("</ul>", 1)[0]   # what a space takes is its own "+"
         assert sorted(re.findall(r">(New [^<]+)</a>", mine)) == ["New controlled document", "New document folder",
-                                                                 "New document package", "New template"], mine
+                                                                 "New document package", "New picture", "New template"], mine
         assert f'href="/records/Document/new?owned_by={sref}"' in mine and "pagetree" not in nav and "+ Add under" not in nav
     nav = column(f"/records/Note/{note['id']}")      # and a note's lists notebooks and notes only
     assert f"Notebook/{book['id']}" in nav and note["title"] in nav
