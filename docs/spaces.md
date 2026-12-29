@@ -119,6 +119,13 @@ What follows from them:
 - **To give a space another permission specification**, a policy owner chooses **Change it** beside it on the space's page, and is shown for each of
   them who would gain and who would lose. Another policy owner approves it, on the page of the one it is given. An approver who may not open the space is told what changes, and
   not which space it is. It holds at once for all that the space has.
+- **Open work changes hands with the lists**, when a space, or the records in no space, get another permission specification, and when a new version
+  of one takes a group off:
+  - Work waits for the groups that do it now. Whoever has some and is in none of them no longer has it.
+  - What somebody can no longer open goes to whoever has what it is under, with its work.
+  - Work that nobody may do now stays with whoever has it, and the policy owners are told.
+  - Everyone it concerns gets one notice, and so does each group, however much it is. What is finished stays as it is.
+  - Whoever proposes the change and whoever approves it is told first how much open work would go to others, and how much nobody could do.
 - **Records in no space, and who makes spaces**, go by one specification that the organization chooses: Standard at first. A policy owner chooses
   **Choose another for records in no space** on the page of the one in use, and another policy owner approves it, as for a space. A type that is never
   kept in a space stays with its own **Access** tab.
@@ -189,7 +196,7 @@ Nothing moves until it is agreed to, and all of it moves or none. What the quest
 The work under way under the old workflow ends as moved, and the new one gives it to whoever had it, if they may have it. Everyone whose
 work it is gets one notice, however many records it is about. No record has a new version, and no signature is touched.
 Where the new space follows another permission specification, open work goes to the groups that do it there: whoever has it keeps it only as
-one of them.
+one of them. Work that nobody may do there stays with whoever has it, and the policy owners are told.
 
 Whoever moves a record may edit it, and may make one of its type in the space it goes to: a move gives it a place there, as making one
 does. Of a type that [only a workflow makes](overlays.md#a-type-only-a-workflow-makes-made_by) nobody makes one, so there it is enough

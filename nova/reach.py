@@ -656,7 +656,7 @@ class Reach:
         out = []
         every = lambda ts: bool(types) and len(ts) == len(asked)   # noqa: E731 - the query is about no other type
         for (usual, refs), ts in alike.items():
-            there = {"scope": {"$in": self._under([s for s, ref in self._other().items() if ref in refs])}}
+            there = {"scope": {"$in": self._under({s for s, ref in self._other().items() if ref in refs})}}
             of = {"type": {"$in": sorted(ts)}}
             if usual:
                 out.append({"$nor": [there if every(ts) else {**of, **there}]})
@@ -670,11 +670,26 @@ class Reach:
                     out.append({"$nor": [{"type": self.plan.views, "scope": {"$in": odd} if usual else {**at, "$nin": odd}}]})
         return out
 
+    def going_by(self, ref: str) -> dict:
+        """The rows of what the permission specification ``ref`` holds for (:meth:`follows`), as a filter: with Standard's, those of the
+        types that no space holds."""
+        from .permission_lines import STANDARD, usual
+        held = sorted(self._held_in_spaces)
+        there = {"$nin": self._under(set(self._other()))} if ref == usual(self.hub) else {"$in": self._under({s for s, x in self._other().items() if x == ref})}
+        inside = {"type": {"$in": held}, "scope": there}
+        return {"$or": [inside, {"type": {"$nin": held}}]} if ref == STANDARD else inside
+
+    def in_no_space(self) -> dict:
+        """The rows of the records in no space, of the types that spaces hold, as a filter."""
+        from .permission_lines import space_types
+        spaces = {r["_id"] for r in self.hub.db.records.find({"type": {"$in": sorted(space_types(self.hub))}}, fields=["_id"])}
+        return {"type": {"$in": sorted(self._held_in_spaces)}, "scope": {"$nin": self._under(spaces)}}
+
     def under(self, space: str) -> list[str]:
         """What the ``scope`` column says of everything kept in this space, at every level."""
-        return self._under([space])
+        return self._under({space})
 
-    def _under(self, spaces: list[str]) -> list[str]:
+    def _under(self, spaces: set[str]) -> list[str]:
         """What the ``scope`` column says of everything kept in these spaces: the spaces, and the scope records of other types in them."""
         from .permission_lines import space_types
         kinds = [t for t in self.plan.scopes if t not in space_types(self.hub) and (rt := self.hub.record_type_for_reading(t)) is not None and rt.owner]

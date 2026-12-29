@@ -4485,6 +4485,13 @@ class Engine:
                 assignee = m["id"]
                 if run.get("record") and kept_by_reach(self.hub, m, run["record"]):
                     assignee = None  # out of the scope the work is about: it waits for its role instead
+        role, persons_only, assignee = self.waits_for(run, step, assignee)
+        return {"role": role, "assignee": assignee, "persons_only": int(persons_only), "due_at": due_at,
+                "priority": step.priority}
+
+    def waits_for(self, run: dict, step, assignee: str | None = None) -> tuple[str | None, bool, str | None]:
+        """The group that a step's work waits for, as the lists are now, and whether only people do it; and ``assignee``, or the one person
+        who alone may be given it, where nobody was named."""
         role = step.role
         persons_only = bool(step.persons_only) or not (step.role or shownmod.is_shown(run)) or self._signed_screen(run, step)
         if run.get("record") and step.role and (self.hub.anyone_kept_out() or self.hub.restrictions.of_subject(
@@ -4495,8 +4502,7 @@ class Engine:
         # stays where it is, for the agent once access is back on)
         if self.people_now(step) and self.hub.active_holders(step.people_role, persons_only=True):
             role, persons_only = step.people_role, True
-        return {"role": role, "assignee": assignee, "persons_only": int(persons_only), "due_at": due_at,
-                "priority": step.priority}
+        return role, bool(persons_only), assignee
 
     @staticmethod
     def _entry(step, route: dict, item_id: str, **more) -> dict:
@@ -6076,7 +6082,8 @@ class Engine:
 
     def telling_once(self):
         """While a change gives people the work of many records (a move to another space): nobody is told of each piece
-        (``told_of_work``). It gives a list, to which ``(the person, the record)`` is added for each; the caller tells them once."""
+        (``told_of_work``), and no group of each that is back with it (``release_claims_of``). It gives a list, to which ``(the person, the
+        record)`` is added for each; the caller tells them once."""
         import contextlib
 
         @contextlib.contextmanager
@@ -6292,7 +6299,7 @@ class Engine:
         work (its item id) to the named person who takes it (``Hub.switch_off_work``: checked), told and following the
         record; what it does not name goes back to its role. One person's own work, which no role takes, is named only as a
         seed's people are switched off (``nova/seed_owner.py``): ``switch_off_work`` offers it to nobody. ``off``: the member
-        is being switched off, which the track and History say so."""
+        is being switched off, which the track and History say so. Within ``telling_once`` no group is told: the caller does."""
         hub = self.hub
         who = hub.db.members.find_one({"_id": mid}, fields=["name"])
         name = who["name"] if who else mid
@@ -6323,26 +6330,29 @@ class Engine:
                 wf, _ = hub.workflow_of(run)
                 hub.db.items.set(row["id"], {"status": "open", "claimed_by": None, "note": reason,
                                              "updated_at": utcnow()})
-                self.alert(run, wf.step(row["step_id"]), f"Waiting on {name}, who cannot do it now: "
-                           f"“{self.what(row)}” is their own work ({reason})", cause=row["cause"],
-                           priority=row["priority"])
+                if self._told is None:
+                    self.alert(run, wf.step(row["step_id"]), f"Waiting on {name}, who cannot do it now: "
+                               f"“{self.what(row)}” is their own work ({reason})", cause=row["cause"],
+                               priority=row["priority"])
                 continue
             hub.db.items.set(row["id"], {"status": "open", "claimed_by": None, "assignee": None, "note": reason,
                                          "updated_at": utcnow()})
             seq = hub.track.append(actor, "item.released", f"item:{row['id']}", run_id=row["run_id"],
                                    cause=row["cause"], data={"note": reason, "from": mid, "step": row["step_id"],
                                                              **({"switched_off": True} if off else {})})
-            run = self.run(row["run_id"])
-            wf, _ = hub.workflow_of(run)
-            step = wf.step(row["step_id"])
-            self.alert(run, step, f"Back in the queue: \u201c{self.what(row)}\u201d ({name}: {reason})",
-                       role=row["role"] if self._staffed(row["role"]) else (step.escalate_to if step else None),
-                       cause=seq, priority=row["priority"])
+            if self._told is None:
+                self.back_in_the_queue(row, f"{name}: {reason}", seq)
             released.append(row["id"])
         for row in (hub.db.items.find({"status": "open", "kind": {"$in": ["notice", "hold"]}, "assignee": mid},
                                       sort="n") if notices else []):
             self._pass_on(row, actor, f"{name}: {reason}")
         return released
+
+    def back_in_the_queue(self, row: dict, why: str, cause: int | None) -> None:
+        """The group that a piece of work waits for is told that it is back."""
+        run, _, step = self.step_of(row)
+        self.alert(run, step, f"Back in the queue: \u201c{self.what(row)}\u201d ({why})",
+                   role=row["role"] if self._staffed(row["role"]) else step.escalate_to, cause=cause, priority=row["priority"])
 
     def _pass_on(self, row: dict, actor: dict, why: str, to: str | None = None) -> None:
         """A notice or approval for someone who cannot act on it now goes to ``to``, or else to whoever covers: of those who may open the

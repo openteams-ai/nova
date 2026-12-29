@@ -8,6 +8,7 @@ import html
 import urllib.parse
 
 from .. import approved, permission_lines, schema, space_choice, specifications
+from ..reach import Reach
 from ..access_edit import ACTION_LABELS, ACTIONS, HELP
 from ..hub import Denied, Invalid, NotFound
 from .access_pages import NOTE, _many
@@ -172,8 +173,27 @@ class PermissionPages:
         base = now or specifications.says(hub, permission_lines.STANDARD) or {}
         rows = "".join(f"<li>{line}</li>" for line in self._compared(base.get("lines") or [], rec.get("lines") or []))
         against = "" if now is not None else ", compared with Standard"
+        goes = self._work_that_goes(Reach(hub, None).going_by(ref), permission_lines.in_force(hub, ref), rec.get("lines") or [])
         return (f'<h{level}{f" id={hid}" if hid else ""}>Who gains and who loses{against}</h{level}>'
-                + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>"))
+                + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") + goes)
+
+    def _work_that_goes(self, covers: dict, was: list[dict], now: list[dict]) -> str:
+        """How much open work changes hands with a change, in a line: in numbers alone, for whoever approves it may not open what it is about.
+        Nothing, where none does."""
+        n = self.hub.work_that_would_go(covers, was, now) if was else {"work": 0, "records": 0, "nobody": 0}
+        what = [schema.counted(n["work"], "piece") + " of open work"] * bool(n["work"]) + [schema.counted(n["records"], "other record" if n["work"] else "record")] * bool(n["records"])
+        one = n["work"] + n["records"] == 1
+        said = [f"{' and '.join(what)} {'goes' if one else 'go'} to others: whoever has {'it' if one else 'them'} could not finish {'it' if one else 'them'}, or not open "
+                f"{'it' if one else 'them'}, any more."] if what else []
+        if n["nobody"]:
+            said.append(f"Nobody could do {schema.counted(n['nobody'], 'piece')} of open work any more.")
+        return f'<p class="work-goes">{e(" ".join(said))}</p>' if said else ""
+
+    def _work_of_the_list(self, change: dict) -> str:
+        """The same of a change to the lists on a type's Access tab, which are Standard's."""
+        now = permission_lines.in_force(self.hub, permission_lines.STANDARD)
+        then = [{**x, **change["lists"]} if x.get("lists") == change["id"] else x for x in now]
+        return self._work_that_goes(Reach(self.hub, None).going_by(permission_lines.STANDARD), now, then)
 
     def _compared(self, was: list[dict], now: list[dict]) -> list[str]:
         """Each difference as a sentence: "Edit invoices: Sarah Martin may from now on. Ben Clark no longer may."."""
@@ -207,9 +227,11 @@ class PermissionPages:
         else:
             told = self.hub.record_type(ref.partition("/")[0]) is not None and not self._record_closed(me, ref)
             which = f'<p>{f"The space is {self.record_link(ref)}." if told else "It is a space you may not open."}</p>'
+        was, to = row["payload"]["was"], row["payload"]["to"]
         said = lambda r: (specifications.says(self.hub, r) or {}).get("lines") or []   # noqa: E731
-        rows = "".join(f"<li>{x}</li>" for x in self._compared(said(row["payload"]["was"]), said(row["payload"]["to"])))
-        return which + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>")
+        rows = "".join(f"<li>{x}</li>" for x in self._compared(said(was), said(to)))
+        return which + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") \
+            + self._work_that_goes(self.hub.kept_there(ref), said(was), said(to))
 
     def page_space_permissions(self, req, ref, error: str = "", kept: dict | None = None):
         """The form that proposes another one for a space, or for records in no space: those in force, and beside each who would gain and
@@ -228,7 +250,8 @@ class PermissionPages:
             then = "".join(f"<li>{x}</li>" for x in self._compared(said(was), said(r)))
             rows += (f'<div class="choice-then"><label class="radio multi"><input type="radio" class="opt-input" name="to" value="{e(r)}" required{" checked" if r == chosen else ""}> '
                      f'{e(str(specifications.says(hub, r).get("name")))}</label><details class="then"><summary>Who gains and who loses</summary>'
-                     + (f'<ul class="plain">{then}</ul>' if then else "<p>Nobody may do more, or less.</p>") + "</details></div>")
+                     + (f'<ul class="plain">{then}</ul>' if then else "<p>Nobody may do more, or less.</p>")
+                     + self._work_that_goes(hub.kept_there(ref), said(was), said(r)) + "</details></div>")
         now = (specifications.says(hub, was) or {}).get("name") or "one that is not in force: nobody may do anything in it"
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}/of/{e(ref)}" class="card stack access-form">'
                 f'<p><b>{e(name)}</b> {"follow" if whole else "follows"} {e(str(now))}.'

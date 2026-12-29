@@ -75,6 +75,8 @@ class PolicyPages:
                             f'<button>{"Withdraw it" if mine else "Decline it"}</button></form>')
             if kind == "space_permissions":
                 texts = self._space_changed(me, r)
+            elif kind == "access" and r["payload"]["target"] == "scheme":
+                texts = self._work_of_the_list(r["payload"])
             note = f'<p class="muted">{e(r["note"])}</p>' if r.get("note") else ""
             who = ("You proposed it: another policy owner approves it"
                    + (", or you alone, as the organization's owner, with a reason." if hub.may_approve_alone(me, "you proposed it")

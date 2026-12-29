@@ -220,6 +220,32 @@ def compare(hub, was: list[dict], now: list[dict]) -> list[tuple[str, tuple, tup
     return [(*k, rts) for k, rts in sorted(out.items(), key=lambda kv: (ACTS.index(kv[0][0]), kv[1][0].label))]
 
 
+def differ(hub, was: list[dict], now: list[dict]) -> tuple[list[str], set[str]]:
+    """What the lines ``now`` take away that ``was`` gave: the types whose records fewer groups may view, or other groups move, with every type
+    under one of those; and the people and agents, by id, who are off one of these lists."""
+    before, after, gone = by_type_of(was), by_type_of(now), hub.undefined_role_ids()
+    ours: dict[str, set[str]] = {}
+
+    def who(groups: set[str]) -> set[str]:
+        for g in groups - gone - ours.keys():
+            ours[g] = {m["id"] for m in hub.group_members(g)}
+        return set().union(*(ours[g] for g in groups - gone))
+    types, found, off = hub.record_types_for_reading(), set(), set()
+    for t, rt in types.items():
+        for act in ("view", "move"):
+            old, new = on(before(rt), act), on(after(rt), act)
+            if old - new or act == "move" and old != new:
+                found.add(t)
+                off |= who(old) - who(new)
+    return sorted(t for t, rt in types.items() if found & {t, *rt.ancestors}), off
+
+
+def in_force(hub, ref: str) -> list[dict]:
+    """The lines of the specification ``ref`` as they are in force; none where it isn't."""
+    from . import specifications
+    return (specifications.says(hub, ref) or {}).get("lines") or []
+
+
 def unnamed(hub, lines: list[dict]) -> list:
     """The types of what a space holds that no line is about: closed to everybody."""
     of = by_type_of(lines)
@@ -400,6 +426,7 @@ def keep_in_step(hub) -> None:
     lines, said = standard(hub), specifications.says(hub, STANDARD)
     if said is not None and said["lines"] == lines:
         return
+    held = in_force(hub, STANDARD)
     if hub.records.read(*STANDARD.split("/")) is None:
         if other := _others_than_now(hub, lines):
             log.error("the permission specification %s was not made: it would not say who may do what as it is now, for %s", STANDARD, ", ".join(other))
@@ -410,6 +437,15 @@ def keep_in_step(hub) -> None:
     hub._defs.pop(("permission lines",), None)
     if (now := hub.records.read(*STANDARD.split("/"))) is not None:   # (gone where another process has ended the upgrade this is part of: its end says so)
         hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": now["meta"]["versionId"]}})   # (another process reads it anew)
+        _new_version(hub, STANDARD, held)
+
+
+def _new_version(hub, ref: str, was: list[dict]) -> None:
+    """Another version of ``ref`` is in force, whose lines were ``was``: the open work of whoever may not finish it by the new one goes to others."""
+    from .reach import Reach
+    if was and getattr(hub, "engine", None) is not None:   # (none yet: the hub is opening)
+        hub._request_forgets()
+        hub.lists_changed(Reach(hub, None).going_by(ref), was, in_force(hub, ref))
 
 
 def counts_whole(move):
@@ -420,11 +456,14 @@ def counts_whole(move):
         if ref.partition("/")[0] != TYPE:
             return move(hub, actor, ref, to, *args, **how)
         with hub._definitions_change():
+            was = in_force(hub, ref)
             out = move(hub, actor, ref, to, *args, **how)
             if to in (approved.IN_FORCE, approved.RETIRED):
                 hub._request_forgets()   # (what was in force was read to check the move)
                 keep_in_step(hub)
                 hub.reach_sweep(actor, "who may do what was changed")
+            if to == approved.IN_FORCE:   # (one that a space follows is not retired)
+                _new_version(hub, ref, was)
             return out
     return made
 

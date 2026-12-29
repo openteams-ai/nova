@@ -3,7 +3,8 @@
 Whoever makes a space picks an approved specification (``nova/specifications.py``). To give it another one later changes who may do what with all
 that the space holds, so it is a change like any other to who may do what (``nova/policy.py``): a policy owner who may open the space proposes it,
 a second one approves it, and Nova then writes it on the space. The approver may be one who may not open that space. They are told what changes
-for whom, and that it is a space they may not open; no title, notice or line of the change names it.
+for whom, and that it is a space they may not open; no title, notice or line of the change names it. The open work of whoever may not finish it
+any more goes to others in the same transaction (``Hub.lists_changed``, ``nova/limited_work.py``), and how much that is, is said before.
 
 What records in no space go by, and whoever makes a space, is chosen the same way, for the whole organization (:data:`ORGANIZATION` in place
 of a space; ``permission_lines.usual``).
@@ -11,6 +12,7 @@ of a space; ``permission_lines.usual``).
 from __future__ import annotations
 
 from . import approved, permission_lines, schema, specifications
+from .reach import Reach
 
 KIND = "space_permissions"
 ORGANIZATION = "organization"
@@ -72,6 +74,7 @@ class SpaceChoiceMixin:
     def _apply_space_permissions(self, actor: dict, row: dict) -> None:
         from .hub import Denied, Invalid
         ref, to, was = row["key"], row["payload"]["to"], row["payload"]["was"]
+        cause = None
         if not permission_lines.holds(self, actor, "editor"):
             raise Denied(f"which permission specification is followed is approved by {self.policy_owners_words()}, in person")
         self._may_follow(ref, to)
@@ -81,16 +84,22 @@ class SpaceChoiceMixin:
             self.db.set_setting(permission_lines.USUAL, to)
             self.db.data_classes.update({"_id": permission_lines.SCHEME}, {"$set": {"usual": to}})   # (a list: another process reads what holds anew)
         else:
-            self._give_space(actor, row, ref, to)
+            cause = self._give_space(actor, row, ref, to)
         self._defs_reset()
         self._request_forgets()
         self.reach_sweep(actor, f"who may do what {_what(ref)[0]} was changed")
+        self.lists_changed(self.kept_there(ref), permission_lines.in_force(self, was), permission_lines.in_force(self, to), cause)
 
-    def _give_space(self, actor: dict, row: dict, ref: str, to: str) -> None:
+    def kept_there(self, ref: str) -> dict:
+        """The rows of everything the space ``ref`` holds, or of the records in no space (:data:`ORGANIZATION`), as a filter."""
+        reach = Reach(self, None)
+        return reach.in_no_space() if ref == ORGANIZATION else {"scope": {"$in": reach.under(ref)}}
+
+    def _give_space(self, actor: dict, row: dict, ref: str, to: str) -> int:
         rt, rec, f = self._space_to_change(ref)
         now = self.records.update(rt.id, rec["id"], schema.put(rec, f["path"], {"reference": to}))
         self._write_version(rt, now, approved.HUB, None, comment="Follows another permission specification: a policy owner proposed it, and another approved it")
-        self.track.append(approved.HUB, "record.updated", ref, data={"changed": [f["path"].split(".")[0]], "asked_by": row["author"], "approved_by": actor["id"]})
+        return self.track.append(approved.HUB, "record.updated", ref, data={"changed": [f["path"].split(".")[0]], "asked_by": row["author"], "approved_by": actor["id"]})
 
 
 def _what(ref: str) -> tuple[str, str, str]:

@@ -5161,6 +5161,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             groups += self.exit_takers(wid, next(e for e in exits if not own[e]), record, getattr(step, "under", None))
         return list(dict.fromkeys(groups))
 
+    def takers_by(self, step, lines: list[dict]) -> set[str]:
+        """The groups that take a step's work where these lines of a permission specification hold, whether or not they do now: as
+        ``work_takers``, each exit's own list, or the Move list that the lines give the record type."""
+        wid, exits = getattr(step, "workflow", ""), getattr(step, "exits", None) or []
+        if not wid or not exits or step.kind not in ("task", "gate"):
+            return set()
+        own, rt = [self.exit_groups(wid, e) for e in exits], self.record_type_for_reading(self.workflow(wid)[0].record or "")
+        return {g for groups in own for g in groups} | (
+            permission_lines.on(permission_lines.by_type_of(lines)(rt), "move") if rt is not None and not all(own) else set())
+
     def work_role(self, step) -> str | None:
         """The group a step's work waits for, to say so and to hold the item: the first of those that take it
         (``work_takers``); None when everyone alone takes it (one person's own work, given by name) or nobody may take it."""
@@ -11325,10 +11335,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         others_open = self._parts_follow_scope(rt, ref, before, rec)
         data = {"from": kept_at(rt, before), "to": target, "field": rt.owner["field"], **({"rank": rank["at"]} if rank else {}), **(more or {})}
         if going is None:
-            seq = self.track.append(member, "record.moved", ref, data=data)
+            self.work_goes_back(member, others_open, cause=self.track.append(member, "record.moved", ref, data=data))
         else:
-            seq = self._moved_over(member, going, target, data, agreed=agreed, keep_listed=keep_listed, locked_out=locked_out)
-        self.work_goes_back(member, others_open, cause=seq)
+            self._moved_over(member, going, target, data, agreed=agreed, keep_listed=keep_listed, locked_out=locked_out, others_open=others_open)
 
     def _kept_in(self, rt, rec: dict, place: str) -> dict:
         """``rec`` as it is when it is kept in ``place``: it leaves what it sat under, whatever that was, and sits under the place if that is

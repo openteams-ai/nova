@@ -25,7 +25,8 @@ What a move does, in one transaction:
   one from its next change on (``meta.then_workflow``).
 - **Work.** The run of the old workflow ends, as moved; the new one gives the work to whoever had it, if they may have it. Work in the
   hands of someone who cannot open the record any more goes back, and so does the record: to whoever has what is above it. Work of
-  someone who may open it there, and is on no list there for that work, goes back to the groups that are.
+  someone who may open it there, and is on no list there for that work, goes back to the groups that are
+  (``Hub.work_goes_back``, ``nova/limited_work.py``).
 - **People** are told once each, in one notice, whatever number of records it is about.
 
 No record gets a new version, and nothing that was signed changes: where a record is kept is no part of what it says.
@@ -39,10 +40,9 @@ import contextvars
 import hashlib
 import json
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from . import begins_at, move_words, permission_lines, schema, specifications
-from . import workflows as wfmod
 from .natural import natural_key
 from .owners import MAX_OWNER_DEPTH
 from .store import RUNS_NEWEST
@@ -439,14 +439,16 @@ class MoveSpaceMixin:
 
     # ------------------------------------------------------------------ the move itself
     def _moved_over(self, member: dict, mv: Moving, target: str, data: dict, *, agreed=None, keep_listed: bool = False,
-                    locked_out: bool = False) -> int:
+                    locked_out: bool = False, others_open: set[str] = frozenset()) -> int:
         """The rest of a move, once the record is at ``target`` (``Hub.place``): the question, unless it was ``agreed`` to (its mark, or
         True from Nova's own code), then what it says. ``data``: what the event says of the place. ``locked_out``: everyone is.
-        The event."""
+        ``others_open``: the records that others may open now, or fewer. The event."""
         from .hub import Invalid, MoveAsks
         self._given_there(member, mv)
         if not (mv.over or any(g.key or g.how for g in mv.going)):
-            return self.track.append(member, "record.moved", mv.top.ref, data=data)
+            seq = self.track.append(member, "record.moved", mv.top.ref, data=data)
+            self.work_goes_back(member, others_open, cause=seq)
+            return seq
         if self._too_many(mv) and not locked_out and not (member.get("kind") == "person" and self.is_policy_owner(member)):
             raise Invalid(LOCKS_OUT)
         ask = self._move_question(member, mv, target)
@@ -477,10 +479,14 @@ class MoveSpaceMixin:
             for g in mv.going:
                 if g.how in (BEGINS, GOES_ON):
                     self._work_begins_there(member, mv, g, seq)
-            self._work_goes_back(member, mv, seq)
+            # what somebody can't open there, or is on no list there to do, isn't theirs any more
+            here, was = {*refs, *others_open}, permission_lines.in_force(self, specifications.followed(self, permission_lines.TYPE, mv.was))
+            idle = self.nobody_does(here, was, was)
+            handed = self.work_goes_back(member, here, cause=seq, was=was)
         if keep_listed and mv.over:
             self.add_to_space(member, top.ref, _ref(mv.was))
         self._tell_of_move(member, mv, had, was_with, {p for p, _ in told}, seq)
+        self.tell_groups(member, here, handed, "What it is about was moved to another place.", seq, idle)
         return seq
 
     def _hands(self, refs: list[str]) -> dict[str, dict[str, str]]:
@@ -530,52 +536,6 @@ class MoveSpaceMixin:
         with self.engine.holding(picks, if_they_may=True):
             self.engine.start(self._starter(member, base), new, record=ref, cause=cause, via_automation=True, on_create=True, at_state=at,
                               previous=last.get("id"), began=last.get("started_by"))
-
-    def _work_goes_back(self, member: dict, mv: Moving, cause: int) -> None:
-        """Open work in the hands of someone who cannot open its record any more, or who is on no list for it in the new space: what goes
-        with the record is its new assignee's, where they may do it, and the rest waits for its group again."""
-        away: dict[tuple[str, str], set[str]] = {}
-        give: dict[str, str] = {}
-        refs = [g.ref for g in mv.going]
-        not_theirs = self._work_by_its_lists(mv, refs)
-        for ref, items in self._hands(refs).items():
-            for iid, who in items.items():
-                if not self.db.members.get(who):
-                    continue
-                if not self.following.may_read(self.member(who), ref):
-                    why = "it was moved where they cannot open it"
-                elif iid in not_theirs:
-                    why = "it was moved where others do this work"
-                else:
-                    continue
-                away.setdefault((who, why), set()).add(iid)
-                item, to = self.engine.item(iid), self.assignee_of(self.records.read(*ref.split("/", 1)))
-                if to and to != who and wfmod.goes_with_the_record(self.engine.step_of(item)[2]) and self.engine.eligibility(
-                        self.member(to), {**item, "status": "open", "claimed_by": None, "assignee": None})[0]:
-                    give[iid] = to
-        for (who, why), ids in away.items():
-            self.engine.release_claims_of(who, member, why, only=lambda row, ids=ids: row["id"] in ids, notices=False, give=give)
-            for iid in sorted(ids):
-                self.engine.close_hand_notices(member, cause, item_id=iid)
-
-    def _work_by_its_lists(self, mv: Moving, refs: list[str]) -> set[str]:
-        """Where other lists hold in the new space (its permission specification), the open work on ``refs`` waits for the groups that do it
-        there, unless it was passed up to another group. The pieces whose holder is in none of them, by id."""
-        lists = lambda space: specifications.followed(self, permission_lines.TYPE, space)   # noqa: E731
-        old, out = lists(mv.was), set()
-        if old == lists(mv.now):
-            return out
-        runs = [r["_id"] for r in self.db.runs.find({"record": {"$in": refs}, "status": "running"}, fields=["_id"])]
-        for item in self.db.items.find({"run_id": {"$in": runs}, "kind": {"$in": ["task", "gate"]}, "status": {"$in": ["open", "claimed", "waiting"]}}):
-            run, _, step = self.engine.step_of(item)
-            if not self._is_work_role(replace(step, under=old), item["role"]):
-                continue
-            to = self.engine._route(run, step)
-            self.db.items.set(item["_id"], {"role": to["role"], "persons_only": to["persons_only"]})
-            who = self.engine.holder(item)
-            if who and self.db.members.get(who) and not self.engine._may_be_given(self.member(who), step):
-                out.add(item["_id"])
-        return out
 
     # ------------------------------------------------------------------ who is told
     def _tell_of_move(self, member: dict, mv: Moving, had: dict, was_with: dict, told: set[str], cause: int) -> None:

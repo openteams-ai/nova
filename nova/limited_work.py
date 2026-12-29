@@ -1,4 +1,5 @@
-"""What is under way about a record that somebody may no longer open (#682). Mixed into Hub, beside ``nova/limits.py``.
+"""What is under way about a record that somebody may no longer open, or do the work on (#682, #510). Mixed into Hub, beside
+``nova/limits.py``.
 
 A limit is set or changed, a record is moved under one, or a person leaves a group that is on one: whoever that keeps out had things to
 do there, and nobody else would know. In the same transaction, for the record and everything under it (:meth:`~LimitedWorkMixin.work_goes_back`):
@@ -18,22 +19,63 @@ Where nobody who takes the work may open the record, it is raised, with the name
 
 **A limit on changing** sends back one thing only: work that is to change that record itself, which is what its lifecycle's ``edit_by`` names
 (``work``) or a task that is done by moving it, of somebody who may not change it now. A review, an approval and every other piece of work about it is still theirs: they can open
-it, and finishing work is not changing the record by hand."""
+it, and finishing work is not changing the record by hand.
+
+**Other lists** hold for a record than did when it is moved to a space that follows another permission specification
+(``nova/move_space.py``), when its space is given another one (``nova/space_choice.py``), and when one in force gets a new version
+(``permission_lines.keep_in_step`` and ``counts_whole``; :meth:`~LimitedWorkMixin.lists_changed`). It is the same function, which is then
+told what the lists said until now (``was``), and does this besides:
+
+* **Work waits for the groups that do it by the new lists**, also where nobody has it yet, unless it was passed up to another group.
+* Work of somebody who **may open the record, and is on no list for that work,** goes back to those groups too.
+* Work that **no group does** by the new lists stays with whoever has it, and the policy owners are told: there is nobody to give it to.
+* **Each is told once** of all of it: whoever had something, whoever has it now, and the group it waits for. It is no secret that the lists
+  were changed, so somebody who can't open a record any more is told that it isn't theirs, by the key they knew it by.
+
+How much would change hands is said before a change is approved (:meth:`~LimitedWorkMixin.work_that_would_go`)."""
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 
-from . import limits, schema
+from . import approved, limits, permission_lines, schema
 from . import shown as shownmod
+from . import workflows as wfmod
+from .given import GIVEN_WORKFLOW
 from .people import MEMBER_TYPE
 from .reach import Reach
+from .store import utcnow
 
 NO_LONGER = {limits.SEE: "may not open it any more", limits.CHANGE: "may not change it any more"}   # "(Emily Clark: may not ...)"
+OTHERS = "others do this work now"
 WORK = ["task", "gate"]
+NAMES = 8   # as many records as a notice names
+CHANGED = "Who may do what was changed."
+SAID = (("new", "It is yours now", "They are yours now"), ("others", "Others do the work on it now", "Others do the work on them now"),
+        ("stays", "Nobody may do the work on it now, so it waits", "Nobody may do the work on them now, so it waits"))
+TITLES = {"new": "{} is yours now.", "others": "Others do the work on {} now.", "stays": "Nobody may do the work on {} now.", "lost": "{} is no longer yours."}
+
+
+@dataclass(frozen=True)
+class Handed:
+    """One thing that ``had`` had about the record ``ref`` and may not go on with: a piece of work (``item``) or the record itself (None). ``to``:
+    who has it now, None where it waits. ``lost``: they can't open the record any more. ``stays``: no group does the work, so they have it still."""
+    ref: str
+    item: str | None
+    had: str
+    to: str | None = None
+    lost: bool = False
+    stays: bool = False
 
 
 def _ref(rec: dict) -> str:
     return f"{rec['resourceType']}/{rec['id']}"
+
+
+def _and(words: list[str]) -> str:
+    words = words if len(words) <= NAMES + 1 else [*words[:NAMES], f"{len(words) - NAMES} others"]
+    return f"{', '.join(words[:-1])} and {words[-1]}" if len(words) > 1 else words[0]
 
 
 class AsIf(Reach):
@@ -61,13 +103,16 @@ class AsIf(Reach):
 class LimitedWorkMixin:
     # ------------------------------------------------------------------ after it is written
     def work_goes_back(self, actor: dict, covers: set[str] | dict, *, kind: str = limits.SEE, only: Iterable[str] | None = None,
-                       cause: int | None = None) -> None:
+                       cause: int | None = None, was: list[dict] | None = None) -> list[Handed]:
         """Who may open these records is not who it was: what somebody who is kept out now had to do there goes to others. ``covers``: each of the
         records, or the filter of their rows (``limits.covered``). ``only``: the members who may have lost it, when that is known. Called in the
-        transaction that changed it, after the marks."""
+        transaction that changed it, after the marks.
+
+        ``was``: the lines of the permission specification that held for them until now, where another may hold. The work goes by the lists that
+        hold now, and nobody is told here: the caller does that once, of what is returned (within ``Engine.telling_once``)."""
         only = None if only is None else set(only)
-        if not covers or only is not None and not only:
-            return
+        if not covers or only is not None and not only and was is None:
+            return []
         reach: dict[str, Reach] = {}
 
         def of(m: dict) -> Reach:
@@ -78,12 +123,16 @@ class LimitedWorkMixin:
             if only is not None and mid not in only or not self.db.members.exists({"_id": mid}):
                 return set()
             mine = of(self.member(mid))
+            if was is not None:   # by the lists too, and by whoever a file is withheld from
+                opens = self.those(mine.member, "view", recs, reach=mine)
+                return {ref for r in recs if (ref := _ref(r)) not in opens or self.kept_from(mine.member, ref, reaching=True, reach=mine)}
             mine.ahead(recs)
             asks = mine.keeps_from if kind == limits.SEE else mine.change_kept_from
             return {_ref(r) for r in recs if asks(r)}
-        if kind == limits.SEE:
-            self._records_go_on(actor, covers, kept, cause)
+        went = self._records_go_on(actor, covers, kept, cause, only, tell=was is None) if kind == limits.SEE else {}
+        handed = [Handed(ref, None, mid, to, lost=True) for mid, now in went.items() for ref, to in now.items()]
         engine, about = self.engine, self._open_work_on(covers)
+        others = self._waits_by_the_lists(covers, was) if was is not None else set()
         if kind == limits.CHANGE:
             about = [(row, rec) for row, rec in about if row["kind"] != "hold" and self.work_changes(rec, *engine.step_of(row)[1:])]
         had: dict[str, list] = {}
@@ -91,28 +140,72 @@ class LimitedWorkMixin:
             if mid := row.get("claimed_by") or row.get("assignee"):
                 had.setdefault(mid, []).append((row, rec))
         for mid, theirs in sorted(had.items()):
-            gone, back, give = kept(mid, [rec for _, rec in theirs]), set(), {}
+            gone, back, give = kept(mid, [rec for _, rec in theirs]), {}, {}
             for row, rec in theirs:
-                if _ref(rec) not in gone:
+                ref, iid = _ref(rec), row["id"]
+                if ref not in gone and iid not in others:
                     continue
                 if row["kind"] == "hold":
                     engine._pass_on(row, actor, f"{self.db.members.get(mid)['name']}: {NO_LONGER[kind]}")
+                    handed.append(Handed(ref, iid, mid, lost=True))
                     continue
-                back.add(row["id"])
-                run = engine.run(row["run_id"])
-                if shownmod.is_shown(run) and (to := shownmod.person(engine, run, self.assignee_of(rec))):
-                    give[row["id"]] = to
-            if back:
-                engine.release_claims_of(mid, actor, NO_LONGER[kind], only=lambda row, back=back: row["id"] in back, notices=False, give=give)
-                for iid in sorted(back):
+                item = engine.item(iid)
+                run, _, step = engine.step_of(item)
+                to = self._goes_to(run, step, item, self.assignee_of(rec), mid, of)
+                if to:
+                    give[iid] = to
+                elif was is not None and not item["role"]:
+                    if not self.everyone_alone_takes(step):
+                        handed.append(Handed(ref, iid, mid, lost=ref in gone, stays=True))
+                        continue
+                    self.db.items.set(iid, {"claimed_by": mid, "assignee": None})   # (not theirs by name: anybody takes it)
+                back.setdefault(NO_LONGER[kind] if ref in gone else OTHERS, set()).add(iid)
+                handed.append(Handed(ref, iid, mid, to, lost=ref in gone))
+            for why, ids in back.items():
+                with_it = {h.item for h in handed if h.item in ids and h.to and h.to == went.get(mid, {}).get(h.ref)}   # told with the record
+                for some, told in ((with_it, True), (ids - with_it, False)):
+                    if some:
+                        with engine.telling_once() if told and was is None else contextlib.nullcontext():
+                            engine.release_claims_of(mid, actor, why, only=lambda row, some=some: row["id"] in some, notices=False, give=give)
+                for iid in sorted(ids):
                     engine.close_hand_notices(actor, cause, item_id=iid)
-        for row, _ in about:
+        for row, _ in about if was is None else ():
             if row["kind"] in WORK:
                 engine.kept_from_all(row["id"], kind, cause, of)
+        return handed
 
-    def _open_work_on(self, covers: set[str] | dict | Callable[[str], bool]) -> list[tuple[dict, dict]]:
+    def _goes_to(self, run: dict, step, item: dict, has: str | None, had: str, of: Callable[[dict], Reach]) -> str | None:
+        """Who is given a piece of work that ``had`` may not go on with, and not the group: the next person an automation's screen is asked of; and
+        whoever ``has`` the record, for the work that goes with it, when they may do it."""
+        if shownmod.is_shown(run):
+            return shownmod.person(self.engine, run, has)
+        if has and has != had and wfmod.goes_with_the_record(step) and self.db.members.exists({"_id": has}):
+            m = self.member(has)
+            return has if self.engine.could_take(m, item, of(m)) else None
+        return None
+
+    def _waits_by_the_lists(self, covers: set[str] | dict, was: list[dict]) -> set[str]:
+        """Open work about these records waits for the groups that do it by the lists that hold now; ``was``: what they said until now. What was
+        passed up to another group stays there. The pieces, by id, whose holder is in none of those groups."""
+        engine, out = self.engine, set()
+        for row, _ in self._open_work_on(covers, ("open", "claimed", "waiting", "held")):
+            if row["kind"] not in WORK:
+                continue
+            run, _, step = engine.step_of(row)
+            old = self.takers_by(step, was)
+            if old == set(self.work_takers(step)) or row["role"] is not None and row["role"] not in old:
+                continue
+            role, people, _ = engine.waits_for(run, step)
+            if (role, people) != (row["role"], bool(row["persons_only"])):
+                self.db.items.set(row["id"], {"role": role, "persons_only": int(people), "updated_at": utcnow()})
+            who = row.get("claimed_by") or row.get("assignee")
+            if who and self.db.members.exists({"_id": who}) and not engine._may_be_given(self.member(who), step):
+                out.add(row["id"])
+        return out
+
+    def _open_work_on(self, covers: set[str] | dict | Callable[[str], bool], states=("open", "claimed")) -> list[tuple[dict, dict]]:
         """The open work about these records (as :meth:`work_goes_back` has them, or a question asked of each), each with its record."""
-        rows, of, recs = self.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": [*WORK, "hold"]}}, sort="n"), {}, {}
+        rows, of, recs = self.db.items.find({"status": {"$in": list(states)}, "kind": {"$in": [*WORK, "hold"]}}, sort="n"), {}, {}
         for some in limits.in_thousands(sorted({r["run_id"] for r in rows})):
             of.update({r["_id"]: r.get("record") for r in self.db.runs.find({"_id": {"$in": some}}, fields=["record"])})
         about = {ref for ref in of.values() if ref}
@@ -131,14 +224,17 @@ class LimitedWorkMixin:
         return (rt is not None and wf.id in self.own_workflows(rt) and self.step_makes_move(step, step.state)
                 or step.id in (by.get("work") or ()) and schema.first(rec, lc["path"]) in by["states"])
 
-    def _records_go_on(self, actor: dict, covers: set[str] | dict, kept: Callable[[str, list[dict]], set[str]], cause: int | None) -> None:
+    def _records_go_on(self, actor: dict, covers: set[str] | dict, kept: Callable[[str, list[dict]], set[str]], cause: int | None,
+                       only: set[str] | None = None, tell: bool = True) -> dict[str, dict[str, str]]:
         """Each of these records that is with somebody who may not open it is with whoever has what is above it, the upper ones first. No
-        version, one event each; who has them now is told of all that came from one person in one notice."""
+        version, one event each; who has them now is told of all that came from one person in one notice (``tell``). ``{who had them: {ref:
+        who has it now}}``. ``only``: as :meth:`work_goes_back` has it."""
         had: dict[str, list[dict]] = {}
         theirs: dict[str, str] = {}
         went: dict[str, dict[str, str]] = {}
         for flt in [covers] if isinstance(covers, dict) else ({"_id": {"$in": some}} for some in limits.in_thousands(sorted(covers))):
-            for r in self.db.records.find({**flt, "assignee": {"$gt": ""}, "type": {"$ne": MEMBER_TYPE}}, fields=["assignee", *limits.where_kept(self)]):
+            for r in self.db.records.find({"$and": [flt, {"assignee": {"$gt": ""} if only is None else {"$in": sorted(only)}, "type": {"$ne": MEMBER_TYPE}}]},
+                                          fields=["assignee", *limits.where_kept(self)]):
                 had.setdefault(r["assignee"], []).append(r["data"])
         for mid, recs in had.items():
             theirs.update(dict.fromkeys(kept(mid, recs), mid))
@@ -148,8 +244,98 @@ class LimitedWorkMixin:
             if to and to != theirs[ref] and self.following.may_read(self.member(to), ref):   # (nobody may: it stays as it is)
                 self._give(actor, ref, rec, to, cause=cause, tell=False)
                 went.setdefault(theirs[ref], {})[ref] = to
-        for mid, now in sorted(went.items()):
+        for mid, now in sorted(went.items()) if tell else ():
             self.given.passed_on(actor, self.db.members.get(mid)["name"], now, cause, limited=True)
+        return went
+
+    def lists_changed(self, covers: dict, was: list[dict], now: list[dict], cause: int | None = None) -> None:
+        """Another permission specification holds for these records (the filter of their rows), or another version of it: its lines were ``was``
+        until now, and are ``now``. What somebody may not go on with goes to others, and each is told once. Nova does it, so whoever approved the
+        change is told as anybody is."""
+        types, off = permission_lines.differ(self, was, now)
+        if not types:
+            return
+        covers = {"$and": [covers, {"type": {"$in": types}}]}
+        idle = self.nobody_does(covers, was, was)
+        with self.engine.telling_once():
+            handed = self.work_goes_back(approved.HUB, covers, only=off, cause=cause, was=was)
+        self._tell_each(handed, cause)
+        self.tell_groups(approved.HUB, covers, handed, CHANGED, cause, idle)
+
+    def _tell_each(self, handed: list[Handed], cause: int | None) -> None:
+        """Whoever had something that others go on with now, and whoever has it now, is told of all of it in one notice."""
+        recs = self.records.read_many({h.ref for h in handed})
+        done, rows = self.finished(list(recs.values())), {}
+        for h in handed:
+            if h.ref not in recs or h.item is None and (h.ref in done or not self.given.has_work(self.record_type_for_reading(recs[h.ref]["resourceType"]))):
+                continue
+            for who, way in ((h.had, "lost" if h.lost else "stays" if h.stays else "others"), (h.to, "new")):
+                if who and (self.db.members.get(who) or {}).get("kind") == "person":
+                    rows.setdefault(who, {}).setdefault(way, {})[h.ref] = (recs[h.ref].get("meta") or {}).get("key") or schema.mid_sentence(
+                        self.record_type_for_reading(recs[h.ref]["resourceType"]).label)
+        for who, ways in sorted(rows.items()):
+            says = [f"{one if len(ways[way]) == 1 else many}: {_and(list(ways[way].values()))}." for way, one, many in SAID if way in ways]
+            if lost := list(ways.get("lost", {}).values()):
+                says.append(f"You cannot open {_and(lost)} any more: {'it is' if len(lost) == 1 else 'they are'} no longer yours.")
+            every = {ref: (way, name) for way, refs in ways.items() for ref, name in refs.items()}
+            alone, (way, name) = next(iter(every.items()))
+            title = schema.sentence(TITLES[way].format(name)) if len(every) == 1 else f"{len(every)} records are yours now." if set(ways) == {"new"} else \
+                "Nobody may do work that you have." if set(ways) == {"stays"} else "Others go on with work that you had."
+            about = alone if len(every) == 1 and way != "lost" else None
+            self.given._tell(approved.HUB, who, cause, title, {"summary": " ".join([CHANGED, *says]), **({"about": about} if about else {})}, about, name if about else "")
+
+    def nobody_does(self, covers: set[str] | dict, by: list[dict], was: list[dict]) -> set[str]:
+        """The open work about these records, by id, that nobody could do if the lists were ``by``: no active member is in a group that does it
+        and may open the record. ``was``: what the lists say as this is asked, by which a piece was passed up to another group or not."""
+        gone, here = self.undefined_role_ids(), [m for m in self.members() if m["status"] == "active" and m["kind"] != "automation"]
+        line, out = permission_lines.by_type_of(by), set()
+        for row, rec in self._open_work_on(covers):
+            if row["kind"] not in WORK:
+                continue
+            step = self.engine.step_of(row)[2]
+            does = self._does(row, step, by, was) - gone
+            sees = permission_lines.on(line(self.record_type_for_reading(rec["resourceType"])), "view") - gone
+            if step.exits and not any(self._holds_any(m, does) and self._holds_any(m, sees) for m in here):
+                out.add(row["id"])
+        return out
+
+    def _does(self, row: dict, step, by: list[dict], was: list[dict]) -> set[str]:
+        """The groups that a piece of open work would wait for if the lists were ``by``; what was passed up to another group stays there."""
+        return self.takers_by(step, by) if row["role"] is None or row["role"] in self.takers_by(step, was) else {row["role"]}
+
+    def tell_groups(self, actor: dict, covers: set[str] | dict, handed: list[Handed], why: str, cause: int | None, idle: set[str]) -> None:
+        """Each group that work about these records is back with is told once, however many pieces; and so is each policy owner, of the work
+        that nobody may do as the lists are now, and somebody could until then (it is not ``idle``: :meth:`nobody_does`). ``why``: what
+        happened, a sentence."""
+        from .engine import home_run
+        engine, of, reach = self.engine, {h.item: h for h in handed if h.item}, {}
+        back: dict[str, list[tuple[dict, Handed]]] = {}
+        nobody: list[str] = []
+        for row, rec in self._open_work_on(covers):
+            h, item = of.get(row["id"]), engine.item(row["id"])
+            if row["kind"] not in WORK or not h and row["id"] in idle or engine.holder(item) and not (h and h.stays):
+                continue
+            if not item["role"] and self.everyone_alone_takes(engine.step_of(item)[2]):
+                continue
+            if h and h.stays or not any(engine.could_take(m, item, reach.get(m["id"]) or reach.setdefault(m["id"], self.reach(m))) for m in engine._item_holders(item)):
+                if not self.db.items.exists({"kind": "notice", "output.about": f"item:{item['id']}", "status": {"$in": ["open", "claimed"]}}):   # (raised already)
+                    nobody.append(_ref(rec))
+            elif h:
+                back.setdefault(item["role"], []).append((row, h))
+        for role, rows in sorted(back.items()):
+            if len(rows) == 1:
+                (row, h), = rows
+                engine.back_in_the_queue({**row, "role": role}, f"{self.db.members.get(h.had)['name']}: {NO_LONGER[limits.SEE] if h.lost else OTHERS}", cause)
+            else:
+                run = engine.run(home_run(self, GIVEN_WORKFLOW, title="Work that is back in the queue", started_by=actor.get("id") or "hub", cause=cause))
+                engine.alert(run, None, f"{len(rows)} pieces of work are back in the queue. {why}", role=role, cause=cause)
+        for m in self.members("person") if nobody else ():
+            if m["status"] == "active" and self.is_policy_owner(m):
+                seen = [self.following._named(ref) for ref in dict.fromkeys(nobody) if self.following.may_read(m, ref)]
+                rest = len(set(nobody)) - len(seen)
+                named = [*seen[:NAMES], *([f"{len(seen) - NAMES} more"] if len(seen) > NAMES else []), *([f"{rest} that you cannot open"] if rest else [])]
+                self.given._tell(actor, m["id"], cause, f"Nobody may do {schema.counted(len(nobody), 'piece')} of open work now.",
+                                 {"summary": f"{why} Put somebody who can open {'it' if len(set(nobody)) == 1 else 'them'} on the lists that hold: {_and(named)}."})
 
     def left_groups(self, actor: dict, mid: str, groups: Iterable[str], cause: int | None = None) -> None:
         """A member is in these groups no more: what a limit names one of them for, they may be kept out of now."""
@@ -159,6 +345,37 @@ class LimitedWorkMixin:
                 self.work_goes_back(actor, limits.covered(self, on) if kind == limits.SEE else set(on), kind=kind, only=[mid], cause=cause)
 
     # ------------------------------------------------------------------ before it is saved
+    def work_that_would_go(self, covers: dict, was: list[dict], now: list[dict]) -> dict[str, int]:
+        """What :meth:`lists_changed` would do, for whoever approves the change, in numbers alone: ``work``, the open pieces of work that would go
+        to others; ``records``, the other unfinished records that would; ``nobody``, the open work that no one could do then."""
+        (types, off), out = permission_lines.differ(self, was, now), {"work": 0, "records": 0, "nobody": 0}
+        if not types:
+            return out
+        covers, gone, line = {"$and": [covers, {"type": {"$in": types}}]}, self.undefined_role_ids(), permission_lines.by_type_of(now)
+        here = {m["id"]: m for m in self.members() if m["status"] == "active" and m["kind"] != "automation"}
+        idle, said = self.nobody_does(covers, now, was), set()
+        already = self.nobody_does(covers, was, was) if idle else set()
+
+        def sees(m: dict, rec: dict) -> bool:
+            return self._holds_any(m, permission_lines.on(line(self.record_type_for_reading(rec["resourceType"])), "view") - gone)
+        for row, rec in self._open_work_on(covers):
+            if row["kind"] not in WORK:
+                continue
+            step, m = self.engine.step_of(row)[2], here.get(row.get("claimed_by") or row.get("assignee") or "")
+            if m is not None and sees(m, rec) and (not step.exits or self._holds_any(m, self._does(row, step, now, was) - gone)):
+                continue
+            if m is not None:
+                said.add((m["id"], _ref(rec)))
+            if row["id"] in idle:
+                out["nobody"] += m is not None or row["id"] not in already
+            elif m is not None:
+                out["work"] += 1
+        held = [r for r in self.db.records.find({"$and": [covers, {"assignee": {"$in": sorted(off)}, "type": {"$ne": MEMBER_TYPE}}]}, fields=["assignee", "data"])
+                if r["assignee"] in here and (r["assignee"], r["_id"]) not in said and not sees(here[r["assignee"]], r["data"])
+                and self.given.has_work(self.record_type_for_reading(r["data"]["resourceType"]))]
+        out["records"] = len({r["_id"] for r in held} - self.finished([r["data"] for r in held]))
+        return out
+
     def work_newly_kept(self, member: dict, ref: str, kind: str, to: dict | None) -> dict[str, list[str]]:
         """What another limit of this kind on ``ref`` would do to what is under way, each as ``member`` may read of it: ``work``, the open work of
         somebody it keeps out, which goes back to its group; ``nobody``, the open work that no one who takes it could do then; ``records``,
