@@ -353,6 +353,17 @@ def test_a_record_is_made_from_a_blank_of_the_entrys_and_opens_where_it_says(qua
     assert headers["Location"] == f"/records/Sheet/{rec['id']}/at-the-desk/file/{rec['file']['blob']}"
 
 
+def test_who_makes_one_from_a_blank_and_may_not_change_it_lands_on_its_page(quay):
+    """Making it is the Create list's; the editor is for whoever is on Edit."""
+    editors = [t for t in quay.authz.read() if t[0] == f"scheme:{quay.record_type('Sheet').data_class}" and t[1] == "editor"]
+    assert editors and quay.may_write(M(quay, "lee"), "Sheet")
+    quay.authz.delete(editors)
+    assert quay.may_create(M(quay, "lee"), "Sheet") and not quay.may_write(M(quay, "lee"), "Sheet")
+    code, headers, _ = _page(App(quay, dev=True), "/records/Sheet", "lee", "POST", b"name=Rota&status=open&_blank_file=nvy")
+    [rec] = quay.records.search("Sheet", limit=None)
+    assert code == 303 and rec["file"]["name"] == "Rota.nvy" and headers["Location"] == f"/records/Sheet/{rec['id']}"
+
+
 def test_the_record_page_has_the_entrys_box_for_a_new_file(quay, monkeypatch):
     app, ref = App(quay, dev=True), sheet(quay, file=None)
     assert f'<form data-desk-new="{ref.split("/")[1]}">1 field</form>' in _page(app, f"/records/{ref}", "lee")[2].decode()

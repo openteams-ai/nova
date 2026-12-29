@@ -201,6 +201,8 @@ FUNCTIONS = {
                                 "(kept_by_reach, may_see_run); a yes or no that leaves rows out",
     ("nova/web/records_pages.py", "_screens_row"): "part of the page of a record that read_record opened, for a policy owner: which of its type's screens "
                                                    "it is shown on; nothing of the record",
+    ("nova/web/records_pages.py", "_made_unseen"): "the number or key of the record its reader made a moment ago and may not open, "
+                                                   "so that they can name it to somebody; nothing else of it is shown",
     ("nova/web/records_pages.py", "_view_add"): "whether a button to add a record is drawn, by what the space of the record the view is of offers; the "
                                                 "page read that record as the member first",
     ("nova/sources.py", "_record"): "the hub's own reading of a source's record, used only to resolve what a "

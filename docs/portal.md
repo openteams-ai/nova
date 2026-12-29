@@ -314,7 +314,7 @@ unread, because Nova refuses an upload whose type starts no workflow.
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each file becomes. It must be about the type that signs in (a `"rel": "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have a scheme the portal member's groups may create or edit (its `access.schemes` lists) |
+| `type` | the record type each file becomes. It must be about the type that signs in (a `"rel": "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have one of the portal member's groups on the Create list of its scheme (`access.schemes`) |
 | `file` | the type's attachment field for one file: not a list, not `"by": "workflow"` |
 | `values` | the fields each record gets as they are. A choice must be one of the field's choices. The file, the subject and the `today` fields are the portal's to set |
 | `today` | the type's date fields set to the day the file was sent |
@@ -395,15 +395,15 @@ of the ask's type, written as the portal's member, and that type's own workflow 
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each one becomes: not abstract, naming a workflow of the organization (nothing sent lies unread), with a scheme the portal member's groups may create or edit |
+| `type` | the record type each one becomes: not abstract, naming a workflow of the organization (nothing sent lies unread), with one of the portal member's groups on its Create list |
 | `fields` | the type's fields a person fills in: a name, or `{field, label, help, required, choices}`. Help comes only from here (none when the ask gives none): the type's help is written for staff. Only words (`string`, `text`) or a choice, never a field a workflow or a move writes, nor the type's state. `choices` gives the words for each of the field's choices they may pick, and only those may be picked |
 | `values` | the fields each record gets, as they are or with `{{ask.<field>}}` (what they wrote in an asked field) and `{{today}}` |
 | `today` | the type's date fields set to the day it was sent |
 | `done` | what the page says once it is sent (default `wording.asked`) |
 
 Nova checks an ask when it starts the portal. Every field must exist, and a field the type requires must be
-asked or given. An ask in the organization's own `portal` must name a type its member may write. An ask a module adds
-is offered only once the organization puts the portal's member in a group that may create or edit its type (the sailing school gives
+asked or given. An ask in the organization's own `portal` must name a type its member may make a record of. An ask a module adds
+is offered only once the organization puts the portal's member in a group on its type's Create list (the sailing school gives
 its portal `sail-intake`). Until then it is not listed and `/ask/<id>` is not found.
 
 **Its sponsor reaches as far.** The portal member's sponsor issues its token, so they must reach what it writes.

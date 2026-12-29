@@ -297,9 +297,10 @@ class RecordPages:
     # Records from a file, as a mapping says (nova/importer.py): every row checked as a form's write is, and
     # nothing written if any row has a problem. A dry run first is the default.
     def may_import(self, me, rtype) -> bool:
+        """Whether Import is offered: to whoever may make a record of the type or change one, as each row does the one or the other."""
         rt = self.hub.record_type(rtype)
         return bool(rt and not rt.abstract and me.get("kind") != "agent" and rtype not in self.hub.member_types()
-                    and self.hub.may_write(me, rtype))
+                    and (self.hub.may_write(me, rtype) or self._may_create(me, rtype)))
 
     def _import_page(self, req, rtype, *, mapping: str | None = None, dry: bool = True, flash: str = "",
                      code: int = 200) -> str:
@@ -2503,14 +2504,15 @@ class RecordPages:
         rt = hub.record_type(rtype)
         if not rt or rtype in hub.member_types():
             raise Invalid(f"there is no record type {rtype}")
-        if not hub.may_write(me, rtype):
+        why = schema.made_only_by_workflow(rt)
+        if not (self._may_create(me, rtype) or why and hub.allowed(me, "create", ("type", rt.id))):   # (who else could is told what makes one)
             raise Denied(f"{me['name']} may not add {schema.mid_sentence(rt.plural)}")
         lc = rt.lifecycle
         q = req["query"]
         kinds = [t for t in hub.concrete([rtype]) if self._may_create(me, t)]
         if (rt.abstract or len(kinds) > 1) and kept is None and error is None and q.get("kind") != rtype:
             return self._kind_pick(req, rt, kinds)
-        if (why := schema.made_only_by_workflow(rt)) and not rt.abstract:  # a page never makes one: say who does
+        if why and not rt.abstract:  # a page never makes one: say who does
             one = a_an(self._lower(rt.label))
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {why}")
         under = q.get("parent", "") or (kept or {}).get("_parent", "")
@@ -2964,12 +2966,28 @@ class RecordPages:
             kept["_blank"] = chosen
             raise Rendered(409 if isinstance(exc, Conflict) else 422,
                            self.page_record_new({**req, "query": {}}, rtype, kept=kept, error=exc)) from None
-        if blank:  # started from a blank file: open it in the editor
+        if self._unseen_by_maker(me, f"{rtype}/{rec['id']}"):
+            return self._made_unseen(req, rt, rec["id"])
+        if blank and self.hub.may(me, "edit", f"{rtype}/{rec['id']}"):  # started from a blank file: open it in the editor
             raise self._redirect(hooks.editing(self.hub.pack)["page"](rtype, rec["id"], *blank))
         owner = self.hub.owner_of(rec)
         if owner:  # added to its owner: back to the owner, at the section it was added to
             raise self._redirect(f"{self.record_href(owner)}#part-{rtype}")
         raise self._redirect(f"/records/{rtype}/{rec['id']}")
+
+    def _unseen_by_maker(self, me, ref: str) -> bool:
+        """Whether whoever just made the record may not open it: they are told it was made, and sent to no page that refuses them."""
+        return not self.hub.may(me, "view", ref)
+
+    def _made_unseen(self, req, rt, rid: str) -> str:
+        """What whoever made a record they may not open is told: that it was made, by the number or key it has."""
+        rec = self.hub.records.read(rt.id, rid)
+        named = schema.first(rec, rt.number["path"]) if rt.number else None
+        named = named or (rec.get("meta") or {}).get("key") or rec["id"]
+        body = (f'<div data-modal-body data-modal-stay><div class="flash info" role="status"><p>{e(rt.label)} <b>{e(str(named))}</b> was '
+                f'created. You may not open it.</p></div><div class="filters"><a class="btn primary" '
+                f'href="/records{f"/{e(rt.id)}" if self._may_read(req["me"], rt.id) else ""}" data-modal-close>Done</a></div></div>')
+        return self.layout(req, f"{rt.label} created", body, crumbs=[("/records", "Records"), (None, "Created")])
 
     UNDOING = ("cancelled", "obsolete", "discontinued", "entered-in-error", "withdrawn", "revoked", "retired",
                "voided", "stopped")

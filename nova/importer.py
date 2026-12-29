@@ -29,7 +29,9 @@ What holds:
 
 * Every write is the hub's own ``create_record`` or ``update_record``, made as the person or service importing: the
   type's checks, its unique keys, its closed periods, its lifecycle's starting states and its numbers all hold, and
-  the workflow a new record starts is started. An agent does not import.
+  the workflow a new record starts is started. A row that makes a record asks the type's Create list, and one that changes a
+  record its Edit list: whoever is on one of the two imports what that one allows, and is told of every other row. An agent
+  does not import.
 * What the hub sets is never mapped: a type's own number, a field a move stamps, a field the workflow sets, a file,
   a table as a whole (its columns are). The mapping is refused for that before the file is read.
 * The whole file is one transaction and each record is written in a block of its own inside it, so every row's
@@ -54,6 +56,7 @@ import re
 from . import decimals, remarks, schema
 from .hub import Conflict, Denied, HubError, Invalid, NotFound, _unique_value
 from .records import fold
+from .view_records import is_view_type
 from .views_access import NOT_SHOWN
 
 MAX_ROWS = 2000
@@ -586,12 +589,28 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
         raise Denied(f"{member['name']} may not import records: an agent changes records through the work it is "
                      f"given, and a person or a service imports them")
     m = parse_mapping(hub, spec, of)
-    hub.require_writer(member, m.rt.id, f"import {hub.records_words(m.rt.id)}")
+    if is_view_type(m.rt) or not hub.may_create(member, m.rt.id):   # (who makes none may still change some)
+        hub.require_writer(member, m.rt.id, f"import {hub.records_words(m.rt.id)}")
     if not data:
         raise Invalid("the file is empty")
     if len(data) > hub.MAX_FILE:
         raise Invalid(f"a file is at most {hub.MAX_FILE // (1024 * 1024)} MB")
     rows = read_rows(m, data)
+    refused: dict[tuple, str | None] = {}
+
+    def ask(action: str, does: str, what: str, at: dict | None = None) -> None:
+        """The list for what a row does (``what``: the record it changes, or the type of ``at``, the one it makes), asked once for
+        all the rows it holds for: a refusal is one line of the track, and said of each row."""
+        rtype = what.split("/", 1)[0]
+        key = rtype, action, hub.lists_for(rtype, at or what)
+        if key not in refused and rtype != hub.view_type():   # (a view: its own rule, by the write)
+            try:
+                hub.require_writer(member, what, f"{does} {hub.records_words(rtype)}", action=action, at=at)
+                refused[key] = None
+            except Denied as exc:
+                refused[key] = str(exc)
+        if said := refused.get(key):
+            raise Denied(said)
 
     def body() -> dict:
         report = {"type": m.rt.id, "rows": len(rows), "records": 0, "created": [], "updated": [], "unchanged": [],
@@ -614,6 +633,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                         there = None  # not theirs to see, so not a match: the row is a new record, and the write's
                         # checks say what they say to anyone who types it ("already taken"), not that it exists
                     if there is None:
+                        ask("create", "make", m.rt.id, {"resourceType": m.rt.id, **rec})
                         made = hub.create_record(member, m.rt.id, rec, imported=prov)
                         report["created"].append(f"{made.get('resourceType') or m.rt.id}/{made['id']}")
                         continue
@@ -629,6 +649,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                     if not change:
                         report["unchanged"].append(ref)
                         continue
+                    ask("edit", "change", ref)
                     hub.update_record(member, ref, change, imported=prov,
                                       expected_version=str((there.get("meta") or {}).get("versionId", "")))
                     report["updated"].append(ref)

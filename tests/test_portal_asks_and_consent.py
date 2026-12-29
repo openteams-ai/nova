@@ -70,7 +70,7 @@ def _sent(**values):
 def test_the_portal_s_ask_files_a_request_with_their_consent_while_its_member_may(school):
     """``[portal.asks.<id>]``: anyone may send it without signing in. Each one sent is a record of its type with who
     asked, how to reach them, what they asked, the day and their consent, filed as the portal's member, so its own work
-    starts on it. It is offered while the portal's member may write its type, and only the choices the ask offers may be
+    starts on it. It is offered while the portal's member may make one, and only the choices the ask offers may be
     picked (never none: they are asking for a reply)."""
     from nova.portal import Portal
     ruth = school.member("ruth")
@@ -100,9 +100,11 @@ def test_the_portal_s_ask_files_a_request_with_their_consent_while_its_member_ma
     assert rec["consent_source"] == f"They asked through the portal's lesson form on {t}"
     assert rec["status"] == "new" and school.revision_authors(got["record"]) == {"sail-portal"}
     assert request_run(school, got["record"])["steps"]["read"]["state"] == "active"
-    # offered only while the portal's member may write its type: without the role that writes it, it is gone
-    school.authz.delete([("group:sail-intake", "member", member_ref("sail-portal")),
-                         ("group:sail-online", "member", member_ref("sail-portal"))])
+    # offered while the portal's member is on its type's Create list, whoever is on Edit
+    lists = lambda relation: [t for t in school.authz.read() if t[:2] == (f"scheme:{school.record_type('LessonRequest').data_class}", relation)]  # noqa: E731
+    school.authz.delete(lists("editor"))
+    assert "lessons" in Portal(school, dev=True).asks()
+    school.authz.delete(lists("creator"))
     assert "lessons" not in Portal(school, dev=True).asks()
 
 
@@ -131,10 +133,10 @@ def test_the_portal_s_pages_offer_the_ask_and_send_it(school):
 
 
 def test_a_portal_ask_the_portal_could_not_file_is_refused_with_a_clear_problem(school):
-    """Rule (nova/portal.py): an ask names a record type the portal's member may write, whose own workflow
+    """Rule (nova/portal.py): an ask names a record type the portal's member may make one of, whose own workflow
     takes in what is sent; it asks fields a person fills in (words or a choice), never one a workflow or a move
     writes, and gives or asks every field the type requires. One a module adds (``config``: the organization's own
-    stays first) is offered once the organization lets its portal's member write it, so it is not a problem before
+    stays first) is offered once the organization lets its portal's member make one, so it is not a problem before
     then; the organization's own is."""
     import copy
     import dataclasses
@@ -168,7 +170,7 @@ def test_a_portal_ask_the_portal_could_not_file_is_refused_with_a_clear_problem(
         problems = check_config(pack_with({**ok, **change}))
         assert problems and any(says in p for p in problems), (change, problems)
     problems = check_config(pack_with(ok, may=False))
-    assert any("may not write sail-requests" in p for p in problems), problems
+    assert any("may not make a record of sail-requests" in p and "in the Create list" in p for p in problems), problems
     # a module's ask joins the organization's portal, never in place of one of its own
     mod = SimpleNamespace(portal={"asks": {"question": {"label": "Theirs"}, "extra": {"label": "Added"}}})
     got = config(SimpleNamespace(portal={"member": "x", "asks": {"question": {"label": "Ours"}}}, modules=[mod]))

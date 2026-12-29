@@ -7816,14 +7816,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def add_file(self, member: dict, rtype: str, data: bytes, name: str = "", content_type: str = "", *,
                  _commenting: bool = False, run_id: str | None = None) -> dict:
         """Keep a file for a record of ``rtype`` and return the attachment that names it, for the record's
-        attachment field: ``{blob: <sha256>, name, contentType, size}``. Whoever may write that type's records
-        may add one, and so may a workflow step (an automation), as it may make the record. Files are
+        attachment field: ``{blob: <sha256>, name, contentType, size}``. Whoever may make or change that type's records
+        may add one, and so may a workflow step (an automation), as it may make the record: the write that names it asks the list
+        that is its own (Create for a new record, Edit for one that is there). Files are
         content-addressed: the same bytes added twice are one file. ``_commenting``: the file is a save of a document
         its reader may comment in (``may_comment``, checked by the office host), kept only as comments are. ``run_id``: the run
         the member does this in (as for :meth:`update_record`): an agent asked in a comment to edit a file keeps its save."""
         rt = self._type(rtype)
         if member.get("kind") != "automation" and not _commenting:
-            self.require_writer(member, rtype, f"attach files to {self.records_words(rtype)}", run_id=run_id)   # (for any record of it: named by the write)
+            # a file for a new record, or for one that is there: which, only the write that names it says, and that asks the list for it
+            makes = not self.listed(member, "edit", rtype, by_hand=False) and self.listed(member, "create", rtype, by_hand=False)
+            self.require_writer(member, rtype, f"attach files to {self.records_words(rtype)}", run_id=run_id, action="create" if makes else "edit")
         if not data:
             raise Invalid("the file is empty")
         if len(data) > self.MAX_FILE:
@@ -10281,7 +10284,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
                       authors: list[str] | None = None, as_it_was: bool = False) -> dict:
-        """A record made in a state other than its first, and not one its lifecycle ``starts``, is asked all the move that leads there
+        """A new record, by whoever is on the type's Create list, with or without Edit; what is given with it (its files, links, rows and
+        owner) is part of making it.
+
+        One made in a state other than its first, and not one its lifecycle ``starts``, is asked all the move that leads there
         asks (``_made_by_move``, ``_ask_move``), whoever makes it. ``as_it_was``: it is not, for it is what Nova itself writes, as somebody
         else said it already (what a module ships); no request and no workflow ever gives it.
 
@@ -10307,7 +10313,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_view_write(member, rt, None, data)   # a view: its space, or the lists
         data = self._view_named(rt, data)
         if member.get("kind") != "automation" and not is_view_type(rt):
-            self.require_writer(member, rtype, f"write {self.records_words(rtype)}", run_id=run_id)
+            self.require_writer(member, rtype, f"make {self.records_words(rtype)}", run_id=run_id, action="create", at={"resourceType": rtype, **data})
         data = schema.exact(rt, dict(data))  # its decimals exact, at their places
         if member.get("kind") == "person" and run_id is None and not imported and not authors:
             kf = rt.base_field("keeper")  # a keeper left empty, where the type says it starts as whoever makes the record

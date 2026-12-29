@@ -176,9 +176,9 @@ class PermissionsMixin:
 
     def may_create(self, member: dict, rtype: str, at=None) -> bool:
         """Whether the member may make a record of the type by hand, so a page offers New for it and MCP a create
-        tool: they may write it, and it (or, for an abstract type, one of the types under it) is not one only a
-        workflow makes (``schema.made_only_by_workflow``: its check refuses every record a person could give). ``at``: under this
-        record."""
+        tool, and ``create_record`` takes it: they are on its Create list, with or without Edit, and it (or, for an abstract type,
+        one of the types under it) is not one only a workflow makes (``schema.made_only_by_workflow``: its check refuses every record
+        a person could give). ``at``: under this record."""
         return bool(self.may(member, "create", rtype, at=at))
 
     def may_move(self, member: dict, rtype: str) -> bool:
@@ -208,15 +208,15 @@ class PermissionsMixin:
         self.require(member, SCHEME_RELATIONS[LIST_OF.get(action, action)], self.lists_for(rtype, rec if rec is not None else at), words)
 
     def require_writer(self, member: dict, what, words: str, *, run_id: str | None = None, action: str = "edit", at=None) -> None:
-        """They may change ``what`` (a record, its ``Type/id`` or a type, as :meth:`may` has it), by the list for ``action`` (Move, for a
-        move of the record between states) and, for a write outside any run, :meth:`writes_directly`. Else Denied, and the refusal
-        is on the track. Reach is asked where the record is read, in words of its own."""
+        """They may change ``what`` (a record, its ``Type/id`` or a type, as :meth:`may` has it), by the list for ``action`` (Create, for
+        a new one, which ``at`` is or is kept under; Move, for a move of the record between states) and, for a write outside any run,
+        :meth:`writes_directly`. Else Denied, and the refusal is on the track. Reach is asked where the record is read, in words of its own."""
         from .hub import Denied
         self.require_listed(member, action, what, words, at=at)
         if run_id is None and not self.writes_directly(member):
             rtype, rec = about(what)
             lists = self.lists_for(rtype, rec if rec is not None else at)
             self.db.surviving(lambda: self.track.append(member, "access.denied", lists, data={
-                "relation": "editor", "what": words, "why": "an agent without direct writes"}))
+                "relation": SCHEME_RELATIONS[action], "what": words, "why": "an agent without direct writes"}))
             raise Denied(f"{member['name']} may not {words}: an agent changes records through the work it is given, "
                          f"not directly (its profile does not allow direct writes)")

@@ -564,7 +564,7 @@ def checklist_problems(w: str, c, pack, up: list[str]) -> list[str]:
 def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> list[str]:
     """An upload, ``[portal.uploads.<id>]``: what each file a person sends becomes. ``type``: a record type about the
     type that signs in (a ``rel = "subject"`` reference to it or a type above it: ``up``), which names the workflow
-    that takes in what is sent (its ``workflow``) and whose data class the portal's member may write (``roles``,
+    that takes in what is sent (its ``workflow``) and whose Create list the portal's member is on (``roles``,
     its roles); ``file``: its attachment field for one file; ``values``: the fields each record gets as they are;
     ``today``: its date fields set to the day it was sent; ``accept``: ``pdf``, ``picture`` or both; ``max_files``
     at once and ``per_day``, files a person may send of it in a day; ``notice``: what a person is told before they
@@ -630,10 +630,9 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
     out += [f"{w}.today: {tid} has no date field {n!r}" for n in today
             if (fields.get(n) or {}).get("type") != "date"]
     dc = next((d["scheme"] for _, d in chain if d.get("scheme")), None)
-    writes = pack.writes_of(roles)
-    if roles and dc not in writes:
-        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s scheme): what a person sends is written as "
-                   f"the portal's member, so list one of its groups in the Create or Edit list of access.schemes.{dc}")
+    if roles and dc not in pack.makes_of(roles):
+        out.append(f"{w}.type: {mid} may not make a record of {dc} ({schema.a_an(tid)}'s scheme): what a person sends is made as "
+                   f"the portal's member, so list one of its groups in the Create list of access.schemes.{dc}")
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
     if not wid:
@@ -652,8 +651,8 @@ def ask_problems(w: str, a, pack, roles: set[str], mid) -> list[str]:
     a choice, never one a workflow or a move writes, nor its state. ``values``: the fields each record gets, as they
     are or with ``{{ask.<field>}}`` (what they wrote) and ``{{today}}``; ``today``: its date fields set to the day it
     was sent; ``done``: what the page says once it is sent. ``roles``: the portal member's roles, for an ask the
-    organization's own ``[portal]`` names (it may write the type's data class); one a module adds is offered once the
-    portal's member may write it (a role given to it)."""
+    organization's own ``[portal]`` names (one of them is on the type's Create list); one a module adds is offered once the
+    portal's member may make one (a role given to it)."""
     if not isinstance(a, dict):
         return [f"{w}: a table"]
     out = [f"{w}.{x}: not a setting of an ask (settings: {', '.join(sorted(ASK_KEYS))})"
@@ -737,10 +736,9 @@ def ask_problems(w: str, a, pack, roles: set[str], mid) -> list[str]:
     if missing:
         out.append(f"{w}: {schema.a_an(tid)} needs {', '.join(missing)}: ask it (fields) or give it (values)")
     dc = next((d["scheme"] for _, d in chain if d.get("scheme")), None)
-    writes = pack.writes_of(roles)
-    if roles and dc not in writes:
-        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s scheme): what a person sends is written as "
-                   f"the portal's member, so list one of its groups in the Create or Edit list of access.schemes.{dc}")
+    if roles and dc not in pack.makes_of(roles):
+        out.append(f"{w}.type: {mid} may not make a record of {dc} ({schema.a_an(tid)}'s scheme): what a person sends is made as "
+                   f"the portal's member, so list one of its groups in the Create list of access.schemes.{dc}")
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
     if not wid:
@@ -931,11 +929,11 @@ class Portal:
 
     def asks(self) -> dict[str, dict]:
         """What anyone may send without signing in (``[portal.asks.<id>]``), as the portal's member may file it now:
-        one a module adds waits until the organization gives the portal's member a role that writes its type."""
+        one a module adds waits until the organization gives the portal's member a role on its type's Create list."""
         out = {}
         for aid, a in (self.cfg.get("asks") or {}).items():
             rt = self.hub.record_type(a.get("type") or "")
-            if rt is not None and self.hub.may_write(self.member, rt.id):
+            if rt is not None and self.hub.may_create(self.member, rt.id):
                 out[aid] = {"id": aid, **a}
         return out
 

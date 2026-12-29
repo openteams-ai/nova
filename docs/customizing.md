@@ -1637,6 +1637,8 @@ What holds, whichever way you import:
 - Each record is written as a person's change through a form is, by the person or service importing: the type's
   checks, unique keys, closed periods, starting states and numbers all apply, and a new record starts its type's
   workflow. An agent does not import.
+- A row that makes a record needs the type's Create list, and a row that changes one its Edit list. If you are on one of the two,
+  the rows that need the other are listed as problems.
 - A mapping that names what Nova sets (a type's own number, a stamped field, a field the workflow sets, a file,
   a whole table) is refused before the file is read.
 - If any row has a problem, nothing is written, and every row's problem is listed (`rows 4 and 5: Account: no

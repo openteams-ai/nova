@@ -1267,7 +1267,8 @@ could act as them (their sponsor, whoever issued them a credential). The policy 
 there, it waits among their approvals on Home, and the organization's owner may approve their own alone, with a reason, which the
 signature says. It is given by the move and never on its own, and only a person gives it.
 
-**A record made in another state.** A record starts in its lifecycle's `initial` state. A person may also make one in a state its lifecycle
+**A record made in another state.** Whoever is on a type's Create list makes a record of it, with or without the Edit list; a workflow's
+step makes one on no list. A record starts in its lifecycle's `initial` state. A person may also make one in a state its lifecycle
 lists in `starts`, and nothing is asked for that. One made in any other state is asked all that the move there asks, whoever makes it (a
 person, a service, an agent, a workflow's step) and however (the API, an import of rows):
 

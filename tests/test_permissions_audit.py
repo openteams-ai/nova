@@ -29,7 +29,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/hub.py", "readable_family"), ("nova/hub.py", "_counted"), ("nova/hub.py", "_readable_only"),
         ("nova/hub.py", "navigator"), ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),
         ("nova/views_access.py", "kind"), ("nova/views_access.py", "reads"), ("nova/web/records_pages.py", "page_saved_filters"),
-        ("nova/web/records_pages.py", "shortcuts"), ("nova/web/records_pages.py", "_place_options"),
+        ("nova/web/records_pages.py", "shortcuts"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
         ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered"), ("modules/sbir/lib/month.py", "may"),
         ("modules/sbir/lib/screen.py", "may"), ("modules/sbir/lib/screen.py", "_no_limit")],
     "which types someone can name while they write an action, a workflow or a group: definitions, and no record of them": [
@@ -62,8 +62,8 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/view_records.py", "_spaces_unread"), ("nova/view_records.py", "_may_edit_spaces")],
     "whether a specification may be written at all, for what its page offers: the change that is proposed asks about it": [
         ("nova/web/definitions_pages.py", "default_section")],
-    "a new record, or a file for one, which is kept nowhere yet": [
-        ("nova/hub.py", "create_record"), ("nova/hub.py", "add_file"), ("nova/importer.py", "run"),
+    "a file for a record, or an import of some, before anything says which: the write that names it asks": [
+        ("nova/hub.py", "add_file"), ("nova/importer.py", "run"),
         ("nova/assignees.py", "_first_assignee")],
     "whether a list or a board shows its handles or its drafts at all: what one row offers is asked of its record": [
         ("nova/web/records_pages.py", "_may_write"), ("nova/web/records_pages.py", "_board_moves"),

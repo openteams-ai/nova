@@ -215,12 +215,12 @@ class Pack:
     def all_data_classes(self) -> list[dict]:
         return [dc for p in self.all_parts() for dc in p.data_classes] + list(self.made()[1])
 
-    def writes_of(self, roles) -> set[str]:
-        """The schemes these groups may write: those an ``access`` section lists them in for creating or editing."""
+    def makes_of(self, roles) -> set[str]:
+        """The schemes these groups may make records of: those whose Create list in an ``access`` section names one of them."""
         out: set[str] = set()
         for p in self.all_parts():
             for sid, lists in ((p.access or {}).get("schemes") or {}).items():
-                if any(r in (lists.get(a) or []) for r in roles for a in ("create", "edit")):
+                if any(r in (lists.get("create") or []) for r in roles):
                     out.add(sid)
         return out
 

@@ -633,14 +633,16 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                      ["id", "version", "reason"]),
                  "annotations": {**CHANGE, "title": f"Delete {schema.a_an(lab.lower())}"}, "_call": ("delete", rt.id)})
         someone = is_member_type(rt)   # a person: changed field by field, each by whom it is for (``people.py``)
-        if not (hub.may_change_members(member) if someone else hub.may_write(member, rt.id)) or rt.abstract:  # an abstract type's records are its subtypes'
+        makes = hub.may_create(member, rt.id)   # (not a type only a workflow makes: schema.made_only_by_workflow)
+        changes = hub.may_change_members(member) if someone else hub.may_write(member, rt.id)
+        if rt.abstract or not (makes or changes):  # an abstract type's records are its subtypes'
             continue
         unset = visibility.hidden_fields(hub, member, rt, write=True)  # a field of a class they may not write
         kept = hub.member_fields_kept(member, None, rt) if someone else ()
         fs = [f for f in editable(rt) if f not in unset and f["name"] not in kept]
         props, req = _fields_props(hub, fs, view=is_view_type(rt))
         start = f" It starts as {rt.lifecycle['initial']!r}." if rt.lifecycle and rt.lifecycle.get("initial") else ""
-        if hub.may_create(member, rt.id):  # not a type only a workflow makes (schema.made_only_by_workflow)
+        if makes:
             for f in hub.space_defaults(rt.id):   # what the page's form starts with is asked of nobody here either
                 req = [r for r in req if r != f]
                 if f in props:
@@ -648,6 +650,8 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
             add({"name": f"create_{n}", "title": f"New {lab.lower()}",
                  "description": f"Make {schema.a_an(lab.lower())}.{start}", "inputSchema": _obj(props, req),
                  "annotations": {**WRITE, "title": f"New {lab.lower()}"}, "_call": ("create", rt.id)})
+        if not changes:   # the tools below change a record that is there: the Edit list's
+            continue
         if fs:
             uprops, _ = _fields_props(hub, [f for f in fs if not _is_place_field(hub, rt, f)], all_optional=True, view=is_view_type(rt))
             uprops = {"id": ID_PROP, "version": VERSION_PROP, **uprops,
@@ -670,7 +674,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                      ["ref", "to"]),
                  "annotations": {**CHANGE, "title": "Move to another place"}, "_call": ("move_to_place", None)})
         sibs = sorted(o.id for o in _types(hub, sid) if o.id != rt.id and not o.abstract
-                      and hub.root_of(o) == hub.root_of(rt) and hub.may_create(member, o.id))
+                      and hub.root_of(o) == hub.root_of(rt) and hub.may_write(member, o.id) and not schema.made_only_by_workflow(o))
         if sibs:
             add({"name": f"change_kind_{n}", "title": f"Change the kind of {schema.a_an(lab.lower())}",
                  "description": f"Change {schema.a_an(lab.lower())} to another kind of its family ({', '.join(sibs)}). "

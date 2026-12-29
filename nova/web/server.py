@@ -6118,6 +6118,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         p = self.hub.create_record(me, kind, rec)
         if f.get("intake") and sc["registered_event"]:
             self.hub.engine.emit(me, sc["registered_event"], record=f"{kind}/{p['id']}")
+        if self._unseen_by_maker(me, f"{kind}/{p['id']}"):
+            return self._made_unseen(req, rt, p["id"])
         raise Redirect(f"/{sc['path']}/{p['id']}")
 
     def page_subject(self, req, sp, pid):

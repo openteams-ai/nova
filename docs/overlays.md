@@ -440,7 +440,9 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   list and in the chat (the tool `update_member`). The list of members opens on people: agents and services are a filter away.
 - **Schemes.** A scheme is a name for one set of five lists, each a list of group ids: **View, Create, Edit, Delete and Move**.
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
-  is also allowed to anyone who may create, edit, delete or move. A scheme is declared as `{"id", "name", "description",
+  is also allowed to anyone who may create, edit, delete or move. Create alone says who makes a record, by a form, an import, the
+  API or a tool, with everything given as it is made (its files, links, rows and owner): Edit lets nobody make one, and Create lets nobody
+  change one (core 1.225). A scheme is declared as `{"id", "name", "description",
   "restricted"?}`, by a module or by the overlay, and its lists are in the overlay's `access.schemes.<id>`. A record type names
   its scheme (`"scheme": "documents"` in its file), and a kind of it uses its parent's scheme unless it names its own; a field
   may name a scheme too, and then only that scheme's View and Edit lists apply to the field. A step's `context` of

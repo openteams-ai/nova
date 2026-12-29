@@ -29,8 +29,8 @@ them, giving a reason. The view is on the track (``record.viewed`` with ``how = 
 in the subject's access report), each policy owner on duty (the privacy officer) is given a notice to review it, and
 for ``OVERRIDE_WINDOW`` the person sees the file with a banner saying that they opened it in an emergency.
 
-Who creates or changes a restriction is whoever may write its type's data class (the pack grants it to its privacy
-officer); each change is a record change, versioned and on the track like any other.
+Who makes a restriction is whoever is on its type's Create list, and who changes one whoever is on its Edit list (the pack puts
+its privacy officer on both); each change is a record change, versioned and on the track like any other.
 """
 
 from __future__ import annotations

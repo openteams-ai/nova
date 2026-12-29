@@ -28,7 +28,7 @@ POWER_WORDS = {"policy_owner": "approve changes to how the organization works",
 POWER_LABELS = {"policy_owner": "Policy owner", "member_admin": "Member admin", "break_glass": "Break glass"}
 ACTION_LABELS = {"view": "View", "create": "Create", "edit": "Edit", "delete": "Delete", "move": "Move"}
 HELP = {"view": "Read the records. Whoever may create, edit, delete or move them can read them too.",
-        "create": "Make a new record by hand.",
+        "create": "Make a new record by hand, with all that is given with it. This list alone says who may, and it lets nobody change one.",
         "edit": "Change the fields of a record.",
         "delete": "Delete a record, saying why. It is put aside, never erased, and an administrator can restore it.",
         "move": "Move a record from one state to the next, where no exit of its own list says who."}

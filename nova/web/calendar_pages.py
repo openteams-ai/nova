@@ -60,9 +60,9 @@ class CalendarPages:
             held = []
         return [m for m in held if m.get("kind") == "person" and m.get("status") == "active"]
 
-    def booking_kinds(self, me, *, write: bool = False) -> list[str]:
-        """The organization's booking types (those extending ``Booking``) this member may read, or write."""
-        test = self._may_write if write else self._may_read
+    def booking_kinds(self, me, *, make: bool = False) -> list[str]:
+        """The organization's booking types (those extending ``Booking``) this member may read, or (``make``) make one of."""
+        test = self._may_create if make else self._may_read
         return [t for t in self.hub.of_base("Booking") if test(me, t)]
 
     def _now(self) -> datetime:
@@ -188,9 +188,9 @@ class CalendarPages:
         if view == "week":
             booked_days = {x["start"].date() for x in shown}
             open_days = [d for d in days if d in open_days or d in booked_days]
-        writable = bool(self.booking_kinds(me, write=True))
+        writable = bool(self.booking_kinds(me, make=True))
         slot = self._slot()
-        squeeze = next(((t, self.hub.record_type(t)) for t in self.booking_kinds(me, write=True)
+        squeeze = next(((t, self.hub.record_type(t)) for t in self.booking_kinds(me, make=True)
                         if self.hub.may_overbook(me, self.hub.record_type(t))), None)
 
         step = timedelta(days=1 if view == "day" else 7)
@@ -329,7 +329,7 @@ class CalendarPages:
 
     # ------------------------------------------------------------------------------------------ booking a slot
     def _kind_for(self, me, q: dict) -> str:
-        kinds = self.booking_kinds(me, write=True)
+        kinds = self.booking_kinds(me, make=True)
         if not kinds:
             raise Denied(f"{me['name']} may not book")
         want = q.get("type") or ""
@@ -440,7 +440,7 @@ class CalendarPages:
                         f'plainly paperwork or a check-up is booked at once. Any other reason goes to the team '
                         f'first, and is not booked until they have seen it.</p>')
         rows.append(self._overbook_rows(me, rt, q))
-        if len(self.booking_kinds(me, write=True)) > 1 or q.get("type"):
+        if len(self.booking_kinds(me, make=True)) > 1 or q.get("type"):
             rows.append(f'<input type="hidden" name="type" value="{e(rtype)}">')
         lc = rt.lifecycle
         start = f' It starts as <b>{e(lc["initial"])}</b>.' if lc and lc.get("initial") else ""
@@ -734,7 +734,7 @@ class CalendarPages:
 
     def booking_adds(self, me, ref: str) -> list[dict]:
         """Booking a time for a subject, for the page's "Add"."""
-        return [to_add("a time", f"/schedule/new?subject={urllib.parse.quote(ref, safe='')}", verb="Book")] if self.booking_kinds(me, write=True) else []
+        return [to_add("a time", f"/schedule/new?subject={urllib.parse.quote(ref, safe='')}", verb="Book")] if self.booking_kinds(me, make=True) else []
 
 
 def a_an_label(label: str) -> str:
