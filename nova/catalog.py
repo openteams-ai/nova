@@ -198,6 +198,12 @@ class CatalogMixin:
     restrictions = _KeptOfDefinitions()   # what a subject's directives withhold, read by the types in force
 
     def _defs_reset(self) -> None:
+        """What is kept of the definitions is worked out anew. A transaction that changes them is made in
+        ``_definitions_change``, so that this is about the one thread's own set until it is committed, and the steps such a
+        change is made of (a version put into force or retired, a module's part put in) call it as they are. What calls it
+        with no transaction open needs no set of its own: a hub that opens serves nobody yet; ``sync_modules`` takes up what
+        another process has committed; and where the running organization (``pack``) is changed after a commit, or put back
+        after a change that failed, every thread is to read it anew."""
         self._defs = {}
         self._request_forgets()
         if hasattr(self, "restrictions"):
@@ -2316,11 +2322,11 @@ class CatalogMixin:
 
     @contextlib.contextmanager
     def _definitions_change(self):
-        """The transaction of a change to the definitions in force (an approval). Until it is committed they are so for this
-        thread only, and when it is undone nothing is left of them: what every other thread has meanwhile is not touched.
-        Once it is committed, what this thread kept of them takes the place of what the others had, so nobody reads them
-        again; another thread may be told what was in force until then up to that moment. The store's lock is held until
-        that is done: of two changes, what the later one kept stands."""
+        """The transaction of a change to the definitions in force (an approval, a module that comes, changes or goes, a list
+        of who may do what). Until it is committed they are so for this thread only, and when it is undone nothing is left of
+        them: what every other thread has meanwhile is not touched. Once it is committed, what this thread kept of them takes
+        the place of what the others had, so nobody reads them again; another thread may be told what was in force until then
+        up to that moment. The store's lock is held until that is done: of two changes, what the later one kept stands."""
         with self.db.lock:
             whole = False
             try:
@@ -2627,7 +2633,7 @@ class CatalogMixin:
         if row["version"] != req["version"]:
             raise Invalid(f"the {kind} {did} changed since its retirement was proposed (version {req['version']}, now "
                           f"{row['version']}): propose it again")
-        with self.db:
+        with self._definitions_change():
             self.db.del_setting(f"retire_request:{kind}:{did}")
             self._retire_now(actor, kind, did, req["reason"], proposed_by=req["by"], alone=extra)
 
