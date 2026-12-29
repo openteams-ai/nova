@@ -87,7 +87,7 @@ from .agent_queue import AgentQueueMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
-from . import setup_flow, specifications
+from . import permission_lines, setup_flow, specifications
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
@@ -12671,6 +12671,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [f"the {w['workflow'].id} workflow, {where}: there is no {kind} {name!r}"
                 for w in self.workflows() for where, kind, name in self.pack.missing_names(w["workflow"])
                 if not name.startswith(tuple(f"{part}{mark}" for part in quiet for mark in ".-"))]
+
+    PERMISSIONS_NOT_SAID = ("Nova could not write down who may do what in the permission specification Standard, as it would say something else than "
+                            "the access lists do. Everybody may do what they could before, by those lists. Nova tries again at each change to a "
+                            "record type or a list, and when it starts. It is about")
+
+    def permissions_not_said(self) -> list[str]:
+        """The record types, by their labels, that keep the first permission specification from being made (``nova/permission_lines.py``)."""
+        return permission_lines.not_said(self)
 
     def versions(self, wid: str) -> list[dict]:
         return self.db.workflow_versions.find({"workflow_id": wid}, sort=[("version", DESC)])

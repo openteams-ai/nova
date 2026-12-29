@@ -15,11 +15,16 @@ change to a definition or a list, in its transaction): who may do what is change
 a second policy owner approves. Nobody writes one by hand yet (:func:`problems`).
 
 An organization from before it had one goes by its types' schemes until Standard is there. It is made whole or not at all, and only when
-it gives the same lists for every type (:func:`_same`)."""
+it gives the same lists for every type (:func:`_others_than_now`); until then everybody may do what they could, and policy owners are told
+(``Hub.permissions_not_said``)."""
 from __future__ import annotations
+
+import logging
 
 from . import approved
 from .authz import SCHEME_RELATIONS
+
+log = logging.getLogger(__name__)
 
 TYPE = "PermissionSpecification"
 SCHEME = "permission-specifications"   # who may read and write one: nobody, until there is a page for it
@@ -76,13 +81,23 @@ def standard(hub) -> list[dict]:
              "comment": "view", "limit": "edit" if space else []} for (sid, space), ts in sorted(lines.items())]
 
 
-def _same(hub, lines: list[dict]) -> None:
-    """Nobody may do more, or less, once ``lines`` hold: each type has the very lists it has now, and so the same people on them. Else it is
-    refused, and nothing changes."""
+def _others_than_now(hub, lines: list[dict]) -> list[str]:
+    """The types that ``lines`` would give other lists than they have now: with none, nobody may do more, or less, once they hold, for each
+    type has the very lists it had, and so the same people on them.
+
+    There are none, by how :func:`standard` makes them. A type under another has its scheme, or one of its own, and is read with that type as it
+    is in force (``CatalogMixin._parent_read``), so what is above it is that type and what is above that one. So a type that is left out has the
+    lists of the nearest one above it that has any, which is named, or was left out in the same way. It is looked at all the same, as this is
+    who may do what: nothing is taken for granted here, and nothing stops for it."""
     named_ = by_type(lines)
-    other = [t for t, rt in hub.record_types_for_reading().items() if line_for(named_, rt) != (f"scheme:{rt.data_class}" if rt.data_class else NOBODY)]
-    if other:
-        raise RuntimeError(f"the permission specification would not say who may do what as it is now, for {', '.join(sorted(other))}: it is not made")
+    return sorted(t for t, rt in hub.record_types_for_reading().items() if line_for(named_, rt) != (f"scheme:{rt.data_class}" if rt.data_class else NOBODY))
+
+
+def not_said(hub) -> list[str]:
+    """The types for which Standard can't be made here, by their labels (:func:`keep_in_step`): none, once it is there."""
+    if not hub.pack or hub.record_type(TYPE) is None or hub.records.read(*STANDARD.split("/")) is not None:
+        return []
+    return sorted(hub.record_types_for_reading()[t].label for t in _others_than_now(hub, standard(hub)))
 
 
 def keep(hub, actor: dict | None = None) -> None:
@@ -102,7 +117,8 @@ def keep(hub, actor: dict | None = None) -> None:
 
 def keep_in_step(hub) -> None:
     """Standard says what the types and the lists say, at the end of a change to them and in its transaction. Nova writes it: what it says
-    was approved where it was changed."""
+    was approved where it was changed. A first one that would say anything else is not made, and that stops neither the change nor the start of
+    Nova: a type goes on by its scheme, and it is tried again at the next change and the next start."""
     from . import specifications
     if not hub.pack or hub.record_type(TYPE) is None:
         return
@@ -110,7 +126,9 @@ def keep_in_step(hub) -> None:
     if said is not None and said["lines"] == lines:
         return
     if hub.records.read(*STANDARD.split("/")) is None:
-        _same(hub, lines)
+        if other := _others_than_now(hub, lines):
+            log.error("the permission specification %s was not made: it would not say who may do what as it is now, for %s", STANDARD, ", ".join(other))
+            return
         approved.put(hub, [(TYPE, STANDARD.split("/")[1], {"name": "Standard", "about": MADE, "lines": lines})])
     else:
         approved.put_again(hub, STANDARD, {"lines": lines}, KEPT)

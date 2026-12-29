@@ -6065,6 +6065,8 @@ class RecordPages:
         if missing:
             warn += (f'<div class="card error" role="alert"><b>Workflows</b>: {e(hub.NAMES_NOT_GIVEN)}.<ul>'
                      + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul></div>")
+        if types := hub.permissions_not_said() if may else []:
+            warn += f'<div class="card error" role="alert"><b>Permissions</b>: {e(hub.PERMISSIONS_NOT_SAID)}: {e(", ".join(types))}.</div>'
         refused = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
         if may:   # what an upgrade left out is said here too, where it ends
             warn += self._left_out_html(hub.shipped_waiting(), "Records that came with a module or the organization's files and could not be written yet")

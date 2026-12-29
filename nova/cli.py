@@ -140,6 +140,8 @@ def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hu
         print(f"note: {hub.upgrade_note}", file=sys.stderr)
     if missing := hub.names_not_given():
         print(f"warning: {hub.NAMES_NOT_GIVEN}: {'; '.join(missing)}", file=sys.stderr)
+    if types := hub.permissions_not_said():
+        print(f"warning: {hub.PERMISSIONS_NOT_SAID}: {', '.join(types)}", file=sys.stderr)
     if access_warnings:
         say_access_warnings(hub)
     return hub
@@ -1356,6 +1358,8 @@ def cmd_pack_status(args):
         print("  " + why)
     if missing := hub.names_not_given():
         print(f"  {hub.NAMES_NOT_GIVEN}: {'; '.join(missing)}")
+    if types := hub.permissions_not_said():
+        print(f"  {hub.PERMISSIONS_NOT_SAID}: {', '.join(types)}")
     _say_overlay_state(state)
     for mid in hub.installed_modules():
         st = hub.module_status(mid)

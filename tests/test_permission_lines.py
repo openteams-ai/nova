@@ -2,16 +2,19 @@
 access lists say, so nobody may do more, or less, than before; it goes on saying it whatever changes; and a type it does not name is
 closed to everybody."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from conftest import M, tree_org
 from dmstree import in_force, link, ref
-from nova import approved, mcp, permission_lines as lines
+from nova import approved, cli, mcp, permission_lines as lines
 from nova import specifications
 from nova.access_edit import ACTIONS
-from nova.hub import Denied, Invalid, member_ref
+from nova.hub import Denied, Hub, Invalid, member_ref
+from nova.web.server import App
 from test_kept_in_a_place import QUOTE, places, quote  # noqa: F401 - places is a fixture
+from test_module_added_pages import _at
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 HUB = {"id": "hub", "kind": "automation", "name": "Nova"}
@@ -79,32 +82,56 @@ def test_an_organization_from_before_goes_on_as_it_was_and_a_second_start_change
     assert org.db.events.max("seq") == last and org.record_version(lines.STANDARD) == 1
 
 
-@pytest.mark.parametrize("fails", ["half-way", "one answer differs"])
-def test_it_is_made_whole_or_not_at_all(org, monkeypatch, fails):
-    now = who_may(org)
+def test_it_is_made_whole_or_not_at_all(org, monkeypatch):
+    now, real = who_may(org), approved.put
     from_before(org)
     kept = {c: org.db[c].count() for c in ("type_versions", "data_classes", "records", "record_versions", "events")}
-    if fails == "half-way":
-        real = approved.put
 
-        def stop(h, brought):   # its type is made, and Standard is not
-            if brought[0][0] == lines.TYPE:
-                raise OSError("the disk is full")
-            return real(h, brought)
-        monkeypatch.setattr(approved, "put", stop)
-        with pytest.raises(OSError):
-            org.keep_groups()
-    else:
-        real = lines.standard
-        monkeypatch.setattr(lines, "standard", lambda h: [x for x in real(h) if "Space" not in x["types"]])
-        with pytest.raises(RuntimeError, match="as it is now, for .*Space"):
-            org.keep_groups()
+    def stop(h, brought):   # its type is made, and Standard is not
+        if brought[0][0] == lines.TYPE:
+            raise OSError("the disk is full")
+        return real(h, brought)
+    monkeypatch.setattr(approved, "put", stop)
+    with pytest.raises(OSError):
+        org.keep_groups()
     assert {c: org.db[c].count() for c in kept} == kept
     assert org.record_type(lines.TYPE) is None and org._permission_lines() is None and who_may(org) == now
     monkeypatch.undo()
     org.keep_groups()
     holds(org)
     assert who_may(org) == now
+
+
+def test_one_that_would_say_anything_else_is_not_made_and_stops_nothing(org, monkeypatch, caplog, capsys):
+    """An organization one of whose types does not fit: it opens, everybody may do what they could, changes go on, and it is said."""
+    now, real = who_may(org), lines.standard
+    from_before(org)
+    monkeypatch.setattr(lines, "standard", lambda h: [x for x in real(h) if "Space" not in x["types"]])
+    opened = Hub(None, database=org.db)
+    assert opened.pack and opened.pack_problem is None and opened.record_type(lines.TYPE) is not None
+    assert not list(org.db.events.find({"action": "organization.groups_failed"}))
+    assert opened.records.read(*lines.STANDARD.split("/")) is None and opened._permission_lines() is None
+    assert who_may(opened) == now
+    label = opened.record_type("Space").label
+    monkeypatch.setattr(cli, "Hub", lambda *a, **k: opened)
+    capsys.readouterr()
+    cli.build_hub(SimpleNamespace(state=None))   # as ``nova serve`` opens it
+    said = capsys.readouterr().err
+    assert "Everybody may do what they could before" in said and label in said.partition(Hub.PERMISSIONS_NOT_SAID)[2].splitlines()[0]
+    assert any(r.levelname == "ERROR" and "Space" in r.getMessage() for r in caplog.records)
+    app = App(opened, dev=False)
+    page = {who: app.handle("GET", "/modules", _at(opened, who), b"")[2].decode() for who in ("rana", "sam")}
+    assert "<b>Permissions</b>" in page["rana"] and label in page["rana"].partition("<b>Permissions</b>")[2][:600] and "<b>Permissions</b>" not in page["sam"]
+    in_force(opened, QUOTE)   # a definition changes all the same
+    assert opened.lists_for("Quote") == "scheme:workshop-billing" and opened.records.read(*lines.STANDARD.split("/")) is None
+    row = opened.propose_access(M(opened, "rana"), ("scheme", "workshop-billing"), {**opened.scheme_lists("workshop-billing"), "view": ["workshop-billing"]})
+    opened.approve_policy(M(opened, "amara"), "access", "scheme:workshop-billing", row["version"])   # and a list
+    assert opened.scheme_lists("workshop-billing")["view"] == ["workshop-billing"]
+    now = who_may(opened)
+    monkeypatch.setattr(lines, "standard", real)
+    opened.keep_groups()   # and once it fits it is made
+    holds(opened)
+    assert opened.permissions_not_said() == [] and who_may(opened) == now
 
 
 # ------------------------------------------------------------------------------------------------ in step
