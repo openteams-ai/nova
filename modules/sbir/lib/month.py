@@ -218,9 +218,10 @@ def _over(words: Words, pkg: dict, work: tuple, today: date) -> dict:
 def _batch(hub, words: Words, batch: dict, work: tuple, today: date) -> dict:
     """A batch the lead has not finished with: where its review is, who has it, and whether that step is past due."""
     late = late_of(hub, batch, work[1], today)
+    topics = _count(len(batch.get("topics") or []), "topic") if batch.get("topic_count") is not None else "Topics not read yet"
     return {"text": str(batch.get("title") or ""), "ref": _ref(batch),
             "tags": [*([LATE] if late else []), words.stage(batch, work[0])],
-            "detail": f"{_count(len(batch.get('topics') or []), 'topic')} · {words.holder(*work)}", "lines": [late] if late else []}
+            "detail": f"{topics} · {words.holder(*work)}", "lines": [late] if late else []}
 
 
 def _topic(words: Words, row: dict, batch: dict, at: str, today: date) -> dict:

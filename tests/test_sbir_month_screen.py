@@ -10,7 +10,7 @@ import pytest
 
 from nova.hub import Invalid
 from test_sbir import (WF, batches, decide, filled, firm, opened, pref, proposed, read, ref_of, released_for_the_agency,  # noqa: F401
-                       reviewed, run_of, submission, submissions, submitted_to_the_agency, to_management, web)
+                       reviewed, run_of, started, submission, submissions, submitted_to_the_agency, to_management, web)
 from test_web import call, token
 
 PAGE = "/pages/sbir/month"
@@ -132,6 +132,12 @@ def test_closed_topics_are_one_line_for_each_batch_and_never_among_the_open_ones
     ({"fit": "weak"}, "Weak fit", "waiting")])
 def test_each_result_of_the_review_is_said_in_the_words_of_the_batch_s_table(firm, held, said, tone):
     assert month(firm).review_of(held, {"topics": [held]}, "under-review") == (said, tone)
+
+
+def test_a_batch_whose_topics_are_not_read_yet_says_so_and_not_that_it_has_none(firm):
+    ref = started(firm)
+    (batch,) = rows(show(firm), "Batches being reviewed")
+    assert batch["ref"] == ref and batch["detail"].startswith("Topics not read yet · ")
 
 
 def test_a_topic_nobody_has_reviewed_says_so_until_the_lead_keeps_the_review(firm):
