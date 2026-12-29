@@ -1079,7 +1079,8 @@ and a module's newer text is offered on the page of one that was changed here. I
 without an id, by a tool or the API, has one of its title.
 
 - **Whose it is.** A view belongs to a space, or to none: then it is the whole organization's, in the sidebar (`nav`) or a tab on
-  every record of a type (`of`). It can belong to one space only.
+  every record of a type (`of`). It can belong to one space only. The editor of a space's view offers the types that can be kept
+  there.
 - **Who sees it.** One of a space: whoever may open that space. To anyone else its address, its record's page, whatever is asked
   of it and the API answer as if there were no such view, since its id could be guessed from its title. (A record with a random id
   says that they may not open it, and whom to ask.) One of the whole organization: everyone, or the groups in `roles`. A view

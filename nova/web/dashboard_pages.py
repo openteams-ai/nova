@@ -90,6 +90,11 @@ class DashboardPages:
         pages += [{"label": t["plural"] or t["label"], "href": f"/records/{t['id']}"} for t in types if not t.get("kinds")]
         pages += [{"label": "Inbox", "href": "/"}, {"label": "Board", "href": "/board"},
                   {"label": "Start work", "href": "/start"}, {"label": "Runs", "href": "/runs"}]
+        if space:   # a view of a space lists what is kept in it: no type is offered that none of its records can be of
+            at = {space.partition("/")[0]}
+            at |= set(hub.outline_kinds(*at))
+            types = [t for t in types if t.get("kinds") or t["id"] in at and t["id"] not in hub.space_types()
+                     or any(hub.is_a(o, x) for o in at for x in (hub.record_type(t["id"]).owner or {}).get("target") or ())]
         return {"types": types, "workflows": flows, "roles": roles, "pages": pages, "pictures": self._pictures(me, space) if me else []}
 
     def _pictures(self, me: dict, space: str | None) -> list[dict]:

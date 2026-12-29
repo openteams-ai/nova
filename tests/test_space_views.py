@@ -114,6 +114,16 @@ def test_a_search_saved_as_a_view_keeps_the_columns_it_showed(spaces):  # noqa: 
     assert [c["path"] for c in h.view("as-found").widgets[0]["columns"]] == ["title", "state", *(c for c in shown if c not in ("title", "state"))]
 
 
+def test_the_editor_offers_only_types_that_the_space_holds(spaces):  # noqa: F811
+    h, manual, _ = spaces
+    app = App(h, dev=True)
+    offered = lambda space: {t["id"] for t in app._dashboard_catalog(M(h, "rana"), space)["types"]}  # noqa: E731
+    here, all_of_them = offered(manual), offered(None)
+    assert {"Document", "DocumentFolder", "Record"} <= here
+    assert {"Customer", "BlockDefinition", "Space", "View"} <= all_of_them and not {"Customer", "BlockDefinition", "Space", "View"} & here
+    assert '"/records/Customer"' in page(app, f"/define/views/new?space={urllib.parse.quote(manual, safe='')}", "rana")   # (a link there may still lead to any list)
+
+
 def test_a_reader_has_no_way_to_make_or_change_one(spaces):  # noqa: F811
     h, manual, _ = spaces
     app, seen = App(h, dev=True), {}
