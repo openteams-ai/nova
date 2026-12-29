@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.252"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.253"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -309,6 +309,7 @@ CORE_CONTRACT = "1.252"  # 1.1: a decimal field (exact text) and a table field (
 # 1.252: a module may ask for outside servers and a web search (#753): ``[module] internet`` (``mcp``, entries as the overlay's with ``about`` and no ``agents``, and ``search``, what it is for in words). Installing it approves none:
 #        each stands on Settings > Where data goes until the organization approves it by a proposal (or with the first agent that is given it), and approval ends when a version of the module asks for another address. An overlay's ``internet`` stands.
 #        A step may name a server that is only asked for: until it is approved the step has no such tool.
+# 1.253: a field of ``settings`` of the kind ``words`` may name ``choices`` (#753): any number of them are ticked, and no other word is taken. A group's page says of each field whether the organization or its overlay's file says what holds.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

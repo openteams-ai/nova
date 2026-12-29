@@ -2077,7 +2077,7 @@ def settings_schema(doc, where: str) -> list[dict]:
     """``settings``: the groups of an overlay's own organization settings. Each group is a table the overlay keeps in its
     ``organization`` (``organization.<group>``), with a ``key``, a ``label`` and a few words on what it is, and its ``fields``: each
     a ``name``, a ``label``, a ``kind`` (text, number, yes_no, words, person, choice or url: an https address) and its ``help``; a choice names its
-    ``choices``, a number its ``min`` and ``max``. Settings shows the group and proposes a change to its fields (a second policy
+    ``choices``, and so may words that are ticked from a list, a number its ``min`` and ``max``. Settings shows the group and proposes a change to its fields (a second policy
     owner approves, as for a record type); a key of the table that no field names stays as the overlay wrote it. Checked here,
     with words saying what is wrong."""
     if doc is None:
@@ -2115,7 +2115,7 @@ def settings_schema(doc, where: str) -> list[dict]:
                 raise ValueError(f"{fat}: say in words what the field is (label)")
             row = {"name": name, "label": str(f["label"]).strip(), "kind": kind, "help": str(f.get("help") or "").strip(),
                    "required": f.get("required") is True}
-            if kind == "choice":
+            if kind == "choice" or kind == "words" and f.get("choices") is not None:   # one of them, or any number of them
                 ch = f.get("choices")
                 if not isinstance(ch, list) or not ch or not all(isinstance(c, str) and c.strip() for c in ch):
                     raise ValueError(f"{fat}: a choice names its choices (a list of words)")

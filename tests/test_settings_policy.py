@@ -3,6 +3,7 @@ passphrase an admin hands over. Each is proposed by one policy owner and approve
 policy; bo and mel do not; yard-agent is an agent) is the organization."""
 
 import json
+import re
 
 import pytest
 
@@ -78,6 +79,28 @@ def test_a_declared_setting_is_proposed_and_approved_and_leaves_the_rest_of_the_
                                         "tide": "neap"}
     with pytest.raises(Invalid, match="nothing to propose"):
         hub.propose_setting(finn, "dock", {"berths": "12"})
+
+
+def test_words_that_are_ticked_from_a_list_and_who_says_what_holds(yard):  # noqa: F811
+    hub, _ = yard
+    fields = [{"name": "tides", "label": "Tides", "kind": "words", "choices": ["spring", "neap"]}, {"name": "tags", "label": "Tags", "kind": "words"},
+              {"name": "space", "label": "Space", "kind": "text"}]
+    hub.pack.settings = packmod.settings_schema([{"key": "dock", "label": "Dock work", "fields": fields}], "the organization yard")
+    hub.db.set_setting("organization", {**hub.db.get_setting("organization"), "dock": {"tags": ["oak"], "space": "Yard"}})
+    app, finn = _app(hub), M(hub, "finn")
+    page = lambda: app.handle("GET", "/settings/declared/dock", _as("una"), b"")[2].decode()   # noqa: E731
+    row = lambda name: re.sub(r"<[^>]+>", "|", re.search(rf"<tr><th scope=\"row\">{name}</th>.*?</tr>", page())[0])   # noqa: E731
+    assert page().count('type="checkbox" class="opt-input" name="tides"') == 2 and "the overlay&#x27;s file" in row("Tags") and "nothing" in row("Tides")
+    with pytest.raises(Invalid, match="ebb is not one of spring, neap"):
+        hub.propose_setting(finn, "dock", {"tides": ["neap", "ebb"]})
+    code, _, _ = app.handle("POST", "/settings/declared/dock", _as("una"), b"tides=neap&tides=spring&tags=elm&space=Yard")
+    asked, = hub.policy_waiting("setting")
+    assert code == 200 and asked["payload"]["values"] == {"tides": ["spring", "neap"], "tags": ["elm"]}   # in the order of the list
+    hub.approve_policy(finn, "setting", "dock", asked["version"])
+    assert "spring, neap" in row("Tides") and row("Tides").rstrip("|").endswith("said here")
+    assert "elm" in row("Tags") and "said here; the overlay&#x27;s file says oak" in row("Tags") and "the overlay&#x27;s file" in row("Space")
+    with pytest.raises(ValueError, match="names its choices"):
+        packmod.settings_schema([{"key": "dock", "label": "x", "fields": [{"name": "a", "label": "A", "kind": "words", "choices": []}]}], "the organization yard")
 
 
 URL_SCHEMA = [{"key": "register", "label": "Public register", "description": "Where the register is read.",

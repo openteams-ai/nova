@@ -294,6 +294,14 @@ class PolicyMixin:
             return self.declared_groups()[key]["fields"]
         return [{"name": "value", "label": CORE_LABELS[key], "kind": "text", "help": "", "required": False}]
 
+    def setting_said_by(self, key: str) -> dict[str, dict]:
+        """Who says what holds of each field of a declared group: ``{name: {"by": "here" | "overlay" | "", "overlay": what the overlay's
+        file says, where that is another value than the one that holds}}``. ``here``: a change approved on its page, which stands over the file."""
+        said, here = (v if isinstance(v := (self.db.get_setting(k, {}) or {}).get(key), dict) else {} for k in ("organization", "organization_local"))
+        return {n: {"by": "here" if n in here else "overlay" if said.get(n) not in (None, "", []) else "",
+                    **({"overlay": said[n]} if n in here and said.get(n) not in (None, "", []) and not _same(said[n], here[n]) else {})}
+                for n in (f["name"] for f in self.declared_groups()[key]["fields"])}
+
     def clean_setting(self, key: str, given: dict) -> dict:
         """The values of a setting's fields as they are kept, checked (``{field: value}``). A field the form did not
         carry is left as it is."""
@@ -324,6 +332,10 @@ class PolicyMixin:
                 if isinstance(v, str):
                     v = re.split(r"[,\n]", v)
                 v = [" ".join(str(x).split()) for x in (v or []) if str(x).strip()]
+                if f.get("choices"):
+                    if bad := [x for x in v if x not in f["choices"]]:
+                        raise Invalid(f"{label}: {', '.join(bad)} is not one of {', '.join(f['choices'])}")
+                    v = [c for c in f["choices"] if c in v]
                 if any(len(x) > 100 for x in v):
                     raise Invalid(f"{label}: each is at most 100 characters")
                 if f.get("required") and not v:

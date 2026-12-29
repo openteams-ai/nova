@@ -125,6 +125,11 @@ class PolicyPages:
         if kind == "number":
             lim = "".join(f' {k}="{f[k]}"' for k in ("min", "max") if f.get(k) is not None)
             ctl = f'<input name="{n}" type="number" step="any" value="{e("" if value is None else str(value))}"{lim}{hid}{req}>'
+        elif kind == "words" and f.get("choices"):
+            boxes = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="{n}" value="{e(c)}"'
+                            f'{" checked" if c in (value or []) else ""}> {e(c)}</label>' for c in f["choices"])
+            hint = f'<small class="help" id="h-{n}">{e(f["help"])}</small>' if f.get("help") else ""
+            return f'<fieldset class="choices options"{hid}><legend>{e(f["label"])}</legend>{boxes}{hint}</fieldset>'
         elif kind == "words":
             ctl = f'<textarea name="{n}" rows="3"{hid}>{e(chr(10).join(str(x) for x in (value or [])))}</textarea>'
         elif kind == "url":
@@ -161,8 +166,11 @@ class PolicyPages:
         now = now if isinstance(now, dict) else {}
         # (the search opens at a field's input, or at its row for whoever has no form)
         at = lambda f: "" if self._owner(req["me"]) else f' id="{settings_fields.declared(g, f).id}"'
-        rows = "".join(f'<tr{at(f)}><th scope="row">{e(f["label"])}</th>'
-                       f'<td>{e(hub._setting_text(now.get(f["name"])) or "nothing")}</td></tr>' for f in g["fields"])
+        by, text = hub.setting_said_by(key), hub._setting_text
+        said = lambda s: ({"here": "said here", "overlay": "the overlay's file"}.get(s["by"], "")
+                          + (f"; the overlay's file says {text(s['overlay'])}" if "overlay" in s else ""))
+        rows = "".join(f'<tr{at(f)}><th scope="row">{e(f["label"])}</th><td>{e(text(now.get(f["name"])) or "nothing")}</td>'
+                       f'<td class="muted">{e(said(by[f["name"]]))}</td></tr>' for f in g["fields"])
         body = (f'{self._flash(error, done, req)}<p class="muted">{e(g["description"])}</p>{self._view_only(req["me"])}'
                 f'{self._waiting(req, "setting", key)}<table class="kv">{rows}</table>'
                 + self._declared_form(key, f"/settings/declared/{key}", now, req["me"], kept))

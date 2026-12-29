@@ -241,7 +241,7 @@ What an overlay says:
 - **Settings and people**: `organization`, `subjects` (one or more, or none), groups, schemes, members and agents, the lists of groups in `access`, the calendar.
 - **Settings of its own** (core 1.31): `settings` is a list of groups, each a table the overlay keeps in `organization`
   (`organization.sbir`) with a `key`, a `label`, a `description` and its `fields`: each a `name`, a `label`, a `kind` (`text`,
-  `number` with `min` and `max`, `yes_no`, `words`, `person`, `url` (an https address, checked when it is proposed) or
+  `number` with `min` and `max`, `yes_no`, `words` (typed, or ticked from its `choices`), `person`, `url` (an https address, checked when it is proposed) or
   `choice` with its `choices`), a `help` and `required`. Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
