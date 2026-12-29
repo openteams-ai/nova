@@ -1040,6 +1040,35 @@ A model connected over MCP asks the same with the `core` server's tool `query_re
 `offset`): the same records in the same order as the page has for the member it acts for, or an error that says at which
 character the query is wrong.
 
+### The data a picture is drawn from
+
+A picture (a visualization; the page for one comes in a later step) keeps a request for data, never the data. A request is a
+place, a query of the kind above, and what to give for what it finds. `nova/data_request.py` reads it, and works it out again each
+time for whoever looks.
+
+```json
+[{"name": "tasks", "place": "here", "query": "type = Task AND status != done ORDER BY due", "columns": "record, due, points as size"},
+ {"name": "load", "place": "everywhere", "query": "type = Task", "by": "assignee, due:month as month", "totals": "count, sum(points) as size"}]
+```
+
+| Key | What it says |
+|---|---|
+| `name` | what the drawing's code calls it: letters, digits and `_` |
+| `place` | `here` (all that is kept, at any depth, under the record that owns the picture), `everywhere`, or a record's key or address (all that is kept under it) |
+| `query` | which records; left out, all of them |
+| `columns` | a row for each record: `record` (its name), `key`, `type`, `state`, `updated`, or a field that holds no long text |
+| `by` | in place of `columns`, a row for each group: one to three fields that hold one value, or one followed by a reference (`owner.name`); a date may end in `:day`, `:week`, `:month`, `:quarter` or `:year`, and is given as its first day |
+| `totals` | what is worked out for each group, or over everything when there is no `by`: `count`, or `sum`, `avg`, `min` or `max` of a number (`min` and `max`: of a date too) |
+
+`points as size` gives a column another name, so one drawing can serve requests over different fields.
+
+- **Whose data it is.** It is what a search would give the same person. A record they may not read or reach is not in it and not
+  counted, and nothing says that one is missing. A type, a field or a place they may not read is answered as one that does not exist,
+  and then there is no picture for them. A record named by a reference that they may not open is "A record you may not read", and
+  several of them are one group. What a template holds is not counted.
+- **Limits.** A picture has at most 5 requests, and each gives at most 1,000 records or 1,000 groups; when there are more, the answer
+  says so. A place that holds more than 5,000 records is refused. The database works for at most `search_seconds` on each.
+
 ## 5. A capability any organization can install: a module
 
 A module adds record types, views, workflows, skills and schemes to whatever organization installs it. Document control

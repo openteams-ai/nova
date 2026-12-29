@@ -97,6 +97,10 @@ class QueryError(ValueError):
         self.message, self.pos = message, pos
 
 
+class TooMany(QueryError):
+    """What a place holds is more than a query looks through (:data:`MAX_FOLDER_RECORDS`)."""
+
+
 @dataclass
 class Query:
     """A parsed query. ``ast``: the condition left once ``type`` and ``text`` are taken out (None: none); ``types``: the
@@ -396,7 +400,9 @@ class Compiled(NamedTuple):
     """What the hub searches with: ``kin`` (the types, readable ones only; empty: nothing to search), ``match`` (a
     database condition, or None), ``order``, ``text`` (the words, or None), ``joins`` (the stages that bring in
     the records a reference follows), ``types`` (the record types the query names, none for every type) and ``aside`` (it
-    asks for records put aside by their lifecycle, by the name of that state: ``match`` says which)."""
+    asks for records put aside by their lifecycle, by the name of that state: ``match`` says which). ``names``: what
+    resolved its names, for who reads more fields of what it finds (``nova/data_request.py``); a reference it follows for one
+    adds to ``joins``."""
     kin: list
     match: dict | None
     order: dict | None
@@ -404,6 +410,7 @@ class Compiled(NamedTuple):
     joins: list | None
     types: list = []
     aside: bool = False
+    names: object = None
 
 
 def find_type(hub, member, text: str):
@@ -414,6 +421,36 @@ def find_type(hub, member, text: str):
         if low in (tid.lower(), str(rt.label).lower(), str(rt.plural).lower()) and hub.may_read(member, tid):
             return rt
     return None
+
+
+def place_of(hub, member, text: str) -> str:
+    """The address of the one record ``text`` names (by its address, its key or its name) that ``member`` may open and that is
+    not put aside. Raises ``listing._Bad``, in the same words for one they may not open as for one that is not there."""
+    reader = listing._Reader(hub, member, SimpleNamespace(lifecycle=None),
+                             {"type": "reference", "target": ["*"], "path": "folder", "label": "folder"}, "")
+    return reader._record(text, listed=True)
+
+
+def below(hub, member, ref: str, direct: bool = False) -> tuple[list[str], list[str]]:
+    """Everything kept under the record ``ref``, of any type and at any depth (``direct``: what it holds itself): the
+    addresses of what is there, and of what its lifecycle put aside. Found through the owner chain a level at a time, through
+    what ``member`` may open only: a folder closed to them, or deleted, is not walked past. Raises :class:`TooMany`."""
+    reach = hub.reach(member)
+    found: dict[str, None] = {}
+    aside: dict[str, None] = {}
+    layer = [ref]
+    while layer:
+        layer = [r for r in hub.owned_by_any(layer) if r not in found
+                 and hub.may_read(member, r.split("/", 1)[0]) and not reach.keeps_from(r)]
+        gone = hub.gone_among(layer)
+        aside.update((r, None) for r in layer if r in gone)
+        layer = [r for r in layer if r not in gone]
+        found.update(dict.fromkeys(layer))
+        if len(found) > MAX_FOLDER_RECORDS:
+            raise TooMany(f"holds more than {MAX_FOLDER_RECORDS} records: say a folder further down")
+        if direct:
+            break
+    return list(found), list(aside)
 
 
 class _Info:
@@ -774,28 +811,12 @@ class _Compiler:
 
     def folder(self, n):
         mode, text, at = n[1], n[2], n[3]
-        reader = listing._Reader(self.hub, self.member, SimpleNamespace(lifecycle=None),
-                                 {"type": "reference", "target": ["*"], "path": "folder", "label": "folder"},
-                                 self.today.isoformat())
         try:
-            ref = reader._record(text, listed=True)
+            found, aside = below(self.hub, self.member, place_of(self.hub, self.member, text), direct=mode == "in")
         except listing._Bad as exc:
             raise QueryError(f"folder: {exc}", at) from None
-        reach = self.hub.reach(self.member)
-        found: dict[str, None] = {}
-        aside: dict[str, None] = {}
-        layer = [ref]
-        while layer:  # a level at a time, through what they may open only: a folder closed to them, or deleted, is not walked past
-            layer = [r for r in self.hub.owned_by_any(layer) if r not in found
-                     and self.hub.may_read(self.member, r.split("/", 1)[0]) and not reach.keeps_from(r)]
-            gone = self.hub.gone_among(layer)
-            aside.update((r, None) for r in layer if r in gone)
-            layer = [r for r in layer if r not in gone]
-            found.update(dict.fromkeys(layer))
-            if len(found) > MAX_FOLDER_RECORDS:
-                raise QueryError(f"{text!r} holds more than {MAX_FOLDER_RECORDS} records: say a folder further down", at)
-            if mode == "in":
-                break
+        except TooMany as exc:
+            raise QueryError(f"{text!r} {exc.message}", at) from None
         held = [("lit", r) for r in found]
         self.folders.append((held, [("lit", r) for r in aside]))
         return ("cmp", "in", ("path", "record.$id"), ("list", held))
@@ -913,8 +934,9 @@ def _on_day(sym: str, left, day):
     return ("cmp", sym, left, day)
 
 
-def compile(hub, member, q: Query | str) -> Compiled:  # noqa: A001 - the module's own verb
-    """``q`` as the database reads it for ``member``. Raises :class:`QueryError`."""
+def compile(hub, member, q: Query | str, place: tuple | None = None) -> Compiled:  # noqa: A001 - the module's own verb
+    """``q`` as the database reads it for ``member``. ``place``: only of what is kept there (:func:`below`), beside what the
+    query says, and still without what a pattern under it holds. Raises :class:`QueryError`."""
     q = parse(q) if isinstance(q, str) else q
     c = _Compiler(hub, member, q)
     node = c.rewrite(q.ast) if q.ast is not None else None
@@ -942,7 +964,10 @@ def compile(hub, member, q: Query | str) -> Compiled:  # noqa: A001 - the module
     if held:  # what a pattern holds is there to copy, so no list has it: it is found by asking for the pattern's contents
         out = {"$not": [{"$in": ["$_id", {"$literal": held}]}]}
         match = {"$and": [match, out]} if match is not None else out
-    return Compiled(kin, match, order, words, c.joins or None, c.scope, bool(asked))
+    if place is not None:
+        there = {"$in": ["$_id", {"$literal": [*place[0], *(place[1] if asked else ())]}]}
+        match = {"$and": [match, there]} if match is not None else there
+    return Compiled(kin, match, order, words, c.joins or None, c.scope, bool(asked), c)
 
 
 class Result(NamedTuple):
@@ -961,17 +986,18 @@ def seconds(ms: int) -> str:
     return f"{ms / 1000:g} second{'' if ms == 1000 else 's'}"
 
 
-def run(hub, member, q: Query | str, *, limit: int = 50, offset: int = 0, max_ms: int | None = None) -> Result:
+def run(hub, member, q: Query | str, *, limit: int = 50, offset: int = 0, max_ms: int | None = None,
+        place: tuple | None = None, most: int = MAX_LIMIT) -> Result:
     """The page of records ``q`` finds for ``member`` (as they may see them) and how many there are in all. ``limit`` is
-    at most :data:`MAX_LIMIT` (``notes`` says when it was cut). ``max_ms``: the longest the database may work on the page,
+    at most ``most`` (``notes`` says when it was cut). ``place``: see :func:`compile`. ``max_ms``: the longest the database may work on the page,
     and again on the total; the organization's setting (``Hub.search_ms``) unless one is given. Raises :class:`QueryError`,
     and ``TooCostly`` when the page itself took too long (a total that did is said in ``notes``, beside the rows)."""
     max_ms = hub.search_ms() if max_ms is None else max_ms
-    c = compile(hub, member, q)
+    c = compile(hub, member, q, place)
     notes = []
-    if limit > MAX_LIMIT:
-        limit = MAX_LIMIT
-        notes.append(f"A page is at most {MAX_LIMIT} records.")
+    if limit > most:
+        limit = most
+        notes.append(f"A page is at most {most} records.")
     if not c.kin:
         return Result([], 0, limit, offset, notes, c.types)
     asked = {"text": c.text, "match": c.match, "joins": c.joins, "max_ms": max_ms, "as_seen": True, "aside": c.aside}

@@ -471,6 +471,16 @@ class LocalRecordStore:
         except ExecutionTimeout as exc:
             raise TooCostly(max_ms) from exc
 
+    def grouped(self, rtype, stages: list[dict], *, reach=None, text=None, visible=None, plain=None, match=None,
+                joins=None, max_ms=None, by_hand=None, aside=False) -> list[dict]:
+        """The rows the pipeline ``stages`` make of the records :meth:`count` would count, worked out in the database."""
+        flt, after = self._filter(rtype, None, text, None, None, None, visible, plain, match, reach, joins, by_hand, aside)
+        try:
+            return self.db.records.aggregate([{"$match": flt}, *(joins or []),
+                                              *([{"$match": {"$expr": after}}] if after is not None else []), *stages], max_ms=max_ms)
+        except ExecutionTimeout as exc:
+            raise TooCostly(max_ms) from exc
+
 
 class TooCostly(Exception):
     """A search ran past the time the database was given for it (``max_ms``): the caller says so and keeps what it has."""
