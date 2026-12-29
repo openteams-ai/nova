@@ -8056,6 +8056,35 @@ table.rec-details td>.btn.small{display:inline;min-height:0;margin-left:4px;padd
 """
 CSS = CSS + RECDETAILS_CSS
 
+# a record's page under a finger: what is pressed is 44 px high (a link in a sentence is not), without the page growing where there is
+# room around it already
+RECPHONE_CSS = r"""
+@media (max-width:640px){
+.record :is(.btn,button,select,input:not([type=checkbox],[type=radio],[type=hidden])),.record details.menu-pop>ul :is(a,button){min-height:44px}
+.record details.menu-pop>ul a{display:flex;align-items:center}
+.record nav.tabs a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:0}
+/* a link among words is pressed above and below them too, over what is only read there */
+.record :is(.crumbs,.rec-line,.rec-alert,.rec-file-ways,.rec-tab) a:not(.btn),.record table.rec-details td>.btn.small,
+.record :is(.rl-more,.wfs-how,.kv-foot details,.hist-stages,.in-force-file)>summary{position:relative;z-index:1;padding-block:14px;margin-block:-14px}
+/* where such links stand under each other, their lines are as far apart */
+.record table.rec-details>tbody>tr:has(>td :is(a,button))>:is(th,td),.record .rec-tab table.history-table td:has(a),.record .rec-tab ul.plain>li:has(>a){padding-block:12px}
+.record .work-row>summary{min-height:44px;box-sizing:border-box}.record .thread details>summary{padding-block:14px}
+/* a row of a list is pressed anywhere: its link covers it, and what else is in it is over that */
+.held-rows tbody tr{position:relative;min-height:44px;box-sizing:border-box}.held-rows .c-name>a:first-of-type::after{content:"";position:absolute;inset:0}
+.held-rows :is(details,form,.c-when a,.c-state a){position:relative;z-index:1}.held-rows .c-name:has(>.peek){padding-right:44px}
+.held-rows details.peek{position:static}.held-rows details.peek>summary{position:absolute;z-index:1;top:0;right:0;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0}
+.held-rows details.peek[open]>:not(summary){position:relative;z-index:1;margin-right:-44px}
+/* and a row of what is under the record, whose state and holder are changed where they stand: a line of its own for them */
+.record table.under tbody tr{position:relative;gap:0 12px;padding-block:0 4px}.record table.under tbody tr>td.t{position:static;display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;min-height:44px}
+.record table.under td.t>a:not(.under-fold)::after{content:"";position:absolute;inset:0}
+.record table.under td:not(.t,:empty){display:flex;align-items:center;gap:4px;min-height:24px}
+.record table.under td:not(.t) a{position:relative;z-index:1;display:inline-flex;align-items:center;min-height:44px}
+.record table.under .under-fold{position:absolute;z-index:1;top:0;left:calc(var(--lvl,0)*16px - 10px);width:44px;height:44px;margin:0}
+.c-new:not(:focus-within):has(textarea:placeholder-shown):not(:has(.c-on:not([hidden]))) textarea{height:44px;padding-block:11px}
+}
+"""
+CSS = CSS + RECPHONE_CSS
+
 STRUCTURE_CSS = """
 .st-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
 @media (max-width:1000px){.st-layout{grid-template-columns:1fr}}
