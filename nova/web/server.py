@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 from .. import acting
+from .. import agent_screens
 from .. import clock
 from ..agent_workers import APART
 from .. import config_ops
@@ -50,6 +51,7 @@ from .. import module_package
 from .. import pack as packmod
 from .. import reach as reachmod
 from .. import schema
+from .. import screens as screensmod
 from .. import shown as shownmod
 from .. import visibility
 from .. import web_access
@@ -3475,12 +3477,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         how = ("You may do the step yourself, or send it back with “Ask the agent again”." if may else
                "Whoever it reaches may do the step themselves or send it back to the agent.")
         draft = ""
-        kept = item.get("agent_draft")
+        kept = self.hub.engine.item_given(me, item).get("agent_draft")
         if isinstance(kept, dict) and kept.get("step") == item["step_id"] and isinstance(kept.get("answer"), dict) \
                 and self.hub.engine.eligibility(me, item)[0]:  # its draft is for whoever may take the work over
             try:
                 labels = {f["name"]: f.get("label") or self.human(f["name"])
                           for f in self.hub.engine.fields_for(self.hub.engine.step_of(item)[2])}
+                labels |= agent_screens.labels(self.hub, self.hub.engine.run(item["run_id"]))
             except Exception:  # noqa: BLE001 - only the words of the fields: the draft is shown with its own names
                 labels = {}
             def shown(v) -> str:  # words as the agent wrote them (Markdown) read as text: headings and lists, not their marks
@@ -3906,6 +3909,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 group = f.get("group") or ""
                 drawn[group] = drawn.get(group, "") + self._field(self._with_agents(eng, run, step, f),
                                                                   ctx["choices"].get(f["name"]), prefill.get(f["name"]))
+        passed = agent_screens.as_typed((ctx.get("agent_draft") or {}).get("answer"))   # what the agent had for the record's screens
+        on_record = {**{self.ON_SCREEN + n: v for n, v in passed.items()}, **kept}
         fields = drawn.pop("", "") + "".join(f'<details class="field-group"><summary>{e(g)}</summary>{body}</details>'
                                              for g, body in drawn.items())
         label = self.outcome_word(step, outcome) if outcome else (step.edge_label or "Done")  # the edge's own name
@@ -3923,7 +3928,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         body = (f'<div data-modal-body>{err}<p><b>{e(step.title)}</b> <span class="muted">·</span> {e(about)}</p>'
                 f'{self.step_warning(me, run, step)}{self._way_says(run, step, outcome)}{then}'
                 f'<form method="post" action="/items/{e(iid)}/complete" class="card stack">{hidden}'
-                f'<input type="hidden" name="_dialog" value="1">{self._work_screen(me, run, step, outcome, kept, error)}{fields}'
+                f'<input type="hidden" name="_dialog" value="1">{self._work_screen(me, run, step, outcome, on_record, error)}{fields}'
                 f'{self._assign_fields(run, step, outcome, kept, me)}'
                 f'<div class="filters"><button class="primary">{e(label)}</button>'
                 f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a></div></form></div>')
@@ -5377,7 +5382,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         ok, why = eng.eligibility(me, hold)
         wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
         vis, missing = Viewer(self.hub, me).step_visible(wf, held["step_id"])
-        answer = self._values(held["output"] or {}) if vis else (
+        answer = self._held_answer(me, run, held["output"] or {}) if vis else (
             f'<p class="muted">Content needs access to: {e(", ".join(self._class_name(c) for c in missing))}</p>')
         parts = [f'<p>{self.who(held["claimed_by"])} answered <b>{e(wf.step(held["step_id"]).title)}</b>, a high-risk '
                  f'step. Nothing has happened yet: the answer waits for you.</p><h2>The answer</h2>{answer}']
@@ -5395,6 +5400,25 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                      f'over the answer shown above.</p>{self._sign_prompt(me)}<input type="hidden" name="seen" '
                      f'value="{e(eng.shown_digest(me, hold["id"]))}"><button>Decide</button></form>')
         return "".join(parts)
+
+    def _held_answer(self, me, run, output: dict) -> str:
+        """An agent's held answer as its sponsor reads it: the step's own fields, then what it gives the record, by its fields' labels,
+        and how many of those are not this person's to read."""
+        reads = agent_screens.readable(self.hub, me, run.get("record"), output)
+        given, had = reads.get(screensmod.ANSWER), output.get(screensmod.ANSWER)
+        rt = self.hub.record_type(str(run.get("record") or "").split("/", 1)[0])
+        if not isinstance(had, dict) or rt is None:
+            return self._values(output)
+        own = {k: v for k, v in reads.items() if k not in (screensmod.ANSWER, agent_screens.LEFT)}
+        why = reads.get(agent_screens.LEFT)
+        out = [self._values(own)] if own else []
+        if given:
+            out.append(f"<h3>{e(self.hub.run_title(me, run))}</h3>{self._values(given, me, rt.fields)}")
+        if why:
+            out.append(f"<h3>Left empty</h3>{self._values(why, me, rt.fields)}")
+        if n := len(had) - len(given):
+            out.append(f"<p class='muted'>It fills in {n} more field{'' if n == 1 else 's'} of the record you may not read.</p>")
+        return "".join(out)
 
     def _context_label(self, key: str, wf=None) -> str:
         """What a context entry is, in words: an input's label, a step's title, a data class's name."""
@@ -5793,7 +5817,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         if why := shownmod.run_refusal(self.hub, me, run):
             raise Invalid(f"This can't be filled in now: {why}.")
         step = eng.step_of(item)[2]
-        screen = self._work_screen(me, run, step, "", kept or shownmod.kept(self.hub, me, iid), error)
+        passed = agent_screens.as_typed((item.get("agent_draft") or {}).get("answer"))   # what an agent had when it passed this up
+        screen = self._work_screen(me, run, step, "", kept or shownmod.kept(self.hub, me, iid) or {self.ON_SCREEN + n: v for n, v in passed.items()}, error)
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
                '<p>Nothing was saved. What you typed is kept below.</p></div>') if error is not None else ""
         say = str(shownmod.said(run).get("say") or "")

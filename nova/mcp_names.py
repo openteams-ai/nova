@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from . import acting, naming, schema
+from . import acting, agent_screens, naming, schema
 from .hub import Invalid, NotFound
 
 RECORD = {"type": "string", "maxLength": 300, "pattern": r"\S"}
@@ -172,6 +172,8 @@ class Names:
             return []
         run, _, step = eng.step_of(item)
         fs = eng.fields_for(step, run, self.member, item)
+        if acting.reads_as_model(self.member):   # those of the record's screens are among them, as it was given them
+            fs = [*fs, *agent_screens.fields(eng, self.member, run, step, eng.open_outcomes(run, step, self.member, item) or [""])]
         return [{**f, "_agents": fit} if f["type"] == "member" and f.get("agents") and
                 (fit := eng.answer_agents(run, step, f)) is not None else f for f in fs]
 

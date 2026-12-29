@@ -1121,6 +1121,7 @@ It names no record type. Each type that uses it says which of its names mean it,
   is refused when either is approved.
 - An automation may ask for one after something happened (`screen.show`, docs/workflows.md): it opens for whoever is there, or waits in
   a named person's Your work.
+- An agent that is given work with a screen fills in the same screen, from the fields it may read, and says why it left one empty.
 - **The tabs of the `view` screen are tabs of the record's page**, beside Revisions, Signatures, History and Work. The first is the page's
   Details, under its own label; each of the others has an address of its own (`?tab=screen-dates`, from its label), which a link or a
   reload keeps. A tab with nothing on it that its reader may read isn't there. A long text on a later tab is read on that tab, and

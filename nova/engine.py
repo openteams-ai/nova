@@ -44,6 +44,7 @@ from . import gates
 from . import hooks
 from . import reach as reachmod
 from . import schema
+from . import agent_screens
 from . import screens as screensmod
 from . import shown as shownmod
 from . import visibility
@@ -838,7 +839,9 @@ CORE_ACTION_PARAMS = {
     ],
     "screen.show": [
         _p("screen", "Screen", required=True, help="the name the record has the screen under"),
-        _p("to", "Who fills it in", "member", help="when whoever set it off isn't there: a person, else whoever has the record"),
+        _p("to", "Who fills it in", "member", help="when whoever set it off isn't there: a person, else whoever has the record. An agent named "
+                                                    "here fills it in whoever is there"),
+        _p("skill", "The agent's skill", help="the skill it works by, when an agent fills it in"),
         _p("ref", "Record", "ref", help="Type/id; this run's record when not given"),
         _p("say", "What it is for", "text", help="said above the screen"),
     ],
@@ -4179,7 +4182,7 @@ class Engine:
         """What an agent's profile must list to do this step: its skill, or its prompt block's capability."""
         if step.block:
             return self.block_of(run, step).capability
-        return step.skill
+        return step.skill or shownmod.skill_of(run)
 
     def skill_of(self, run: dict | None, step):
         """The skill behind a step (directly, or extended by its prompt block), at the version ``run`` started with; None
@@ -4187,6 +4190,7 @@ class Engine:
         name = step.skill
         if step.block:
             name = self.block_of(run, step).extends
+        name = name or shownmod.skill_of(run)
         if not name:
             return None
         version = ((run["ctx"].get("run") or {}).get("skills") or {}).get(name) if run else None
@@ -4313,11 +4317,13 @@ class Engine:
             if m and m["status"] == "active" and (
                     m["kind"] == "person" and self._may_be_given(m, step)
                     or (step.role and m["kind"] == "agent"
-                        and self._agent_fits(m, step, self._agent_capability(step) or "", run=run))):
+                        and self._agent_fits(m, step, self._agent_capability(step) or "", run=run))
+                    or (m["kind"] == "agent" and shownmod.is_shown(run))):   # (that it may fill the screen in was asked: ``shown._who``)
                 assignee = m["id"]
                 if run.get("record") and kept_by_reach(self.hub, m, run["record"]):
                     assignee = None  # out of the scope the work is about: it waits for its role instead
-        role, persons_only = step.role, bool(step.persons_only) or not step.role
+        role = step.role
+        persons_only = bool(step.persons_only) or not (step.role or shownmod.is_shown(run)) or self._signed_screen(run, step)
         if run.get("record") and step.role and (self.hub.scoped_types() or self.hub.restrictions.of_subject(
                 self.hub.restrictions.subject_of_ref(run["record"]) or "")):
             role, persons_only, assignee = self._directive_route(run, step, assignee)
@@ -4779,6 +4785,18 @@ class Engine:
             raise NotFound(f"there is no work item {item_id}")
         return self._item_row(row)
 
+    def _answers_readable(self, member: dict, item: dict) -> dict:
+        """``item`` with what an agent answered and nobody has applied yet (held, or passed up as a draft) as ``member`` may read it:
+        without what it gave a field of the record they may not read. The item itself when that is all of it."""
+        out, draft = item.get("output"), item.get("agent_draft")
+        had = draft.get("answer") if isinstance(draft, dict) else None
+        if not (isinstance(out, dict) and isinstance(out.get(screensmod.ANSWER), dict)) and not (
+                isinstance(had, dict) and any(k.startswith(agent_screens.PRE) for k in had)):
+            return item
+        record = self.run(item["run_id"]).get("record")
+        reads = lambda v: agent_screens.readable(self.hub, member, record, v)  # noqa: E731
+        return {**item, "output": reads(out), **({"agent_draft": {**draft, "answer": reads(had)}} if had is not None else {})}
+
     def item_given(self, member: dict, item: dict) -> dict:
         """``item`` as it is handed to ``member``: whole, but to an agent without what another step of the run left on it (one item
         walks them all): the answer, the draft, the send-back, the Note and the history entries of a step whose data it may
@@ -4789,6 +4807,7 @@ class Engine:
         made = next((e.get("step") for e in reversed(item.get("history") or []) if e.get("done_at") and e.get("kind") in ("task", "gate")),
                     item.get("step_id"))   # the step of the last answer given on it
         person = (member or {}).get("kind") != "agent"
+        item = self._answers_readable(member, item)
         if item.get("kind") == "notice" or (person and (item.get("output") is None or made == item.get("step_id"))):
             return item
         viewer = visibility.Viewer(self.hub, member)
@@ -4953,7 +4972,8 @@ class Engine:
         if item["assignee"] and item["assignee"] != member["id"]:
             yield "it is assigned to someone else"
             return
-        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]) \
+        if not item["role"] and item["kind"] in ("task", "gate") \
+                and (is_agent and not (item["assignee"] and shownmod.is_shown(self.run(item["run_id"]))) or item["assignee"] != member["id"]) \
                 and not (not is_agent and not item["assignee"] and hub.everyone_alone_takes(self.step_of(item)[2])):
             # no role: no group may take it, or it is one person's own work (a step with no way out to take), done
             # by them alone; nobody takes it in their place
@@ -5113,7 +5133,8 @@ class Engine:
         if self.hub.is_web_agent(m):
             if step.kind != "task" or step.risk != "low" or web_access.waits_for_web(step):
                 return False
-            if run is not None and web_access.checked(self.hub, self.hub.workflow(run["workflow_id"], run["version"])[0]):
+            if run is not None and (web_access.checked(self.hub, wf := self.hub.workflow(run["workflow_id"], run["version"])[0])
+                                    or agent_screens.asked(wf, step)):
                 return False
         elif web_access.plain_barred(self.hub, m, step):  # outside work is a web agent's alone, among agents
             return False
@@ -5895,6 +5916,8 @@ class Engine:
         """Where an item goes when it is handed from agents to people: (role, assignee). Never to a role no person
         holds, where it would wait for good."""
         run, wf, step = self.step_of(item)
+        if shownmod.is_shown(run) and (who := shownmod.person(self, run)):   # one person's, as it would have been without the agent
+            return None, who
         # a run a record's type started (``type:<id>``) or a schedule started has no member as its starter
         starter = self.hub.member(run["started_by"]) if run.get("started_by") and \
             self.hub.db.members.get(run["started_by"]) else None
@@ -6171,6 +6194,13 @@ class Engine:
         lands = next((x.get("lands") for x in (wf.shape or {}).get("edges") or [] if x["id"] == (outcome or step.on_edge)), None)
         return next(((rt, rec, t) for to in lands or [] if to != cur and (t := rt.transition(cur, to))), None)
 
+    def _signed_screen(self, run: dict, step) -> bool:
+        """Whether a way out of the task that asks a screen makes a move somebody signs: then it is a person's, never offered to an
+        agent or taken by a chat."""
+        if step.kind != "task":
+            return False
+        return any(made[2].get("sign") for o in step.outcomes or [""] if self._screens_of(run, step, o) and (made := self.way_move(run, step, o)))
+
     def screen_asked(self, run: dict, step, outcome: str = "") -> tuple | None:
         """What whoever ends ``step`` by ``outcome`` (else along its one way on) fills in on the record's own screens (``screen`` on
         the work, then on the way out): (the type as the record follows it, the record, the fields asked, by name in their order, each
@@ -6274,7 +6304,8 @@ class Engine:
         after = {k: v for k, v in schema.exact(rt, self._with_typed(rt, rec, typed)).items() if k != "meta"}
         changed = {k: after.get(k) for k in {rt.field(n)["path"].split(".", 1)[0] for n in typed} if after.get(k) != rec.get(k)}
         if changed:
-            as_theirs = None if shownmod.is_shown(run) else (tuple(typed), run["id"])   # (a shown screen's is a plain edit)
+            # (a shown screen's is a plain edit; an agent's, of the work it was given, not one made directly)
+            as_theirs = None if shownmod.is_shown(run) and member.get("kind") != "agent" else (tuple(typed), run["id"])
             self.hub.update_record(member, run["record"], changed, cause=cause, expected_version=version, _screen=as_theirs)
 
     def asks_first(self, member: dict, run: dict, step, outcome: str = "") -> bool:
@@ -6313,6 +6344,8 @@ class Engine:
         return [str(x).strip() for x in lines if str(x or "").strip()][:self.MAX_WARNINGS]
 
     def _answer_fields(self, step, run: dict | None = None) -> list[dict]:
+        if shownmod.is_shown(run):
+            return []   # only what its screen asks, whatever the skill of an agent that fills it in puts out
         if step.fields_from and run is not None:  # the fields the run holds (a document's own), when it holds any
             held = from_run(self._fields_source(step, run))
             if held:
@@ -6404,6 +6437,8 @@ class Engine:
         workflow itself (``record.advance``, as its automation actor, which is not limited by reach or data class)
         builds what a guard on the answer is given from it."""
         hub = self.hub
+        if shownmod.is_shown(run) and acting.reads_as_model(member):
+            step = shownmod.for_a_model(hub, run, step)
         data: dict = {}
         per_visit: list[str] = []  # the providers whose answer is new at each visit of the step (a loop's next piece)
         for c in step.context:
@@ -6454,6 +6489,8 @@ class Engine:
                             ": what you were given of this file is incomplete; say so in anything you write from it")
         ctx_for_choices = {**run["ctx"], **{k.replace(":", "_"): v for k, v in data.items()}}
         fields = self.fields_for(step, run, member, item)
+        if step.kind == "task" and acting.reads_as_model(member):   # (a person's dialog draws the screens in their tabs)
+            fields = [*fields, *agent_screens.fields(self, member, run, step, self.open_outcomes(run, step, member, item) or [""])]
         draft = run["ctx"].get(step.review_of) if step.review_of else None
         skill = self.skill_of(run, step)
         instructions = step.instructions
@@ -6518,7 +6555,7 @@ class Engine:
             out["lines_for"] = lines
         if step.in_parts:  # the agent works through a list one element at a time (``AgentRunner._parts``)
             out["step"]["in_parts"] = dict(step.in_parts)
-        kept = item.get("agent_draft")
+        kept = self._answers_readable(member, item).get("agent_draft")
         if isinstance(kept, dict) and kept.get("step") == item["step_id"]:  # what an agent had when it passed this up
             out["agent_draft"] = {"by": kept.get("by"), "answer": kept.get("answer")}
         said = item.get("asked_again")
@@ -7232,19 +7269,21 @@ class Engine:
                 raise Invalid(f"{step.title} moves the {signed[0]} to {signed[1]}, which is signed {signed[2]!r}: "
                               f"make that move on the record's page, with your signature")
             ctxview = self.context(member, item_id)
-            fields = self.fields_for(step, run)
+            fields, why, wrong = self.fields_for(step, run), {}, []
+            if acting.reads_as_model(member):   # it answers the record's screens among the step's fields
+                output, why, wrong = agent_screens.read(self, member, run, step, output or {})
             try:
                 values = coerce(fields, output or {}, self._choice_ctx(fields, ctxview["context"], run),
                                 model=acting.reads_as_model(member))
             except FieldError as exc:
-                raise Invalid("the answer has problems", exc.problems) from None
-            picked = self._pick_problems(fields, values)
+                raise Invalid("the answer has problems", [*exc.problems, *wrong]) from None
+            picked = [*self._pick_problems(fields, values), *wrong]
             if picked:
                 raise Invalid("the answer has problems", picked)
             if screensmod.ANSWER not in values:   # (a workflow that asks a screen has no field of its own by that name)
                 typed = self._typed_on_screen(member, run, step, values.get("outcome") or "", (output or {}).get(screensmod.ANSWER))
                 if typed is not None:
-                    values[screensmod.ANSWER] = typed
+                    values.update({screensmod.ANSWER: typed, **({agent_screens.LEFT: why} if why else {})})
             guard = None
             if hub.pack:
                 block = self.block_of(run, step)
@@ -7415,12 +7454,15 @@ class Engine:
 
     # ------------------------------------------------------------------ high risk: held for the sponsor
     def _hold(self, agent, item, run, step, values, *, action) -> dict:
-        """An agent's high-risk answer waits, unapplied, until its sponsor approves it."""
+        """An agent's high-risk answer waits, unapplied, until its sponsor approves it. What it gives the record's screens waits on the
+        item: the track says which fields only, as when it is applied."""
         hub = self.hub
         hub.db.items.set(item["id"], {"status": "held", "claimed_by": agent["id"], "output": values,
                                       "updated_at": utcnow()})
         seq = hub.track.append(agent, "item.held", f"item:{item['id']}", run_id=run["id"], cause=item["cause"],
-                               data={"step": step.id, "output": values})
+                               data={"step": step.id, "output": {k: v for k, v in values.items() if k not in (screensmod.ANSWER, agent_screens.LEFT)},
+                                     **({"filled": sorted(on_record)} if isinstance(on_record := values.get(screensmod.ANSWER), dict) else {}),
+                                     **({"left_empty": sorted(why)} if (why := values.get(agent_screens.LEFT)) else {})})
         hold_id = _new_id("item")
         hub.db.items.insert(_item_doc(
             hub, id=hold_id, run_id=run["id"], step_id=step.id, kind="hold",
@@ -7477,10 +7519,11 @@ class Engine:
             raise Denied("only a person signs: agents never sign")
         way = self._ask_answer(member, item, run, hub.workflow(run["workflow_id"], run["version"])[0], step, values)
         values = self._outside_marked(member, item, run, step, values)
-        typed, outcome = None, values.get("outcome") or ""
+        typed, why, outcome = None, {}, values.get("outcome") or ""
         if screensmod.ANSWER in values and self._screens_of(run, step, outcome):
             typed = self._typed_on_screen(member, run, step, outcome, values[screensmod.ANSWER])   # (held since: the record may differ)
-            values = {k: v for k, v in values.items() if k != screensmod.ANSWER}
+            why = values.get(agent_screens.LEFT) or {}   # (an agent's: why it left a field empty)
+            values = {k: v for k, v in values.items() if k not in (screensmod.ANSWER, agent_screens.LEFT)}
         # the run's own item waits for its next step; a child is done
         walks = item["id"] == run.get("item")
         hub.db.items.set(item["id"], {"status": "waiting" if walks else "done", "claimed_by": member["id"],
@@ -7489,12 +7532,14 @@ class Engine:
                                   outcome=values.get("outcome") or "done")
         if entry and item.get("parent_id"):  # a child closes back into the run's item: its history has the step
             hub.db.items.update({"_id": item["parent_id"]}, {"$push": {"history": entry}})
-        data = {"step": step.id, "output": values, **({"filled": sorted(typed)} if typed else {}),
+        data = {"step": step.id, "output": values, **({"filled": sorted(typed)} if typed else {}), **({"left_empty": sorted(why)} if why else {}),
                 **({"approved_by": approved_by} if approved_by else {})}
         seq = hub.track.append(member, action, f"item:{item['id']}", run_id=run["id"], cause=cause or item["cause"],
                                data=data, signed=signed)
         if typed:
             self._write_typed(member, run, typed, seq, version)
+        if why:
+            agent_screens.say_why(self, member, run, why, seq)
         # told it was late: it is done now, by whoever (an agent that reads outside words writes no notice: the workflow does)
         self.close_overdue_notices(self.automation_actor(run) if hub.is_web_agent(member) else member, seq,
                                    item_id=item["id"])

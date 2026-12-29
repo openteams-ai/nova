@@ -1698,6 +1698,9 @@ the notice closes once the work on it is finished (it reaches a state marked `te
   record is finished and closed to editing.
 - **It is an edit of theirs.** Whoever fills it in needs the right to edit the record, and what they type is their own change of it. A field only a move gives (`"by": "move"`) isn't on it, and
   a record that is locked where it stands isn't changed. A way out that leads to a locked state is refused with one: ask the screen on the way out itself.
+- **An agent may fill it in.** `to` names the agent and `skill` the skill it works by, one of its profile's. It is asked whoever is there, and is
+  given the screen's fields and `say`, as in "A screen on a way out or on work". When it can't take it (switched off, or it may
+  not edit the record), or passes it up, it goes to the people above. An agent that reads the internet is refused here.
 - `ref` names another record than the run's. For the run's own, a screen that one of its record types lacks is refused when the workflow is
   approved.
 
@@ -2483,6 +2486,21 @@ in, in the same dialog, and what they type goes into the record itself:
 - **In the API,** `record` in the answer holds the values by the names of the record's fields
   (`{"outcome": "pass", "record": {"due": "2027-03-01"}}`), and `record_version` the version they were filled in from. A field that is not on
   the screen is refused. The track says which fields were filled in there (`filled`), and the record's history what was written.
+
+**An agent fills in the same screen.** Work that goes to one of Nova's agents (a `skill`, "Agents and escalation") and asks a screen gives the
+agent the screen's fields after the step's own, tab by tab: each as `record.<field>`, with its help, its choices and what the record holds
+now. A chat that opens a person's work over MCP is given the same list.
+
+- **It sees no more than it may read,** and its answer is held to what a person's is. Everything wrong is said at once, in words it can act
+  on, and it is asked again as for any answer.
+- **A field it can't answer is left empty and says why** (`left_empty`, a line for each: `record.due: the letter gives no date`). The
+  reasons become one comment of its own on the record, but for a field only some may read. A field the record already has a value in is
+  kept as it is when the agent leaves it empty. A required one that is empty is refused: the agent fills it in or passes the work up.
+- **What is a person's.** An agent never signs: work with a way out that asks a screen and is signed is for people only. A table
+  and structured data are not an agent's to fill in, and where the screen requires one that is empty, the work goes to a person. An agent
+  that reads the internet is given no work with a screen.
+- **Passed up,** what the agent had starts the person's dialog. **Held** for its sponsor (`risk = "high"`), its answer waits on the work,
+  the track says which fields only, and a reader who may not read one of them isn't shown it.
 
 **A warning before the work (`warn`).** A task or a decision may name a data provider (`"warn": "dms-still-to-fill"`, a
 module's `PROVIDERS` entry, called as a `provider:` context entry is). What it returns, a line or a list of lines, is shown

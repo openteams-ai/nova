@@ -86,7 +86,7 @@ import time
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
-from . import decimals, frames, web_access
+from . import agent_screens, decimals, frames, web_access
 from .fields import when_asked
 
 ANTHROPIC_VERSION = "2026-10-21"
@@ -534,10 +534,11 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
         parts.append("How to do it:\n" + skill["instructions"])
     if step.get("instructions"):
         parts.append("For this step:\n" + step["instructions"])
+    asks = [f for f in ctx["fields"] if "tab" in f]   # what a screen of the record asks (``nova/agent_screens.py``), under its tabs
     fields = "\n".join((f"- {f['name']} ({f['type']}{', required' if f.get('required') else ''})"
                         if f.get("outcomes") is None else f"- {f['name']} ({f['type']}) {when_asked(f)}")
-                       + (f": {f['help']}" if f.get("help") else "") for f in ctx["fields"] if not f.get("hidden"))
-    parts.append("Fields to fill:\n" + fields)
+                       + (f": {f['help']}" if f.get("help") else "") for f in ctx["fields"] if not f.get("hidden") and "tab" not in f)
+    parts.append("Fields to fill:\n" + "\n".join(x for x in (fields, agent_screens.prompt_lines(asks) if asks else "") if x))
     if ctx.get("choices"):
         parts.append("Allowed values:\n" + json.dumps(ctx["choices"], indent=1, default=str))
     back = ctx.get("sent_back")

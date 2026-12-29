@@ -1094,6 +1094,8 @@ def work_barred(hub, member: dict, item: dict, wf, step, *, taking: bool = True)
     if bad:
         return (f"this workflow does not lead what {member.get('name') or member['id']} writes to a person's own "
                 f"decision, so it is given none of its work: {bad[0]}")
+    if _lazy("agent_screens").asked(wf, step):
+        return f"this step fills in a screen of the record, and {WHY}"
     if not outside_kind(step, hub.web_roles() | {r for r in member.get("roles") or []}, outside_of(hub.pack)):
         return "this step is not one an agent that reads outside words may take"
     if taking and waits_for_web(step):

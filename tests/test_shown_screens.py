@@ -22,7 +22,7 @@ HOURS = [{"when": "record.hours > 8", "screen": "long"}, {"screen": "sign-off"}]
 
 
 def asks(aid="ask", screen="lessons", **more):
-    params = {"screen": screen, **{k: more.pop(k) for k in ("to", "say", "ref") if k in more}}
+    params = {"screen": screen, **{k: more.pop(k) for k in ("to", "say", "ref", "skill") if k in more}}
     return {"id": aid, "title": "Ask what was learned", "action": "screen.show", "params": params, **more}
 
 

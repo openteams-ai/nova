@@ -20,6 +20,7 @@ import re
 import threading
 
 from . import acting
+from . import agent_screens
 from . import any_record
 from . import definitions, drawings, gates, hooks, ids, remarks
 from . import defaults, expr, places, schema
@@ -2065,7 +2066,7 @@ class CatalogMixin:
                                    f"say in the type which states that move leaves")
                 steps = [s for s in wf.steps if s.at_state == e["from"]]
                 out += [f"step {s.id}: field {f['name']}: the screen asks it of the {schema.mid_sentence(rt.label)} itself: take it out of one of them"
-                        for s in steps for f in s.fields if f["name"] in every or f["name"] == screensmod.ANSWER]
+                        for s in steps for f in s.fields if f["name"] in every or f["name"] in (screensmod.ANSWER, agent_screens.LEFT)]
         return list(dict.fromkeys(out))
 
     # ------------------------------------------------------------------ views
