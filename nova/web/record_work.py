@@ -425,7 +425,12 @@ class RecordWork:
                 work = hub.agent_work_state(item) if visible else None
                 told.append(f'{item["id"]}.{item.get("step_id")}.{int(may_do)}.{int(bool(item.get("persons_only")))}')  # (passed to people: with why)
                 # (whoever may do what an agent passed up reads why on its card, ``_passed_up_html``)
-                waits.append(self._waits_for(item, where, visible, me, None if may_do and work and work["state"] in ("passed", "failed") else work))
+                says = self._waits_for(item, where, visible, me, None if may_do and work and work["state"] in ("passed", "failed") else work)
+                if (visible and not may_do and item["status"] == "open" and item["kind"] in ("task", "gate") and not holder(item)["member"]
+                        and hub.takes_work(me, step, item["role"])):   # it waits for a group of theirs: why not for them
+                    bars = "; ".join(eng.bars(me, item))
+                    says += f' {e(bars[:1].upper() + bars[1:])}.' if bars else ""
+                waits.append(says)
                 stuck.append(self._blocked_html(item))
                 if visible and item.get("note", "").startswith("Note from "):  # the Note on the move that gave it
                     context.append(f'<div class="card hand-note" role="note">{e(item["note"])}</div>')

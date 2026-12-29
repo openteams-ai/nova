@@ -148,6 +148,8 @@ def test_whoever_did_the_work_does_not_approve_it(hub):
     with pytest.raises(Denied):
         go(hub, "bo", ref, "approve")
     assert stored(hub, ref) == before and status(hub, ref) == "in-review"
+    why = "You did 'Do it': whoever did it does not also do this."   # and the page says so, to them alone
+    assert why in _get(hub, "bo", f"/records/{ref}") and why not in _get(hub, "una", f"/records/{ref}")
     go(hub, "una", ref, "approve")
     now = stored(hub, ref)
     assert (now["status"], now["approved_by"], has(hub, ref)) == ("done", "una", "bo")      # and it is back with whoever did it
