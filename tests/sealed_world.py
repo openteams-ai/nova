@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from chrome_helper import chrome_tab, find_chrome
-from nova.web import viewport
+from nova.web import assets, viewport
 
 NOVAS = "nova-session-0815"  # in Nova's page, its cookie and its storage
 TIMEOUT = 90                 # seconds; only a broken page reaches it
@@ -34,7 +34,7 @@ const kept = new Promise((go) => {{ const r = indexedDB.open("nova"); r.onsucces
 const box = document.getElementById("box"), heard = [], posted = [];
 window.addEventListener("message", (ev) => posted.push(ev.data));
 const until = (ready) => new Promise((go) => {{ const look = () => ready() ? go(true) : setTimeout(look, 5); look(); }});
-const draw = (code, rows) => {{ heard.length = posted.length = 0; NovaViewport.show(box, {{ code, rows, onReady: () => heard.push(["ready"]),
+const draw = (code, rows, more) => {{ heard.length = posted.length = 0; NovaViewport.show(box, {{ code, rows, ...more, onReady: () => heard.push(["ready"]),
   onError: (kind, line) => heard.push(["error", kind, line]), onOpen: (row) => heard.push(["open", row]) }}); }};
 </script></body></html>"""
 
@@ -91,7 +91,7 @@ class World:
             assert self.more.wait_for(lambda: set(ways) <= self.asked, timeout), f"closed: {set(ways) - self.asked}"
 
     def novas(self, path: str) -> tuple[int, dict, bytes]:
-        """Nova's own three answers, with the guards of ``without`` taken out."""
+        """Nova's own answers, with the guards of ``without`` taken out."""
         if path == "/":
             headers, body = viewport.around(PAGE, "")
             return 200, {"Content-Type": headers["Content-Type"]} if "page" in self.without else headers, body
@@ -110,6 +110,9 @@ class World:
             if "connections" in self.without:
                 del headers["Connection-Allowlist"]
             return 200, {**headers, "Content-Security-Policy": policy}, body
+        name = path.partition("?")[0].removeprefix("/static/vendor/")
+        if name in assets.VENDOR_SCRIPTS:
+            return 200, {"Content-Type": "text/javascript"}, assets.vendor_scripts()[name]
         return 404, {}, b""
 
     def left(self, chrome) -> set[str]:

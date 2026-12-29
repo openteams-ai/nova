@@ -5,8 +5,9 @@ Nothing is fetched from outside Nova.
 
 ## codemirror.js
 
-The action editor's code editor: CodeMirror 6 with Python highlighting, ordinary editing (indent, brackets, undo, search
-keys) and autocomplete. It sets `window.NovaCodeMirror.create(parent, {doc, words, onChange, label})`, which returns
+The code editor of an action (Python) and of a drawing (JavaScript): CodeMirror 6 with highlighting, ordinary editing (indent, brackets, undo,
+search keys) and autocomplete. It sets `window.NovaCodeMirror.create(parent, {doc, language, words, onChange, label})` (`language`:
+`python`, unless it says `javascript`), which returns
 `{get, set, mark, focus, destroy}`; `mark([{line, message}])` shades the lines a check refused.
 
 Built by `scripts/codemirror/build.sh` from `scripts/codemirror/entry.js` and the exact, locked versions in
@@ -17,6 +18,7 @@ same bytes. Licenses (all MIT) are in `LICENSE`.
 |---|---|
 | @codemirror/autocomplete | 6.20.4 |
 | @codemirror/commands | 6.11.2 |
+| @codemirror/lang-javascript | 6.2.5 |
 | @codemirror/lang-python | 6.2.1 |
 | @codemirror/language | 6.13.1 |
 | @codemirror/state | 6.7.6 |
@@ -27,7 +29,36 @@ Their own dependencies (@lezer/*, style-mod, w3c-keyname, crelt, @marijn/find-cl
 
 The file's SHA-256 (a test holds it to the file):
 
-sha256 (codemirror.js): 348d08378515e09e442fb39852ac4a5f2ee3e27e69575aef20722fa31969153c
+sha256 (codemirror.js): c1c797643786864d77e7cd76d87c5e79955a0e74883ad3c25b635fdec8617edf
+
+## drawing.js
+
+What the code of a drawing may use in the sealed frame (`nova/web/viewport.py`): D3 as `d3` and Observable Plot as `Plot`. It is not a
+script of a page: the page fetches its text and gives it to the frame, whose worker runs it before the drawing's code, and only for
+code that names one of them. A worker has no document, so `standin.js` gives both libraries one: enough of an element for D3's
+selections and for Plot, which the code returns and the frame draws from its own list of shapes. What it makes of what they write:
+
+- an element is `{tag, attrs, children}` (its `toJSON`); a style that may be said as an attribute is one, and any other is left out;
+- a `data-row`, or a link to a number (Plot's `href`), makes the shape open that row;
+- Plot's HTML around a picture with a legend, a title or a caption becomes one picture, each part under the one before.
+
+It hears no event, so nothing in it reacts to a pointer (Plot's `tip`, D3's `drag` and `zoom` do nothing), and an image is left out.
+
+Built by `scripts/drawing/build.sh` from `scripts/drawing/entry.js`, `standin.js` and the locked versions in
+`scripts/drawing/package-lock.json`, as the bundle above is. Licenses (ISC, MIT, BSD-3-Clause, and the Unlicense for
+robust-predicates) are in `LICENSE`.
+
+| Package | Version |
+|---|---|
+| @observablehq/plot | 0.6.19 |
+| d3 | 7.9.2 |
+| esbuild (build only) | 0.28.2 |
+
+Their own dependencies (the d3-* modules and what those, Plot and delaunator need) are pinned by the lockfile.
+
+The file's SHA-256 (a test holds it to the file):
+
+sha256 (drawing.js): 9bea4ad782cade29665081528ccbb0909ed003423afee23c1d2e2c0df3336b87
 
 ## nodegraph.js
 

@@ -16,16 +16,23 @@ inside a frame, inside a page of Nova's, and each has its part:
 A Content-Security-Policy alone does not hold in the frame's own document: Chrome still looks up a ``dns-prefetch``, opens
 a ``preconnect``, fetches a ``prerender`` and lets WebRTC out. ``Connection-Allowlist`` closes those where the browser knows
 it; the worker has nothing to ask for them with, so it does not rest on that header. ``tests/test_sealed_frame.py`` tries each
-way out, in Chrome only: Firefox and Safari are not tried."""
+way out, in Chrome only: Firefox and Safari are not tried.
+
+The code defines ``draw({rows, data, width, rowOf})`` and returns the picture as ``{tag: "svg", attrs, children}``. It is given the rows of
+the first request as ``rows``, those of each by its name in ``data``, the room in px, and ``rowOf(r)``: the number of a row, which a shape
+says as ``row`` to open that row's record. D3 and Observable Plot are there as ``d3`` and ``Plot`` for code that names one (``library``): the
+page fetches them and the worker runs them after it was emptied, so they can do no more than the code can."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import re
 
 from . import prefix as prefixmod
 from ..integrations import tapas
+from .assets import vendor_url
 from .records_pages import Download
 
 FRAME_PATH = "/static/viewport/frame"
@@ -58,8 +65,9 @@ ATTRS = ("id x y x1 y1 x2 y2 cx cy r rx ry fx fy dx dy width height d points vie
          "font-style font-variant text-anchor dominant-baseline alignment-baseline baseline-shift letter-spacing "
          "word-spacing text-decoration vector-effect shape-rendering paint-order visibility").split()
 
-# Before the code, in the worker, all on one line (the code's line 1 is the text's line 2): statements end with ";", and
-# there is no "//" comment. The code can post nothing itself; what it returns goes out as text, and only the frame reads it.
+# Before the code, in the worker, all on one line: statements end with ";", and there is no "//" comment. The code can post nothing
+# itself; what it returns goes out as text, and only the frame reads it. ``before``: the lines that are not the code's (this one, and the
+# library's), so that an error is said by the line of the code it came through.
 WORKER_JS = """
 {
   const post = self.postMessage.bind(self), listen = self.addEventListener.bind(self), text = JSON.stringify;
@@ -68,20 +76,24 @@ WORKER_JS = """
     for (const name of Object.getOwnPropertyNames(at)) if (!keep.has(name)) Reflect.deleteProperty(at, name);
   }
   self.console = Object.freeze(Object.fromEntries(["debug", "error", "info", "log", "table", "warn"].map((n) => [n, () => {}])));
+  Error.stackTraceLimit = 50;
   listen("message", async (ev) => {
+    const { rows, parts, width, before } = ev.data, number = new Map(rows.map((r, i) => [r, i])), data = {};
+    let from = 0;
+    for (const [name, many] of parts) data[name] = rows.slice(from, from += many);
     try {
       if (typeof draw !== "function") post({ kind: "NoPicture" });
-      else post(text(await draw(ev.data)));
+      else post(text(await draw({ rows: parts.length ? data[parts[0][0]] : rows, data, width, rowOf: (r) => number.get(r) })));
     } catch (e) {
-      const at = /blob:[^\\s)]*?:(\\d+):\\d+/.exec(e && e.stack);
-      post({ kind: String(e && e.name), line: at ? at[1] - 1 : 0 });
+      const at = [...String(e && e.stack).matchAll(/blob:[^\\s)]*?:(\\d+):\\d+/g)].map((m) => m[1] - before).find((n) => n > 0);
+      post({ kind: String(e && e.name), line: at || 0 });
     }
   }, { once: true });
 }
 """
 
 FRAME_CSS = """html { overflow-x: hidden; background: #fff; } body { margin: 0; font: 14px/1.4 system-ui, sans-serif; }
-svg { display: block; max-width: 100%; height: auto; } [tabindex] { cursor: pointer; }"""
+#picture > svg { display: block; max-width: 100%; height: auto; } [tabindex] { cursor: pointer; }"""
 
 FRAME_JS = r"""
 (function () {
@@ -151,27 +163,31 @@ FRAME_JS = r"""
   }
 
   window.addEventListener("message", function (ev) {
-    var given = ev.data, code = "";
-    if (begun || ev.source !== page || !given || typeof given.code !== "string" || !Array.isArray(given.rows)) return;
+    var given = ev.data, code = "", before = 1;
+    if (begun || ev.source !== page || !given || typeof given.code !== "string" || typeof given.library !== "string"
+        || !Array.isArray(given.rows) || !Array.isArray(given.parts)) return;
     begun = true;
     lines = given.code.split("\n").length;
     rows = given.rows.length;
     // the comment that names a source map goes: the reader's developer tools, when open, would fetch it
-    code = BEFORE + "\n" + given.code.replace(/source(?:Mapping)?URL/g, "");
+    code = BEFORE + "\n" + given.library + "\n" + given.code.replace(/source(?:Mapping)?URL/g, "");
+    before += given.library.split("\n").length;
     worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
     worker.onmessage = answered;
     worker.onerror = function (ev) {  // the code cannot be read, or stops before draw is called
       ev.preventDefault();
-      failed((/\w*Error/.exec(ev.message) || [])[0], ev.lineno - 1);
+      failed((/\w*Error/.exec(ev.message) || [])[0], ev.lineno - before);
     };
-    worker.postMessage({ rows: given.rows, width: place.clientWidth });
+    worker.postMessage({ rows: given.rows, parts: given.parts, width: place.clientWidth, before: before });
   });
 })();
 """
 
 PAGE_JS = r"""// The page's side of the sealed frame (nova/web/viewport.py). NovaViewport.show(box, given) draws in the element ``box``:
-// given.code (JavaScript that defines draw({rows, width}) and returns {tag: "svg", attrs, children}; a shape with ``row: 3``
-// opens row 3), given.rows, given.title, and onReady(), onError(kind, line), onOpen(row). It returns {stop}.
+// given.code (JavaScript that defines draw({rows, data, width, rowOf}) and returns {tag: "svg", attrs, children}; a shape with
+// ``row: 3`` opens row 3), given.rows, given.parts ([name, how many rows] of each request, when there are several: their rows
+// are in ``rows`` one after another), given.library (the address of what the code is written with, or ""), given.title, and
+// onReady(), onError(kind, line), onOpen(row). It returns {stop}.
 (function () {
   "use strict";
   var KINDS = @KINDS@;
@@ -196,7 +212,11 @@ PAGE_JS = r"""// The page's side of the sealed frame (nova/web/viewport.py). Nov
 
   function show(box, given) {
     var code = String(given.code), lines = code.split("\n").length, rows = given.rows.slice(0, @MAX_ROWS@);
-    var all = given.rows.length, sent = false, drawn = false;
+    var all = given.rows.length, sent = false, drawn = false, url = (window.NovaPfx || { url: String }).url;
+    var library = given.library ? fetch(url(given.library), { credentials: "same-origin" }).then(function (res) {
+      if (!res.ok) throw new Error();
+      return res.text();
+    }) : Promise.resolve("");
     var note = document.createElement("p"), button = document.createElement("button"), frame = document.createElement("iframe");
     var few = all > rows.length ? "Only the first " + rows.length.toLocaleString("en") + " of " + all.toLocaleString("en") + " rows are drawn." : "";
     function end(words) {
@@ -232,10 +252,12 @@ PAGE_JS = r"""// The page's side of the sealed frame (nova/web/viewport.py). Nov
     frame.addEventListener("load", function () {
       if (sent) { end("Stopped: the picture tried to leave its frame."); return; }
       sent = true;
-      // "*": the frame has no origin to name. The page's policy keeps it on Nova's address, and nothing was given to it yet
-      frame.contentWindow.postMessage({ code: code, rows: rows }, "*");
+      library.then(function (text) {
+        // "*": the frame has no origin to name. The page's policy keeps it on Nova's address, and nothing was given to it yet
+        if (frame.isConnected) frame.contentWindow.postMessage({ code: code, library: text, rows: rows, parts: given.parts || [] }, "*");
+      }, function () { if (frame.isConnected) end("The picture could not be drawn: what its code is written with did not load."); });
     });
-    frame.src = (window.NovaPfx || { url: String }).url("@FRAME_PATH@");
+    frame.src = url("@FRAME_PATH@");
     window.addEventListener("message", hear);
     note.textContent = "Drawing… " + few;
     box.replaceChildren(note, button, frame);
@@ -258,6 +280,11 @@ def _filled(script: str) -> str:
 def _source(text: str) -> str:
     """The policy's name for one script or style: its hash, so nothing else runs or styles there."""
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
+
+
+def library(code: str) -> str:
+    """The address of what ``code`` is written with (D3 and Observable Plot), or "" when it names neither."""
+    return vendor_url("drawing.js") if re.search(r"\b(?:d3|Plot)\b", code) else ""
 
 
 def page_script() -> str:
