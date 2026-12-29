@@ -290,10 +290,15 @@ def test_answer_and_assign_are_tables(chores):
         with pytest.raises(Invalid, match="the workflow has problems") as e:
             _go(hub, ref, "working", bad)
         assert any(bad.split(" =")[0] + " is a table" in p for p in e.value.problems), e.value.problems
-    # a value read from the run that turns out to be text fails the step
-    run = _go(hub, ref, "working", 'answer = "{{run.record}}"\n')
+    # so is a value read from the run that is known to hold something else
+    for name in ("answer", "assign"):
+        with pytest.raises(Invalid, match="the workflow has problems") as e:
+            _go(hub, ref, "working", name + ' = "{{run.record}}"\n')
+        assert e.value.problems == [f"step close: record.advance: {name} takes a table of values, and {{{{run.record}}}} is a record"]
+    # one that says nothing of its kind, and turns out to be text, fails the step
+    run = _go(hub, ref, "working", 'answer = "{{run.start_state}}"\n')
     assert run["steps"]["close"]["state"] == "failed" and "answer is a table" in run["steps"]["close"]["error"]
-    run = _go(hub, ref, "working", 'assign = "{{run.record}}"\n')
+    run = _go(hub, ref, "working", 'assign = "{{run.start_state}}"\n')
     assert run["steps"]["close"]["state"] == "failed" and "assign is a table" in run["steps"]["close"]["error"]
     assert _status(hub, ref) == "waiting"
 
