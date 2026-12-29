@@ -1096,6 +1096,7 @@ def _say_other_publisher(hub, mid: str) -> None:
         print(f"  check who made it: {stranger}")
 
 
+RUNS_NOW = "A Nova that runs on this database takes it up at its next request."
 LIVE_HINT = ("Nova, running on this database, picks the change up on its next request (no restart needed); its modules "
              "page says if it could not")
 
@@ -1252,7 +1253,7 @@ def cmd_overlay_upgrade(args):
     if done["overlay"]:
         _say_pack_upgraded(hub, done["overlay"])
     for out in done["connectors"]:
-        print(f"the {out['connector']} connector {out['version']} is in force; restart Nova to run it")
+        print(f"the {out['connector']} connector {out['version']} is in force. {RUNS_NOW}")
         _say_unread(out.get("unread"))
         for label in out.get("added", []):
             print(f"  added, active: {label}")
@@ -1363,7 +1364,7 @@ def cmd_pack_upgrade(args):
 
 
 def _say_pack_upgraded(hub, out: dict) -> None:
-    print(f"the organization pack {out['pack']} {out['version']} is in force; restart Nova to run it")
+    print(f"the organization pack {out['pack']} {out['version']} is in force. {RUNS_NOW}")
     if hub.overlay_state()["differs"]:
         print("  the folder it came from has changed since the review: what was reviewed is in force; review again for "
               "the newer files")

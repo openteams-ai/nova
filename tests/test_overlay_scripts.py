@@ -147,7 +147,7 @@ def test_an_overlay_s_upgrades_run_once_each_after_review_and_never_on_a_fresh_i
     owners = [m["id"] for m in again.members("person") if again.is_policy_owner(m)]
     again.review_pack(M(again, owners[0]))
     again.upgrade_pack(M(again, owners[1]))
-    assert again.db.get_setting("harbour_ups") is None  # the new code runs after the restart, as a module's does
+    assert again.db.get_setting("harbour_ups") == ["two"]  # the new code runs from the upgrade on, as a module's does
     after = Hub(state)
     assert after.pack_problem is None and after.db.get_setting("harbour_ups") == ["two"]  # the new one only
     assert after.db.events.find_one({"action": "organization.upgrade_applied", "data.upgrade": "harbour-2-two"})

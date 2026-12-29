@@ -56,7 +56,7 @@ from .authz import Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, n
 from .contract import TooOldToRun, check_still_runs
 from .db import Database, open_database, utcnow
 from .integrations import convert
-from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST
+from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST, Transient
 from .catalog import CatalogMixin, lifecycle_fit
 from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
@@ -389,39 +389,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.overlay_not_kept: str | None = None  # why no copy of the overlay is kept, told to whoever runs Nova
         self.modules_not_kept: dict[str, str] = {}  # the same for a module
         self._keeps = keep_overlay
-        self._places: dict[str, Path] | None = None  # while the hub opens: where each module in force is read from
-        pack_name, kept_problem = pack, None
-        # what the modules are as this one starts to read them: a change another process makes meanwhile is picked up after
-        seen = (self._modules_mark(), {mid: self._module_event_seq(mid) for mid in self.installed_modules()})
-        if pack is None:
-            self._places = self._modules_at()
-            pack_name, kept_problem = self._open_overlay(keep_overlay, overlay_source)
-        self.pack: packmod.Pack | None = None
-        if isinstance(pack_name, packmod.Pack):
-            self.pack = pack_name
-        self.module_problems: dict[str, str] = {}
-        self.connector_problems: dict[str, str] = {}  # the same for the connectors the overlay attaches
-        self.pack_problem: str | None = None
-        self.pack_warnings: list[str] = []  # told to owners; never a problem: the pack is in force and runs
-        # modules another process (the command line) installs, upgrades or removes are picked up by sync_modules
-        self._modules_live = not isinstance(pack_name, packmod.Pack)
-        self._module_seq: dict[str, int | None] = {}  # the sealed install, upgrade or removal each loaded module came from
-        self._modules_seen: tuple | None = None
+        self.pack, self.module_problems, self.connector_problems, self.pack_problem, self.pack_warnings = None, {}, {}, None, []
+        self._module_seq, self._modules_seen = {}, None
+        # what another process puts into force (the command line) is opened by ``sync_modules``
+        self._modules_live = not isinstance(pack, packmod.Pack)
         self._settings_seen: tuple | None = None  # the counter of the settings when they were last found to be so
-        if pack_name and not isinstance(pack_name, packmod.Pack):
-            self.pack = self._load_open_pack(pack_name, kept_problem, overlay_source) if pack is None \
-                else packmod.load(pack_name)
-        if self.pack and pack is None:  # modules added to the running organization, in the order they were installed
-            if self._pack_in_force() is not None:  # a module the pack names but nobody installed is not used
-                have = set(self.installed_modules())
-                for m in [m for m in self.pack.modules if m.id not in have]:
-                    self.pack.modules.remove(m)
-                    self.module_problems[m.id] = "the organization pack names it, but it was never installed"
-            self._load_installed_modules()
-            self._load_installed_connectors()
-            self._note_meanings()
-        self._places = None
-        if self.pack:
+        if pack is None:
+            self._organization_opened(keep_overlay, overlay_source)
+        elif pack:
+            seen = (self._modules_mark(), {mid: self._module_event_seq(mid) for mid in self.installed_modules()})
+            self.pack = pack if isinstance(pack, packmod.Pack) else packmod.load(pack)
             self._modules_seen, self._module_seq = seen
         self._defs_seen = self._definitions_mark(self.db.write_counters())  # before they are read: a change made meanwhile is seen after
         self._defs_reset()
@@ -653,6 +630,38 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
         raise SetupError(f"{why}, and there is no folder here to read the organization from: name one with `nova overlay "
                          "review <folder>`")
+
+    def _organization_opened(self, keep: bool = True, source: str | None = None) -> None:
+        """The organization as the database says it is in force: its overlay, its modules and its connectors, each run only as the
+        track says it was put there. What a hub opens with, and the one way a running one takes up another version: at the end of an
+        upgrade's own change (``_upgrade_pack_in``) and when another process made one (``sync_modules``), so what runs then is
+        what would after a restart. A module this process runs already, from the same event, is not run a second time (what it
+        keeps in memory, such as who edits which file, goes on)."""
+        before, ran, stopped = self.pack, self._module_seq, self.module_problems
+        # as they are when it starts to read them: a change another process makes meanwhile is picked up after
+        mark, seqs = self._modules_mark(), {mid: self._module_event_seq(mid) for mid in self.installed_modules()}
+        self._aliases, self._places = None, self._modules_at()
+        self.module_problems, self.connector_problems, self.pack_problem, self.pack_warnings = {}, {}, None, []
+        try:
+            name, problem = self._open_overlay(keep, source)
+            self.pack = p = self._load_open_pack(name, problem, source) if name else None
+            if p:
+                if self._pack_in_force() is not None:  # a module the pack names but nobody installed is not used
+                    for m in [m for m in p.modules if m.id not in seqs]:
+                        p.modules.remove(m)
+                        self.module_problems[m.id] = "the organization pack names it, but it was never installed"
+                same = isinstance(before, packmod.Pack) and before.left_out == p.left_out
+                runs = {m.id: m for m in before.modules if m.id not in stopped and ran.get(m.id) == seqs.get(m.id)} if same else {}
+                for mid in seqs:  # in the order they were installed
+                    self._load_one_module(mid, runs.get(mid))
+                say_new_names(p)   # (of a type that a module the overlay does not name handed over, too)
+                p.access = self.access_in_force(p.access)   # the lists changed here are the lists
+                self._load_installed_connectors()
+                self._note_meanings()
+                self._asks_the_hub(p)
+        finally:
+            self._places = None
+        self._module_seq, self._modules_seen = seqs, mark
 
     def _load_open_pack(self, name: str, problem: str | None, source: str | None) -> packmod.Pack:
         """``_load_organization_pack`` as the hub opens. A kept copy that no longer loads (code newer than it) does not
@@ -1570,14 +1579,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """While a pack is upgraded, the definitions it brings are checked against what its reviewed code names (its
         actions, checks and the rest): a new workflow may use an action the code now in force does not have. The
         code is the bytes another policy owner reviewed (the digest was checked), loaded only to read its tables,
-        for the length of the upgrade. Nothing where there is no code in force to check against, or the reviewed code does
-        not load."""
+        for the length of the upgrade. Nothing where there is no code in force to check against. Code that does not load here is
+        refused: it would not run."""
         if not isinstance(self.pack, packmod.Pack) or p.module_sha256 is None:
             return {}
         try:
             new = self._load_staged(p.dir, expect_sha256=p.module_sha256, run_modules=False)
-        except (ValueError, OSError):
-            return {}
+        except Exception as exc:  # noqa: BLE001 - whatever an overlay's scripts raise
+            raise Invalid(self._does_not_run(p, str(exc))) from exc
         return {k: getattr(new, k) for k in self.CODE_TABLES}
 
     def _upgrade_pack_in(self, actor, target: OverlayTarget, cfg, before, new_grants, old_grants, new_roles, new_classes,
@@ -1685,19 +1694,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the organization pack {p.version} changed what groups reach")
             unread = web_access.unread_list(self.pack)
-            for k, v in runs.items():   # this process goes on with the code it was started with: the new runs after a restart
-                setattr(self.pack, k, v)
-            if handed is not None:   # but not with what the overlay gave away: that is the modules' now
-                self._gave_away(handed)
-                self._modules_noted(*[m.id for m, *_ in handed.install])
-            self._connectors_named(p)
+            self._runs_as_upgraded(p)
             self.keep_groups()
-        # what this process's pack.py can do now (the new one runs after the restart), in batches of their own: the
-        # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
+        # what the new version does to the records the old one left, in batches of their own: the upgrade stands whether or not
+        # they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
         if handed is not None:
             proposed = [*handed.proposed, *proposed]
-        return {"pack": p.id, "version": p.version, "restart": True, "added": added_defs, "proposed": proposed,
+        return {"pack": p.id, "version": p.version, "added": added_defs, "proposed": proposed,
                 **({"handed_over": handed.said()} if handed is not None else {}),
                 "remarked": remarked, "retired": [f"{r['kind']} {r['id']}" for r in retired], "in_flight": [
                     r for r in retired if r["runs"] or r["records"]],
@@ -2177,13 +2181,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         force = self._module_in_force(mid)
         return force.get("pack_py_sha256", "") if force else None
 
-    def _load_installed_modules(self) -> None:
-        """Load each installed module, as it was signed in: the copy kept in the database. One that is not there as it was
-        signed in is left out (its definitions stay; its actions do not run) and named in ``module_problems``, for the
-        modules page; the organization still starts."""
-        for mid in self.installed_modules():
-            self._load_one_module(mid)
-
     def _run_module(self, mid: str, left_out: dict) -> packmod.Pack:
         """An installed module, its code run: the copy kept in the database, else the files that came with Nova, and either only
         as its newest sealed install or upgrade put it into force: pack.py by its hash, and every file (its definitions and
@@ -2220,10 +2217,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except Exception as exc:  # noqa: BLE001
             raise ValueError(f"{why}; {exc}" if why else str(exc)) from exc
 
-    def _load_one_module(self, mid: str, pack: packmod.Pack | None = None) -> None:
-        """Load one installed module into ``pack`` (the running organization by default; ``sync_modules`` passes a copy
-        it puts in place when it is done): only the files its newest install or upgrade sealed (``_run_module``)."""
-        pack = self.pack if pack is None else pack
+    def _load_one_module(self, mid: str, running: packmod.Pack | None = None) -> None:
+        """Load one installed module into the organization being opened, as it was signed in: only the files its newest install or
+        upgrade sealed (``_run_module``), or ``running``, which is those already. One that is not there as it was signed in is left
+        out (its definitions stay; its actions do not run) and named in ``module_problems``, for the modules page; the
+        organization still starts."""
+        pack = self.pack
         listed = next((i for i, x in enumerate(pack.modules) if x.id == mid), None)
         old = pack.modules[listed] if listed is not None else None
         try:
@@ -2233,7 +2232,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if not read:
                         self._adopt_module(mid)
                     return
-            m = self._run_module(mid, pack.left_out)
+            m = running or self._run_module(mid, pack.left_out)
             if listed is not None:  # a module the pack lists was read without its code: run it now it is checked
                 pack.modules[listed] = m
             try:
@@ -2280,13 +2279,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "connector.refused",
                                       f"connector:{c.id}", data={"connector": c.id, "problem": str(exc)})
 
-    def _connectors_named(self, p: packmod.Pack) -> None:
-        """The connectors an overlay that has just come into force attaches, and the one before it did not, are this
-        organization's to install from here on, as they are where it is opened (``_load_installed_connectors``)."""
-        have = {*(self.db.get_setting("connectors", []) or []), *(c.id for c in self.pack.connectors)}
-        for c in p.connectors:
-            if c.id not in have:
-                self.connector_problems.setdefault(c.id, f"the overlay attaches the connector {c.id}, but it was never installed")
+    def _runs_as_upgraded(self, p: packmod.Pack) -> None:
+        """At the end of an overlay's upgrade, in its change: the organization is opened as a restart would open it, and that is what
+        every thread goes on with once the upgrade is committed. When the overlay does not run so, or a module that ran before
+        it, the upgrade is refused. (A connector whose files are no longer those in force has an upgrade of its own.)"""
+        before, installed = self.module_problems, self.installed_modules()
+        self._organization_opened()
+        wrong = [self.pack_problem, *(why for mid, why in self.module_problems.items() if mid in installed and mid not in before)]
+        try:
+            self.engine.zone_in_force()
+        except clock.ZoneError as exc:
+            wrong.append(str(exc))
+        if wrong := [w for w in wrong if w]:
+            raise Invalid(self._does_not_run(p, "; ".join(wrong)))
+
+    @staticmethod
+    def _does_not_run(p: packmod.Pack, why: str) -> str:
+        return f"the organization pack {p.version} does not run here, so nothing of it was put into force: {why}"
 
     MODULE_EVENTS = ("module.installed", "module.upgraded", "module.removed")
 
@@ -2305,16 +2314,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return rows[0]["seq"] if rows else None
 
     def _modules_mark(self) -> tuple:
-        """Two settings rows, read on every request: the installed modules and a mark every install, upgrade and
-        removal changes (in whichever process it happens)."""
+        """Two settings rows: the installed modules, and a mark that every change of what runs here changes (in whichever process it
+        happens)."""
         return tuple(self.installed_modules()), self.db.get_setting("modules_rev")
 
     def _modules_changed(self) -> None:
-        """Inside an install, upgrade or removal's transaction: other hubs on this database load the change."""
+        """Inside the transaction of a change of what runs here (``_told_what_runs``): the other processes on this database open the
+        organization anew. This one has it, unless another process had changed it before and it has not looked yet."""
+        before = self.db.get_setting("modules_rev")
         self.db.set_setting("modules_rev", secrets.token_hex(8))
+        if self._modules_seen is None or self._modules_seen[1] == before:
+            self._modules_seen = self._modules_mark()
 
     def _modules_noted(self, *mids: str) -> None:
-        """This process loaded (or took out) these modules as the track now says; with none, every installed one."""
+        """This process loaded (or took out) these modules as the track now says; with none, all that is in force."""
         for mid in (mids or self.installed_modules()):
             if mid in self.installed_modules():
                 self._module_seq[mid] = self._module_event_seq(mid)
@@ -2323,15 +2336,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not mids:
             self._modules_seen = self._modules_mark()
 
+    def _what_runs(self) -> dict:
+        """Which version of each part of the organization runs in this process."""
+        p = self.pack
+        return {"overlay": p.digest if isinstance(p, packmod.Pack) and not self.pack_problem else None,
+                "modules": {mid: seq for mid, seq in self._module_seq.items() if mid not in self.module_problems},
+                "connectors": {c.id: c.digest for c in (p.connectors if p else []) if c.id not in self.connector_problems}}
+
     def sync_modules(self) -> bool:
         """Bring the running hub in line with the database, where a unit of work begins (a request, a tick of the clock, a
         job, an agent's round, an MCP call). What it worked out from the definitions in force is worked out anew when another
-        process changed one (``_definitions_followed``). Its modules, when another process (``nova module install``,
-        ``upgrade``, ``remove``) changed them: a removed module's code stops running, a new or upgraded one is loaded, and only if
-        its pack.py is the code sealed into the track by its install or upgrade (whose review a second policy owner signed).
-        Cheap when nothing changed: one small read, the store's counters, and the two settings rows of the modules only when
-        a setting was written. In the middle of a change, or of a request, it does nothing: that one goes on with what it has.
-        True if a module changed."""
+        process changed one (``_definitions_followed``). And the organization as it runs: when another process put something of it
+        into force (an overlay, a connector, a module that came, changed or went, a list of who may do what), it is opened anew from
+        the database, off to the side, and put in place at once (``_organization_opened``); code only as the track sealed it (its
+        review a second policy owner signed). Cheap when nothing changed: one small read, the store's counters, and the two
+        settings rows of what runs only when a setting was written. In the middle of a change, or of a request, it does
+        nothing: that one goes on with what it has. True if another version of something runs now."""
         if self._keeps_its_own():
             return False
         settings = self._definitions_followed().get("settings")
@@ -2339,48 +2359,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         if settings is not None and settings == self._settings_seen:
             return False
-        mark = self._modules_mark()
-        if mark == self._modules_seen:
+        if self._modules_mark() == self._modules_seen:
             self._settings_seen = settings
             return False
         with self.db.lock:  # a change made here is whole, with what it put in place (``_definitions_change``)
-            mark = self._modules_mark()
+            mark, before = self._modules_mark(), self._what_runs()
             if mark == self._modules_seen:
                 return False
-            want = list(mark[0])
-            changed = False
-            # built off to the side and put in place with one assignment: a request in another thread reads the
-            # old modules or the new ones, never a module half taken out
-            new = packmod.forked(self.pack)
-            for m in list(new.modules):
-                if m.id not in want:
-                    packmod.remove_module(new, m)
-                    changed = True
-            for mid in [x for x in self.module_problems if x not in want and x in self._module_seq]:
-                self.module_problems.pop(mid, None)
-            for mid in [x for x in self._module_seq if x not in want]:
-                self._module_seq.pop(mid, None)
-            for mid in want:
-                seq = self._module_event_seq(mid)
-                if mid in self._module_seq and self._module_seq[mid] == seq:
-                    continue  # running the code its newest install or upgrade sealed (or refused that, already said)
-                old = next((x for x in new.modules if x.id == mid), None)
-                if old is not None:
-                    packmod.remove_module(new, old)
-                self.module_problems.pop(mid, None)
-                self._load_one_module(mid, new)
-                self._module_seq[mid] = seq
-                changed = True
-            self._modules_seen = mark
-            if changed:
-                self._forget_renames()   # (the other process may have handed a type over to another module)
-                say_new_names(new)
-                self.pack = new
-                self._defs_reset()
-                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "modules.reloaded",
-                                  "organization:main", data={"modules": [m.id for m in self.pack.modules],
-                                                         "not_running": sorted(self.module_problems)})
-            return changed
+            nova = {"id": "hub", "kind": "automation", "name": "Nova"}
+            try:
+                with self.db, self._definitions_apart() as own:
+                    self._organization_opened()
+                    now = self._what_runs()
+                    if now != before:
+                        self.track.append(nova, "modules.reloaded", "organization:main", data={
+                            "modules": [m.id for m in self.pack.modules], "not_running": sorted(self.module_problems)})
+            except Transient:
+                raise
+            except Exception as exc:  # noqa: BLE001 - what ran here goes on; it is not tried again until the next change
+                logging.getLogger(__name__).exception("what is in force was not opened here")
+                self._modules_seen = mark
+                self.pack_problem = (f"what another process put into force does not open here ({exc}): Nova goes on with what it "
+                                     f"ran before, until it is started again")
+                self.track.append(nova, "organization.refused", "organization:main", data={"problem": self.pack_problem})
+                return False
+            self._takes_the_place(own)
+            self.engine.zone_changed()
+            return now != before
 
     def module_status(self, mid: str, *, sync: bool = True) -> dict:
         """One module's state as every page shows it: installed or not, running or not, and what to do."""
@@ -2605,11 +2610,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Wire the pack to this hub: its checks see the organization's current skills and types, and the record store
         learns what each record is about from the organization's record types."""
         if self.pack:
-            self.pack.skills_fn = self.skills_now
-            self.pack.actions_fn = self.own_action_keys
-            self.pack.own_params_fn = self.own_action_params
-            self.pack.types_fn = self.type_ids
-            self.pack.made_fn = self._made_rows
+            self._asks_the_hub(self.pack)
         if hasattr(self.records, "subject_fn"):
             self.records.subject_fn = self.subject_of
         if hasattr(self.records, "parts_fn"):
@@ -2624,6 +2625,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.records.assignee_fn = self.named_assignee
         self._indexed_types: dict[str, str] = {}
         self._keys: dict[str, str] = {}  # record ref -> its key, once read: only a type's own, which never changes
+
+    def _asks_the_hub(self, pack: packmod.Pack) -> None:
+        pack.skills_fn = self.skills_now
+        pack.actions_fn = self.own_action_keys
+        pack.own_params_fn = self.own_action_params
+        pack.types_fn = self.type_ids
+        pack.made_fn = self._made_rows
 
     def _type_key(self, rtype: str, rec: dict | None = None) -> str | None:
         """The key of a type's records (ENG), for the record store to number them by: the type's own, or for a type

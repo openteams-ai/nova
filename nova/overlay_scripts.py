@@ -16,7 +16,7 @@ PAGES are ``<overlay>.<verb>``):
 
 ``UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`` (by convention in ``scripts/upgrades.py``) is the overlay's own home
 for what a newer version does to records an older one left, as a module's pack.py has: each runs once, when the overlay
-is upgraded (``nova overlay upgrade``, then the restart) or the hub opens with it in force (``Hub.run_pack_upgrades``; done ids are kept,
+is upgraded (``nova overlay upgrade``) or the hub opens with it in force (``Hub.run_pack_upgrades``; done ids are kept,
 so none runs twice, and an overlay installed afresh has none to run). The functions are code under the same review as
 the rest of the scripts. ``OUTSIDE`` and ``UNREAD`` (they change what an agent may read unread) may be declared too, but
 only as literal tables, as a module's pack.py declares them: they are read from the bytes that are hashed, without running

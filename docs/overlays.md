@@ -60,9 +60,10 @@ nova overlay upgrade --as dr-amara                  # another policy owner puts 
 nova overlay export /somewhere/<folder name>        # the copy in force, written out; `nova init --overlay` installs it
 ```
 
-A Nova that runs beside the command line takes up what this put into force of the definitions (types, workflows, views,
-groups, who may do what) at its next request, as it does an approval or a module from there. The overlay's scripts and its
-settings run once it is started again: `nova overlay upgrade` ends by saying so.
+A Nova that runs beside the command line takes up what this put into force at its next request, with no restart: the
+definitions, the overlay's scripts and settings, and its connectors, as it does an approval or a module from there. What is being
+answered at that moment goes on to its end with the version it began with. Scripts that do not run here (a library that is not
+installed, say) are refused before anything is put into force.
 
 An upgrade is one step: the overlay with its groups, and the connectors it attaches that are new or changed, come into force
 together, or, when any of it is refused or fails, none of it does and everything is as it was. A connector that needs a module
@@ -774,8 +775,8 @@ under way names something the module does not have, when the organization itself
 to be given back, and when the module's text of a type says something else about who sees its records (its `scheme`,
 `members` or `access`, or a field's `scheme`): the hand-over never opens a record to somebody who could not see it.
 
-**Order of work.** The module's code is reviewed by a policy owner like any module's (`nova module review matters`). **Stop Nova
-before the upgrade and start it again after**: a server that is running still holds the code and the names from before. Keep an
+**Order of work.** The module's code is reviewed by a policy owner like any module's (`nova module review matters`). A server
+that is running takes the new names and code up at its next request. Keep an
 export from before the upgrade. `hand_over` can stay in the overlay afterwards: what was handed over once is not handed over
 again, and an organization that starts with the new overlay has nothing to hand over.
 
@@ -3273,7 +3274,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
 | `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, in batches (`Hub.run_pack_upgrades`). It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 
-**An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`acme-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, when Nova next starts after `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, in batches if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
+**An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`acme-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, right after `nova overlay upgrade` puts the scripts into force (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, in batches if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
 
 **`hub.outside(service_id, base=..., read_env=..., write_env=..., actor=...)`** is how module code (an action, a tick, a
 provider) calls an outside service's JSON API with a credential, and nothing else in Nova does. It gives a client with `get(path,

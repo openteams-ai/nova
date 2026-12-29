@@ -61,6 +61,7 @@ def whole_or_not_at_all(state, monkeypatch, change) -> Hub:
         assert runs(hub) == ran, f"{at} lost, at the next request"
         assert runs(Hub(state)) == ran and everything(hub) == before, f"{at} lost, opened again"
     assert len(asked) == at - 1 > 0 and everything(hub) != before and hub.track.verify()["ok"]
+    assert runs(hub) == runs(Hub(state)) != ran   # what runs is what would after a restart
     return hub
 
 
@@ -121,7 +122,7 @@ def test_a_connector_waits_for_a_module_that_is_not_installed_and_the_overlay_do
     monkeypatch.setattr(cli, "_need_overlay", lambda args: None)   # (it was not put in by ``nova init``)
     cli.main(["--state", str(state), "overlay", "upgrade", "--as", "kai"])
     said = capsys.readouterr().out
-    assert " 2 is in force; restart Nova" in said
+    assert " 2 is in force. A Nova that runs" in said
     assert "the beacon connector needs winch: install it first, then upgrade the overlay again" in said
     hub = Hub(state)
     with pytest.raises(Invalid, match="beacon connector needs winch: install it first"):
@@ -156,4 +157,4 @@ def test_an_overlay_upgrade_with_its_connector(organization, tmp_path, monkeypat
     assert hub.record_type("Buoy") and hub.record_type("BeaconSignal") and {"Buoy hand", "Beacon reader"} <= groups(hub)
     with pytest.raises(Invalid, match="is the one in force"):
         hub.upgrade_overlay(M(hub, "kai"))
-    assert "beacon.ping" in Hub(state).pack.actions
+    assert "beacon.ping" in hub.pack.actions
