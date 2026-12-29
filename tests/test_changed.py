@@ -197,6 +197,18 @@ def test_the_parts_of_a_run_record_and_choose_together(repo, tmp_path):
     assert sorted([*parts[0], *parts[1]]) == ["test_alone", "test_named", "test_two", "test_whole_1", "test_whole_2"]
 
 
+def test_a_record_is_never_of_some_tests_and_never_mixes_two_runs_of_the_same_code(repo, tmp_path):
+    env = {"NOVA_TEST_USES": str(tmp_path / "uses")}
+    for some in (["-k", "one"], ["-m", "integration"], ["tests/test_a.py"], ["tests/test_a.py::test_one"]):
+        assert "a record is of every test there is" in repo.pytest("--record", *some, **env).stderr
+    assert not (tmp_path / "uses").exists()
+    for part in ("0/2", "1/2", "0/3"):
+        repo.pytest("--record", NOVA_SHARD=part, **env)
+    repo.picks(**env)
+    assert sorted(len(list(d.glob("*.json.gz"))) for d in (tmp_path / "uses").iterdir()) == [1, 2]
+    assert "has only 1 of its run's 3 parts" in repo.said
+
+
 def test_a_copy_without_history_is_compared_with_the_recorded_files(repo):
     (repo.at / ".git").rename(repo.at / "kept.git")
     try:

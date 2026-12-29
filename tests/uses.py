@@ -208,7 +208,7 @@ class Recorder:
                 used[u] = used.get(u, 0) | 1 << i
         out = {"part": self.part, "tests": names, "used": {u: f"{bits:x}" for u, bits in used.items()},
                "made": {k: sorted(v) for k, v in self.made.items()}, "code": all_units()}
-        d = where() / _run_name()
+        d = where() / f"{_run_name()}-{self.part.partition('/')[2]}"   # (the same code in other parts is another run)
         d.mkdir(parents=True, exist_ok=True)
         path = d / f"{self.part.replace('/', '-of-')}.json.gz"
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
