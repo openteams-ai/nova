@@ -13,7 +13,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from .. import clock
-from ..history import ACTORS, FILTERS, NONE, arrange, row_diff
+from ..history import ACTORS, FILTERS, NONE, arrange, row_diff, was_cut
 from ..schema import human as schema_human
 from . import history_band
 from .journey_pages import span_words
@@ -190,18 +190,23 @@ class HistoryPages:
         change = f'<span class="hist-kind"><span aria-hidden="true">{icon}</span> {word}</span> {label}{more}{said}{ran}'
         nothing = r["kind"] == "created" and r["before"] == r["after"] == NONE   # (a type with no lifecycle: no stage arrow to show)
         return (f'<tr><td class="hist-date{mark}">{self._at(r["at"])}</td><td class="hist-actor{mark}">{self._history_actor(r["actor"])}</td>'
-                f'<td class="hist-change">{change}</td><td class="hist-before">{"" if nothing else self._history_value(r, "before")}</td>'
-                f'<td class="hist-after">{"" if nothing else self._history_value(r, "after")}{self._history_diff(r)}</td></tr>')
+                f'<td class="hist-change">{change}</td><td class="hist-before">{"" if nothing else self._history_value(r, "before")}{self._history_diff(r, "before")}</td>'
+                f'<td class="hist-after">{"" if nothing else self._history_value(r, "after")}{self._history_diff(r, "after")}</td></tr>')
 
-    def _history_diff(self, r: dict) -> str:
-        """What a long value changed, opened under its short form: struck through what was taken out and underlined what was put in
-        (with the key, so colour is never the only sign); a table or a list a line to a line."""
-        runs = row_diff(r)
-        if not runs:
+    def _history_diff(self, r: dict, side: str) -> str:
+        """What opens under a value that was cut (``side``: before or after): the whole of it as plain text, its lines kept, to read and
+        copy. Under the end value of one that was there before comes what changed: struck through what was taken out and underlined
+        what was put in (with the key, so colour is never the only sign); a table or a list a line to a line."""
+        whole = was_cut(r, side)
+        runs = row_diff(r) if side == "after" and r.get("full_before") and r.get("full_after") else []
+        if not whole and not runs:
             return ""
-        return (f'<details class="diff hist-diff"><summary>Show the difference</summary>'
-                f'<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>'
-                f'<div class="diff-text">{self._diff_html(runs, r.get("by_line"))}</div></details>')
+        words = "Show the difference" if not whole else "Show the whole comment" if r["kind"] == "comment" else "Show the whole value"
+        key = f'{"diff" if side == "after" else "before"}-{r["seq"]}-{e(str(r["field"] or r["kind"]))}'
+        return (f'<details class="diff hist-diff" data-key="{key}"><summary>{words}</summary>'
+                + (f'<div class="diff-text hist-whole">{e(r[f"full_{side}"])}</div>' if whole else "")
+                + (f'<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>'
+                   f'<div class="diff-text">{self._diff_html(runs, r.get("by_line"))}</div>' if runs else "") + "</details>")
 
     @staticmethod
     def _diff_html(runs: list[tuple[str, str]], by_line) -> str:

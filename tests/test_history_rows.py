@@ -397,13 +397,13 @@ def test_a_field_its_scheme_hides_is_not_said_withheld_at_a_request_when_the_dir
 
 
 # ------------------------------------------------------------------------------------------------ long values (phase 3)
-def test_a_long_value_is_cut_to_eighty_characters_and_keeps_its_whole_text_and_a_short_one_is_not_cut(yard):
+def test_a_long_value_is_cut_at_a_word_within_eighty_characters_and_keeps_its_whole_text_and_a_short_one_is_not_cut(yard):
     hub = yard
     ref = made(hub)
     story = "The gate sticks in the cold. " * 14   # 406 characters
     hub.update_record(ann(hub), ref, {"log": story})
     (r,) = rows(hub, "ann", ref, field="log")
-    assert len(r["after"]) == 80 and r["after"].endswith("…") and story.startswith(r["after"][:-1])
+    assert r["after"] == "The gate sticks in the cold. The gate sticks in the cold. The gate sticks in…"
     assert r["full_after"] == story and r["before"] == "—" and r["long"] is True and r["by_line"] is False
     for text, whole in (("x" * 120, True), ("x" * 121, False), ("one\ntwo", False), ("y" * 80, True)):   # long: past 120, or on more than one line
         assert (short_form(text) == text) is whole, text

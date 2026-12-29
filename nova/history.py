@@ -14,9 +14,10 @@ track event): a move's values, the signature that made it and what its edge ran 
 signature given on its own, is a group alone; a version seeded with no event is the negative of its version number.
 ``actor.via`` (``{"seq", "id", "name"}``) is the member's own act that set an automation going (a decision, a move), however many
 automated steps lie between; ``actor.members`` (``{id: name}``) everyone the row names, which is who the filter finds it by.
-``before`` and ``after`` are the words for a cell ("—" when there is nothing), a long value cut to its first 80 characters
-(``short_form``; the row is then ``long``, and ``row_diff`` tells its difference: by word, or by line when ``by_line``: a table or
-a field of several values); ``full_before`` and ``full_after`` are the whole text ("" when there is nothing). A file row has
+``before`` and ``after`` are the words for a cell ("—" when there is nothing), a long value cut at a word within its first 80
+characters (``short_form``; the row is then ``long``, a comment's too, ``was_cut`` says which side was cut, and ``row_diff`` tells its
+difference: by word, or by line when ``by_line``: a table or a field of several values); ``full_before`` and ``full_after`` are the
+whole text ("" when there is nothing), which the page opens under the cut one. A file row has
 ``before_files`` and ``after_files`` (``blob``, ``name``, ``size`` and ``href``, None where ``Hub.read_file`` would refuse the
 viewer), and ``saved`` when a file was saved again under its name: which version it is, and whether only comments changed
 (the end value says it after the name); a field or file row has ``compare``, the page that sets its version beside the one
@@ -85,8 +86,9 @@ def actor_line(a: dict) -> str:
 
 
 def cut(text: str) -> str:
-    """The first ``WORDS_AT`` characters of a line of words, ending in "…" when it was cut."""
-    return text if len(text) <= WORDS_AT else text[:WORDS_AT - 1].rstrip() + "…"
+    """The whole words in the first ``WORDS_AT`` characters of a text, ending in "…" when it was cut (one word longer than that is
+    cut itself: ``schema.clip``)."""
+    return text if len(text) <= WORDS_AT else schema.clip(text, WORDS_AT - 1)
 
 
 def short_form(text: str) -> str:
@@ -96,6 +98,12 @@ def short_form(text: str) -> str:
     if not rest and len(text) <= LONG_AT:
         return text
     return cut(head) if len(head) > WORDS_AT else head + "…"
+
+
+def was_cut(r: dict, side: str) -> bool:
+    """Whether a row's cell (``side``: before or after) shows less than its whole text (``full_before`` / ``full_after``): there is a
+    whole value to open. Never for a value the viewer may not read."""
+    return bool(r.get("long") and not r.get("hidden") and r[side] != (r[f"full_{side}"] or NONE))
 
 
 def row_diff(r: dict) -> list[tuple[str, str]]:
@@ -437,7 +445,7 @@ class HistoryMixin:
                 out.append(b.row(**base, change=f"{kind} deleted"))
             else:
                 body = "" if item.get("deleted") else str(item.get("body") or "")
-                out.append(b.row(**base, change=f"{kind} added",
+                out.append(b.row(**base, change=f"{kind} added", long=cut(body) != body,
                                  after=cut(body) if body else "This comment was deleted", full_after=body))
         return out
 

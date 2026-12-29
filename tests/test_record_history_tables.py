@@ -59,8 +59,9 @@ def test_a_table_is_told_a_row_a_line_and_a_change_that_empties_it_has_no_end_va
     assert changes[0][0].endswith("Created")                                                  # the first version tells what it made
     # a row is a line of its columns' labels and values, a column it leaves empty is not told (Day two has no description);
     # a table is more than one line, so the cell shows its first line and the whole of it opens under it, a row to a line
-    assert changes[1][:2] == (f"✎ Field {label}", "—") and changes[1][2].startswith(f"{one}… Show the difference")
-    assert lines[1] == [f"<ins>{one}</ins>", f"<ins>{two}</ins>"]
-    assert changes[2][:2] == (f"✎ Field {label}", f"{one}…") and changes[2][2].startswith(f"{two} Show the difference")
+    assert changes[1][:2] == (f"✎ Field {label}", "—") and changes[1][2].startswith(f"{one}… Show the whole value {one}\n{two}")
+    assert lines[1] == []   # there was no value before it: nothing to compare
+    assert changes[2][0] == f"✎ Field {label}" and changes[2][1] == f"{one}… Show the whole value {one}\n{two}"
+    assert changes[2][2].startswith(f"{two} Show the difference")
     assert lines[2] == [f"<del>{one}</del>", two]
     assert changes[3] == (f"✎ Field {label}", two, "—") and lines[3] == []
