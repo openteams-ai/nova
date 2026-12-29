@@ -116,9 +116,9 @@ def test_a_row_says_its_type_once(yard):
 
 @pytest.mark.parametrize("widget, words", [
     ({"kind": "chart", "group_by": "type"}, "name one type for a chart"),
-    ({"columns": ["due"]}, "a record of any type has no column 'due' (its columns: title, type, state, place, updated)"),
-    ({"sort": "state"}, "not ordered by 'state' (by: type, key, updated)"),
-    ({"where": "record.due <= today"}, "a record of any type is asked by type, state, place, key, updated, not by 'due'"),
+    ({"columns": ["due"]}, "a record of any type has no column 'due' (its columns: title, type, state, place, updated, assignee, reporter)"),
+    ({"sort": "state"}, "not ordered by 'state' (by: type, key, updated, assignee, reporter)"),
+    ({"where": "record.due <= today"}, "a record of any type is asked by type, state, place, key, updated, assignee, reporter, not by 'due'"),
     ({"where": "record.type == 'Raft'"}, "there is no record type 'Raft'"),
     ({"where": "record.state == 'afloat'"}, "no type has a state 'afloat'"),
     ({"where": "record.state < 'open'"}, "state is compared by ==, !=, in, not by <"),

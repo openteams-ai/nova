@@ -12,11 +12,15 @@ A widget of one type reads that type's fields. Records of several types share no
 so this one reads what every record has, by the names advanced search has for them (``nova/query.py``):
 
 - ``title``: what the record is called. ``type``: its type, by its label. ``state``: where it is in its own workflow, in that
-  workflow's words. ``place``: the record it is kept in. ``updated``: when it last changed. These are its columns.
+  workflow's words. ``place``: the record it is kept in. ``updated``: when it last changed. ``assignee``, who has it, and
+  ``reporter``, who asked for it. These are its columns.
 - A condition reads ``type`` (a type takes in those under it), ``state`` (by its name or its words), ``place``, ``key`` and
   ``updated`` (a day is the whole of that day, in the organization's time zone). ``place ==`` is what is kept in that very place, ``place under`` what is kept
   anywhere below it too; a place is named by its key, its title or its address, or it is ``of``, the record the view is of.
-  ``record is open`` and ``record is finished`` ask whether the work on it is finished, by its own type's marks (``nova/finished.py``). A list is ordered by ``type``, ``key`` or ``updated``, else newest first.
+  ``assignee`` and ``reporter`` are a person's id or ``me``, and one name may follow either: a field of the record Nova keeps of that
+  person (``record.assignee.manager == me``: the work of my team). ``record is open`` and ``record is finished`` ask whether the work on
+  it is finished, by its own type's marks (``nova/finished.py``). A list is ordered by ``type``, ``key``, ``updated``, ``assignee`` or
+  ``reporter`` (by the person's name), else newest first.
 
 It is an advanced search: the condition becomes that search's (``query.compile``) and the database finds, orders and counts
 the records, so a long list costs what one page of it does. Each is found and shown as its own page shows it to the viewer,
@@ -33,6 +37,7 @@ from functools import partial
 
 from . import clock, expr, query, schema
 from .finished import Finished
+from .person_paths import BY_NAME as PEOPLE, EVERY, in_database
 from .views_query import NoPlace, named_refs, places_of, under_problem
 
 DAY = re.compile(r"\d{4}-\d\d-\d\d(T.*)?")
@@ -48,6 +53,7 @@ FIELDS = (
     {"name": "key", "label": "Key", "type": "string", "ops": SAME, "sort": True, "column": False},
     {"name": "updated", "label": "Last changed", "type": "datetime", "ops": ("==", "!=", "<", "<=", ">", ">="), "sort": True,
      "column": True},
+    *({"name": f["name"], "label": f["label"], "type": "member", "ops": SAME, "sort": True, "column": True} for f in EVERY),
 )
 BY_NAME = {f["name"]: f for f in FIELDS}
 KINDS = ("count", "table", "list", "board", "calendar")
@@ -100,7 +106,7 @@ def _asks(hub, cond: str | None, of: str | None) -> list[str]:
             why = under_problem(hub, None, node, of)
             if why:
                 raise ValueError(why)
-            _known(hub, asked(node, {"today": "2000-01-01", "zone": timezone.utc, "me": "", "of": {"resourceType": "Record", "id": "x"}}, lambda *_: frozenset()))
+            _known(hub, asked(node, {"today": "2000-01-01", "zone": timezone.utc, "me": "me", "of": {"resourceType": "Record", "id": "x"}}, lambda *_: frozenset()))
     except expr.ExprError:
         pass  # said when the view is read
     except ValueError as exc:
@@ -109,10 +115,15 @@ def _asks(hub, cond: str | None, of: str | None) -> list[str]:
 
 
 def _known(hub, n) -> None:
-    """Refuse a type, or a state, that nothing here is called."""
+    """Refuse a type, or a state, that nothing here is called, and a field no member has."""
     if n[0] in ("and", "or", "not"):
         for x in n[1:]:
             _known(hub, x)
+    at = n[1][1] if n[0] == "empty" else n[2][1] if n[0] == "cmp" else ""
+    if "." in at:
+        f = in_database(hub.record_type, schema.bases()[schema.MEMBER_BASE], at)[1]   # (raises, in words, for one that isn't there)
+        if f["type"] not in ("string", "choice", "member"):
+            raise ValueError(f"{at} is {schema.a_an(f['type'])}: a condition here compares words, a choice or a person")
     if n[0] != "cmp" or n[2][1] not in ("type", "state"):
         return
     for lit in n[3][1] if n[3][0] == "list" else [n[3]]:
@@ -239,6 +250,8 @@ def _empty(f: dict):
 def _field(n) -> dict:
     root, _, name = n[1].partition(".") if n[0] == "path" else ("", "", "")
     f = BY_NAME.get(name) if root in ("record", "row") else None
+    if f is None and root in ("record", "row") and name.partition(".")[0] in PEOPLE:  # what is known of who has it (assignee.manager)
+        f = {"name": name, "type": "string", "ops": SAME}
     if f is None or not f["ops"]:
         raise ValueError(f"a record of any type is asked by {_names('ops')}" + (f", not by {name!r}" if name else ""))
     return f
@@ -319,7 +332,7 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
         if column:
             q.ast = ("and", ("column", column), q.ast) if q.ast else ("column", column)
         if w.get("sort"):
-            q.order = [(w["sort"], bool(w.get("descending")), 0)]
+            q.order = [(f"{w['sort']}.name" if w["sort"] in PEOPLE else w["sort"], bool(w.get("descending")), 0)]
         c = query.compile(hub, member, q, by=partial(_Condition, kinds=seen.kinds))
     except NoPlace as exc:
         return [], 0, str(exc)
@@ -382,6 +395,9 @@ def value(hub, member: dict, rows: list[dict]):
                 return hub.stop_words(hub.type_for(rt, row), s)
             st = in_use.get(ref) or schema.first(row, rt.lifecycle["path"])
             return rt.state_label(st) if st else None
+        if name in PEOPLE:
+            who = hub.db.members.get(str(schema.first(row, PEOPLE[name]["path"]) or ""))
+            return who["name"] if who else None
         if name == "place":
             ref = hub.direct_owner(row)
             if ref and ref not in kept:

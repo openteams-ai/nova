@@ -98,8 +98,8 @@ class AddHere:
         f = rt.field(w[key]) or next((x for x in rt.fields if x["path"] == w[key]), None)
         if rt.lifecycle and w[key] in (rt.lifecycle["path"], rt.lifecycle.get("field")):
             return {} if value == rt.lifecycle.get("initial") else None
-        if value == "none":
-            return {}
+        if value == "none":   # (no field of it: who has a record, or asked for it, is always someone)
+            return {} if f is not None else None
         ok = f is not None and f["type"] in GIVEN and not f.get("list") and f in schema.form_fields(rt)
         return {f["name"]: value} if ok and (f["type"] != "reference" or "/" in value) else None
 

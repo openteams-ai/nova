@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field as dfield
 
 from . import listing, query, schema, visibility
+from .person_paths import BY_NAME, EVERY, members_type
 
 OFFERED = 60           # suggestions at most (the list scrolls)
 RECORDS_OFFERED = 8    # records named among them
@@ -170,8 +171,8 @@ def _plain(tok) -> str:
 
 def shared_fields(hub, member, types: list) -> list[dict]:
     """The fields a query over ``types`` may name: those every one of them has, of one kind, that the reader may read."""
-    if not types:
-        return []
+    if not types:   # whom every record names
+        return [dict(f) for f in EVERY]
     out = []
     per = [{f["name"]: f for f in listing.filterable(hub, member, rt)} for rt in types]
     for name, f in per[0].items():
@@ -183,10 +184,11 @@ def shared_fields(hub, member, types: list) -> list[dict]:
 
 
 def _followed(hub, member, types: list, name: str) -> list[tuple[str, dict]]:
-    """``(owner.name, the field name)`` of each field a query may follow the reference ``owner`` to."""
+    """``(owner.name, the field name)`` of each field a query may follow the reference ``owner``, or the person, to."""
     head = name.partition(".")[0]
     ref = listing._find(types[0], head) if len(types) == 1 else None
-    target = hub.record_type(ref["target"][0]) if ref is not None and len(ref.get("target") or []) == 1 else None
+    target = hub.record_type(ref["target"][0]) if ref is not None and len(ref.get("target") or []) == 1 else \
+        members_type(hub.record_type) if head in BY_NAME or ref is not None and ref["type"] == "member" else None
     if target is None:
         return []
     c = query.Resolver(hub, member, types)
@@ -341,7 +343,7 @@ def choices_of(hub, member, types, f: dict) -> list[tuple[str, str]]:
     to who may write them, as the list's filter does."""
     from . import views
     rt = types[0] if types else None
-    if rt is not None and rt.lifecycle and f["path"] == rt.lifecycle["path"]:
+    if rt is not None and rt.lifecycle and f["path"] == rt.lifecycle["path"] and any(g is f for g in rt.fields):
         out = [(s, rt.state_label(s)) for t in types for s in views.list_states(hub, t, member)]
         if rt.lifecycle.get("in_use") and rt.lifecycle.get("revising") and hub.may_write(member, rt.id):
             out.append((listing.REVISING_WORDS[0], "Being revised"))

@@ -23,7 +23,7 @@ from . import acting
 from . import agent_screens
 from . import any_record
 from . import definitions, drawings, gates, hooks, ids, remarks
-from . import defaults, expr, finished, places, schema
+from . import defaults, expr, finished, person_paths, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
@@ -2116,6 +2116,14 @@ class CatalogMixin:
         return list(dict.fromkeys(out))
 
     # ------------------------------------------------------------------ views
+    def _person_path_problem(self, rt, path: str) -> str | None:
+        """What is wrong with a view's path through a person a record of ``rt`` names (``assignee.manager``), or None."""
+        try:
+            views_query.resolve(self.record_type, rt, path)
+        except ValueError as exc:
+            return str(exc)
+        return None
+
     def check_view(self, v: viewmod.View) -> list[str]:
         problems = []
         types, roles = self.type_ids(), self.role_ids()
@@ -2180,7 +2188,9 @@ class CatalogMixin:
                          *([{"path": w["group_by"]}] if w["group_by"] and not worked and not hist else []),
                          *([{"path": w["lanes"]}] if w.get("lanes") else [])]
                 for c in plain:
-                    if rt and c["path"].split(".")[0] not in names:
+                    if rt and person_paths.reaches(rt, c["path"]):
+                        problems += [f"{where}: {why}" for why in [self._person_path_problem(rt, c["path"])] if why]
+                    elif rt and c["path"].split(".")[0] not in names:
                         problems.append(f"{where}: {rt.label} has no field {c['path']!r} (its fields: "
                                         f"{', '.join(f['name'] for f in rt.fields)})")
                 for i, q in enumerate(w.get("quick") or [], 1):  # a chip's condition names fields the type has
@@ -2190,10 +2200,21 @@ class CatalogMixin:
                         continue  # said when the view is read
                     for p in read:
                         root, _, rest = p.partition(".")
+                        if rt and root in ("record", "row") and person_paths.reaches(rt, rest):
+                            continue  # said below
                         if rt and root in ("record", "row") and rest and rest != expr.WORK and rest.split(".")[0] not in names:
                             problems.append(f"{where}: quick filter {i}: where: {rt.label} has no field "
                                             f"{rest.split('.')[0]!r} (its fields: "
                                             f"{', '.join(f['name'] for f in rt.fields)})")
+                for cond in ([w["where"], *(q["where"] for q in w.get("quick") or [])] if rt else []):  # the people it reaches
+                    try:
+                        read = expr.paths(cond) if cond else []
+                    except expr.ExprError:
+                        continue
+                    for p in dict.fromkeys(p.partition(".")[2] for p in read if p.partition(".")[0] in ("record", "row")):
+                        if person_paths.reaches(rt, p):
+                            why = "a record's versions don't say who had it, nor who asked for it" if hist else self._person_path_problem(rt, p)
+                            problems += [f"{where}: where: {why}"] if why else []
                 if rt and worked:
                     try:
                         views_query.columns_of(self.record_type, rt, w)
@@ -2269,14 +2290,19 @@ class CatalogMixin:
                     elif v.of in types and not places.home_field(at, self.record_type(v.of)):
                         problems.append(f"{where}: add: {schema.a_an(schema.mid_sentence(at.label))} is not kept in "
                                         f"{schema.a_an(schema.mid_sentence(self.record_type(v.of).label))}: say with via which of its fields names it")
-                if rt and w["kind"] in ("board", "timeline") and w["group_by"] and w["group_by"].split(".")[0] in names:
+                if rt and w["kind"] == "board" and w["group_by"] in {f["name"] for f in person_paths.every(rt)}:
+                    problems.append(f"{where}: a board's columns are the values of a field of {rt.label}: for a row for each "
+                                    f"{w['group_by']}, say lanes = \"{w['group_by']}\"")
+                if rt and w["kind"] in ("board", "timeline") and w["group_by"] and (w["group_by"].split(".")[0] in names or
+                                                                                   person_paths.reaches(rt, w["group_by"])):
                     try:
                         if views_query.resolve(self.record_type, rt, w["group_by"]).hop:
                             problems.append(f"{where}: {schema.a_an(w['kind'])} groups by a field of its own records, not one a "
                                             f"reference reaches ({w['group_by']})")
                     except ValueError as exc:
                         problems.append(f"{where}: {exc}")
-                if rt and w["kind"] == "board" and w.get("lanes") and w["lanes"].split(".")[0] in names:
+                if rt and w["kind"] == "board" and w.get("lanes") and (w["lanes"].split(".")[0] in names or
+                                                                       person_paths.reaches(rt, w["lanes"])):
                     try:
                         if views_query.resolve(self.record_type, rt, w["lanes"]).hop:
                             problems.append(f"{where}: a board has a row for each value of a field of its own "
@@ -2301,7 +2327,7 @@ class CatalogMixin:
                 problems.append(f"{where}: there is no workflow {w['workflow']!r}")
             if w["role"] and w["role"] not in roles:
                 problems.append(f"{where}: there is no group {w['role']!r}")
-        return problems
+        return list(dict.fromkeys(problems))
 
     def _progress_problems(self, p: dict, rt, types, where: str) -> list[str]:
         """What is wrong with a timeline's ``progress``: a type there is none of, a ``via`` that does not point at the

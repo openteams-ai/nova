@@ -24,6 +24,7 @@ MOST = 3   # how many fields may follow the first person: more than anyone reads
 # whom every record names, whatever its type, kept beside what it says
 EVERY = tuple({"name": n, "path": f"meta.{n}", "type": "member", "label": n.capitalize()} for n in ("assignee", "reporter"))
 BY_NAME = {f["name"]: f for f in EVERY}
+PLAIN = ("string", "choice", "boolean", "number", "decimal", "date", "datetime", "member", "reference")
 
 
 def person_field(rt, name: str) -> dict | None:
@@ -33,6 +34,19 @@ def person_field(rt, name: str) -> dict | None:
     if own is None:
         return None if name in {f["path"].split(".")[0] for f in rt.fields} else BY_NAME.get(name)
     return own if own["type"] == "member" and not own.get("list") and "*" not in own["path"] else None
+
+
+def every(rt) -> list[dict]:
+    """Whom a record of ``rt`` names beside the fields of its type: its assignee and its reporter, but for a name the type has a
+    field by."""
+    return [f for f in EVERY if person_field(rt, f["name"]) is f]
+
+
+def known(type_of) -> list[dict]:
+    """What a search or a view may read of a person a record names: the fields of the members' records that hold one plain value."""
+    members = members_type(type_of)
+    return [f for f in (members.fields if members else ()) if f["type"] in PLAIN and not f.get("list") and "*" not in f["path"]
+            and f.get("show", True) is not False]
 
 
 def reaches(rt, path: str) -> bool:
@@ -75,6 +89,27 @@ def steps(hub, rt, path: str, *, apart: bool = False) -> list[dict]:
             raise ValueError(f"only some may see {said([*out, f])}, and what is written here holds for everyone")
         out.append(f)
     return out
+
+
+def in_database(type_of, rt, path: str) -> tuple[dict, dict | None, object]:
+    """``path`` as a search and a view read it, in the database: the field that names the person, the field of theirs it goes on to
+    (None: the person alone) and the type of the members' records. One name follows the person: each is a record looked up for every
+    record read. ValueError, in words. Who may read either is for the caller to ask."""
+    head, _, rest = path.partition(".")
+    who, members = person_field(rt, head), members_type(type_of)
+    if not rest:
+        return who, None, members
+    if members is None:
+        raise ValueError("there are no records of the members here, so nothing more is known of a person")
+    f = next((g for g in members.fields if rest in (g["name"], g["path"])), None)
+    if f is None and members.field(rest.partition(".")[0]):
+        raise ValueError(f"{path!r}: one name follows the person here, not two")
+    if f is None or f.get("show", True) is False:
+        near = difflib.get_close_matches(rest, [g["name"] for g in members.fields], n=1)
+        raise ValueError(f"a member has no field {rest!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
+    if f.get("list") or "*" in f["path"] or f["type"] in ("table", "list"):
+        raise ValueError(f"{said([who, f])} may be several values, and this reads one")
+    return who, f, members
 
 
 def said(fields: list[dict]) -> str:
@@ -167,6 +202,19 @@ class People:
                 self._had[i] = (self.hub.redact(self.reader, rec) if self.reader else rec) or {}
         for i in want:
             self._had.setdefault(i, {})
+
+    def ahead(self, rt, recs, paths) -> None:
+        """Read at once whom ``paths`` reach in all of ``recs``, before each is asked for: one read for every name in a path, however
+        many records there are."""
+        for p in paths:
+            try:
+                fields = steps(self.hub, rt, p, apart=self.reader is not None)
+            except ValueError:
+                continue
+            at = {_id(schema.first(r, fields[0]["path"])) for r in recs} if len(fields) > 1 else ()
+            for f in fields[1:]:
+                self.load(at)
+                at = {_id(schema.first(self._had.get(i) or {}, f["path"])) for i in at if i} if f["type"] == "member" else ()
 
     def _of(self, mid: str) -> dict:
         self.load([mid])

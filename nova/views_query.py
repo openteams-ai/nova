@@ -51,7 +51,7 @@ from decimal import Decimal
 
 from bson.decimal128 import Decimal128
 
-from . import decimals, expr, schema, views_access
+from . import decimals, expr, person_paths, schema, views_access
 from .finished import Finished
 
 BUCKETS = ("day", "week", "month", "quarter", "year")
@@ -195,6 +195,8 @@ def _find(type_of, rt, path: str, hop: bool, rows: dict | None = None) -> Col:
         return _col(c, rt, table=True)
     if path == CHANGED:
         return Col(text=path, path=path, label="Last changed", owner=rt.id, type="datetime")
+    if person_paths.reaches(rt, path):
+        return _person_col(type_of, rt, path, hop)
     t = _row_hop(rt, path)
     if t is not None and hop:  # lines.*.account.group: followed from each row
         raise ValueError(f"{path!r}: a table's column is followed to the record it names row by row: say "
@@ -221,6 +223,18 @@ def _find(type_of, rt, path: str, hop: bool, rows: dict | None = None) -> Col:
     near = difflib.get_close_matches(head, names, n=1)
     raise ValueError(f"{rt.label} has no field {path!r}" + (f" (did you mean {near[0]!r}?)" if near else
                                                            f" (its fields: {', '.join(names)})"))
+
+
+def _person_col(type_of, rt, path: str, hop: bool) -> Col:
+    """The record's assignee or reporter, or a field of the record Nova keeps of a person it names (``assignee.manager``)."""
+    who, f, members = person_paths.in_database(type_of, rt, path)
+    if f is None:
+        return Col(text=path, path=who["path"], label=who["label"], owner=rt.id, type="member", field=who)
+    if not hop:
+        raise ValueError(f"{path!r}: a view follows one reference, not two")
+    col = _col(f, members)
+    col.text, col.hop, col.target, col.label = path, who, members.id, f"{who['label']} › {f['label']}"
+    return col
 
 
 def resolve(type_of, rt, text: str, rows: dict | None = None) -> Col:
@@ -300,8 +314,11 @@ def computed(hub, w: dict) -> bool:
     if rt is None:
         return False
     try:
-        return resolve(hub.record_type, rt, g).hop is not None
+        c = resolve(hub.record_type, rt, g)
+        return c.hop is not None or c.field in person_paths.EVERY
     except ValueError:  # a path through a reference that cannot be followed: worked out here, so it is said
+        if person_paths.reaches(rt, g):
+            return True
         head, _, rest = g.partition(".")
         return (bool(rest) and any(f["name"] == head and f["type"] == "reference" for f in rt.fields)) or \
             _row_hop(rt, g) is not None
@@ -567,6 +584,12 @@ def _ref(v):
     """A reference as the record it names (``Client/7``), whether written plainly or with its display or pin."""
     return {"$let": {"vars": {"r": v}, "in": {"$ifNull": [{"$cond": [
         {"$eq": [{"$type": "$$r"}, "object"]}, {"$getField": {"field": "reference", "input": "$$r"}}, "$$r"]}, None]}}}
+
+
+def _person(v):
+    """A person as their id, however a member field holds them (``member:sam``)."""
+    return {"$let": {"vars": {"m": v}, "in": {"$cond": [
+        {"$eq": [{"$type": "$$m"}, "string"]}, {"$replaceOne": {"input": "$$m", "find": "member:", "replacement": ""}}, None]}}}
 
 
 def _num(x):
@@ -910,11 +933,13 @@ class Pipeline:
 
     # ---------------------------------------------------------------- values
     def _hop(self, f: dict, row: bool = False) -> int:
-        """The reference ``f`` followed (a column of the rows counted, ``row``: from each row)."""
+        """The reference ``f`` followed (a column of the rows counted, ``row``: from each row), or the person a member field names,
+        to the record Nova keeps of them."""
         if f["path"] not in self.hops:
             i = len(self.hops)
             at = _walk("$_rows", f["path"].rpartition(".*.")[2]) if row else _walk("$data", f["path"])
-            ref = self.masked(_ref(at), self.rt, f["path"], "$subject", "$_id")
+            to = {"$concat": [f"{person_paths.MEMBER_TYPE}/", _person(at)]} if f["type"] == "member" else _ref(at)  # (null: null)
+            ref = self.masked(to, self.rt, f["path"], "$subject", "$_id")
             (self.after if row else self.stages).extend([
                 {"$set": {f"r{i}": ref}},
                 {"$lookup": {"from": self.coll, "localField": f"r{i}", "foreignField": "_id",
@@ -956,6 +981,8 @@ class Pipeline:
             v = _walk(base, col.path)
             if col.type == "reference":
                 v = _ref(v)
+            elif col.type == "member" and col.hop:
+                v = _person(v)
         return self.masked(v, rt, col.path, subj, rid)
 
     def key(self, col: Col):
@@ -985,7 +1012,13 @@ class Pipeline:
             self.where_cols[path] = (f"w{len(self.where_cols)}", Finished(self.hub, self.member, kin).expression(
                 lambda v, rt, at: self.masked(v, self.rt, at, "$subject", "$_id")))
         if path not in self.where_cols:
-            v = self.masked(_walk("$data", path, index=False), self.rt, path, "$subject", "$_id")
+            if person_paths.reaches(self.rt, path):
+                try:
+                    v = self.read(_person_col(self.hub.record_type, self.rt, path, True))
+                except ValueError as exc:
+                    raise Untranslatable(str(exc)) from None
+            else:
+                v = self.masked(_walk("$data", path, index=False), self.rt, path, "$subject", "$_id")
             if self._is_reference(path):  # the record it names, written plainly or with its display, as Python reads it
                 v = _ref(v)
             self.where_cols[path] = (f"w{len(self.where_cols)}", v)

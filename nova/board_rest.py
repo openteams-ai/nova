@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from . import expr, listing, schema, views_access, views_query
+from . import expr, listing, person_paths, schema, views_access, views_query
 
 EMPTY = (None, "", [], {})
 RANGES = ("number", "decimal", "date")  # what ``<=`` and ``>=`` say as a list's range does (a time's day is a whole day there)
@@ -52,7 +52,7 @@ def link(hub, member: dict, w: dict, ctx: dict | None, rows: list[dict], *, colu
             _where(rt, node, fixed, said)
     except _Unsaid:
         return None
-    named = {x.removeprefix("!") for k, text in said.items() if rt.field(k)["type"] == "reference" for x in text.split(",")}
+    named = {x.removeprefix("!") for k, text in said.items() if (rt.field(k) or {}).get("type") == "reference" for x in text.split(",")}
     if views_access.closed(hub, member, named):
         return None  # a record they can't open is named by no address, though they see how many point at it
     query = {listing.PREFIX + k: v for k, v in said.items()}
@@ -73,7 +73,8 @@ def _put(said: dict, name: str, text: str) -> None:
 def _field(rt, path: str) -> dict:
     """The field at a path as a view reads it (by where it is kept, never by its name), one a list can be filtered by."""
     f = next((g for g in rt.fields if g["path"] == path), None) \
-        or next((g for g in rt.fields if g["type"] == "reference" and path == g["path"] + ".reference"), None)
+        or next((g for g in rt.fields if g["type"] == "reference" and path == g["path"] + ".reference"), None) \
+        or next((g for g in person_paths.every(rt) if path == g["name"]), None)
     if f is None or f["type"] not in listing.FILTER_TYPES or "*" in f["path"]:
         raise _Unsaid
     return f

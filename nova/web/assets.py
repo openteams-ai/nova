@@ -7238,7 +7238,8 @@ function dashEditor(root) {
     if (has(w, "filter")) filterPanel(w);
     if (has(w, "measure") && s === "records" && !(typeOf(w) || {}).kinds) measurePanel(w);
     if (has(w, "group_by") && !(typeOf(w) || {}).kinds) {  // (a board of any type has its three columns)
-      const fs = fieldsOf(w).filter((f) => f.filter !== false);
+      // whom every record names is no column of a board, and what is known of them (f.far) is counted in a bar chart alone
+      const fs = fieldsOf(w).filter((f) => f.filter !== false && (w.kind === "chart" || !f.far) && !(f.kept && ["board", "history"].includes(w.kind)));
       const far = w.kind === "chart" ? hopsOf(w) : [];  // a board's columns are its records' own values
       const opts = fs.map((f) => [colKey(w, f), f.label]).concat(far.map((h) => [h.name, h.label]));
       const g = pathOf(w.group_by), gf = anyField(w, w.group_by);
@@ -7269,7 +7270,7 @@ function dashEditor(root) {
       if (!dates.length) panel.append(el("small", { class: "help muted" }, "This type has no date for a calendar."));
     }
     if (has(w, "lanes") && !(typeOf(w) || {}).kinds) {  // a board's rows: a field as it is, other than the one that makes its columns
-      const lf = fieldsOf(w).filter((f) => f.filter !== false && !isDate(f) && colKey(w, f) !== w.group_by)
+      const lf = fieldsOf(w).filter((f) => f.filter !== false && !f.far && !isDate(f) && colKey(w, f) !== w.group_by)
         .map((f) => [colKey(w, f), f.label]);
       const box = el("div", { class: "dz-row" }, select_(lf, w.lanes, (v) => set(w, "lanes", v || undefined, true), "No rows"));
       box.firstChild.id = "dz-lanes";

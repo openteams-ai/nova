@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from html import escape as e
 
-from .. import any_record
+from .. import any_record, person_paths
 from .. import finished
 from .. import remarks
 from .. import schema
@@ -36,7 +36,7 @@ class DashboardPages:
     # ------------------------------------------------------------------------------------------ what it offers
     def _dashboard_catalog(self) -> dict:
         hub = self.hub
-        types = []
+        types, theirs = [], person_paths.known(hub.record_type)
         for tid, rt in sorted(hub.record_types().items(), key=lambda kv: kv[1].label.lower()):
             if rt.abstract:
                 continue
@@ -59,6 +59,12 @@ class DashboardPages:
                 d.update({"target": list(f.get("target") or []), "list": bool(f.get("list")),
                           "scale": f.get("scale"), "unit": f.get("unit") or "",
                           "place": bool(rt.owner) and f["path"] == rt.owner["path"]})   # a condition on it picks a place
+            for f in person_paths.every(rt):  # who has it, and who asked for it (``kept``: the core's, not a column of a board)
+                fields.append({"name": f["name"], "path": f["name"], "label": f["label"], "type": "member", "choices": [], "filter": True, "kept": True})
+            for f in (*person_paths.every(rt), *(f for f in rt.fields if person_paths.person_field(rt, f["name"]) is f)):
+                fields += [{"name": f"{f['name']}.{g['name']}", "path": f"{f['name']}.{g['name']}", "label": f"{f['label']} › {g['label']}",
+                            "type": g["type"], "choices": list(g.get("choices") or []), "filter": True, "far": True,
+                            "labels": {c: schema.choice_words(g, c) for c in g.get("choices") or []}} for g in theirs]
             hops = []  # a field of the record one reference names: a computed widget may group by it
             for f in rt.fields:
                 tgt = hub.record_type(f["target"][0]) if f["type"] == "reference" and len(

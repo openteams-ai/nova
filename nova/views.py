@@ -256,6 +256,7 @@ from . import acting
 from . import any_record
 from . import remarks
 from . import expr
+from . import person_paths
 from . import schema
 from . import views_access
 from . import views_calendar
@@ -1344,28 +1345,30 @@ def ref_words(hub, member: dict, raw, reach=None):
     return hub.labelled(rec, short=True) if rec else ref
 
 
-def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False):
+def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False, people=None):
     """A records widget's cell: a reference by its record's key and title (when the member may read it), a member by
     name, a choice or state in words, each of a list so; any other value as ``_value`` gives it. A widget that lists
-    every kind of a tree (``every_kind``) reads each row as its own kind: a batch's status in the batch's words."""
+    every kind of a tree (``every_kind``) reads each row as its own kind: a batch's status in the batch's words. ``people``: what
+    reads the members' records, when the caller has read some."""
     if every_kind and rtype:
         own: dict = {}
 
         def of_kind(row: dict, path: str):
             t = row.get("resourceType") or rtype
             if t not in own:
-                own[t] = _words_value(hub, member, t)
+                own[t] = _words_value(hub, member, t, people=people)
             return own[t](row, path)
         return of_kind
     rt = hub.record_type(rtype) if rtype else None
     reach = hub.reach(member)
+    people = people or person_paths.People(hub, member)
 
-    def one(f: dict, v):
-        """One value of ``f`` in words."""
+    def one(f: dict, v, own: bool = True):
+        """One value of ``f`` in words (``own``: a field of the record itself, not of a person it names)."""
         if v in (None, ""):
             return v
         if f["type"] == "choice":  # a code in words (AMB: "In office")
-            if rt.lifecycle and f["path"] == rt.lifecycle["path"] and hasattr(rt, "state_label"):
+            if own and rt.lifecycle and f["path"] == rt.lifecycle["path"] and hasattr(rt, "state_label"):
                 return rt.state_label(v)  # a state in the lifecycle's words
             words = schema.choice_words(f, v)  # a code without a label as words: new-concern -> New concern
             return schema.state_words(words) if words == str(v) and re.fullmatch(r"[a-z][a-z0-9_-]*", words) else words
@@ -1386,6 +1389,12 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
         f = rt.field(path) if rt else None
         if f is None and rt:
             f = next((g for g in rt.fields if g["path"] == path), None)
+        if f is None and rt and person_paths.reaches(rt, path):  # whom it names, and what is known of them
+            try:
+                last = person_paths.steps(hub, rt, path, apart=True)[-1]
+                return one(last, people.value(rt, row, path), own=False)
+            except ValueError:   # a field of a member since removed
+                return None
         if f is None:
             if path == "title" and rt and row.get("resourceType") in (None, rt.id):  # how the record is named
                 return hub.title(row)
@@ -1623,8 +1632,16 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> 
             node = expr.Parser(w["where"]).parse()
             node = views_query.reference_words(hub, member, rt, node, scope(ctx)) if rt else node
             work = Finished(hub, member, {r["resourceType"]: 1 for r in rows if r.get("resourceType")}) if expr.asks_work(node) else None
-            read = ((r, {**r, expr.WORK: work.of(r)} if work else r) for r in rows)
-            rows = [r for r, said in read if expr.evaluate(node, {"record": said, "row": said, "today": today, **scope(ctx)})]
+            people = person_paths.People(hub, member)
+            through = [p.partition(".")[2] for p in expr.paths(w["where"]) if p.partition(".")[0] in ("record", "row")]
+            through = [p for p in through if rt and person_paths.reaches(rt, p)]
+            people.ahead(rt, rows, through)
+
+            def held(r: dict) -> dict:
+                r = {**r, expr.WORK: work.of(r)} if work else r
+                r = people.reading(r, rt) if through else r
+                return {"record": r, "row": r, "today": today, **scope(ctx)}
+            rows = [r for r in rows if expr.evaluate(node, held(r))]
         rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         if acting.reads_as_model(member):  # an agent is given a kept-outside page's text framed, in a list as on the page
             from . import keep
@@ -1842,6 +1859,11 @@ def _labelled(hub, w: dict) -> dict:
     out = []
     for c in w["columns"]:
         f = rt.field(c["path"]) or next((g for g in rt.fields if g["path"] == c["path"]), None)
+        if f is None and person_paths.reaches(rt, c["path"]):
+            try:
+                f = {"label": views_query.resolve(hub.record_type, rt, c["path"]).label}
+            except ValueError:
+                pass
         made = c["path"].split(".")[-1].replace("_", " ").capitalize()
         out.append({**c, "label": f["label"]} if f and f.get("label") and c["label"] == made else c)
     return {**w, "columns": out}
@@ -2008,6 +2030,9 @@ def _stage_words(hub, member: dict, w: dict, rows: list, stops: dict | None = No
 def _grouped(hub, member: dict, w: dict, path: str, rows: list):
     """What puts each of ``rows`` in its group by ``path``: its value as written ("none" for none), and those that point at a
     record the member can't open together (``views_access.group_of``)."""
+    rt = hub.record_type(w["type"]) if hub is not None and w.get("source", "records") == "records" and w.get("type") else None
+    path = person_paths.BY_NAME[path]["path"] if rt and path in person_paths.BY_NAME and person_paths.reaches(rt, path) else path
+
     def plain(r):
         return str(_value(r, path) or "none")
     return views_access.group_of(hub, member, w, path, rows, plain) if hub is not None else plain
@@ -2029,7 +2054,8 @@ def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, k
         lane.setdefault(key(r), []).append(r)
     names: dict = {}
     rt = hub.record_type(w["type"]) if hub is not None and w.get("type") else None
-    f = (rt.field(w["lanes"]) or next((g for g in rt.fields if g["path"] == w["lanes"]), None)) if rt else None
+    f = (rt.field(w["lanes"]) or next((g for g in rt.fields if g["path"] == w["lanes"]), None) or person_paths.person_field(rt, w["lanes"])) \
+        if rt else None
     if f is not None and f["type"] in ("member", "reference", "choice") and not f.get("list"):
         words = _words_value(hub, member or {}, w["type"])
         for k, lane in by.items():
@@ -2162,7 +2188,11 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             except views_query.NoPlace as exc:
                 out.append(_nothing_of(w, str(exc)))
                 continue
-        value = (_words_value(hub, member, w["type"], w.get("every_kind", False)) if w["source"] == "records"
+        people = person_paths.People(hub, member)
+        if w["source"] == "records" and w.get("type"):  # whom its cells go on to, in one read
+            shown = [p for p in (*(c["path"] for c in w.get("columns") or []), w.get("sort"), w.get("group_by")) if p]
+            people.ahead(hub.record_type(w["type"]), rows, [p for p in shown if person_paths.reaches(hub.record_type(w["type"]), p)])
+        value = (_words_value(hub, member, w["type"], w.get("every_kind", False), people) if w["source"] == "records"
                  else _signature_value(hub) if w["source"] == "signatures"
                  else _item_value(hub, member) if w["source"] == "items" else _run_value(hub, member, rows))
         # a record being revised while a version of it is in use (a released document with a draft revision) reads in

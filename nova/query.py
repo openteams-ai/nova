@@ -16,11 +16,13 @@ is only a string to compare with.
 Built-in names: ``type`` (a record type, by its name, label or plural), ``key``, ``state`` (the lifecycle state, by
 its name or its label), ``updated``, ``text`` (``text ~ "words"``: every word starts a word of what the reader may
 read of the record; at the top level, joined to the rest by AND, as the database's words match cannot sit under OR),
-``me``, ``today``, ``myGroups()``, ``startOfWeek()`` (a Monday), ``startOfMonth()`` and ``endOfMonth()``. A date
+``assignee`` and ``reporter`` (who has the record, and who asked for it), ``me``, ``today``, ``myGroups()``, ``startOfWeek()`` (a Monday), ``startOfMonth()`` and ``endOfMonth()``. A date
 written without a time, compared with a time (``updated <= '2026-01-05'``), is the whole of that day. ``in folder
 "<key or name>"`` keeps the records the folder (or space, or package) holds directly, ``under "<key or name>"`` those at
 any depth below it, found through the owner chain. A field of a reference is followed once (``owner.name``), for one
-type only, and at most three references are followed in a query. A value is on the right of an operator; a field
+type only, and at most three references are followed in a query. A person a record names is followed to the record Nova keeps of them
+(``assignee.manager = me``, ``reporter.location = Halifax``): ``assignee`` and ``reporter`` over any types, a member field of a type for
+that type. The members' own records are found only by a query that names their type. A value is on the right of an operator; a field
 is never compared with another field.
 
 A record is found, shown and ordered as the reader's own page of it has it. One being revised is, to who has no part in
@@ -37,7 +39,7 @@ are ``nova/query_help.py``.
 
 Not yet: ``state_changed`` (when a record entered its state, which needs the state's own time on the record) and
 ``created`` (the time of its first version, which its row does not keep yet). A field of a type needs ``type = X`` (or
-``type in (X, Y)``, each with the field); with no type, only the built-in names are read.
+``type in (X, Y)``, each with the field); with no type, only the built-in names, ``assignee`` and ``reporter`` are read.
 
 A field a reader may not read is, to them, a field that does not exist: it gets the same error and is never filtered or
 ordered by. Everything is read as the reader reads it: their access to each type, what is out of their reach under
@@ -60,6 +62,7 @@ from . import owners
 from . import schema
 from . import views_query as vq
 from . import visibility
+from .person_paths import BY_NAME, EVERY, MEMBER_TYPE, members_type, person_field
 from .records import TooCostly  # noqa: F401 - what a caller of ``run`` catches
 
 MAX_LIMIT = 200
@@ -74,6 +77,7 @@ KEYWORDS = {"and", "or", "not", "in", "is", "empty", "order", "by", "asc", "desc
 FUNCTIONS = ("myGroups", "startOfWeek", "startOfMonth", "endOfMonth")
 VALUE_WORDS = ("me", "today", "true", "false", "null")
 BUILTIN = ("type", "key", "state", "updated")
+PEOPLE = tuple(BY_NAME)   # whom every record names, of whatever type: a field of the type by that name is the one meant
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 DATES = ("date", "datetime")
 NUMBERS = ("number", "decimal")
@@ -458,6 +462,7 @@ class _Compiler:
         self.exprs: dict[str, object] = {"type": "$type", "key": "$key", "updated": "$updated_at"}
         self.infos: dict[str, _Info] = {}
         self.hops: set[str] = set()
+        self.named: set[str] = set()   # the types a condition names, wherever it does
         self.joins: list = []
 
     # ---- types
@@ -495,10 +500,12 @@ class _Compiler:
             raise QueryError(f"`{low}`: {NOT_YET[low]}", at)
         if low in BUILTIN:
             return self._builtin(low)
+        head, _, rest = name.partition(".")
+        if self._names_person(head, rest):
+            return self._of_person(name, head, rest, at)
         if not self.scope:
             raise QueryError(f"`{name}` is a field of a type: start with type = <Type> (without one, only "
-                             f"{', '.join(BUILTIN)} and text can be used)", at)
-        head, _, rest = name.partition(".")
+                             f"{', '.join((*BUILTIN, *PEOPLE))} and text can be used)", at)
         if rest:
             return self._followed(name, head, rest, at)
         per, kinds = [], set()
@@ -519,6 +526,37 @@ class _Compiler:
         f0 = per[0][1]
         self.infos[name] = _Info(name, f0["type"], per, {rt.id: listing._Reader(self.hub, self.member, rt, f, today)
                                                          for rt, f in per}, bool(f0.get("list")))
+        return self.infos[name]
+
+    def _names_person(self, head: str, rest: str) -> bool:
+        """Whether ``head`` is a person here: the assignee or the reporter every record has, over any types, or a member field of the
+        one type searched."""
+        fields = [person_field(rt, head) for rt in self.scope] or [BY_NAME.get(head)]
+        return None not in fields and (bool(rest) or not self.scope) and (len(fields) == 1 or all(f in EVERY for f in fields))
+
+    def _of_person(self, name: str, head: str, rest: str, at: int) -> _Info:
+        """``assignee`` with no type, and ``assignee.manager``: a field of the record Nova keeps of whom a record names. To who may not
+        see the members' records, or that field of them, there is no such field."""
+        first = person_field(self.scope[0], head) if self.scope else BY_NAME[head]
+        if not rest:
+            of, f = SimpleNamespace(id="", lifecycle=None), first
+            self.exprs[name] = vq._walk("$data", f["path"], index=False)
+        else:
+            of = members_type(self.hub.record_type)
+            f = listing._find(of, rest) if of else None
+            if f is None or f in EVERY or f["type"] not in listing.FILTER_TYPES or "*" in f["path"] or f.get("list") \
+                    or f.get("show", True) is False or not self.hub.may_read(self.member, of.id) \
+                    or visibility.hides_path(self.hub, self.member, of.id, f["path"]) \
+                    or any(self.columns(rt).hidden(first) for rt in self.scope):
+                raise self._unknown(name, at) if self.scope else QueryError(f"no field `{name}`", at)
+            if head not in self.hops and len(self.hops) >= MAX_HOPS:
+                raise QueryError(f"a query follows at most {MAX_HOPS} references", at)
+            cols = self.columns(self.scope[0] if self.scope else of)
+            before = len(cols.pipe.stages)
+            self.exprs[name] = cols.pipe.read(vq.resolve(self.hub.record_type, cols.rt, name))
+            self.joins += cols.pipe.stages[before:]   # followed for the first time: the person's own record
+            self.hops.add(head)
+        self.infos[name] = _Info(name, f["type"], [(of, f)], {of.id: listing._Reader(self.hub, self.member, of, f, self.today.isoformat())}, False)
         return self.infos[name]
 
     def _followed(self, name: str, head: str, rest: str, at: int) -> _Info:
@@ -581,8 +619,9 @@ class _Compiler:
         if not isinstance(text, str):  # title = 5: the words as they were written
             text = next((t[3] for t in tokens(self.q.src) if t[2] == at), str(text))
         if info.name == "type":
-            rt = self._type(text, at)
-            return ("list", [("lit", k) for k in self.hub.family(rt.id)])
+            kin = self.hub.family(self._type(text, at).id)
+            self.named.update(kin)
+            return ("list", [("lit", k) for k in kin])
         if info.name == "key":
             return ("lit", text.strip().upper(), at)
         if info.name == "updated":
@@ -962,6 +1001,8 @@ def compile(hub, member, q: Query | str, place: frozenset | None = None, *, by=N
         except vq.Untranslatable as exc:
             raise QueryError(str(exc), 0) from None
     kin = [r.id for r in c.scope] if c.scope else c.readable_types()
+    if not c.scope and MEMBER_TYPE not in c.named and hub.member_record_type() is not None:
+        kin = [t for t in kin if t != MEMBER_TYPE]   # a member's own record is asked for by its type, as in any search of everything
     words = " ".join(t for t, _ in q.text) or None
     if words and len(words) > 200:
         raise QueryError("the words to search for are longer than 200 characters", q.text[0][1])
@@ -1048,8 +1089,8 @@ def columns_of(hub, member, rt) -> list[Column]:
 
 def offered_columns(hub, member, types: list) -> list[Column]:
     """The columns a reader may choose for a list of records of ``types``: the fields every one of them has and they may
-    read, in the first type's order, and when each record last changed."""
-    out = []
+    read, in the first type's order, and when each record last changed. With no types: who has each, and who asked for it."""
+    out = [] if types else [Column(f["name"], f["label"], {"": f}) for f in EVERY]
     for f in (listing.filterable(hub, member, types[0]) if types else []):
         same = [(rt, listing._find(rt, f["name"])) for rt in types]
         if all(g is not None and g in listing.filterable(hub, member, rt) for rt, g in same) \
@@ -1064,7 +1105,7 @@ def choose(hub, member, types: list, names: list[str]) -> tuple[list[Column], li
     left out and said, both in the same words. A record's key, name, type and state are always in its list."""
     names = [n for n in dict.fromkeys(n.strip() for n in names) if n]
     if not names:
-        return (columns_of(hub, member, types[0]) if len(types) == 1 else offered_columns(hub, member, [])), []
+        return (columns_of(hub, member, types[0]) if len(types) == 1 else offered_columns(hub, member, [])[-1:]), []
     offered = {c.name: c for c in offered_columns(hub, member, types)}
     always = {"key", "type", "state"} | {rt.lifecycle["field"] for rt in types if rt.lifecycle and rt.lifecycle.get("field")}
     got, problems = [], []

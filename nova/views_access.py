@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import expr, schema, visibility
+from . import expr, person_paths, schema, visibility
 
 NOT_SHOWN = "Not shown"  # what stands for a record the viewer can't open
 
@@ -80,15 +80,31 @@ class _Asks:
         return self.kind(c.target) or self.field(kinds, c.hop["path"]) \
             or self.field(self.hub.readable_family(self.member, c.target), c.path)
 
+    def person(self, path: str) -> str | None:
+        """Of a path from who has any record, or who asked for it, to a field of theirs (``assignee.manager``)."""
+        head, _, rest = path.partition(".")
+        if head not in person_paths.BY_NAME or not rest:
+            return None
+        members = person_paths.members_type(self.hub.record_type)
+        f = members.field(rest) if members else None
+        return self.kind(members.id) or self.field((members.id,), f["path"]) if f else None
+
     def condition(self, kinds, where: str | None, ctx: dict | None, rows: dict | None = None) -> str | None:
-        """Of a condition: every field it reads of the record, of a row the widget counts, and of the record the view is of."""
+        """Of a condition: every field it reads of the record, of whom the record names, of a row the widget counts, and of the
+        record the view is of."""
         try:
             paths = expr.paths(where) if where else []
         except expr.ExprError:
             return None
         of = ((ctx or {}).get("of") or {}).get("resourceType")
+        rt = self.hub.record_type_for_reading(kinds[0]) if kinds else None
         for p in paths:
             root, _, rest = p.partition(".")
+            if rest and root in ("record", "row") and rt is not None and person_paths.reaches(rt, rest):
+                what = self.path(kinds, rt, rest)
+                if what:
+                    return what
+                continue
             what = None if not rest else self.status(kinds) if rest == expr.WORK else self.field(kinds, rest) if root in ("record", "row") else \
                 self.field(kinds, f"{rows['path']}.*.{rest}") if root == "it" and rows else \
                 self.field([of], rest) if root == "of" and of else None
@@ -97,14 +113,25 @@ class _Asks:
         return None
 
 
+def _read_by(cond: str | None) -> list[str]:
+    try:
+        return expr.paths(cond) if cond else []
+    except expr.ExprError:
+        return []
+
+
 def seen_by(hub, member: dict, w: dict, ctx: dict | None = None) -> Seen:
     """What ``member`` sees of the widget ``w`` in a view opened as ``ctx`` (``views.context``) says. It reads definitions
     and access only, never a record. A widget of work, of runs or of sign-offs reads no field that is kept apart here: its
     rows are worked out for the viewer where they are read (``views.rows_for``, ``views.signature_rows``)."""
     from .any_record import is_any   # it stands on the views' queries, which read this module as they load
-    if is_any(w):  # it reads what every record has, none of it kept apart: whose types they may read is all there is to ask
+    if is_any(w):  # it reads what every record has, none of it kept apart, and of whom each names what they may read of a member
         kinds = tuple(t for t in hub.record_types() if hub.may_read(member, t))
-        return Seen(None if kinds else "needs access to a type of record", kinds, w)
+        asks = _Asks(hub, member)
+        note = next((x for p in _read_by(w.get("where")) if (x := asks.person(p.partition(".")[2]))), None)   # (what they know of a person)
+        if w.get("sort") and asks.person(f"{w['sort']}.name"):
+            w = {**w, "sort": None}
+        return Seen(note if kinds else "needs access to a type of record", kinds, w)
     rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
     if rt is None:
         return Seen(None, (), w)

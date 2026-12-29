@@ -1281,7 +1281,8 @@ A member's own record is with the person it is about, and an agent's or a servic
 gives one to another, and it is not counted among what someone has to do.
 
 A workflow gives a record to someone with `record.assign`, and reads who has it and what is known of them
-(`record.assignee.manager`): [workflows.md](workflows.md#the-people-a-record-names).
+(`record.assignee.manager`): [workflows.md](workflows.md#the-people-a-record-names). A view, a list and a search read them
+too: [the people a record names, in a view](#the-people-a-record-names-in-a-view).
 
 **What a person has is in their Your work**, without any workflow: every open record they are the assignee of, with their work in
 progress once it has left the state it starts in, else with what is ready for them. It leaves when it is finished (a state its workflow or its
@@ -2773,6 +2774,37 @@ A path is a field's name or path. A computed widget may follow one reference to 
 (`customer.owner`, when `customer` is one reference to one type), and may group a date by `:day`, `:week` (from its
 Monday), `:month`, `:quarter` or `:year` (in Nova's time zone). A board groups by its records' own fields, unbucketed.
 
+#### The people a record names, in a view
+
+Every record has an `assignee` and a `reporter`, whatever its type, and a view's `where`, `columns`, `sort` and `group_by` read
+them by those names (core contract 1.157). A type's own field of that name is the one meant where it has one. From them, and
+from any `member` field that names one person, one name goes on to what that person's own record says:
+
+```json
+{
+  "widget": [
+    {
+      "kind": "table",
+      "title": "Work of my team",
+      "type": "Task",
+      "where": "record.assignee.manager == me",
+      "columns": ["title", "assignee", "assignee.location"],
+      "sort": "assignee"
+    }
+  ]
+}
+```
+
+- A person is shown by name, and ordered by it.
+- One name follows the person, not two (`assignee.manager`, never `assignee.manager.manager`): each is looked up for every
+  record. A workflow or a gate, which reads one record, takes more.
+- A board's columns can't be people, as nothing is moved from one person to another by dragging: `"lanes": "assignee"` gives
+  each a row. A chart may count by them.
+- A history chart can't read them: a record's versions don't say who had it.
+- Each reader sees as far as they may see of a member. A widget that asks a field they may not read says what it needs in
+  place of its rows and its number; a column of one is left out. An agent that the members' access scheme doesn't name finds who
+  has a record, and nothing about them.
+
 A timeline (`"kind": "timeline"`, `type`, `start`, `end`, optionally `group_by`, `where`, `limit` up to 500 by default) draws
 each record as a bar from its `start` date to its `end` date, in a band for each value of `group_by` (none: one band), with a
 line across for today, and each bar opens its record. A record with only one of the two dates is drawn as a point; a record
@@ -2929,6 +2961,7 @@ advanced search uses:
 | `place` | the record it is kept in | `under`, `==`, `!=`, `in` ([Anywhere under a place](#anywhere-under-a-place)) | no | yes |
 | `key` | its key | `==`, `!=`, `in` | yes | shown before the name |
 | `updated` | when it last changed | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day is the whole of that day in the organization's time zone | yes | yes |
+| `assignee`, `reporter` | who has it, and who asked for it | `==`, `!=`, `in`; and what their own record says, one name on (`record.assignee.manager == me`), where that is words, a choice or a person | by their name | yes |
 
 Whether the work on a record is finished is asked with `record is open` and `record is finished`
 ([Open and finished](#open-and-finished)).

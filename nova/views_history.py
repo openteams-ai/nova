@@ -43,7 +43,7 @@ from bisect import bisect_right
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from . import clock, decimals, expr, schema, views_access
+from . import clock, decimals, expr, person_paths, schema, views_access
 from .views_query import (MAX_SERIES, MONTHS, NUMERIC, OTHER, DATES, Col, Labels, _WORDS, _exact, _names, empty, measure_paths,
                           order, parse_measure, resolve, text_of, via_field)
 
@@ -153,6 +153,8 @@ def history_columns(type_of, rt, w: dict) -> dict:
             raise ValueError(f"group_by: a history chart groups by a field's value; a date by {c.bucket} is not one")
         if c.many or c.hop or c.table:
             raise ValueError(f"group_by: {c.label} must be one value of the record itself")
+        if c.field in person_paths.EVERY:
+            raise ValueError("group_by: a record's versions don't say who had it, nor who asked for it")
         out["g"] = c
     return out
 

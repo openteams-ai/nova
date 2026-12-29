@@ -41,6 +41,7 @@ from decimal import Decimal, InvalidOperation
 from . import ids as newid
 from . import schema, visibility
 from . import views_query as vq
+from .person_paths import BY_NAME, every, person_field
 
 PREFIX = "f."
 MAX_SAVED = 20
@@ -99,8 +100,9 @@ def _kin(hub, rt) -> list[str]:
 
 
 def filterable(hub, member, rt) -> list[dict]:
-    """The fields of ``rt`` a reader may filter by: a plain field they may read, in the type and any type under it."""
-    return [f for f in rt.fields if f["type"] in FILTER_TYPES and "*" not in f["path"] and f.get("show", True) is not False
+    """The fields of ``rt`` a reader may filter by: a plain field they may read, in the type and any type under it, and whom every
+    record names (its assignee, its reporter)."""
+    return [f for f in (*rt.fields, *every(rt)) if f["type"] in FILTER_TYPES and "*" not in f["path"] and f.get("show", True) is not False
             and not _hidden(hub, member, rt, f)]
 
 
@@ -116,7 +118,8 @@ def _hidden(hub, member, rt, f: dict) -> bool:
 
 
 def _find(rt, name: str) -> dict | None:
-    return next((f for f in rt.fields if name in (f["name"], f["path"])), None)
+    own = next((f for f in rt.fields if name in (f["name"], f["path"])), None)
+    return own or (person_field(rt, name) if name in BY_NAME else None)
 
 
 # ------------------------------------------------------------------------------------------------ values

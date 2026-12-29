@@ -986,6 +986,8 @@ scope record names, the type's default for a record or scope record that names n
 all name the simple workflow is never offered In review; one scope record on the review workflow, even with no record under
 it yet, brings it in (`views.list_states`, the same rule as a board's columns).
 
+Every type's list is filtered by **Assignee** and **Reporter** too (`f.assignee=me`).
+
 Filters on different fields must all hold. `sort=field` runs low to high and `sort=-field` high to low (a choice sorts in
 the order its choices are listed); records with no value come last. The list page shows each filter as a chip that clears
 alone, and a form to add one. A field the reader may not read (its scheme) is never filtered or sorted on: the list
@@ -1010,6 +1012,7 @@ type in (Task, Bug) AND state in ("In review", "Blocked") AND due <= endOfMonth(
 type = Task AND owner.name = "Website refresh" AND assignee is empty
 text ~ "thermal sensor" AND updated >= today - 7d
 type = Task AND (priority = high OR due < today) AND in folder PRJ-1
+assignee.manager = me ORDER BY assignee.name
 ```
 
 A condition is a field, an operator and a value. Conditions are joined by `AND`, `OR` and `NOT`, in any case, with brackets;
@@ -1035,11 +1038,17 @@ when each of them has the field):
 | `key` | the record's key: `key = ENG-12` |
 | `state` | where it is in its lifecycle, by the state's name or its label: `state = "In review"` |
 | `updated` | when it last changed |
+| `assignee`, `reporter` | who has it, and who asked for it: `assignee = me` |
 | `text` | its words (only with `~`) |
 
 A field is named as the type names it (`due`, not "Due date"), and a field of the record a reference points at by a dot:
 `owner.name`. A value of more than one word goes in quotes, single or double. A number, a date (`2026-01-31`) and a key
 (`PRJ-1`) need none. A reference takes a name, a key, a code or an address, as a list's filter does.
+
+A dot also goes on from a person to what their own record says: `assignee.manager = me` is the work of everyone who reports to
+the reader, `reporter.location = Halifax` what people there asked for. One name follows the person. A type with a field of its own
+called `assignee` or `reporter` is asked by that field. A field of a member that the reader may not see is no field to them.
+The members' own records are found by a query that names their type (`type = Member AND location = Halifax`), and by no other.
 
 | Value | What it is |
 |---|---|

@@ -143,8 +143,7 @@ WATCH = {"id": "yard-watch", "title": "Hand it up", "record": "Job", "trigger": 
                                           "params": {"to": "{{record.reporter.manager}}"}}]}}
 
 
-@pytest.fixture
-def hub(tmp_path_factory, monkeypatch):
+def people_yard(tmp_path_factory, monkeypatch):
     """The yard: Mel, who takes the jobs in, reports to Bo. Its people have a place they work from, and a salary that only the lead sees."""
     def edit(doc):
         doc["schemes"].append({"id": "books", "name": "Books", "record_types": []})
@@ -155,6 +154,11 @@ def hub(tmp_path_factory, monkeypatch):
     h.approve(M(h, "finn"), "type", "Member", out["version"])
     reports_to(h, "mel", "bo")
     return h
+
+
+@pytest.fixture
+def hub(tmp_path_factory, monkeypatch):
+    return people_yard(tmp_path_factory, monkeypatch)
 
 
 def reports_to(hub, who, manager):

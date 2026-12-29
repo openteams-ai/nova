@@ -35,6 +35,7 @@ from decimal import Decimal
 
 from . import clock, listing, owners, query, schema, visibility
 from . import views_query as vq
+from .person_paths import EVERY
 from .query import QueryError, TooCostly
 
 HERE, EVERYWHERE = "here", "everywhere"
@@ -398,7 +399,7 @@ def _value(hub, names, rec: dict, it: Item):
         return (rec.get("meta") or {}).get("lastUpdated")
     if low == "state":
         return _status(names, rt, rec) if rt is not None and rt.lifecycle else None
-    f = next((f for t, f in names.infos[it.path].per if rt is not None and rt.is_a(t.id)), None)
+    f = next((f for t, f in names.infos[it.path].per if rt is not None and (f in EVERY or rt.is_a(t.id))), None)
     if f is None or not schema.shows(rt, f, rec):
         return None
     if rt.lifecycle and f["path"] == rt.lifecycle["path"]:

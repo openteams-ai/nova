@@ -6719,7 +6719,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         own = ""
         if mid == me["id"] and m["kind"] == "person" and not self.signed_in_by:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
-        return {"told": token, "info": info, "groups": self._member_groups(m, told=may_see_actions), "owns": sp,
+        return {"told": token, "info": info, "groups": self._member_groups(m, told=may_see_actions), "owns": self._what_they_have(me, m) + sp,
                 "account": own + "".join(actions) + off_form,
                 "track": ((f'<section class="member-history"><h2>What was done to the account</h2>{self._events(about, me, raw=False)}</section>'
                            if about else "")

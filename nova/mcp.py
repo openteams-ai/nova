@@ -768,8 +768,9 @@ def _core_tools(member: dict) -> list[dict]:
          "description": "Find records of any type you may read by a query over their fields, as the advanced search page "
                         "does: type = Task AND state = \"In review\" AND due <= today + 7d ORDER BY due. Conditions are joined "
                         "by AND, OR and NOT, with brackets. Operators: = != < <= > >=, in (a, b), not in (a, b), is empty, is "
-                        "not empty, text ~ \"words\", in folder \"name\", under \"name\". type, key, state, updated and text "
-                        "are of every type; for any other field name the type first. Values: me, myGroups(), today, today - 7d, "
+                        "not empty, text ~ \"words\", in folder \"name\", under \"name\". type, key, state, updated, text, "
+                        "assignee and reporter are of every type; for any other field name the type first. A dot goes on from a "
+                        "person to what is known of them: assignee.manager = me. Values: me, myGroups(), today, today - 7d, "
                         "startOfWeek(), startOfMonth(), endOfMonth(), 2026-01-31, or words in quotes. Gives each record's ref, "
                         "key, title and state, the columns asked for, and how many there are in all. A query that cannot be "
                         "read is an error that says what is wrong and at which character.",

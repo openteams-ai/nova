@@ -11,7 +11,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import schema, visibility
+from .. import query, schema, visibility
 from ..people import MEMBER_TYPE
 
 e = html.escape
@@ -24,6 +24,20 @@ class PeoplePages:
     def member_href(self, mid: str) -> str:
         """The address of a member's page: their record's, or the Team's where the organization keeps no such records."""
         return (f"/records/{MEMBER_TYPE}/" if self.hub.member_record_type() is not None else "/team/") + urllib.parse.quote(str(mid))
+
+    def _what_they_have(self, me, m: dict) -> str:
+        """The way from a person's page to the records they have, and to those the people who report to them have, each a search."""
+        if m["kind"] != "person" or not self._shows_member_record(me):
+            return ""
+        who = query.word(m["id"])
+        asked = [("Every record they have", f"assignee = {who} ORDER BY updated DESC", ())]
+        try:
+            leads = bool(query.run(self.hub, me, f"type = {MEMBER_TYPE} AND manager = {who}", limit=1).rows)
+        except (query.QueryError, query.TooCostly):   # not theirs to ask who reports to whom, or it took too long: the page stands
+            leads = False
+        if leads:
+            asked.append(("What their team has", f"assignee.manager = {who} ORDER BY assignee.name, updated DESC", ("assignee", "updated")))
+        return '<p class="muted">' + " · ".join(f'<a href="{e(self._query_href(q, cols))}">{e(t)}</a>' for t, q, cols in asked) + "</p>"
 
     def _shows_member_record(self, me: dict) -> bool:
         rt = self.hub.member_record_type()
