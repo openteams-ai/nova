@@ -1,5 +1,5 @@
 """Who may see a record and who may change it, on its page (#682): the quiet word at its top when something limits it, and the panel where
-its limits are read, set, changed and lifted. What a limit is, who may set one and why one is refused is ``nova/limits.py``'s; this only
+its limits are read, set, changed and lifted; and, in Settings, the owner's way in to a record that nobody on its limit can open any more. What a limit is, who may set one and why one is refused is ``nova/limits.py``'s; this only
 shows it and sends what was chosen. Mixed into the web App.
 
 Nothing is saved that was not told first: who no longer sees or changes the record, who newly does, and whose open work goes back to its
@@ -23,6 +23,7 @@ e = html.escape
 SHOWN = 12   # how many names a sentence has before the rest are folded
 
 TITLE = "Who may see this"
+STUCK = "Limits nobody can open"
 LEGEND = {SEE: "Who may see it", CHANGE: "Who may change it"}
 COVERS = {SEE: "This covers everything kept in it too, at every level.",
           CHANGE: "This is for the record itself, not for what is kept in it. Whoever may see it may still comment on it."}
@@ -46,6 +47,8 @@ class LimitPages:
         R("GET", one, self.page_limits)
         R("POST", one, self.post_limits)
         R("POST", one + "/told", self.post_limits_told)
+        R("GET", r"/settings/limits", self.page_stuck_limits)
+        R("POST", r"/settings/limits", self.post_stuck_limit)
 
     # ------------------------------------------------------------------------------------------ a limit in words
     def limit_who(self, x: Limit, *, links: bool = False) -> str:
@@ -387,3 +390,50 @@ class LimitPages:
                 said.append(f"{self.member_name(x.by)} changed {LEGEND[k][0].lower()}{LEGEND[k][1:]} while you had this open" if x else
                             f"the limit on {'seeing' if k == SEE else 'changing'} it was lifted while you had this open")
         return f"{_and(said)}. What you chose is still here: look at it again, then save"
+
+    # ------------------------------------------------------------------------------------------ nobody left on one: the owner's way in
+    def page_stuck_limits(self, req, *, typed: dict | None = None, error: Exception | None = None):
+        """The limits that nobody can open any more, for the organization's owner: what kind of record each is on and its key, never what
+        it is called, and a form that puts one person on it, with a reason. ``typed``, ``error``: what was sent and refused, shown in its
+        own form."""
+        me, hub = req["me"], self.hub
+        if not hub.is_organization_owner(me):
+            raise Denied("Only the organization's owner puts somebody on a limit that nobody can open any more.")
+        people = sorted((m for m in hub.members("person") if m["status"] == "active"), key=lambda m: (m["id"] != me["id"], m["name"].casefold()))
+        cards = []
+        for n, x in enumerate(hub.stuck_limits(me), 1):
+            f = typed if typed and (typed.get("ref"), typed.get("kind")) == (x.limit.on, x.limit.kind) else {}
+            what = f"{x.label} {x.key}".strip()
+            can = "see" if x.limit.kind == SEE else "change"
+            err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if f and error is not None else ""
+            chosen = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == f.get("person") else ""}>{e(m["name"])}{" (you)" if m["id"] == me["id"] else ""}'
+                             "</option>" for m in people)
+            cards.append(
+                f'<section class="card stack limit-stuck" aria-labelledby="stuck-{n}"><h2 id="stuck-{n}">{e(schema.sentence(what))}</h2>'
+                f'<p>Only {self.limit_who(x.limit, links=True)} may {can} it, and nobody there can sign in any more'
+                + (f": {e(_and(list(x.was)))}" if x.limit.groups and x.was else "") + ".</p>"
+                f'<p class="muted limit-by">Set by {e(self.member_name(x.limit.by))}, {self._at(x.limit.at)}</p>{err}'
+                f'<form method="post" action="/settings/limits" class="stack"><input type="hidden" name="ref" value="{e(x.limit.on)}">'
+                f'<input type="hidden" name="kind" value="{x.limit.kind}">'
+                f'<label>Who is to {can} it<select name="person" required><option value="">Choose one person</option>{chosen}</select></label>'
+                f'<label>Why<span class="req" aria-hidden="true"> *</span><input name="why" required maxlength="300" value="{e(str(f.get("why") or ""))}">'
+                f'<small>It is in the record’s History, and the policy owners are told.</small></label>'
+                f'<div class="filters"><button class="primary">Put them on the limit</button></div></form></section>')
+        done = '<div class="flash success" role="status"><p>They are on the limit now. The policy owners have been told.</p></div>' if req["query"].get("done") else ""
+        lost = (f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error is not None and not any('role="alert"' in c for c in cards) else "")
+        body = (f'{done}{lost}<p>A record can be limited to some people and groups. When none of them can sign in any more, nobody can open it. '
+                'You can put one person on such a limit, yourself too. You see what kind of record it is, not what it is called.</p>'
+                '<p class="muted">Being on it is not enough by itself: whoever you choose also needs what the permission specification says, and '
+                'to be on any limit further up.</p>'
+                + ("".join(cards) or '<p class="muted">There is none: somebody on every limit can sign in.</p>'))
+        return self.layout(req, STUCK, f'<div class="limits-stuck">{body}</div>', crumbs=[("/settings", "Settings"), (None, STUCK)])
+
+    def post_stuck_limit(self, req):
+        """The owner puts one person on a limit that nobody can open any more."""
+        from .server import Rendered
+        f = self.form(req)
+        try:
+            self.hub.open_limit(req["me"], str(f.get("ref") or ""), str(f.get("kind") or ""), str(f.get("person") or ""), str(f.get("why") or ""))
+        except (Denied, Invalid) as exc:
+            raise Rendered(403 if isinstance(exc, Denied) else 422, self.page_stuck_limits(req, typed=f, error=exc)) from None
+        raise self._redirect("/settings/limits?done=1")

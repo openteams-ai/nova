@@ -54,7 +54,9 @@ svg.lock{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-w
 .limits .limit-follows li{overflow-wrap:anywhere}.limits .limit-more{display:inline}.limits .limit-more[open]>summary{display:none}
 .limits .limit-more>summary{display:inline;cursor:pointer;text-decoration:underline}
 .limits .limit-now{margin:0 0 16px}
+.limits-stuck{max-width:680px}.limits-stuck .limit-stuck{margin:16px 0 0}.limits-stuck .limit-stuck>:is(h2,p){margin:0}.limits-stuck form{margin:12px 0 0}.limits-stuck form>.filters{margin-bottom:0}.limits-stuck .limit-by{font-size:12px;line-height:16px}
 @media (max-width:640px){
+.limits-stuck :is(select,input:not([type=hidden]),button){min-height:44px}
 .record .rec-title h1{flex:1 1 100%}.record .rec-limit{min-height:44px;padding-right:12px}.limits .limit-who{margin-left:0}.limits label.radio{min-height:44px;margin-block:0}
 .limits :is(input:not([type=radio],[type=checkbox],[type=hidden]),.pick-chips button){min-height:44px}.limits .pick-chips :is(.chip,button){height:44px}.limits .pick-chips button{min-width:44px}.limits .pick-in::after{top:12px}.limits .filters>*{flex:1;min-height:44px}
 }

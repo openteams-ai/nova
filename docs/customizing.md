@@ -853,7 +853,8 @@ keeps itself.
 
 Setting a limit makes no new version, and a signature on the record still holds. The record's History says who set it, for whom and why. A
 record that is moved keeps its own limit, leaves the ones above its old place and comes under those above the new one. When nobody left
-on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told.
+on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told: **Settings >
+Limits nobody can open** lists them for the owner, by the kind of record and its key and never by its title.
 
 It is set on the record's own page: **Who may see this…** in its "…" menu, which everyone who may open the record can read. It says who
 sees the record now: by name once something limits it, else by the groups that the permission specification lets in. Two questions are

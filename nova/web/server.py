@@ -149,7 +149,7 @@ from .passes import PassPages
 from .add_here import AddHere
 from .in_place import InPlace
 from .learn_pages import LearnPages
-from .limit_pages import LimitPages
+from .limit_pages import STUCK, LimitPages
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .draw_pages import DrawPages
@@ -1347,6 +1347,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                                              "what each person and group may do, by person and by group", "rights"))
         if me and self.hub.may_restore(me):
             audit.append(("/settings/deleted", "Deleted", "what was deleted, by whom and why, to restore it", "deleted"))
+        if me and self.hub.is_organization_owner(me):
+            audit.append(("/settings/limits", STUCK, "limited records that nobody who can sign in is let into", "locked"))
         if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
