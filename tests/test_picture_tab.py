@@ -1,5 +1,6 @@
 """A picture of data as a tab of the space it is kept in (issue #511): a view of the space that is the picture and follows it. What matters: who
-may not open the picture has no tab of it, and it is a tab of its own space alone. The spaces are document control's, and the types of picture
+may not open the picture has no tab of it, and it is a tab of its own space, and of another only while that one lists it (#510), where it
+still draws from its own. The spaces are document control's, and the types of picture
 the test's own: everyone reads a Plan; a Sketch is read by Amara and Liam, not by Rana, who may edit the spaces too, nor by Jo."""
 import json
 import re
@@ -46,8 +47,8 @@ class Tabs:
     def picture(self, space: str = "", kind: str = "Plan", **more) -> str:
         return self.make(kind, title="What is written", owned_by=at(space or self.website), data=[DOCS], **more)
 
-    def tab(self, ref: str, name: str = "Written", who: str = "amara") -> tuple[int, str]:
-        return post(self.app, f"/records/{ref}/tab", who, name=name)
+    def tab(self, ref: str, name: str = "Written", who: str = "amara", space: str = "") -> tuple[int, str]:
+        return post(self.app, f"/records/{ref}/tab", who, name=name, space=space or self.website)
 
     def page(self, who: str, space: str = "", tab: str = "written") -> str:
         return page(self.app, f"/records/{space or self.website}?tab=view-{tab}", who)
@@ -105,14 +106,14 @@ def test_it_is_made_once_and_by_whoever_may_edit_the_space(tabs):
         assert f'<a href="/records/{tabs.website}?tab=view-written#tabs">Open its tab</a>' in page(tabs.app, f"/records/{ref}", who)
 
 
-def test_a_view_of_a_space_shows_no_picture_of_another(tabs):
+def test_a_view_of_a_space_shows_no_picture_that_it_neither_holds_nor_lists(tabs):
     hub, amara, ref = tabs.hub, M(tabs.hub, "amara"), tabs.picture()
     tabs.tab(ref)
     text = json.dumps({"id": "there", "title": "There", "widget": [{"kind": "picture", "picture": ref}]})
     for wrong in (lambda: hub.save_view(amara, text, space=tabs.fair), lambda: hub.copy_view(amara, "written", tabs.fair)):
         with pytest.raises(Invalid) as no:
             wrong()
-        assert "no such picture is kept in this space" in " ".join(no.value.problems)
+        assert "this space neither holds nor lists such a picture" in " ".join(no.value.problems)
     said = tabs.page("amara")
     assert "Change this view" in said and "Copy to another space" not in said and "Save as a file" not in said
     with pytest.raises(Invalid) as no:
@@ -120,6 +121,86 @@ def test_a_view_of_a_space_shows_no_picture_of_another(tabs):
     assert "it shows the picture" in " ".join(no.value.problems)
     hub.update_record(amara, ref, {"owned_by": at(tabs.fair)})   # moved: it draws the other space now
     assert tabs.own("amara", tabs.website) == [] and "Book the hall" not in tabs.page("amara")
+
+
+# ------------------------------------------------------------------ a tab of another space, which lists it
+def test_a_space_that_lists_a_picture_may_have_it_as_a_tab_and_it_draws_from_its_own(tabs):
+    ref = tabs.picture()
+    assert tabs.tab(ref, space=tabs.fair)[0] == 422 and tabs.own("amara", tabs.fair) == []   # not listed there
+    tabs.hub.add_to_space(M(tabs.hub, "amara"), ref, tabs.fair)
+    assert tabs.tab(ref, space=tabs.fair)[0] == 303 and tabs.own("liam", tabs.fair) == ["written"] and tabs.own("liam", tabs.website) == []
+    seen = tabs.page("liam", tabs.fair)   # (the space's own contents are on its page too, above its tabs)
+    drawn = seen.partition(f'<h2><a href="/records/{ref}">What is written</a></h2>')[2].partition("view-acts")[0]
+    assert "Write the pages" in drawn and "Book the hall" not in drawn
+    tabs.hub.update_record(M(tabs.hub, "amara"), ref, {"title": "Written by June"})   # and it follows the picture
+    assert "Written by June</a></h2>" in tabs.page("liam", tabs.fair)
+
+
+def test_a_picture_taken_out_of_a_space_is_a_tab_there_no_more_and_is_again_once_it_is_back(tabs):
+    hub, amara, ref = tabs.hub, M(tabs.hub, "amara"), tabs.picture()
+    hub.add_to_space(amara, ref, tabs.fair)
+    tabs.tab(ref, space=tabs.fair)
+    hub.take_out_of_space(amara, ref, tabs.fair)
+    assert tabs.own("amara", tabs.fair) == [] and "What is written" not in tabs.page("amara", tabs.fair)
+    hub.add_to_space(amara, ref, tabs.fair)
+    assert tabs.own("amara", tabs.fair) == ["written"]
+
+
+def test_who_may_not_open_its_own_space_is_told_nothing_of_it_in_the_one_that_lists_it(tabs):
+    """Rana may edit the space that lists it, and reads every Plan but those of a space that is shut to them."""
+    hub, amara, rana = tabs.hub, M(tabs.hub, "amara"), M(tabs.hub, "rana")
+    shut = tabs.make("Space", **hub.space_defaults("Space"), name="Quiet plans", private=True, people=["amara", "liam"])
+    ref = tabs.picture(shut)
+    hub.add_to_space(amara, ref, tabs.fair)
+    tabs.tab(ref, name="Between us", space=tabs.fair)
+    assert {who: tabs.own(who, tabs.fair) for who in ("amara", "liam", "rana", "jo")} == {"amara": ["between-us"], "liam": ["between-us"], "rana": [], "jo": []}
+    links = {"kind": "links", "title": "Before", "links": [{"label": "Before", "href": "/"}]}
+    hub.save_view(amara, json.dumps({"id": "mixed", "title": "Mixed", "widget": [links, {"kind": "picture", "picture": ref}]}), space=tabs.fair)
+    told = ref, ref.partition("/")[2], "What is written", "Quiet plans"
+    theirs = [tabs.page("rana", tabs.fair, tab) for tab in ("between-us", "mixed")] + [hub.view_told(rana, "mixed", hub.view("mixed").source)]
+    assert [x for text in theirs for x in told if x in text] == [] and SAID in theirs[-1] and "tab=view-between-us" not in theirs[0]
+    assert ref not in {p["ref"] for p in tabs.app._dashboard_catalog(rana, space=tabs.fair)["pictures"]}
+    with pytest.raises(Invalid) as no:   # nor may they put it on a view of theirs, and it is refused in the words of one that is not there
+        hub.save_view(rana, json.dumps({"id": "mine", "title": "Mine", "widget": [{"kind": "picture", "picture": ref}]}), space=tabs.fair)
+    with pytest.raises(Invalid) as none:
+        hub.save_view(rana, json.dumps({"id": "mine", "title": "Mine", "widget": [{"kind": "picture", "picture": "Plan/none"}]}), space=tabs.fair)
+    assert no.value.problems == none.value.problems
+    assert [f(f"/records/{ref}/tab", "rana")[0] for f in (lambda *a: get(tabs.app, *a), lambda *a: post(tabs.app, *a, name="Mine", space=tabs.fair))] == [403, 403]
+
+
+def test_the_dialog_offers_each_space_that_holds_or_lists_it_and_has_it_as_no_tab_yet(tabs):
+    hub, amara, ref = tabs.hub, M(tabs.hub, "amara"), tabs.picture()
+    choice = lambda: re.findall(r'<option value="([^"]*)"', page(tabs.app, f"/records/{ref}/tab", "amara"))  # noqa: E731
+    links = lambda who="amara": re.findall(r'<a href="([^"]+)"(?: data-modal)?>(Open its tab[^<]*|Show as a tab…)</a>', page(tabs.app, f"/records/{ref}", who))  # noqa: E731
+    mine, there, more = (f"/records/{tabs.website}?tab=view-written#tabs", "Open its tab"), (f"/records/{tabs.fair}?tab=view-at-the-fair#tabs", "Open its tab in Spring fair"), \
+        (f"/records/{ref}/tab", "Show as a tab…")
+    assert choice() == [] and "still draws from where it is kept" not in page(tabs.app, f"/records/{ref}/tab", "amara")   # one space: nothing to choose
+    hub.add_to_space(amara, ref, tabs.fair)
+    assert "<label>Space <select" in page(tabs.app, f"/records/{ref}/tab", "amara")   # its type's own word
+    assert choice() == ["", tabs.website, tabs.fair] and "still draws from where it is kept" in page(tabs.app, f"/records/{ref}/tab", "amara")
+    code, said = post(tabs.app, f"/records/{ref}/tab", "amara", name="Kept as sent")
+    assert code == 422 and "Choose a space that holds or lists the picture" in said and 'value="Kept as sent"' in said
+    assert tabs.tab(ref, name="At the fair", space=tabs.fair)[0] == 303
+    assert links() == [there, more] and links("liam") == [there] and choice() == []
+    assert [tabs.tab(ref, name="Again", space=tabs.fair)[0], tabs.tab(ref)[0]] == [303, 303]   # sent twice, and the other one
+    assert links() == links("liam") == [mine, there] and tabs.own("amara", tabs.fair) == ["at-the-fair"]
+
+
+def test_a_picture_s_menu_names_no_space_that_its_reader_may_not_open(tabs):
+    hub, amara, ref = tabs.hub, M(tabs.hub, "amara"), tabs.picture()
+    shut = tabs.make("Space", **hub.space_defaults("Space"), name="Quiet plans", private=True, people=["amara"])
+    hub.add_to_space(amara, ref, shut)
+    assert tabs.tab(ref, name="Between us", space=shut)[0] == 303
+    seen = {who: page(tabs.app, f"/records/{ref}", who) for who in ("amara", "liam")}
+    assert {who: ("Open its tab in Quiet plans" in text, "Quiet plans" in text, "between-us" in text) for who, text in seen.items()} == {
+        "amara": (True, True, True), "liam": (False, False, False)}
+
+
+def test_the_editor_of_a_space_s_view_offers_the_pictures_it_lists(tabs):
+    ref, other = tabs.picture(), tabs.picture()
+    tabs.hub.add_to_space(M(tabs.hub, "amara"), ref, tabs.fair)
+    offered = tabs.app._dashboard_catalog(M(tabs.hub, "amara"), space=tabs.fair)["pictures"]
+    assert [p["ref"] for p in offered] == [ref] and other != ref
 
 
 def test_a_view_nobody_is_shown_is_named_to_who_may_delete_it(tabs):

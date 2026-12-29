@@ -136,7 +136,7 @@ class ViewPages:
                     button("earlier", "Move left") if n and n[0] != v.id else "", button("later", "Move right") if n and n[-1] != v.id else "", *acts,
                     f'<a class="btn subtle" href="{e(self.delete_href(v.ref, self.record_href(v.space)))}" data-modal>Delete</a>' if v.ref and not defaults.layout_of(v.id) else ""]
         said = f"<p class='muted'>{e(v.summary)}</p>" if v.summary else ""
-        if any(w["kind"] == "picture" for w in v.widgets):   # a picture is of one space: neither a file nor another space takes it
+        if any(w["kind"] == "picture" for w in v.widgets):   # a picture is one record here, which most spaces do not hold: neither a file nor a copy takes it
             acts.remove(self.view_file_link(v.id))
             copy = ""
         return (f'{said}{self.view_of_html(req, me, v, v.space, keep={"tab": f"view-{v.id}"})}'

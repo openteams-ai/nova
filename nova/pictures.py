@@ -51,12 +51,12 @@ def home(rt, rec: dict) -> str | None:
 
 def _version(hub, member: dict, ref: str, version: int | None, space: str | None) -> dict | None:
     """Version ``version`` of the picture ``ref`` as it was written (None: the newest one ``member`` is shown), or None: it is no picture, it
-    is put aside, there is no such version, it is not one ``member`` may open, or
-    it is not kept in ``space``, whose view it is on. Writes nothing in the log."""
+    is put aside, there is no such version, it is not one ``member`` may open, or ``space``, whose view it is on, neither holds it nor lists it
+    (#510). Writes nothing in the log."""
     rt = hub.record_type(ref.partition("/")[0])
     if rt is None or not rt.is_a(PICTURE) or not hub.may_read(member, rt.id) or views_access.closed(hub, member, [ref]) or hub.gone_among([ref]):
         return None
-    if space and space not in hub.owner_chain(hub.records.read(*ref.split("/", 1))):   # (moved to another one since)
+    if space and space not in hub.owner_chain(hub.records.read(*ref.split("/", 1))) and not hub.lists(space, ref):   # (moved, or taken out, since)
         return None
     cut = hub._told_through(member, ref)   # a reader with no part in a revision is not shown what was written in it
     if version is None:
@@ -113,7 +113,8 @@ def _mark(hub, vid: str, w: dict) -> str:
 
 def at_version(hub, member: dict, ref: str, version: int | None, space: str | None = None) -> dict | None:
     """The picture ``ref`` for a view that keeps its ``version``: its title, what it asks for and what draws it as they were then, and the place
-    it is kept in now. ``version`` None: the view follows it. ``space``: the one the view is of. None: nothing is shown (:func:`_version`). A
+    it is kept in now, from which it draws also where another space lists it. ``version`` None: the view follows it. ``space``: the one the view
+    is of. None: nothing is shown (:func:`_version`). A
     drawing's code follows the drawing: the version of it in force."""
     then = _version(hub, member, ref, version, space)
     if then is None:

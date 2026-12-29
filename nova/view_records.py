@@ -510,11 +510,11 @@ class ViewRecordsMixin:
         return {"view_id": v.id, "version": int(out["meta"]["versionId"]), "ref": ref, "made": rec is None}
 
     def _pictures_kept_there(self, member: dict, v: viewmod.View, before: dict | None, space: str | None) -> None:
-        """A view of a space shows the space's own pictures: one put on it now is there for who puts it. One that was on it already
+        """A view of a space shows the pictures it holds and those it lists (#510): one put on it now is there for who puts it. One that was on it already
         is left alone, moved or closed to them since."""
         from .hub import Invalid
         had = {w.get("picture") for w in (before or {}).get("widgets") or []}
-        if space and (bad := [f"widget {i}: no such picture is kept in this space, or it is not one that you may open"
+        if space and (bad := [f"widget {i}: this space neither holds nor lists such a picture, or it is not one that you may open"
                               for i, w in enumerate(v.widgets, 1) if w["kind"] == "picture" and not w["closed"] and w["picture"] not in had
                               and not pictures.is_there(self, member, w["picture"], w["version"], space)]):
             raise Invalid("the view has problems", bad)

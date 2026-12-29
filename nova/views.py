@@ -2170,7 +2170,7 @@ def _nothing_of(w: dict, why: str) -> dict:
 
 def _picture(hub, member: dict, w: dict, space: str | None) -> dict:
     """A picture on a view: the record as it was at the widget's version (``rec``), its data to be answered for the viewer by whoever shows it.
-    ``absent``: they may not open it, or it is not kept in ``space``, whose view this is; then nothing is shown in its place, not even that there is something."""
+    ``absent``: they may not open it, or ``space``, whose view this is, neither holds nor lists it; then nothing is shown in its place, not even that there is something."""
     from . import pictures
     rec = None if w["closed"] else pictures.at_version(hub, member, w["picture"], w["version"], space)
     return {**w, "title": w["title"] or (hub.title(rec) if rec else ""), "note": None, "total": 0, "rows": [], "value": _value, "rec": rec,

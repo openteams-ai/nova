@@ -59,7 +59,7 @@ PICTURE_JS = """document.addEventListener("DOMContentLoaded", () => document.que
 
 
 class PicturePages:
-    # ------------------------------------------------------------------ a tab of its space
+    # ------------------------------------------------------------------ a tab of its space, or of one that lists it
     def _picture_space(self, rt, rec: dict) -> str | None:
         """The space a picture is kept in; None for one kept elsewhere, and for a record that is no picture."""
         space = pictures.home(rt, rec) if rt is not None and rt.is_a(pictures.PICTURE) else None
@@ -69,54 +69,80 @@ class PicturePages:
         """The tab of the space that is this picture alone."""
         return next((v for v in self.hub.views_of_space(me, space) if [w.get("picture") for w in v.widgets] == [ref]), None)
 
-    def tab_link(self, me: dict, rt, rec: dict) -> str:
-        """In a picture's menu: the tab of its space that shows it, or making it one, for whoever may change the space's views."""
-        space, ref = self._picture_space(rt, rec), f"{rt.id}/{rec['id']}"
-        if space is None or self.hub.is_gone(rec, rt):
-            return ""
-        if (v := self._picture_tab(me, space, ref)) is not None:
-            return f'<a href="{e(self.space_tab_href(space, v.id))}">Open its tab</a>'
-        if self.hub.view_change_refusal(me, space, "create"):
-            return ""
-        return f'<a href="/records/{e(ref)}/tab" data-modal>Show as a tab…</a>'
+    def _tab_spaces(self, me: dict, rt, rec: dict) -> list[str]:
+        """The spaces a picture may be a tab of, of those ``me`` may open: the one it is kept in, then each that lists it (#510), by title."""
+        if rt is None or not rt.is_a(pictures.PICTURE) or self.hub.is_gone(rec, rt):
+            return []
+        own, listing = self._picture_space(rt, rec), self.hub.spaces_listing(me, f"{rt.id}/{rec['id']}")[0]
+        return [*([own] if own else []), *(f"{x['space']['resourceType']}/{x['space']['id']}" for x in listing)]
 
-    def page_picture_tab(self, req, rtype, rid, *, name: str | None = None, error: Exception | None = None):
-        """Making a picture a tab of its space: what the tab is called. The name is the view's, which whoever may open the space reads."""
-        me, ref, url = req["me"], f"{rtype}/{rid}", f"/records/{e(rtype)}/{e(rid)}"
+    def _space_named(self, me: dict, space: str) -> str:
+        return self.hub.short_title(self.hub.read_record(me, space))
+
+    def tab_link(self, me: dict, rt, rec: dict) -> str:
+        """In a picture's menu: each tab that shows it, and making it one more, for whoever may change the views of a space where it is none yet."""
+        ref, own, links, more = f"{rt.id}/{rec['id']}", self._picture_space(rt, rec), "", False
+        for space in self._tab_spaces(me, rt, rec):
+            if (v := self._picture_tab(me, space, ref)) is not None:
+                words = "Open its tab" if space == own else f"Open its tab in {self._space_named(me, space)}"
+                links += f'<a href="{e(self.space_tab_href(space, v.id))}">{e(words)}</a>'
+            else:
+                more = more or not self.hub.view_change_refusal(me, space, "create")
+        return links + (f'<a href="/records/{e(ref)}/tab" data-modal>Show as a tab…</a>' if more else "")
+
+    def page_picture_tab(self, req, rtype, rid, *, sent: dict | None = None, error: Exception | None = None):
+        """Making a picture a tab of its space, or of one that lists it: which, and what the tab is called. The name is the view's, which
+        whoever may open the space reads."""
+        me, ref, url, sent = req["me"], f"{rtype}/{rid}", f"/records/{e(rtype)}/{e(rid)}", sent or {}
         rec = self.hub.read_record(me, ref)
-        space, title = self._space_to_show_in(me, ref, rec), self.hub.title(rec)
+        spaces, title = self._spaces_to_show_in(me, ref, rec), self.hub.title(rec)
         err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
-        there = e(self.hub.short_title(self.hub.read_record(me, space)))
-        form = (f'<form method="post" action="{url}/tab" class="stack">'
-                f'<label>Name <input name="name" required maxlength="200" value="{e(title if name is None else name)}"></label>'
-                f'<p class="muted">It is a tab of {there}, and changes when the picture does. Whoever may not open the picture has no tab, but '
+        named = [(s, e(self._space_named(me, s))) for s in spaces]
+        if len(named) == 1:
+            which, where = f'<input type="hidden" name="space" value="{e(spaces[0])}">', f"It is a tab of {named[0][1]}, and changes when the picture does."
+        else:   # nobody's choice is made for them
+            options = "".join(f'<option value="{e(s)}"{" selected" if s == sent.get("space") else ""}>{name}</option>' for s, name in named)
+            label = e(self.hub.record_type(spaces[0].partition("/")[0]).label)
+            which, where = f'<label>{label} <select name="space" required><option value=""></option>{options}</select></label>', "The tab changes when the picture does."
+        if spaces != [self._picture_space(self.hub.record_type(rtype), rec)]:
+            where += " In a space that only lists the picture, it still draws from where it is kept."
+        form = (f'<form method="post" action="{url}/tab" class="stack">{which}'
+                f'<label>Name <input name="name" required maxlength="200" value="{e(str(sent.get("name", title)))}"></label>'
+                f'<p class="muted">{where} Whoever may not open the picture has no tab, but '
                 f'a search may still find this name.</p>'
                 f'<div class="filters"><button class="primary">Show as a tab</button><a class="btn secondary" href="{url}" data-modal-close>Cancel</a></div></form>')
         return self.layout(req, "Show as a tab", f"<div data-modal-body>{err}{form}</div>", crumbs=[(url, title), (None, "Show as a tab")])
 
-    def _space_to_show_in(self, me: dict, ref: str, rec: dict) -> str:
-        """The space a picture may be made a tab of, by ``me`` and now; where it is one already, on to that tab."""
-        space = self._picture_space(self.hub.record_type(ref.partition("/")[0]), rec)
-        if space is None:
-            raise Invalid("only a picture that is kept in a space is a tab of one")
-        if (v := self._picture_tab(me, space, ref)) is not None:
-            raise self._redirect(self.space_tab_href(space, v.id))
-        if why := self.hub.view_change_refusal(me, space, "create"):
-            raise Denied(why)
-        return space
+    def _spaces_to_show_in(self, me: dict, ref: str, rec: dict) -> list[str]:
+        """The spaces a picture may be made a tab of, by ``me`` and now; where it is one already in each, on to its tab."""
+        spaces = self._tab_spaces(me, self.hub.record_type(ref.partition("/")[0]), rec)
+        if not spaces:
+            raise Invalid("only a picture that a space holds or lists is a tab of one")
+        tabs = {s: self._picture_tab(me, s, ref) for s in spaces}
+        why = {s: self.hub.view_change_refusal(me, s, "create") for s, v in tabs.items() if v is None}
+        if free := [s for s, no in why.items() if not no]:
+            return free
+        if there := next(((s, v) for s, v in tabs.items() if v is not None), None):
+            raise self._redirect(self.space_tab_href(there[0], there[1].id))
+        raise Denied(next(iter(why.values())))
 
     def post_picture_tab(self, req, rtype, rid):
-        """A picture becomes a tab of its space: a view of the space that is this picture, and follows it."""
+        """A picture becomes a tab of a space: a view of the space that is this picture, and follows it."""
         from .server import Rendered
-        me, hub, ref = req["me"], self.hub, f"{rtype}/{rid}"
-        space, name = self._space_to_show_in(me, ref, hub.read_record(me, ref)), str(self.form(req).get("name") or "").strip()
+        me, hub, ref, f = req["me"], self.hub, f"{rtype}/{rid}", self.form(req)
+        rec, sent = hub.read_record(me, ref), {k: str(f.get(k) or "").strip() for k in ("space", "name")}
+        if (space := sent["space"]) in self._tab_spaces(me, hub.record_type(rtype), rec) and (v := self._picture_tab(me, space, ref)) is not None:
+            raise self._redirect(self.space_tab_href(space, v.id))   # sent twice
+        spaces = self._spaces_to_show_in(me, ref, rec)
         try:
-            if not name:
+            if space not in spaces:
+                raise Invalid("Choose a space that holds or lists the picture, and whose views you may change.")
+            if not sent["name"]:
                 raise Invalid("Give the tab a name.")
-            out = hub.save_view(me, remarks.dumps({"id": hub.free_view_id(name), "title": name, "widget": [{"kind": "picture", "picture": ref}]}),
+            out = hub.save_view(me, remarks.dumps({"id": hub.free_view_id(sent["name"]), "title": sent["name"], "widget": [{"kind": "picture", "picture": ref}]}),
                                 "A picture as a tab", space=space)
         except Invalid as exc:
-            raise Rendered(422, self.page_picture_tab(req, rtype, rid, name=name, error=exc)) from None
+            raise Rendered(422, self.page_picture_tab(req, rtype, rid, sent=sent, error=exc)) from None
         raise self._redirect(self.view_href(out["view_id"], out["ref"]))
 
     # ------------------------------------------------------------------ the picture

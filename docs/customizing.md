@@ -1264,11 +1264,16 @@ network, no page, no storage. No library's styles, pictures or pointer events wo
   a **Draw it** button.
 - **As a tab of its space.** A picture kept in a space has **Show as a tab…** in its menu, for whoever may edit the space. You give the
   tab a name. The tab is a [view of the space](#a-view) that shows the picture and nothing else, and it changes when the picture does.
+  Another space may have it as a tab too, once it [lists the picture](spaces.md#in-the-list-of-another-space-too): the dialog then asks
+  which space. There it still draws from the space it is kept in, and only people who may open that space have the tab. Taken out of the
+  list, it is no tab there any more.
   Whoever may not open the picture has no such tab, but a search may still find its name, so don't put in the name what they may not
   know. A deleted picture has no tab, and the tab is back when the picture is.
 - **In a view's text.** Whoever may read a view and not open a picture on it reads *a picture that is not open to you* in its place, with
   neither its address nor its version, in the view's text, its history and its editor. Whoever may change the view may put the picture elsewhere on
   it or take it off, and a view that is saved keeps it otherwise.
+- **Moved to another space.** The picture draws that space's records from then on. The question before the move says who will see its title,
+  the words it was asked for in and its code. An approved drawing is approved for the whole organization, so it runs there at once.
 
 #### Asking for a picture in words
 

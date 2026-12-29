@@ -94,13 +94,14 @@ class DashboardPages:
 
     def _pictures(self, me: dict, space: str | None) -> list[dict]:
         """The pictures ``me`` may open, the last changed first, each with the version it is at: what a widget keeps. ``space``: those
-        kept in it, for a view of it."""
+        kept in it and those it lists, for a view of it."""
         hub = self.hub
         kinds = [t for t in hub.concrete([pictures.PICTURE]) if hub.may_read(me, t)]
         recs = hub.search_records(me, kinds, limit=self.PICTURES) if kinds else []
         if space:
             at = hub.places_under(me, [space]) or {space}   # (None, too many places: those right in it)
-            recs = [r for r in recs if pictures.home(hub.record_type(r["resourceType"]), r) in at]
+            too = hub.listed_refs(space)
+            recs = [r for r in recs if pictures.home(hub.record_type(r["resourceType"]), r) in at or f"{r['resourceType']}/{r['id']}" in too]
         hub.note_list(me, recs, how="search", what="pictures")
         return [{"ref": ref, "label": " ".join(x for x in ((r.get("meta") or {}).get("key"), hub.title(r)) if x), "version": hub.record_version(ref)}
                 for r in recs for ref in [f"{r['resourceType']}/{r['id']}"]]

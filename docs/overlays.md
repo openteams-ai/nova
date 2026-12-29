@@ -3169,7 +3169,8 @@ A `picture` widget shows a [picture of data](customizing.md#a-picture-of-your-da
   kept in now.
 - **On a view of a space, `version` may be left out.** Then the view follows the picture: whoever changes the space's views changes its
   pictures too. The editor's button **Keep version 5** holds it still, and **Follow the picture** lets it go again. Such a view shows only
-  pictures kept in that space, at any depth. One moved to another space is gone from it.
+  pictures kept in that space, at any depth, and those the space [lists](spaces.md#in-the-list-of-another-space-too), which still draw
+  from the space they are kept in. One that is moved away, or taken out of the list, is gone from it.
 - **Someone who may not open the picture sees no box, title or gap.** A view of nothing else is not in their sidebar or among the
   tabs of a record or a space.
 - **It takes `title` and `grid`, nothing else.** With no `title`, the picture's own is used. Prefer that: the text of a view can be read by

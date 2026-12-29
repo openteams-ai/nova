@@ -174,6 +174,10 @@ class SpaceListsMixin:
         a reader may open is asked of each, as of any record it finds."""
         return frozenset(r["ref"] for r in self.db.space_lists.find({"space": space}, fields=["ref"]))
 
+    def lists(self, space: str, ref: str) -> bool:
+        """Whether the space lists this record beside what it holds. (Who may open the record is asked of it, as anywhere.)"""
+        return self.db.space_lists.get(f"{space}|{ref}") is not None
+
     def _listings(self, viewer: dict, ref: str, cut) -> list[dict]:
         """Each time a space listed the record, listed it otherwise or no longer did, for its History: ``{"kind": "listed", "how": "added",
         "changed" or "out", "from_label", "to_label", "needed_by"}``, the space by name to whoever may open it. None is a version."""

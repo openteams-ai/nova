@@ -98,6 +98,8 @@ and who approves the code of a drawing, is in
   line of its data: one of the spaces you may open, any record by its key, or everywhere. Someone who may not open that place is told so,
   and not which it is.
 - **Moved to another space,** it draws what that one holds.
+- **Listed by another space,** it still draws what its own holds, and that space may
+  [show it as a tab](customizing.md#a-picture-of-your-data-and-the-drawing-it-is-drawn-with).
 - **Drawings.** The form offers the drawings in force and your own drafts.
 
 ## Keeping something in a space

@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from conftest import M
 from test_picture_tab import tabs  # noqa: F401 - a fixture
 from test_space_views_in_browser import opened
 
@@ -33,3 +34,19 @@ def test_a_picture_is_shown_as_a_tab_from_its_menu_and_may_be_held_still(tabs): 
         d.click("#dz-propose button.primary")
         d.chrome.event("Page.loadEventFired")
     assert widget() == [{"kind": "picture", "picture": ref, "version": 1}]
+
+
+def test_on_a_phone_a_picture_becomes_a_tab_of_the_space_that_is_chosen(tabs):  # noqa: F811
+    ref = tabs.picture()
+    tabs.hub.add_to_space(M(tabs.hub, "amara"), ref, tabs.fair)
+    with opened(tabs.hub, f"/records/{ref}", (390, 844), who="amara") as d:
+        d.click(".rec-menu > summary")
+        d.click(f".rec-menu a[href='/records/{ref}/tab']")
+        d.until("document.querySelector('dialog[open] select[name=space]')")
+        assert d.run("[...document.querySelectorAll('dialog[open] option')].map(o => o.textContent)") == ["", "Website", "Spring fair"]
+        assert d.run("(() => { const r = document.querySelector('dialog[open]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()")
+        d.run(f"document.querySelector('dialog[open] select[name=space]').value = '{tabs.fair}'")
+        d.click("dialog[open] button.primary")
+        d.chrome.event("Page.loadEventFired")
+        assert d.run("location.pathname + location.search") == f"/records/{tabs.fair}?tab=view-what-is-written"
+        assert "Write the pages" in d.run("document.querySelector('main .picture').textContent")
