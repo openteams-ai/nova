@@ -12,7 +12,7 @@ import urllib.parse
 from .. import any_record, defaults, definitions, query, remarks, schema, visibility
 from .. import views as viewmod
 from ..hub import Conflict, Denied, Invalid, NotFound
-from ..view_records import is_view_type
+from ..view_records import is_view_type, text_of
 from .records_pages import REQ, Download, multipart
 
 e = html.escape
@@ -251,6 +251,16 @@ class ViewPages:
         return ('<h3 id="older">Before views were records</h3><p class="muted">Each of these was approved by a policy owner. They are kept as they were.</p>'
                 '<div class="tablewrap"><table><tr><th scope="col">Version</th><th scope="col">Author</th><th scope="col">Approved by</th>'
                 f'<th scope="col">Note</th><th scope="col">When</th></tr>{said}</table></div>')
+
+    def view_text_diff(self, me, before: dict, after: dict) -> str:
+        """What differs between two contents of a view's record in what its page has no row for (its widgets above all), as the view's text
+        has it and the reader is told it; "" when that says the same."""
+        vid, hidden = str(after.get("id") or before.get("id") or ""), ("lead", "default_for", "remark", "widgets")
+        order = lambda k: ({"kind": 0, "title": 1, "type": 2, "grid": 3}.get(k, 4), k)  # noqa: E731 (one order, whoever wrote it: only what says something else differs)
+        texts = [self.hub.view_told(me, vid, text_of(vid, {k: [{n: w[n] for n in sorted(w, key=order)} for w in d[k]] if k == "widgets" else d[k]
+                                                           for k in hidden if k in d})).splitlines() for d in (before, after)]
+        diff = "\n".join([*difflib.unified_diff(*texts, lineterm="")][2:])   # (without the names of the two files)
+        return f'<section class="diff"><h2>Widgets</h2><pre class="diff">{self._diff(diff)}</pre></section>' if diff else ""
 
     def page_view_versions(self, req, vid: str):
         """``/define/views/<id>``: the view's text and its versions, each of which may be put back."""

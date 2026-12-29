@@ -19,6 +19,7 @@ from datetime import timedelta
 from .. import clock, history, keep, schema, visibility
 from ..hub import Denied, Invalid, NotFound
 from ..live import COMMENT_EDGES, COMMENT_SHAPE, live_fields, live_of, names
+from ..view_records import is_view_type
 from .. import markup
 from .. import decimals
 from . import source_words
@@ -745,7 +746,7 @@ class LivePages:
         out.insert(0, '<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>')
         if a != versions[0]["version"] and hub.may(me, "edit", ref, reach=self.reach_of(me)):
             out.append(f'<form method="post" action="{url}/restore" class="card stack"><input type="hidden" '
-                       f'name="version" value="{a}"><p>Make version {a} the page’s text again. It is saved as a new '
+                       f'name="version" value="{a}"><p>Put back what version {a} says. It is saved as a new '
                        f'version; nothing in between is lost.</p><button class="secondary" '
                        f'data-confirm="Restore version {a}?">Restore version {a}</button></form>')
         title = hub.short_title(hub.read_record(me, ref))
@@ -783,7 +784,7 @@ class LivePages:
                         else '<p class="muted small">It is kept differently, and reads the same.</p>')
             out.append(f'<section class="diff"><h2>{e(f["label"])}</h2>'
                        f'<div class="diff-text">{self._diff_html(runs, by_line)}</div>{same}</section>')
-        return "".join(out)
+        return "".join(out) + (self.view_text_diff(me, before, after) if is_view_type(rt) else "")   # (what its record's page leaves to the view itself)
 
     def post_restore(self, req, rtype, rid):
         f = self.form(req)

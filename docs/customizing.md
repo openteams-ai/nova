@@ -1074,9 +1074,9 @@ eyes on earlier work), and `gates`: `a-person` (never an agent) and `not-earlier
 ```
 
 A view is a record of the type View, which Nova makes in every organization, and `views/<id>.json` in a module or an overlay is a
-[record it brings](#records-a-module-brings) with that id. So a view has a history, comments, and older versions that can be put back,
-and a module's newer text is offered on the page of one that was changed here. Its id is its address (`/views/<id>`): one made
-without an id, by a tool or the API, has one of its title.
+[record it brings](#records-a-module-brings) with that id. So a view has a history, comments, and older versions that can be
+compared and put back, and a module's newer text is offered on the page of one that was changed here, with what differs in the
+widgets. Its id is its address (`/views/<id>`): one made without an id, by a tool or the API, has one of its title.
 
 - **Whose it is.** A view belongs to a space, or to none: then it is the whole organization's, in the sidebar (`nav`) or a tab on
   every record of a type (`of`). It can belong to one space only. The editor of a space's view offers the types that can be kept

@@ -370,6 +370,20 @@ def test_the_text_of_one_is_checked_as_it_stands_in_its_space(spaces):  # noqa: 
     assert checked == [True, False]   # (its box adds whatever kinds the space keeps: not in a view of the whole organization)
 
 
+def test_what_differs_between_two_versions_is_shown_and_the_older_is_put_back(spaces):  # noqa: F811
+    """A view's record has no row for its widgets: the page that compares two versions shows them as the view's text has them."""
+    h, manual, _ = spaces
+    app = App(h, dev=True)
+    save(h, "rana", manual)
+    save(h, "rana", manual, widget=[{**TABLE, "title": "There"}])
+    said = html.unescape(page(app, "/records/View/more/compare?a=1&b=2", "rana"))
+    assert re.search(r'<span class="del">-\s+"title": "Here",</span>\n<span class="add">\+\s+"title": "There",</span>', said)
+    assert "say the same" not in said and "Put back what version 1 says" in said
+    assert "say the same" in page(app, "/records/View/more/compare?a=2&b=2", "rana")
+    assert post(app, "/records/View/more/restore", "rana", version="1")[0] == 303
+    assert h.view("more").widgets[0]["title"] == "Here" and h.view("more").version == 3
+
+
 def test_the_list_every_space_has_keeps_the_box_that_adds_when_it_is_changed_or_read_in(spaces):  # noqa: F811
     """Its box adds whatever kinds the space keeps, which only a view of a space can ask: the text is checked as it stands in one."""
     h, manual, hidden = spaces
