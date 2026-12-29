@@ -753,7 +753,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 
 | server     | tools |
 |------------|-------|
-| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `query_records`, `sources_search`, `sources_read`, and for people `ask_agent_again`, `assign_record`, `add_to_space`, `take_out_of_space`, `add_comment`, `read_comments` |
+| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `query_records`, `sources_search`, `sources_read`, and for people `ask_agent_again`, `assign_record`, `add_to_space`, `take_out_of_space`, `add_comment`, `read_comments`, `what_can_be_drawn`, `draw_picture`, `change_picture` |
 | `organization` | the overlay's own record types, workflows and views |
 | `<module>` | each installed module's (`/mcp/dms`) |
 | `all`      | every server the member may connect to, at one address, each tool named `<server>__<tool>` (each call is admitted against its own server) |
