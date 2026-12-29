@@ -239,7 +239,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                             f'{n[s]}</a>' if n.get(s) else '<span class="muted">0</span>')   # noqa: B023
             rows += (f'<tr><th scope="row"><a href="/records/{e(rt.id)}">{e(rt.plural)}</a></th>'
                      + "".join(f'<td class="num">{of(s)}</td>' for s in states) + "</tr>")
-        return (f'<section class="children contents setup-holds" aria-labelledby="contents-h"><h2 id="contents-h">Definitions '
+        return (self.next_steps(me) + f'<section class="children contents setup-holds" aria-labelledby="contents-h"><h2 id="contents-h">Definitions '
                 f'<span class="count">{sum(sum(n.values()) for _, n in kinds)}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
                 + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states) + f"</tr></thead><tbody>{rows}</tbody></table></div>"
                 '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '

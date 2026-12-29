@@ -51,7 +51,7 @@ from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
 from .. import schema
-from ..setup_space import SETUP_REF
+from ..setup_space import SETUP_REF, SETUP_TYPE
 from .. import screens as screensmod
 from .. import shown as shownmod
 from .. import sources
@@ -304,7 +304,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             R("POST", r"/me/passphrase", self.post_passphrase)
         R("GET", r"/me/settings", self.page_settings)
         R("POST", r"/me/settings", self.post_settings)
-        R("GET", r"/", self.page_inbox)
+        R("GET", r"/", self.page_first)
+        R("GET", r"/your-work", self.page_inbox)
         R("GET", r"/board", self.page_board)
         R("POST", r"/board/move", self.post_board_move)
         R("GET", r"/items/(?P<iid>[\w-]+)", self.page_item_or_its_record)
@@ -1379,6 +1380,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         own = f"/team/{me['id']}"
         if path == own or path.startswith(own + "/"):  # a member's own profile is theirs, under the profile menu
             return False
+        if path == f"/records/{SETUP_REF}":   # a space among the others: the work's sidebar has it
+            return False
         if self._in_setup(path):
             return True
         return any(path == p or path.startswith(p + "/") for p in self.ADMIN_PREFIXES)
@@ -1788,6 +1791,15 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         return (f'<aside class="side" id="side"><nav aria-label="{e(name)}">{"".join(parts)}</nav>'
                 + (f'<p class="legal">{legal}</p>' if legal else "") + "</aside>")
 
+    def _has_own(self) -> bool:
+        """Whether the organization has something of its own to show: it was set up from an overlay that brings modules or definitions, or
+        somebody has made a record or started work. Until then it is Setup, and the pages that would be empty have no link."""
+        hub, pack = self.hub, self.hub.pack
+        if pack is None or pack.requires_by or pack.type_sources or pack.workflow_sources:
+            return True
+        novas = [GROUP_TYPE, MEMBER_TYPE, *hub.setup_types(), *hub.definition_types()]
+        return bool(hub.db.records.find({"type": {"$nin": novas}, "data.meta.deleted": None}, fields=["_id"], limit=1) or hub.db.runs.count({}))
+
     def _sidebar(self, req, me) -> str:
         if me and self._is_admin(req, me):
             return self._settings_sidebar(req, me)
@@ -1797,7 +1809,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         given = self.given_work(me, inbox) if me else []
         urgent = len(self._urgent(me, inbox, named=False, whose="mine")) + sum(g["late"] for g in given) if me else 0
         sps = [f'/{sd["path"]}' for sd in self.subjects]
-        hrefs = ["/", "/board", "/runs", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
+        begun, setup = self._has_own(), f"/records/{SETUP_REF}"
+        home = "/" if begun or not self._sets_up(me) else "/your-work"   # (there the first page is Setup)
+        hrefs = [home, setup, "/board", "/runs", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
             + [f"/views/{v.id}" for v in self._sidebar_views(me)]
         hits = [h for h in hrefs if path == h or (h != "/" and path.startswith(h + "/"))]
         best = max(hits, key=len) if hits else None  # only the closest link is lit: a shortcut, not All records too
@@ -1809,19 +1823,25 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                      f'</span>') + n.replace('class="count"', 'class="count also"')
             return self._side_link(h, label, icon, h == best, n)
 
-        parts = ['<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine) + len(given), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
+        parts = ['<div class="sec">Work</div>', nav(home, "Your work", "inbox", len(mine) + len(given), urgent)]
+        if begun:
+            parts += [nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
         org = [nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
             org.append(nav("/schedule", "Schedule", "calendar"))
         if org:  # a heading only when it has links under it
             parts += ['<div class="sec">Organization</div>', *org]
-        shorts = self.shortcuts(me)
+        shorts = self.shortcuts(me) if begun or self._modules_added() else []
         if shorts:  # the record types the pack and its modules work in most, under a heading of their own
             parts.append('<div class="sec">Records</div>')
-        for t in shorts:
-            parts.append(nav(f"/records/{t}", self.hub.record_type(t).plural, "records"))
-        parts.append(nav("/records", "All records", "records"))
-        views = self._sidebar_views(me)
+        rows = [(t, nav(f"/records/{t}", self.hub.record_type(t).plural, "records")) for t in shorts]
+        if me and self.hub.setup_type() is not None and self._may_read(me, SETUP_TYPE):   # beside the list of the other spaces
+            at = next((n for n, (t, _) in enumerate(rows, 1) if t in self.hub.space_types()), None)
+            rows.insert(at or 0, (SETUP_TYPE, ("" if at else '<div class="sec">Spaces</div>' if not rows else "") + nav(setup, "Setup", "setup")))
+        parts += [link for _, link in rows]
+        if begun:
+            parts.append(nav("/records", "All records", "records"))
+        views = self._sidebar_views(me) if shorts or begun else []
         if views:
             # a view named as a list above ("Requirements" twice) says it is a view, so the two links are told apart
             listed = {sd["plural"].casefold() for sd in self.subjects} | {
@@ -2665,6 +2685,12 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         lists = "".join(parts)
         return f'<section id="your-work" aria-label="Your work"{live_attrs(lists, "/your-work/now")}>{lists}</section>'
 
+    def page_first(self, req):
+        """The first page: Your work, or Setup for whoever sets the organization up while there is nothing else in it."""
+        if self.hub.setup_type() is not None and self._sets_up(req["me"]) and not self._has_own():
+            raise Redirect(f"/records/{SETUP_REF}")
+        return self.page_inbox(req)
+
     def page_inbox(self, req):
         me = req["me"]
         items = self.hub.engine.inbox(me, include_ineligible=True)
@@ -2680,7 +2706,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             parts.append(f'<h2>Agents you own</h2><p class="muted">You answer for what they do, and you can switch '
                          f'them off from their page.</p><table class="list">{rows}</table>')
         return self.layout(req, "Your work", "".join(parts),
-                           actions=f'<a class="btn secondary" href="/board?who=mine">Your board</a>')
+                           actions='<a class="btn secondary" href="/board?who=mine">Your board</a>' if self._has_own() else "")
 
     HOME_RECORDS = 12  # the records Home lists as the member's own, and 8 more it lists as recent
     HOME_SCAN = 200    # the records of one type it looks through to find them (parts are folded into what they are in first)
@@ -2829,11 +2855,39 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                         f'</td><td class="muted">{how}</td></tr>')
         return rows
 
+    def _sets_up(self, me) -> bool:
+        """Whether the member may set the organization up: a policy owner, or whoever manages its members."""
+        return bool(me) and (self.hub.is_policy_owner(me) or self.hub.can(me, "member_admin", "organization:main"))
+
+    def _modules_added(self) -> bool:
+        """Whether a module is installed beside those every organization has."""
+        return bool(set(self.hub.installed_modules()) - set(packmod.base_requires()))
+
+    def next_steps(self, me) -> str:
+        """What to do next, on Setup's page, for whoever sets up an organization that started with nothing: a module, people, a first space.
+        A step goes once it is done, and the card with the last one."""
+        hub = self.hub
+        if not self._sets_up(me) or hub.pack is None or hub.pack.requires_by:
+            return ""
+        spaces = [t for t in hub.space_types() if t not in hub.setup_types()]
+        steps = []
+        if not self._modules_added():
+            steps.append('<li><a href="/modules">Add a module</a>: what the organization works with, such as tasks or documents.</li>')
+        if len([m for m in hub.members("person") if m["status"] == "active"]) < 2:
+            steps.append(f'<li><a href="{"/team" if self.signed_in_by else "/team/new"}">Add people</a>'
+                         f'{": whoever signs in is added, and you say here which groups they are in" if self.signed_in_by else " and say which groups they are in"}.</li>')
+        makes = next((t for t in spaces if self._may_create(me, t)), None)
+        if makes and not hub.db.records.find({"type": {"$in": spaces}, "data.meta.deleted": None}, fields=["_id"], limit=1):
+            steps.append(f'<li><a href="/records/{e(makes)}/new">Make a first {e(self._lower(hub.record_type(makes).label))}</a>: '
+                         f'{e(schema.mid_sentence(hub.record_type(makes).summary))}</li>')
+        return ('<section class="card get-set-up" aria-labelledby="next-h"><h2 id="next-h">What to do next</h2>'
+                f'<ul class="plain">{"".join(steps)}</ul></section>') if steps else ""
+
     def _get_set_up(self, me) -> str:
         """A card for a new organization (one person, no records, no work): where to start. Shown to whoever may set the
         organization up, and gone once anyone has made a record or started work."""
         hub = self.hub
-        if not (hub.is_policy_owner(me) or hub.can(me, "member_admin", "organization:main")):
+        if not self._sets_up(me) or not self._has_own():   # (while it is Setup alone, Setup says what to do next)
             return ""
         novas = "|".join([GROUP_TYPE, MEMBER_TYPE, *hub.setup_types()])   # setting it up is not using it, nor is what Nova itself made there
         if (len([m for m in hub.members("person") if m["status"] == "active"]) > 1 or hub.db.runs.count({})

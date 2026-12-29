@@ -287,6 +287,8 @@ CORE_CONTRACT = "1.240"  # 1.1: a decimal field (exact text) and a table field (
 # 1.220: a permission specification is written by a policy owner, in person, and approved by another (#682): one beside ``standard`` counts for the spaces that follow it, and each of its lines says seven things, of which ``comment`` is ``"view"`` or groups of its own: writing a comment asks ``Hub.may(member, "comment", rec)``. The authorizer's model has the relation ``commenter`` on a scheme (an OpenFGA store: ``nova openfga init`` again). A space that is there is given another one by ``Hub.propose_space_permissions``, with a second policy owner's approval.
 # 1.233: an overlay may name who may limit a record (#682): ``access.schemes.<id>.limit``, a list of groups like the other five, for a person on it who may edit the record too. Left out, nobody may, as before. For a scheme
 #        that only spaces (or records Nova keeps itself) name, it says nothing, and Nova says so when it starts: whoever may edit a space limits it. A list changed under Settings stays, as the others do.
+# 1.236: an organization may start without an overlay of its own (#753): ``nova init --name "<name>" --timezone <zone>`` (the chart's ``organization``) makes one that is the base organization with that
+#        name, kept, changed and exported as any other. Until it has a record or some work its first page, for whoever sets it up, is Setup. Setup is in everybody's sidebar.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
