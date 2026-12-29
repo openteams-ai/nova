@@ -26,7 +26,7 @@ class AssigneePages:
         m = hub.db.members.get(mid) or {"name": mid}
         change = "" if hub.assign_refusal(me, rt, rec) else (f' <a class="btn secondary small" href="/records/{e(ref)}/assign" data-modal '
                                                              f'aria-label="Change the assignee">Change</a>')
-        return f'<tr><th>Assignee</th><td><a href="/team/{e(mid)}">{e(m["name"])}</a>{change}</td></tr>'
+        return f'<tr><th>Assignee</th><td><a href="{e(self.member_href(mid))}">{e(m["name"])}</a>{change}</td></tr>'
 
     def page_assign(self, req, rtype, rid, problem: Exception | None = None, chosen: str = ""):
         """The dialog: the people who can open the record, whoever has it chosen."""

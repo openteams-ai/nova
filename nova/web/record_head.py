@@ -14,6 +14,7 @@ import urllib.parse
 
 from .. import schema
 from ..hub import Denied, NotFound
+from ..people import is_member_type
 
 e = html.escape
 FACTS = 4  # how many facts the line under the title says before More
@@ -59,8 +60,11 @@ class RecordHead:
     def record_path(self, me, rt, rec: dict, ref: str) -> list[tuple[str, str, str, bool]]:
         """Where a record is kept, as ``(address, words, tooltip, whether it is this page)``: a part under its owner (its key) and
         the owner's section that lists it, but not whom it is about, whom the line under the title names; a record in a tree
-        under its space and folders; any other under its type's list. Last its own key, the address people quote for it."""
+        under its space and folders; any other under its type's list. Last its own key, the address people quote for it. A
+        person is under the team, and their name is all they go by."""
         hub = self.hub
+        if is_member_type(rt):
+            return [("/team", "Team", "", False)]
         owner = hub.owner_of(rec)
         o = self._seen(me, owner) if owner and self._may_read(me, owner.split("/", 1)[0]) else None
         if o:

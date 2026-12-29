@@ -300,7 +300,7 @@ class AccessPages:
             raise NotFound(f"there is no member {mid!r}") from None
         groups = ", ".join(self._group_link(r) for r in m["roles"]) or "none"
         status = "" if m["status"] == "active" else " They are switched off, so they may do none of it now."
-        head = (f'<h2>{e(m["name"])}</h2><p>Groups: {groups}. <a href="/team/{e(mid)}">Their page</a>.{e(status)}</p>')
+        head = (f'<h2>{e(m["name"])}</h2><p>Groups: {groups}. <a href="{e(self.member_href(mid))}">Their page</a>.{e(status)}</p>')
         return head + self._access_tables(hub.access_of_member(m), group=False)
 
     def _access_of_group(self, req, gid: str) -> str:
