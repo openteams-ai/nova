@@ -206,10 +206,13 @@
     }
   ],
   "lifecycle": {
-    "remark": "Its reorder cancelled, wherever it had got to, the request is closed.",
+    "remark": [
+      "Its reorder cancelled, wherever it had got to, the request is closed.",
+      "terminal: nobody works on an order in force, nor on one that is on hold, was stopped or is used up (RX_CLOSED in scripts/workshop.py)"
+    ],
     "field": "status",
     "initial": "draft",
-    "terminal": ["entered-in-error"],
+    "terminal": ["on-hold", "completed", "stopped", "entered-in-error"],
     "abandoned": {
       "draft": "cancelled",
       "preparing": "cancelled",

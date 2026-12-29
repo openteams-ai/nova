@@ -145,10 +145,12 @@
       "The workshop-privacy-request workflow (written as states and edges) reviews a request and puts it in force or refuses it: its",
       "moves are the workflow's, not listed here. The privacy officer lifts one in force (and may put a lifted one back). A",
       "request whose work is cancelled is withdrawn, never silently refused or put in force.",
-      "starts: the privacy officer records one the customer signed on paper straight in force"
+      "starts: the privacy officer records one the customer signed on paper straight in force",
+      "terminal: one that was lifted is finished, like the one in force: nobody works on either"
     ],
     "field": "status",
     "initial": "requested",
+    "terminal": ["withdrawn"],
     "starts": ["active"],
     "abandoned": {
       "requested": "withdrawn"

@@ -20,9 +20,23 @@ def _lockbox(hub, ref, **data):
 def _no_directive_in_force(hub):
     for c in hub.records.search("Consent", limit=None):
         if c.get("status") == "active":
-            hub.update_record(M(hub, "rana"), f"Consent/{c['id']}", {"status": "withdrawn"}, comment="Lifted for the test")
+            hub.update_record(M(hub, "rana"), f"Consent/{c['id']}", {"status": "withdrawn"})
     hub.restrictions.reset()
     assert not hub.restrictions.any()
+
+
+def test_a_directive_lifted_or_put_back_is_no_less_finished_so_nobody_is_asked_why(hub):
+    """From one state in which the work on a record is finished to another, nothing is pulled back. An order in force that ends is the same."""
+    rana = M(hub, "rana")
+    ref = f"Consent/{_lockbox(hub, _file_of_ellen(hub), withhold_types=['Reading'])['id']}"
+    for to in ("withdrawn", "active"):
+        (way,) = [m for m in hub.transition_screen(rana, ref)["may"] if m["to"] == to]
+        assert way["why"] is False
+        hub.move_record(rana, ref, to)
+        moved = max(hub.db.events.find({"action": "record.transitioned", "subject": ref}), key=lambda x: x["seq"])
+        assert moved["data"]["to"] == to and not moved["data"].get("pulled_back")
+    order = hub.record_type("PartsOrder")
+    assert [to for to in ("completed", "stopped", "on-hold") if order.pulls_back("active", to)] == []
 
 
 def test_a_reader_is_told_nothing_is_withheld_while_no_directive_is_in_force(hub):
