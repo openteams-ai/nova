@@ -355,7 +355,8 @@ def make_owner(hub, tapas_name: str, end_carried) -> str:
     seeds = [m for m in hub.members("person") if m["id"] not in here]
     people = {m["id"] for m in seeds}
     mid, said = _make(hub, tapas_name, people)
-    cause = hub.track.head()["seq"]
+    # they joined: what every change below follows from (their record is made after it, so it is not the last on the track)
+    cause = hub.db.events.find_one({"action": "member.added", "subject": f"member:{mid}"}, sort=[("seq", -1)], fields=["seq"])["seq"]
     with hub.db:
         carried = end_carried(hub)   # before anyone is switched off, which ends their own: the event counts them all
     records = _hand_records(hub, mid, people, cause)
