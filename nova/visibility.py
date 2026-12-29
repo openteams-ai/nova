@@ -385,11 +385,11 @@ def step_classes(wf: Workflow, step: Step, held: dict[str, set[str]], _seen: set
 def step_classes_own(step: Step) -> set[str]:
     """The data classes a step's own context reads (``record:<class>``); a ``file:<field>`` entry beside them reads a
     file of a record of one of these."""
-    return {c[7:] for c in step.context if c.startswith("record:")}
+    return step.schemes
 
 
 def workflow_classes(wf: Workflow) -> set[str]:
-    return {c[7:] for s in wf.steps for c in s.context if c.startswith("record:")}
+    return {x for s in wf.steps for x in s.schemes}
 
 
 def inputs_in(wf: Workflow, value) -> set[str]:

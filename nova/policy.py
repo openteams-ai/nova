@@ -27,7 +27,8 @@ from .store import DESC
 
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
-         "frames": "Frames every agent is given", "sign_in": "groups people get by signing in", "group": "groups"}
+         "frames": "Frames every agent is given", "sign_in": "groups people get by signing in", "group": "groups",
+         "own_access": "access list"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 
 
@@ -128,7 +129,7 @@ class PolicyMixin:
         if extra:
             meaning = self._alone_meaning(meaning)
         with self._definitions_change():
-            getattr(self, f"_apply_{kind}")(actor, row)
+            getattr(self, f"_apply_{kind}")(actor, {**row, "_alone": alone})
             self.db.policy_changes.update({"kind": kind, "key": key, "status": "active"}, {"$set": {"status": "retired"}},
                                           many=True)
             n = self.db.policy_changes.update({"_id": row["_id"], "status": "proposed"},
@@ -167,6 +168,8 @@ class PolicyMixin:
             return self._access_words(row)
         if kind == "group":
             return self._group_words(row)
+        if kind == "own_access":
+            return self._own_access_words(row)
         if kind == "frames":
             return self._frames_words(row)
         if kind == "sign_in":
@@ -366,6 +369,8 @@ class PolicyMixin:
             return self.access_href(row["key"])
         if row["kind"] == "group":
             return self.GROUPS_HREF
+        if row["kind"] == "own_access":
+            return f"/define/types/{row['key']}/access"
         if row["kind"] == "frames":
             return "/settings/frames"
         if row["kind"] == "sign_in":

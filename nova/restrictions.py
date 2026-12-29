@@ -94,7 +94,7 @@ class Restrictions:
                 if p.get("active") is False or not p.get("subject"):
                     continue
                 d = {"ref": f"{t}/{rec['id']}", "subject": p["subject"],
-                     "classes": {hub.renamed_scheme(x) for x in p.get("classes") or []},   # (as written before a type was renamed)
+                     "classes": hub.with_copies(hub.renamed_scheme(x) for x in p.get("classes") or []),   # (as written before a type was renamed)
                      "types": {hub.renamed_type(x) for x in p.get("types") or []},
                      "records": set(p.get("records") or []), "members": set(p.get("members") or []),
                      "roles": set(p.get("roles") or [])}
