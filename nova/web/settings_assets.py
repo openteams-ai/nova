@@ -94,7 +94,8 @@ SETTINGS_JS = r"""
     field.addEventListener("blur", () => at.classList.remove("set-here"), { once: true });
   }
   addEventListener("hashchange", openAt);
-  openAt();
+  if (document.readyState === "complete") openAt();
+  else document.addEventListener("DOMContentLoaded", openAt);   // after ``wire``: a search may take the place of the setting's own control
   cols.forEach(([col, name, lit]) => {
     col.scrollTop = Number(kept(name)) || 0;
     window.NovaInSight(col, col.querySelector(lit), col === nav ? 64 : 0);
