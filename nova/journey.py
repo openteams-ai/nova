@@ -65,27 +65,29 @@ def _seconds(a, b) -> int | None:
 
 
 class JourneyMixin:
-    def record_journey_token(self, viewer: dict, ref: str) -> str:
+    def record_journey_token(self, viewer: dict, ref: str, *, thinking: bool = True) -> str:
         """What changes whenever the journey could: the last event of the runs about the record (their steps, their
         messages), the last write of the record itself (a view is not one) and who is asking. Cheap: nothing is
-        built, so a page that asks again and again is answered from a few index reads."""
+        built, so a page that asks again and again is answered from a few index reads. ``thinking=False``: for a page
+        that shows no thinking (the list of changes), which a model's next words do not change."""
         ids = [r["id"] for r in self.db.runs.find({"record": ref}, fields=["id"])]
         cut = self._told_through(viewer, ref)   # a draft the viewer has no part in changes nothing of what they are told
         upto = {"seq": {"$lt": cut[1]}} if cut and cut[1] is not None else {}
         a = self.db.events.max("seq", {"run_id": {"$in": ids}, **upto}, default=0) if ids else 0
         b = self.db.events.max("seq", {"subject": {"$in": self.refs_of(ref)}, "action": {"$in": _OWN_ACTIONS}, **upto},
                                default=0)
-        c = self.db.thoughts.max("tick", {"run_id": {"$in": ids}}, default=0) if ids and not upto else 0  # a model thinking
+        c = self.db.thoughts.max("tick", {"run_id": {"$in": ids}}, default=0) if ids and not upto and thinking else 0  # a model thinking
         return hashlib.sha256(f"{viewer.get('id')}|{ref}|{a}|{b}|{c}".encode()).hexdigest()[:24]
 
     def record_journey(self, viewer: dict, ref: str) -> dict:
-        """The record's journey as ``{"stages", "live", "busy", "token"}``, oldest stage first::
+        """The record's journey as ``{"stages", "live", "busy", "going", "token"}``, oldest stage first::
 
             stage = {"key", "kind": "lifecycle" | "stop" | "none", "state", "label", "tone", "at", "until",
                      "seconds", "now", "entered": {"how", "by", "label", "from"} | None, "by", "lines", "moves"}
             line  = {"kind": "work", "what": "task" | "decision" | "wait" | "automatic", "title", "status", "by",
                      "for", "at", "done_at", "seconds", "since", "chose", "signed", "approved_by", "via_move",
-                     "error", "thoughts", "retrievals", "frames" (an agent's step done with Frames: "name version" each)}
+                     "error", "thoughts", "retrievals", "going" (``{"state", "by", "since"}``, or None: below),
+                     "frames" (an agent's step done with Frames: "name version" each)}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
                   | {"kind": "relocated", "at", "by", "from", "to"} (moved to another place: no version)
                   | {"kind": "deleted" or "restored", "at", "by", "why"} (put aside, or back: no version)
@@ -114,6 +116,11 @@ class JourneyMixin:
         going on that will change this without anyone here doing anything (a job in the queue or under way, an agent
         with open work or thinking now, a message on its way); ``busy``: a job is in the queue or under way, or a
         model is thinking.
+
+        ``going``: each piece of work an agent or an automation has now, among the lines and steps told here, the one that has
+        gone on longest first: ``{"title", "state": "queued" (it is in an agent's queue, ``Engine.agents_due``, or a job in the
+        queue) | "running", "by" (the agents who have it, or who may take it; none for an automation), "since"}``. Work that
+        waits for a person is not one, nor is work the viewer may not see: nothing here tells of it.
 
         ``thoughts`` (an agent's work): what its model thought, one per attempt, oldest first: ``{"key", "attempt",
         "model", "text", "cut", "end", "going", "refused", "at", "seconds", "words"}``. ``end``: answered,
@@ -145,6 +152,7 @@ class _Journey:
         self.lc = rt.lifecycle or None
         self.states = set(rt.states()) if self.lc else set()
         self.live = self.busy = False
+        self.going: list[dict] = []
         self.now = clock.real().isoformat()
 
     # ------------------------------------------------------------------ small things
@@ -250,6 +258,7 @@ class _Journey:
             st["by"] = self.brought(prev, st)
             prev = st
         return {"stages": stages, "live": self.live or self.busy, "busy": self.busy,
+                "going": sorted(self.going, key=lambda g: str(g["since"] or "")),
                 "token": hub.record_journey_token(self.viewer, ref)}
 
     def lap_of(self, run_id: str, *, seq=None, at=None) -> str:
@@ -380,6 +389,8 @@ class _Journey:
                     "message_id": None if withheld else msg.get("id"),
                     "message_why": None if withheld or named else msg.get("why"),
                     "started": [] if withheld else [{k: s[k] for k in ("ref", "run", "readable")} for s in started]})
+                if running and status in _GOING:
+                    self.going.append({"title": step.title or sid, "state": status, "by": [], "since": psteps[-1]["since"]})
             if busy and running:
                 self.busy = True
             # behind a failure nothing more will happen by itself; behind a job it will
@@ -740,7 +751,7 @@ class _Journey:
         given = [] if withheld or claimed is None else [f"{f['name']} {f['version']}" for f in (claimed.get("data") or {}).get("frames") or []]
         line = {"kind": "work", "title": f"{step.title or sid}: {st['about']}" if st.get("about") else step.title or sid, "at": opened["at"] if opened else None,
                 "done_at": None, "seconds": None, "by": None, "for": None, "assigned": None, "people_only": False,
-                "passed": None, "since": None, "chose": None,
+                "passed": None, "since": None, "chose": None, "going": None,
                 "signed": False, "approved_by": None, "via_move": via_move, "error": None, "thoughts": thoughts,
                 "retrievals": looked, **({"frames": given} if given else {}),
                 "what": {"task": "task", "gate": "decision", "wait": "wait"}.get(step.kind, "automatic"),
@@ -813,17 +824,20 @@ class _Journey:
                                           "note": note if isinstance(note, str) and note and not withheld
                                           and self.hub.engine.may_read_handoff_note(self.viewer, gave) else None}
                 kids = [self.items[i] for i in (st.get("each") or []) if i in self.items] if step.for_each else []
+                theirs = [mine] if mine else []
                 if kids:
                     # done once per person: each person's piece is its own child item, so it is they who hold it,
                     # not the role the step names
                     left = [k for k in kids if k.get("status") in ("open", "claimed", "held")]
                     # a piece the viewer may not see is counted, never named (as "Work going on side by side" does)
                     shown = [k for k in left if visibility.may_see_item(self.hub, self.viewer, k, {**run, "id": run["_of"]})]
+                    theirs = shown
                     holders = [k.get("claimed_by") or k.get("assignee") for k in shown]
                     line.update(people=[self.who(h) for h in holders if h], still=len(left), of=len(kids),
                                 unseen=len(left) - len(shown), assigned=None)
                     if left and all(k.get("claimed_by") for k in left):
                         line["status"] = "taken"
+                line["going"] = self.agents_at(theirs, evs)
                 fresh = (_seconds(mine.get("updated_at") or (opened or {}).get("at"), self.now) or 0) < LIVE_FOR
                 if fresh and ((line["by"] or {}).get("kind") == "agent"
                               or line["status"] == "open" and step.agents_may and not people_only):
@@ -849,9 +863,29 @@ class _Journey:
             elif state in _GOING:
                 line.update(status=state if running else undone)
                 self.busy = self.busy or running
+                if running:
+                    line["going"] = {"state": state, "by": [], "since": st.get("started_at") or st.get("queued_at") or line["at"]}
             else:
                 return
+        if line["going"]:
+            self.going.append({"title": line["title"], **line["going"]})
         where["_lines"].append((seq, line))
+
+    def agents_at(self, items: list[dict], evs: list[dict]) -> dict | None:
+        """What agents have of a piece of open work (``items``: the ones of it the viewer may see; ``evs``: its events): running,
+        by those who took it, since they did; else queued, for those whose queue it is in, since it was last put there; else
+        None, when it waits for people."""
+        at = [i["claimed_by"] for i in items if i.get("status") == "claimed"]
+        by = [w for w in map(self.who, dict.fromkeys(at)) if w and w["kind"] == "agent"]
+        state, since = "running", ("item.claimed",)
+        if not by:
+            due = {m["id"]: m for i in items for m in self.hub.engine.agents_due(i)}
+            by = [self.who(m["id"], m["kind"]) for m in due.values()]
+            state, since = "queued", ("step.activated", "item.released", "item.asked_again", "item.taken_over")
+        if not by:
+            return None
+        last = next((e for e in reversed(evs) if e["action"] in since), evs[0] if evs else None)
+        return {"state": state, "by": by, "since": last["at"] if last else None}
 
     @staticmethod
     def handover_of(ev: dict) -> str | None:

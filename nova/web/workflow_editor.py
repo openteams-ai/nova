@@ -14,6 +14,7 @@ import json
 import re
 
 from .. import expr, remarks, states
+from ..bpmn import slug
 
 HEAD = ("id", "title", "record", "summary")
 DROP_FALSE = {"persons_only", "required"}  # false is what leaving them out says
@@ -76,6 +77,70 @@ def editor_text(model: dict) -> str:
     if ordered:
         out["edge"] = ordered
     return remarks.dumps(out)
+
+
+# what a type says of a move made by hand that finishing a piece of work cannot give: the move's own dialog asks it
+BY_HAND = ("asks", "requires", "sign", "comment", "only_by", "opens", "writes", "confirm", "screen")
+
+
+def from_lifecycle(rt, tone=lambda st: None) -> dict | None:
+    """What a new workflow about ``rt`` starts from in the editor: the type's own lifecycle as states and ways out
+    (``{"start", "state", "edge"}``), so that once the type names the workflow the record's status is where its work is, and
+    its page draws one line. None for a type with no states to walk, or one whose records follow a workflow already. ``tone``:
+    how a state reads (``done``, ``ended``...), or None.
+
+    A stage for each state, in its words; its moves are the ways out. A stage with a way out has one task, given to no one in
+    particular, since a record leaves a stage by its work. Two things stay the type's, made by hand on the record's page as
+    before: a correction open from every state, and the way back out of a state that reads as over (reopening what is done):
+    such a stage is an end, and the work starts again where that move puts the record (the start's ``Walk it from``). A move
+    that says more than where it goes (``BY_HAND``), where the task has other ways to end, is made by its own dialog while
+    the task is open (``moves``) and is a way out only then."""
+    lc = rt.stages
+    if not lc or rt.workflow:
+        return None
+    order, first, at = lc["states"], lc["initial"], f"record.{lc['field']} == "
+    reads = {st: tone(st) for st in order}
+
+    def out(st: str) -> list[dict]:
+        ways = [t for t in lc["transition"] if st in t["from"] and t["to"] != st and not t.get("abandon")]
+        over = st != first and reads[st] in ("done", "ended") and all(
+            reads[t["to"]] == "ended" or order.index(t["to"]) < order.index(st) for t in ways)
+        return [] if over else ways
+    ways = {st: out(st) for st in order}
+    if not ways[first]:
+        return None
+    taken = {states.START}
+
+    def fresh(*said: str) -> str:
+        """An id made of the first of ``said`` that is free, else of the last with a number."""
+        names = [slug(x) for x in said]
+        name = next((x for x in names if x not in taken), None)
+        n = 2
+        while name is None or name in taken:
+            name, n = f"{names[-1]}-{n}", n + 1
+        taken.add(name)
+        return name
+    stages, edges = [], []
+    for st in order:
+        stage = {"id": st, "label": rt.state_label(st), **({"tone": reads[st]} if reads[st] else {})}
+        by_hand = [t for t in ways[st] if len(ways[st]) > 1 and t["by"] != "workflow"
+                   and (t["to"] in lc["gone"] or any(t.get(k) for k in BY_HAND))]
+        if ways[st]:
+            stage["work"] = [{"id": fresh(f"do {st}"), "title": "Do the work", "kind": "task",
+                              **({"when": at + repr(st), "moves": list(dict.fromkeys(t["to"] for t in by_hand))} if by_hand else {}),
+                              "context": [f"record:{rt.data_class}"],
+                              "fields": [{"name": "note", "label": "Note", "type": "text"}]}]   # a task asks for something
+        stages.append(stage)
+        edges += [{"id": fresh(t["label"], f"{t['label']} {st}"), "from": st, "to": t["to"], "label": t["label"],
+                   **({"when": at + repr(t["to"])} if any(t is x for x in by_hand) else {})} for t in ways[st]]
+    led = {first}   # where the work leads from the first; into the rest a record is put by a move of the type's own
+    for _ in order:
+        led |= {e["to"] for e in edges if e["from"] in led}
+    put = {t["to"] for t in lc["transition"] if "*" in t["from"] or any(not ways[f] for f in t["from"])} | set(lc["starts"])
+    walk = [st for st in order if ways[st] and st != first and (st in put or st not in led)]
+    return {"start": {"to": first, **({"do": [{"id": fresh(f"from {st}"), "title": f"Walk it from {rt.state_label(st)}",
+                                               "when": at + repr(st), "to": st} for st in walk]} if walk else {})},
+            "state": stages, "edge": edges}
 
 
 def source_of(form: dict) -> str:

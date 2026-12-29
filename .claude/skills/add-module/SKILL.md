@@ -46,6 +46,7 @@ modules/<id>/
   views/*.json        views, ids "<id>-..."
   skills/*.json       skills, ids "<id>-..." (by convention)
   blocks/*.json       blocks, ids "<id>-..."
+  prompts/*.json      ready-made prompts for a person's chat over MCP, ids "<id>-..."
   extends/{types,views,workflows}/<target>.json   additions to what another unit owns (additions only)
   pack.py             optional: ACTIONS, PROVIDERS, GUARDS, CHECKS, WRITES, STANDINS, TICKS, OUTSIDE, UNREAD, UPGRADES, summarize
   lib/*.py            optional, with pack.py: more of its code, one module a file
@@ -58,7 +59,7 @@ with a deprecation notice; `nova overlay convert modules/<id>` converts it. The 
 Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 
 - The directory's name is the module's id (`"id"` in `"module"`).
-- Workflow, block and view ids start with `<id>-`.
+- Workflow, block, view and prompt ids start with `<id>-`.
 - Scheme ids, and the names in `ACTIONS`, `PROVIDERS`, `GUARDS`, `CHECKS`, `WRITES`, `STANDINS`, `TICKS`, `OUTSIDE` and
   `UNREAD`, that clash with the organization or another module are refused. A `TICKS` id starts with the module's id and a
   dot (`<module>.sync`), and `every` is 30 seconds or more.

@@ -379,8 +379,7 @@ steps = [
   {at = 2, after = true, stage = "Draft RFP"},
   {at = 2, hold = 1.5},   # Sarah's new task, on her own list
   {at = 3, goto = "/STPL-1"},
-  {at = 3, click = "exact=Revise", dialog = true},
-  {at = 3, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
+  {at = 3, click = "exact=Revise", nav = true},   # nothing is asked, so the press makes the move
   {at = 4, click = "Send for review…", dialog = true},
   {at = 4, box = 2, on = "row=What changed"},
   {at = 4, type = "Final RFP: new page limits", into = "css=dialog[open] textarea[name='task:note']", cps = 30},

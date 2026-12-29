@@ -15,7 +15,8 @@ was locked meanwhile (sent for review) ends the session, and its editors are tol
 
 Whoever may write the record may edit; the check is made on every operation, so a grant taken away mid-session stops
 the next keystroke. Whoever may read it may watch, and may comment: reading a page is enough to comment on it (no
-separate grant), and resolving a comment is for its author or anyone who may write the page.
+separate grant), and resolving a comment is for its author or anyone who may write the page. A comment is open or
+resolved, and goes from one to the other by its own small workflow (:data:`COMMENT_SHAPE`, ``Live.move``).
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import threading
 import time
 
 from . import ids as newid
-from . import keep, ot, schema, visibility
+from . import acting, keep, ot, schema, visibility
 from .hub import Conflict, Denied, Invalid, NotFound
 from .store import DuplicateKey, utcnow
 
@@ -35,6 +36,23 @@ IDLE_CHECKPOINT = 120      # seconds without a change before what was written is
 POLL_WAIT = 25             # how long a long poll is held
 MAX_TEXT = 400_000         # characters a live text may grow to
 MAX_OP_PARTS = 2000
+
+
+# A comment's own workflow: its two states and the moves between them, in the shape a workflow of states and edges compiles
+# to (``Workflow.shape``). It is Nova's and fixed: a comment is no record, so no run walks it and nobody proposes a change
+# to it. ``Live.move`` takes its edges, and the comment keeps the ones it took (``moves``).
+COMMENT_SHAPE = {
+    "start": {"id": "start", "label": "Written", "to": "open"},
+    "states": [
+        {"id": "open", "label": "Open", "tone": "active", "work": [], "out": ["resolve"],
+         "help": "It waits for an answer, a change, or someone to say it is settled. Whoever wrote it, or may change the record, "
+                 "resolves it."},
+        {"id": "resolved", "label": "Resolved", "tone": "done", "terminal": True, "work": [], "out": ["reopen"],
+         "help": "It is settled, and folded away on the record. The same people may reopen it, and a person's reply reopens it "
+                 "too; the reply of an agent that reads the internet does not."}],
+    "edges": [{"id": "resolve", "label": "Resolve", "from": "open", "to": "resolved"},
+              {"id": "reopen", "label": "Reopen", "from": "resolved", "to": "open"}]}
+COMMENT_EDGES = {x["id"]: x for x in COMMENT_SHAPE["edges"]}
 
 
 def names(people: list[str]) -> str:
@@ -594,7 +612,7 @@ class Live:
         return bool(row) and str(row.get("record") or "") == ref and member.get("id") == self.hub.engine.automation_actor(row)["id"]
 
     def comment(self, member: dict, ref: str, body: str, *, quote: str = "", before: str = "", after: str = "",
-                field: str = "", run: str = "", outside: bool = False) -> dict:
+                field: str = "", run: str = "", outside: bool = False, cause: int | None = None) -> dict:
         """A comment on the record: on a quoted piece of its text (with a little of the text either side, to find it
         again after edits), or on the whole page. Anyone who may read the record may comment. A comment is never on
         a file the record holds: a person comments on the record, in words (a thread stored before that, on a file, is
@@ -603,7 +621,9 @@ class Live:
         The workflow itself (``member`` the run's automation actor, with ``run``, a run that exists, about this record: see
         ``_own_note``) may leave a note on the record it runs on, for words that are no person's or agent's to sign (what an agent that cannot write could not establish): it
         names nobody (an ``@`` in it notifies no one), and ``outside`` marks it as words written after reading words
-        from outside, which the page says."""
+        from outside, which the page says. A model's words, written for the person it acts for, are marked ``model``: the
+        page says so, and an agent is given them as content to read. ``cause``: the track event that asked for it (an
+        MCP call)."""
         rtype, rid = ref.split("/", 1)
         own = self._own_note(member, ref, run)
         if not own:
@@ -620,33 +640,36 @@ class Live:
         if len(body) > 5000:
             raise Invalid("a comment is at most 5000 characters")
         quote = (quote or "").strip()[:500]
-        who = [] if own else self.mentions.check(member, ref, body)  # who may not read the record is not mentioned
+        # who may not read the record, or is not active, is not mentioned
+        who = [] if own else self.mentions.check(member, ref, body, note=bool(run))
         cid = newid.new("c-")
         doc = {"_id": cid, "id": cid, "ref": ref, "field": field or "", "file": "", "quote": quote,
                "before": (before or "")[-60:], "after": (after or "")[:60], "body": body, "by": member["id"],
                "agent": member["kind"] == "agent", "at": utcnow(), "replies": [], "resolved": False,
                "mentions": [m["id"] for m in who],
-               **({"outside": True} if outside or self.hub.is_web_agent(member) else {}), **({"run": run} if run else {})}
+               **({"outside": True} if outside or self.hub.is_web_agent(member) else {}), **({"run": run} if run else {}),
+               **({"model": True} if acting.is_model(member) else {})}
         with self.db:
-            seq = self.hub.track.append(member, "comment.added", ref, data={
+            seq = self.hub.track.append(member, "comment.added", ref, cause=cause, data={
                 "comment": cid, "on": "text" if quote else "page"})
             doc["seq"] = seq        # "at" is to the second: two comments in one second keep the order they were made in
             self.db.live_comments.insert(doc)
             if not own:
-                self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq, source=cid)
+                self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq, source=cid,
+                                      note=bool(run))
             self.hub.following.commented(member, ref, cause=seq)
         return doc
 
-    def reply(self, member: dict, ref: str, cid: str, body: str) -> dict:
+    def reply(self, member: dict, ref: str, cid: str, body: str, cause: int | None = None) -> dict:
         c = self._comment(member, ref, cid)
         body = (body or "").strip()
         if not body:
             raise Invalid("write the reply")
         if len(body) > 5000:
             raise Invalid("a reply is at most 5000 characters")
-        return self._reply(member, ref, c, body)
+        return self._reply(member, ref, c, body, cause=cause)
 
-    def _reply(self, member, ref, c, body, suggestion=None) -> dict:
+    def _reply(self, member, ref, c, body, suggestion=None, cause=None) -> dict:
         if member.get("kind") not in ("person", "agent"):
             raise Denied("only people and agents comment")
         self.hub.refuse_deleted(self._record(ref), "commented on")
@@ -654,15 +677,17 @@ class Live:
         who = self.mentions.check(member, ref, body)
         r = {"id": newid.new("r-"), "by": member["id"], "body": body, "at": utcnow(),
              "agent": member["kind"] == "agent", "mentions": [m["id"] for m in who],
-             **({"outside": True} if self.hub.is_web_agent(member) else {})}  # it read words written outside
+             **({"outside": True} if self.hub.is_web_agent(member) else {}),  # it read words written outside
+             **({"model": True} if acting.is_model(member) else {})}
         if suggestion:
             r["suggestion"] = suggestion
         with self.db:
-            # a person's reply reopens the thread; a web agent's leaves it as it was (it may not reopen what a person closed)
-            self.db.live_comments.update({"_id": cid}, {"$push": {"replies": r},
-                                                         **({} if r.get("outside") else {"$set": {"resolved": False}})})
-            seq = self.hub.track.append(member, "comment.replied", ref,
+            self.db.live_comments.update({"_id": cid}, {"$push": {"replies": r}})
+            seq = self.hub.track.append(member, "comment.replied", ref, cause=cause,
                                         data={"comment": cid, "reply": r["id"], "agent": r["agent"]})
+            # a person's reply reopens the thread; a web agent's leaves it as it was (it may not reopen what a person closed)
+            if not r.get("outside") and self.state_of(self.db.live_comments.get(cid)) == "resolved":
+                self._take(member, ref, cid, "reopen", how="reply", cause=seq)
             if suggestion:
                 self.hub.track.append(member, "suggestion.proposed", ref, cause=seq,
                                       data={"comment": cid, "reply": r["id"], "field": suggestion["field"],
@@ -745,17 +770,64 @@ class Live:
         return self.db.live_comments.get(cid)
 
     def resolve(self, member: dict, ref: str, cid: str, resolved: bool = True) -> dict:
-        """Resolve a thread, or open it again: its author, or anyone who may write the record."""
+        """Resolve a thread, or open it again (:meth:`move`)."""
+        return self.move(member, ref, cid, "resolve" if resolved else "reopen")
+
+    @staticmethod
+    def state_of(c: dict) -> str:
+        """The state a comment is in (:data:`COMMENT_SHAPE`), read from what is stored of it: its ``resolved``."""
+        return "resolved" if c.get("resolved") else "open"
+
+    @staticmethod
+    def _moves(c: dict) -> list[dict]:
+        """The moves a comment took, oldest first. One resolved before its moves were kept has none stored: who resolved it,
+        and when, is known all the same."""
+        if not c.get("moves") and c.get("resolved"):
+            return [{"edge": "resolve", "from": "open", "to": "resolved", "by": c.get("resolved_by"),
+                     "at": c.get("resolved_at"), "how": "move"}]
+        return list(c.get("moves") or [])
+
+    @classmethod
+    def history(cls, c: dict) -> list[dict]:
+        """How a comment came to the state it is in, oldest first: written, then each move with who took it, when, and
+        ``how``: ``move``, or ``reply`` when a reply reopened it."""
+        return [{"edge": "start", "from": None, "to": "open", "by": c["by"], "at": c["at"], "how": "written"}, *cls._moves(c)]
+
+    def may_move(self, member: dict, ref: str, c: dict) -> bool:
+        """Whether ``member`` may take a comment's moves: whoever wrote it, or may write the record; never an agent that
+        reads the internet."""
+        return not self.hub.is_web_agent(member) and (c["by"] == member["id"] or self.hub.may_write(member, ref.split("/", 1)[0]))
+
+    def move(self, member: dict, ref: str, cid: str, edge: str) -> dict:
+        """Take ``edge`` of a comment's workflow (:data:`COMMENT_SHAPE`): ``resolve`` or ``reopen``. One that does not leave
+        the state the comment is in is refused."""
         c = self._comment(member, ref, cid)
         self.hub.refuse_deleted(self._record(ref), "commented on")
-        if c["by"] != member["id"] and not self.hub.may_write(member, ref.split("/", 1)[0]):
-            raise Denied("a comment is resolved by whoever wrote it, or by someone who may change the page")
+        if edge not in COMMENT_EDGES:
+            raise Invalid(f"a comment has no move {edge!r}: it is resolved or reopened")
+        if not self.may_move(member, ref, c):
+            if self.hub.is_web_agent(member):  # its own comment too; tried and refused, which the track says
+                why = "an agent that reads the internet neither resolves nor reopens a comment: a person does"
+                self.db.surviving(lambda: self.hub.track.append(member, "access.denied", f"member:{member['id']}", data={
+                    "relation": "web_agent", "what": f"comment.{edge}", "why": why}))
+                raise Denied(f"{member['name']} may not do this: {why}")
+            raise Denied(f"a comment is {'resolved' if edge == 'resolve' else 'reopened'} by whoever wrote it, or by someone "
+                         "who may change the page")
         with self.db:
-            self.db.live_comments.set(cid, {"resolved": bool(resolved), "resolved_by": member["id"] if resolved
-                                            else None, "resolved_at": utcnow() if resolved else None})
-            self.hub.track.append(member, "comment.resolved" if resolved else "comment.reopened", ref,
-                                  data={"comment": cid})
+            self._take(member, ref, cid, edge)
         return self.db.live_comments.get(cid)
+
+    def _take(self, member, ref, cid, edge, how="move", cause=None) -> None:
+        """Write a move, in the caller's transaction: the state is read in it, so two people never both make one move."""
+        c, x, at = self.db.live_comments.get(cid), COMMENT_EDGES[edge], utcnow()
+        if self.state_of(c) != x["from"]:
+            raise Invalid(f"this comment is already {x['to']}")
+        done = x["to"] == "resolved"
+        self.db.live_comments.set(cid, {
+            "resolved": done, "resolved_by": member["id"] if done else None, "resolved_at": at if done else None,
+            "moves": [*self._moves(c), {"edge": edge, "from": x["from"], "to": x["to"], "by": member["id"], "at": at, "how": how}]})
+        self.hub.track.append(member, "comment.resolved" if done else "comment.reopened", ref, cause=cause,
+                              data={"comment": cid, **({"how": how} if how != "move" else {})})
 
     def _comment(self, member, ref, cid) -> dict:
         rtype = ref.split("/", 1)[0]

@@ -282,11 +282,12 @@ def hidden_keys(hub, member: dict | None, rtype: str, *, write: bool = False) ->
 
 def hides_path(hub, member: dict | None, rtype: str, path: str) -> dict | None:
     """The hidden field a filter or sort on ``path`` would look into, if any."""
-    rt = hub.record_type_for_reading(rtype)
-    for f in hidden_fields(hub, member, rt):
-        if path == f["path"] or _inside(path, f["path"]) or _inside(f["path"], path):
-            return f
-    return None
+    return looks_into(hidden_fields(hub, member, hub.record_type_for_reading(rtype)), path)
+
+
+def looks_into(fields: list[dict], path: str) -> dict | None:
+    """The first of ``fields`` that ``path`` is, is inside, or holds; None: none of them."""
+    return next((f for f in fields if path == f["path"] or _inside(path, f["path"]) or _inside(f["path"], path)), None)
 
 
 def _inside(path: str, outer: str) -> bool:

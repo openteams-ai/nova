@@ -32,6 +32,8 @@ _ATTRS = r"""(?:[^>"']|"[^"]*"|'[^']*')*"""
 _REF = re.compile(r"(?:'((?:[^']|'')+)'|([^'!:\s,()]+))!\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?")
 _BAD_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
+_TYPED = re.compile(r"[+-]?(?:(?:0|[1-9][0-9]*)(?:\.[0-9]*)?|\.[0-9]+)")   # a plain number as a person types it, with no leading zero (007 is a code)
+MAX_DIGITS = 15            # digits a spreadsheet keeps of a number: a longer one is text, so that none is lost
 
 
 def _f():
@@ -127,6 +129,7 @@ class Sheet:
                            for c in root.iter(ns + "col") if c.get("style")]
         self.row_styles: dict[int, int] = {}
         self.cells: dict[tuple[int, int], tuple] = {}  # (row, col): (style, type, value, is-the-master-of-a-formula-group)
+        self.formulas: set[tuple[int, int]] = set()  # the cells of them that hold a formula
         maxr, maxc = limit
         prev_row = 0
         for row in root.iter(ns + "row"):
@@ -150,6 +153,8 @@ class Sheet:
                 if c.get("t") == "inlineStr":
                     value = "".join(t.text or "" for t in c.iter(ns + "t"))
                 self.cells[(r, col)] = (int(c.get("s") or 0), c.get("t") or "", value, master)
+                if fe is not None:
+                    self.formulas.add((r, col))
 
     def style_of(self, row: int, col: int) -> int:
         got = self.cells.get((row, col))
@@ -208,6 +213,7 @@ class Book:
         self._styles = None
         self._strings = None
         self._sheets: dict[str, Sheet] = {}
+        self._noted: dict[str, tuple] = {}
         self.fields = self._analyze()
 
     # ------------------------------------------------------------------------------------------ styles and strings
@@ -334,6 +340,24 @@ class Book:
             self._sheets[part] = Sheet(self, part, limit)
         return self._sheets[part]
 
+    def noted(self, part: str) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+        """The cells (row, column) of a sheet part whose note holds :data:`MARK`, and those of them that are empty."""
+        if part not in self._noted:
+            try:
+                notes = lib.filecomments.notes_on(self.zf, part)   # noqa: F821
+            except ValueError:   # notes nobody can read: Nova wrote no mark there
+                notes = {}
+            at = [rect for ref, words in notes.items() if MARK in words and (rect := _parse_rect(ref))]
+            sh = Sheet(self, part, (max(r for _, r, _, _ in at), max(c for c, _, _, _ in at))) if at else None
+            cells = {(r, c) for c, r, _, _ in at}
+            self._noted[part] = cells, {(r, c) for r, c in cells if not (_words_at(self, sh, r, c) or "").strip()}
+        return self._noted[part]
+
+    def marked(self, part: str) -> set[tuple[int, int]]:
+        """The cells (row, column) of a sheet part that are empty and whose note holds :data:`MARK`: marked for a person as one that
+        holds the mark itself is. A cell with a value in it is not one, whatever its note still says."""
+        return self.noted(part)[1]
+
     def _describe(self, fd: Field, limit: tuple[int, int]) -> None:
         sh = self.sheet(fd.part, limit)
         c1, r1, c2, r2 = fd.rect
@@ -452,9 +476,19 @@ def _serial(d: datetime.date | datetime.datetime, date1904: bool) -> str | None:
     return (f"{days + frac:.10f}").rstrip("0").rstrip(".")
 
 
+def typed_number(s: str) -> str | None:
+    """The number a text is when it is typed into a cell of the General format, as a cell holds it: digits, a sign and one decimal
+    point. None for any other text, which stays one: a code with a leading zero (``007``), more than :data:`MAX_DIGITS` digits, or
+    anything else in it (``1,200``, ``$40``, ``12%``, ``1e5``)."""
+    s = s.strip()
+    return s.lstrip("+").rstrip(".") if _TYPED.fullmatch(s) and sum(c.isdigit() for c in s) <= MAX_DIGITS else None
+
+
 def convert_value(v, kind: str, text_format: bool, date1904: bool) -> tuple | None:
     """``(how, text)`` to write for a value: ``("text", s)`` or ``("number", s)``; None leaves the cell as it is (a
-    blank value). A ValueError names, as the end of a sentence, what the cell takes."""
+    blank value). ``kind`` "text" with ``text_format`` is a cell of the Text format, where a number is written as the text it is;
+    without it the cell's format is General, where a number given as text (``"40"``) is written as the number it is when typed
+    (:func:`typed_number`), so that a total counts it. A ValueError names, as the end of a sentence, what the cell takes."""
     if v is None or (isinstance(v, str) and not v.strip()):
         return None
     if isinstance(v, bool) or isinstance(v, (list, dict)):
@@ -467,7 +501,8 @@ def convert_value(v, kind: str, text_format: bool, date1904: bool) -> tuple | No
         s = _BAD_CHARS.sub("", str(v).replace("\r\n", "\n").replace("\r", "\n"))
         if len(s) > MAX_VALUE_TEXT:
             raise ValueError(f"text of at most {MAX_VALUE_TEXT} characters")
-        return "text", s
+        number = None if text_format else typed_number(s)
+        return ("text", s) if number is None else ("number", number)
     if kind == "number":
         if isinstance(v, (int, float)):
             if isinstance(v, float) and not math.isfinite(v):
@@ -604,6 +639,8 @@ def _cell_xml(ref: str, attrs: str, how: str, text: str) -> str:
     keep = _del_attr(_del_attr(attrs, "r"), "t")
     if how == "text":
         return (f'<c r="{ref}"{keep} t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>')
+    if how == "blank":   # nothing at all: an empty text would be one more thing a formula cannot add
+        return f'<c r="{ref}"{keep}/>'
     return f'<c r="{ref}"{keep}><v>{text}</v></c>'
 
 
@@ -622,9 +659,9 @@ def _drop_cached(cell: str, p: str) -> str:
     return f"<{p}c{attrs}>{body}"
 
 
-def edit_sheet(xml: str, edits: dict[tuple[int, int], tuple], sheet: "Sheet | None", book: "Book | None") -> str:
+def edit_sheet(xml: str, edits: dict[tuple[int, int], tuple], sheet: "Sheet | None", book: "Book | None", cached: bool = False) -> str:
     """The sheet's XML with ``edits`` (``{(row, column): (how, text)}``) written and every formula cell's cached value
-    dropped. Rows and cells that are not touched are copied exactly as they are."""
+    dropped (kept, with ``cached``). Rows and cells that are not touched are copied exactly as they are."""
     root = re.search(r"<(?:([A-Za-z_][\w.-]*):)?worksheet(?=[\s>])", xml)
     p = f"{root.group(1)}:" if root and root.group(1) else ""
     m = re.search(rf"<{re.escape(p)}sheetData(?=[\s/>])({_ATTRS})>", xml)
@@ -643,7 +680,7 @@ def edit_sheet(xml: str, edits: dict[tuple[int, int], tuple], sheet: "Sheet | No
         head, data_start, data_end, tail = xml[:m.end()], m.end(), close, xml[close:]
     wanted_rows = sorted({r for r, _ in edits})
     out, cursor, prev_row = [head], data_start, 0
-    in_formulas = f"<{p}f" in xml[data_start:data_end]
+    in_formulas = not cached and f"<{p}f" in xml[data_start:data_end]
 
     def new_row(r: int) -> str:
         return _row_xml(f"<{p}row r=\"{r}\">", [], {c: e for (rr, c), e in edits.items() if rr == r}, sheet, p, r) \
@@ -672,7 +709,7 @@ def edit_sheet(xml: str, edits: dict[tuple[int, int], tuple], sheet: "Sheet | No
                 attrs2 = f' r="{num}"' + attrs2
             open_tag = f"<{p}row{attrs2}>"
         out.append(_row_xml(open_tag, [(xml, c) for c in cells], row_edits, sheet, p, num,
-                            row_attrs=attrs, untouched=not touched) + f"</{p}row>")
+                            row_attrs=attrs, untouched=not touched, cached=cached) + f"</{p}row>")
     out.append(xml[cursor:data_end])
     for r in wanted_rows:
         out.append(new_row(r))
@@ -683,7 +720,7 @@ def edit_sheet(xml: str, edits: dict[tuple[int, int], tuple], sheet: "Sheet | No
     return text
 
 
-def _row_xml(open_tag, existing, row_edits, sheet, p, num, row_attrs: str = "", untouched: bool = False) -> str:
+def _row_xml(open_tag, existing, row_edits, sheet, p, num, row_attrs: str = "", untouched: bool = False, cached: bool = False) -> str:
     """One row: ``existing`` cells (``(text, element)``), with ``row_edits`` (``{column: (how, text)}``) written into
     them or made in column order. Every cell of a touched row carries its own reference."""
     cells, prev_col = [], 0
@@ -701,7 +738,7 @@ def _row_xml(open_tag, existing, row_edits, sheet, p, num, row_attrs: str = "", 
         else:
             if not untouched and _attr(ca, "r") is None:
                 text = re.sub(rf"^<{re.escape(p)}c", f'<{p}c r="{cell_ref(col, num)}"', text, count=1)
-            out.append((col, _drop_cached(text, p)))
+            out.append((col, text if cached else _drop_cached(text, p)))
     for col, (how, value) in row_edits.items():
         if col not in done:
             style = sheet.style_of(num, col) if sheet is not None else 0
@@ -733,25 +770,35 @@ def fill(data: bytes, values: dict, mark=()) -> bytes:
     template (``.xltx``) comes out as the workbook it makes. A ValueError in words, before anything is written: too many
     rows ("Labor holds 10 rows; 12 were given; nothing was written."), the wrong number of columns, the wrong kind of value.
 
-    ``mark``: the names (full, or the alias) of fields given no value whose first cell is to hold :data:`MARK` in red (a new
-    font and cell style, made from the cell's own); a cell that held the mark and is given a value goes back to the style the
-    mark was made from."""
+    ``mark``: the names (full, or the alias) of fields given no value whose first cell is to be marked for a person. A cell that takes
+    a number or a date, and one a formula reads, is left empty, so that every total still adds up what is there: its note, by Nova,
+    begins with :data:`MARK` and what is asked, and it is red for as long as it is empty. Any other cell holds :data:`MARK` itself, in
+    red (a new font and cell style, made from the cell's own), and so does one whose note cannot be written. A cell given a value
+    loses its mark: the line in its note, or the red, for the style the mark was made from."""
     data, _ = _f().template_to_document(data, "xltx")
     book = Book(data)
     todo = plan(book, values)
-    restyle = _marks(book, mark, values, todo)
-    return write_cells(data, book, todo, restyle)
+    left = _to_mark(book, mark, values)
+    lines = _note_lines(book, left)
+    given = [(part, cell_ref(c, r)) for part, edits in todo.items() for r, c in edits if (r, c) in book.noted(part)[0]]
+    noted: set = set()
+    if lines or given:
+        data, noted = lib.filecomments.mark_notes(data, lines, given, MARK)   # noqa: F821
+        book = Book(data)
+    restyle, empty = _marks(book, left, todo, noted)
+    return write_cells(data, book, todo, restyle, empty)
 
 
-def write_cells(data: bytes, book: Book, todo: dict[str, dict[tuple[int, int], tuple]], restyle=None) -> bytes:
+def write_cells(data: bytes, book: Book, todo: dict[str, dict[tuple[int, int], tuple]], restyle=None, empty=None) -> bytes:
     """The workbook ``data`` (read as ``book``) with ``todo`` (``{sheet part: {(row, column): (how, text)}}``, ``how`` being
-    "text" or "number") written as :func:`fill` writes it: each cell in its own style, every formula cell's cached value
+    "text", "number" or "blank") written as :func:`fill` writes it: each cell in its own style, every formula cell's cached value
     dropped, ``fullCalcOnLoad`` set and the calculation chain removed; every other part copied byte for byte. ``restyle``
-    (``{sheet part: {(row, column): (style, red)}}``, from :func:`_marks`): cells whose style is made red, or put back."""
+    (``{sheet part: {(row, column): (style, red)}}``, from :func:`_marks`): cells whose style is made red, or put back. ``empty``
+    (``{sheet part: ["B3", ...]}``): cells that are red for as long as nothing is in them."""
     f = _f()
-    restyle = restyle or {}
+    restyle, empty = restyle or {}, empty or {}
     styles = None
-    if restyle:
+    if restyle or empty:
         text = f.xml_text(book.zf, _styles_part(book))
         styles = _Styles(text) if text is not None else None
     replace, remove = {}, set()
@@ -765,6 +812,8 @@ def write_cells(data: bytes, book: Book, todo: dict[str, dict[tuple[int, int], t
             to = styles.red_of(style) if red else styles.plain_of(style)
             if to is not None and to != style:
                 new = _set_style(new, cell_ref(col, row), to)
+        for ref in empty.get(part, ()) if styles is not None else ():
+            new = _red_while_empty(new, ref, styles)
         if new != xml:
             replace[part] = new.encode("utf-8")
     if styles is not None and styles.changed:
@@ -807,19 +856,27 @@ def _full_calc(xml: str) -> str:
     return xml[:at] + f'<{p}calcPr fullCalcOnLoad="1"/>' + xml[at:]
 
 
-def recalculate(hub, data: bytes) -> bytes:
+def calculated(data: bytes, timeout: float | None = None) -> bytes | None:
     """The workbook after one pass through Collabora (``convert(data, "xlsx", "xlsx")``), which calculates a workbook
-    that has no cached values, so the numbers its formulas make are in the file; the file as it is when Collabora is not
-    set up or does not answer."""
+    that has no cached values, so the numbers its formulas make are in the file; None when Collabora is not set up or does not
+    answer (in ``timeout`` seconds)."""
     from nova.integrations import convert
-    if not convert.convert_url():
-        return data
-    return convert.convert(data, "xlsx", "xlsx") or data
+    return convert.convert(data, "xlsx", "xlsx", timeout=timeout) if convert.convert_url() else None
+
+
+def recalculate(hub, data: bytes) -> bytes:
+    """:func:`calculated`, or the file as it is when it could not be."""
+    return calculated(data) or data
 
 
 # ------------------------------------------------------------------------------------- what a field holds, and the mark
-MARK = "{REQUIRES INPUT}"   # what a field nobody could answer holds, in a red font, until a person writes it
+MARK = "{REQUIRES INPUT}"   # what a field nobody could answer holds, in a red font, or the note on its empty cell, until a person writes it
 RED = "FFFF0000"
+PINK = "FFFFC7CE"           # behind a cell left empty for a person: a red font shows nothing where there are no words
+# the children of a worksheet that come after its ``conditionalFormatting``
+_AFTER_FORMATS = {"dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
+                  "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF",
+                  "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"}
 
 
 def _words_at(book: Book, sh: Sheet, row: int, col: int) -> str | None:
@@ -836,14 +893,14 @@ def _state(book: Book, fd: Field) -> str:
     c1, r1, c2, r2 = fd.rect
     sh = book.sheet(fd.part, (r2, c2))
     words = [w for r in range(r1, r2 + 1) for c in range(c1, c2 + 1) if (w := _words_at(book, sh, r, c)) is not None]
-    if any(MARK in w for w in words):
+    if any(MARK in w for w in words) or any(c1 <= c <= c2 and r1 <= r <= r2 for r, c in book.marked(fd.part)):
         return "marked"
     return "filled" if any(w.strip() for w in words) else "empty"
 
 
 def field_states(data: bytes) -> list[tuple[Field, str]]:
     """Each ``fill_`` name that can be filled, with what it holds: ``filled`` (a value in any of its cells), ``empty``, or
-    ``marked`` (:data:`MARK` in one of its cells). A template type is read as the workbook it makes."""
+    ``marked`` (:data:`MARK` in one of its cells, or in the note on one that is empty). A template type is read as the workbook it makes."""
     data, _ = _f().template_to_document(data, "xltx")
     book = Book(data)
     return [(fd, _state(book, fd)) for fd in book.fields if not fd.problem and fd.rect]
@@ -851,43 +908,81 @@ def field_states(data: bytes) -> list[tuple[Field, str]]:
 
 def field_words(data: bytes) -> dict[str, str]:
     """What each ``fill_`` name of a workbook holds now, by its alias (the name without ``fill_``): the words of its cells, a
-    rectangle's cells separated by a bar. A name that holds nothing, or holds :data:`MARK`, is left out."""
+    rectangle's cells separated by a bar. A name that holds nothing, or is marked, is left out."""
     data, _ = _f().template_to_document(data, "xltx")
     book = Book(data)
     out = {}
     for fd in book.fields:
-        if fd.problem or not fd.rect:
+        if fd.problem or not fd.rect or _state(book, fd) != "filled":
             continue
         c1, r1, c2, r2 = fd.rect
         sh = book.sheet(fd.part, (r2, c2))
         words = [w.strip() for r in range(r1, r2 + 1) for c in range(c1, c2 + 1) if (w := _words_at(book, sh, r, c)) is not None]
-        if any(MARK in w for w in words) or not any(words):
-            continue
         out.setdefault(fd.alias, " | ".join(w for w in words if w))
     return out
 
 
-def _marks(book: Book, mark, values: dict, todo: dict) -> dict[str, dict[tuple[int, int], tuple[int, bool]]]:
-    """``{sheet part: {(row, column): (its style now, red)}}``: the first cell of each field of ``mark`` (given no value), made
-    to hold :data:`MARK` in ``todo``, to be made red; and each cell ``todo`` writes a value into that holds the mark now, to
-    have its red taken off."""
+def marks_shown(data: bytes) -> bytes:
+    """A copy of a workbook for a reader of its words, never kept: :data:`MARK` in each empty cell whose note holds it, and all the rest
+    as it is, with what its formulas were last worked out to."""
+    f, book = _f(), Book(data)
+    replace = {part: edit_sheet(f.xml_text(book.zf, part) or "", {at: ("text", MARK) for at in book.marked(part)}, None, book, cached=True).encode("utf-8")
+               for _, part in book.sheets if book.marked(part)}
+    return f.rewrite(data, replace) if replace else data
+
+
+def _to_mark(book: Book, mark, values: dict) -> list[Field]:
+    """The fields of ``mark`` that are given no value."""
     given = {str(k).lower() for k, v in (values or {}).items() if v not in (None, "", [])}
     wanted = {str(n).lower() for n in mark or ()}
+    return [fd for fd in book.fields if not fd.problem and fd.rect
+            and (names := {fd.name.lower(), fd.alias.lower()}) & wanted and not names & given]
+
+
+def _note_lines(book: Book, fields: list[Field]) -> dict[tuple[str, str], str]:
+    """``{(sheet part, "B3"): line}``: of ``fields``, those whose first cell is left empty with its mark in a note (it takes a number or a
+    date, or a formula of the workbook reads it), and the note's line: :data:`MARK`, then what is asked, in the sheet's own words where it has some."""
+    out, found = {}, None
+    for fd in fields:
+        c1, r1 = fd.rect[:2]
+        if fd.kind == "text":
+            if found is None:
+                try:
+                    found = lib.xlsx_formulas.cells_read(book)   # noqa: F821
+                except _f().OfficeError:   # a part that no fill reads is damaged
+                    found = {}
+            if not lib.xlsx_formulas.reads(found, fd.part, r1, c1):   # noqa: F821
+                continue
+        asks = fd.guidance or fd.labels.get("left") or fd.labels.get("above") or ""
+        asks = asks if asks.casefold().startswith(fd.title.casefold()) else f"{fd.title}: {asks}" if asks else fd.title
+        out[(fd.part, cell_ref(c1, r1))] = " ".join(f"{MARK} {asks}".replace("@", "").split())
+    return out
+
+
+def _marks(book: Book, left: list[Field], todo: dict, noted: set) -> tuple[dict[str, dict[tuple[int, int], tuple[int, bool]]], dict[str, list[str]]]:
+    """``({sheet part: {(row, column): (its style now, red)}}, {sheet part: ["B3", ...]})``. The first: the first cell of each field of
+    ``left``, made to hold :data:`MARK` in ``todo``, to be made red; and each cell ``todo`` writes a value into that holds the mark now, to
+    have its red taken off. The second: the cells of ``left`` whose mark is in their note (``noted``), made empty in ``todo``."""
     out: dict = {}
+    empty: dict = {}
+    marked = {fd.name for fd in left}
     for fd in book.fields:
         if fd.problem or not fd.rect:
             continue
         c1, r1, c2, r2 = fd.rect
         sh = book.sheet(fd.part, (r2, c2))
-        names = {fd.name.lower(), fd.alias.lower()}
-        if names & wanted and not names & given:
+        if fd.name in marked:
+            if (fd.part, cell_ref(c1, r1)) in noted:
+                todo.setdefault(fd.part, {})[(r1, c1)] = ("blank", "")
+                empty.setdefault(fd.part, []).append(cell_ref(c1, r1))
+                continue
             todo.setdefault(fd.part, {})[(r1, c1)] = ("text", MARK)
             out.setdefault(fd.part, {})[(r1, c1)] = (sh.style_of(r1, c1), True)
             continue
         for (row, col) in todo.get(fd.part, {}):
             if c1 <= col <= c2 and r1 <= row <= r2 and MARK in (_words_at(book, sh, row, col) or ""):
                 out.setdefault(fd.part, {})[(row, col)] = (sh.style_of(row, col), False)
-    return out
+    return out, empty
 
 
 def _styles_part(book: Book) -> str:
@@ -898,6 +993,18 @@ def _set_style(xml: str, ref: str, style: int) -> str:
     """The sheet's XML with the cell ``ref`` (as :func:`edit_sheet` wrote it) in the cell style ``style``."""
     rx = re.compile(rf'<((?:[A-Za-z_][\w.-]*:)?)c\s+r="{re.escape(ref)}"(?=[\s>/])({_ATTRS})>')
     return rx.sub(lambda m: f'<{m.group(1)}c r="{ref}" s="{style}"{_del_attr(m.group(2), "s")}>', xml, count=1)
+
+
+def _red_while_empty(xml: str, ref: str, styles: "_Styles") -> str:
+    """The sheet's XML with a rule that shows the cell ``ref`` in red while it is empty: a rule of the sheet, not a style of the cell, so
+    whatever is typed there has the look the template gave it."""
+    test = f"LEN({ref})=0"
+    if f">{test}</" in xml:   # marked before, and emptied again
+        return xml
+    at, p, _ = lib.filecomments.place_in_sheet(xml, _AFTER_FORMATS)   # noqa: F821
+    last = max([int(n) for n in re.findall(r'\spriority="(\d+)"', xml)] + [0])
+    return (f'{xml[:at]}<{p}conditionalFormatting sqref="{ref}"><{p}cfRule type="expression" dxfId="{styles.empty_look()}" priority="{last + 1}">'
+            f"<{p}formula>{test}</{p}formula></{p}cfRule></{p}conditionalFormatting>{xml[at:]}")
 
 
 class _Styles:
@@ -929,6 +1036,23 @@ class _Styles:
                    else opening[:-1] + f' count="{count}">')
         self.xml = self.xml[:b[0]] + opening + self.xml[b[1]:b[2]] + item + self.xml[b[2]:]
         self.changed = True
+
+    def empty_look(self) -> int:
+        """The index of the look (a ``dxf``) of a cell left empty for a person, made the first time."""
+        p = self.p
+        look = (f'<{p}dxf><{p}font><{p}color rgb="{RED}"/></{p}font><{p}fill><{p}patternFill patternType="solid"><{p}fgColor rgb="{PINK}"/>'
+                f'<{p}bgColor rgb="{PINK}"/></{p}patternFill></{p}fill></{p}dxf>')
+        if self._block("dxfs") is None:
+            self.xml, found = re.subn(rf"<{re.escape(p)}dxfs(?=[\s/])({_ATTRS})/>", f'<{p}dxfs count="0"></{p}dxfs>', self.xml, count=1)
+            if not found:
+                later = re.search(rf"<{re.escape(p)}(?:tableStyles|colors|extLst)(?=[\s/>])", self.xml)
+                at = later.start() if later else self.xml.rfind(f"</{p}styleSheet>")
+                self.xml = f'{self.xml[:at]}<{p}dxfs count="0"></{p}dxfs>{self.xml[at:]}'
+        looks = [self.xml[s:e] for s, e, *_ in self._items("dxfs", "dxf")]
+        if look not in looks:
+            self._append("dxfs", look, len(looks) + 1)
+            looks.append(look)
+        return looks.index(look)
 
     def _font(self, font_id: int) -> str:
         fonts = self._items("fonts", "font")

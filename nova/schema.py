@@ -350,8 +350,8 @@ workflow in force, the type has them as moves by the workflow (``CatalogMixin._w
 workflow's states carry their own words and tone. What the two may not both say is checked by
 ``catalog.lifecycle_fit``. A transition ``by = "workflow"`` is still the type's to write for a move no edge of its
 own workflow makes (one made from outside its own run: another workflow's, or a signature's ``moves_to``), for a move
-from a value its workflow has no state for, and for a move it attaches ``asks``, ``requires``, ``sign``, ``stamp`` or
-a ``check`` to: an edge making that move keeps what the row says.
+from a value its workflow has no state for, and for a move it attaches ``asks``, ``requires``, ``sign``, ``stamp``,
+``confirm`` or a ``check`` to: an edge making that move keeps what the row says.
 
 A type may leave the choice of that workflow to a scope record: ``workflow = { id = "<default>", from =
 "<reference field>.<choice field>" }``. The reference field names the scope record (a client), and its choice field
@@ -1314,7 +1314,8 @@ def move_row(frm, to, *, by, label, asks=(), requires=(), **more) -> dict:
     """One move of a lifecycle, as everything that reads a type's transitions takes it: a ``[[lifecycle.transition]]``
     as parsed, and a move the type's workflow makes (``catalog._with_workflow_moves``). ``asks``: the fields its
     screen asks for; ``requires``: those that must be set once it has moved. ``more``: its ``screen``, ``comment``,
-    ``sign``, ``opens`` and ``confirm``, and what marks a move no transition was written for: a workflow's
+    ``sign``, ``opens`` and ``confirm``, ``fill`` (of ``asks``, those it only requires: its screen asks for each only
+    while the record holds nothing there), and what marks a move no transition was written for: a workflow's
     (``edge``, ``entry``), or where ``abandoned`` sends a record whose work is cancelled (``abandon``)."""
     return {"from": list(frm), "to": to, "by": by, "label": label, "screen": None, "asks": list(asks),
             "requires": list(requires), "comment": False, "sign": None, **more}
@@ -3244,7 +3245,9 @@ def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, pro
             problems.append(f"lifecycle.transition to {t['to']!r}: opens names no field {t['opens']['field']!r}")
         # what a move requires, its screen asks for
         asked = ok(t["asks"])
-        t["asks"] = asked + [n for n in t["requires"] if n not in asked]
+        if fill := [n for n in t["requires"] if n not in asked]:   # only what is missing: asked for while it is empty
+            t["fill"] = fill
+        t["asks"] = asked + fill
         t["comment"] = bool(t["comment"])
         if t.get("stamp"):
             t["stamp"] = _stamp_fields(t, ok(t["stamp"]), byname, problems)
@@ -4721,6 +4724,30 @@ def form_fields(rt: RecordType, moves: bool = False) -> list[dict]:
             and f.get("show", True) is not False and written_by(rt, f) in (("anyone", "move") if moves else ("anyone",))
             and f["type"] != "attachment" and not (rt.lifecycle and f["path"] == rt.lifecycle["path"])
             and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields))]
+
+
+# What a value changed where a list shows it may be: one control on one line (a long text, a small box). Formatted text,
+# lists, tables, structures and files are changed on the record's own page.
+IN_PLACE = ("string", "text", "number", "decimal", "boolean", "date", "datetime", "choice", "member", "reference")
+
+
+def in_place_fields(rt: RecordType) -> list[dict]:
+    """The fields a person may change in a list (a view's ``edit``): those its edit form offers (``form_fields``, and only
+    those on the type's own edit screen where it has one) that hold one plain value. Never the state (a move changes it),
+    nor where a record is kept (its owner, its parent, what it is part of) or its place in a manual order."""
+    screen = rt.screen("edit")
+    shown = {n for t in screen for n in t["fields"]} if screen is not None else None
+    kept = {(rt.owner or {}).get("path"), (rt.part_of or {}).get("path"), rt.parent,
+            (rt.field(rt.parent) or {}).get("path") if rt.parent else None}
+    return [f for f in form_fields(rt) if f["type"] in IN_PLACE and not f.get("list") and "*" not in f["path"]
+            and not f.get("rank") and not f.get("advanced") and f["path"] not in kept
+            and "*" not in (f.get("target") or ()) and (shown is None or f["name"] in shown)]
+
+
+def in_place(rt: RecordType, path: str) -> dict | None:
+    """The field a list's column shows (named by its name or its path), when it is one of ``in_place_fields``."""
+    f = rt.field(path) or next((g for g in rt.fields if g["path"] == path), None)
+    return next((g for g in in_place_fields(rt) if g is f), None)
 
 
 def list_columns(rt: RecordType) -> list[dict]:

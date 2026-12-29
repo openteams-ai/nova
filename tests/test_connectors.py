@@ -2,6 +2,7 @@
 (``nova/connectors.py``). The fixture is tests/packs/connectors/beacon (invented, neutral) over the kit module of
 tests/packs/thin-modules, attached to a copy of the thin root (tests/packs/thin-root) in each test."""
 
+import json
 import shutil
 import tomllib
 from pathlib import Path
@@ -391,6 +392,30 @@ def test_a_changed_connector_is_reviewed_by_one_policy_owner_and_put_into_force_
     assert after.track.verify()["ok"]
     with pytest.raises(Invalid, match="is the one in force"):
         after.upgrade_connector(M(after, owners[1]), "beacon")
+
+
+def test_what_a_connector_changes_counts_for_nobody_else_until_it_is_committed(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from conftest import M
+    from test_change_apart import undone_then_made
+    d = _connector(tmp_path)
+    state, root, _ = _installed(tmp_path, attach="")
+    _attach(root, 'connectors = ["beacon"]\n')
+    hub = _upgraded(state)
+    owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
+    with ThreadPoolExecutor(1) as other:
+        hub.approve_connector_code(M(hub, owners[0]), "beacon")
+        undone_then_made(hub, other, monkeypatch, lambda: hub.install_connector(M(hub, owners[1]), "beacon"), "type.installed")
+        assert hub.scoped_types() == {}
+        (d / "types" / "BeaconCrew.json").write_text(json.dumps({
+            "id": "BeaconCrew", "label": "Beacon crew", "plural": "Beacon crews", "scheme": "beacon", "title": "{name}",
+            "members": {"field": "people"},
+            "field": [{"name": "name", "required": True}, {"name": "people", "type": "member", "list": True}]}))
+        hub = Hub(state)
+        hub.approve_connector_code(M(hub, owners[0]), "beacon")
+        undone_then_made(hub, other, monkeypatch, lambda: hub.upgrade_connector(M(hub, owners[1]), "beacon"), "type.installed")
+    assert hub.scoped_types() == {"BeaconCrew": "people"}
 
 
 def test_a_connector_the_overlay_names_later_is_reviewed_and_installed_by_two_policy_owners(tmp_path):

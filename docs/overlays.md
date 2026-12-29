@@ -29,6 +29,8 @@ workflows/*.json   its own workflows, or a module's replaced by id (the organiza
 skills/*.json      what its agents know how to do, or a module's skill replaced by id
 blocks/*.json      its own blocks, or a module's replaced by id
 views/*.json       its own screens and dashboards, or a module's or the base's replaced by id
+prompts/*.json     its own ready-made prompts, or a module's replaced by id (docs/customizing.md, section 5)
+gates/*.json       its own gates: what has to hold before a record takes a way out of a state (workflows.md)
 scripts/*.py       its own code: actions, guards and checks, stored-data upgrades (below)
 ```
 
@@ -107,8 +109,8 @@ approve; an agent read the text and was steered by it). To explain a definition,
 ```
 
 File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `connector.json`, `base/base.json`,
-`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json` and
-`extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`.
+`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json`, `prompts/<id>.json`, `gates/<id>.json` and
+`extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`, its own gates `nova/base/gates/*.json`.
 
 **What TOML's tables become.** The data is exactly what the TOML said; only the notation changes.
 
@@ -182,7 +184,7 @@ and `x.toml`, the load is refused with a message. `[practice]` written in an old
 both formats.
 
 **The JSON Schemas.** `nova schema export [--out docs/schema]` writes a JSON Schema of each kind of definition (type,
-workflow, view, skill, block, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
+workflow, view, skill, block, prompt, gate, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
 allowed everywhere. Point an editor at one from the top of a definition: `"$schema": "../../docs/schema/type.json"`, with the
 path relative to the file.
 
@@ -349,7 +351,7 @@ What the lines say:
   with stays.
 - A scheme's `"restricted": false` is only for data anyone may see (opening hours). Putting an agent or a service in a
   group that may view a restricted scheme waits for a second policy owner.
-- A member that is an agent needs a `sponsor`: an active person. An overlay that names no people says `"sponsor": "first-owner"`: the agent is made when the organization's first owner is (the first visit by `NOVA_TAPAS_OWNER` under Tapas, or `nova init --owner "Name"` without it), with that person as its sponsor. The first owner also holds the organization's `owner` relation. An overlay names no people of its own: they come from Tapas, each admitted into groups by a member admin.
+- A member that is an agent needs a `sponsor`: an active person. An overlay that names no people says `"sponsor": "first-owner"`: the agent is made when the organization's first owner is (the first visit by `NOVA_TAPAS_OWNER` under Tapas, or `nova init --owner "Name"` without it), with that person as its sponsor. The first owner also holds the organization's `owner` relation, and is in every group a person may be in: nobody changes their own groups, and nobody else is there yet to put them in one. An overlay names no people of its own: they come from Tapas, each admitted into groups by a member admin.
 - Who may do what is in `groups`, `schemes`, `members[].groups` and `access`, and nowhere else. The next section says how.
 
 A key the overlay says replaces the base's whole (`groups`, `members`...), except `organization`, which is said a key at a
@@ -711,9 +713,9 @@ under way. A list, one table for each module:
 ```
 
 - `names` says how ids begin now: `acme-matter-review` becomes `matters-review` when the module has it under that name.
-  Every workflow, skill, block and view it renames is handed over without being listed. A record type keeps its id, so
+  Every workflow, skill, block, view and gate it renames is handed over without being listed. A record type keeps its id, so
   records, keys, signatures and links are not touched.
-- `types`, `workflows`, `skills`, `blocks` and `views` name what is handed over **without** a new name. `schemes` are the access
+- `types`, `workflows`, `skills`, `blocks`, `views` and `gates` name what is handed over **without** a new name. `schemes` are the access
   schemes the module defines now; the organization's lists on them stay.
 - A module the organization already runs can be named too: that gives back a definition the overlay had replaced (the second
   table above), and the module's own text is in force again.
@@ -838,7 +840,8 @@ same model listed twice for one agent is a problem in the pack.
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
 [customizing.md](customizing.md)), or a listing proposed under **Settings → Where data goes**: the approval is the
 organization's decision, and it lists the model for that agent beside the overlay's, as Anthropic in region `us` (the
-API does not say where it runs). The track records it
+API does not say where it runs). Under Settings the model is chosen from those the server's keys reach now, never typed; with
+none to choose the form says why (hosted models are off, there is no key, the provider did not answer). The track records it
 (`agent.hosted_listed`: the agent, the model, who asked and who approved; never a key). An overlay's own listing needs no
 such approval and is never lost.
 
@@ -2276,7 +2279,16 @@ still moves one.
 
 ## Views
 
-A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever opens it sees only what they may see.
+A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever opens it sees only what they may see, and
+every kind of widget says the same of it, so a list, its number and its chart agree for each reader:
+
+- It holds records of the kinds the reader may read. A kind with a scheme of its own that isn't theirs is left out.
+- Where its condition reads a field they may not read, it shows no rows and no number, and a line that says which scheme
+  it needs ("needs access to …") without naming the field. So does a widget that can't be drawn without the field: a
+  measure, a chart's or a board's `group_by`, a line's `x` and `series`, a timeline's `start` and `end`.
+- A column, a sort, a board's `lanes`, a list's `sections`, a timeline's `group_by` or `progress` that reads such a field
+  is left out, and the records stay.
+- A cell, a group or a section that points at a record they can't open says "Not shown". All of those are one group.
 
 ```json
 {
@@ -2307,9 +2319,10 @@ A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever ope
 |---|---|
 | `kind` | `count` a number; `table`, `list`; `board` a column per value; `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `links` places to go |
 | `source` | `records` (the default), `items`, `runs` or `signatures` |
-| `type` | the record type (for records: required; for sign-offs: those on that type, else on every type the reader may read) |
+| `type` | the record type (for records: required, and `"Record"` is records of any type, below; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
 | `columns`, `sort`, `descending`, `limit` | a table's or list's columns (a column's heading is its `label`, else the field's own label, else its path in words), its order, and at most how many rows (25, up to 1000). A choice sorts in the order its field lists its values (a lifecycle's in the lifecycle's), never alphabetically; the rows with no value come last |
+| `edit` | `true`, for a table or list of records: a value is changed where it is read, by whoever may change it (see Change in place, below). Left out, the list only shows |
 | `group_by` | a board's columns, a chart's bars, a timeline's bands. A choice's columns and bars follow its own order too, the group with no value last (a board names it "Not set") |
 | `lanes` | a board only: a row of columns for each value of this field (as it is, not a date by month), the ones with no value last as "Not set" ("Unassigned" for a person field). A row is titled as a card shows the field: a person by name, a reference by its record's key and title, a choice by its label; the rows are in the order of those titles. A card is dragged to the columns of its own row; the field is not the one that makes the columns |
 | `order` | `"rank"`, for a list or board of records: the order people gave them by dragging (see Manual order, below) |
@@ -2406,6 +2419,23 @@ view from 1, `of`) with a drop into another section, and the place is refused in
 list offers: "<title> is not one of the sections this list offers, so a row is not dropped into it". A request that does
 not say which list is checked by the field's own rules alone (`same`, below), which are the lasting ones. A view whose `order` names a type with no rank field, or whose
 `sections` field is not a reference to one record, is refused when it is saved, naming the type and the field.
+
+**Change in place.** A table or list of records with `"edit": true` lets a person change a value where they read it: each
+value they may change is a link that opens a form of that one field in its cell. Enter or Save saves it, Escape or Cancel
+leaves it, and opening another value saves the one that was changed. It works with the keyboard and on a phone; without
+the page's script the form is a page of its own.
+
+It is the same edit as on the record's page: the same checks, one version, one `record.updated` on the track. So the switch
+gives nobody a right they do not have. A value has no editor, and the server refuses it, when the person may not edit the
+type, when the field is in a scheme they may not edit or its `change_by` leaves them out, and when the record's state locks
+it or its period is closed. A form is of the version it was opened from: when someone else changed the record first,
+nothing is saved, and the form says who it was and what the value is now.
+
+The fields are those that hold one plain value: `string`, `text`, `number`, `decimal`, `boolean`, `date`, `datetime`,
+`choice`, `member` and a `reference` to one record. Never the state (a move changes it), never what says where the record is
+kept (its owner, its parent, what it is part of), and only the fields on the type's own edit screen where it has one. The
+others are changed on the record's page. A view that says `edit` with no such column is refused, naming the fields it could
+show.
 
 A path is a field's name or path. A computed widget may follow one reference to a field of the record it names
 (`customer.owner`, when `customer` is one reference to one type), and may group a date by `:day`, `:week` (from its
@@ -2504,6 +2534,50 @@ version was signed and what changed after it, as the record's Signatures tab doe
 Lines changed"; `Hub.signed_covers`). A chart or line of sign-offs counts
 them (`"group_by": "by"`, `"x": "at:month"`). The newest 5000 are read, and a record withheld from the reader as a
 whole is left out, with a note saying how many.
+
+### Records of any type: `Record`
+
+A number, a table or a list with `"type": "Record"` holds records of every type the reader may read (core contract 1.121):
+
+```json
+{
+  "widget": [
+    {
+      "kind": "table",
+      "title": "Changed this week",
+      "type": "Record",
+      "where": "record.type in ['Task', 'Document'] and record.state != 'done' and record.updated >= today - 7d",
+      "columns": ["title", "type", "state", "place", "updated"],
+      "sort": "updated",
+      "descending": true
+    }
+  ]
+}
+```
+
+Types share no field that is sure to mean the same in each, so it reads what every record has, by the names
+advanced search uses:
+
+| Name | Is | In a condition | Orders a list | A column |
+|---|---|---|---|---|
+| `title` | what the record is called | no | no | yes |
+| `type` | its type, by its label | `==`, `!=`, `in`; a type takes in those under it | yes | yes |
+| `state` | where it is in its own workflow, in that workflow's words | `==`, `!=`, `in`; by its name or its words, in any type that has it | no | yes |
+| `place` | the record it is kept in | `under`, `==`, `!=`, `in` ([Anywhere under a place](#anywhere-under-a-place)) | no | yes |
+| `key` | its key | `==`, `!=`, `in` | yes | shown before the name |
+| `updated` | when it last changed | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day is the whole of that day in the organization's time zone | yes | yes |
+
+With no `columns` it shows the name, the type and the status. Each row is read by its own type and opens its own record.
+A list with no `type` column says the type beside the name. Any other field, and what reads one (`via`, `measure`, `rows`,
+`order`, `sections`, `edit`), is refused when the view is saved: name the type for those.
+
+A record of a type the reader may not read, or out of their reach, is in no row and no number, and nothing says that it was
+left out. The same view may hold fewer records for one person than for another.
+In a view of one subject (`of`), it holds the records about that subject, whatever their type. In a view of any other
+record, its condition ties the records to it: `"where": "record.place under of"`.
+
+The database finds, orders and counts the records, as it does for an advanced search and within the same time
+(`search_seconds`). A widget that takes longer says so in place of its rows.
 
 ### A history chart
 
@@ -2669,6 +2743,30 @@ Since core 1.6 a count or chart over a type's own parent field covers every leve
 before, on a type such as a document, shows different figures once the core is upgraded, before
 any module upgrade is approved.
 
+### Anywhere under a place
+
+A type with an `owner` says where each of its records is kept, in a field (`owned_by` unless the type names it). In the
+condition of a widget of records, and in a board's quick filters, that field may be asked `under` a place (core contract 1.122):
+
+| Condition | The records kept |
+|---|---|
+| `record.owned_by == 'WEB-1'` | in that place itself |
+| `record.owned_by under 'WEB-1'` | in that place, or in anything kept in it, at any depth |
+| `record.owned_by under of` | anywhere under the record the view is of |
+| `not record.owned_by under 'WEB-1'` | everywhere else |
+
+A widget of records of any type says `record.place` for that field. The place is named by its key, its title or its
+address (`Project/7f3a`), and a list of them (`under ['WEB-1', 'WEB-2']`) is any of them. The view editor offers the choice
+"is anywhere under", with a box that finds the place by its name or its key.
+
+The places are looked up for each reader, through what they may open: a record in a place that is closed to them, or
+that was deleted, is not found through it. When the place isn't there, or isn't open to them, the widget says "the place it
+asks for isn't there, or isn't open to you" in place of its rows and its number, whichever of the two it is. A widget goes
+through at most 20,000 places. Past that it says so.
+
+`under` is refused in a type's check, a workflow's condition, a history chart, a section's condition and a timeline's
+`progress`. Those read one record, or a record as it was on a day, and not what lies around it.
+
 ### `me` in a view's condition
 
 In a view's `where`, `me` is the member looking at it, as their id, so one view is each reader's own:
@@ -2782,6 +2880,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `UNREAD = {"action id": {"params": ["text"], "words": "..."}}` | the actions an automation may use with `"unread": true`: they send an agent's words as they are, to the one place the record names, with no person reading them first. `params` are the only parameters the action takes there, `words` what it does, in a sentence. Listed to the owners who approve a workflow that uses one, to those who review a module that has one before they sign, and at install and upgrade. Written as a literal table in pack.py (see below). A module's code only: an overlay's scripts bring none |
 | `WRITES = {"id": fn(record) -> {field: value}}` | what a move writes besides the fields it asks for, as code (`"writes": "<id>"` on a transition of the `lifecycle`): given the record as it would be once moved, it returns the fields to write in the move's own write. It takes `hub`, `ref`, `today` and `record_type` when it names them; not loaded, it refuses the move |
 | `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (a `check` of a transition with `"code": "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
+| `GATES = {"id": fn(record, settings) -> True \| words}` | what a gate that is code asks (a `gates/<id>.json` with `"code": "<id>"`, [workflows.md](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)): given the record (its fields, by name) and what the edge says of the gate's settings, it returns `True` when it holds, else the words of the refusal, or nothing for the gate's own `message`. It takes `hub`, `ref`, `today`, `record_type` and, for a gate about a person, `member` when it names them; it reads, never writes. One not loaded refuses the move |
 | `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
 | `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, in batches (`Hub.run_pack_upgrades`). It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 

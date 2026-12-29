@@ -287,8 +287,10 @@ left to fill, or (for a Word file) Collabora is not set up: the start is refused
 1. **Its fields are read** from the file each time the form is shown (the provider `dms-document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file. A workbook is read the same way: one form field for each `fill_` name of a single cell (titled by the
    name in words, with where the cell is, the words beside it and the sheet's own input message), and its cells are written by Nova
-   itself (no Collabora). A `fill_` name that is a table of rows is not asked: it is said, and written in the office editor. A cell
-   marked {REQUIRES INPUT} is asked like an empty one, and its red goes when it is given words. A number or date cell refuses words
+   itself (no Collabora). A number given as text is written as a number in a cell of the General format, as a spreadsheet does
+   when it is typed, so a total counts it (version 93); it stays text in a cell of the Text format, with a leading zero (a
+   code), with more than 15 digits, or with anything but digits, a sign and one decimal point. A `fill_` name that is a table of rows is not asked: it is said, and written in the office editor. A cell
+   marked {REQUIRES INPUT}, in the cell or in the note on it, is asked like an empty one, and its red goes when it is given words. A number or date cell refuses words
    that are not one, in the dialog.
 2. **The values are supplied**: a document author, or an agent in the document authors' group and the skill
    `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds in its box (and, for a value Nova filled when the package was made, where it came
@@ -296,7 +298,7 @@ left to fill, or (for a Word file) Collabora is not set up: the start is refused
    before anything starts: it is written in on its page.
 3. **The draft is filled in place** (`dms.fill-document`): Collabora writes each field, the draft's file is replaced by the
    filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft). A field given
-   `""` keeps what it has.
+   `""` keeps what it has. A workbook is then calculated once, and the result names any error value (below, version 94).
 
 `dms.fill-document` may also be called from any workflow's edge, with `document` (the draft; the run's record when not given)
 and `values` (a JSON object keyed by tag; a tag left out stays as it is), or `answer` (`{{<task>}}`, the answer of a task
@@ -427,12 +429,32 @@ stopped by it.
   its key and title, and each such field's key, title and state (empty, guidance, marked).
 - **`dms.fill-package`** (`package`, `values`, `mark`, `said`): fills the package's draft documents from one map of values. A
   field already filled is never written over. With `mark`, every field still unfilled after holds `{REQUIRES INPUT}` in red:
-  a run coloured FF0000 in Word (the guidance look is taken off), a copy of the cell's style with a red font in Excel. A value
+  a run coloured FF0000 in Word (the guidance look is taken off), a copy of the cell's style with a red font in Excel, where a
+  cell that is calculated with has its mark in a note instead (below). A value
   written later into a marked field takes the red off (here, and in **Fill in its fields**). `said` leads what each document's
   history says it filled ("Filled by the analyst agent"); the history lists what was marked too.
 
 **Fill in its fields** counts a marked field as still to fill, so the button is offered for a document that holds a mark.
 Typing over a mark in the office editor fills the field, but the words keep the red until the person changes their colour.
+
+**A marked workbook still calculates (version 94).** `{REQUIRES INPUT}` in a cell turns every formula that reads the cell into
+`#VALUE!`, the grand total with it. So a cell that takes a number or a date, and any cell a formula of the workbook reads, is left
+empty when it is marked, and the totals add up what is there:
+
+- **The note on the cell** is Nova's, whoever fills, and begins with `{REQUIRES INPUT}` and the question: the field's title and the sheet's own input message, else the words beside or above
+  the cell. A note the template already has there is kept, below that line, and so is the comment of whoever fills. A cell whose note cannot be written holds the mark itself.
+- **The cell is red while it is empty**, by a rule of the sheet (conditional formatting), so a value typed there has the template's own look.
+- **It counts as before**: such a field is marked, wherever fields left to fill are counted, listed or refused (`dms.package-filled`), and a reviewer agent reads
+  the mark where the cell is. Once the cell has a value it is filled, whatever its note still says: Nova takes the line out when it writes the value; a person who types one deletes the note, or leaves it.
+- **What reads a cell** is found in the formulas (`lib/xlsx_formulas.py`): a cell, a range, whole columns or rows, another sheet, a defined name, a table, a shared formula. A
+  cell reached only through `INDIRECT` or `OFFSET` is not found: words marked there hold the mark, and the check below names the error.
+- A cell marked before version 94 keeps its mark until it is filled.
+
+**A filled workbook is calculated once (version 94).** After `dms.fill-package` or `dms.fill-document` (and the SBIR module's fill, and its changes after a score) has written a workbook with formulas, the
+office editor calculates a copy of it, and the result says `checked` and `errors`: each formula that shows an error value, by its sheet and
+the words beside it ("Summary, Total price: #VALUE!"), at most 12 of them, and `more`, how many others there are. The summary names them too. It is reported and stops nothing. When the office editor is
+not set up or does not answer in time, the fill has still succeeded, and the summary says the workbook could not be checked. The workbooks of one fill have 20 seconds
+together: each has what the ones before it left, and one that is not reached could not be checked. The copy is not kept.
 
 ## A document intentionally left blank (version 84)
 
@@ -643,8 +665,8 @@ comments are one new version, made also when a call only adds comments, and the 
   rows, takes none. Each comment can be answered in Collabora as any other. A comment is known by its author, its date to the
   second and what it replies to, so each new one is dated a second of its own: the time of the fill and on from there, past
   every second that member already has a comment at in the file. A reply therefore lands under the one it answers.
-- **Excel**: a note on the field's cell (a range's first cell), made by Nova as Excel's classic note. A cell has one note: a cell
-  that has one already is passed over for the note's next field, and two notes of one call on one cell are one. Every `@` is
+- **Excel**: a note on the field's cell (a range's first cell), made by Nova as Excel's classic note. A cell has one note: one that
+  holds only Nova's own mark (version 94) takes these words below it, and their writer's name; a cell with any other is passed over for the note's next field, and two notes of one call on one cell are one. Every `@` is
   taken out of a note, since a typed `@name` in a workbook mentions that person.
 - **PowerPoint**: none.
 - A note about more than one field ends `Also: <title>, <title>` (at most 12, then `and N more`). A comment is at most 5,000
