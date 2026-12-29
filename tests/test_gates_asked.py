@@ -466,6 +466,7 @@ WRITES = {
     ("nova/records.py", "LocalRecordStore.give_keys"): "its key",
     ("nova/records.py", "LocalRecordStore.update"): "what every write here goes through: its callers are in this list",
     ("nova/records.py", "LocalRecordStore.place"): "where a record is kept, not its state",
+    ("nova/hub.py", "Hub._write_listed"): "its place in a list and the section it is in, a reference: never its state",
     ("nova/records.py", "LocalRecordStore.assign"): "who has it, not its state",
     ("nova/records.py", "LocalRecordStore.report"): "who asked for it, not its state",
     ("nova/reporters.py", "ReportersMixin._reporters_ready"): "who asked for an older record, not its state",
