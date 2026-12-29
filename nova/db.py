@@ -124,9 +124,12 @@ SHAPES = {
     "signin_failures": ("member, or the portal's key", "member count first_at locked_until"),
     # definitions under change control: one document per version. was: on a version an overlay handed over to a module
     # (nova/handover.py), what it was before: its id and its text as approved, where it was renamed, and whose it was. together: on a version
-    # proposed with others, of whatever kind, the id they all share (``Hub.propose_together``): approved, declined and withdrawn as one
+    # proposed with others, of whatever kind, the id they all share (``Hub.propose_together``): approved, declined and withdrawn as one.
+    # based_on: the version whose text it carries on. kept_at, begun_on, drafted_at: on a draft (``nova/definition_drafts.py``), when it was
+    # last kept and the version in force then; and on one that was sent, when it was begun
     "workflow_versions": ('"workflow_id@version"', "workflow_id version status source author note created_at "
-                                                   "approved_by approved_at module based_on replaced_by together was"),
+                                                   "approved_by approved_at module based_on replaced_by together was "
+                                                   "kept_at begun_on drafted_at"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "

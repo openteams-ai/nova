@@ -78,14 +78,15 @@ def is_definition_type(rt) -> bool:
 
 def standing(versions: list[dict]) -> dict:
     """Where a definition stands, as its versions say (each ``version``, ``status`` and ``module``): in review while one waits for
-    approval, though the one in force counts until then; in force; retired; or a draft, when what was proposed was withdrawn or declined
-    and nothing ever came into force. ``shown``: the version it is named from."""
+    approval, though the one in force counts until then; in force; retired; or a draft, when somebody is still writing it, or what was
+    proposed was withdrawn or declined, and nothing ever came into force. ``shown``: the version it is named from, which is one that is
+    still being written only when there is no other."""
     rows = sorted(versions, key=lambda r: r["version"])
     last = {r["status"]: r["version"] for r in rows}
     active, waits = last.get("active"), last.get("proposed")
     return {"status": REVIEW if waits else IN_FORCE if active else RETIRED if "retired" in last else DRAFT,
             "version": active, "proposed": waits, "module": rows[0].get("module") or "",
-            "shown": active or rows[-1]["version"]}
+            "shown": active or ([r for r in rows if r["status"] != "draft"] or rows)[-1]["version"]}
 
 
 def called(kind: str, did: str, source: str) -> dict:
@@ -284,7 +285,7 @@ class DefinitionRecordsMixin:
         return out
 
     # ------------------------------------------------------------------ its history
-    ACTS = {"proposed": "Proposed", "approved": "Approved", "installed": "Installed", "upgraded": "Upgraded", "extended": "Added to by a module",
+    ACTS = {"drafted": "Draft begun", "draft_dropped": "Draft dropped", "proposed": "Proposed", "approved": "Approved", "installed": "Installed", "upgraded": "Upgraded", "extended": "Added to by a module",
             "unextended": "A module's additions taken out", "overridden": "Replaced by the organization's own", "remarked": "Remarks changed",
             "renamed": "Renamed", "handed_over": "Handed over to a module", "withdrawn": "Withdrawn or declined", "joined": "Put together with other changes", "retired": "Retired",
             "retire_proposed": "Asked to retire", "retire_withdrawn": "Stays in force"}

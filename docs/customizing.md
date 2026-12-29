@@ -34,6 +34,11 @@ Two things hold at every level:
   The workflow editor offers this too: when the record type does not name the workflow, so that its records would not
   follow it, the editor says so and has **Propose both**, which changes the type to name it. If the type names another
   workflow, the editor says that only new records follow this one: those made before keep the other, and its open work goes on.
+  A change to a workflow may also be kept as a **draft** while somebody writes it: **Keep as a draft** in the workflow editor, also while it
+  has mistakes. A draft runs nowhere, and nobody is asked about it. Its author carries it on, sends it for review from the workflow's page
+  (it is checked then, and waits for a second policy owner under the same version number) or drops it. Each draft is one person's; somebody else
+  begins their own from it, and then neither of the two approves it. When another version comes into force meanwhile, the draft isn't sent until its author has seen that one and
+  kept the draft again, so nothing approved is quietly undone. Workflows are the first kind with drafts.
 - **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for
   its owner, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
