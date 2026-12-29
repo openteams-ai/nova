@@ -3970,7 +3970,8 @@ class RecordPages:
         rail: list = []
         notes: list[str] = []  # what it is, as it stands: under the workflow strip, where it is read first
         graphs = self._graph_panels(me, rt, rec, ref) if rt.graphs and not (gone and gone.get("whole")) else ""
-        if locked and not editing and schema.sealed(rt, st):
+        final = locked and schema.sealed(rt, st)
+        if final and not editing:
             reverse = (f' <a class="btn secondary" href="/records/{e(rtype)}/new?{e(rt.reverses["field"])}='
                        f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
                        if rt.reverses and rt.is_final(st) and self._may_create(me, rtype) else "")
@@ -3980,7 +3981,7 @@ class RecordPages:
                                                             else "")
                             if rt.is_final(st) else "closing a period: a signed move reopens it.")
                          + f'{reverse}</p></div>')
-        elif locked and not editing:  # what really changes it: a move that reopens it, not one that only moves it on
+        elif locked and not editing and held is None:  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
             notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
                          f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}</p></div>')  # the status's words
@@ -3999,7 +4000,9 @@ class RecordPages:
                          f'it stays here to read, with its history and signatures, and can no longer be changed. A policy '
                          f'owner can install the module again.</p></div>')
         said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
-        if held is not None and not locked and not editing:   # one banner, in the words of its own lock: what it offers, it would refuse
+        # one banner, in the words of the package's lock: what it offers, it would refuse. It is said of a record its own state locks too:
+        # the move that reopens the record waits until the package is changed
+        if held is not None and not final and not editing:
             said = hub.package_lock_words(held)
         if said:
             notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')

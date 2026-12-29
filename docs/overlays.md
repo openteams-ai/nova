@@ -1925,7 +1925,7 @@ The state names are the type's own; any lifecycle works, and the check is that e
 
 A package that is only a pattern to make others from sets `"pattern": true` (contract 1.36): what it holds is its own content, so the
 list of its contents' types (`/records/<Type>`) and the views that list those records leave it out; the package's own page, its
-Holds list and search still show it.
+Holds list and search still show it. A workflow the clock starts for each record of a type (`for_each`) leaves it out too (contract 1.168).
 
 | Hold | What may be written below it |
 |---|---|
@@ -1936,12 +1936,20 @@ Holds list and search still show it.
 
 Adding, changing, moving in, moving out (of the package) are all writes below it, and are refused in words that name the package,
 its state and who holds it (the assignee of the open work of a run about it, else its owner). While a package governs
-(any hold but `let_go`), the workflows of the records below it are suspended (none starts or is picked up), their own state is
+(any hold but `let_go`, and but an editable state it names in `own_workflows`, below), the workflows of the records below it are suspended (none starts or is picked up), their own state is
 moved only by the package's run (never by hand), and a record with work open of its own does not move into it. When the
 package is let go each of them is picked up again where it stands; when it goes back to a state that governs (a revision of a
 released package: `released` back to `drafting`), the work open on them is stopped and the holds apply again. A package may not
 move into a locked, frozen or let-go state while work is open below it (a run about a record below it that is not that record's own
 workflow); the refusal names each.
+
+**Each record by itself while the package is made** (contract 1.168). A package may name some of its editable states in `own_workflows`
+(`"own_workflows": ["drafting"]`). In one of them what is below follows its own workflows, as it does when the package let go: each record
+is worked on, sent, approved and moved by itself, and records are still added, changed and taken out. When the package moves on to a state
+that governs, the work open on each stops, and the record stays in the state it is in; back again, each is taken up from there. With the
+gate `under-finished` on the package's approval ([workflows.md](workflows.md)), the package goes on only once every record in it is
+finished. A kind of a package keeps its parent's holds and may say `own_workflows` alone of its own, `[]` for none, as one does whose own
+workflow moves its records together.
 
 One signature (`signed`, a meaning the type carries) covers a manifest of everything below: each record with the version it had
 and its hash, without where it is in its lifecycle. A change, an addition or a removal below it leaves the signature not current,

@@ -11619,8 +11619,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
         """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the
         package holds it: ``locked``, unless by a run about the package itself (its own workflow: a release step), and
-        ``frozen``, by no one; a pack upgrade is let through either way. While the package governs (any hold but
-        ``let_go``), nothing new is added to a package that let go (released: ``package_closed_words``), the contents' own
+        ``frozen``, by no one; a pack upgrade is let through either way. Nothing new is added to a package that let go
+        (released: ``package_closed_words``). While the package governs (``package_governs``), the contents' own
         state is moved only by the package's run, never by hand (but to a state its lifecycle
         puts aside, ``gone``, by a person while the package is editable), and a record with a run
         open of its own does not move into one. A package is never made inside another. A part a record covers keeps
@@ -11827,27 +11827,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"workflow": wid, "error": f"picking it up after its package let go: {exc}"})
 
     def _package_follows(self, member: dict, rt, ref: str, before: dict, rec: dict, was, now, cause: int | None) -> None:
-        """What a write changed about who governs what, once it is made. A package that moved to or from a state that lets
-        go: its records' own workflows start again where they stand (``_package_picks_up``), or, going back to a
-        state that governs again (revised), their open runs are stopped, the work suspended. A record moved out of a
-        governing package into none, or into one that has let go, is picked up the same way."""
+        """What a write changed about who governs what, once it is made. A package that moved to or from a state in which it
+        governs (``package_governs``): its records' own workflows start again where they stand (``_package_picks_up``) when it
+        no longer does (let go, or opened to be worked on), or, when it does again (sent for review), their open runs are
+        stopped, the work suspended, and each record stays where it is. A record moved out of a governing package into none,
+        or into one that does not govern, is picked up the same way."""
         if rt.package:
             old = schema.first(before, rt.lifecycle["path"])
             new = schema.first(rec, rt.lifecycle["path"])
             if old == new:
                 return
-            h_old, h_new = self.package_hold(rt, old), self.package_hold(rt, new)
-            if h_old == h_new:
+            did, does = self.package_governs(rt, old), self.package_governs(rt, new)
+            if did == does:
                 return
             for c in self.package_contents(ref):
-                if h_new == "let_go":
+                if not does:
                     self._package_picks_up(member, c, cause)
-                elif h_old == "let_go":
-                    crt = self.record_type_for_reading(c.split("/", 1)[0])
-                    for run in self.db.runs.find({"record": c, "status": "running"}, fields=["id", "workflow_id"]):
-                        if crt is not None and run["workflow_id"] in self.own_workflows(crt):
-                            self.engine.stop(member, run["id"], f"{self.key_of(ref) or ref} is being worked on again: "
-                                             f"the work on it waits until it is let go", cause)
+                    continue
+                crt = self.record_type_for_reading(c.split("/", 1)[0])
+                for run in self.db.runs.find({"record": c, "status": "running"}, fields=["id", "workflow_id"]):
+                    if crt is not None and run["workflow_id"] in self.own_workflows(crt):
+                        self.engine.stop(member, run["id"], f"{self.key_of(ref) or ref} is {schema.mid_sentence(rt.state_label(new))}: "
+                                         f"the work on what it holds waits while it is", cause)
             return
         was_in, now_in = was and was.governs, now and now.governs
         if was_in and not now_in:

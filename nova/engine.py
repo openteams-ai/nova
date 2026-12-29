@@ -8058,7 +8058,8 @@ class Engine:
             actor = self.automation_actor_for(wf)
             seq = hub.track.append(actor, "schedule.fired", f"workflow:{wf.id}", data={"slot": slot})
             if wf.for_each:
-                for rec in hub.without_gone(hub.records.search(hub.family(wf.for_each), limit=None)):
+                # nor what a pattern holds: it is not among the records in use, so no clock asks anything of it
+                for rec in hub.without_gone(hub.without_patterns(hub.records.search(hub.family(wf.for_each), limit=None))):
                     if wf.where and not expr.holds(wf.where, {**self.where_context(rec), "run": {"today": now.date().isoformat()}}):
                         continue
                     if hub.runs_instead(hub.record_type(rec["resourceType"]), wf.id):
