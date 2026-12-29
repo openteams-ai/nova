@@ -10,6 +10,7 @@ import html
 from .. import definitions, remarks
 from ..hub import Conflict, Denied, Invalid, NotFound
 from ..view_records import is_view_type
+from .records_pages import Download, multipart
 
 e = html.escape
 
@@ -19,6 +20,8 @@ class ViewPages:
 
     def view_routes(self, R):   # before the definitions' own
         R("POST", r"/define/views/(?P<vid>[\w-]+)/(?P<ver>\d{1,9})/(?P<verb>back|take|drop)", self.post_view_version)
+        R("GET", r"/define/views/(?P<vid>[\w-]+)/file", self.page_view_file)
+        R("POST", r"/define/views/from-file", self.post_view_file)
 
     def _view_here(self, me, vid: str):
         """The view as it is now, for whoever may see it. NotFound for none, and in the same words for one of a space they may not open."""
@@ -54,7 +57,43 @@ class ViewPages:
         change = f' <a class="btn" href="/define/views/{e(v.id)}/edit">Change this view</a>' if self.may_change_view(me, v) else ""
         n = len(v.widgets)
         return (f'<div class="flash info view-note"><p>It has {n} widget{"" if n == 1 else "s"}, worked out for whoever opens it. '
-                f'{open_it}{change}</p></div>')
+                f'{open_it}{change} {self.view_file_link(v.id) if self.hub._view_row(v.id) else ""}</p></div>')
+
+    @staticmethod
+    def view_file_link(vid: str) -> str:
+        return f'<a class="btn subtle" href="/define/views/{e(vid)}/file" download>Save as a file</a>'
+
+    @staticmethod
+    def view_file_form(space: str = "") -> str:
+        """Reading a view's file in, as a new view of ``space`` or of the whole organization."""
+        return ('<form method="post" action="/define/views/from-file" enctype="multipart/form-data" class="inline">'
+                + (f'<input type="hidden" name="space" value="{e(space)}">' if space else "") +
+                '<label class="btn secondary" style="cursor:pointer">From a file '
+                '<input type="file" name="file" accept=".json,application/json" required '
+                'onchange="this.form.submit()" style="width:0;height:0;opacity:0;position:absolute"></label>'
+                '<noscript><button class="secondary">Read it in</button></noscript></form>')
+
+    def page_view_file(self, req, vid):
+        """The view as a file a module or an overlay may ship (``nova/view_files.py``)."""
+        body = self.hub.view_file(req["me"], vid).encode("utf-8")
+        return Download(({"Content-Type": "application/json; charset=utf-8", "Content-Disposition": f'attachment; filename="{vid}.json"',
+                          "Content-Security-Policy": "default-src 'none'; sandbox"}, body))
+
+    def post_view_file(self, req):
+        form = multipart(req)
+        f = form.get("file")
+        if not isinstance(f, tuple) or not f[2]:
+            raise Invalid("Choose a view's file, a .json.")
+        try:
+            text = f[2].decode("utf-8")
+        except UnicodeDecodeError:
+            raise Invalid("the file could not be read as a view", ["it is not a text file"]) from None
+        out = self.hub.read_view(req["me"], text, space=str(form.get("space") or "") or None, name=str(f[0] or "")[:200])
+        raise self._redirect(self.view_href(out["view_id"], out["ref"]))
+
+    def view_href(self, vid: str, ref: str) -> str:
+        """Where a view just saved is seen: its page, or its record's while nobody sees it yet."""
+        return f"/views/{vid}" if self.hub._view_row(vid) else self.record_href(ref)
 
     def older_versions(self, rt, ref: str) -> str:
         """Under a view's history: its versions from before views were records, each approved then. Nothing for any other record."""
@@ -103,6 +142,7 @@ class ViewPages:
             out.append(self.not_used_section(req, "view", vid))
         buttons = (f'<a class="btn" href="/views/{e(vid)}">Open the view</a>' if now else "") \
             + (f'<a class="btn" href="/define/views/{e(vid)}/edit">Change this view</a>' if may and now else "") \
+            + (self.view_file_link(vid) if now else "") \
             + (f'<a class="btn subtle" href="{e(self.record_href(ref))}">Comments and history</a>' if ref else "")
         return self.layout(req, now.title if now else vid, "".join(out), crumbs=[("/define/views", "Views")], actions=buttons)
 
@@ -142,7 +182,7 @@ class ViewPages:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 422
             raise Rendered(code, again(req, did if did and (self.hub.view_as_written(did) or self.hub.view(did)) else None, source=source, note=note,
                                        problems=getattr(exc, "problems", None) or [str(exc)])) from None
-        raise self._redirect(f"/views/{out['view_id']}" if self.hub._view_row(out["view_id"]) else self.record_href(out["ref"]))
+        raise self._redirect(self.view_href(out["view_id"], out["ref"]))
 
     def view_version_field(self, did: str | None) -> str:
         """The version an editor was opened on: when somebody saved the view since, nothing is saved over it."""

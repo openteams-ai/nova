@@ -68,6 +68,8 @@ FUNCTIONS = {
     ("nova/deletion.py", "_back_in_indexes"): "puts the links of a record being restored back in the index; nothing is returned",
     ("nova/deletion.py", "_deleted_follow_scope"): "writes the scope column of deleted records whose owner changed scope, so that reach goes on "
                                                    "holding for them; nothing is returned",
+    ("nova/view_files.py", "free_view_id"): "whether a view has the id a new one would take: the new one gets the next free one, and "
+                                            "nothing of the other is said",
     ("nova/seed_owner.py", "_hand_records"): "part of a seed's load, by the installer, before anyone can sign in: puts the new owner where a "
                                              "switched-off person was named; only the refs of what it changed come back",
     ("nova/seed_owner.py", "_hand_assigned"): "part of the same load: the records of a switched-off person are the new owner's; only how many",
