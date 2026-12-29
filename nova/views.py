@@ -2003,11 +2003,14 @@ def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, k
 
 def _column_list(hub, member: dict, w: dict, ctx: dict, groups: dict, key):
     """What gives the address of the list of all a board's column holds (``board_rest.link``; None: no list says it),
-    asked only of a column that draws fewer: ``(its states, its lane or None, whether it is Other)``."""
+    asked only of a column that draws fewer: ``(its states, its lane or None, whether it is Other)``. A record is in the
+    lane it is drawn in (``_grouped``); a column or a lane "Not shown" has no list."""
     def address(states: list, lane: str | None = None, others: bool = False) -> str | None:
         from . import board_rest
-        rows = [r for s in states for r in groups.get(s, [])
-                if lane is None or str(_value(r, w["lanes"]) or "none") == lane]
+        rows = [r for s in states for r in groups.get(s, [])]
+        if lane is not None:
+            in_lane = _grouped(hub, member, w, w["lanes"], rows)
+            rows = [r for r in rows if in_lane(r) == lane]
         return board_rest.link(hub, member, w, ctx, rows, column=states, lane=None if lane is None else [lane],
                                places=key, others=others)
     return address
