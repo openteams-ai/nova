@@ -578,8 +578,8 @@ page; `docs/overlays.md`). These ship in `modules/`:
     the module when it is installed by itself ([docs/sbir.md](docs/sbir.md)).
 
 Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Document", "Space"]` in
-`"module"`, or in `"organization"`). These are the record types people work in most, listed in the sidebar and first in
-Start work, which offers after them the other types a person may make and finds in the sidebar (not a drawing, say, which is made for
+`"module"`, or in `"organization"`). These are the record types people work in most, first in
+Start work, which offers after them the other types a person may make and has a list of (not a drawing, say, which is made for
 its picture). An entry `"start:<workflow>"` puts that workflow on the top bar as a button.
 
 These core rules are there for any module to use:

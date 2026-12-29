@@ -24,8 +24,8 @@ a space or a folder (required) and its `parent` is a folder. Folders nest. A
 folder is a kind of the core's `Folder` (a page that holds pages and has no text of its own, `nova/base/Folder.json`): it has
 no review and no signature, and its page lists the folders and documents it holds. Whoever the organization's lists name makes and renames
 spaces (their own scheme, `spaces`); whoever may write controlled documents makes
-folders. Moving a document or a folder is a write like any other, on the track. The column beside a document, a folder or a space lists the spaces and the open space's folders and documents. The sidebar has one entry, Spaces
-(the Documents board stays under Views). The upgrade `dms-13-spaces` moves each document that was not in one into the space
+folders. Moving a document or a folder is a write like any other, on the track. The left panel lists the spaces, and under the open one its folders and documents
+([Spaces](spaces.md#what-the-left-panel-lists-inside-a-space)). The upgrade `dms-13-spaces` moves each document that was not in one into the space
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.
 
 A **document number** is unique among all controlled documents, of any kind (`"unique": [["number"]]` on `Document`): a second

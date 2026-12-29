@@ -4,8 +4,8 @@ A space is the level above everything an organization keeps: a project, a depart
 organization has them, because the base organization requires the module (`"requires": ["spaces"]` in `base/base.json`). The module
 needs only the core. Of what a space holds it brings one thing, pictures; the rest is other modules' to say.
 
-A `Space` (key `SPACE`) has a name and what it is for. The sidebar's entry **Spaces** opens as an
-outline: every space folded, each opening to what it holds, to the bottom.
+A `Space` (key `SPACE`) has a name and what it is for. The left panel lists the spaces, each opening
+where it stands ([What the left panel lists](#what-the-left-panel-lists-inside-a-space)); its heading **Spaces** opens them all as an outline.
 
 The module names no groups. It declares one **scheme**, `spaces`; the organization's lists (`access`,
 [Overlays and modules](overlays.md#groups-schemes-and-access)) say who may view, create, edit, delete and move a space and its pictures.
@@ -151,6 +151,16 @@ Code that makes a space (an action, an upgrade, a script) gives it the standard 
 
 ### What the left panel lists inside a space
 
+The left panel has **Your work** at the top, then the spaces: Setup, the others by name (the first 25, and the way to all of them), and
+**Not in a space**, for the types whose records no space holds. A line opens where it stands, the panel is open to what the page shows and marks it, and a page
+about something in a space has no second column beside it. Inside a space:
+
+* the sections its screen specification says, in that order;
+* **Your saved filters**, last: the lists of what is in this space that the reader filtered and saved. One saved on the list of everything is on that list.
+
+A view of the whole organization is of no space: Setup lists those, and whoever wants one at hand pins it. Board, All work and Schedule cross
+all spaces: they are the tabs of Your work. A space lists the first 50 of what is kept in one place, and then says that there is more.
+
 A screen specification has a table, **Left panel**: a row for each section, from top to bottom (core contract 1.256).
 
 | Shows | In the panel |
@@ -173,8 +183,8 @@ A screen specification has a table, **Left panel**: a row for each section, from
 
 ## Pictures of what a space holds
 
-A `SpacePicture` (key `PIC`) is a chart or a drawing of what is kept in a space, in the outline beside the rest of it; the sidebar has no list
-of them. A space offers **New picture**, a form, and **Draw a picture…**, where you say in words what you want to see. How either works,
+A `SpacePicture` (key `PIC`) is a chart or a drawing of what is kept in a space, in the outline beside the rest of it; no list of its own
+is in the left panel. A space offers **New picture**, a form, and **Draw a picture…**, where you say in words what you want to see. How either works,
 and who approves the code of a drawing, is in
 [Customizing Nova](customizing.md#a-picture-of-your-data-and-the-drawing-it-is-drawn-with).
 

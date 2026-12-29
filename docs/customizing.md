@@ -246,7 +246,7 @@ Useful `organization` settings:
 | `search_seconds` | the longest one advanced search may take, in seconds, from 1 to 30 (2 when it is not set); Settings > Organization, "Advanced search" |
 | `ask_to_join` | `true`: where a gateway signs people in (Tapas), someone new waits on the Team page until a member admin adds them. Not set: whoever can open Nova is a member from their first visit; Settings > Organization, "Ask before joining" |
 | `sign_in_groups` | where a gateway signs people in: what each group they are in there gives here, `{"<group there>": ["<group here>"]}`. An overlay may bring it; Settings > Groups from signing in proposes the organization's own, which replaces it (`docs/tapas.md`, "Signing in") |
-| `shortcuts` | record types listed first in the sidebar; `"start:<workflow>"` puts a workflow on the top bar |
+| `shortcuts` | record types that **Start work** offers first; `"start:<workflow>"` puts a workflow on the top bar |
 | `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give legal advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
 | `organization.outbox.<channel>` | how long a queued message may wait before someone is asked to deliver it by hand |
 | `organization.<module>` | what a module the organization runs does for it; see the module's own settings |
@@ -1085,12 +1085,12 @@ A view is a record of the type View, which Nova makes in every organization, and
 compared and put back, and a module's newer text is offered on the page of one that was changed here, with what differs in the
 widgets. Its id is its address (`/views/<id>`): one made without an id, by a tool or the API, has one of its title.
 
-- **Whose it is.** A view belongs to a space, or to none: then it is the whole organization's, in the sidebar (`nav`) or a tab on
+- **Whose it is.** A view belongs to a space, or to none: then it is the whole organization's, listed in Setup and in the left panel of whoever pins it, or a tab on
   every record of a type (`of`). It can belong to one space only. The editor of a space's view offers the types that can be kept
   there.
 - **Who sees it.** One of a space: whoever may open that space. One of the whole organization: everyone. Either may have a
   [limit](#who-may-see-or-change-one-record-a-limit) on who may see it, as any record may. To anyone else there is no such view: not in the
-  sidebar, among the tabs, in a list or a search, or for a chat, and its address, its record's page, whatever is asked of it and the API
+  left panel, among the tabs, in a list or a search, or for a chat, and its address, its record's page, whatever is asked of it and the API
   answer as if there were none, since its id could be guessed from its title. (A record with a random id says that they may not open it, and
   whom to ask.) A view gives nobody access: what it shows is worked out for
   whoever opens it, from the records they may read.
@@ -1185,8 +1185,8 @@ the database (`nova/listing.py`, over `views_query.Where`). This is not a query 
 
 A member keeps up to 20 of these lists as **saved filters** (their own, kept in `members.prefs.filters`): **Save filter**
 on a filtered list, then **Your saved filters** (`/me/filters`) to rename or delete one. A saved filter belongs to the
-list it was saved on: it is shown under *Saved filters* in the sidebar while they are in that type's pages (not on another
-type's list, nor on the list of the type above or under it), and while they may read its type; one on a type they may not read is refused when saved.
+list it was saved on: one saved on the list of what a space holds is under *Your saved filters* in that space in the left panel, any other is
+beside **Saved** on its list (not on another type's, nor on that of the type above or under it), while they may read its type and open the space; one on a type they may not read is refused when saved.
 
 ### Advanced search
 
@@ -1488,7 +1488,7 @@ requires the module names its groups and lists them:
 Until the overlay lists a group, nobody may do what that list is for, and Nova says so in plain words.
 
 Here `requires` lists the modules this one builds on (`"dms>=24"` also names the least version; its types may extend only
-the core's, its own and those of the modules it requires), and `shortcuts` are listed in the sidebar. A later version that
+the core's, its own and those of the modules it requires), and `shortcuts` are what **Start work** offers first. A later version that
 drops a workflow lists it in `"replaces"` (for example `"replaces": ["visitors-old-flow"]`), so an upgrade stops the runs of the
 workflow it no longer has.
 

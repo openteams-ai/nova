@@ -378,16 +378,16 @@ What the lines say:
 - `"connectors": ["mailbox"]` (not in this one) attaches a connector.
 - `escalation_role` is the group that gets items no one else can take. It is not the people who already hold the work: escalating to them would reach no one new.
 - A subject's `type` is the record type, the overlay's own (`types/Client.json` here) or a module's; a run's `record` points at one. `path` is its web
-  pages: `/clients`, `/clients/<id>`, and its parts under it. `icon` is its mark in the sidebar: `people`, `records`,
+  pages: `/clients`, `/clients/<id>`, and its parts under it. `icon` is its mark: `people`, `records`,
   `list`, `board`, `team` or `module`. `registered_event` is emitted when someone registers one (a workflow can listen
   for it), `""` for none; `register_label` is the box on the register form that emits it; `search_hint` is what its
   list says it can be found by.
 - An organization whose work is about more than one kind of thing adds an object to `subjects` for each (`{"type":
-  "Matter", "path": "matters"}`). Each has its own list, register form and file page, and its own entry in the sidebar.
+  "Matter", "path": "matters"}`). Each has its own list, register form and file page, and is under **Not in a space** in the left panel.
   The top bar searches the first. A path may not be an address the hub serves itself (records, team, settings and so on).
 - `subjects` is one or more, or none: an organization whose work is not about one kind of person or thing (a document library, a company
   that tracks its proposals) leaves it out. It then has no subject pages, no `/<path>` and no "Register" form; its record types
-  are reached through `shortcuts` (a sidebar entry and an "Add" for each: `"shortcuts": ["Agency"]`), `/records` and the
+  are reached through the left panel (in the space that holds them, or under **Not in a space**), `shortcuts` (what **Start work** offers first: `"shortcuts": ["Agency"]`), `/records` and the
   top bar's search, which goes to `/records` and opens a key or lists the records that match. A portal signs in the people the
   work is about, so an organization with no subjects cannot have one yet. A hub that pinned a subject and is upgraded to files
   that name none is shown the change like any other: until it is reviewed and upgraded to, the subject it was put into force
@@ -1474,7 +1474,7 @@ A type says which of its dates a record is due by:
 ```
 
 It is a date or a time. Past it (a date: the end of that day) the record is in the Urgent band of whoever has it, and in the
-sidebar's red count. A type under another inherits it.
+red count beside **Your work**. A type under another inherits it.
 
 ### Who asked for a record: its reporter
 
@@ -3252,7 +3252,7 @@ A `picture` widget shows a [picture of data](customizing.md#a-picture-of-your-da
   pictures too. The editor's button **Keep version 5** holds it still, and **Follow the picture** lets it go again. Such a view shows only
   pictures kept in that space, at any depth, and those the space [lists](spaces.md#in-the-list-of-another-space-too), which still draw
   from the space they are kept in. One that is moved away, or taken out of the list, is gone from it.
-- **Someone who may not open the picture sees no box, title or gap.** A view of nothing else is not in their sidebar or among the
+- **Someone who may not open the picture sees no box, title or gap.** A view of nothing else is not in their left panel or among the
   tabs of a record or a space.
 - **It takes `title` and `grid`, nothing else.** With no `title`, the picture's own is used. Prefer that: the text of a view can be read by
   people who may not open the picture.
@@ -3375,7 +3375,7 @@ asks which one, the address naming it (`?of=Client/…&from=2026-01-01&through=2
 records about that one: those that name it (by its own type or one above it) in their `"rel": "subject"` reference;
 its sign-offs are those on such records. In a `where`, `of` is the record as the reader may read it (`of.name`), and
 `period.from`, `period.through` and `period.before` (the day before it starts) are its days, as text compared with a
-date field. A view of one record shows records and sign-offs, not work items or runs, and it is in no sidebar
+date field. A view of one record shows records and sign-offs, not work items or runs, and it is in no list of views
 (`"nav": true` is refused). Opened for no record, each widget says to open it from one. Its tool (MCP) takes the
 record (`of`) and the days (`from`, `through`).
 
@@ -3476,7 +3476,7 @@ through at most 20,000 places. Past that it says so.
 ### `me` in a view's condition
 
 In a view's `where`, `me` is the member looking at it, as their id, so one view is each reader's own:
-`"where": "record.assignee == me"` (a view with `"nav": true` is in each reader's sidebar). A member field holds that
+`"where": "record.assignee == me"` (one view of the whole organization, which each reader opens on their own work). A member field holds that
 id. `me` has no fields (`me.name` is refused). A type's `check` and a workflow's conditions are refused if they
 say `me`: they are the same for whoever writes the record or whatever starts the run, so no one is reading.
 
