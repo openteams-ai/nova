@@ -864,6 +864,12 @@ The overlay is not changed: what it says by the old names (its access lists, its
 At the end Nova asks again, for every member, what they may do with each type and how many of its records
 they reach. One answer that is not what it was undoes the upgrade, and the refusal names who and what.
 
+**How long it takes** goes by how many records are handed over and how much points at them. Nobody else's change is written meanwhile.
+On a busy test server 10 records of the type took 3 seconds, 100 took 10, and 500 (with 4,000 records under them, and 63 members) took 34.
+MongoDB ends a transaction that is older than its `transactionLifetimeLimitSeconds`, 60 unless the server is told otherwise: then the
+upgrade fails in MongoDB's words ("Transaction ... has been aborted"), and everything is as it was before; that is what 2,000 came to. An
+organization with more than about 500 such records raises that limit on its server for the upgrade, and sets it back after.
+
 Over MCP nothing is lost either: the server of the module that gave the type goes on offering its records, to those a policy owner let
 connect to it and with the tokens they have; a call by a tool's old name (`search_den`) does what the new one (`search_room`) does.
 

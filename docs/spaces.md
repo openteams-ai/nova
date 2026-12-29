@@ -60,6 +60,9 @@ The order, each step approved as any module is (one policy owner reviews, anothe
 3. **The overlay** needs no change. One that says `document-spaces` or `DocumentSpace` is read by the new names; write `spaces` and
    `Space` in its next version.
 
+Step 2 is one transaction: seconds for a hundred spaces, half a minute for 500, and past that it may need a longer limit on the MongoDB
+server ([how long it takes](overlays.md#a-module-gives-one-of-its-types-to-another-module-hand_over-in-modulejson)).
+
 It is refused, and nothing is changed, while a version of one of these definitions or a change to these lists waits for approval, and in
 the other cases [Overlays and modules](overlays.md#a-module-gives-one-of-its-types-to-another-module-hand_over-in-modulejson)
 lists. An overlay that replaced `DocumentSpace` with a text of its own keeps that text, as `Space`, until it takes the module's:
