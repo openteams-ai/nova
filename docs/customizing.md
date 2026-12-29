@@ -872,7 +872,7 @@ its `email` field is narrowed here: write only what changes):
 - The fields of a core base type (`Page`'s title) are listed the same way. A screen, a unique key or a move can name any field
   the type has, inherited ones and the `owned_by` of a type with an `owner` included, and **Add screen** starts the create
   screen with every field a record must have. The ticks say which fields a tab has; **Change their order**, under them, moves one
-  up or down.
+  up or down. A screen whose text names its fields with no tab (`"fields": [...]`) is shown as its first tab, and stays written so.
 - A screen drawn in the builder is that type's own. One that several types use is a definition of its own, under **Screens**:
   the type names it in its text (`"screens": {"create": "case-intake"}`; docs/overlays.md, "Screens"), and the builder says
   which it uses and carries them along.

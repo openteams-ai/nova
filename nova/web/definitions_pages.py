@@ -1125,6 +1125,7 @@ CHECK_FORM = ("when", "must", "message")
 LC_FORM = ("field", "states", "initial", "locked", "terminal", "transition")
 TR_FORM = ("from", "to", "by", "label", "requires")
 SCREEN_FORM = ("id", "on", "tab", "fields", "label")
+TAB_FORM = ("label", "fields")
 
 
 SELF = "."  # how the form's lists of types name the type being written: it has no id yet, or one that may still change
@@ -1373,7 +1374,11 @@ def doc_from_form(f: dict, parent_of=None) -> dict:
             q = f"{p}t.{j}."
             tab: dict = {"label": s(q + "label")} if s(q + "label") else {}
             tab["fields"] = _many(f, q + "fields")
+            for k, v in _json(_one(f, q + "more")).items():
+                tab.setdefault(k, v)
             tabs.append(tab)
+        if tabs and s(p + "own"):
+            sc.update(tabs.pop(0))   # its first tab was written on the screen itself: it stays written there
         if tabs:
             sc["tab"] = tabs
         for k, v in _json(_one(f, p + "more")).items():
@@ -1457,7 +1462,7 @@ def _without_field(doc: dict, name: str) -> None:
             if not t["requires"]:
                 t.pop("requires")
     for sc in doc.get("screen") or []:
-        for tab in sc.get("tab") or []:
+        for tab in [*([sc] if "fields" in sc else []), *(sc.get("tab") or [])]:
             tab["fields"] = [n for n in tab.get("fields") or [] if n != name]
 
 
@@ -1630,8 +1635,13 @@ def apply_op(doc: dict, verb: str, arg: str, parent=None) -> bool:
         if 0 <= i < len(screens):
             screens[i]["tab"] = list(screens[i].get("tab") or []) + [{"fields": []}]
     elif verb == "del-tab":
-        if 0 <= i < len(screens) and len(nums) > 1 and 0 <= nums[1] < len(screens[i].get("tab") or []):
-            screens[i]["tab"].pop(nums[1])
+        if 0 <= i < len(screens) and len(nums) > 1 and 0 <= nums[1] < len(_screen_tabs(screens[i])):
+            own = "fields" in screens[i]   # its first tab is written on the screen itself
+            if own and nums[1] == 0:
+                for k in ("fields", "label"):
+                    screens[i].pop(k, None)
+            else:
+                screens[i]["tab"].pop(nums[1] - own)
     elif verb in ("up-on", "down-on"):  # a field in a tab's order: the screen, the tab, the place it is in
         on = _tab_fields(doc, nums)
         j = nums[2] + (-1 if verb == "up-on" else 1) if on else -1
@@ -1644,8 +1654,8 @@ def apply_op(doc: dict, verb: str, arg: str, parent=None) -> bool:
 
 def _tab_fields(doc: dict, nums: list[int]) -> list:
     """The fields on the tab that a button's numbers name (screen, tab, place); none where there is no such tab."""
-    tabs = _at(_at(doc.get("screen"), nums[0]).get("tab"), nums[1]) if len(nums) == 3 else {}
-    return tabs.get("fields") or []
+    tab = _at(_screen_tabs(_at(doc.get("screen"), nums[0])), nums[1]) if len(nums) == 3 else {}
+    return tab.get("fields") or []
 
 
 def _at(items, i: int) -> dict:
@@ -2400,7 +2410,8 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 + '<div class="fb-grid">' + text(f"{a}-id", p + "id", "Id", sc.get("id", ""),
                                                  help_="Lower case: create, edit, view, or a move's own.") + '</div>'
                 + chips(f"{a}-on", p + "on", "Shown to", [(o, o) for o in schema.OPS], on),
-                f'<input type="hidden" name="{p}tn" value="{len(tabs)}">']
+                f'<input type="hidden" name="{p}tn" value="{len(tabs)}">'
+                + (f'<input type="hidden" name="{p}own" value="1">' if "fields" in sc else "")]
         for j, tab in enumerate(tabs):
             q = f"{p}t.{j}."
             on_it = [str(n) for n in tab.get("fields") or []]
@@ -2408,6 +2419,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                                                          tab.get("label", ""))
                         + chips(f"{a}-t{j}-fields", q + "fields", "Fields on it, in order", screen_opts, on_it)
                         + order(f"{a}-t{j}-o", f"{i}.{j}", on_it, dict(screen_opts))
+                        + more(q + "more", tab, TAB_FORM)
                         + '<div class="actions">' + btn(f"del-tab:{i}.{j}", "Remove tab",
                                                         aria=f"Remove tab {j + 1}") + '</div></div>')
         part.append(more(p + "more", sc, SCREEN_FORM) + '<div class="actions fb-row-actions">'

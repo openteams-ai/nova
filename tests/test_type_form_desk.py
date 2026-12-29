@@ -145,6 +145,23 @@ def test_a_field_is_moved_up_on_a_tab_and_the_text_and_the_screen_follow():
         assert desk.text(controls(desk.press(form, gone))) == made, f"{gone} moves nothing"
 
 
+def test_every_button_of_a_tab_works_on_the_one_a_screen_writes_as_its_own_fields():
+    """Undo: ``_screen_tabs`` in ``_tab_fields``, ``own`` in ``del-tab``, or the screen's own fields in ``_without_field``."""
+    desk = Desk()
+    own, more = {"id": "create", "on": ["create"], "label": "Main", "fields": ["title", "due", "parent"]}, {"label": "More", "fields": ["body"]}
+    says = lambda form, op: desk.text(controls(desk.press(form, op)))["screen"]   # noqa: E731
+    one, two = (controls(desk.show({**ENTRY, "screen": [x]})) for x in (own, {**own, "tab": [more]}))
+    assert says(one, "up-on:0.0.2") == [{**own, "fields": ["title", "parent", "due"]}]
+    assert says(one, "add-tab:0") == [{**own, "tab": [{"fields": []}]}]
+    assert says(controls(desk.press(one, "add-tab:0")), "del-tab:0.1") == [own], "as it was"
+    assert says(two, "del-tab:0.0") == [{"id": "create", "on": ["create"], "tab": [more]}]
+    assert says(two, "del-tab:0.1") == [own] and says(two, "del-tab:0.2") == [{**own, "tab": [more]}]
+    # a field that goes with the type's owner is taken out of the screen too
+    kept_in = {**PLAIN, "owner": ["Yard"], "screen": [{"id": "create", "on": ["create"], "fields": ["title", "owned_by"]}]}
+    desk = Desk(YARD, spaces=["Yard"])
+    assert desk.text(placed(controls(desk.show(kept_in)), "own")) == {**PLAIN, "screen": [{"id": "create", "on": ["create"], "fields": ["title"]}]}
+
+
 # ---- where a type's records are kept (#549, phase 1)
 YARD = {"id": "Yard", "label": "Yard", "plural": "Yards", "key": "YARD", "scheme": "plain", "field": [{"name": "name", "required": True}]}
 PLAIN = {"id": "Chore", "label": "Chore", "plural": "Chores", "key": "CHOR", "scheme": "plain", "field": [{"name": "title", "required": True}]}
