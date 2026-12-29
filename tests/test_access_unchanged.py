@@ -10,6 +10,8 @@ import pytest
 
 import access_matrix as am
 from nova import approved, specifications
+from nova.definition_records import type_of
+from nova.hub import Hub
 
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
@@ -18,6 +20,7 @@ NEWER = ("type:UserGroup:", "type:Member:",   # #627: the members' records, whic
          # #577: what a space is set up by. Any person writes one, and it counts once a policy owner who did not write it approves it
          "type:RecordSpecification:", "type:WorkflowSpecification:", "type:ScreenSpecification:",
          "type:Drawing:", "type:SpacePicture:",   # #511: a picture of what a space holds, and the code one is drawn with
+         *(f"type:{type_of(k)}:" for k in Hub.KINDS if k != "view"),   # #623: the definitions' records, which every person may view
          "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/",
          "type:SolicitationPage:", "workflow:dms-check-page-now:",   # #162: a solicitation's page, a kind of watched page, its watchers may check it now
          "workflow:dms-template-definitions:",   # #78: Refresh the field list, started by hand on a draft template

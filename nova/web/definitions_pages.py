@@ -106,7 +106,10 @@ class DefinitionPages:
         kind, title, noun = KINDS[kinds]
         hub, me = self.hub, req["me"]
         rows, used = [], self.gates_used() if kind == "gate" else {}
+        novas = hub.definition_types() if kind == "type" else {}   # the types of the definitions' own records: nobody's to change
         for d in hub.definitions(kind):
+            if d["id"] in novas:
+                continue
             df, row = d["definition"], d["row"]
             label = getattr(df, "label", None) or getattr(df, "title", None) or d["id"]
             what = ""
@@ -165,6 +168,28 @@ class DefinitionPages:
             return ""
         return (f'<div class="flash warning from-chat" role="note"><p>Proposed from the Tapas chat: a model wrote this '
                 f'for {self.who(author)}. Read it as you would anything a model wrote.</p></div>')
+
+    # ------------------------------------------------------------------------------------------ a definition and its record
+    def definition_record_line(self, me, kind: str, did: str) -> str:
+        """On a definition's page: who looks after it, and the way to its record (``nova/definition_records.py``), where its comments,
+        its followers and its history are. Empty for one that has none, or for whoever may not read it."""
+        ref = self.hub.definition_ref(kind, did)
+        if not ref or not self._may_read(me, ref.partition("/")[0]) or self.hub.kept_from(me, ref):
+            return ""
+        has = self.hub.assignee_of(self.hub.records.read(*ref.split("/", 1)))
+        after = f"Looked after by {self.who(has)}. " if has else ""
+        return f'<p class="muted definition-record">{after}<a href="/records/{e(ref)}">Comments, followers and history</a></p>'
+
+    def definition_section(self, ref: str) -> str:
+        """On the record of a definition: the way to what it says. Empty for any other record."""
+        kind, did = self.hub.definition_of(ref) or (None, None)
+        if kind is None:
+            return ""
+        page = f"/define/{self.hub.PAGES[kind][0]}/{did}" if kind in self.hub.PAGES else f"/{kind}s/{did}"
+        noun = schema.mid_sentence(self.hub.record_type(ref.partition("/")[0]).label)
+        return (f'<section class="definition-says" id="definition"><h2>What it says</h2><p><a class="btn secondary" href="{e(page)}">Open the {e(noun)}</a></p>'
+                f'<p class="muted">Read it, propose a change to it, or approve one, on its own page. It changes only when a second policy '
+                f'owner approves a new version.</p></section>')
 
     # ------------------------------------------------------------------------------------------ one definition
     def page_definition(self, req, kinds, did):
@@ -230,6 +255,7 @@ class DefinitionPages:
                     '<span class="visually-hidden">Actions</span></th></tr></thead><tbody>' + "".join(rows)
                     + f'</tbody></table></div>{"".join(proposals)}</div>')
         main.append(self.retire_section(req, kinds, did, bool(active)))
+        main.insert(0, self.definition_record_line(me, kind, did))
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))

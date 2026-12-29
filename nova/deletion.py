@@ -24,7 +24,6 @@ import re
 
 from . import acting, hooks, reach as reachmod, schema, shown as shownmod, visibility
 from .db import utcnow
-from .people import is_member_type
 from .store import ASC, DESC
 
 
@@ -191,8 +190,8 @@ class DeletionMixin:
         if rec is None:
             return "It is not there."
         rt = self.type_for(self._type(rec["resourceType"]), rec)
-        if is_member_type(rt):
-            return _sentence(self.member_record_refusal(rt, "deleted"))
+        if why := self.kept_record_refusal(rt, "deleted"):
+            return _sentence(why)
         if not self.may_delete(member, rt.id):
             return _sentence(self._who_words("delete", rt.data_class,
                                              f"deleting {schema.with_article(schema.mid_sentence(rt.label))}"))
@@ -216,8 +215,8 @@ class DeletionMixin:
         locked, one that closes a period, one below a package or a record that holds it as it is, one in a closed period, one that was signed, a limit on a file that is in
         force, one that still holds records, and one with work open on it."""
         from .hub import Denied, Invalid
-        if is_member_type(rt):   # whichever way it is asked: the Delete list does not matter
-            raise Denied(self.member_record_refusal(rt, "deleted"))
+        if why := self.kept_record_refusal(rt, "deleted"):   # whichever way it is asked: the Delete list does not matter
+            raise Denied(why)
         lc = rt.lifecycle or {}
         st = rt.state_of(rec) if lc else None
         if st is not None and (schema.sealed(rt, st) or st in (lc.get("locked") or []) or st == lc.get("in_use")
@@ -263,11 +262,13 @@ class DeletionMixin:
         the move's comment, and fills the text its dialog asks for (``values``: any other field it asks for; ``signature``: as
         ``move_record`` takes it). Any other record is marked (``_check_deletable`` says when it is refused). For the Delete
         list of the type's scheme. Returns the record as the member may read it."""
-        from .hub import Conflict, Invalid, NotFound
+        from .hub import Conflict, Denied, Invalid, NotFound
         ref = self.resolve_ref(ref) or ref
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         why = " ".join(str(why or "").split())
+        if kept := self.kept_record_refusal(rt, "deleted"):   # the same for everybody, so said before who may delete
+            raise Denied(kept)
         self.require_writer(member, rt, f"delete {self.records_words(rtype)}", action="delete")
         rec = self.read_record(member, ref, raw=True)
         rt = self.type_for(rt, rec)

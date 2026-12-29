@@ -90,6 +90,7 @@ from .drawings import DRAWINGS_OPEN
 from . import specifications
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
+from .definition_records import SETUP_SEEN, DefinitionRecordsMixin, is_definition_type
 from .deletion import DeletionMixin
 from .pull_back import PullBackMixin
 from .revisions import DropRevisionMixin
@@ -388,7 +389,7 @@ class _OutsideCalls:
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin,
-          upgrades.UpgradesMixin, PackageHistoryMixin):
+          upgrades.UpgradesMixin, PackageHistoryMixin, DefinitionRecordsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
@@ -408,6 +409,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db.memoized_gets |= {"records", "runs", "items"}  # a write's checks read the same few records (what owns it, what it sits under) again and again
         self.db.memoized.add("members")  # who is here is asked for each record written (whose it is, whom it names): once for all that a transaction writes
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on
+        self.db.before_commit.append(self._definitions_written)  # the records of what it wrote, in the same transaction (nova/definition_records.py)
         self.track = Track(self.db, hub_secret(self.state_dir), anchors_for(self.state_dir))
         self.track.barred = self.web_barred  # the bottom of the isolation of agents with internet access
         self.authz: Authorizer = authorizer or LocalAuthorizer(self.db)
@@ -1893,8 +1895,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``refs_of``). Without it (an upgrade merging two types) the old versions stay under the old ref."""
         old_type, rid = ref.split("/", 1)
         rt = self._creatable(rtype)
-        if is_member_type(self.record_type_for_reading(old_type)):
-            raise Denied(self.member_record_refusal(rt, "turned into another record"))
+        if why := self.kept_record_refusal(self.record_type_for_reading(old_type), "turned into another record"):
+            raise Denied(why)
         new_id = into.split("/", 1)[1] if into else rid
         new_ref = f"{rtype}/{new_id}"
         with self.db:
@@ -3794,9 +3796,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _is_grant_tuple(t) -> bool:
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
         starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
-        groups and the members, and writes drawings and specifications, is Nova's own (``groups.GROUPS_SEEN``, ``people.MEMBERS_SEEN``,
-        ``drawings.DRAWINGS_OPEN``, ``specifications.OPEN``)."""
-        return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, *DRAWINGS_OPEN, *specifications.OPEN) and (
+        groups, the members and the definitions, and writes drawings and specifications, is Nova's own (``groups.GROUPS_SEEN``,
+        ``people.MEMBERS_SEEN``, ``definition_records.SETUP_SEEN``, ``drawings.DRAWINGS_OPEN``, ``specifications.OPEN``)."""
+        return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, SETUP_SEEN, *DRAWINGS_OPEN, *specifications.OPEN) and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
@@ -7044,12 +7046,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{rtype} is not a record type of this organization")
         return rt
 
+    def kept_record_refusal(self, rt, what: str = "made") -> str | None:
+        """Why nobody makes, converts or deletes a record of the type by hand, or None: Nova keeps the records of members
+        (``nova/people.py``) and of definitions (``nova/definition_records.py``) itself."""
+        if is_definition_type(rt):
+            return self.definition_record_refusal(rt, what)
+        return self.member_record_refusal(rt, what) if is_member_type(rt) else None
+
     def _creatable(self, rtype: str) -> schema.RecordType:
         """A type records are created as: one of this organization's, not abstract (its records are of the types under
         it), whoever creates it: a form, the API, an agent, a workflow, the portal or a conversion."""
         rt = self._type(rtype)
-        if is_member_type(rt):
-            raise Denied(self.member_record_refusal(rt))
+        if why := self.kept_record_refusal(rt):
+            raise Denied(why)
         if rt.abstract:
             under = [self.record_type(t).label for t in self.of_base(rtype)]
             raise Invalid(f"{rt.label} is abstract: no record is created as one, only as a type under it"
@@ -7083,7 +7092,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.allowed(member, "view", ("type", rtype))
 
     def may_write(self, member: dict, rtype: str) -> bool:
-        return self.allowed(member, "edit", ("type", rtype)) and self.writes_directly(member)
+        return self.allowed(member, "edit", ("type", rtype)) and self.writes_directly(member) \
+            and not is_definition_type(self.record_type(rtype))
 
     def may_create(self, member: dict, rtype: str) -> bool:
         """Whether the member may make a record of the type by hand, so a page offers New for it and MCP a create
@@ -7093,20 +7103,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         rt = self._type(rtype)
         kinds = (self.concrete([rtype]) if rt.abstract else []) or [rtype]
-        return any(not schema.made_only_by_workflow(self.record_type(t) or rt) and not is_member_type(self.record_type(t))
+        return any(not schema.made_only_by_workflow(self.record_type(t) or rt) and not self.kept_record_refusal(self.record_type(t))
                    for t in kinds)
 
     def may_move(self, member: dict, rtype: str) -> bool:
         """Whether the member may move records of the type between states by hand: the scheme's Move list. Never a member's
-        record: it has no states."""
+        record: it has no states. Nor a definition's: its versions move it."""
         return self.allowed(member, "move", ("type", rtype)) and self.writes_directly(member) \
-            and not is_member_type(self.record_type(rtype))
+            and not self.kept_record_refusal(self.record_type(rtype))
 
     def may_delete(self, member: dict, rtype: str) -> bool:
         """Whether the member may delete records of the type (``delete_record``; a move into a ``gone`` state is one): the
-        Delete list. Never a member's record: it stays, whatever became of the account."""
+        Delete list. Never a member's or a definition's record: it stays, whatever became of the account or the definition."""
         return self.allowed(member, "delete", ("type", rtype)) and self.writes_directly(member) \
-            and not is_member_type(self.record_type(rtype))
+            and not self.kept_record_refusal(self.record_type(rtype))
 
     @staticmethod
     def writes_directly(member: dict) -> bool:
@@ -7533,14 +7543,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         return self.reach(member).filter(list(types) if types else None)
 
+    def types_kept_apart(self) -> list[str]:
+        """The types a search of everything leaves out, which are listed when they are asked for by type: people are found as people
+        (their account), not a second time as records, and how the organization works is not among what it works on."""
+        return [*([MEMBER_TYPE] if self.member_record_type() is not None else []), *self.definition_types()]
+
     def _listed_where(self, member: dict | None, kin: list[str] | None, match: dict | None, aside: bool) -> dict | None:
         """The database condition of a member's list, search or count: what is in their reach (``reach_filter``) and,
         unless ``aside``, not a record its lifecycle put aside (``gone``: a folder removed, a draft discarded). A ``match``
         that asks for that state of the type (``asks_for_gone``) sees them. None: no limit."""
         frag = self.reach_filter(member, kin)
-        if kin is None and hasattr(self.records, "reindex") and self.member_record_type() is not None:
-            # a search of everything finds people as people (their account), not a second time as records: asked for by type
-            of = {"type": {"$ne": MEMBER_TYPE}}
+        if kin is None and hasattr(self.records, "reindex") and (apart := self.types_kept_apart()):
+            of = {"type": {"$nin": apart}}
             frag = {"$and": [frag, of]} if frag else of
         if aside or not hasattr(self.records, "reindex"):
             return frag
@@ -10147,6 +10161,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._relink(rt, rec)
         self._renamed(rt, rec, version)
 
+    def _write_first_versions(self, made: list[tuple[schema.RecordType, dict]], member: dict) -> None:
+        """``_write_version`` of several records just made, in one write for them all: of types whose records hold no formatted text,
+        which Nova itself makes (nova/definition_records.py)."""
+        at = utcnow()
+        self.db.record_versions.insert_many([
+            {"_id": f"{rt.id}/{rec['id']}@1", "type": rt.id, "id": rec["id"], "version": 1, "data": rec, "refs": _refs_in(rec),
+             "actor": member["id"], "run_id": None, "at": at} for rt, rec in made])
+        self.db.links.insert_many([
+            {"_id": f"{ref}|{rel}|{to}", "from_ref": ref, "rel": rel, "to_ref": to}
+            for rt, rec in made for ref in [f"{rt.id}/{rec['id']}"] for rel, to in sorted(set(schema.links(rt, rec)))])
+
     def _renamed(self, rt: schema.RecordType, rec: dict, version: int) -> None:
         """When a record is made, or what people name it by changes (its own number, given when it reaches a numbering
         state; its identifier, a document's number), the records whose text names it so ([[DOC-7]], [[SOP-014]]) link
@@ -10677,6 +10702,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member.get("kind") != "automation" and _signature is None and _commented is None and not is_member_type(rt):
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id or (_screen[1] if _screen else None),
                                 action=self._move_list(rt, data) if _moved else "edit")   # a move of the record is the Move list's
+        if is_definition_type(rt):   # whoever writes, a workflow too (nova/definition_records.py)
+            raise Denied(self.definition_record_refusal(rt, "changed"))
         words = self._file_words(rt, data)  # a file's words, read before the transaction
         if hooks.commits(self.pack) and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
             was = self.records.read(rtype, rid)
@@ -12678,7 +12705,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         track_part["mac"] = self.track.seal("verified:" + canonical({k: x for k, x in track_part.items() if k != "mac"}))
         self.db.set_setting("track_verified", track_part)
         v["at"], v["full"] = track_part["at"], track_part["full"]
-        defs = self.definitions_problems() + (self.scope_problems() if full else [])
+        defs = self.definitions_problems() + (self.scope_problems() + self.definition_record_problems() if full else [])
         return {**v, "ok": False, "problems": list(v.get("problems") or []) + defs} if defs else v
 
     def scope_problems(self) -> list[str]:
@@ -12985,6 +13012,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise exc from None
         problems += [p for p in self._block_problems(wf, approving=approving) if p not in problems]
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
+        problems += self.definition_use_problems(wf)
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
             problems += self._own_id_problems(wf.id)

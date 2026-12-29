@@ -340,7 +340,8 @@ def _types(hub, sid: str) -> list[schema.RecordType]:
     if sid == ORGANIZATION and hub.pack:  # a type the pack names in a data class but ships no schema for
         ids |= {t for t in hub.pack.record_types() if hub._owner_of("type", t) is None}
     ids |= _given_on(hub, sid)
-    return [rt for tid, rt in hub.record_types().items() if tid in ids and not hub.accounts_only(tid)]
+    apart = hub.definition_types()   # (a definition is read by ``read_definition``)
+    return [rt for tid, rt in hub.record_types().items() if tid in ids and tid not in apart and not hub.accounts_only(tid)]
 
 
 def _given_on(hub, sid: str) -> set[str]:

@@ -4137,6 +4137,8 @@ class RecordPages:
             if someone:
                 notes.insert(0, member["told"])
                 belongs.insert(0, card + self.member_section(member, me, who))
+            if says := self.definition_section(ref):   # a definition's record: the way to what it says
+                belongs.insert(0, says)
             under = hub.under(me, ref)
             section, beneath = self.under_section(req, me, rt, rec, ref, under, contents=container, drawn=drawn, read=read)
             belongs.append(section)   # what is under it: for a space, a folder, a template or a package, its content

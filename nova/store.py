@@ -105,8 +105,8 @@ class TooMuch(Exception):
 class Tally:
     """What a transaction has written of what takes long (``Store.at_most``)."""
 
-    def __init__(self, most: float, seconds: float):
-        self.most, self.until, self.done, self.types = most, time.monotonic() + seconds, 0.0, set()
+    def __init__(self, most: float, seconds: float, but=()):
+        self.most, self.until, self.but, self.done, self.types = most, time.monotonic() + seconds, frozenset(but), 0.0, set()
         self.over = False
 
     @property
@@ -612,6 +612,7 @@ class Store:
         self._steps = 0  # raised for the steps under way to read anew what they keep (``steps_read_anew``)
         self.on_begin: list = []  # called when a transaction has begun, before anything is read in it, in its thread
         self.on_write: list = []  # called with the name of each collection written (or put back by a rollback), in the writing thread
+        self.before_commit: list = []  # called with the cached collections the transaction wrote, before it is committed (``_settle``)
         self._memo: dict[str, dict] | None = None  # the open transaction's reads of them: {collection: {read: rows}}
         self.cached: set[str] = set()  # collections kept for the whole process, by their counters (``cache``)
         self._dbid = (uri, self.name)  # what the process's copy is keyed by, with the collection
@@ -799,9 +800,10 @@ class Store:
                 f"load the seed again, or load it into another database.")
 
     # counters and settings ------------------------------------------------------------------------------------------
-    def next_seq(self, name: str) -> int:
-        """The next number of a sequence (1, 2, ...); given back if the transaction it was taken in is undone."""
-        return int(self["counters"].find_one_and_update({"_id": name}, {"$inc": {"n": 1}}, upsert=True)["n"])
+    def next_seq(self, name: str, n: int = 1) -> int:
+        """The next number of a sequence (1, 2, ...); given back if the transaction it was taken in is undone. ``n``: takes so many at
+        once, and gives the last of them."""
+        return int(self["counters"].find_one_and_update({"_id": name}, {"$inc": {"n": n}}, upsert=True)["n"])
 
     def get_setting(self, key: str, default=None):
         row = self["settings"].get(key)
@@ -1047,12 +1049,13 @@ class Store:
             self._veto = exc
 
     @contextlib.contextmanager
-    def at_most(self, most: float, seconds: float = math.inf):
+    def at_most(self, most: float, seconds: float = math.inf, but=()):
         """For the length of the block, in the transaction open in this thread: ``most`` documents of ``tallied`` may be written,
-        those one write changes together (an update by a filter) counting a hundredth each, and nothing at all after ``seconds``. At
-        the first write past that the whole transaction is refused with ``TooMuch``, whatever catches it. The ``Tally`` given says
-        whether it was (``over``), whether its time is up (``late``), and which types of record were being written."""
-        self._tally = tally = Tally(most, seconds)
+        those one write changes together (an update by a filter) counting a hundredth each, and records of the types ``but`` not at
+        all; and nothing at all after ``seconds``. At the first write past that the whole transaction is refused with ``TooMuch``,
+        whatever catches it. The ``Tally`` given says whether it was (``over``), whether its time is up (``late``), and which types
+        of record were being written."""
+        self._tally = tally = Tally(most, seconds, but)
         try:
             yield tally
         finally:
@@ -1063,10 +1066,11 @@ class Store:
         t = self._tally
         if t is None or not self.in_transaction():
             return
+        if coll == "records" and ids is not None:
+            ids = [i for i in ids if str(i).partition("/")[0] not in t.but]
+            t.types.update(str(i).partition("/")[0] for i in ids)
         if coll in self.tallied:
             t.done += len(ids) if ids is not None else n / 100
-        if coll == "records":
-            t.types.update(str(i).partition("/")[0] for i in ids or ())
         if (many := t.done > t.most) or t.late:
             t.over = True
             exc = TooMuch(f"more than {t.most} records are written in one transaction" if many else
@@ -1133,7 +1137,20 @@ class Store:
                     raise Transient(str(exc)) from exc
                 raise
 
+    def _settle(self) -> None:
+        """What is kept in step with the cached collections (``before_commit``) is written before the outermost block of a transaction that
+        wrote one is committed, in that transaction: both are kept or neither is, whoever wrote the first."""
+        if self._dirty and not self._doomed and not self._veto:
+            for fn in self.before_commit:
+                fn(set(self._dirty))
+
     def __exit__(self, exc_type, exc, tb):
+        unsettled = None
+        if exc_type is None and self._depth == 1:
+            try:
+                self._settle()
+            except BaseException as e:  # noqa: BLE001 - as if the block itself had raised it: nothing of the transaction is kept
+                exc_type, exc, unsettled = type(e), e, e
         self._depth -= 1
         replay = []
         lost = veto = flush_failed = None
@@ -1211,6 +1228,8 @@ class Store:
             raise veto
         if exc is not None and not isinstance(exc, Transient) and is_transient(exc):
             raise Transient(str(exc)) from exc
+        if unsettled is not None:
+            raise unsettled
         return False
 
     def atomic(self, fn, *args, **kwargs):

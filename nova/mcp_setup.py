@@ -126,7 +126,8 @@ def _list(hub, member: dict, a: dict) -> dict:
     kind = _kind(a)
     table, col = hub.KINDS[kind]
     out = []
-    for did in sorted(hub.db[table].distinct(col, {"status": {"$in": ["active", "proposed"]}})):
+    novas = hub.definition_types() if kind == "type" else {}   # Nova's own, which nobody changes
+    for did in sorted(d for d in hub.db[table].distinct(col, {"status": {"$in": ["active", "proposed"]}}) if d not in novas):
         row = hub._active_row(kind, did)
         shown = row or hub.db[table].find_one({col: did, "status": "proposed"}, sort=[("version", 1)])
         out.append({"id": did, "label": _name(hub, kind, did, shown["source"]),

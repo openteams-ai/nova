@@ -304,9 +304,10 @@ def _noting(real, asked):
 
 def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_trips(monkeypatch):
     """Upper bounds for an install, and for the groups it keeps (``keep_groups``): the tuples it writes go in one read and one insert, and
-    the group records are read in one query. Measured alone on tests/packs/station: about 531 reads and 192 writes in all, of which keep_groups 224 and 92: about
-    100 and 33 of these are the three types of what spaces are set up by with the first one of each (``Hub.keep_own_types``), made one change
-    (three changes: 761 and 118); the tuples went one trip each (79)."""
+    the group records are read in one query. Measured alone on tests/packs/station: keep_groups 224 reads and 92 writes, about 100 and 33 of
+    them for the three types of what spaces are set up by with the first one of each (``Hub.keep_own_types``), made one change (three
+    changes: 761 and 118), and beside those the seven types of the definitions' records and a record of each definition (#623: 61 reads and
+    25 writes, however many definitions there are); the tuples went one trip each (79)."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     trips = Trips(monkeypatch)
@@ -324,7 +325,7 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     h.install(station.NAME)
     # what an install writes beyond this varies with what ran before it in the process (what its caches hold): the bounds are on what
     # this change controls, the tuples and the groups
-    assert max(r for r, _ in kept) <= 240 and max(w for _, w in kept) <= 98
+    assert max(r for r, _ in kept) <= 340 and max(w for _, w in kept) <= 125
     assert len(trips.of("tuples", "insert_many")) + len(trips.of("tuples", "insert_one")) <= 12
     assert len(trips.of("tuples", "update_one")) == 0     # none written one by one
     assert h.authz.read(obj="organization:main")             # and they are there

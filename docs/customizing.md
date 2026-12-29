@@ -85,6 +85,17 @@ change when upgraded, not on a page. A group marked **people only** (in the over
 its record) is refused to an agent or a service, and an agent that was in it before leaves it. That a model off the premises can be
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
 
+**Every definition is also a record.** Nova keeps one for each workflow, record type, screen, skill, block, action and gate, with the
+definition's id: `/records/WorkflowDefinition` lists the workflows, `/records/TypeDefinition` the record types, and so on. The record
+says what the definition is called, what it is for, where it stands (draft, in review, in force, retired), which version is in force
+and which one waits. On it people comment, follow it to be told when it changes, and see who looks after it: whoever wrote it, until
+a policy owner gives it to someone else (it is in nobody's Your work for that). Its history is the definition's: who proposed, approved or retired which version, and why.
+
+The record holds no second copy of what the definition says, and nobody writes it: a definition changes only by a version that is
+proposed and approved, on its own page, and the record changes with it or neither does. Nothing the organization automates runs on
+one or changes one, and a search of everything leaves them out (search with `type = WorkflowDefinition`). A definition's page and
+its record lead to each other.
+
 **What still needs a file or the command line.**
 
 - **The overlay itself.** Its `pack.json` (the base it names, the modules it requires, its groups, schemes and their lists (`access`), its people and agents at first

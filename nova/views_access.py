@@ -126,7 +126,8 @@ def seen_by(hub, member: dict, w: dict, ctx: dict | None = None) -> Seen:
     rows are worked out for the viewer where they are read (``views.rows_for``, ``views.signature_rows``)."""
     from .any_record import is_any   # it stands on the views' queries, which read this module as they load
     if is_any(w):  # it reads what every record has, none of it kept apart, and of whom each names what they may read of a member
-        kinds = tuple(t for t in hub.record_types() if hub.may_read(member, t))
+        apart = hub.definition_types()   # as a search of everything has it (``query.readable_types``)
+        kinds = tuple(t for t in hub.record_types() if t not in apart and hub.may_read(member, t))
         asks = _Asks(hub, member)
         note = next((x for p in _read_by(w.get("where")) if (x := asks.person(p.partition(".")[2]))), None)   # (what they know of a person)
         if w.get("sort") and asks.person(f"{w['sort']}.name"):

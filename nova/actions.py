@@ -285,6 +285,8 @@ def check_definition(hub, source: str) -> Action:
         raise DefinitionError([f"record: there is no record type {a.record!r}"])
     if rt.abstract:
         problems.append(f"record: {rt.label} is a base type with no records of its own; name a type under it")
+    problems += [f"{where}: no action works on definitions ({t}): they change only by a proposal that a second policy owner approves"
+                 for where, t in [("record", a.record), *(("writes.create", t) for t in a.create)] if t in hub.definition_types()]
     banned, decides = unsettable(rt), audience_fields(hub, rt) if a.set else {}
     for name in a.reads:
         f = rt.field(name)

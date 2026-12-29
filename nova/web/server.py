@@ -4790,7 +4790,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             return [{"id": self.main["type"], "label": self.main["label"], "about": schema.a_an(schema.mid_sentence(self.main["label"]))}] \
                 if self.main else []
         main = self.main["type"] if self.main else None
-        rts = [t for t in hub.record_types().values() if not t.abstract and hub.may_read(me, t.id)]
+        apart = hub.definition_types()   # nothing is automated on how the organization works
+        rts = [t for t in hub.record_types().values() if not t.abstract and t.id not in apart and hub.may_read(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
         # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article
         return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label))} for t in rts]
@@ -5153,6 +5154,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                            'started. Work that began on it finishes on the version it began on.</p></div>')
         details = ('<aside class="details below"><h3>Details</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
+        main.insert(0, self.definition_record_line(me, "workflow", wid))
         if wf is not None:   # the workflow and who may start and move it, as tabs
             main.insert(0, self.access_tabs(req, f"/workflows/{wid}", "first", "Workflow"))
         # no side column: the page's content first, its details below (a stage's own panel opens under the graph)
@@ -6499,6 +6501,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
                     f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
         main.append(self.retire_section(req, "blocks", bid, blk is not None))
+        main.insert(0, self.definition_record_line(me, "block", bid))
         if blk is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This block was retired: no workflow can '
                            'use it now. Work that began with it finishes with the version it began on.</p></div>')

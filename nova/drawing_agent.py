@@ -127,9 +127,9 @@ def kinds(hub, member: dict, rec: dict) -> list[str]:
 def offer(hub, member: dict, at: str | None, *, only: list[str] | None = None, most: int = MOST_OFFERED) -> list[dict]:
     """What a picture for ``member`` may be asked of: each type they may read, with the fields they may read, those kept under ``at`` first.
     Names, kinds and choices, as the types define them; nothing that a record holds. ``only``: these types; ``most``: the characters with
-    fields, and past them a type is given by its name alone."""
-    first = _kept_there(hub, member, at)
-    types = [rt for t in hub.record_types() if hub.may_read(member, t) and (rt := hub.record_type(t)) and not rt.abstract
+    fields, and past them a type is given by its name alone. How the organization works (``Hub.definition_types``) is given when it is asked for."""
+    first, apart = _kept_there(hub, member, at), () if only else hub.definition_types()
+    types = [rt for t in hub.record_types() if t not in apart and hub.may_read(member, t) and (rt := hub.record_type(t)) and not rt.abstract
              and not rt.is_a(pictures.PICTURE) and rt.id != drawings.DRAWING_TYPE and (not only or {rt.id.lower(), rt.label.lower()} & {o.lower() for o in only})]
     out, room = [], most
     for rt in sorted(types, key=lambda rt: (rt.label not in first, rt.id))[:MOST_NAMED]:

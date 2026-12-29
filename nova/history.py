@@ -277,6 +277,8 @@ class HistoryMixin:
             b = _Build(self, viewer, rt, ref)
             for source in self.HISTORY_SOURCES:
                 rows += getattr(self, source)(b)
+            if self.definition_of(ref):   # its versions are Nova's copy of what the definition's own events tell
+                rows = [r for r in rows if r["version"] is None] + self._history_definition(b)
         self._history_regroup(rows)
         rows.sort(key=lambda r: (max(r["group"], -1), (r["version"] or 0) if r["group"] < 0 else 0, r["_rank"], r["seq"], r["_sub"]))
         for r in rows:

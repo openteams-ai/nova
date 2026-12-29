@@ -400,6 +400,7 @@ class ActionPages:
                     f'<th>Approved by</th><th><span class="visually-hidden">Actions</span></th></tr>{"".join(rows)}</table>'
                     f'</div>')
         main.append(self.retire_section(req, "actions", aid, act is not None))
+        main.insert(0, self.definition_record_line(me, "action", aid))
         return self.layout(req, act.title if act else aid, "".join(main), crumbs=[("/actions", "Actions")],
                            actions=f'<a class="btn" href="/actions/{e(aid)}/edit">Edit action</a>')
 
