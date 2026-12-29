@@ -3544,7 +3544,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         else:
             main.append(self._work_form(me, item, iid, step, kept))
             actions = self._item_actions(me, item)
-        main.append(self._item_family(me, item))
+        main.append(self._item_family(me, item, run))
         main.append(self._step_history(me, wf, item))
         events = [ev for ev in self.hub.track.list(run_id=run["id"], limit=500) if ev["subject"] == f"item:{iid}"]
         main.append(f'<div class="section"><h2>Activity</h2>{self._activity(list(reversed(events)), me)}</div>')
@@ -3658,8 +3658,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 f'<label>Why <span class="muted">(they will see it)</span>{REQ} <input name="note" required value="{e((kept or {}).get("note", ""))}"></label>'
                 + (f'<div class="filters"><button class="primary">{does}</button>{off}</div></form>' if off else f'<button>{does}</button></form>'))
 
-    def _item_family(self, me, item) -> str:
-        """The item a child closes back into, and the children an item waits on (each with its key and holder)."""
+    def _item_family(self, me, item, run) -> str:
+        """The item a child closes back into, and the children an item waits on (each with its key and holder, where the member may
+        see it)."""
         out = []
         if item.get("parent_id"):
             out.append(f'<p>Part of <a href="/items/{e(item["parent_id"])}">{e(self._key(item["parent_id"]))}</a>'
@@ -3667,9 +3668,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         kids = self.hub.db.items.find({"_id": {"$in": list(item.get("children") or [])}}, sort="n") \
             if item.get("children") else []
         if kids:
+            reach = self.hub.reach(me)  # one for the list
             rows = "".join(f'<li><a href="/items/{e(k["_id"])}">{e(self._key(k["_id"]))}</a> '
                            f'{e(k.get("step_title") or k["title"])} {self._loz(self.ITEM_STATUS, k["status"])} '
-                           f'{self.holder_html(k, avatar=False)}</li>'
+                           f'{self.holder_html(k, avatar=False)}</li>' if self.may_see_item(me, k, run, reach) else
+                           '<li class="muted">A step you may not see</li>'
                            for k in kids)
             out.append(f'<div class="section"><h2>Parts</h2><ul class="plain">{rows}</ul></div>')
         return "".join(out)
@@ -3682,7 +3685,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         viewer = Viewer(self.hub, me)
         rows = []
         for h in hist:
-            if h.get("step") and not viewer.step_visible(wf, h["step"])[0]:
+            if not h.get("step") or not viewer.step_visible(wf, h["step"])[0]:   # (one with no step: ``Engine._history_given``)
                 rows.append('<tr><td colspan="4" class="muted">A step you may not see</td></tr>')
                 continue
             who = self.member_name(h.get("by")) or self.member_name(h.get("assignee")) or \

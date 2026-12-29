@@ -994,7 +994,8 @@ A run has **one work item**, with one key (like `HFM-12`) and one history, from 
 work starts, the item moves to it: it is reassigned to the groups that may take that work's exits (or `assign_to`, or the person a directive
 names), shows the work's title, fields and edges, and its title stays the run's subject. Each piece of work the item
 goes through is kept in its **history**, in order: the work, who it was for, when it began, was taken and was done,
-by whom, which edge it took, and whether it timed out or was escalated. `due`, `escalate_to` and timers count from
+by whom, which edge it took, and whether it timed out or was escalated. An entry of a step that somebody may not see is
+"a step you may not see" to them, with nothing else in it, and so is a part of the item that they may not see. `due`, `escalate_to` and timers count from
 when the item reached the current work.
 
 While an automation runs or a wait waits, the item says so ("waiting: Send the reminder", "waiting until 9 Mar

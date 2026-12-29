@@ -5229,13 +5229,14 @@ class Engine:
         not see (``visibility.Viewer.step_visible``), and what was read (``sources_seen``, ``internet_seen``, ``parts_seen``) at
         another visit than the one the item is at. A copy when anything is left out. ``inbox`` and ``queue`` give their items
         so, and the web's pages of one item. To a person, whole but for the answer of an earlier step that was given an input
-        they may not read, and the steps kept from them in what it waits for (``wait_given``); an open one with no such answer
-        returns at once, so a list costs them nothing more. To either, without a Note that is not theirs to read (``item_told``, and
-        ``reach``)."""
+        they may not read, the steps kept from them in what it waits for (``wait_given``), and those in its history
+        (``_history_given``). To either, without a Note that is not theirs to read (``item_told``, and ``reach``)."""
         made = next((e.get("step") for e in reversed(item.get("history") or []) if e.get("done_at") and e.get("kind") in ("task", "gate")),
                     item.get("step_id"))   # the step of the last answer given on it
         person = (member or {}).get("kind") != "agent"
         item = self.wait_given(member, self.item_told(member, self._answers_readable(member, item), reach))
+        if person:
+            item = self._history_given(member, item)
         if item.get("kind") == "notice" or (person and (item.get("output") is None or made == item.get("step_id"))):
             return item
         viewer = visibility.Viewer(self.hub, member)
@@ -5258,6 +5259,19 @@ class Engine:
             out["note"] = ""
         out["history"] = [e for e in hist if sees(e.get("step"))]
         return out
+
+    def _history_given(self, member: dict | None, item: dict) -> dict:
+        """``item`` with its history as a person may see it: an entry of a step they may not see is "a step you may not see" and has nothing
+        else in it, as the item's page has it. The item itself when that is none of them."""
+        hist = item.get("history") or []
+        if member is None or not hist:
+            return item
+        viewer = visibility.Viewer(self.hub, member)
+        wf = viewer.workflow_of_run(item["run_id"])
+        shown = {sid: bool(wf and viewer.step_visible(wf, sid)[0]) for sid in {e["step"] for e in hist if e.get("step")}}
+        if all(shown.values()):
+            return item
+        return {**item, "history": [e if shown.get(e.get("step"), True) else {"title": visibility.HIDDEN_STEP} for e in hist]}
 
     def _note_given(self, member: dict, item: dict, viewer, wf) -> bool:
         """Whether an agent is handed the item's note. A Note goes with the work from the answer before it (``hand_note``): another

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.239"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.240"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -260,6 +260,8 @@ CORE_CONTRACT = "1.239"  # 1.1: a decimal field (exact text) and a table field (
 # 1.205: every space has a List, a Board and a Calendar of what is kept in it, the first tabs of its page (#554): worked out, not stored (``defaults.space_views``), each replaced by the space's own view of the id ``base-space-<layout>-<the space's id>``.
 # 1.216: a widget of records of any type in a space's view, so each of the three tabs every space has, holds what the space only lists too (#510; 1.170): ``record.listed == of`` in its worked-out condition (``Hub.widget_here``), asked of the space a view is of and of nothing else. A widget of one type holds what is kept there, as before.
 # 1.201: a picture of data may be a tab of the space it is kept in (#511): on a view of a space a ``picture`` widget may leave out ``version``, and then follows the picture (``pictures.at_version``, ``is_there`` take None, and ``space``). Such a view shows only pictures kept in its space, at any depth, and ``Hub.views_of_space`` leaves out one of pictures alone none of which the member may open. On a view of the whole organization ``version`` is still required (``Hub.view_problems``).
+# 1.240: the history of an item handed to a person (``Engine.item_given``) has ``{"title": visibility.HIDDEN_STEP}`` for each entry of a step they may not see, with no
+#        ``step`` in it; to an agent those are left out, as before.
 # 1.239: what work waits for is told step by step: an item keeps the step of each part of its line beside it (``waiting_steps``), and ``Engine.wait_given(member, item)``
 #        names each only to who may see it, any other as ``visibility.HIDDEN_STEP``; ``Engine.item_given`` gives it so, and whoever reads a stored item's ``waiting`` asks it. The text
 #        of ``Engine.alert`` may be a function of the ids of the people a notice is for, where they are not all told the same (``Engine._step_named``).

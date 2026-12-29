@@ -274,3 +274,45 @@ def test_the_records_of_a_wait_are_told_to_who_may_see_it_and_the_work_on_each_t
     assert "CRT-1" in said["jo"] and HIDDEN in said["jo"] and "Count the hinges" not in said["jo"]
     said = listed('context = ["record:workshop-service"]\n')
     assert "CRT-1" in said["liam"] and said["jo"] == ""
+
+
+# ------------------------------------------------------------------------------------------------ the steps before, and the parts
+def test_the_steps_before_are_named_in_an_items_history_to_who_may_see_them(stopped):
+    hub, run = stopped
+    item = hub.engine.item(run["item"])
+    assert [h["title"] for h in item["history"]] == ["Move to Looking", "Look", TITLE]
+    hidden, look = {"title": HIDDEN}, item["history"][1]
+    for who in SHUT:
+        given = hub.engine.item_given(M(hub, who), item)
+        assert given["history"] == [hidden, look, hidden] and hub.engine.item_given(M(hub, who), given)["history"] == given["history"], who
+    for who in OPEN:
+        assert hub.engine.item_given(M(hub, who), item)["history"] == item["history"], who
+    agent = next(m for m in hub.members("agent") if m["status"] == "active")
+    assert hub.engine.item_given(agent, item)["history"] == []                      # to an agent they are left out
+    again = hub.engine.start(M(hub, "jo"), "own-weigh", record=a_visit(hub))
+    mine = hub.db.items.find_one({"run_id": again["id"], "status": {"$in": ["open", "claimed"]}})
+    (row,) = [i for i in json.loads(answer(hub, "jo", "GET", "/api/queue")[1])["items"] if i["id"] == mine["id"]]
+    assert [h["title"] for h in row["history"]] == [HIDDEN, "Look"]
+    done = json.loads(answer(hub, "jo", "POST", f"/api/items/{mine['id']}/complete", {"output": {"found": "nothing"}})[1])
+    assert [h["title"] for h in done["history"]] == [HIDDEN, "Look", HIDDEN]
+    page = text(App(hub, dev=False)._step_history(M(hub, "jo"), hub.workflow_of(run)[0], hub.engine.item_given(M(hub, "jo"), item)))
+    assert page.count("A step you may not see") == 2 and "Look" in page and TITLE not in page
+
+
+def test_the_parts_of_an_item_are_named_to_who_may_see_each(hub):
+    in_force(hub, json.dumps({
+        "id": "side-by-side", "title": "Both", "record": "Visit", "trigger": {}, "start": {"to": "looking"},
+        "state": [{"id": "looking", "label": "Looking", "work": [
+            {"id": "look", "title": "Look", "kind": "task", "fields": [{"name": "found", "type": "text"}]},
+            {"id": "check", "title": "Check it", "kind": "task", "context": ["record:workshop-service"], "fields": [{"name": "right", "type": "text"}]}]},
+            {"id": "done", "label": "Done", "terminal": True}],
+        "edge": [{"id": "ok", "from": "looking", "to": "done", "label": "Go on"}]}))
+    set_access(hub, "side-by-side", start=["workshop-front-desk"], exits={"ok": ["workshop-front-desk", "workshop-technician"]})
+    run = hub.engine.run(hub.engine.start(M(hub, "jo"), "side-by-side", record=a_visit(hub))["id"])
+    item = hub.engine.item(run["item"])
+    keys = {k["step_id"]: k["_id"] for k in hub.db.items.find({"_id": {"$in": item["children"]}})}
+    app = App(hub, dev=False)
+    parts = {who: app._item_family(M(hub, who), item, run) for who in ("jo", "liam")}
+    assert all(w in text(parts["liam"]) for w in ("Look", "Check it")) and keys["check"] in parts["liam"]
+    assert "Look" in text(parts["jo"]) and keys["look"] in parts["jo"] and "A step you may not see" in parts["jo"]
+    assert "Check it" not in parts["jo"] and keys["check"] not in parts["jo"]
