@@ -60,14 +60,16 @@ class RecordWork:
             return f"{self.record_href(ref)}?tab=work#work-{run.get('item') or run['id']}"
         return f"/runs/{run['id']}"
 
-    def work_rows(self, req, me, ref: str, runs: list[dict]) -> str:
+    def work_rows(self, req, me, ref: str, runs: list[dict], *, alone: bool = False) -> str:
         """The Work tab: each piece of work about the record, a row that opens (``<details id="work-<its item>">``, which
         an address ending ``#work-<item>`` opens: every link to work lands here): its status and when it began, then,
         for work still going, where it is now, who holds it and when it is due, who is told when it is late, what comes next,
         and, for whoever it is waiting on, the way to do it (the open work at the top of the page). What an agent kept in its
         scratchpad while it did a step of it is there to read once the work has gone on from that step (``_pad_open``). Work about
         another record says so and opens that
-        record's Work tab. What the member may not see of a step is said, not shown."""
+        record's Work tab. What the member may not see of a step is said, not shown. Work an agent has is marked, and while it is
+        the rows keep themselves current (``page_record_work_rows``): ``alone``, for a page opened before, whose top may not have
+        the way to do a step, so that the row opens the page anew."""
         hub, eng = self.hub, self.hub.engine
         rows, pads = [], pad.held(hub, [r["item"] for r in runs if r.get("item") and r.get("record") == ref])
         for r in runs:
@@ -76,7 +78,7 @@ class RecordWork:
             own = r.get("record") == ref
             item = hub.db.items.get(r["item"]) if r.get("item") else None
             item = item and eng.wait_given(me, {**item, "id": item.get("id") or item.get("_id")})
-            body, step = [], None
+            body, step, mark = [], None, ""
             if r["status"] == "running" and item and item.get("status") in ("open", "claimed", "held", "waiting"):
                 try:
                     wf = hub.workflow_of(r)[0]
@@ -90,6 +92,7 @@ class RecordWork:
                     else:
                         body.append('<p><span class="muted">Waiting at a step you may not see.</span></p>')
                 elif step is not None and self.may_see_item(me, item, r):
+                    mark = self.work_mark(item)   # on the row itself, which is folded
                     body.append(f'<p><span class="muted">Now:</span> <b>{e(step.title)}</b> <span class="muted">·</span> '
                                 f'{self.holder_html(item)}{self._urgency(item)}</p>')
                     if step.escalate_to:
@@ -97,7 +100,8 @@ class RecordWork:
                     if ahead := self.comes_next(me, r, wf, step):
                         body.append(f'<p><span class="muted">Next:</span> {e("; ".join(ahead))}</p>')
                     if item["kind"] in ("task", "gate") and eng.eligibility(me, item)[0]:
-                        body.append('<p><a class="btn primary" href="#work">Do it: it is at the top of this page</a></p>')
+                        body.append(f'<p><a class="btn primary" href="{e(self.record_href(ref))}">Show what is yours to do</a></p>' if alone else
+                                    '<p><a class="btn primary" href="#work">Do it: it is at the top of this page</a></p>')
                 else:
                     body.append('<p><span class="muted">Now:</span> a step you may not see</p>')
             if not own and r.get("record"):
@@ -108,11 +112,12 @@ class RecordWork:
                 body.append(self._scratch_html(me, item, None))
             body.append(f'<p class="muted small">Walked by <a href="/workflows/{e(r["workflow_id"])}">'
                         f'{e(self._workflow_title(r))}</a>, started {self._at(r["created_at"])}.</p>')
-            rows.append(f'<details class="work-row" id="work-{e(key)}"><summary><b>{title}</b> '
-                        f'{self._loz(self.RUN_STATUS, r["status"])} <span class="muted small">started '
+            rows.append(f'<details class="work-row" id="work-{e(key)}" data-key="work-{e(key)}"><summary><b>{title}</b> '
+                        f'{self._loz(self.RUN_STATUS, r["status"])}{mark and f" {mark}"} <span class="muted small">started '
                         f'{self._at(r["created_at"])}</span></summary><div class="work-body">{"".join(body)}</div>'
                         f'</details>')
-        return f'<div class="work-rows">{"".join(rows)}</div>'
+        said = "".join(rows)
+        return f'<div class="work-rows" id="work-rows"{live_attrs(said, f"/records/{ref}/work-rows")}>{said}</div>'
 
     def _workflow_title(self, run: dict) -> str:
         try:

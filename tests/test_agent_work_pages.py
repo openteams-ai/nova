@@ -55,6 +55,33 @@ def part(text, pid, tag="section"):
     raise AssertionError(f"{pid} is not closed")
 
 
+def test_the_work_tab_marks_an_agent_s_work_and_its_rows_alone_follow_it(asked):
+    hub, at, item = asked
+    rows = part(ask(hub, "GET", f"{App(hub, dev=False).record_href(at)}?tab=work")[2], "work-rows", "div")
+    assert QUEUED in words(re.search(r"<summary>.*?</summary>", rows, re.S)[0]) and rows.count(SPIN) == 1     # the row says it folded
+    assert f'data-live="/records/{at}/work-rows" data-busy' in rows.split(">", 1)[0]
+    assert get(hub, f"/records/{at}/work-rows")[2] == rows
+    agent = M(hub, "scheduling-agent")
+    hub.engine.claim(agent, item)
+    assert AT_IT in words(get(hub, f"/records/{at}/work-rows", "jo")[2])
+    hub.engine.release(agent, item, "no slot fits what was asked", escalate=True)
+    alone = get(hub, f"/records/{at}/work-rows", "jo")[2]
+    assert "Passed to people: no slot fits what was asked" in alone and "data-live" not in alone     # settled: it asks no more
+    assert "Show what is yours to do" in alone and 'href="#work"' not in alone                        # the page it goes into has no such step
+
+
+def test_the_list_of_all_work_marks_an_agent_s_work_and_follows_it_with_its_filters(asked, monkeypatch):
+    hub, at, item = asked
+    whole = ask(hub, "GET", "/runs?status=any", who="jo")[2]
+    mine = part(whole, "runs", "div")
+    assert QUEUED in words(mine) and 'data-live="/all-work/now?status=any" data-busy' in mine.split(">", 1)[0]
+    assert get(hub, "/all-work/now?status=any", "jo")[2] == mine
+    hub.engine.claim(M(hub, "scheduling-agent"), item)
+    assert AT_IT in words(get(hub, "/all-work/now", "jo")[2])
+    monkeypatch.setattr(App, "may_see_item", lambda *a, **kw: False)
+    assert "aw-mark" not in get(hub, "/all-work/now", "jo")[2]                 # no mark of a step they may not see
+
+
 # ------------------------------------------------------------------------------------------------ a record's strip
 def test_the_strip_says_an_agent_s_work_is_queued_then_worked_on_then_done_and_only_then_stops_asking(asked):
     hub, at, item = asked
@@ -119,7 +146,7 @@ def test_a_part_asked_for_again_is_a_304_until_it_says_something_else_and_builds
     assert code == 200 and AT_IT in words(now)
 
 
-@pytest.mark.parametrize("what", ["strip", "waiting-now", "pieces", "started-from", "threads"])
+@pytest.mark.parametrize("what", ["strip", "waiting-now", "pieces", "work-rows", "started-from", "threads"])
 def test_a_part_of_a_record_is_refused_to_whoever_may_not_read_it_whatever_they_say_they_have(hub, what):
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub), inputs=dict(LAB))
     kept = hub.engine.run(run["id"])["record"]                              # jo reads no service records

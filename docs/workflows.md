@@ -1109,14 +1109,15 @@ in one line. A stage that is a status of the record
 reads "Status · Stage" where the record is at it ("Draft · Deciding on the draft").
 
 **Work an agent has** is marked the same way on every page (`agent_work_mark`, `nova/web/holder.py`): an icon and words. It is
-queued for the agent, or the agent is working on it (these two turn, unless the reader asked for less motion); it was done by the
-agent, passed to people, or the agent could not do it, with the agent's reason; or it waits because no agent worker is running.
-The strip says so in place of "Waiting for", and so do "Waiting now" (beside who has the work), the sub-tasks, the item's own page,
-the cards of the board, the rows of Your work and, for a question that names an agent, its comment thread. On a record in a package, the strip has a line more when
-an agent is working on the package as a whole. Each part of a page with a mark that may still change fetches itself again
-(`nova/web/part_pages.py`), so the mark goes from queued to done without a reload; what a person is typing there is never
-replaced. When the work ends in a step that is this reader's, the refreshed strip has the one button **Show what is yours to do**,
-which opens the page anew: what the step is to be read with is not on the old one.
+queued for the agent, or the agent is working on it (these two turn, unless the reader asked for less motion); it was done by
+the agent, passed to people, or the agent could not do it, with the agent's reason; or it waits because no agent worker is
+running. The strip says so in place of "Waiting for", and so do "Waiting now" (beside who has the work), the sub-tasks, the rows
+of the Work tab, the item's own page, the cards of the board, the rows of Your work and of All work and, for a question that
+names an agent, its comment thread. On a record in a package, the strip has a line more when an agent is working on the package
+as a whole. Each part of a page with a mark that may still change fetches itself again (`nova/web/part_pages.py`), so the mark
+goes from queued to done without a reload; what a person is typing there is never replaced. When the work ends in a step that is
+this reader's, the refreshed strip has the one button **Show what is yours to do**, which opens the page anew: what the step is
+to be read with is not on the old one.
 
 **Behind the record** are the stages it really was in, from its own history (`Hub.states_been`, `way_taken` in
 `nova/states.py`), up to when it first came to the one it is at: a record sent back has what follows ahead of it again.

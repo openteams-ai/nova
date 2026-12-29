@@ -4575,7 +4575,7 @@ const typed = (n) => [...n.querySelectorAll("input, textarea, select")].some((x)
 // The parts of a page that keep themselves current while something is going on that no one here is doing: what a record's
 // latest move set going (#activity, RecordWork._activity_html), its History (#journey, by stage, JourneyPages._journey_html;
 // #changes, the list, HistoryPages._history_changes), and wherever a mark of an agent's work turns (nova/web/part_pages.py:
-// its strip, open work and threads, the board, Your work). Each says where it alone is fetched from (data-live). It is fetched
+// its strip, open work, Work tab and threads, the board, All work, Your work). Each says where it alone is fetched from (data-live). It is fetched
 // again every 4 s (every 1.5 s while a job is in the queue or under way: data-busy; every 15 s after two minutes; only while the
 // tab is shown) and swapped when its ETag changes, saying what changed in a polite live region; what the reader opened or
 // closed stays so, and so does the focus. While the reader is writing in it, or has a card in hand, it is left as it is and asked
@@ -4591,7 +4591,7 @@ function liveSections(root) {
   const words = (n) => (n.textContent || "").replace(/\s+/g, " ").trim();
   // a line's words (a row of the list of changes is one), without an agent's thinking or a long difference under it: that is
   // followed or opened, not read out
-  const lines = (n) => (n.id === "item-now" ? [n] : [...n.querySelectorAll("li, :is(.history-table, .held-rows) tbody tr, .tile, .wfs-waits, .wfs-did, .wfs-package, .rs-item")]).filter((x) => !x.closest(".hist-ran")).map((li) => {
+  const lines = (n) => (n.id === "item-now" ? [n] : [...n.querySelectorAll("li, :is(.history-table, .held-rows, .runs-list) tbody tr, .tile, .work-row > summary, .wfs-waits, .wfs-did, .wfs-package, .rs-item")]).filter((x) => !x.closest(".hist-ran")).map((li) => {
     if (!li.querySelector(".jr-think, .hist-diff")) return words(li);
     const c = li.cloneNode(true);
     c.querySelectorAll(".jr-think, .hist-diff").forEach((x) => x.remove());

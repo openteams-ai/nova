@@ -3171,7 +3171,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         raise Redirect(back)
 
     # ------------------------------------------------------------------------------------------ all work (runs)
-    def page_runs(self, req):
+    def runs_html(self, req) -> str:
+        """The list of All work, with the filters the address has: each piece's step with the mark of what an agent has of it, for a
+        step the reader may see. It keeps itself current while one of them does (``page_runs_now``)."""
         q = req["query"]
         status, wid, text = q.get("status") or "running", q.get("workflow", ""), q.get("q", "").lower()
         if status not in ("running", "completed", "cancelled", "any"):
@@ -3188,6 +3190,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         # where each run's record is, as its page and the strip say it (``Hub.stage_of``): the one reading
         held = self.hub.records.read_many([r["record"] for r in runs if r.get("record") and "/" in str(r["record"])])
         stage = self.hub.stage_of(req["me"], list(held.values()))
+        at_work = [r["item"] for r in runs if r.get("item") and r["status"] == "running"]
+        items = dict(zip(at_work, self.hub.db.items.get_many(at_work)))
         for r in runs:
             wf = viewer.workflow_of_run(r["id"])
             shown = viewer.run_steps(wf, r) if wf else {}
@@ -3199,15 +3203,26 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             elif not now and wf and r.get("at"):
                 here = next((x for x in (wf.shape or {}).get("states") or [] if x["id"] == r["at"]), None)
                 now = [(here or {}).get("label") or r["at"]] if here else now
+            item = items.get(r.get("item"))
+            mark = self.work_mark(item) if item and item["status"] in ("open", "claimed") and self.may_see_item(req["me"], item, r) else ""
             wf = wf or wfs.get(r["workflow_id"])
             walks = comment_workflow().title if self._is_mention(r) else wf.title if wf else r["workflow_id"]
             # Work is done on its record's page (as in Jira): a row opens the record, not the run's steps
             href = self.run_href(r)
             rows.append(f'<tr><td><a href="{e(href)}">{e(self.hub.run_title(req["me"], r))}</a></td>'
                         f'<td>{e(walks)}</td>'
-                        f'<td>{e(", ".join(now))}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
+                        f'<td>{e(", ".join(now))}{mark and f"<div>{mark}</div>"}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
                         f'<td>{self.who(r["started_by"])}</td><td class="muted" style="white-space:nowrap">'
                         f'{self._at(r["updated_at"])}</td></tr>')
+        said = (f'<table class="list runs-list"><tr><th>Work</th><th>Workflow</th><th>Now at</th><th>Status</th><th>Started by</th>'
+                f'<th>Updated</th></tr>{"".join(rows)}</table>' if rows else
+                '<div class="empty-state">No work matches. Change the status or the workflow above to see more.</div>')
+        return f'<div id="runs"{live_attrs(said, "/all-work/now?" + urllib.parse.urlencode(q))}>{said}</div>'
+
+    def page_runs(self, req):
+        q = req["query"]
+        wid, text, status = q.get("workflow", ""), q.get("q", "").lower(), q.get("status") or "running"
+        wfs = {w["workflow"].id: w["workflow"] for w in self.hub.workflows()}
         opts = "".join(f'<option value="{e(k)}"{" selected" if k == wid else ""}>{e(w.title)}</option>' for k, w in wfs.items())
         sopts = "".join(f'<option value="{v}"{" selected" if v == status else ""}>{t}</option>'
                         for v, t in (("running", "In progress"), ("completed", "Done"), ("cancelled", "Cancelled"), ("any", "Any status")))
@@ -3221,10 +3236,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 f'<label class="visually-hidden" for="runs-status">Status</label>'
                 f'<select id="runs-status" name="status" style="width:auto;margin:0">'
                 f'{sopts}</select><button class="secondary" style="margin:0">Filter</button></form>')
-        table = (f'<table class="list"><tr><th>Work</th><th>Workflow</th><th>Now at</th><th>Status</th><th>Started by</th>'
-                 f'<th>Updated</th></tr>{"".join(rows)}</table>' if rows else
-                 '<div class="empty-state">No work matches. Change the status or the workflow above to see more.</div>')
-        return self.layout(req, "All work", filt + table, crumbs=[("/", "Organization"), ("", "All work")],
+        return self.layout(req, "All work", filt + self.runs_html(req), crumbs=[("/", "Organization"), ("", "All work")],
                            actions='<a class="btn" href="/start">Start work</a>' if self.has_start(req) else "")
 
     def _start_workflows(self, me, *, first: bool = False) -> list:

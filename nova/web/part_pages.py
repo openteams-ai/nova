@@ -1,5 +1,5 @@
 """The parts of a page that keep themselves current while an agent or an automation has work in them (#86), each fetched alone
-by the page's script (``liveSections``): a record's workflow strip, what waits now on the records it holds, its comment threads, the board and
+by the page's script (``liveSections``): a record's workflow strip, what waits now on the records it holds, its Work tab, its comment threads, the board, All work and
 Your work. Each is drawn by what draws it on its page and read as its page is; ``holder.live_attrs`` says when one is live."""
 
 from __future__ import annotations
@@ -18,10 +18,12 @@ class PartPages:
         R("GET", rec + "/strip", self.page_record_strip)
         R("GET", rec + "/waiting-now", self.page_record_waiting_now)
         R("GET", rec + "/pieces", self.page_record_pieces)
+        R("GET", rec + "/work-rows", self.page_record_work_rows)
         R("GET", rec + "/started-from", self.page_record_started_from)
         R("GET", rec + "/threads", self.page_record_threads)
         R("GET", r"/items/(?P<iid>[\w-]+)/now", self.page_item_now)
         R("GET", r"/board/now", self.page_board_now)
+        R("GET", r"/all-work/now", self.page_runs_now)
         R("GET", r"/your-work/now", self.page_inbox_now)
 
     def part(self, req, build, also=None):
@@ -81,6 +83,12 @@ class PartPages:
         ref, rt, rec = self._part_record(req, rtype, rid)
         return self.part(req, lambda: self._work_parts_of(req, ref, rt, rec)[2]["pieces"] or '<div id="pieces"></div>')
 
+    def page_record_work_rows(self, req, rtype, rid):
+        """The rows of the record's Work tab alone (``RecordWork.work_rows``)."""
+        me = req["me"]
+        ref, _, _ = self._part_record(req, rtype, rid)
+        return self.part(req, lambda: self.work_rows(req, me, ref, self.hub.engine.runs(mentions=ref, member=me, work=True), alone=True))
+
     def page_record_started_from(self, req, rtype, rid):
         """The records made from this one, alone (``WorkPanel.started_from``)."""
         me = req["me"]
@@ -109,6 +117,10 @@ class PartPages:
     def page_board_now(self, req):
         """The board alone, with the filters its address has (``board_html``)."""
         return self.part(req, lambda: self.board_html(req))
+
+    def page_runs_now(self, req):
+        """The list of All work alone, with the filters its address has (``runs_html``)."""
+        return self.part(req, lambda: self.runs_html(req))
 
     def page_inbox_now(self, req):
         """The lists of Your work alone (``inbox_html``)."""

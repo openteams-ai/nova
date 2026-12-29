@@ -340,7 +340,7 @@ def test_every_link_to_work_opens_its_records_work_tab_with_that_work_expanded(y
         page = get(app, path, "bo")[2]
         assert f'href="{want}"' in page.replace("&amp;", "&") or f"?tab=work#work-{run['item']}" in page, path
     tab = get(app, f"{app.record_href(ref)}?tab=work", "bo")[2]
-    assert f'<details class="work-row" id="work-{run["item"]}">' in tab
+    assert f'<details class="work-row" id="work-{run["item"]}" ' in tab
     assert "Estimate the job" in tab and "Do it: it is at the top of this page" in tab
 
 
