@@ -284,12 +284,13 @@ class CredentialsMixin:
             return None
         who = [m["name"] for m in self.members("person") if m["status"] == "active" and m["id"] not in (mid, actor["id"])
                and self.setup_code_refusal(m, mid, _who=False) is None] if _who else []
-        if beyond:
+        if powers:   # what tells most comes first
+            more = f", and reaches information {actor['name']} does not ({', '.join(beyond)})" if beyond else ""
+            why = (f"{target['name']} {' and '.join(powers)} and {actor['name']} does not{more}: someone who does issues "
+                   f"their setup code")
+        elif beyond:
             why = (f"{target['name']} reaches information {actor['name']} does not ({', '.join(beyond)}): someone "
                    f"who does issues their setup code")
-        elif powers:
-            why = (f"{target['name']} {' and '.join(powers)} and {actor['name']} does not: someone who does issues "
-                   f"their setup code")
         else:
             why = f"{target['name']} approves changes or manages members: a member admin issues their setup code"
         why += (f" ({', '.join(who)})" if who else
