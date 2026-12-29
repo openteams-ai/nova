@@ -9,6 +9,7 @@ from html import escape as e
 
 from .. import remarks, schema
 from ..catalog import DEFINITIONS
+from ..definition_drafts import DRAFTED
 
 
 def _own(kind: str, source: str) -> str:
@@ -47,15 +48,15 @@ class DraftPages:
         table, col = self.hub.KINDS[kind]
         return None if self.hub.db[table].exists({col: did, "status": {"$ne": "draft"}}) else rows[0]["version"]
 
-    def _draft_opened(self, req, kind: str, did: str | None) -> tuple[str | None, str]:
-        """The text an editor opens with, and its note: the reader's own draft, else the one they begin from; none, and it opens with
-        what is in force."""
+    def _draft_opened(self, req, kind: str, did: str | None) -> tuple[str | None, str, int | None]:
+        """The text an editor opens with, its note and its version: the reader's own draft, else the one they begin from; none, and it
+        opens with what is in force."""
         rows = self.hub.drafts(kind, did) if did else []
         mine = next((v for v in rows if v["author"] == req["me"]["id"]), None)
         if mine:
-            return _own(kind, mine["source"]), mine["note"]
+            return _own(kind, mine["source"]), mine["note"], mine["version"]
         begun = self._begun(req, kind, did) if rows else None
-        return next((_own(kind, v["source"]) for v in rows if v["version"] == begun), None), ""
+        return next(((_own(kind, v["source"]), "", begun) for v in rows if v["version"] == begun), (None, "", None))
 
     @staticmethod
     def _begun_field(begun: int | None, form: str = "") -> str:
@@ -83,10 +84,16 @@ class DraftPages:
         writing, when there is one, or as one begun from somebody else's: that has to be known when it is approved."""
         hub, draft = self.hub, self._own_draft(me, kind, source)
         if not keep and not draft and not begun:
-            return hub.propose_workflow(me, source, note) if kind == "workflow" else hub.propose(kind, me, source, note)
+            alone = {"workflow": hub.propose_workflow, "block": hub.propose_block, "action": hub.propose_action}
+            return alone[kind](me, source, note) if kind in alone else hub.propose(kind, me, source, note)
         with hub.db:
             out = hub.keep_draft(me, kind, source, note, version=draft and draft["version"], begun_from=begun)
             return out if keep else hub.send_draft(me, kind, out[f"{kind}_id"], out["version"], note)
+
+    @staticmethod
+    def _keep_button(kind: str) -> str:
+        """Beside the button that proposes what an editor holds, where drafts are kept of the kind."""
+        return '<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button>' if kind in DRAFTED else ""
 
     # ------------------------------------------------------------------------------------------ on the definition's page and the list
     def _draft_card(self, me: dict, kind: str, v: dict, versions: list[dict]) -> str:

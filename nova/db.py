@@ -128,7 +128,8 @@ SHAPES = {
                                                    "approved_by approved_at module based_on replaced_by together was "
                                                    "kept_at begun_on drafted_at"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
-                                             "approved_at module based_on replaced_by together was"),
+                                             "approved_at module based_on replaced_by together was "
+                                             "kept_at begun_on drafted_at"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "
                                            "approved_at module based_on replaced_by together was "
                                            "kept_at begun_on drafted_at"),
@@ -138,7 +139,8 @@ SHAPES = {
                                                "approved_at module based_on replaced_by together was "
                                                "kept_at begun_on drafted_at"),
     "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
-                                               "approved_at module based_on replaced_by together was"),
+                                               "approved_at module based_on replaced_by together was "
+                                               "kept_at begun_on drafted_at"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was "
                                              "kept_at begun_on drafted_at"),

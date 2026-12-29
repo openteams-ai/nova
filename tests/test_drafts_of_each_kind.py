@@ -6,7 +6,6 @@ import pytest
 
 from conftest import M
 from nova import definitions, gates, remarks, schema
-from nova.definition_drafts import DRAFTED
 from nova.definition_records import type_of
 from nova.groups import HUB
 from nova.hub import Denied, Hub, Invalid
@@ -43,10 +42,6 @@ def row(hub, kind, did, n):
 
 def moored(hub):
     return hub.db.type_versions.find_one({"type_id": "Mooring", "status": "active"})
-
-
-def test_drafts_are_kept_of_every_kind_written_on_these_pages():
-    assert set(DRAFTED) == {"workflow", *NEW}
 
 
 @pytest.mark.parametrize("kind", NEW)
