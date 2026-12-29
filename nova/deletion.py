@@ -290,6 +290,7 @@ class DeletionMixin:
             self.records.set_deleted(rtype, rid, {"at": utcnow(), "by": member["id"], "why": why})
             self._out_of_indexes(ref)
             ev = self.track.append(member, "record.deleted", ref, data={"why": why, "version": now})
+            self._power_follows(member, rt, ref, (rt.state_of(rec), None), rec, ev)
             self.following.changed(member, ref, rec, cause=ev)
         self._restrictions_changed(rt)
         return self.redact(member, self.records.read(rtype, rid))
@@ -457,6 +458,8 @@ class DeletionMixin:
                 ev = self.track.append(member, "record.restored", ref, data=told)
             else:
                 rec, ev = self._back_to_its_state(member, rt, ref, rec, said["from"], why, told)
+            back = self.type_for(rt, rec)
+            self._power_follows(member, back, ref, (None, back.state_of(rec)), rec, ev)
             self.following.changed(member, ref, rec, cause=ev)
         self._restrictions_changed(rt)
         return self.redact(member, rec)
