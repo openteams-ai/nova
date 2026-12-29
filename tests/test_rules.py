@@ -2424,8 +2424,9 @@ def test_an_organization_that_builds_on_modules_is_installed_with_them_and_none_
     version older than the one it names is refused, and none of them is removed while the organization runs."""
     from nova import pack as packmod
     from nova.hub import Hub
-    with pytest.raises(ValueError, match=r"the organization office builds on dms \d+ \(needs 99 or later\)"):
-        packmod.load(str(_building_on(tmp_path / "old", monkeypatch, '["dms>=99"]')))
+    now = int(packmod.load_module("dms", run_code=False).version)
+    with pytest.raises(ValueError, match=rf"the organization office builds on dms {now} \(needs {now + 1} or later\)"):
+        packmod.load(str(_building_on(tmp_path / "old", monkeypatch, f'["dms>={now + 1}"]')))
     copy = _building_on(tmp_path, monkeypatch, '["dms"]')
     assert [m.id for m in packmod.load(str(copy)).modules] == ["dms"]
     state = tmp_path / "state"
