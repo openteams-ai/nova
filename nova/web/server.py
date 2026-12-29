@@ -129,6 +129,7 @@ from .live_pages import LivePages
 from .action_pages import ActionPages
 from .drawing_pages import DrawingPages
 from .model_picks import model_options
+from .picture_pages import PicturePages
 from .module_pages import ModulePages
 from .record_head import RecordHead
 from .record_work import RecordWork
@@ -179,7 +180,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -5497,7 +5498,9 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                            f'</option>' for c in choices)
             ctl = f'<select name="{e(name)}"{ids}{req}><option value=""></option>{opts}</select>'
         elif typ == "text":
-            ctl = f'<textarea name="{e(name)}"{ids} rows="5"{req}>{e(str(val or ""))}</textarea>'
+            code = (f' class="mono" spellcheck="false" data-code="{e(f["language"])}" data-code-src="{e(vendor_url("codemirror.js"))}"'
+                    if f.get("language") else "")   # the script puts the code editor in its place (``codeEditors``)
+            ctl = f'<textarea name="{e(name)}"{ids} rows="5"{code}{req}>{e(str(val or ""))}</textarea>'
         elif typ == "markdown":
             # a plain text box of Markdown that the script turns into a formatted (what you see) editor; it stays a
             # text box without the script. The start is the server's own safe rendering, never the browser's.

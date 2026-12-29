@@ -1,0 +1,122 @@
+"""A picture of data: a record under the core's ``Visualization`` (``nova/base/Visualization.json``), and what is drawn for whoever looks.
+
+It keeps the requests (``nova/data_request.py``) and what draws them: one of Nova's own charts, or a drawing (``nova/drawings.py``).
+:func:`look` answers the requests as the reader and says what may be drawn for them; the page around it is
+``nova/web/picture_pages.py``. A picture is drawn whole or not at all: a request refused for this reader, a drawing with no approved
+version, or a column the drawing needs and the data lacks leaves the table, and the reason in words (``Look.why``).
+
+The core never says what a picture's home is: ``here`` is whatever record owns it (:func:`home`).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from . import data_request, drawings, schema
+from .data_request import Answer, Request, RequestError
+
+PICTURE = "Visualization"
+CHARTS = ("bars", "lines")
+DRAWN_FROM = ("data", "chart", "drawing")   # the fields that decide what is drawn
+
+
+@dataclass
+class Look:
+    """A picture as one person has it now. ``code``: what draws it for them, or ``chart``: one of Nova's own; ``why``: why neither
+    does, in words, and then only the data is shown."""
+    answers: list[Answer] = field(default_factory=list)
+    code: drawings.Code | None = None
+    chart: str = ""
+    why: str = ""
+
+    def rows(self) -> list[dict]:
+        """Every request's rows one after another, as the code is given them: a row's number is its place here."""
+        return [r for a in self.answers for r in a.drawn()]
+
+    def parts(self) -> list[list]:
+        """Each request's name and how many of the rows are its own."""
+        return [[a.request.name, len(a.rows)] for a in self.answers]
+
+
+def requests(rec: dict) -> list[Request]:
+    """What a picture asks for. Raises :class:`RequestError`."""
+    return data_request.parse([{k: r[k] for k in data_request.KEYS if r.get(k) not in (None, "")} for r in rec.get("data") or [] if isinstance(r, dict)])
+
+
+def home(rt, rec: dict) -> str | None:
+    """The record a picture is kept in or under, which its requests call ``here``."""
+    ways = [w["path"] for w in (rt.owner, rt.part_of) if w] + ([rt.parent] if rt.parent else [])
+    return next((ref for w in ways if (ref := schema.ref_of(schema.first(rec, w)))), None)
+
+
+def look(hub, member: dict, rt, rec: dict) -> Look:
+    """The picture ``rec`` (as ``member`` may read it), its data answered for them now."""
+    if not rec.get("data"):
+        return Look(why="It asks for nothing that you may read.")
+    try:
+        asked = requests(rec)
+    except RequestError as exc:   # kept by an older Nova, which read it another way
+        return Look(why=f"What it asks for cannot be read: {'; '.join(exc.problems)}.")
+    out = Look(data_request.run(hub, member, asked, home(rt, rec)))
+    ref = schema.ref_of(rec.get("drawing"))
+    if ref:
+        out.code = drawings.runs(hub, member, ref)
+    else:
+        out.chart = rec.get("chart") if rec.get("chart") in CHARTS else ""
+    refused = [f"{a.request.name}: {a.problem}" if len(asked) > 1 else a.problem for a in out.answers if a.problem]
+    if refused:
+        out.why = f"It cannot be drawn for you: {'; '.join(refused)}."
+    elif ref and out.code is None:
+        out.why = drawings.why_not(hub, member, ref)
+    elif lacks := _lacks(asked, out.chart, out.code, {a.request.name: a.columns for a in out.answers}):
+        out.why = f"It cannot be drawn: {'; '.join(lacks)}."
+    return out
+
+
+def _lacks(asked: list[Request], chart: str, code, columns: dict[str, list]) -> list[str]:
+    """What the data does not give the chart or the drawing, in words."""
+    if code is not None:
+        return drawings.lacking(code.needs, columns)
+    first, cols = asked[0], columns[asked[0].name]
+    if not chart:
+        return []
+    out = [] if any(c.kind == "number" and not c.many for c in cols) else ["a chart needs a number: add a total, or a column that holds one"]
+    if chart == "lines" and not first.by:
+        out.append("a line needs one number for each step along it: say what its totals are by (due:month)")
+    return out
+
+
+def lacks(hub, member: dict, rec: dict, needs: list[dict]) -> list[str]:
+    """Which of the columns a drawing ``needs`` the picture ``rec`` does not give it, in words. Empty where ``member`` may not be told
+    what its data is."""
+    try:
+        return drawings.lacking(needs, {q.name: data_request.shape(hub, member, q) for q in requests(rec)})
+    except RequestError:
+        return []
+
+
+def problems(hub, member: dict, rt, rec: dict, before: dict | None = None) -> list[str]:
+    """What is wrong with a picture as it would be written, in words for its writer: what it asks for cannot be read or answered, or does
+    not give what draws it all that needs. Judged only when one of those changes, so that a picture which asks for what its reader
+    may not see can still be given another title by them."""
+    if before is not None and all(rec.get(k) == before.get(k) for k in DRAWN_FROM):
+        return []
+    try:
+        asked = requests(rec)
+    except RequestError as exc:
+        return exc.problems
+    out, columns = [], {}
+    for q in asked:
+        where = f"{q.name}: " if len(asked) > 1 else ""
+        if q.place == data_request.HERE and home(rt, rec) is None:
+            out.append(f"{where}it is kept in no record, so its place is not {data_request.HERE}: say {data_request.EVERYWHERE}, or a record")
+        elif not data_request.may_open(hub, member, q.place):
+            out.append(f"{where}{data_request.NO_PLACE}")
+        try:
+            columns[q.name] = data_request.shape(hub, member, q)
+        except RequestError as exc:
+            out += [where + p for p in exc.problems]
+    ref = schema.ref_of(rec.get("drawing"))
+    code = drawings.runs(hub, member, ref) if ref else None
+    if not out and (code or not ref):   # a drawing that does not run for its writer yet is judged when it does
+        out += _lacks(asked, "" if ref else rec.get("chart") or "", code, columns)
+    return out

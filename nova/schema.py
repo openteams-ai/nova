@@ -861,6 +861,7 @@ RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach"
                                "reschedule", "everything", "link", "unlink", "links", "drop-revision"})
 
 
+LANGUAGES = ("javascript",)   # what a text field may say it is written in (``language``): code, shown and edited as code
 SIGNING_POWERS = ("policy_owner",)   # whose signature a type may ask for as a power of the organization's (a signature's ``power``)
 # Every key each table of a record type may hold: anything else is a typo, said so rather than quietly ignored.
 KEYS = {
@@ -876,7 +877,7 @@ KEYS = {
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
-              "back", "row_key", "office", "attach", "accept"},
+              "back", "row_key", "office", "attach", "accept", "language"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "edit_by", "comment_by", "obsolete", "drop_revision"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
@@ -1083,6 +1084,8 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     ml = raw.get("max_length")
     if ml is not None and (isinstance(ml, bool) or not isinstance(ml, int) or ml < 1):
         problems.append(f"{where}: max_length is a whole number of characters, not {ml!r}")
+    if raw.get("language") is not None and (raw["language"] not in LANGUAGES or typ != "text"):
+        problems.append(f"{where}: language is for a text field that holds code: {' or '.join(LANGUAGES)}")
     for k in ("min", "max", "above"):
         v = raw.get(k)
         if v is None:
@@ -1253,7 +1256,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "target": [target] if isinstance(target, str) else list(target), "rel": raw.get("rel") or None,
          "choices": list(choices or []), "labels": dict(labels or {}), "tones": dict(tones or {}),
          "choices_from": raw.get("choices_from") or None,
-         "max_length": ml, "min": raw.get("min"), "max": raw.get("max"), "above": raw.get("above"),
+         "max_length": ml, "language": raw.get("language"), "min": raw.get("min"), "max": raw.get("max"), "above": raw.get("above"),
          "list": raw.get("list", False), "show": raw.get("show", True),
          "advanced": raw.get("advanced", False), "with": dict(raw.get("with") or {}),
          "fact": raw.get("fact", False), "match": raw.get("match", False), "by": by,
@@ -4956,13 +4959,13 @@ IN_PLACE = ("string", "text", "number", "decimal", "boolean", "date", "datetime"
 def in_place_fields(rt: RecordType, screen=None) -> list[dict]:
     """The fields a person may change in a list (a view's ``edit``): those its edit form offers (``form_fields``, and only
     those on ``screen``, its records' edit screen, where they have one: ``CatalogMixin.screen_for``) that hold one plain value.
-    Never the state (a move changes it), nor where a record is kept (its owner, its parent, what it is part of) or its place in a
-    manual order."""
+    Never the state (a move changes it), code (its own editor does), nor where a record is kept (its owner, its parent, what it is
+    part of) or its place in a manual order."""
     shown = set(screen.fields) if screen is not None else None
     kept = {(rt.owner or {}).get("path"), (rt.part_of or {}).get("path"), rt.parent,
             (rt.field(rt.parent) or {}).get("path") if rt.parent else None}
     return [f for f in form_fields(rt) if f["type"] in IN_PLACE and not f.get("list") and "*" not in f["path"]
-            and not f.get("rank") and not f.get("advanced") and f["path"] not in kept
+            and not f.get("rank") and not f.get("advanced") and not f.get("language") and f["path"] not in kept
             and "*" not in (f.get("target") or ()) and (shown is None or f["name"] in shown)]
 
 

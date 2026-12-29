@@ -5,7 +5,7 @@ from __future__ import annotations
 import difflib
 import html
 
-from .. import drawings
+from .. import drawings, pictures
 
 e = html.escape
 MODEL = "<p>A model wrote this code.</p>"
@@ -25,7 +25,9 @@ class DrawingPages:
         needs = "".join(f'<li><code>{e(n["column"])}</code>{e(" (" + n["kind"] + ")" if n.get("kind") else "")}{e(": " + n["about"] if n.get("about") else "")}</li>'
                         for n in rec.get("needs") or [] if n.get("column"))
         seen, hidden = drawings.pictures(self.hub, me, ref)
-        links = "".join(f'<li><a href="{e(self.record_href(p["resourceType"] + "/" + p["id"]))}">{e(self.hub.title(p))}</a></li>' for p in seen)
+        links = "".join(f'<li><a href="{e(self.record_href(p["resourceType"] + "/" + p["id"]))}">{e(self.hub.title(p))}</a>'
+                        + (f' <b>would not be drawn</b>: {e("; ".join(short))}' if (short := pictures.lacks(self.hub, me, p, rec.get("needs") or [])) else "")
+                        + "</li>" for p in seen)
         return (f'<div class="signs-over"><h3>Pictures it reaches</h3><p>{e(drawings.reach_in_words(seen, hidden))}</p>'
                 + (f'<ul class="plain">{links}</ul>' if links else "")
                 + (f"<h3>Columns it needs</h3><ul class='plain'>{needs}</ul>" if needs else "")

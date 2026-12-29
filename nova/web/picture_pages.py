@@ -1,0 +1,180 @@
+"""A picture on its record's page (``nova/pictures.py``): the picture, its data as a table, and what draws it. Mixed into the site.
+
+The three are on the page as it is sent, and ``PICTURE_JS`` shows one at a time. A drawing's code runs in the sealed frame
+(``viewport.py``), started by that script alone: a page that another fetches a part of runs no script, so it has the table and never
+starts a frame outside the page policy that keeps frames in (``viewport.around``).
+"""
+from __future__ import annotations
+
+import html
+import json
+from decimal import Decimal
+
+from .. import decimals, drawings, pictures, schema
+from .. import views_query as vq
+from ..data_request import RECORD, Answer, Column
+from . import viewport
+from .charts import line_chart
+from .drawing_pages import MODEL
+
+e = html.escape
+MAX_BARS = 60
+UNSAID = "Some records may not be shown."
+NOTHING = '<p class="muted">Nothing here that you may read.</p>'
+PANES = (("picture", "Picture"), ("data", "Data"), ("code", "Code"))
+
+# A mark is kept while the code draws. One still there when the page opens again means the browser gave up on the page while it drew (code
+# that takes all its memory ends the page too): it is then drawn only when asked for.
+PICTURE_JS = """document.addEventListener("DOMContentLoaded", () => document.querySelectorAll("[data-picture]").forEach((sec) => {
+  const tabs = sec.querySelector(".pic-tabs"), panes = [...sec.querySelectorAll("[data-pane]")];
+  const show = (name) => {
+    panes.forEach((p) => { p.hidden = p.dataset.pane !== name; });
+    tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.value === name)));
+  };
+  tabs.addEventListener("click", (ev) => { if (ev.target.value) show(ev.target.value); });
+  tabs.hidden = false;
+  show(sec.dataset.show);
+  const given = sec.querySelector("script[type='application/json']");
+  if (!given) return;
+  const box = sec.querySelector("[data-box]"), mark = "nova-drawing:" + sec.dataset.picture;
+  const done = () => sessionStorage.removeItem(mark);
+  const draw = () => {
+    sessionStorage.setItem(mark, "1");
+    NovaViewport.show(box, { ...JSON.parse(given.textContent), onReady: done, onError: done,
+      onOpen: (row) => { const a = sec.querySelector('[data-row="' + row + '"] a'); if (a) a.click(); } });
+  };
+  window.addEventListener("pagehide", done);
+  if (!sessionStorage.getItem(mark)) { draw(); return; }
+  const note = document.createElement("p"), button = document.createElement("button");
+  note.textContent = "This picture did not finish the last time it was drawn here.";
+  button.type = "button"; button.className = "secondary"; button.textContent = "Draw it";
+  button.addEventListener("click", draw);
+  box.replaceChildren(note, button);
+}));"""
+
+
+class PicturePages:
+    def picture_html(self, me: dict, rt, rec: dict, ref: str, *, live: bool = True) -> str:
+        """The picture ``rec`` as ``me`` has it. ``live`` False: a page that starts no frame (one shown again after a refusal)."""
+        got = pictures.look(self.hub, me, rt, rec)
+        title = self.hub.title(rec)
+        chart = chart_html(got.answers[0], got.chart, title) if got.chart and not got.why else ""
+        runs = live and got.code is not None and not got.why
+        drawn = '<div data-box><noscript><p class="muted">A drawing needs JavaScript.</p></noscript></div>' if runs else chart or (
+            f'<p class="muted">{e(got.why or "No chart or drawing is chosen for it: its data is under Data.")}</p>')
+        said = [UNSAID]
+        if got.code is not None and got.code.by_model:
+            said.append("A model wrote the code that draws it.")
+        if got.code is not None and not got.code.approved:
+            said.append("This is your draft: others see only its data until a policy owner approves the code.")
+        panes = {"picture": drawn, "data": self._picture_data(got.answers) or f'<p class="muted">{e(got.why)}</p>', "code": self._picture_code(me, rec, got)}
+        given = ""
+        if runs:
+            given = json.dumps({"code": got.code.code, "library": viewport.library(got.code.code), "rows": got.rows(), "parts": got.parts(),
+                                "title": title}, ensure_ascii=False).replace("<", "\\u003c")
+            given = f'<script type="application/json">{given}</script>'
+        buttons = "".join(f'<button type="button" value="{p}" aria-pressed="false">{words}</button>' for p, words in PANES)
+        return (f'<section class="picture" data-picture="{e(ref)}" data-show="picture" aria-label="Picture">'
+                f'<div class="dz-mode pic-tabs" role="group" aria-label="Show" hidden>{buttons}</div>'
+                + "".join(f'<div data-pane="{p}">{panes[p]}</div>' for p, _ in PANES)
+                + f'<p class="muted small">{e(" ".join(said))}</p>{given}</section>')
+
+    @staticmethod
+    def picture_scripts() -> str:
+        """What a page with a picture on it ends with."""
+        return f'<script src="{viewport.SCRIPT_PATH}" defer></script><script>{PICTURE_JS}</script>'
+
+    def _picture_data(self, answers: list[Answer]) -> str:
+        out, row = [], 0
+        for a in answers:
+            out.append(f"<h3>{e(a.request.name)}</h3>" if len(answers) > 1 else "")
+            if a.problem:
+                out.append(f'<p class="muted">{e(a.problem[0].upper() + a.problem[1:])}.</p>')
+                continue
+            out.append(answer_html(a, row, self.record_href))
+            row += len(a.rows)
+        return "".join(out)
+
+    def _picture_code(self, me: dict, rec: dict, got) -> str:
+        """What draws it: the code that runs for this reader and where it stands, or which of Nova's charts."""
+        ref = schema.ref_of(rec.get("drawing"))
+        if not ref:
+            return "<p>" + ("One of Nova's own charts draws it, so there is no code." if got.chart else "No chart or drawing is chosen for it.") + "</p>"
+        code = got.code
+        if code is None:
+            return f"<p>{e(drawings.why_not(self.hub, me, ref))}</p>" + (f"<p>{self.record_link(ref)}</p>" if self._seen(me, ref) else "")
+        stands = "approved, in force" if code.approved else "your draft, not approved yet"
+        return (f'<p>{self.record_link(ref)}, version {code.version}: {stands}.</p>{MODEL if code.by_model else ""}'
+                f'<pre class="code" tabindex="0">{e(code.code)}</pre>')
+
+
+# ------------------------------------------------------------------------------------------------ an answer as a table
+def words_of(c: Column, v) -> str:
+    """A value of an answer as a person reads it."""
+    if v is None or v == []:
+        return "—"
+    if isinstance(v, list):
+        return ", ".join(words_of(c, x) for x in v)
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    if c.kind == "number":
+        return decimals.words(v, c.unit) if isinstance(v, Decimal) else str(round(v, 2) if isinstance(v, float) else v)
+    if c.kind == "date" and c.period:   # the period whose first day it is
+        day = str(v)
+        return vq.bucket_label({"month": day[:7], "year": day[:4], "quarter": f"{day[:4]}-Q{(int(day[5:7]) + 2) // 3}"}.get(c.period, day), c.period)
+    return str(v)[:16].replace("T", " ") if c.kind == "time" else str(v)
+
+
+def answer_html(a: Answer, first: int, href) -> str:
+    """An answer's caps and rows. ``first``: the number of its first row among the picture's; ``href``: a record's address. A row of a
+    record links to it from its name (its first column when it has none), which is also what the picture opens."""
+    names = {i.name for i in a.request.columns if i.path.lower() == RECORD}
+    named = next((c for c in a.columns if c.name in names), a.columns[0])
+    num = lambda c: " class=num" if c.kind == "number" and not c.many else ""
+    rows = []
+    for n, (values, ref) in enumerate(zip(a.rows, a.refs), first):
+        cells = ""
+        for c in a.columns:
+            words = e(words_of(c, values.get(c.name)))
+            cells += f'<td{num(c)} data-label="{e(c.label)}">' + (f'<a href="{e(href(ref))}">{words}</a>' if ref and c is named else words) + "</td>"
+        rows.append(f'<tr data-row="{n}">{cells}</tr>')
+    heads = "".join(f'<th scope="col"{num(c)}>{e(c.label)}' + (f' <span class="unit">({e(c.unit)})</span>' if c.unit else "") + "</th>" for c in a.columns)
+    notes = "".join(f'<p class="muted">{e(n)}</p>' for n in a.notes)
+    return notes + (f'<div class="tablewrap pic-data" tabindex="0"><table class="rows"><thead><tr>{heads}</tr></thead>'
+                    f'<tbody>{"".join(rows)}</tbody></table></div>' if rows else NOTHING)
+
+
+# ------------------------------------------------------------------------------------------------ Nova's own charts
+def chart_html(a: Answer, chart: str, title: str) -> str:
+    """One of Nova's own charts of an answer it can be drawn from (``pictures.look``): its first number, by the rest."""
+    grouped = {i.name for i in a.request.by}
+    size = next(c for c in a.columns if c.kind == "number" and not c.many and c.name not in grouped)
+    by = [c for c in a.columns if c.name in grouped or not grouped and c.kind != "number"]
+    if not a.rows:
+        return NOTHING
+    return (_lines if chart == "lines" else _bars)(a, by, size, title)
+
+
+def _bars(a: Answer, by: list[Column], size: Column, title: str) -> str:
+    sizes = [abs(float(r[size.name] or 0)) for r in a.rows[:MAX_BARS]]
+    top = max(sizes) or 1
+    bars = "".join(
+        f"<tr><th scope='row'>{e(', '.join(words_of(c, r[c.name]) for c in by) or size.label)}</th><td><div class='bar-row'><span class='bar-track'>"
+        f"<span class='bar' style='width:{max(4, int(100 * n / top)) if n else 0}%'></span></span>"
+        f"<span class='bar-n'>{e((words_of(size, r[size.name]) + ' ' + size.unit).strip())}</span></div></td></tr>" for r, n in zip(a.rows, sizes))
+    more = f'<p class="muted">Only the first {MAX_BARS} of {len(a.rows):,} are drawn: all of them are under Data.</p>' if len(a.rows) > MAX_BARS else ""
+    return f'<table class="chart" aria-label="{e(title)}"><tbody>{bars}</tbody></table>{more}'
+
+
+def _lines(a: Answer, by: list[Column], size: Column, title: str) -> str:
+    """A line for each value of what else the totals are by, along the first date (or the first of them, when none is one)."""
+    along = next((c for c in by if c.kind in ("date", "time")), by[0])
+    rest = [c for c in by if c is not along]
+    steps = list(dict.fromkeys(r[along.name] for r in a.rows))   # in the order of the answer: a date's own
+    held: dict[str, dict] = {}
+    for r in a.rows:
+        held.setdefault(", ".join(words_of(c, r[c.name]) for c in rest) or size.label, {})[r[along.name]] = r[size.name]
+    if along is not by[0] and along.kind in ("date", "time"):   # within each of the first's values: put in order here
+        steps.sort(key=lambda v: (v is None, v or ""))
+    return line_chart({"x": [words_of(along, s) for s in steps], "unit": size.unit, "measure": size.label, "series": [
+        {"name": name, "values": [at.get(s) for s in steps], "texts": [words_of(size, at.get(s)) for s in steps]} for name, at in held.items()]}, title)

@@ -34,6 +34,7 @@ from . import keylinks
 from . import markup
 from . import definitions, hooks, remarks
 from . import schema
+from . import pictures
 from . import ranks
 from .natural import natural_key
 from . import visibility
@@ -9125,6 +9126,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems.append(problem)
         if rt.is_a("Restriction") and not problems:
             problems += self.restrictions.problems(rt, rec)
+        if rt.is_a(pictures.PICTURE) and not problems and member and not getattr(self, "_upgrading", False):
+            problems += [f"{rt.label}: {p}" for p in pictures.problems(self, member, rt, rec, before)]
         if rt.checks and not problems and not getattr(self, "_upgrading", False):
             # the type's own rules ([[check]]), whoever writes it: a person, the API, an agent, a workflow, a convert;
             # records a pack upgrade carries over are taken as they were, as for unique

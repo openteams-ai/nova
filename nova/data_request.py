@@ -51,6 +51,7 @@ _TOTAL = re.compile(r"(sum|avg|min|max)\s*\(\s*([^()\s]+)\s*\)")
 RECORD = "record"
 KINDS = {"number": "number", "decimal": "number", "date": "date", "datetime": "time", "boolean": "yes or no"}
 UNSEEN = "A record you may not read"   # a record a reference names that the reader may not open: never its name, its key or its address
+NO_PLACE = "the place it is about is not there, or is not one you may open"   # gone, or closed to them: the same words, and it is not named
 BUILTIN = {RECORD: "Name", "key": "Key", "type": "Type", "state": "Status", "updated": "Updated"}
 
 
@@ -338,11 +339,21 @@ def _place(hub, member, place: str, here: str | None, walked: dict) -> tuple | N
         ref = query.place_of(hub, member, here if place == HERE else place)
         if ref not in walked:
             walked[ref] = query.below(hub, member, ref)
-    except listing._Bad:   # gone, or closed to them: the same words, and it is not named
-        raise _Refused("the place it is about is not there, or is not one you may open") from None
+    except listing._Bad:
+        raise _Refused(NO_PLACE) from None
     except query.TooMany:
         raise _Refused(f"the place it is about holds more than {query.MAX_FOLDER_RECORDS:,} records: choose a place further down") from None
     return walked[ref]
+
+
+def may_open(hub, member, place: str) -> bool:
+    """Whether the place a request names is one ``member`` may open (``here`` and ``everywhere`` name none)."""
+    if place in (HERE, EVERYWHERE):
+        return True
+    try:
+        return query.place_of(hub, member, place) is not None
+    except listing._Bad:
+        return False
 
 
 def _asked(hub, c) -> dict:

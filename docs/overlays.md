@@ -1318,7 +1318,7 @@ types what it says.
 
 ### Types under types
 
-A type may extend another: one of the core's base types (`Record`, `Page`, `Subject`, `Booking`...), a module's type, or
+A type may extend another: one of the core's base types (`Record`, `Page`, `Subject`, `Booking`, `Visualization`...), a module's type, or
 an overlay's own. Every type is a `Record` at the top of its chain; `Page` is an abstract record that puts every type under
 it in one tree. It is its parent and more, and a chain runs from a core base through as many as eight types, never in a loop:
 

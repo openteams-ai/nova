@@ -17,7 +17,7 @@ from .. import hooks, markup
 from .. import pack as packmod
 from .. import module_package
 from .. import export as exportmod
-from .. import defaults, keep, keylinks, listing, schema, visibility
+from .. import defaults, keep, keylinks, listing, pictures, schema, visibility
 from .. import query as querymod, query_help
 from ..natural import natural_key
 from .. import naming
@@ -695,6 +695,8 @@ class RecordPages:
                     out.append(e(self._display_of(rec, f, item)))  # a coded value: its display, not its code
                 elif isinstance(item, (dict, list)):
                     out.append(self._plain_html(item))
+                elif isinstance(item, str) and f.get("language"):
+                    out.append(f'<pre class="code" tabindex="0">{e(item)}</pre>')
                 elif isinstance(item, str) and "\n" in item:
                     out.append(self._paras_html(schema.unlabelled(item, f.get("label"))))
                 elif f["type"] == "choice":
@@ -3945,6 +3947,11 @@ class RecordPages:
                     + "</ul></details>")
             content.append(self._prose_html(prose, face))
         content.append(graphs)
+        # a picture of data; a page shown again after a refusal has its data alone, and starts no frame
+        again = error or kept or (req.get("_work") or {}).get("error")
+        pictured = rt.is_a(pictures.PICTURE) and not gone_whole and not retired
+        if pictured:
+            content.append(self.picture_html(me, rt, face, ref, live=not again))
         # a record with no file yet gets a box saying so (a page's text is its content); who it waits for is said once,
         # in the strip (or beside the title where there is none), never again in the box
         waiting = None if is_page else ""
@@ -4033,9 +4040,14 @@ class RecordPages:
         watching = (f' data-files-watch="/records/{e(rtype)}/{e(rid)}/files-stamp" '
                     f'data-files-stamp="{e(self.files_stamp(me, ref))}"') if watch else ""
         body = (refused + head_ + withheld + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
-                + comments)
+                + comments + (self.picture_scripts() if pictured and not again else ""))
         heading = unsaid(hub.short_title(rec), [*states, *said]) if is_page else heading
-        return self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn))
+        page = self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn))
+        if pictured and not again:
+            from . import prefix as prefixmod
+            from .viewport import around   # (imports this module)
+            return around(page, prefixmod.taken(req["headers"]))
+        return page
 
     @staticmethod
     def _outward(link) -> str:

@@ -1072,7 +1072,7 @@ character the query is wrong.
 
 ### The data a picture is drawn from
 
-A picture (a visualization; the page for one comes in a later step) keeps a request for data, never the data. A request is a
+A picture (the next section) keeps a request for data, never the data. A request is a
 place, a query of the kind above, and what to give for what it finds. `nova/data_request.py` reads it, and works it out again each
 time for whoever looks.
 
@@ -1098,6 +1098,50 @@ time for whoever looks.
   several of them are one group. What a template holds is not counted.
 - **Limits.** A picture has at most 5 requests, and each gives at most 1,000 records or 1,000 groups; when there are more, the answer
   says so. A place that holds more than 5,000 records is refused. The database works for at most `search_seconds` on each.
+
+### A picture of your data, and the drawing it is drawn with
+
+A type under the core's `Visualization` holds pictures. It says which records own them, and `here` in a picture's request is that
+record:
+
+```json
+{"id": "Plan", "label": "Plan", "plural": "Plans", "key": "PLN", "scheme": "sites", "extends": "Visualization", "owner": ["Site"]}
+```
+
+A picture has a title, what it should show in words, its data (a line for each request above), and what draws it: one of Nova's own
+charts, or a drawing. Its page shows the picture, its **Data** as a table, and its **Code**. Everything on it is worked out for
+whoever opens it, so two people may be shown different pictures of the same name. A picture is kept only if its data can be answered for
+its writer and gives what the chart or the drawing needs.
+
+- **Nova's own charts.** `Bars` draws the first number of the first request, by the rest of it. `Lines` draws it along the first date
+  it is `by`, with a line for each value of the rest. They need no code and no approval.
+- **A drawing** is a record of its own (`Drawing`, made by Nova once a type can point at one). It holds JavaScript and the names of the
+  columns that code needs, and one drawing serves many pictures.
+
+```js
+function draw({rows, width, rowOf}) {
+  return Plot.plot({width, marks: [Plot.barX(rows, {x: "size", y: "record", href: (r) => "#" + rowOf(r)})]});
+}
+```
+
+| The code is given | What it is |
+|---|---|
+| `rows` | the rows of the first request, each with its columns by name; a date is text (`"2026-03-09"`) |
+| `data` | the rows of each request by its name |
+| `width` | the room there is, in pixels |
+| `rowOf(r)` | the number of a row: a link to `"#" + rowOf(r)`, or `data-row`, opens that row's record |
+| `d3`, `Plot` | D3 and Observable Plot, for code that names one |
+
+It returns the picture: what D3 or Plot made, or `{tag: "svg", attrs, children}`. It runs in a sealed frame that can reach nothing: no
+network, no page, no storage. No library's styles, pictures or pointer events work there.
+
+- **Who approves it.** Code runs for the one who wrote it last, and for nobody else until a policy owner who did not write it has read it
+  and signed. They are shown the code, what it changes, and which pictures it reaches. Until then others see the data. A change is a
+  new version, and the approved one goes on being drawn until the new one is approved.
+- **When it is not drawn**, the page says why: a drawing not approved or retired, a column it needs that the data lacks, or a request
+  that cannot be answered for this reader. The table is still there.
+- **A drawing that took the page down** (code can use all the browser's memory) is not started by itself when the page opens again: it has
+  a **Draw it** button.
 
 ## 5. A capability any organization can install: a module
 
