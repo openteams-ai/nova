@@ -37,7 +37,8 @@ CHANGES = ("edit", "move", "delete", "limit")   # what a limit on changing the r
 ALSO = {"limit": ("edit", "view")}   # whoever limits a record may change it and read it too
 
 # what is asked, in the order it is asked
-LIST = "list"                        # they are on the list for the action (``Hub.can``: active, by a group they are in)
+LIST = "list"                        # they are on the list for the action (``Hub.is_listed``: active, by a group they are in)
+KEY = "the organization's key"       # in place of the list, which lets them not: they hold the key, and are here themselves (``nova/org_key.py``)
 PERSON = "a person"                  # it is a person who asks, and no model for them: no agent and no automation limits a record
 BY_HAND = "by hand"                  # they change records by hand (``writes_directly``)
 KEPT = "kept by Nova"                # it is no record that Nova keeps itself (``Hub.kept_record_refusal``: a member's, a definition's)
@@ -51,9 +52,9 @@ CHANGE_LIMIT = "limit on changing"   # they are on its own limit on changing it,
 @dataclass(frozen=True)
 class Step:
     """One thing that was asked: which (``rule``), whether it held, and what it was asked of (``of``: for the list, what the list is
-    on; for reach, what the thing the record falls under is called, "space", never which one; for a limit, the record it is on, which
+    on, and so for the key; for reach, what the thing the record falls under is called, "space", never which one; for a limit, the record it is on, which
     may be one whoever is told may not open: ``Hub.limits_told`` says which may be named to them). ``why``: for reach that did not
-    hold, by which rule (``Reach.kept_by``). ``act``: for the list, which act's it is."""
+    hold, by which rule (``Reach.kept_by``). ``act``: for the list, and the key, which act's it is."""
     rule: str
     ok: bool
     of: str = ""
@@ -158,13 +159,14 @@ class PermissionsMixin:
         every, asked = self.lists_anywhere(rtype), (action, *ALSO.get(action, ()))
         if len(asked) == 1:
             return every
-        return [next((x for x in every if all(self.can(member, relation_in(self, a, x, rtype), x) for a in asked)), every[0])]
+        return [next((x for x in every if all(self.is_listed(member, relation_in(self, a, x, rtype), x) for a in asked)), every[0])]
 
     def on_lists(self, member: dict, action: str, rtype: str, every: list[str], by_hand: bool = True) -> Iterator[Step]:
-        """Whether one of these lists (as the lists name themselves) lets them, and what is asked beside it."""
-        lists = next((x for x in every if self.can(member, relation_in(self, action, x, rtype), x)), None)
+        """Whether one of these lists (as the lists name themselves) lets them, or the organization's key does, and what is asked beside it."""
+        lists = next((x for x in every if self.is_listed(member, relation_in(self, action, x, rtype), x)), None)
         by_view = action == "comment" and relation_in(self, action, lists or every[0], rtype) == LINE_RELATIONS["view"]
-        yield Step(LIST, lists is not None, lists or every[0], act="view" if by_view else action)
+        by_key = lists is None and self.can(member, relation_in(self, action, every[0], rtype), every[0])
+        yield Step(KEY if by_key else LIST, by_key or lists is not None, lists or every[0], act="view" if by_view else action)
         if action == "limit":
             yield Step(PERSON, member.get("kind") == "person" and not acting.is_model(member))
             yield Step(KEPT, not self.never_limited(self.record_type(rtype)))
@@ -315,7 +317,7 @@ class PermissionsMixin:
         rtype, rec = about(what)
         where = rec if rec is not None else at
         every = [self.lists_for(rtype, where)] if where is not None else self.lists_anywhere(rtype)
-        if any(self.can(member, relation_in(self, action, x, rtype), x) for x in every):
+        if any(self.is_listed(member, relation_in(self, action, x, rtype), x) for x in every):
             return
         lists, usual = every[0], self.lists_for(rtype)
         if lists != usual and self.closed_type(member, rtype):

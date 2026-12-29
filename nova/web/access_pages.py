@@ -13,7 +13,7 @@ import html
 import re
 import urllib.parse
 
-from .. import permission_lines
+from .. import acting, permission_lines
 from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, LISTS, POWER_LABELS, POWER_WORDS, POWERS
 from ..hub import KEY_TEXT, Denied, Invalid, NotFound
 from ..visibility import withheld
@@ -429,9 +429,17 @@ class AccessPages:
         elif by == "group" and who:
             body = self._access_of_group(req, who)
         else:
-            body = (self._waiting(req, "group") if by == "group" else "") + self._access_index(by)
+            body = (self._waiting(req, "group") if by == "group" else self._key_said(me)) + self._access_index(by)
         return self.layout(req, "Who may do what", self._flash(req=req) + intro + tabs + body, actions=self.new_group_button(me),
                            crumbs=[("/settings", "Settings"), (None, "Who may do what")])
+
+    def _key_said(self, me: dict, of: dict | None = None) -> str:
+        """That somebody holds the organization's key, which the lists do not say; of one person: that they do."""
+        who = self.hub.key_holder()
+        if who is None or of and of["id"] != who["id"]:
+            return ""
+        return (f'<p class="org-key">{self.holds_the_key(me, who)}: signed in, {"you" if who["id"] == me["id"] else "they"} may see, make and change everything '
+                f'here, whatever the lists say. <a href="/settings#key">The key</a>.</p>')
 
     def _access_index(self, by: str) -> str:
         hub = self.hub
@@ -460,7 +468,9 @@ class AccessPages:
         groups = ", ".join(self._group_link(r) for r in m["roles"]) or "none"
         status = "" if m["status"] == "active" else " They are switched off, so they may do none of it now."
         head = (f'<h2>{e(m["name"])}</h2><p>Groups: {groups}. <a href="{e(self.member_href(mid))}">Their page</a>.{e(status)}</p>')
-        return head + self._access_tables(hub.access_of_member(m), group=False)
+        with acting.at_a_page(None):   # (what the lists say by themselves, also of whoever holds the key)
+            may = hub.access_of_member(m)
+        return head + self._key_said(req["me"], m) + self._access_tables(may, group=False)
 
     def _access_of_group(self, req, gid: str) -> str:
         hub = self.hub

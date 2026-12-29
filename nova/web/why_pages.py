@@ -15,7 +15,7 @@ from .. import permission_lines, restrictions, schema, specifications
 from ..access_edit import EVERYONE
 from ..hub import _and
 from ..limits import Told
-from ..permissions import CHANGE_LIMIT, KEPT, LIMIT, LIST, MADE_BY_HAND, OWN_RULE, REACH, Answer, Step
+from ..permissions import CHANGE_LIMIT, KEPT, KEY, LIMIT, LIST, MADE_BY_HAND, OWN_RULE, REACH, Answer, Step
 from ..reach import plan_of
 from ..why import BY_FIELD
 
@@ -122,7 +122,8 @@ class WhyPages:
             return f"Whoever may open {q.a_one} may comment on it."
         if first.rule == BY_FIELD:
             return f"Each field of a person’s record says who changes it, and {q.name} may change some of this one."
-        said = [self._why_view(q, act, True)[0] if first.rule == OWN_RULE else self._why_list(q, act, first)]
+        said = [self._why_view(q, act, True)[0] if first.rule == OWN_RULE else self.holds_the_key(q.me, q.who) + ", so no list keeps "
+                f"{'you' if q.me['id'] == q.who['id'] else 'them'} from it." if first.rule == KEY else self._why_list(q, act, first)]
         if act == "view":
             said += [self._why_private(q, True)[0]] if self._why_scope(q)[1] else []
             said += [self._why_limit(q, s)[0] for s in answer.steps if s.rule == LIMIT]

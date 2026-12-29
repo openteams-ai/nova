@@ -569,8 +569,7 @@ def act_notice_send(engine, run, step, params, actor):
         # with no one at all, the notice waits on the escalation role (``Engine.alert``)
         esc = hub.organization.get("escalation_role")
         holders = hub.active_holders(esc, persons_only=True) if esc else []
-        next_up = [m for m in holders if reaches(m)] or [
-            m for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m) and reaches(m)]
+        next_up = [m for m in holders if reaches(m)] or [m for m in hub.policy_owners() if reaches(m)]
         for m in next_up:
             if m["id"] not in told and m["id"] not in escalated:
                 escalated[m["id"]] = m["name"]
@@ -4021,7 +4020,7 @@ class Engine:
                 if role in guarded and role not in taken:
                     taken.append(role)
         if taken:
-            if set(taken) & set(actor.get("roles") or []):
+            if set(taken) & set(actor.get("roles") or []) or self.hub.key_for(actor, taken):
                 return None
             return (f"its work was taken up by the {self.hub.role_name(taken)}: only that group or a policy owner may "
                     f"cancel it now")
@@ -5036,7 +5035,7 @@ class Engine:
         text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): {'everyone in the ' + self.hub.role_name(step.role) if step.role else 'every person'} is "
                 f"kept out: {who}. {'Give the group to someone else.' if step.role else 'Someone else is needed to do it.'}")
         sees = self._sees(run)
-        owners = [m["id"] for m in hub.members("person") if m.get("status") == "active" and hub.is_policy_owner(m) and sees(m["id"])]
+        owners = [m["id"] for m in hub.policy_owners() if sees(m["id"])]
         for mid in owners:
             self._notice(run, step, text, assignee=mid, cause=seq, priority="urgent", about=f"item:{item_id}")
         if not owners:
@@ -5089,7 +5088,7 @@ class Engine:
 
     def _on_duty(self, role: str | None) -> list[str]:
         """Everyone a notice for ``role`` would come to, were it about nothing that is kept from anyone."""
-        owners = [m["id"] for m in self.hub.members("person") if m["status"] == "active" and self.hub.is_policy_owner(m)]
+        owners = [m["id"] for m in self.hub.policy_owners()]
         return list(dict.fromkeys([*self._staffed(role), *self._staffed(self.hub.organization.get("escalation_role")), *owners]))
 
     def alert(self, run: dict, step, text, *, role: str | None = None, assignee: str | None = None,
@@ -5128,8 +5127,7 @@ class Engine:
         told = set(out)
         if out and not owners_too:
             return out
-        owners = [m for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m)
-                  and m["id"] not in late and sees(m["id"])]
+        owners = [m for m in hub.policy_owners() if m["id"] not in late and sees(m["id"])]
         named = {r.get("assignee") for r in hub.db.items.find({"_id": {"$in": sorted(told)}}, fields=["assignee"])
                  } if told else set()
         out = out + [notice(run, step, text, assignee=m["id"], cause=cause, priority=priority, about=about)
@@ -5331,7 +5329,7 @@ class Engine:
         the people a move offers to give work to (``assignable``) both read."""
         hub = self.hub
         wf = hub.workflow_of(run)[0]
-        for prior in step.not_by:
+        for prior in () if hub.guards_give_way(member) else step.not_by:
             if prior == "run":
                 if run["started_by"] == member["id"]:
                     return ("you started it: whoever started this does not also do this step" if you else
@@ -5416,7 +5414,7 @@ class Engine:
             return
         if not item["role"] and item["kind"] in ("task", "gate") \
                 and (is_agent and not (item["assignee"] and shownmod.is_shown(self.run(item["run_id"]))) or item["assignee"] != member["id"]) \
-                and not (not is_agent and not item["assignee"] and hub.everyone_alone_takes(self.step_of(item)[2])):
+                and not (not is_agent and not item["assignee"] and (hub.everyone_alone_takes(step := self.step_of(item)[2]) or self._takes(member, step))):
             # no role: no group may take it, or it is one person's own work (a step with no way out to take), done
             # by them alone; nobody takes it in their place
             yield ("it is one person's own work: only they do it" if item["assignee"]
@@ -5617,9 +5615,10 @@ class Engine:
         return self._takes(member, step)
 
     def _takes_by_exit(self, member: dict, item: dict) -> bool:
-        """Whether a member who does not hold an item's group takes it through the exits out of its state (``access``)."""
+        """Whether a member who does not hold an item's group takes it through the exits out of its state (``access``). By the lists alone: an
+        inbox is what is for somebody, and all the work there is is not, for whoever holds the organization's key."""
         try:
-            return self._takes(member, self.step_of(item)[2], item["role"])
+            return self.hub.holds_work(member, self.step_of(item)[2], item["role"])
         except Exception:  # noqa: BLE001 - what cannot be read is not theirs
             return False
 
@@ -6150,7 +6149,7 @@ class Engine:
         if getattr(step, "reassign_by", None):  # the step names who reassigns it: those roles alone, and whoever has it
             if member.get("kind") != "person" or member.get("status") != "active":
                 return False
-            if (bool(held) and held == member["id"]) or set(step.reassign_by) & set(self.hub.roles_of(member["id"])):
+            if (bool(held) and held == member["id"]) or set(step.reassign_by) & set(self.hub.roles_of(member["id"])) or self.hub.key_for(member, step.reassign_by):
                 return True
             # but work is never stuck with someone who is away: when none of those roles' people (other than who has it,
             # and anyone the step's not_by keeps off it) is left to move it, the escalation role or a policy owner does
@@ -6551,7 +6550,7 @@ class Engine:
         hub, sees = self.hub, self._sees(self.run(row["run_id"]))
         if to is None:
             staffed = next((r for r in (hub.organization.get("escalation_role"),) if any(map(sees, self._staffed(r)))), None)
-            owners = [m["id"] for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m)]
+            owners = [m["id"] for m in hub.policy_owners()]
             to = next((m for m in (*owners, self._has_record(self.run(row["run_id"]))) if m and self._active_person(m) and sees(m)),
                       owners[0] if owners else None)
             role, to = (staffed, None) if staffed else (None, to)

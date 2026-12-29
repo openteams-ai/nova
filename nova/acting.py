@@ -21,7 +21,8 @@ without ever widening, and ends with the block. Outside the block nothing is cha
 
 Beside that it says who is **at a page** here (:func:`is_at_a_page`), for what a person does there and nowhere else: limiting a
 record. The web server opens it for a request that a person's own sign-in made (:func:`at_a_page`). A token, theirs too, a chat, a tool, a job
-and the command line are nobody at a page, and neither is what Nova does by itself because of what the person did.
+and the command line are nobody at a page, and neither is what Nova does by itself because of what the person did. Whoever only looks at a page
+is on it too (:func:`is_on_a_page`), and does nothing by it: what the organization's key opens is asked so (``nova/org_key.py``).
 """
 
 from __future__ import annotations
@@ -56,20 +57,41 @@ def mark() -> dict:
 
 
 @contextmanager
-def at_a_page(member: dict | None):
+def at_a_page(member: dict | None, looking: bool = False):
     """Run a block as what ``member`` sent from a page of Nova's that they are signed in on, or, with None, as nobody's at a page: any other request,
-    and what Nova does by itself because of theirs (``Engine._act``, ``Engine._run_block``)."""
-    before, _HERE.ids = getattr(_HERE, "ids", ()), (member["id"],) if member else ()
+    and what Nova does by itself because of theirs (``Engine._act``, ``Engine._run_block``). ``looking``: they only opened the page (a GET), which
+    does nothing in their name."""
+    before = {k: getattr(_HERE, k, None) for k in ("ids", "on", "by_key")}
+    _HERE.on = (member["id"],) if member else ()
+    _HERE.ids, _HERE.by_key = () if looking else _HERE.on, set()
     try:
         yield
     finally:
-        _HERE.ids = before
+        for k, was in before.items():
+            setattr(_HERE, k, was)
 
 
 def is_at_a_page(member: dict) -> bool:
     """Whether ``member`` is a person and what runs here is their own doing, from a page of Nova's they are signed in on. Ask it where a person has to be
     there, not only to be named: a call that names a person says nothing of who makes it."""
-    return member.get("kind") == "person" and not is_model(member) and member.get("id") in getattr(_HERE, "ids", ())
+    return member.get("kind") == "person" and not is_model(member) and member.get("id") in (getattr(_HERE, "ids", None) or ())
+
+
+def is_on_a_page(member: dict) -> bool:
+    """:func:`is_at_a_page`, or ``member`` is a person who looks at such a page themselves."""
+    return is_at_a_page(member) or member.get("kind") == "person" and not is_model(member) and member.get("id") in here()
+
+
+def here() -> tuple:
+    """The id of whoever is on a page here, in a tuple; empty: nobody."""
+    return getattr(_HERE, "on", None) or ()
+
+
+def by_key() -> set:
+    """What the organization's key opened here since the block of :func:`at_a_page` began, as ``(relation, object)``: the lists alone said no to
+    it. What the track says was done with the key goes by it (``OrgKeyMixin.done_with_key``)."""
+    got = getattr(_HERE, "by_key", None)
+    return set() if got is None else got
 
 
 @contextmanager

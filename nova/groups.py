@@ -121,9 +121,10 @@ class GroupsMixin:
         return not (gid == "everyone" or self.db.roles.exists({"_id": gid}) or gid in self.pack.role_ids()
                     or self.authz.read(obj=f"group:{gid}") or self.authz.read(subject=f"group:{gid}#member"))
 
-    def _group_people(self, people) -> list[dict]:
+    def _group_people(self, people, by: str) -> list[dict]:
         """The people a new group starts with. Not those who approve changes: nobody proposes or approves a group they are put in
-        themselves (``set_roles``, ``approve_roles``), so they are added on their own page, as today."""
+        themselves (``set_roles``, ``approve_roles``), so they are added on their own page, as today; but for whoever holds the organization's
+        key (``nova/org_key.py``), in one they propose themselves (``by``)."""
         from .hub import Invalid
         out = []
         for mid in dict.fromkeys(str(x) for x in people or [] if str(x)):
@@ -131,7 +132,7 @@ class GroupsMixin:
             if row is None or row["kind"] != "person" or row["status"] != "active":
                 raise Invalid(f"{(row or {}).get('name') or mid} is not a person who is switched on here")
             m = self.member(mid)
-            if self.is_policy_owner(m):
+            if self.is_listed(m, "policy_owner", "organization:main") and not (mid == by and mid == (self.key_holder() or {}).get("id")):
                 raise Invalid(f"{m['name']} approves changes here: put them in the group on their own page, once it is made")
             out.append(m)
         return out
@@ -148,7 +149,7 @@ class GroupsMixin:
         if name.casefold() in {n.casefold() for n in self.group_names().values()}:
             raise Invalid(f"there is a group called {name} already")
         payload = {"name": name, "description": description, "people_only": bool(people_only),
-                   "people": [m["id"] for m in self._group_people(people)]}
+                   "people": [m["id"] for m in self._group_people(people, actor["id"])]}
         return self._policy_propose(actor, "group", self._new_group_id(name), payload, note,
                                     f"A new group waits for your approval: {name}",
                                     f"{actor.get('name') or actor['id']} proposed a new group, {name}. A second policy owner "
@@ -169,9 +170,9 @@ class GroupsMixin:
         gid, p = row["key"], row["payload"]
         if not self._group_id_free(gid) or p["name"].casefold() in {n.casefold() for n in self.group_names().values()}:
             raise Invalid(f"there is a group {p['name']} now: propose this again")
-        if actor["id"] in p["people"]:   # (alone or not: the rule of ``approve_roles``)
+        if actor["id"] in p["people"] and not self.with_key(actor, "member", f"group:{gid}"):   # (alone or not: the rule of ``approve_roles``)
             raise Denied("nobody approves a group they are put in themselves")
-        people = self._group_people(p["people"])
+        people = self._group_people(p["people"], row["author"])
         self.db.roles.insert({"_id": gid, "id": gid, "name": p["name"], "description": p["description"], "module": "",
                               "people_only": 1 if p["people_only"] else 0, "agents_only": 0, "made_by": row["author"]})
         self._defs_reset()

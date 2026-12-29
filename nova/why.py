@@ -44,7 +44,8 @@ class WhyMixin:
         who = self.member(person)
         rtype, _, rid = ref.partition("/")
         another = {k: v for k, v in (self.records.read(rtype, rid) or rec).items() if k not in ("id", "meta")}
-        out = {act: self.may(who, act, rtype, at=another, every=True) if act == "create" else self.may(who, act, ref, every=True) for act in ACTS}
+        with acting.at_a_page(who, looking=True):   # what they may, signed in themselves: the organization's key counts (nova/org_key.py)
+            out = {act: self.may(who, act, rtype, at=another, every=True) if act == "create" else self.may(who, act, ref, every=True) for act in ACTS}
         if is_member_type(self.record_type_for_reading(rtype)):
             out["edit"] = Answer((Step(BY_FIELD, self.may_change_members(who, ref)),))
         self.track.append(member, "access.asked", ref, data={"about": person})

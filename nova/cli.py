@@ -27,6 +27,7 @@
     nova export --as daniel --all --out /exports/2026-11-21  the whole hub: one .ndjson per type and a manifest
     nova owners recover --grant sophie           the server holder grants policy_owner when too few are left
     nova owners approve-switch-off --member daniel the server holder approves a switch-off nobody else can
+    nova owners key --give daniel                the server holder gives one person the organization's key (Settings, Organization)
     nova workflow export-bpmn referral > referral.bpmn   a workflow as BPMN 2.0, for BPMN tools
     nova workflow import-bpmn referral.bpmn --propose --as daniel  a BPMN file as a proposed workflow change
     nova openfga init --url http://localhost:8081
@@ -1090,6 +1091,17 @@ def cmd_owners_recover(args):
     print(f"{out['name']} is a policy owner again (group {out['role']}); the track records that the server holder did it")
 
 
+def cmd_owners_key(args):
+    sd = state_dir(args)
+    if not os.environ.get("NOVA_SECRET") and not (sd / ".secret").exists():
+        raise SystemExit("giving the organization's key needs the secret that sealed the track: set NOVA_SECRET")
+    hub = build_hub(args)
+    had = hub.key_holder()
+    out = hub.give_key(args.give)
+    print(f"{out['name']} holds the organization's key" + (f", which {had['name']} had" if had else "")
+          + "; the track records that the server holder gave it")
+
+
 def cmd_owners_approve_switch_off(args):
     sd = state_dir(args)
     if not os.environ.get("NOVA_SECRET") and not (sd / ".secret").exists():
@@ -2079,6 +2091,10 @@ def main(argv=None):
                                                  "someone off, when no other policy owner can (needs the secret)")
     p.add_argument("--member", required=True, help="the member a policy owner asked to switch off")
     p.set_defaults(fn=cmd_owners_approve_switch_off)
+    p = ow.add_parser("key", help="the server holder gives the organization's key to one person: signed in, they may do what no list lets them. "
+                                  "Whoever had it has it no more (needs the secret)")
+    p.add_argument("--give", required=True, metavar="MEMBER", help="the person who is to hold it")
+    p.set_defaults(fn=cmd_owners_key)
 
     pk = sub.add_parser("pack", help="the organization pack: its code and settings, under change control"
                         ).add_subparsers(dest="sub", required=True)

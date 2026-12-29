@@ -54,11 +54,12 @@ FIELDS = ({"name": "lines", "type": "json", "label": "Who may do what", "show": 
 
 # ------------------------------------------------------------------------------------------------ writing one
 def holds(hub, member: dict, relation: str) -> bool:
-    """Who may read and write the specifications themselves, in place of lists of groups (``Hub.can``): a person who is a policy owner writes
+    """Who may read and write the specifications themselves, in place of lists of groups (``Hub.is_listed``): a person who is a policy owner writes
     them, never through a model; the people who manage members read them too, as they read who may do what under Settings."""
+    owner = hub.is_listed(member, "policy_owner", "organization:main")
     if relation == "viewer":
-        return hub.is_policy_owner(member) or hub.can(member, "member_admin", "organization:main")
-    return member.get("kind") == "person" and not acting.is_model(member) and not acting.cause() and hub.is_policy_owner(member)
+        return owner or hub.is_listed(member, "member_admin", "organization:main")
+    return owner and member.get("kind") == "person" and not acting.is_model(member) and not acting.cause()
 
 
 def of_group(powers: dict[str, list[str]], gid: str, agents: bool) -> dict[str, bool]:

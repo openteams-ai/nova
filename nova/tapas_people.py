@@ -176,7 +176,7 @@ class TapasMixin:
         """The organization's first owner, made by the installer: a person in every group a person may be in
         (``Hub.groups_for_a_person``: nobody changes their own groups, and there is nobody else here to do it for them, so
         without it they could not make the first of what a group's list lets someone make), with the organization's
-        ``owner`` relation, and then every agent the overlay says is sponsored by ``"first-owner"`` (an agent has no Tapas
+        ``owner`` relation and its key (``nova/org_key.py``), and then every agent the overlay says is sponsored by ``"first-owner"`` (an agent has no Tapas
         name to be found by, so it is made with the person who is accountable for it). Used for the first visit of
         ``NOVA_TAPAS_OWNER`` or ``NOVA_GATEWAY_OWNER`` and by ``nova init --owner``. None when the organization has a
         policy owner already: whoever that is, and whoever owns it later, keeps the groups they have."""
@@ -200,6 +200,7 @@ class TapasMixin:
             self.track.append(installer, "member.owner_first", f"member:{mid}",
                               data={"tapas_id": tapas_id or None, "roles": roles, "agents": made,
                                     "by": how or "the person who set the organization up"})
+            self._key_goes_to(installer, {"id": mid}, "key.given", {"by": how or "the person who set the organization up"})   # (nova/org_key.py)
             self._assignees_ready()   # what was made while nobody was here is theirs
             self._reporters_ready()
         return self.member(mid)

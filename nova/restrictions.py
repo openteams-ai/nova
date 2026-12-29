@@ -375,8 +375,8 @@ class Restrictions:
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
         everyone = self.of_subject(ds[0]["subject"]) if ds else []
         pools = ([m for m in people if self._records_them(m)],
-                 [m for m in people if hub.is_policy_owner(m)],
-                 [m for m in people if hub.can(m, "member_admin", "organization:main")])
+                 [m for m in people if hub.is_listed(m, "policy_owner", "organization:main")],
+                 [m for m in people if hub.is_listed(m, "member_admin", "organization:main")])
         for pool in pools:
             fit = [m for m in pool if not self.excluded_by(m, everyone or ds)]
             if fit:
@@ -393,8 +393,8 @@ class Restrictions:
         hub = self.hub
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
         for pool in ([m for m in people if self._records_them(m)],
-                     [m for m in people if hub.is_policy_owner(m)],
-                     [m for m in people if hub.can(m, "member_admin", "organization:main")]):
+                     [m for m in people if hub.is_listed(m, "policy_owner", "organization:main")],
+                     [m for m in people if hub.is_listed(m, "member_admin", "organization:main")]):
             if pool:
                 return pool
         return []

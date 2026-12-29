@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import limits, schema
+from . import acting, limits, schema
 
 _UNREAD = object()   # not asked of the database yet
 
@@ -229,6 +229,7 @@ class Reach:
     def __init__(self, hub, member: dict | None):
         self.hub = hub
         self.member = member
+        self.here = acting.here()   # who is on a page: what the organization's key opens to them is so there only (``Hub._reach_now``)
         self._roles: set[str] | None = None
         self._rows: dict[str, dict | None] = {}
         self._owners: dict[str, dict | None] = {}   # the rows of the records its records are kept under (``scope_ref``)

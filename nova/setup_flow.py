@@ -418,7 +418,7 @@ class SetupFlowMixin:
         move = flow.move(frm, to)
         if move is None:
             return f"Setup's workflow has no move from {flow.label(frm)} to {flow.label(to)}"
-        if move["groups"] and not set(move["groups"]) & {EVERYONE, *self.roles_of(actor["id"])}:
+        if move["groups"] and not set(move["groups"]) & {EVERYONE, *self.roles_of(actor["id"])} and not self.key_for(actor, move["groups"]):
             return f"{move['label']} is a move the {self.role_name(move['groups'])} makes in Setup"
         if move["gates"]:
             ref, rec, wrote = asked()
@@ -552,7 +552,7 @@ class SetupFlowMixin:
         people, flow, frm = [m for m in self.members("person") if m["status"] == "active"], self.setup_flow(), self.setup_stage_of(row)
         if not self._by_setup_flow(kind, row) or flow.move(frm, IN_FORCE):
             return None, {m["id"] for m in people if self.approval_refusal(m, row) or self.approve_refusal(m, kind, row)}, ""
-        return [p for p in people if any(m["groups"] or self.is_policy_owner(p) for m in self.onward(p, kind, row))], set(), flow.label(frm)
+        return [p for p in people if any(m["groups"] or self.is_listed(p, "policy_owner", "organization:main") for m in self.onward(p, kind, row))], set(), flow.label(frm)
 
     # ------------------------------------------------------------------ whether somebody can go it
     def setup_flow_problems(self, flow: Flow) -> list[str]:
@@ -571,7 +571,7 @@ class SetupFlowMixin:
             if not able:
                 out.append(f"{where}: nobody is in {who}, so nobody could make it")
             elif m["to"] in (IN_FORCE, RETIRED):
-                policy = [p for p in able if self.is_policy_owner(p)]
+                policy = [p for p in able if self.is_listed(p, "policy_owner", "organization:main")]
                 if len(policy) < 2 and not any(self.is_organization_owner(p) for p in policy):
                     out.append(f"{where}: {'one policy owner is' if policy else 'no policy owner is'} in {who}, and it takes a second one than who asks for it: "
                                f"nobody could {'approve what they write' if m['to'] == IN_FORCE and policy else 'make it'}")

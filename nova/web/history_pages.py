@@ -304,4 +304,6 @@ class HistoryPages:
             who += f' <span class="muted">after {e(a["via"]["name"])}’s move</span>'
         if a.get("authors"):
             who += f' <span class="muted">with {e(", ".join(a["authors"]))}</span>'
+        if a.get("with_key"):
+            who += ' <span class="muted">with the organization’s key</span>'
         return who

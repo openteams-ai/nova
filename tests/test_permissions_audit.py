@@ -171,3 +171,43 @@ def test_nothing_goes_by_the_scheme_a_type_names():
              if isinstance(n, ast.Tuple) and len(n.elts) == 2 and isinstance(n.elts[0], ast.Constant) and n.elts[0].value == "scheme"
              and isinstance(n.elts[1], ast.Attribute) and n.elts[1].attr == "data_class"]
     assert found == [], "ask of the type, (\"type\", rt.id), or Hub.may about the record:\n" + "\n".join(found)
+
+
+# who asks the organization's key (nova/org_key.py), beside that file: where the lists' own answer is no, and nowhere else. (module, function): why there
+KEYED = {
+    ("nova/hub.py", "can"): "each question a list answers ends there",
+    ("nova/hub.py", "takes_work"): "the groups that take a step's work, which a step may name itself",
+    ("nova/hub.py", "takes_exit"): "the groups that take one way out of it",
+    ("nova/gates.py", "_in_group"): "a gate that names groups",
+    ("nova/setup_flow.py", "setup_move_refusal"): "a move of Setup's workflow that names groups",
+    ("nova/moves.py", "move_refusal"): "a move that a group signs",
+    ("nova/hub.py", "sign_record"): "a signature that a group gives",
+    ("nova/web/records_pages.py", "_signs_now"): "and where a page offers it",
+    ("nova/web/live_pages.py", "_read_and_sign"): "and beside a document",
+    ("nova/hub.py", "kind_change_refusal"): "a kind that a group changes",
+    ("nova/hub.py", "change_by_refusal"): "a record that a group changes",
+    ("nova/hub.py", "edit_by_refusal"): "a field that a group changes",
+    ("nova/engine.py", "may_reassign"): "work that a group gives to somebody else",
+    ("nova/engine.py", "cancel_refusal"): "work that only the group which took it up may stop",
+    ("nova/hub.py", "_owner_alone"): "approving alone, as the owner may",
+    ("nova/hub.py", "set_roles"): "their own groups", ("nova/hub.py", "approve_roles"): "their own groups", ("nova/groups.py", "_apply_group"): "their own groups",
+    ("nova/hub.py", "_waiting_approvals"): "what waits for them, their own groups too",
+    ("nova/web/server.py", "_member_admin_forms"): "the form for their own groups",
+    ("nova/web/org_key_pages.py", "org_key_reminder"): "the line that says they may put it away"}
+
+
+def test_the_organization_s_key_is_asked_only_where_a_list_said_no():
+    """A new rule that names groups asks ``Hub.can``, or ``Hub.key_for`` and is listed here with why; what an agent, a limit, a private space or a
+    record's own people decide asks neither. And nothing asks the lists but ``Hub.is_listed``, which is what goes before the key."""
+    asked, lists = {}, set()
+    for p in [*sorted(ROOT.rglob("*.py")), *sorted((ROOT.parent / "modules").rglob("*.py"))]:
+        mod = p.relative_to(ROOT.parent).as_posix()
+        for fn in _outermost(ast.parse(p.read_text())):
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+                    if n.func.attr in ("with_key", "key_opens", "key_for", "holds_key") and mod not in ("nova/org_key.py", "nova/track.py"):
+                        asked[(mod, fn.name)] = n.lineno
+                    if n.func.attr == "check" and ast.unparse(n.func.value).endswith("authz"):
+                        lists.add((mod, fn.name))
+    assert asked.keys() == KEYED.keys(), (sorted(asked.keys() - KEYED.keys()), sorted(KEYED.keys() - asked.keys()))
+    assert lists == {("nova/hub.py", "is_listed")}

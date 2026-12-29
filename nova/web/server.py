@@ -147,6 +147,7 @@ from .workflow_editor import condition_words, editor_text, from_lifecycle, is_ol
 from .mcp_pages import McpPages
 from .passes import PassPages
 from .add_here import AddHere
+from .org_key_pages import OrgKeyPages
 from .why_pages import WhyPages
 from .in_place import InPlace
 from .learn_pages import LearnPages
@@ -217,7 +218,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PermissionPages, UsedPages, PicturePages, FlowDetails,
-          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages):
+          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
@@ -372,6 +373,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         self.reporter_routes(R)
         self.limit_routes(R)
         self.why_routes(R)
+        self.org_key_routes(R)
         self.space_list_routes(R)
         self.deletion_routes(R)
         self.shipped_routes(R)
@@ -601,8 +603,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                         raise Denied(web_access.barred_words(req["me"], "write over the API",
                                                              self.hub.answer_only_why(req["me"])))
                 got = match.groupdict()
-                own = req.get("cookie_session") and method not in self.SAFE_METHODS   # their own sign-in on a page, never a token, theirs too
-                with acting.at_a_page(req["me"] if own else None), self._there(req, method, is_api):
+                with self._on_a_page(req), self._there(req, method, is_api):
                     if "iid" in got:   # an item's address: for whoever it is not, as an id that never was (``Engine.item_for``)
                         self.hub.engine.item_for(req["me"], got["iid"], handing=got.get("verb") == "take-over",
                                                  at=None if is_api or method == "GET" else self.form(req).get("_step"))
@@ -649,7 +650,8 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                     return code, {"Content-Type": "application/json"}, _json({
                         "error": str(exc), "problems": problems, **({"once": True} if getattr(exc, "once", False) else {}),
                         **({"ask": exc.ask} if isinstance(exc, MoveAsks) else {})})
-                return code, {"Content-Type": "text/html; charset=utf-8"}, self.error_page(req, exc, problems).encode()
+                with self._on_a_page(req):
+                    return code, {"Content-Type": "text/html; charset=utf-8"}, self.error_page(req, exc, problems).encode()
         code = 404 if not any(rx.match(path) for _, rx, _, _ in routes) else 405
         if is_api:
             return code, {"Content-Type": "application/json"}, _json({"error": "no such endpoint"})
@@ -657,13 +659,19 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             req["me"] = self.authenticate(headers, query)
             self._local.me = req["me"]
             self.hub.read_as(req["me"])
+            req["cookie_session"] = not self._bearer(headers)
         except Exception:  # noqa: BLE001 - nobody, or a sign-in that does not hold: the plain card
             req["me"] = None
         said = ("There is nothing at this address. The link may be old, or the page may have moved." if code == 404 else
                 "This address does not take that kind of request.")
-        return code, {"Content-Type": "text/html; charset=utf-8"}, self.problem_page(
-            req, "We could not find that page" if code == 404 else "That did not work", said,
-            "Search for what you were after, or go back to your work.", search=code == 404).encode()
+        with self._on_a_page(req):
+            return code, {"Content-Type": "text/html; charset=utf-8"}, self.problem_page(
+                req, "We could not find that page" if code == 404 else "That did not work", said,
+                "Search for what you were after, or go back to your work.", search=code == 404).encode()
+
+    def _on_a_page(self, req):
+        """The block in which this request is what its reader does, or looks at, on a page: their own sign-in, never a token, theirs too."""
+        return acting.at_a_page(req["me"] if req.get("cookie_session") else None, looking=req["method"] in self.SAFE_METHODS)
 
     @contextlib.contextmanager
     def _there(self, req, method: str, is_api: bool):
@@ -1479,7 +1487,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                 f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
                 f'<table class="kv">{rows}</table>'
                 + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
-                   if mods else "") + '</section>' + self._about_card())
+                   if mods else "") + '</section>' + self.org_key_section(req["me"]) + self._about_card())
         return self.layout(req, "Organization", body, crumbs=[(None, "Settings"), (None, "Organization")])
 
     def _organization_facts(self, has: dict, p: dict) -> str:
@@ -2419,12 +2427,12 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             return f"The {schema.mid_sentence(rt.label)} {key or ''}".rstrip() + (f", version {version}" if version else "")
         return "The organization's overlay" if kind in ("organization", "practice") else str(subject)
 
-    def _approved_by(self, v: dict, alone: set[int]) -> str:
-        """Who approved a version, for a table of versions; ``alone``: those the organization's owner approved alone
-        (``Hub.versions_approved_alone``), which say so."""
+    def _approved_by(self, v: dict, alone: dict[int, str]) -> str:
+        """Who approved a version, for a table of versions; ``alone``: those the organization's owner, or whoever held its key, approved
+        alone (``Hub.versions_approved_alone``), which say so."""
         if not v.get("approved_by"):
             return ""
-        return self.who(v["approved_by"]) + (f" {self.ALONE_BADGE}" if v["version"] in alone else "")
+        return self.who(v["approved_by"]) + (f" {self.ALONE_BADGES[alone[v["version"]]]}" if v["version"] in alone else "")
 
     # ------------------------------------------------------------------------------------------ urgent work
     def _overdue(self, it) -> bool:
@@ -4153,13 +4161,14 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             return {**f, "_agents": fit} if fit is not None else f
         return f
 
-    ALONE_BADGE = '<span class="badge alone">approved alone by the owner</span>'
+    ALONE_BADGES = {"owner": '<span class="badge alone">approved alone by the owner</span>',
+                    "key": '<span class="badge alone">approved alone with the organization’s key</span>'}
 
     def _signed_badge(self, ev) -> str:
         """A person's signature, or an agent's attested decision, which is never a signature. An approval the
         organization's owner made alone (``data.alone``) says so beside it."""
-        alone = f" {self.ALONE_BADGE}" if (ev.get("data") or {}).get("alone") == "owner" else ""
-        return alone + self._signature_badge(ev)
+        alone = self.ALONE_BADGES.get(str((ev.get("data") or {}).get("alone")))
+        return (f" {alone}" if alone else "") + self._signature_badge(ev)
 
     def _signature_badge(self, ev) -> str:
         if ev.get("signature"):  # (a signing says it already: "Record signed", never "Record signed signed")
@@ -4172,7 +4181,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
 
     EVENT_FILE_KIND = ("content_type", "contentType")   # an event's data names a file's kind by its MIME type
     EVENT_LABELS = {"content_type": "Kind of file", "contentType": "Kind of file", "roles": "Groups", "role": "Group", "to_role": "Group",
-                    "alone_reason": "Reason for approving alone", "tapas_id": "Signs in as",   # (the name, behind any gateway)
+                    "alone_reason": "Reason for approving alone", "with_key": "Done with the organization’s key", "tapas_id": "Signs in as",   # (the name, behind any gateway)
                     "sign_in_groups": "Groups where they sign in"}
     EVENT_QUIET = {"signed", "attested", "refs", "refs_sha256", "hash", "mac", "signature", "version", "parent",
                    "blocks", "skills", "cause", "credential", "token", "jti", "token_id", "wrote"}
@@ -6027,9 +6036,10 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         self._confirm_signer(req, f)
         return reason
 
-    def _alone_form(self, me, action: str, hidden: str = "", label: str = "Approve alone, as the organization's owner") -> str:
-        """The form offering "approve alone, as the organization's owner": a reason, and the signer's confirmation. It stands
-        only where the page has asked ``Hub.may_approve_alone``."""
+    def _alone_form(self, me, action: str, hidden: str = "", label: str = "") -> str:
+        """The form offering "approve alone, as the organization's owner" (or with its key): a reason, and the signer's confirmation. It
+        stands only where the page has asked ``Hub.may_approve_alone``."""
+        label = label or f"Approve alone, {self.hub.alone_as(me)}"
         return (f'<form method="post" action="{action}" class="card alone-form">{hidden}'
                 f'<label>Reason for approving alone *<textarea name="alone" rows="2" maxlength="{self.hub.ALONE_REASON_MAX}" '
                 f'required></textarea></label>{self._sign_prompt(me)}'
@@ -6754,8 +6764,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             add = (f'<a class="btn primary" href="/team/new" data-modal>'
                    f'{"Add an agent or service" if self.signed_in_by else "Add people"}</a>')
         else:
-            admins = [m for m in hub.members("person") if m["status"] == "active"
-                      and hub.can(m, "member_admin", "organization:main")]
+            admins = hub.member_admins()
             parts.insert(0, f'<p class="muted">{"For a group you need" if self.signed_in_by else "To add someone"}, ask '
                          + (", ".join(self.who(m["id"]) for m in admins[:5]) or "a policy owner") + ".</p>")
         return self.layout(req, "Team", "".join(parts), actions=add)
@@ -7361,7 +7370,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
             if hub.is_policy_owner(me) and me["id"] not in {pending["by"], mid, *pending.get("asked_by", [])}:
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-roles" class="inline">'
                          f'<button>Approve these groups</button></form>')
-            elif (hub.is_policy_owner(me) and mid != me["id"] and me["id"] in {pending["by"], *pending.get("asked_by", [])}
+            elif (hub.is_policy_owner(me) and (mid != me["id"] or hub.holds_key(me)) and me["id"] in {mid, pending["by"], *pending.get("asked_by", [])}
                   and hub.may_approve_alone(me, "you asked for it")):
                 btns += self._alone_form(me, f"/team/{e(mid)}/approve-roles")
             if admin or hub.is_policy_owner(me):
@@ -7369,7 +7378,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                          f'<button class="secondary">Withdraw the request</button></form>')
             out.append(f'<div class="card"><p><b>Waiting for a second policy owner:</b> {self.member_name(pending["by"])} '
                        f'asked that {e(m["name"])} be in {asked}.</p>{self._account_history(m)}{btns}</div>')
-        if (admin or owner_path) and mid != me["id"] and m["status"] == "active":
+        if (admin or owner_path) and (mid != me["id"] or hub.holds_key(me)) and m["status"] == "active":
             note = ('<p class="muted">You do not manage members, so any change you ask for waits for a second policy '
                     'owner: two policy owners together can give someone a group that manages members.</p>'
                     if owner_path else "")

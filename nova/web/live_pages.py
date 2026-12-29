@@ -230,7 +230,7 @@ class LivePages:
         for g in asks:
             here = [s for s in sigs if s["meaning"] == g["meaning"] and s["current"] and s["valid"]]
             mine = next((s for s in here if s["by"] == me["id"]), None)
-            may = not g["roles"] or set(g["roles"]) & set(me["roles"])
+            may = not g["roles"] or set(g["roles"]) & set(me["roles"]) or self.hub.key_for(me, g["roles"])
             if mine:
                 out.append(f'<p class="signed"><span class="loz success">signed</span> You signed “{e(g["meaning"])}” '
                            f'for this version, {e(mine["at"][:10])}.</p>')

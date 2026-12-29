@@ -64,6 +64,7 @@ from . import connectors
 from . import definitions
 from . import module_package
 from . import module_store
+from . import org_key
 from . import overlay_store
 from . import pack as packmod
 from . import seed_owner
@@ -222,7 +223,9 @@ def _write(store, dest: Path, hdf5: bool, keep=None) -> dict:
     from .db import utcnow
 
     def carried(name: str, doc: dict) -> dict | None:
-        return None if name in SERVER_COLLECTIONS else keep(name, doc) if keep else doc
+        if name in SERVER_COLLECTIONS or name == "settings" and doc.get("_id") == org_key.SETTING:   # (nor who holds the key here: nova/org_key.py)
+            return None
+        return keep(name, doc) if keep else doc
     if hdf5:
         from . import seed_h5
         sink = seed_h5.Sink(dest)
@@ -964,6 +967,7 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
             modules, at = _keep_modules(store, src, pinned, Path(tmp))
             resign(store, secret)
             store.del_setting("track_verified")  # sealed by the old secret: a result this hub did not write
+            store.del_setting(org_key.SETTING)  # nobody here was given the key of the organization it was saved from
             if where is None:
                 folder = _run_own(store, src, pinned, at)
                 stated = overlay_store.KEPT + folder   # never a path the seed states

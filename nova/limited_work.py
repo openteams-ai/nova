@@ -329,13 +329,12 @@ class LimitedWorkMixin:
             else:
                 run = engine.run(home_run(self, GIVEN_WORKFLOW, title="Work that is back in the queue", started_by=actor.get("id") or "hub", cause=cause))
                 engine.alert(run, None, f"{len(rows)} pieces of work are back in the queue. {why}", role=role, cause=cause)
-        for m in self.members("person") if nobody else ():
-            if m["status"] == "active" and self.is_policy_owner(m):
-                seen = [self.following._named(ref) for ref in dict.fromkeys(nobody) if self.following.may_read(m, ref)]
-                rest = len(set(nobody)) - len(seen)
-                named = [*seen[:NAMES], *([f"{len(seen) - NAMES} more"] if len(seen) > NAMES else []), *([f"{rest} that you cannot open"] if rest else [])]
-                self.given._tell(actor, m["id"], cause, f"Nobody may do {schema.counted(len(nobody), 'piece')} of open work now.",
-                                 {"summary": f"{why} Put somebody who can open {'it' if len(set(nobody)) == 1 else 'them'} on the lists that hold: {_and(named)}."})
+        for m in self.policy_owners() if nobody else ():
+            seen = [self.following._named(ref) for ref in dict.fromkeys(nobody) if self.following.may_read(m, ref)]
+            rest = len(set(nobody)) - len(seen)
+            named = [*seen[:NAMES], *([f"{len(seen) - NAMES} more"] if len(seen) > NAMES else []), *([f"{rest} that you cannot open"] if rest else [])]
+            self.given._tell(actor, m["id"], cause, f"Nobody may do {schema.counted(len(nobody), 'piece')} of open work now.",
+                             {"summary": f"{why} Put somebody who can open {'it' if len(set(nobody)) == 1 else 'them'} on the lists that hold: {_and(named)}."})
 
     def left_groups(self, actor: dict, mid: str, groups: Iterable[str], cause: int | None = None) -> None:
         """A member is in these groups no more: what a limit names one of them for, they may be kept out of now."""

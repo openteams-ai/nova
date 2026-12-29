@@ -13,7 +13,7 @@ the note, never read out of its words; the page links each for a reader who may 
 track event): a move's values, the signature that made it and what its edge ran share the move's group; a comment, or a
 signature given on its own, is a group alone; a version seeded with no event is the negative of its version number.
 ``actor.via`` (``{"seq", "id", "name"}``) is the member's own act that set an automation going (a decision, a move), however many
-automated steps lie between; ``actor.members`` (``{id: name}``) everyone the row names, which is who the filter finds it by.
+automated steps lie between; ``actor.with_key`` is there, and true, where they did it with the organization's key; ``actor.members`` (``{id: name}``) everyone the row names, which is who the filter finds it by.
 ``before`` and ``after`` are the words for a cell ("—" when there is nothing), a long value cut at a word within its first 80
 characters (``short_form``; the row is then ``long``, a comment's too, ``was_cut`` says which side was cut, and ``row_diff`` tells its
 difference: by word, or by line when ``by_line``: a table or a field of several values); ``full_before`` and ``full_after`` are the
@@ -88,7 +88,7 @@ def arrange(rows: list[dict], asked: dict, zone) -> list[list[dict]]:
 def actor_line(a: dict) -> str:
     """Who did it as one line of words, as the table says it: whose move set an automation going, and who wrote it with them."""
     return a["name"] + (f" after {a['via']['name']}’s move" if a.get("via") else "") + (
-        f" with {', '.join(a['authors'])}" if a.get("authors") else "")
+        f" with {', '.join(a['authors'])}" if a.get("authors") else "") + (" with the organization’s key" if a.get("with_key") else "")
 
 
 def cut(text: str) -> str:
@@ -285,8 +285,11 @@ class HistoryMixin:
                 rows = [r for r in rows if r["version"] is None] + self._history_definition(b)
         self._history_regroup(rows)
         rows.sort(key=lambda r: (max(r["group"], -1), (r["version"] or 0) if r["group"] < 0 else 0, r["_rank"], r["seq"], r["_sub"]))
+        keyed = {e["seq"] for e in self.db.events.find({"subject": ref, "data.with_key": True}, fields=["seq"])}   # (nova/org_key.py)
         for r in rows:
             r.pop("_sub"), r.pop("_rank"), r.pop("_moved", None)
+            if r["seq"] in keyed:
+                r["actor"]["with_key"] = True
         return rows
 
     @staticmethod

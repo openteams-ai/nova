@@ -75,6 +75,7 @@ from .history import HistoryMixin
 from .elsewhere import Elsewhere
 from .journey import JourneyMixin
 from .order import OrderMixin
+from .org_key import OrgKeyMixin
 from .owners import OwnersMixin, Package
 from .sign_in_groups import SignInGroupsMixin
 from .tapas_people import TapasMixin
@@ -415,7 +416,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin, SpaceChoiceMixin,
           DeletionMixin, MoveSpaceMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin, WhyMixin,
           upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
-          SetupFlowMixin, PermissionsMixin, LimitsMixin, LimitedWorkMixin):
+          SetupFlowMixin, PermissionsMixin, LimitsMixin, LimitedWorkMixin, OrgKeyMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
@@ -438,6 +439,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db.before_commit.append(self._definitions_written)  # the records of what it wrote, in the same transaction (nova/definition_records.py)
         self.track = Track(self.db, hub_secret(self.state_dir), anchors_for(self.state_dir))
         self.track.barred = self.web_barred  # the bottom of the isolation of agents with internet access
+        self.track.with_key = self.done_with_key  # what was done with the organization's key says so (nova/org_key.py)
         self.authz: Authorizer = authorizer or LocalAuthorizer(self.db)
         self.records: RecordStore = records or LocalRecordStore(self.db)
         self._defs = {}  # what is worked out from the definitions in force (``CatalogMixin``)
@@ -2141,7 +2143,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if by and member.get("kind") != "automation":
             named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
                      for v in schema.get(before, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
-            if member.get("id") not in named and not set(by["roles"]) & set(self.roles_of(member["id"])):
+            if member.get("id") not in named and not set(by["roles"]) & set(self.roles_of(member["id"])) and not self.key_for(member, by["roles"]):
                 who = [rt.field(n)["label"].lower() for n in by["fields"] if rt.field(n)] + [
                     self.group_words(r) + " group" for r in by["roles"]]
                 return Denied(f"{member.get('name') or member['id']} may not change the kind of this "
@@ -4987,6 +4989,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [r["id"] for r in self.roles() if not self.role_agents_only(r["id"])]
 
     def can(self, member: dict, relation: str, obj: str) -> bool:
+        """Whether the member may: they are on the list (:meth:`is_listed`), or they hold the organization's key (``nova/org_key.py``)."""
+        return self.is_listed(member, relation, obj) or self.key_opens(member, relation, obj)
+
+    def is_listed(self, member: dict, relation: str, obj: str) -> bool:
+        """Whether the lists alone let the member: who is on them, whoever asks. :meth:`can` is whether they may, here and now."""
         if member.get("status") != "active":
             return False
         if relation in web_access.WRITE_RELATIONS and self.is_answer_only(member):
@@ -5034,7 +5041,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if target[0] == "exit":
             return self.may_take_exit(member, target[1], target[2])
         relation, obj = self._tuple_of(action, target)
-        return self.can(member, relation, obj) or target[0] == "type" and any(self.can(member, relation, x) for x in self.lists_anywhere(target[1])[1:])
+        return target[0] == "type" and any(self.is_listed(member, relation, x) for x in self.lists_anywhere(target[1])) or self.can(member, relation, obj)
 
     def require_allowed(self, member: dict, action: str, target: tuple, what: str) -> None:
         if not (target[0] == "type" and self.allowed(member, action, target)):
@@ -5201,18 +5208,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         have = set(member.get("roles") or [])
         return bool(have & set(groups)) or (EVERYONE in groups and member.get("kind") == "person")
 
-    def takes_work(self, member: dict, step, role: str | None = None) -> bool:
-        """Whether the member holds what takes a step's work: one of the groups that take its exits (``work_takers``).
+    def holds_work(self, member: dict, step, role: str | None = None) -> bool:
+        """Whether a step's work is for the member, by the lists alone: they are in one of the groups that take its exits (``work_takers``).
         ``role``: the group the item was given when it is not one of them (a group that took it over)."""
         if self._is_work_role(step, role):
             return self._holds_any(member, self.work_takers(step))
         return role in (member.get("roles") or [])
 
+    def takes_work(self, member: dict, step, role: str | None = None) -> bool:
+        """Whether the member may take a step's work: it is for them (:meth:`holds_work`), or they hold the organization's key."""
+        return self.holds_work(member, step, role) or self.key_opens(member, "taker", f"exit:{step.workflow}/{step.id}")
+
     def takes_exit(self, member: dict, step, role: str | None, edge: str) -> bool:
-        """Whether the member takes one exit out of a step's state: the groups that take it (``exit_takers``)."""
-        if not self._is_work_role(step, role):
-            return role in (member.get("roles") or [])
-        return self._holds_any(member, self.exit_takers(step.workflow, edge, under=step.under))
+        """Whether the member takes one exit out of a step's state: the groups that take it (``exit_takers``), or the organization's key."""
+        held = self._holds_any(member, self.exit_takers(step.workflow, edge, under=step.under)) if self._is_work_role(step, role) \
+            else role in (member.get("roles") or [])
+        return held or self.key_opens(member, "taker", f"exit:{step.workflow}/{edge}")
 
     def step_holders(self, step, role: str | None = None, *, persons_only: bool = False) -> list[dict]:
         """The active members who take a step's work (``takes_work``): those in the groups that take the exits out of its
@@ -5444,6 +5455,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def is_policy_owner(self, member: dict) -> bool:
         return self.can(member, "policy_owner", "organization:main")
 
+    def policy_owners(self) -> list[dict]:
+        """The active people who are policy owners by the lists: whom a notice is for, and who is counted."""
+        return [m for m in self.members("person") if m["status"] == "active" and self.is_listed(m, "policy_owner", "organization:main")]
+
     def policy_owners_words(self) -> str:
         """Who is a policy owner in this organization, as a refusal says it: a policy owner, then the roles that grant it
         ("someone who holds the Director role") and the people it is given to by name, as the grants say, never a
@@ -5566,8 +5581,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         names what waits (``profile:<agent>``, ``agent:<agent>``, ``roles:<member>``, ``module:<id>``): every notice of
         it is closed, for every approver, when it is approved, declined, withdrawn or replaced (``_settle_approval``)."""
         from .engine import _item_doc, _new_id, home_run
-        who = [m for m in (self.members("person") if to is None else to) if m["status"] == "active" and m["id"] != actor.get("id")
-               and m["id"] not in exclude and (to is not None or self.is_policy_owner(m))]
+        who = [m for m in (self.policy_owners() if to is None else to) if m["status"] == "active" and m["id"] != actor.get("id")
+               and m["id"] not in exclude]
         if not who:
             return []
         run_id = home_run(self, APPROVAL_WORKFLOW, title=title, started_by=actor["id"], cause=cause,
@@ -5610,8 +5625,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for row in self.db.settings.find({"_id": {"$regex": "^role_request:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("role_request:")
             target = self.db.members.get(mid)
-            if (not target or target["status"] != "active" or actor["id"] == mid
-                    or skip(actor["id"] in {req.get("by"), *req.get("asked_by", [])})):
+            if (not target or target["status"] != "active" or actor["id"] == mid and not (alone and self.holds_key(actor))
+                    or skip(actor["id"] in {mid, req.get("by"), *req.get("asked_by", [])})):
                 continue
             roles = ", ".join(self._role_name(r) for r in req.get("roles") or []) or "no groups"
             out.append({"what": f"{target['name']} to hold {roles}", "by": req.get("by"), "at": req.get("at") or "",
@@ -5721,15 +5736,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The latest approvals the organization's owner made alone, newest first: the sealed, signed events that carry
         ``data.alone`` (``{"seq", "at", "actor", "action", "subject", "version", "reason"}``). What an approval brought with
         it (a profile's listed model) carries it too, unsigned, and is not one of them."""
-        rows = self.track.trusted({"data.alone": "owner", "signature": {"$ne": None}}, sort=[("seq", DESC)], limit=limit)
+        rows = self.track.trusted({"data.alone": {"$in": list(self.ALONE_AS)}, "signature": {"$ne": None}}, sort=[("seq", DESC)], limit=limit)
         return [{"seq": r["seq"], "at": r["at"], "actor": r["actor"], "action": r["action"], "subject": r["subject"],
                  "version": r["data"].get("version"), "reason": r["data"].get("alone_reason", "")} for r in rows]
 
-    def versions_approved_alone(self, action: str, subject: str) -> set[int]:
-        """The versions of ``subject`` (``type:Visit``, ``member:<an agent's id>``) that the organization's owner approved
-        alone, by the events ``action`` says (``type.approved``, ``agent.profile_approved``)."""
-        return {r["data"].get("version") for r in
-                self.track.trusted({"action": action, "subject": subject, "data.alone": "owner"})}
+    def versions_approved_alone(self, action: str, subject: str) -> dict[int, str]:
+        """The versions of ``subject`` (``type:Visit``, ``member:<an agent's id>``) that were approved alone, each with as what
+        (``ALONE_AS``: the organization's owner, or with its key), by the events ``action`` says (``type.approved``, ``agent.profile_approved``)."""
+        return {r["data"].get("version"): r["data"]["alone"] for r in
+                self.track.trusted({"action": action, "subject": subject, "data.alone": {"$in": list(self.ALONE_AS)}})}
 
     def privileged_roles(self) -> set[str]:
         """Roles whose holders approve changes or manage members."""
@@ -5747,7 +5762,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not (sub.startswith("group:") and sub.endswith("#member")):
                 continue
             role = sub.removeprefix("group:").removesuffix("#member")
-            if role not in roles or (actor is not None and hub.can(actor, rel, obj)):
+            if role not in roles or (actor is not None and hub.is_listed(actor, rel, obj)):
                 continue
             if rel in SCHEME_RELATIONS.values() and obj.startswith("scheme:") and obj[7:] in rclasses:
                 found.setdefault(role, {}).setdefault(self._class_label(obj[7:]).lower(), []).append(
@@ -5886,7 +5901,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return set(memo[key])
         out = set()
         for (rel, obj), roles in self._role_reach_grants().items():
-            if roles - out and not self.can(actor, rel, obj):
+            if roles - out and not self.is_listed(actor, rel, obj):
                 out |= roles
         for roles in self.scope_override_roles(actor).values():
             out |= roles
@@ -5910,7 +5925,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rclasses = self.restricted_classes()
         for obj, rel, _ in self.authz.read(subject=member_ref(mid)):
             if (rel in SCHEME_RELATIONS.values() and obj.startswith("scheme:")
-                    and obj.removeprefix("scheme:") in rclasses and not self.can(actor, rel, obj)):
+                    and obj.removeprefix("scheme:") in rclasses and not self.is_listed(actor, rel, obj)):
                 out.append(f"{'reader' if rel == 'viewer' else 'writer'} of {obj.removeprefix('scheme:')}")
         # and a directive that lets the member see what it keeps from the actor: acting as the member would open
         # the file the subject kept from them
@@ -6002,7 +6017,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not admin and not (actor.get("kind") == "person" and self.is_policy_owner(actor)):
             self.require(actor, "member_admin", "organization:main", "change groups")
         target = self.member(mid)
-        if target["id"] == actor["id"]:
+        if target["id"] == actor["id"] and not self.with_key(actor, "member", member_ref(mid)):
             raise Denied("nobody changes their own groups")
         known = set(self.db.roles.distinct("_id")) - self.undefined_role_ids()
         roles = list(dict.fromkeys(roles))
@@ -6051,19 +6066,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def approve_roles(self, actor: dict, mid: str, alone: str = "") -> dict:
         """A second policy owner gives the roles another member admin (or policy owner) asked for. The organization's owner,
-        given a reason in ``alone``, may approve what they asked for themselves (never a change to their own groups)."""
+        given a reason in ``alone``, may approve what they asked for themselves (never a change to their own groups, but by whoever holds the
+        organization's key, and then no group that opens what the lists don't: ``shut_groups``)."""
         if actor.get("kind") != "person":
             raise Denied("a group change is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "approve a group change")
         req = self.role_request(mid)
         if not req:
             raise Invalid("there is no group change waiting for approval")
-        asked = {req["by"], *req.get("asked_by", [])}
-        extra = self._alone_data(actor, alone, actor["id"] in asked) if actor["id"] != mid else {}
-        if actor["id"] == mid or actor["id"] in asked and not extra:
+        asked, target, own = {req["by"], *req.get("asked_by", [])}, self.member(mid), actor["id"] == mid
+        if own and (shut := (set(req["roles"]) - set(target["roles"])) & self.shut_groups(actor)):
+            raise Denied(f"another policy owner puts you in {_and(sorted(map(self._role_name, shut)))}: it opens what somebody limited, or made private")
+        extra = self._alone_data(actor, alone, own or actor["id"] in asked) if not own or self.with_key(actor, "member", member_ref(mid)) else {}
+        if (own or actor["id"] in asked) and not extra:
             raise Denied("a group change is approved by a policy owner other than the one who asked, and not by the "
                          "member it is for")
-        target = self.member(mid)
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is switched off")
         with self.db:
@@ -6096,7 +6113,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._refuse_web_roles(target, after)  # an agent with internet access is given no role that writes
             if target["status"] == "active" and target["kind"] == "person":
                 def lose(rel):
-                    return self.can(target, rel, "organization:main") and not self._held_through(mid, rel, after)
+                    return self.is_listed(target, rel, "organization:main") and not self._held_through(mid, rel, after)
                 self._keep_a_policy_owner(owners, now=owners - (1 if lose("policy_owner") else 0), without=mid)
                 self._keep_a_member_admin(admins, now=admins - (1 if lose("member_admin") else 0))
             if after - before and target["kind"] != "person":
@@ -6160,7 +6177,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def policy_owner_count(self) -> int:
         """Active people who are policy owners."""
-        return sum(1 for m in self.members("person") if m["status"] == "active" and self.is_policy_owner(m))
+        return len(self.policy_owners())
 
     def is_organization_owner(self, member: dict) -> bool:
         """Whether this member holds the organization's ``owner`` relation directly (``("organization:main", "owner",
@@ -6172,21 +6189,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [m for m in self.members("person") if m["status"] == "active" and self.is_organization_owner(m)]
 
     def _owner_alone(self, actor: dict, reason: str) -> dict:
-        """The check for approving a change alone, as the organization's owner, and the data the approval's event carries:
-        ``{"alone": "owner", "alone_reason": reason}``. Refused (``Denied``) for anyone who is not an active person holding
-        the ``owner`` relation directly (an agent, a service, a policy owner by group, an owner who is switched off, a model
-        acting for the owner: ``nova/acting.py``) and for a reason that is empty or longer than ``ALONE_REASON_MAX``
-        characters."""
+        """The check for approving a change alone, as the organization's owner or with its key, and the data the approval's event carries:
+        ``{"alone": "owner", "alone_reason": reason}`` (``"key"`` for whoever holds the key and is not the owner). Refused (``Denied``) for
+        anyone who is not an active person holding the ``owner`` relation directly, or the key (an agent, a service, a policy owner by group,
+        an owner who is switched off, a model acting for the owner: ``nova/acting.py``) and for a reason that is empty or longer than
+        ``ALONE_REASON_MAX`` characters."""
         row = self.db.members.get(actor.get("id") or "") or {}
         if (actor.get("kind") != "person" or row.get("kind") != "person" or row.get("status") != "active"
-                or acting.is_model(actor) or not self.is_organization_owner(actor)):
+                or acting.is_model(actor) or not ((owner := self.is_organization_owner(actor)) or self.with_key(actor, "alone", "organization:main"))):
             raise Denied("only the organization's owner, an active person, may approve alone")
         reason = " ".join(str(reason or "").split())
         if not reason:
             raise Denied("approving alone needs a reason")
         if len(reason) > self.ALONE_REASON_MAX:
             raise Denied(f"the reason for approving alone is at most {self.ALONE_REASON_MAX} characters")
-        return {"alone": "owner", "alone_reason": reason, **({"via": self.alone_via} if self.alone_via else {})}
+        return {"alone": "owner" if owner else "key", "alone_reason": reason, **({"via": self.alone_via} if self.alone_via else {})}
 
     def _alone_data(self, actor: dict, reason: str, refused: bool) -> dict:
         """What an approval carries when the organization's owner makes it alone: ``_owner_alone``'s data, or ``{}`` for a plain
@@ -6211,13 +6228,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._alone_data(actor, alone, True)   # not the owner: refused in words; the owner who reviewed nothing: None below
         return None
 
-    @staticmethod
-    def _alone_meaning(meaning: str) -> str:
-        return f"{meaning}, approved alone, as the organization's owner"
+    ALONE_AS = {"owner": "as the organization's owner", "key": "with the organization's key"}   # by an approval's ``alone``
+
+    def alone_as(self, member: dict | None = None) -> str:
+        """How ``member``, or whoever is on a page here, approves alone, in words. Whoever is both does it as the owner."""
+        who = member["id"] if member else next(iter(acting.here()), "")
+        return self.ALONE_AS["key" if who and (self.key_holder() or {}).get("id") == who and not self.is_organization_owner({"id": who}) else "owner"]
+
+    def _alone_meaning(self, meaning: str) -> str:
+        return f"{meaning}, approved alone, {self.alone_as()}"
 
     def may_approve_alone(self, actor: dict, refusal: str | None) -> bool:
         """Whether a page should offer "approve alone" to ``actor`` for a change whose plain approval is refused with
-        ``refusal`` (None where it is not refused): they are the organization's owner, an active person, and the two-person
+        ``refusal`` (None where it is not refused): they are the organization's owner, an active person, or hold its key, and the two-person
         rule is what stops them."""
         if not refusal:
             return False
@@ -6237,8 +6260,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if now == 0:
             raise Invalid("that would leave the organization with no active policy owner to approve changes")
         if before is not None and now < before and now < self.MIN_POLICY_OWNERS:
-            left = [m for m in self.members("person")
-                    if m["status"] == "active" and m["id"] != without and self.is_policy_owner(m)]
+            left = [m for m in self.policy_owners() if m["id"] != without]
             owners = self.organization_owners()
             if len(left) == 1 and self.is_organization_owner(left[0]):
                 return  # the owner approves everything alone
@@ -6256,7 +6278,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         target = self.member(mid)
         if target["kind"] != "person" or target["status"] != "active":
             raise Invalid("a policy owner is an active person")
-        if self.is_policy_owner(target):
+        if self.is_listed(target, "policy_owner", "organization:main"):
             raise Invalid(f"{target['name']} is already a policy owner")
         if self.policy_owner_count() >= self.MIN_POLICY_OWNERS:
             raise Denied("the organization has two active policy owners: a member admin asks and a second policy owner "
@@ -6283,7 +6305,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # ------------------------------------------------------------------ someone to manage members
     def member_admins(self) -> list[dict]:
         """Switched-on people who manage members (add people, change roles, switch someone off)."""
-        return [m for m in self.members("person") if m["status"] == "active" and self.can(m, "member_admin", "organization:main")]
+        return [m for m in self.members("person") if m["status"] == "active" and self.is_listed(m, "member_admin", "organization:main")]
 
     def member_admin_warning(self) -> str | None:
         """What to tell an organization that has only one person (or nobody) who manages members."""
@@ -6461,6 +6483,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for aid, sp in plan["hand_over"].items():  # handed over while their sponsor is still on: they never stop
             self._move_sponsor(actor, aid, sp, f"handed over when {target['name']} was switched off")
         self.db.members.set(mid, {"status": status})
+        if status == "disabled":
+            self._key_ends(actor, mid, why="switched off")
         if status == "disabled" and target["kind"] == "person" and keep:
             self._keep_a_policy_owner(owners)
             self._keep_a_member_admin(admins)
@@ -6562,8 +6586,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         target = self.member(mid)
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is already switched off")
-        others = [m for m in self.members("person") if m["status"] == "active" and self.is_policy_owner(m)
-                  and m["id"] not in (req["by"], mid)]
+        others = [m for m in self.policy_owners() if m["id"] not in (req["by"], mid)]
         if others:
             raise Denied(f"{', '.join(m['name'] for m in others)} can approve it: the server holder approves only "
                          "when no other policy owner can")
@@ -8276,7 +8299,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         engine's. A ``record.<field>`` the type has no member field for keeps everyone off: it fails closed.
         ``you``: said to the member, what they did first ("you reported it: whoever reported it does not also do
         this"); a member field is named in words, as its label reads (``schema.member_whoever``)."""
-        if not ref:
+        if not ref or self.guards_give_way(member):
             return None
         who = member.get("id")
         for name in names or []:
@@ -9355,7 +9378,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         named = {str(x).removeprefix("member:") for n in by["fields"] for v in schema.get(rec, rt.field(n)["path"])
                  for x in (v if isinstance(v, list) else [v]) if x}
-        if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])):
+        if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])) or self.key_for(member, by["roles"]):
             return None
         who = [rt.field(n)["label"].lower() for n in by["fields"]] + [
             (self.role(r)["name"] if self._role_known(r) else r).lower() for r in by["roles"]]
@@ -9414,7 +9437,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         if by["authors"] and member["id"] in self.revision_authors(ref):
             return None
-        if by.get("work") and self._holds_step_on(member, ref, by["work"]):
+        if by.get("work") and self._holds_step_on(member, ref, by["work"]) or self.key_for(member, by["roles"]):
             return None
         who = [f"its {rt.field(n)['label'].lower()}" for n in by["fields"] if rt.field(n)] \
             + (["whoever has written it"] if by["authors"] else []) \
@@ -11699,7 +11722,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         ev = self.db.events.find_one({"_id": signature}) if signature is not None else None
         sg = ((ev or {}).get("data") or {}).get("signed") or {}
-        meant = {t["sign"], *([self._alone_meaning(t["sign"])] if sg.get("power") else ())}   # (the owner's alone: ``approve_record``)
+        meant = {t["sign"], *(f"{t['sign']}, approved alone, {how}" for how in (self.ALONE_AS.values() if sg.get("power") else ()))}   # (``approve_record``)
         if not ev or not ev.get("signature") or ev.get("actor_kind") != "person" or sg.get("meaning") not in meant:
             raise Denied(f"moving {schema.a_an(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(t['to']))} is signed "
                          f"{t['sign']!r} by the person who moves it")
@@ -12513,7 +12536,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not kind:
                 raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is signed as one of: "
                               + ", ".join(repr(g["meaning"]) for g in rt.signatures))
-            if kind["roles"] and not set(kind["roles"]) & set(member["roles"]):
+            if kind["roles"] and not set(kind["roles"]) & set(member["roles"]) and not self.key_for(member, kind["roles"]):
                 self.track.append(member, "access.denied", ref, data={"what": f"sign {meaning}"})
                 raise Denied(f"signing {meaning!r} needs the {self.role_name(kind['roles'])}")
             if kind["states"] and rt.lifecycle:

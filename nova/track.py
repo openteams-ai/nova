@@ -90,6 +90,7 @@ class Track:
         # the draft of its step). Every change in the hub is on the track by its actor, in
         # the transaction that makes it, so a refused event undoes the change: the one place no write goes round.
         self.barred = None
+        self.with_key = None   # (actor, action, subject) -> whether it was done with the organization's key (``OrgKeyMixin.done_with_key``)
 
     def seal(self, digest: str) -> str:
         return hmac.new(self.secret.encode(), f"event:{digest}".encode(), hashlib.sha256).hexdigest()
@@ -182,6 +183,8 @@ class Track:
         if model:
             data = {**(data or {}), "via": "model"}
             data.setdefault("client", {"name": model[1]})
+        if self.with_key is not None and self.with_key(actor, action, subject):
+            data = {**(data or {}), "with_key": True}
         if signed is not None:
             data = {**(data or {}), "signed": signed}
             via = SIGNED_IN_THROUGH.get()

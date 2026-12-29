@@ -120,7 +120,7 @@ class AssigneesMixin:
     def _answering_people(self) -> list[dict]:
         """Everyone here, whoever answers for what is with nobody first: the organization's owner, its policy owners, the others."""
         people, owners = [m for m in self.members("person") if m["status"] == "active"], {m["id"] for m in self.organization_owners()}
-        return sorted(people, key=lambda m: (m["id"] not in owners, not self.is_policy_owner(m)))
+        return sorted(people, key=lambda m: (m["id"] not in owners, not self.is_listed(m, "policy_owner", "organization:main")))
 
     # ------------------------------------------------------------------ choosing someone
     def may_be_given(self, ref: str, to: str) -> str | None:
@@ -156,7 +156,7 @@ class AssigneesMixin:
         if self.assignee_of(rec) == member["id"] or self.listed(member, "edit", rec):
             return None
         if (is_definition_type(rt) or is_setup_type(rt)) and member.get("kind") == "person" and (
-                self.is_policy_owner(member) or self.can(member, SCHEME_RELATIONS["edit"], self.lists_for(rt.id, rec))):   # (whoever is on the list, though only Nova writes it)
+                self.can(member, SCHEME_RELATIONS["edit"], self.lists_for(rt.id, rec)) or self.is_policy_owner(member)):   # (whoever is on the list, though only Nova writes it)
             return None
         return f"{member['name']} may not write {self.records_words(rt.id)}"
 

@@ -278,7 +278,7 @@ class CredentialsMixin:
         # policy owner a passphrase: they would sign in as someone who approves what they cannot)
         powers = [words for rel, words in (("policy_owner", "approves changes as a policy owner"),
                                            ("member_admin", "manages members"))
-                  if person and self.can(target, rel, "organization:main") and not self.can(actor, rel, "organization:main")]
+                  if person and self.is_listed(target, rel, "organization:main") and not self.is_listed(actor, rel, "organization:main")]
         privileged = bool(set(target["roles"]) & self.privileged_roles())
         if not beyond and not powers and (admin or (person and not privileged)):
             return None

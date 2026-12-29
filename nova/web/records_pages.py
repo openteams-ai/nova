@@ -4737,7 +4737,7 @@ class RecordPages:
         """The signatures of a type a member may put on a record now, by its state and their roles, and those someone who took
         part in it is kept from, each with why."""
         mine = [g for g in rt.signatures if not g.get("power") and (not g["states"] or st in g["states"])
-                and (not g["roles"] or set(g["roles"]) & set(me["roles"]))]
+                and (not g["roles"] or set(g["roles"]) & set(me["roles"]) or self.hub.key_for(me, g["roles"]))]
         kept_off = [(g, why) for g in mine if (why := self.hub.not_by_refusal(g.get("not_by"), me, ref))]
         return [g for g in mine if g not in [k for k, _ in kept_off]], kept_off
 

@@ -448,7 +448,7 @@ class CatalogMixin:
         if member is not None and not self.may_read(member, t):
             return False
         reach = getattr(once, "reach", None) if who else None
-        if reach is None:
+        if reach is None or reach.here != acting.here():
             reach = self.reach(member)
             if who:
                 once.reach = reach
@@ -466,7 +466,7 @@ class CatalogMixin:
         if getattr(once, "rows", None) is None or not who or not isinstance(who[0], dict) or member is None \
                 or who[0].get("id") != member.get("id"):
             return self.reach(member)
-        if getattr(once, "reach", None) is None:
+        if getattr(once, "reach", None) is None or once.reach.here != acting.here():
             once.reach = self.reach(who[0])
         return once.reach
 
