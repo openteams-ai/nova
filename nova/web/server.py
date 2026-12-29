@@ -4432,8 +4432,6 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         "record.stayed": "left it with who had it", "record.owner_changed": "changed its owner", "record.rekeyed": "gave it another key",
         "screen.shown": "asked someone to fill in a screen", "mention.answered": "answered a mention",
         "mention.notice_skipped": "did not tell who mentioned the agent, as they are no longer here",
-        "coedit.step": "wrote in the document", "coedit.saved": "saved the document", "coedit.replied": "answered a comment",
-        "coedit.stopped": "stopped writing in the document", "coedit.refused": "could not write in the document",
         "trigger.failed": "could not start the next work", "access.denied": "was refused",
     }
 
@@ -4441,6 +4439,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         """Events as an activity feed in words, redacted for this viewer. Events about steps this member may not see
         fold into one line each run of them; event numbers and raw data are for policy owners (who audit)."""
         rows, memo = [], {}
+        words = {**hooks.editing(self.hub.pack).get("events", {}), **self.FEED_WORDS}
         audit = self.hub.is_policy_owner(me)
         hidden = 0
 
@@ -4460,7 +4459,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             cause = (f' · because of <a href="/track/{ev["cause"]}">#{ev["cause"]}</a>'
                      if ev["cause"] and audit else "")
             seq = f'<a href="/track/{ev["seq"]}">#{ev["seq"]}</a> · ' if audit else ""
-            what = self.FEED_WORDS.get(ev["action"], ev["action"].replace(".", " ").replace("_", " "))
+            what = words.get(ev["action"], ev["action"].replace(".", " ").replace("_", " "))
             rows.append(f'<li>{self._av(ev["actor"])}<div class="body"><div><b>{e(self.member_name(ev["actor"]))}</b> '
                         f'{e(what)}{signed}</div><div class="meta">{seq}{self._at(ev["at"])}{cause}</div>'
                         + (self._event_words(ev, me, memo, raw=audit) if data else "") + "</div></li>")

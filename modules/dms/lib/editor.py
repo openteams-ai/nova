@@ -115,6 +115,8 @@ def threads(data: bytes, name: str, content_type: str) -> list[dict]:
 EDITING = {NAME: {
     "host": host,
     "without": "documents are not edited here: Collabora is not set up",
+    "events": {"coedit.step": "wrote in the document", "coedit.saved": "saved the document", "coedit.replied": "answered a comment",
+               "coedit.stopped": "stopped writing in the document", "coedit.refused": "could not write in the document"},
     "refusal": lambda hub, mention_id: lib.coedit.Coedit(hub.editor).offer(mention_id),
     "check_plan": lambda args: lib.coedit.check_plan(args),
     "edit": edit,

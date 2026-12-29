@@ -4,7 +4,8 @@ import ast
 import re
 from pathlib import Path
 
-from conftest import M, visit_run
+from conftest import M, dms_org, visit_run
+from nova import hooks
 from nova.web.server import App
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,11 +56,16 @@ def written(source: str) -> set[str]:
     return {c.value for n in calls for c in ast.walk(n.args[1]) if isinstance(c, ast.Constant) and re.fullmatch(r"[a-z]+\.[a-z_]+", str(c.value))}
 
 
-def test_every_event_written_about_work_has_words_for_the_feed():
+def test_every_event_written_about_work_has_words_for_the_feed(hub):
     assert written('t.append(a, "x.one" if b else "x.two", s, run_id=r)\nt.append(a, "x.three", s)') == {"x.one", "x.two"}
     files = [p for d in ("nova", "modules") for p in (ROOT / d).rglob("*.py")]
     events = set().union(*(written(p.read_text()) for p in files))
-    assert len(events) > 30 and sorted(events - set(App.FEED_WORDS)) == []
+    dms_org(hub)
+    editor = hooks.editing(hub.pack)["events"]   # (the office editor's are said by the module that edits)
+    assert len(events) > 30 and sorted(events - set(App.FEED_WORDS) - set(editor)) == []
+    ref = "Patient/none"
+    hub.track.append(M(hub, "amara"), "coedit.saved", ref)
+    assert "saved the document" in App(hub)._activity(hub.track.list(subject=ref), M(hub, "amara"))
     assert "item.completed" in App.FEED_WORDS and "gate.decided" in App.FEED_WORDS   # (written under a name handed on)
 
 

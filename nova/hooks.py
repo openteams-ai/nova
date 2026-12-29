@@ -38,8 +38,10 @@ words a version it makes opens its comment with, or a function giving them).
 all of these; without one, nothing in Nova edits a file, and each place below says so or is not shown:
 
 * ``"host"(hub) -> object or None``: what the rest of the entry works on, kept as ``hub.editor`` in the processes that serve
-  pages or run agents (:func:`open_editor`); None where it is not set up, and ``"without"`` (words, the one key that may be left
+  pages or run agents (:func:`open_editor`); None where it is not set up, and ``"without"`` (words; it may be left
   out) then says so to an agent asked for an edit.
+* ``"events"``: ``{"<event>": "what somebody did"}``, how an activity feed says the events that it writes on the track, after the name of
+  whoever did it ("wrote in the document"). It may be left out.
 * An agent's edit (the ``edit_file`` tool, ``sources.MENTION_EDIT_TOOL``): ``"refusal"(hub, mention_id) -> "" or why`` it may not
   edit for this mention, asked quietly; ``"check_plan"(args) -> steps``, or ``Invalid`` in words; ``"edit"(hub, mention_id,
   steps) -> {"refused": why} or {"saved": bool, "applied": count, "report": words}``.
@@ -360,7 +362,10 @@ def read_editing(table, module: str | None, where: str) -> dict:
                              f"label, the same in a sentence)")
         if not isinstance(spec.get("without", ""), str):
             raise ValueError(f"{where}: EDITING {key}: without is words")
-        out[key] = {k: v for k, v in spec.items() if k in {*_EDITING_FNS, "blanks", "without"}}
+        events = spec.get("events", {})
+        if not isinstance(events, dict) or not all(isinstance(x, str) and isinstance(w, str) and w.strip() for x, w in events.items()):
+            raise ValueError(f"{where}: EDITING {key}: events is a table of an event = what somebody did, in words")
+        out[key] = {k: v for k, v in spec.items() if k in {*_EDITING_FNS, "blanks", "without", "events"}}
     return out
 
 

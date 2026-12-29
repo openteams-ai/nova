@@ -405,7 +405,7 @@ def test_a_second_part_that_edits_files_is_refused_and_changes_nothing(quay):
 def test_the_core_has_no_entry_of_its_own_and_document_controls_is_one_like_any_other(quay):
     assert hooks.editing(None) == {} and hooks.routes(None) == {} and hooks.viewers(None) == {}
     dms = packmod.load_module(str(MODULES / "dms"))
-    assert list(dms.editing) == ["dms.office"] and set(dms.editing["dms.office"]) == {*hooks._EDITING_FNS, "blanks", "without"}
+    assert list(dms.editing) == ["dms.office"] and set(dms.editing["dms.office"]) == {*hooks._EDITING_FNS, "blanks", "without", "events"}
     with pytest.raises(ValueError, match="module dms: EDITING dms.office: office files are already edited by desk.files, and one"):
         hooks.check_clash(quay.pack, dms, "module dms")
 
@@ -416,6 +416,7 @@ def test_the_core_has_no_entry_of_its_own_and_document_controls_is_one_like_any_
     ('"host": host, ', '', "EDITING desk.files: host is a function fn(hub)"),
     ('"edit": edit,', '"edit": "edit",', "EDITING desk.files: edit is a function"),
     ('"without": "the desk is not set up"', '"without": 7', "without is words"),
+    ('"without": "the desk is not set up"', '"without": "the desk is not set up", "events": {"desk.saved": ""}', "events is a table of an event"),
     ('"blanks": BLANKS', '"blanks": {".nvx": ("Desk sheet", "desk sheet")}', "blanks is a table of a file extension"),
     ('"blanks": BLANKS', '"blanks": {"nvx": "Desk sheet"}', "blanks is a table of a file extension"),
     ('EDITING = {\n', 'EDITING = {\n    "desk.more": {},\n', "EDITING is a table of one entry"),
