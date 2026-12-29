@@ -7447,15 +7447,37 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         types, or every type), counted in the database with the same reach condition, so a count never differs from its
         list. ``text``, ``match`` and ``joins``: a query's (words in what the member may read, a condition, the records
         it follows); ``max_ms``: ``TooCostly`` past it; ``as_seen``: as the search has it."""
-        if isinstance(rtype, list) and not rtype:
+        kin, asked = self._counted(member, rtype, text, match, joins, max_ms, aside, as_seen)
+        if kin == []:
             return 0
+        if not hasattr(self.records, "count"):
+            return len(self.records.search(kin, subject=subject, limit=None))
+        return self.records.count(kin, subject=subject, **asked)
+
+    def group_records(self, member: dict | None, rtype, stages: list[dict], *, text: str | None = None, match: dict | None = None,
+                      joins: list | None = None, max_ms: int | None = None, aside: bool = False, as_seen: bool = False) -> list[dict]:
+        """What the pipeline ``stages`` make of the records :meth:`count_records` would count for the member, asked the same way: a
+        total never takes in a record its list would not show. The stages read each record as the member's list matches it
+        (``as_seen``), and mask what is withheld from them themselves (``listing.Columns``)."""
+        kin, asked = self._counted(member, rtype, text, match, joins, max_ms, aside, as_seen)
+        if kin == []:
+            return []
+        if not hasattr(self.records, "grouped"):
+            raise Invalid("totals are worked out in Nova's own record store, and this organization keeps its records elsewhere")
+        return self.records.grouped(kin, stages, **asked)
+
+    def _counted(self, member: dict | None, rtype, text, match, joins, max_ms, aside: bool, as_seen: bool) -> tuple[list | None, dict]:
+        """The types a count (or a total) takes in for the member (none: nothing to count; None: every type) and what the store
+        is asked with."""
+        if isinstance(rtype, list) and not rtype:
+            return [], {}
         kin = self._kin_of(member, rtype)
         if kin and member is not None and not visibility._sees_all(member) and isinstance(rtype, (str, list)):
             kin = self._readable_kin(member, rtype if isinstance(rtype, str) else None, kin)
             if not kin:
-                return 0
+                return [], {}
         if not hasattr(self.records, "count"):
-            return len(self.records.search(kin, subject=subject, limit=None))
+            return kin, {}
         extra: dict = {}
         if text:
             types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
@@ -7471,7 +7493,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 extra[k] = v
         if as_seen:
             extra.update(self._search_as_seen(member, kin, text, joins))
-        return self.records.count(kin, subject=subject, reach=self._listed_where(member, kin, None if as_seen else match, aside), **extra)
+        return kin, {**extra, "reach": self._listed_where(member, kin, None if as_seen else match, aside)}
 
     def _search_as_seen(self, member: dict | None, kin: list[str] | None, text: str | None, joins: list | None) -> dict:
         """What a search and its count are given so that they read each record as its page shows it to the member, and not
