@@ -44,8 +44,7 @@ def test_a_draft_never_released_is_discarded_by_its_keeper_and_leaves_the_tree_t
     in_nav = {ref(r) for rows in nav["branches"].values() for _d, r in rows}
     assert t["cost"] in in_nav and t["notes"] not in in_nav             # and of the navigator
     assert len(h.package_contents(t["template"])) == contents - 1
-    words = h.package_words(rana, t["template"], read(h, t["template"]), h.record_type("Template"))
-    assert "5 controlled documents" not in words and "4 controlled documents" in words
+    assert sum(r.startswith("Document/") for r in h.package_contents(t["template"])) == 4
     # still on record: it reads by its reference and its history shows
     assert read(h, t["notes"])["title"] == "Notes"
     assert h.db.record_versions.find_one({"type": "Document", "id": t["notes"].split("/", 1)[1], "data.status": "discarded"})

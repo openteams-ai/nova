@@ -203,7 +203,7 @@ def test_the_page_says_what_a_record_is_part_of_in_the_words_of_its_package(dms)
     release(h, t["template"])
     assert words(t["cover"]) == f"Part of {key}, released, revision 1. Kept as it was when {key} was released: nothing in it changes"
     assert "copy" not in words(t["cover"]).lower()
-    assert words(t["template"]).startswith("Holds ")
+    assert words(t["template"]) is None   # its signature covers what it holds: nothing to say
 
 
 def test_send_for_review_warns_of_the_field_list_with_the_list_and_still_moves(dms):

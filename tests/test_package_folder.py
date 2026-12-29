@@ -811,7 +811,7 @@ def test_the_office_opens_what_a_package_holds_locked_or_frozen_read_only(yard):
     assert not office.locked(outside)
 
 
-def test_a_record_page_says_where_its_package_stands_and_a_package_says_what_it_holds(yard):
+def test_a_record_page_says_where_its_package_stands_and_a_package_only_what_its_signature_no_longer_covers(yard):
     h = yard
     una = M(h, "una")
     b = binder(h, keeper=M(h, "finn")["id"])
@@ -822,10 +822,9 @@ def test_a_record_page_says_where_its_package_stands_and_a_package_says_what_it_
     assert h.package_words(una, ref(a), h.records.read("Leaf", a["id"]), h.record_type("Leaf")) == \
         f"Part of {key}, drafting (editable), held by {M(h, 'finn')['name']}"
     rb = h.records.read("Binder", b["id"])
-    assert h.package_words(una, ref(b), rb, h.record_type("Binder")) == \
-        "Holds 2 leaves and 1 section; signature 'approved': not given yet"
+    assert h.package_words(una, ref(b), rb, h.record_type("Binder")) is None   # what it holds is listed on its page, a signature it waits for in its strip
     sign(h, b)
-    assert h.package_words(una, ref(b), rb, h.record_type("Binder")).endswith("signature 'approved': current")
+    assert h.package_words(una, ref(b), rb, h.record_type("Binder")) is None
     edit(h, a, {"title": "Hull plan B"})
     assert "before Hull plan B changed" in h.package_words(una, ref(b), rb, h.record_type("Binder"))
     move(h, b, "review")
