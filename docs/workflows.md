@@ -847,14 +847,19 @@ and each stage it can come to next, with "or" between them (`RecordWork.workflow
 just begun says "Starts here", and one at an end "Ends here". Where it came from is
 the last stage it waited in, from its own history: a record sent back came from the stage that sent it. A way back to that
 stage is on it, unless it is also the main course on. The
-main course is first of what is next, then the other ways: a branch, or an end where a record is put aside.
+main course is first of what is next, then the other ways, such as a branch. A state that only sets the record aside is not
+drawn ahead unless this person's own step leads there; that move is in the page's "…" menu.
 A viewer who may not read all the workflow reads is told of those other ways only where a move of their own leads there.
 
 The stages are the workflow's own, not only the record's status (`workflow_stages`; `stage_path` in `nova/states.py`).
-The one the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`), the one behind it is
-plain and those ahead are greyed in quiet colours, never faded; each says so in words for a screen reader. The moves a
-person may make sit on the stage they lead to; a move that leads to no stage drawn goes under "Other moves". One sentence
-under the strip says what the record waits for, who holds it and when it is due. A stage that is a status of the record
+The one the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`); the others are plain quiet
+words, never faded; each says so in words for a screen reader. One sentence under the stages says what the record waits for,
+who has it ("Yours" to whoever does) and when it is due; only what is late or urgent is in red. What a step asks is under
+**How this step works**. What this person may do now is together at the right: the moves by hand and the ways to end their
+step, outlined, with the main one filled and last (see "An edge"). A person with two open steps has each one's buttons under
+its title. With nothing to do for them, the strip says "Nothing is waiting for you."
+A next move the record's own checks refuse now (a document with no file is not sent for review) stays there, greyed, with why
+in one line. A stage that is a status of the record
 reads "Status · Stage" where the record is at it ("Draft · Deciding on the draft").
 
 **Behind the record** are the stages it really was in, from its own history (`Hub.states_been`, `way_taken` in
@@ -877,8 +882,8 @@ Discarded). Where every such edge leads only to side ends, the first edge with a
 taken (a package sorted into Submitted). Write the edge a record normally takes first. A record at a stop off
 that course goes on from it by the same rule. View workflow draws the same
 stages (with the same names) above its map. A move is offered only where it can happen: a lifecycle move may carry a
-`check` with `must` and `message`, and a move it fails is not a button but is listed, with the reason, under "What I can't
-do here, and why" in the page's "…" menu (a document never released has no "Propose superseding it"; it is discarded instead).
+`check` with `must` and `message`, and a move it fails is greyed in the strip, when it is one of the next, and is listed, with
+the reason, under "What I can't do here, and why" in the page's "…" menu (a document never released has no "Propose superseding it"; it is discarded instead).
 
 ### The record page: one header, a content area, tabs
 

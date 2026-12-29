@@ -811,7 +811,7 @@ button:disabled,.btn[aria-disabled=true]{background:var(--disabled-bg);color:var
 button:disabled:hover,button:disabled:active,.btn[aria-disabled=true]:hover,.btn[aria-disabled=true]:active{background:var(--disabled-bg);color:var(--disabled-fg)}
 button:disabled[aria-busy=true]{cursor:progress}
 /* while a record's document is saved before a move (saveBeforeMove), the other moves on the page are dull too and cannot be pressed */
-html[data-saving-first] :is(.wfs-do,.wfs-more,.wfs-act) :is(.btn,button){background:var(--disabled-bg);color:var(--disabled-fg);box-shadow:none;pointer-events:none;cursor:progress}
+html[data-saving-first] .wfs-do :is(.btn,button){background:var(--disabled-bg);color:var(--disabled-fg);box-shadow:none;pointer-events:none;cursor:progress}
 /* neutral buttons carry a hairline edge so they read as controls; filled, subtle and disabled ones do not */
 button:not([class]),button.secondary,.btn{box-shadow:inset 0 0 0 1px var(--control-border)}
 button.primary,.btn.primary,button.create,.btn.create,button.danger,.btn.danger,button.subtle,.btn.subtle,button.link,
@@ -7583,7 +7583,14 @@ CSS = CSS + RECWORK_CSS
 
 # a record's page: the header, the workflow strip, the open work, its content, then the tabs, then the comments; one column, no side
 RECPAGE_CSS = r"""
-.wf-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sunken)}
+/* the only filled area on the page: where the work is at the left, what this person may do now at the right */
+.wf-strip{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;margin:0 0 12px;padding:14px 16px;border-radius:10px;background:var(--header)}
+.wfs-where{flex:1 1 320px;min-width:0;line-height:20px}.wfs-where p{margin:0}.wfs-where>.wfs{margin-bottom:4px}.wfs-where>*+*{margin-top:4px}
+.wfs-acts{display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:100%}
+.wfs-acts .wfs-do{gap:8px;justify-content:flex-end}
+.wf-strip :is(.btn,button){max-width:100%;height:auto;min-height:32px;white-space:normal;overflow-wrap:anywhere}
+.wf-strip :is(.btn.primary,button.primary){min-height:36px;padding-inline:16px}
+.record .wf-strip button[aria-disabled=true],.record .wf-strip button[aria-disabled=true]:hover{background:none;color:var(--subtle);box-shadow:inset 0 0 0 1px var(--border);cursor:default}
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
@@ -7596,25 +7603,26 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
 .wf-strip .wfs>li.wfs-future:not(:last-child)::after{content:"or";content:"or" / "";right:-22px;font-size:13px}
 @media (max-width:640px){.wf-strip ol.wfs{padding-right:24px}.wf-strip .wfs>li:not(:last-child)::after{content:"\203A";content:"\203A" / "";position:absolute;right:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}
 .wf-strip .wfs>li.wfs-future:not(:last-child)::after{content:"or";content:"or" / "";right:-22px;font-size:13px}}
-.wfs>li>.wfs-do .btn{max-width:100%;white-space:normal;text-align:left;height:auto;min-height:32px;overflow-wrap:anywhere}
 .wfs-open{position:absolute;left:0;right:0;top:0;height:24px;border-radius:var(--radius-sm)}.wfs-open:hover{box-shadow:0 0 0 1px var(--border)}
 table.wfs-table td{vertical-align:top}table.wfs-table tr.here td{font-weight:600}
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
 @keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
 @media (prefers-reduced-motion:reduce){.wfs-ring{animation:none}}
-.wfs-future>.loz{background:var(--loz-default-bg,var(--sunken));color:var(--subtlest);border:1px solid var(--border)}
-.wfs-waits,.wfs-also{flex-basis:100%;margin:0}.wfs-waits{font-size:var(--fs-2,14px)}
+.wf-strip .wfs{align-items:center;font-size:12px;line-height:16px;font-weight:500;color:var(--subtle)}
+.wf-strip .wfs>li .loz{display:inline;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:0;text-transform:none;white-space:normal;vertical-align:baseline}
+.wf-strip .wfs-ring{padding:0 8px;border-color:var(--brand);border-radius:999px;background:var(--surface);color:var(--selected-fg)}
+.wfs-waits:has(+.wfs-nothing),.wfs-nothing{display:inline}.wfs-waits+.wfs-nothing{margin-left:4px}
+.wfs-waits form.inline{margin:0 0 0 8px}
+.wf-strip .wfs>li.wfs-none{font-size:12px;line-height:16px}.wf-strip .wfs>li:not(:last-child)::after{font-size:14px;line-height:16px}
+.wfs-how>summary,.wfs-why summary{display:inline;list-style:none;cursor:pointer;color:var(--subtle);text-decoration:underline;text-underline-offset:3px}
+.wfs-how>summary:hover,.wfs-why summary:hover{color:var(--fg)}:is(.wfs-how,.wfs-why)>summary::-webkit-details-marker{display:none}
+.wfs-how[open]>.wfs-about{margin-top:4px}
 .wfs-also{color:var(--subtle)}.wfs-sep{margin:0 6px}
-.wfs-more{display:flex;flex-wrap:wrap;gap:4px}
 ol.wfs-stages{margin:12px 0}
 .wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}
-.wfs-step{max-width:32ch;font-size:13px;line-height:18px;font-weight:600;overflow-wrap:anywhere}
 .wfs-act.wfs-step>.wfs-k{display:block;font-weight:600;color:var(--fg)}
-.wfs-act{padding-left:16px;border-left:2px solid var(--border)}.wfs-act>.wfs-k{text-transform:none;letter-spacing:0;font-size:13px;overflow-wrap:anywhere}
-.wfs-about{flex-basis:100%;margin:0;max-width:80ch}
-.wfs-end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
-.wfs-starts{display:flex;flex-wrap:wrap;gap:8px}
-.wfs-later{flex-basis:100%}.wfs-later p{margin:0}
+.wfs-act>.wfs-k{text-transform:none;letter-spacing:0;font-size:13px;overflow-wrap:anywhere}
+.wfs-about{margin:0;max-width:80ch}
 
 .rw-starts,.rw-aside{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .rec-page{display:flex;flex-direction:column;gap:20px;margin:16px 0 28px}
@@ -7642,7 +7650,8 @@ dl.facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}dl.fact
 .rw-ends{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
 .page-comments.record-comments{max-width:none}.record-comments .c-new textarea{width:100%;box-sizing:border-box}
 details.menu-pop>ul form.inline{margin:0}details.menu-pop>ul .btn{border:0;background:none;padding:0;min-height:0;font-weight:400;color:var(--link,inherit);cursor:pointer}
-@media (max-width:640px){.wf-strip{padding:8px 10px}.doc-frame{height:70vh;min-height:360px}.wfs-end{margin-left:0}}
+@media (max-width:640px){.doc-frame{height:70vh;min-height:360px}
+.wfs-acts{flex:1 1 100%;align-items:stretch}.wfs-acts .wfs-do>*{flex:1 1 auto}.wfs-acts .wfs-do :is(.btn,button){width:100%;min-height:44px}}
 """
 CSS = CSS + RECPAGE_CSS
 
@@ -7663,7 +7672,7 @@ RECHEAD_CSS = r"""
 .record :is(.wf-strip,.rec-line,.rec-alert,.pagehead)+*{margin-top:16px}
 /* a badge is a pill in plain words; a state that needs nothing is plain text, on a record's page only */
 .record :is(.loz,.flag,.risk-low,.risk-medium,.risk-high,.flag-normal,.flag-abnormal,.flag-critical,.badge){padding:0 8px;border-radius:999px;font-weight:500;text-transform:none;letter-spacing:0}
-.record :is(.loz:not(.moved,.wait,.removed,.bad,.bold,.wfs *),.flag-normal){display:inline;padding:0;background:none;color:inherit;font-size:inherit;line-height:inherit;font-weight:400;vertical-align:baseline}
+.record :is(.loz:not(.moved,.wait,.removed,.bad,.bold),.flag-normal){display:inline;padding:0;background:none;color:inherit;font-size:inherit;line-height:inherit;font-weight:400;vertical-align:baseline}
 .record :is(button.secondary,.btn.secondary,button:not([class])){background:var(--surface);color:var(--fg)}
 .record :is(button.secondary,.btn.secondary,button:not([class])):hover{background:var(--sunken)}
 details.rec-menu>ul{width:264px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--border),var(--shadow-overlay)}

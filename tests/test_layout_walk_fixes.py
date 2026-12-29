@@ -31,7 +31,7 @@ def test_every_stage_of_a_long_workflow_strip_is_in_sight_over_rows_and_none_is_
     assert ".wf-strip .wfs>li:not(:last-child)::after{" in narrow and 'content:"or"' in narrow and "padding-right:24px" in narrow
     assert ".wfs>li:not(:last-child)::after{" in CSS and ".wfs>li+li::before" not in CSS
     assert ".wfs>li{max-width:min(260px,100%)}" in CSS
-    moves = re.search(r"\.wfs>li>\.wfs-do \.btn\{([^}]*)\}", CSS).group(1)
+    moves = re.search(r"\.wf-strip :is\(\.btn,button\)\{([^}]*)\}", CSS).group(1)
     assert "white-space:normal" in moves and "max-width:100%" in moves            # a long label wraps inside its button
 
 
@@ -120,8 +120,8 @@ def test_on_a_narrow_screen_a_details_label_is_a_line_over_its_value_and_a_value
 
 
 def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
-    """F5: the title was the stage's heading, then the sentence ("Waiting for ...: title") and then the label of the buttons that lead to no
-    stage drawn. The sentence has it; the group says "Or" and is named for the step by its aria-label (not by text)."""
+    """F5: the title was the stage's heading, then the sentence ("Waiting for ...: title") and then the label of its buttons. The
+    sentence has it; the group of buttons is named for the step by its aria-label (not by text)."""
     from tests.workshop_shapes import LAB, _pat
     from conftest import follow_up_run, item_for
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub),
@@ -133,20 +133,16 @@ def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
     page = call(server, "GET", f"/records/{run['record']}", token(hub, "noor"))[1]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert "wfs-step" not in strip and strip.count("<b>Call the customer</b>") == 1
-    assert strip.count('class="wfs-do"') == 2 and 'class="wfs-act"' not in strip      # each way to end it is on the stage it leads to
+    assert strip.count('class="wfs-do"') == 1                                         # its ways to end it are together
     app, ref = App(hub), run["record"]
     rt, rec = hub.record_type(ref.split("/", 1)[0]), hub.records.read(*ref.split("/", 1))
     me = M(hub, "noor")
     parts = app.record_work_parts({"me": me}, ref, rt, rec, schema.first(rec, rt.lifecycle["path"]), f"/records/{ref}")
     parts["act"]["buttons"] = [*parts["act"]["buttons"], (None, '<a class="btn primary">Another way</a>')]
     both = app.workflow_strip(me, ref, rt, rec, schema.first(rec, rt.lifecycle["path"]), f"/records/{ref}", parts)
-    group = both.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]                  # one that leads to no stage drawn
-    assert re.search(r'class="wfs-k"><span aria-hidden="true">Or</span>', group) and "visually-hidden" not in group
+    group = both.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]                  # one that leads to no stage drawn is with the rest
+    assert group.count("<a ") == 3 and group.endswith('<a class="btn primary">Another way</a></span>') and "visually-hidden" not in group
     assert 'class="wfs-act" role="group" aria-label="Call the customer"' in both  # the name is an attribute, not text
-    # with no button beside a stage the group is not an "Or" to anything: no word over it
-    parts["act"]["buttons"] = [(None, '<a class="btn primary">Only way</a>')]
-    alone = app.workflow_strip(me, ref, rt, rec, schema.first(rec, rt.lifecycle["path"]), f"/records/{ref}", parts)
-    assert 'aria-hidden="true">Or<' not in alone and "Only way" in alone and "wfs-act" in alone
 
 
 def test_the_spaces_landing_says_where_the_tree_is_when_it_is_folded_away():
@@ -184,7 +180,7 @@ def test_the_due_date_in_the_strip_s_sentence_is_never_broken_across_lines(hub):
                            inputs={**LAB, "value": "131", "flag": "abnormal"})
     item = hub.engine.item(item_for(hub, run, "sort"))
     said = App(hub)._waits_for({**item, "due_at": "2026-12-25T15:50:00Z", "status": "open"}, "a step", True)
-    assert re.search(r'· due <span class="nobr">2026-12-25 \d\d:\d\d</span>', said), said
+    assert re.search(r', due <span class="nobr">2026-12-25 \d\d:\d\d</span>', said), said
     assert re.search(r"\.nobr\{white-space:nowrap\}", CSS)
 
 
@@ -196,8 +192,8 @@ def test_while_the_document_is_saved_before_a_move_the_pressed_button_and_the_pa
     rule = _rule(CSS, "button:disabled:hover,button:disabled:active,.btn[aria-disabled=true]:hover,.btn[aria-disabled=true]:active")
     assert "var(--disabled-bg)" in rule and "var(--disabled-fg)" in rule
     assert "button:disabled[aria-busy=true]{cursor:progress}" in CSS
-    other = re.search(r"html\[data-saving-first\] :is\(([^)]*)\) :is\(\.btn,button\)\{([^}]*)\}", CSS)
-    assert other and ".wfs-do" in other.group(1) and "pointer-events:none" in other.group(2) and "var(--disabled-bg)" in other.group(2)
+    other = re.search(r"html\[data-saving-first\] (\.wfs-do) :is\(\.btn,button\)\{([^}]*)\}", CSS)
+    assert other and "pointer-events:none" in other.group(2) and "var(--disabled-bg)" in other.group(2)
     save = JS.split("function saveBeforeMove()", 1)[1]
     assert 'submitter.setAttribute("aria-busy", "true")' in save and 'document.documentElement.setAttribute("data-saving-first", "")' in save
     assert 'document.documentElement.removeAttribute("data-saving-first")' in save.split("const end = () => {", 1)[1].split("};", 1)[0]   # and it goes back

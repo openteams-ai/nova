@@ -368,9 +368,9 @@ def test_the_steps_buttons_and_words_are_in_the_workflow_strip_and_stay_on_the_i
     assert 'class="wfs-about' not in own
 
 
-def test_an_outcome_that_leads_to_no_state_shown_is_in_a_group_named_for_the_step(hub, server):
-    """An outcome whose edge leads to no state shown under Next is in a small group in the strip, labelled with the
-    step's title, not beside a state; one that leads to a state shown is beside it."""
+def test_every_outcome_of_the_step_is_in_one_group_named_for_it_whatever_state_it_leads_to(hub, server):
+    """The step's ways to end it are together at the right of the strip, in a group named for the step, whether the state each
+    leads to is shown ahead or not."""
     from tests.workshop_shapes import LAB, _pat
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub),
                            inputs={**LAB, "value": "131", "flag": "abnormal"})
@@ -386,13 +386,13 @@ def test_an_outcome_that_leads_to_no_state_shown_is_in_a_group_named_for_the_ste
     st = schema.first(rec, rt.lifecycle["path"])
     parts = app.record_work_parts({"me": me}, ref, rt, rec, st, f"/records/{ref}")
     strip = app.workflow_strip(me, ref, rt, rec, st, f"/records/{ref}", parts)
-    assert len(parts["act"]["buttons"]) == 2 and strip.count('class="wfs-do"') == 2 and 'class="wfs-act"' not in strip   # reached and not: each on its stage
-    # a way to a state that is not next, and another way to end it that leads to no state shown (it stays here, or the workflow does not say) is grouped too
+    assert len(parts["act"]["buttons"]) == 2 and strip.count('class="wfs-do"') == 1   # reached and not, side by side
+    # a way to a state that is not next, and another way to end it that leads to no state shown (it stays here, or the workflow does not say) are with them
     parts["act"]["buttons"] = [(None, '<a class="btn primary" data-x="stay">Stay…</a>'), ("nowhere-near", '<a class="btn">Far…</a>'), *parts["act"]["buttons"]]
     strip = app.workflow_strip(me, ref, rt, rec, st, f"/records/{ref}", parts)
     group = strip.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]
-    assert 'data-x="stay"' in group and 'role="group" aria-label="Call the customer"' in group and "Call the customer" in group
-    assert group.count("<a ") == 2 and strip.count('data-x="stay"') == 1  # with the other, and not also beside a state
+    assert 'role="group" aria-label="Call the customer"' in group and "<button" not in strip.split("</ol>", 1)[0]
+    assert group.count("<a ") == 4 and group.count('data-x="stay"') == strip.count('data-x="stay"') == 1
 
 
 def test_a_part_is_addressed_under_its_owner_layer_by_layer(hub, server):
