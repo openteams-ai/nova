@@ -253,14 +253,19 @@ def test_a_workflow_hands_its_starting_over_to_the_type_only_when_the_type_names
     assert hub.record_type("EquipmentLoan").workflow["id"] == "equipment-loan"
 
 
-def test_runs_of_the_workflow_the_type_named_before_are_stopped_and_the_new_one_takes_over(hub):
+def test_a_loan_goes_on_with_the_workflow_it_was_made_with_and_a_new_one_follows_the_one_named_now(hub):
     loans(hub)
-    loan = f"EquipmentLoan/{hub.create_record(M(hub, 'amara'), 'EquipmentLoan', {'item': 'ladder'})['id']}"
+
+    def lend(what):
+        return f"EquipmentLoan/{hub.create_record(M(hub, 'amara'), 'EquipmentLoan', {'item': what})['id']}"
+    before = lend("ladder")
     other = {**copy.deepcopy(FLOW), "id": "tool-loan", "title": "Lend a tool"}
     tid = proposed(hub, pair({**LOAN, "workflow": {**LOAN["workflow"], "id": "tool-loan"}}, other))
     hub.approve_together(M(hub, "amara"), tid)
-    runs = {r["workflow_id"]: r["status"] for r in hub.db.runs.find({"record": loan})}
-    assert runs == {"equipment-loan": "cancelled", "tool-loan": "running"}
+    after = lend("drill")
+    for ref, wid in ((before, "equipment-loan"), (after, "tool-loan")):   # one run each: none stopped, none started beside it
+        assert [(r["workflow_id"], r["status"]) for r in hub.db.runs.find({"record": ref})] == [(wid, "running")]
+        assert hub.records.read(*ref.split("/"))["meta"]["workflow"] == wid
 
 
 def test_records_of_a_type_that_becomes_a_scope_get_their_scope(hub):
