@@ -13,25 +13,24 @@ from test_listing import chores  # noqa: F401 - a fixture
 from test_mcp import call as asked
 
 SCREEN = {"id": "dossier-desk", "title": "Dossier desk", "tab": [{"label": "Dossier", "fields": ["title"]}]}
-VIEW = {"id": "dossiers", "title": "All dossiers", "widget": [{"kind": "table", "type": "Dossier"}]}
+VIEW = {"id": "in-hand", "title": "All in hand", "widget": [{"kind": "table", "type": "Dossier"}]}
 FLOW = {"id": "dossier-work", "title": "Work on a dossier", "record": "Dossier", "trigger": {}, "start": {"to": "open"},
         "state": [{"id": "open", "label": "Open", "tone": "active", "work": [
                       {"id": "read-it", "title": "Read it", "kind": "task", "fields": [{"name": "note", "type": "text"}]}]},
                   {"id": "shut", "label": "Shut", "tone": "done", "terminal": True}],
         "edge": [{"id": "shutting", "from": "open", "to": "shut"}]}
-NAMED = {"type": "Dossier", "workflow": "dossier-work", "screen": "dossier-desk", "view": "dossiers"}
+NAMED = {"type": "Dossier", "workflow": "dossier-work", "screen": "dossier-desk", "view": "in-hand"}
 AT = {"type": "/define/types/", "workflow": "/workflows/", "screen": "/define/screens/", "view": "/define/views/"}
 
 
 @pytest.fixture
 def sealed(chores):  # noqa: F811
-    """A type that jo has no Read on and amara has, one record of it, and a workflow, a screen and a view that name the type."""
+    """A type that jo has no Read on and amara has, one record of it, and a workflow and a screen that name the type."""
     h, amara, rana = chores, M(chores, "amara"), M(chores, "rana")
     h.approve(amara, "screen", SCREEN["id"], h.propose("screen", rana, json.dumps(SCREEN))["version"])
     now = {**remarks.raw(h._active_row("type", "Dossier")["source"]), "title": "{title}", "screens": {"view": SCREEN["id"]}}
     h.approve(amara, "type", "Dossier", h.propose("type", rana, json.dumps(now))["version"])
     h.approve_workflow(amara, FLOW["id"], h.propose_workflow(rana, json.dumps(FLOW))["version"])
-    h.approve(amara, "view", VIEW["id"], h.propose("view", rana, json.dumps(VIEW))["version"])
     h.case = f'Dossier/{h.create_record(amara, "Dossier", {"title": "Harbour wall"})["id"]}'
     assert h.key_of(h.case) == "DOS-1" and h.may_read(amara, "Dossier") and not h.may_read(M(h, "jo"), "Dossier")
     return h
@@ -89,6 +88,8 @@ def test_a_list_or_a_query_of_everything_has_no_definition_in_it(sealed, get):
 def test_its_page_says_what_it_did_to_everyone_and_nothing_of_the_records(sealed, get, kind):
     """Whoever may not read dossiers may read what a dossier is: a policy owner approves types whose records are not theirs to read."""
     h, did = sealed, NAMED[kind]
+    if kind == "view":
+        h.save_view(M(h, "amara"), json.dumps(VIEW))
     ref = h.definition_ref(kind, did)
     pages = [get("jo", at) for at in (AT[kind] + did, *([f"/records/{ref}"] if ref else []))]
     for code, page in pages:
