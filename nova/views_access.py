@@ -42,6 +42,10 @@ class _Asks:
     def __init__(self, hub, member):
         self.hub, self.member, self._hidden = hub, member, {}
 
+    def kinds(self, rtype: str) -> list[str]:
+        """Those of a type and the types under it that they may read."""
+        return self.hub.readable_family(self.member, rtype)
+
     def kind(self, rtype: str) -> str | None:
         return None if self.hub.may_read(self.member, rtype) else f"needs access to {self.hub.class_of(rtype)} records"
 
@@ -78,7 +82,7 @@ class _Asks:
         if not c.hop:
             return self.field(kinds, c.path)
         return self.kind(c.target) or self.field(kinds, c.hop["path"]) \
-            or self.field(self.hub.readable_family(self.member, c.target), c.path)
+            or self.field(self.kinds(c.target), c.path)
 
     def person(self, path: str) -> str | None:
         """Of a path from who has any record, or who asked for it, to a field of theirs (``assignee.manager``)."""
@@ -112,6 +116,53 @@ class _Asks:
                 return what
         return None
 
+    def progress(self, rt, p: dict) -> str | None:
+        """Of how far along each record of ``rt`` is: the records counted for it, by the field that ties them to it and both conditions."""
+        counted = self.hub.record_type(p["type"])
+        if counted is None:
+            return None
+        kinds, ctx = tuple(self.kinds(counted.id)), {"of": {"resourceType": rt.id}}
+        return self.kind(counted.id) or next((x for c in (p.get("where"), p["done"]) if (x := _stopped(
+            self, kinds, counted, {"kind": "count", "via": p["via"], "where": c}, ctx))), None)
+
+
+class _Losing(_Asks):
+    """The same questions, asked for nobody: what a widget reads that types would no longer have. ``lost``: those fields, by type."""
+
+    def __init__(self, hub, lost: dict[str, list[dict]]):
+        super().__init__(hub, None)
+        self.lost = lost
+
+    def kinds(self, rtype: str) -> list[str]:
+        return self.hub.family(rtype)
+
+    def kind(self, rtype: str) -> None:
+        return None
+
+    def field(self, kinds, path: str) -> str | None:
+        return next((f["label"] for t in kinds if (f := visibility.looks_into(self.lost.get(t) or [], path))), None)
+
+
+def reads_lost(hub, v, lost: dict[str, list[dict]]) -> bool:
+    """Whether a widget of the view ``v`` reads one of ``lost`` (fields, by the type that would no longer have them), whoever opens it."""
+    asks, ctx = _Losing(hub, lost), {"of": {"resourceType": v.of}} if v.of else None
+    return any(_loses(asks, w, ctx) for w in v.widgets)
+
+
+def _loses(asks: _Losing, w: dict, ctx: dict | None) -> bool:
+    from .any_record import is_any, named
+    hub = asks.hub
+    if is_any(w):   # of who has a record it may read more, and of the types its query names their own fields
+        people = [*(p.partition(".")[2] for c in (w.get("where"), *(q["where"] for q in w.get("quick") or [])) for p in _read_by(c)), f"{w.get('sort')}.name"]
+        return any(asks.person(p) for p in people) or any(asks.path(asks.kinds(rt.id), rt, name) for rt, name in named(hub, w))
+    rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
+    if rt is None:
+        return False
+    kinds, more = _listed(asks, rt, w, tuple(asks.kinds(rt.id))), hub.record_type(w["add"]) if w.get("add") else None
+    return bool(_stopped(asks, kinds, rt, w, ctx) or _dressed(asks, kinds, rt, w, ctx) != w
+                or any(asks.condition(kinds, q["where"], ctx) for q in w.get("quick") or [])
+                or more and asks.path(asks.kinds(more.id), more, w.get("via")))   # (what its Add fills in)
+
 
 def _read_by(cond: str | None) -> list[str]:
     try:
@@ -140,18 +191,19 @@ def seen_by(hub, member: dict, w: dict, ctx: dict | None = None) -> Seen:
     note = asks.kind(rt.id)
     if note:
         return Seen(note, (), w)
-    kinds = tuple(hub.readable_family(member, rt.id))
-    reads = _listed(hub, member, rt, w, kinds)
+    kinds = tuple(asks.kinds(rt.id))
+    reads = _listed(asks, rt, w, kinds)
     return Seen(_stopped(asks, reads, rt, w, ctx), kinds, _dressed(asks, reads, rt, w, ctx))
 
 
-def _listed(hub, member: dict, rt, w: dict, kinds: tuple[str, ...]) -> tuple[str, ...]:
+def _listed(asks: _Asks, rt, w: dict, kinds: tuple[str, ...]) -> tuple[str, ...]:
     """The kinds of record the widget's rows may be of: the viewer's kinds of its type, and the others in its tree when it
     lists every kind of it or all that is under the viewed record."""
     from .views import kinds_base
     from .views_query import subtree_via
+    hub = asks.hub
     more = hub.family(kinds_base(hub, rt.id)) if w.get("every_kind") else hub.tree_types(rt.id) if subtree_via(hub, w) else ()
-    return tuple(dict.fromkeys((*kinds, *(t for t in more if hub.may_read(member, t)))))
+    return tuple(dict.fromkeys((*kinds, *(t for t in more if asks.kind(t) is None))))
 
 
 def _stopped(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> str | None:
@@ -184,15 +236,13 @@ def _dressed(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> dict:
         if w.get(k) and asks.path(kinds, rt, w[k]):
             out[k] = None
     f = rt.field(w["sections"]) if out.get("sections") and w.get("sections_where") else None
-    if f and any(asks.condition(hub.readable_family(asks.member, t), w["sections_where"], ctx)
+    if f and any(asks.condition(asks.kinds(t), w["sections_where"], ctx)
                  for t in f.get("target") or [] if hub.record_type(t) and not asks.kind(t)):
         out["sections"] = None
     rank = schema.rank_field(rt) if w.get("order") else None
     if rank and asks.field(kinds, rank["path"]):
         out["order"] = None
-    p = w.get("progress")
-    if p and any(seen_by(hub, asks.member, {"source": "records", "kind": "count", "type": p["type"], "via": p["via"], "where": c},
-                         {"of": {"resourceType": rt.id}}).note for c in (p.get("where"), p["done"])):
+    if w.get("progress") and asks.progress(rt, w["progress"]):
         out["progress"] = None
     return out
 

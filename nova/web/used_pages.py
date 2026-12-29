@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 
 from .. import schema, setup_flow, specifications
+from ..hub import _and
 
 e = html.escape
 
@@ -31,6 +32,20 @@ class UsedPages:
         if not self._counts_told(me) or all(kind in ("view", setup_flow.KIND) for kind, _ in parts):
             return ""
         return f'<div class="reach"><h3>What it reaches</h3>{self._reached(me, parts)}</div>'
+
+    def views_note(self, gone: dict[str, list[dict]]) -> str:
+        """On a change that removes fields of record types (``Hub.fields_gone``): the views that read one, of those the reader may open, and
+        in the same words whatever the others are, that no other is named."""
+        if not gone:
+            return ""
+        views = self.hub.views_that_read(self.reader(), gone)
+        rows = "".join(f'<li><a href="{e(self.view_href(v.id, self.hub.view_ref(v.id)))}">{e(v.title)}</a>'
+                       f'{f", in {self.record_link(v.space)}" if v.space else ""}: {e(_and(read))}</li>' for v, read in views)
+        words = f'{schema.counted(len(views), "view")} that you may open {"reads" if len(views) == 1 else "read"} a field this removes:' if views else \
+            "No view that you may open reads a field this removes."
+        return (f'<div class="reach views-lose"><h3>Views that read what it removes</h3><p>{e(words)}</p>'
+                + (f'<ul class="plain">{rows}</ul>' if rows else "")
+                + '<p class="muted">A view that you may not open is neither named nor counted here.</p></div>')
 
     def _counts_told(self, me: dict) -> bool:
         """How many records there are is told to policy owners, who approve: some may be of types that others don't read."""

@@ -118,6 +118,17 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
     return out
 
 
+def named(hub, w: dict) -> list[tuple]:
+    """The fields of its types' own that a widget may name, each with the type: in what its query asks and orders by, its columns and its
+    calendar's date."""
+    try:
+        q = query.parse(w.get("query") or "")
+    except query.QueryError:
+        return []
+    names = [*(_paths(q.ast) if q.ast else ()), *(name for name, *_ in q.order), *(c["path"] for c in w["columns"]), w.get("date")]
+    return [(rt, n) for t, _ in q.types if (rt := _type(hub, t)) is not None for n in dict.fromkeys(names) if n]
+
+
 def _asks(hub, cond: str | None, of: str | None) -> list[str]:
     """What is wrong with a condition over records of any type."""
     try:

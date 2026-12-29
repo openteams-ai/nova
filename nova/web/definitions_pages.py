@@ -290,7 +290,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 was = hub.record_type(did) if kind == "type" and active else None
                 # below the table, not in it: a form in a table's cell does not fold to a phone's width
                 proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}'
-                                 f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}{self.reach_note(me, [(kind, did)])}'
+                                 f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}'
+                                 f'{self.views_note(hub.fields_removed_by(did, v["source"])) if kind == "type" else ""}{self.reach_note(me, [(kind, did)])}'
                                  f'<div class="filters">{buttons}</div>{self._join_form(me, kind, v)}</div>')
             back = ""
             if owner and v["status"] == "retired":
@@ -399,7 +400,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         """The change while it waits: the chat's line, each definition, then the decision."""
         hub = self.hub
         parts = [(kind, row[hub.KINDS[kind][1]], row) for kind, row in rows]
-        drawn, unfit = self._worked_out(parts)   # (each says its own note there, where they are not all the same)
+        drawn, unfit, gone = self._worked_out(parts)   # (each says its own note there, where they are not all the same)
         chat = next(filter(None, (self.from_chat_note(k, d, r["version"], r["author"]) for k, d, r in parts)), "")
         names = {(kind, did): e(schema.sentence(hub._together_name(kind, row))) for kind, did, row in parts}
         links = "".join(f'<li><a href="#{e(kind)}-{e(did)}">{name}</a></li>' for (kind, did), name in names.items())
@@ -411,12 +412,13 @@ class DefinitionPages(DraftPages, SetupFlowPages):
             stop = "<p>None of it can be approved: it does not fit what is in force now, as said below.</p>"
         said = f'<div class="flash warning stale" role="status">{stop}</div>' if stop else ""
         return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
-                f'{drawn}{self.reach_note(me, [(kind, did) for kind, did, _ in parts])}{self._decide_together(me, tid, bool(stop))}')
+                f'{drawn}{self.views_note(gone)}{self.reach_note(me, [(kind, did) for kind, did, _ in parts])}{self._decide_together(me, tid, bool(stop))}')
 
     SETS_KEPT = 4
 
-    def _worked_out(self, parts: list[tuple]) -> tuple[str, bool]:
-        """Each definition of a change as the page shows it, the same for every reader, and whether something is wrong with one.
+    def _worked_out(self, parts: list[tuple]) -> tuple[str, bool, dict[str, list[dict]]]:
+        """Each definition of a change as the page shows it, the same for every reader, whether something is wrong with one, and the
+        fields record types lose by it (``Hub.fields_gone``).
         Working it out holds the store's lock while the texts stand as if in force, so it is done once for each state
         (``_state_of_set``) and the last few are kept, in this process and for this page only: an approval always checks
         afresh (``Hub.approve_together``)."""
@@ -429,14 +431,16 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         versions = [{"workflow": hub.versions, "block": hub.block_versions, "action": hub.action_versions}[kind](did)
                     if kind in ("workflow", "block", "action") else hub.definition_versions(kind, did) for kind, did, _ in parts]
         was = {did: hub.record_type(did) for kind, did, _ in parts if kind == "type"}
-        drawn, wrong, notes = [], [], len({row["note"] for _, _, row in parts})
+        before = {t: hub.record_type(t) for did in was for t in hub.family(did)}
+        drawn, wrong, gone, notes = [], [], {}, len({row["note"] for _, _, row in parts})
 
         def draw(checked):
             wrong.extend(x for x in checked if x["problems"] or x["broken"])
             drawn.extend(self._one_of_set(kind, did, row, seen, was.get(did), got, bool(wrong), said=notes > 1)
                          for (kind, did, row), seen, got in zip(parts, versions, checked, strict=True))
+            gone.update(hub.fields_gone(before))
         hub.check_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in parts], draw)
-        out = "".join(drawn), bool(wrong)
+        out = "".join(drawn), bool(wrong), gone
         if state:
             with self._sets_lock:
                 self._sets[state] = hub.pack, out

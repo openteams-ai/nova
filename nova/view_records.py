@@ -18,7 +18,7 @@ import copy
 import re
 from types import SimpleNamespace
 
-from . import defaults, definitions, remarks, schema, who_changes
+from . import defaults, definitions, remarks, schema, type_changes, views_access, who_changes
 from . import views as viewmod
 from .authz import SCHEME_RELATIONS
 from .db import utcnow
@@ -251,6 +251,36 @@ class ViewRecordsMixin:
         own = {v.id: v for v in found}
         first = [own.pop(v.id, v) for v in defaults.space_views(self, space)]
         return [v for v in (*first, *own.values()) if not viewmod.shows_nothing(self, member, v)]
+
+    def fields_gone(self, before: dict) -> dict[str, list[dict]]:
+        """The fields each type had in ``before`` (record types as they were, by id) and has not now, by type; no type that lost none."""
+        now = {t: {f["name"] for f in rt.fields} for t, old in before.items() if old is not None and (rt := self.record_type(t)) is not None}
+        return {t: gone for t, names in now.items() if (gone := [f for f in before[t].fields if f["name"] not in names])}
+
+    def fields_removed_by(self, tid: str, source: str) -> dict[str, list[dict]]:
+        """The fields this text of a record type would remove, once in force: the type's own, and those of the types under it, by type."""
+        old = self.record_type(tid)
+        try:
+            if old is None or not type_changes.compare(old, self.draft_type(source), self.screen_for).removed:
+                return {}
+        except DefinitionError:
+            return {}
+        before = {t: self.record_type(t) for t in self.family(tid)}
+        with self._as_if_in_force([("type", tid, source)]):
+            return self.fields_gone(before)
+
+    def views_that_read(self, member: dict, gone: dict[str, list[dict]]) -> list[tuple[viewmod.View, list[str]]]:
+        """The views the member may open that read one of these fields (``fields_gone``), by title, each with the labels of those it reads.
+        Of any other view nothing is said, not even that there are some."""
+        if not gone or not self.view_type():
+            return []
+        found = [self._def_of_row("view", self._view_row_of(rec)) for r in self.db.records.find(
+            {"type": self.view_type(), "data.meta.deleted": None}, fields=["data"]) if (rec := self._view_in_force(r["data"]))]
+        labels = {f["name"]: f["label"] for fields in gone.values() for f in fields}
+        each = {n: {t: [f for f in fields if f["name"] == n] for t, fields in gone.items()} for n in labels}
+        out = [(v, [labels[n] for n, one in each.items() if views_access.reads_lost(self, v, one)])
+               for v in found if self.view_refusal(member, v) is None and views_access.reads_lost(self, v, gone)]
+        return sorted(out, key=lambda x: (x[0].title.casefold(), x[0].id))
 
     # ------------------------------------------------------------------ who sees one, and who changes one
     def _may_open_space(self, member: dict, space: str, edit: bool = False) -> bool:
