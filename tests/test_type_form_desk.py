@@ -140,7 +140,7 @@ def test_a_field_is_moved_up_on_a_tab_and_the_text_and_the_screen_follow():
     form = controls(page)
     made = desk.text(form)
     assert made["screen"][0]["tab"] == [{"label": "Main", "fields": ["parent", "title", "due"]}, {"label": "More", "fields": ["body"]}]
-    assert Desk(made).types["LogEntry"].screen("create")[0]["fields"] == ["parent", "title", "due"]
+    assert Desk(made).types["LogEntry"].own_screen("create").tabs[0]["fields"] == ["parent", "title", "due"]
     for gone in ("up-on:0.0.0", "down-on:0.0.2", "up-on:0.5.1", "down-on:7.0.0", "up-on:0"):
         assert desk.text(controls(desk.press(form, gone))) == made, f"{gone} moves nothing"
 

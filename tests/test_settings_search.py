@@ -227,6 +227,9 @@ def test_a_setting_in_a_fold_is_opened_and_a_row_takes_the_keyboard_for_who_only
         assert run(ON)[1:] == ["setting-connect_clients", True]
     with tab(everything.hub, "/settings#setting-timezone", 1440, 700, who="sam") as (run, go):
         assert run(ON)[1:] == ["setting-timezone", True] and run("document.activeElement.tagName") == "TR"
+    # a control that is out of sight behind a search of the things to choose: the keyboard is in that search
+    with tab(everything.hub, "/settings/frames#setting-frame-house-words", 1440, 700) as (run, go):
+        assert run("[document.activeElement.closest('.pick') !== null, document.activeElement.tagName]") == [True, "INPUT"]
 
 
 def test_the_rail_has_a_link_to_the_search_and_its_page_a_box(hub):
