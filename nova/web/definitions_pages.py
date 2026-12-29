@@ -892,7 +892,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                      f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>') +
                   f'<div class="actions"><button class="primary">{"Save" if kind == "view" else "Propose"}</button>{self._keep_button(kind)}{to_form}</div></form>')
         said = "Everyone who sees the view sees the change once it is saved." if kind == "view" else \
-            "Saving is a proposal: a policy owner who did not write it approves and signs it before the organization uses it."
+            self.then_approved(req["me"])
         body = (f'<p class="muted">{said}</p>{self._draft_said(req["me"], kind, did, begun)}{probs}'
                 f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
@@ -1054,8 +1054,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
     def _builder(self, req, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
         body, additions, _ = self._builder_form(did, doc, note=note, problems=problems, notice=notice, ok=ok, focus=focus)
         begun = self._begun(req, "type", did)
-        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before the organization uses it.</p>{self._draft_said(req["me"], "type", did, begun)}{self._begun_field(begun, "type-builder")}'
+        body = (f'<p class="muted">{self.then_approved(req["me"])}</p>{self._draft_said(req["me"], "type", did, begun)}{self._begun_field(begun, "type-builder")}'
                 + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
         return self._type_page(req, did, body)
 

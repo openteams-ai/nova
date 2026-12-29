@@ -135,6 +135,15 @@ def test_what_is_made_there_is_made_in_setup_s_frame(start, path, crumbs):
     assert '<a class="nav on" href="/records/Setup/setup"' in page
 
 
+def test_an_editor_says_who_approves_what_is_written_there(start):
+    hub, app = start(*NAMED)
+    with hub.db:
+        hub._create_member({"id": "installer", "kind": "installer"}, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
+    for path in ("/define/types/new", "/define/skills/new", "/define/gates/new"):
+        for who, alone in (("olivia-owner", ", or you alone, as the organization&#x27;s owner, with a reason,"), ("sam", "")):
+            assert f"a policy owner who did not write it approves and signs it{alone} before the organization uses it." in _open(app, path, who)[2], (path, who)
+
+
 def test_the_lists_of_settings_stay_among_the_settings(start):
     _hub, app = start(*NAMED)
     for path in ("/workflows", "/define/types", "/define/structure", "/blocks"):

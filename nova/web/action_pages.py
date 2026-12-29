@@ -288,8 +288,7 @@ class ActionPages:
         def text(name, label, help_=""):
             return (f'<label>{label}<input name="{name}" value="{e(str(v.get(name, "")))}">'
                     f'{f"<span class=muted>{help_}</span>" if help_ else ""}</label>')
-        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it before '
-                f'any workflow uses it. Check shows what Nova would refuse, and runs nothing.</p>{self._draft_said(me, "action", aid, begun)}{agent_note}{probs}'
+        body = (f'<p class="muted">{self.then_approved(me, "any workflow uses it")} Check shows what Nova would refuse, and runs nothing.</p>{self._draft_said(me, "action", aid, begun)}{agent_note}{probs}'
                 f'<form method="post" action="/actions/propose" class="card" id="ac-form">'
                 f'<input type="hidden" name="id" value="{e(aid)}"><input type="hidden" name="record" value="{e(v["record"])}">'
                 f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">{self._begun_field(begun)}'

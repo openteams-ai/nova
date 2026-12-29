@@ -285,7 +285,8 @@ class PermissionPages:
                 f'<label>Name<input name="name" required maxlength="100" value="{e(str(kept.get("name", "")))}"></label>'
                 f'<label>What it is for<textarea name="about" maxlength="1000" rows="3">{e(str(kept.get("about", "")))}</textarea></label>'
                 f'<label>Start with a copy of<select name="like">{opts}</select></label>'
-                f'<p class="muted">It is a draft. It counts once another policy owner has approved it, and for the spaces that follow it.</p>'
+                f'<p class="muted">It is a draft. It counts once another policy owner has approved it'
+                f'{f", or you alone, {e(hub.alone_as(req["me"]))}, with a reason" if hub.may_approve_alone(req["me"], "you wrote it") else ""}, and for the spaces that follow it.</p>'
                 f'<div class="filters"><button class="primary">Create</button>'
                 f'<a class="btn secondary" href="/records/{permission_lines.TYPE}" data-modal-close>Cancel</a></div></form></div>')
         rt = hub.record_type(permission_lines.TYPE)

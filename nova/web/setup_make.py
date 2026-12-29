@@ -70,6 +70,11 @@ class SetupMake:
         return (f'<a class="nav-plus" href="/start?in=setup" data-modal title="New in Setup" aria-label="New in Setup">{PLUS}</a>'
                 if self.setup_makes(me) else "")
 
+    def then_approved(self, me, before: str = "the organization uses it") -> str:
+        """What happens with a definition once it is saved, in words: who approves it, the writer alone too where they may."""
+        alone = f", or you alone, {self.hub.alone_as(me)}, with a reason," if self.hub.may_approve_alone(me, "you wrote it") else ""
+        return f"Saving is a proposal: a policy owner who did not write it approves and signs it{e(alone)} before {before}."
+
     # ------------------------------------------------------------------------------------------ the frame
     def of_setup(self, me, path: str) -> bool:
         """Whether a page is of one thing kept in Setup, or the list of one kind of them there: drawn beside the work, in Setup."""
@@ -81,4 +86,4 @@ class SetupMake:
         first, rest = crumbs[0], list(crumbs[1:])
         if first[0] in lists:
             return [(HOME, "Setup"), (f"/records/{lists[first[0]]}", first[1]), *rest]
-        return [(HOME, "Setup"), *rest] if first[0] == "/records" else list(crumbs)
+        return [(HOME, "Setup"), *rest] if first[0] in ("/records", "/settings") else list(crumbs)

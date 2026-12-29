@@ -168,8 +168,7 @@ class GatePages:
                  + "".join(f"<li>{e(p)}</li>" for p in self.told(problems)) + "</ul></div>") if problems else ""
         kept = {k: v for k, v in doc.items() if k not in self.OWN}
         begun = self._begun(req, "gate", did)
-        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it before the organization '
-                f'uses it.</p>{self._draft_said(req["me"], "gate", did, begun)}{probs}'
+        body = (f'<p class="muted">{self.then_approved(req["me"])}</p>{self._draft_said(req["me"], "gate", did, begun)}{probs}'
                 f'<form method="post" action="/define/gates/propose" class="card">{self._begun_field(begun)}'
                 f'<label>What has to hold, in a few words *<input name="title" value="{e(val("title"))}" required placeholder="The keeper agrees"></label>'
                 + (f'<input type="hidden" name="did" value="{e(did)}">' if did else
