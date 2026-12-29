@@ -693,7 +693,12 @@ def test_update_does_not_take_a_place_and_move_to_place_moves_with_no_new_versio
     version = made["version"]
     asked = call(hub, "dms", "jo", "update_document", {"id": made["ref"].split("/")[1], "version": version, "owned_by": f"Space/{two['id']}"})
     assert asked["isError"]                                                                 # the schema refuses an argument it does not have
-    out = call(hub, "dms", "jo", "move_to_place", {"ref": made["ref"], "to": f"Space/{two['id']}"})
+    move = {"ref": made["ref"], "to": f"Space/{two['id']}"}
+    out = call(hub, "dms", "jo", "move_to_place", move)                                     # another space: asked first
+    said, text = out["structuredContent"], out["content"][0]["text"]
+    assert not out["isError"] and said["moved"] is False and said["question"] in text and "Nothing has moved yet" in text and said["confirm"] in text
+    assert hub.db.events.count({"action": "record.moved"}) == 0
+    out = call(hub, "dms", "jo", "move_to_place", {**move, "confirm": said["confirm"]})
     assert not out["isError"], out
     assert out["structuredContent"]["version"] == version                                   # no new version
     now = hub.records.read(*made["ref"].split("/"))

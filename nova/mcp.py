@@ -46,7 +46,8 @@ from . import views as viewmod
 from . import specifications
 from .db import utcnow
 from .given import parts_words
-from .hub import Conflict, Denied, HubError, Invalid, NotFound
+from .hub import Conflict, Denied, HubError, Invalid, MoveAsks, NotFound
+from .move_space import LOCKS_OUT
 from .people import is_member_type
 from .places import moves_by_place
 from .store import Shut, Transient
@@ -562,6 +563,8 @@ def _obj(props: dict, required=(), description: str = "") -> dict:
 ID_PROP = mcp_names.ID
 VERSION_PROP = {"type": "string", "description": "the version you read (meta.versionId from read_*): a change made "
                                                  "since is never overwritten"}
+CONFIRM_PROP = {"type": "string", "maxLength": 64, "description": "the mark of the question this tool answered with, once a person has "
+                                                                  "agreed to it; never without asking them"}
 READ = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 WRITE = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
 PUT_RIGHT = ("update", "move_to_place")  # never destructive: the version before is kept, and a place is moved back to
@@ -658,6 +661,8 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
             uprops, _ = _fields_props(hub, [f for f in fs if not _is_place_field(hub, rt, f)], all_optional=True, view=is_view_type(rt))
             uprops = {"id": ID_PROP, "version": VERSION_PROP, **uprops,
                       "comment": {"type": "string", "description": "why (kept with the version)"}}
+            if rt.owner and rt.owner["field"] in uprops and "confirm" not in uprops:   # (one that is not moved: naming another space's place moves it, and asks)
+                uprops["confirm"] = CONFIRM_PROP
             add({"name": f"update_{n}", "title": f"Change {schema.a_an(lab.lower())}",
                  "description": f"Change fields of {schema.a_an(lab.lower())}; fields left out stay as they are, null clears one.",
                  "inputSchema": _obj(uprops, ["id", "version"]),
@@ -667,12 +672,16 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                  "description": "Move a record to another place (a space, a folder, or a record it may sit under) it may be kept in. Where a record "
                                 "is kept is not part of what it says: a move makes no new version and changes nothing of its "
                                 "content, signatures, approvals or state. A place that does not take it refuses, in words. With "
-                                "after or before it is put in order among the records there, also where it already is.",
+                                "after or before it is put in order among the records there, also where it already is. "
+                                "To another space it goes with everything under it, and gets new keys and that space's workflow: "
+                                "nothing moves then until a person agrees to the question this answers with.",
                  "inputSchema": _obj({"ref": {"type": "string", "pattern": REF_PATTERN, "description": "the record to move (Type/id)"},
                                       "to": {"type": "string", "pattern": REF_PATTERN,
                                              "description": "the space, folder or record to keep it in (Type/id)"},
                                       "after": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right after (Type/id)"},
-                                      "before": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right before (Type/id)"}},
+                                      "before": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right before (Type/id)"},
+                                      "confirm": CONFIRM_PROP,
+                                      "keep_listed": {"type": "boolean", "description": "the space it leaves goes on listing it (only if they ask for that)"}},
                                      ["ref", "to"]),
                  "annotations": {**CHANGE, "title": "Move to another place"}, "_call": ("move_to_place", None)})
         sibs = sorted(o.id for o in _types(hub, sid) if o.id != rt.id and not o.abstract
@@ -1036,7 +1045,22 @@ def _answer(hub, sid: str, member: dict, tool: dict, args: dict, seq: int, how: 
         args = {**args, "version": batch.version(ref, given)}
         if not args["version"]:
             raise Invalid("the arguments have problems", ["version: is required"])
-    return _run(hub, sid, member, what, target, args, seq, how, batch)
+    try:
+        return _run(hub, sid, member, what, target, args, seq, how, batch)
+    except MoveAsks as exc:
+        ask = exc.ask
+        if ask["lock_out"]:
+            raise Invalid(LOCKS_OUT) from None
+        then = (f"Nothing has moved yet. Tell the person this and ask them. If they agree, call {tool.get('_tool', tool['name'])} again with the "
+                f"same arguments and confirm {ask['mark']!r}.")
+        if batch is not None:   # one of several: with it, none is saved
+            exc.problems = [ask["title"], *ask["says"], f"To agree, send all the changes again with confirm {ask['mark']!r} in this one's arguments."]
+            exc.more = {"confirm": ask["mark"]}
+            raise
+        keep = [f"With keep_listed, “{ask['keep']}” goes on listing it."] if ask["keep"] and what == "move_to_place" else []
+        return {"ref": ask["ref"], "moved": False, "question": ask["title"], "says": ask["says"], "confirm": ask["mark"],
+                **({"may_go_on_listing": ask["keep"]} if keep else {}),
+                "_text": " ".join([ask["title"], *ask["says"], *keep, then])}
 
 
 def _conn_data(conn: dict | None) -> dict:
@@ -1238,7 +1262,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         for name in beside.values():
             if acting.is_model(member) and not acting.may_see_ref(hub, member, hub.resolve_ref(name) or name):
                 raise NotFound(f"there is no {name}")
-        rec = hub.place(member, ref, a["to"], **beside)
+        rec = hub.place(member, ref, a["to"], **beside, agreed=a.get("confirm"), keep_listed=bool(a.get("keep_listed")))
         rt = hub.record_type(rec.get("resourceType") or ref.split("/", 1)[0])
         return {**_summary(hub, rt, rec), "_text": f"{ref} is kept in {a['to']}"}
     if what == "delete":
@@ -1280,7 +1304,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
                 raise Refused(why)
             data = _values(rt, a, {k: v for k, v in before.items() if k != "meta"})
             rec = hub.update_record(member, ref, data, cause=seq, expected_version=a["version"],
-                                    comment=a.get("comment"))
+                                    comment=a.get("comment"), agreed=a.get("confirm"))
             return {**_summary(hub, rt, rec), "_text": f"changed {ref}"}
         rt = hub.type_for(rt, before)  # the moves of the workflow this record follows
         if member.get("kind") == "agent":

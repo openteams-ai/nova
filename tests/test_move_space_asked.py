@@ -1,5 +1,5 @@
 """The one question before a record goes to another space (``nova/move_space.py``, #510), wherever the move is made: by a drag or *Move to…* in
-the tree, a Location on a form, the API and an import. In the boatyard with the module ``tasks`` (``tests/tasks_yard.py``) and, beside
+the tree, a Location on a form, the API, a chat and an import. In the boatyard with the module ``tasks`` (``tests/tasks_yard.py``) and, beside
 its tasks, buoys: a record of a space whose form asks where it is kept."""
 import json
 import threading
@@ -7,7 +7,7 @@ import threading
 import pytest
 
 from conftest import M
-from nova import importer
+from nova import acting, importer, mcp
 from nova import store as st
 from nova.hub import Denied, Hub, Invalid, MoveAsks
 from nova.web.server import App
@@ -92,6 +92,54 @@ def test_the_api_answers_with_the_question_and_takes_its_mark(yard):
     assert code == 200 and got["meta"]["key"] == "WS-1" and len(hub.spaces_listing(M(hub, "bo"), ref)[0]) == 1
 
 
+# ------------------------------------------------------------------------------------------------ in a chat
+def chat(hub, tool, args, who="bo"):
+    with acting.acting_for(hub, M(hub, who), "desk-model") as me:
+        return mcp.call_tool(hub, mcp.ALL, me, tool, args, ts=mcp.all_tools(hub, me, ["core", "spaces", "tasks", "organization"]))
+
+
+def test_a_chat_is_answered_with_the_question_and_moves_it_when_the_person_agreed(yard):
+    hub, home, other = yard
+    sign = task(hub, home, "Paint the sign")
+    move = {"ref": "Paint the sign", "to": "Winter storage"}
+    res = chat(hub, "tasks__move_to_place", move)
+    said, text = res["structuredContent"], res["content"][0]["text"]
+    assert not res["isError"] and said["moved"] is False and hub.key_of(sign) == "WEB-1"
+    assert text.startswith("Move “Paint the sign” to the space “Winter storage”? Its key WEB-1 becomes WS-1") and "ask them" in text
+    assert "Nothing has moved yet" in text and repr(said["confirm"]) in text and "With keep_listed, “Website” goes on listing it." in text
+    task(hub, sign, "Dig the post in")   # more goes with it by then: asked again
+    again = chat(hub, "tasks__move_to_place", {**move, "confirm": said["confirm"]})["structuredContent"]
+    assert again["moved"] is False and again["confirm"] != said["confirm"]
+    res = chat(hub, "tasks__move_to_place", {**move, "confirm": again["confirm"]})
+    assert not res["isError"] and res["structuredContent"]["key"] == "WS-1" and hub.direct_owner(stored(hub, sign)) == other
+
+
+def test_a_move_among_several_changes_is_asked_about_before_any_is_saved(yard):
+    hub, home, other = yard
+    sign = task(hub, home, "Paint the sign")
+    due = {"tool": "tasks__update_task", "arguments": {"id": "WEB-1", "version": "1", "due": "2027-03-04"}}
+    move = {"tool": "tasks__move_to_place", "arguments": {"ref": "WEB-1", "to": "Winter storage"}}
+    res = chat(hub, "all__change_several", {"changes": [due, move]})
+    said = res["structuredContent"]
+    (asks,) = said["changes"]
+    assert res["isError"] and said["error"] == "asks" and asks["change"] == 2 and "Its key WEB-1 becomes WS-1" in res["content"][0]["text"]
+    assert "due" not in stored(hub, sign) and hub.key_of(sign) == "WEB-1"
+    move["arguments"]["confirm"] = asks["confirm"]
+    res = chat(hub, "all__change_several", {"changes": [due, move]})
+    assert not res["isError"], res["content"][0]["text"]
+    assert stored(hub, sign)["due"] == "2027-03-04" and hub.key_of(sign) == "WS-1"
+
+
+def test_a_tool_that_changes_a_record_takes_its_place_with_the_same_question(yard):
+    hub, home, other = yard
+    ref = buoy(hub, home)
+    change = {"id": ref.split("/")[1], "version": "1", "owned_by": other}
+    got = chat(hub, "organization__update_buoy", change)
+    assert not got["isError"] and got["structuredContent"]["moved"] is False and hub.key_of(ref) == "WEB-1"
+    got = chat(hub, "organization__update_buoy", {**change, "confirm": got["structuredContent"]["confirm"]})
+    assert not got["isError"] and hub.key_of(ref) == "WS-1"
+
+
 # ------------------------------------------------------------------------------------------------ from a file
 def test_an_import_asks_about_all_its_moves_at_once_and_writes_nothing_before_that(yard):
     hub, home, other = yard
@@ -137,6 +185,8 @@ def test_a_move_of_very_much_is_a_policy_owner_s_and_says_that_everyone_is_locke
     assert ask["lock_out"] and any("These are 3 records" in s and "you included" in s for s in ask["says"])
     with pytest.raises(MoveAsks):   # agreed to, and nobody is locked out: it does not begin
         hub.place(M(hub, "una"), sign, other, agreed=ask["mark"])
+    res = chat(hub, "tasks__move_to_place", {"ref": "WEB-1", "to": "Winter storage"}, who="una")
+    assert res["isError"] and "everyone is locked out" in res["content"][0]["text"]
     with pytest.raises(Denied, match="only a policy owner locks everyone out"):
         hub.move_locked_out(M(hub, "bo"), sign, other, agreed=ask["mark"])
     assert moves(hub) == 0
