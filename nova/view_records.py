@@ -425,7 +425,7 @@ class ViewRecordsMixin:
         organization that is for some groups, and being one opens nothing that is limited: so the groups whose people they are are on it too, and by
         name whoever is one and in none of them."""
         on = list(dict.fromkeys([*groups, *(g for g in self._groups_on("organization:main", "policy_owner") if self._role_known(g))]))
-        alone = [m["id"] for m in self.members() if m["status"] == "active" and self.is_policy_owner(m) and not set(on) & set(self.roles_of(m["id"]))]
+        alone = [m["id"] for m in self.policy_owners() if not set(on) & set(self.roles_of(m["id"]))]
         return {"people": alone, "groups": on}
 
     def _view_limit_by(self, member: dict, groups: list[str], and_me: bool) -> dict[str, list[str]]:
