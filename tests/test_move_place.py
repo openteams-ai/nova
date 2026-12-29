@@ -92,6 +92,24 @@ def test_a_document_in_force_moves_with_its_revision_and_signatures_as_they_were
     assert [r["state"] for r in h.revisions(M(h, "liam"), d)] == ["in_force"]      # still the one revision in force
 
 
+def test_what_somebody_signed_covers_the_record_wherever_it_is_moved_until_it_says_something_else(dms):
+    h = dms
+    rana = M(h, "rana")
+    where = space(h, "Manual")
+    one, two = folder(h, "rana", "One", where), folder(h, "rana", "Two", where)
+    f = ref(folder(h, "rana", "Hand washing", one))
+    signed = lambda: [s["current"] for s in h.signatures(rana, f)]   # noqa: E731
+    h.sign_record(rana, f, "I read this", seen=h.record_digest(rana, f))
+    h.place(rana, f, ref(two))
+    assert signed() == [True]
+    h.sign_record(rana, f, "I read it again", seen=h.record_digest(rana, f))   # signed where a move had put it
+    h.place(rana, f, ref(where))
+    h.place(rana, f, ref(one))
+    assert signed() == [True, True]
+    h.update_record(rana, f, {"title": "Washing hands"})
+    assert signed() == [False, False]
+
+
 def test_a_move_where_it_already_is_changes_nothing(dms):
     h = dms
     where = space(h, "Manual")

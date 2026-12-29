@@ -11223,11 +11223,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(fixed)
             if not isinstance(target, str) or "/" not in target:
                 raise Invalid(f"There is no place {to!r} to move it to.")
-            after = schema.put(before, rt.owner["path"], target)
-            if rt.parent != rt.owner["field"]:   # it leaves what it sat under, whatever that was, and sits under the place if that is in its tree
-                after = schema.put(after, rt.field(rt.parent)["path"], None)
-            after = {k: v for k, v in self.owner_follows_parent(rt, None, after).items() if v is not None}
-            after = self._section_left_behind(rt, before, after)
+            after = self._section_left_behind(rt, before, self._kept_in(rt, before, target))
             links = lambda r: (schema.ref_of(schema.first(r, rt.owner["path"])), self.parent_of(rt, r))  # noqa: E731
             if links(after) == links(before):
                 return self.redact(member, before)
@@ -11253,6 +11249,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(member, "record.moved", ref, data={
                 "from": was, "to": target, "field": rt.owner["field"], **({"rank": rank["at"]} if rank else {})})
         return self.redact(member, rec)
+
+    def _kept_in(self, rt, rec: dict, place: str) -> dict:
+        """``rec`` as it is when it is kept in ``place``: it leaves what it sat under, whatever that was, and sits under the place if that is
+        in its tree."""
+        rec = schema.put(rec, rt.owner["path"], place)
+        if rt.parent and rt.parent != rt.owner["field"]:
+            rec = schema.put(rec, rt.field(rt.parent)["path"], None)
+        return {k: v for k, v in self.owner_follows_parent(rt, None, rec).items() if v is not None}
 
     @staticmethod
     def _section_left_behind(rt, before: dict, after: dict) -> dict:
@@ -12473,7 +12477,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not who or who.get("kind") != "person":
                 continue
             gate = e["action"] in ("gate.decided", "hold.decided")
-            current = bool(sg.get("record_sha256")) and sg.get("record_sha256") in now
+            current = bool(sg.get("record_sha256")) and (sg.get("record_sha256") in now or self._signed_elsewhere(rec, named, e["seq"], sg))
             if gate and not current and sg.get("record_sha256") and sg.get("version"):
                 # A decision's own run carries it out (publishes, dates it): it covers the record as that run left
                 # it, whatever moved it or noted on it since.
@@ -12502,6 +12506,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         **({"manifest": d["manifest"]} if d.get("manifest") is not None else {}), "attested": a["seq"], "valid": self.track.verify_signature({**g, "data": gd})})
         out.sort(key=lambda x: x["seq"], reverse=True)
         return out
+
+    def _signed_elsewhere(self, rec: dict, named: list[str], seq: int, signed: dict) -> bool:
+        """Whether what was signed at the event ``seq`` covers ``rec``, which was moved since: where a record is kept is no part of what it says
+        (``place``), so it is hashed as if it were kept where it was then, put there by a move or by the version that was signed."""
+        ev = self.db.events.find_one({"subject": {"$in": named}, "action": "record.moved", "seq": {"$gt": seq}}, sort=[("seq", ASC)])
+        rt = self.record_type_for_reading(rec["resourceType"]) if ev else None
+        if not (rt and rt.owner and ev["data"].get("from")):
+            return False
+        at = self.db.record_versions.find_one({"type": rec["resourceType"], "id": rec["id"], "version": signed.get("version")}, fields=["data"])
+        return any(signed["record_sha256"] in self._record_digests(x)
+                   for x in (self._kept_in(rt, rec, ev["data"]["from"]), *([kept_where(rt, rec, at["data"])] if at else [])))
 
     def _covered_since(self, rec: dict, version: int, run: str | None, signed: str, manifest: dict | None = None) -> bool:
         """Whether a decision signed on ``version`` in ``run`` (hashed ``signed``) still covers the record ``rec``
