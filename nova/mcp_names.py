@@ -108,6 +108,9 @@ class Names:
         elif what == "assign":
             from . import mcp_assign
             a = mcp_assign.settled(self, a)
+        elif what in ("add_to_space", "take_out_of_space"):
+            from . import mcp_lists
+            a = mcp_lists.settled(self, a)
         elif what in ("comment", "comments"):
             a["record"] = self.record("record", a["record"], ["*"])
             if not self.problems and self.before(a["record"]) is None:

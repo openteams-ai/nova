@@ -12,7 +12,7 @@ from .hub import NotFound
 def tool(obj, write: dict, record: dict, person: dict) -> dict:
     return {"name": "assign_record", "title": "Give a record to someone",
             "description": "Say who has a record from now on, of any type: a task, a document, a space. Work under way on it goes with it, and "
-                           "they are told. Only someone who can open the record can have it.",
+                           "they are told: a move of it that is yours to make comes before, in the same call. Only someone who can open the record can have it.",
             "inputSchema": obj({"record": record, "to": {**person, "description": f"who has it: {person['description']}"}}, ["record", "to"]),
             "annotations": {**write, "idempotentHint": True, "title": "Give a record to someone"}, "_call": ("assign", None)}
 

@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict
 
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_assign, mcp_comments, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
+from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
 from . import views as viewmod
 from . import specifications
 from .db import utcnow
@@ -636,6 +636,10 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
         props, req = _fields_props(hub, fs)
         start = f" It starts as {rt.lifecycle['initial']!r}." if rt.lifecycle and rt.lifecycle.get("initial") else ""
         if hub.may_create(member, rt.id):  # not a type only a workflow makes (schema.made_only_by_workflow)
+            for f in hub.space_defaults(rt.id):   # what the page's form starts with is asked of nobody here either
+                req = [r for r in req if r != f]
+                if f in props:
+                    props[f] = {**props[f], "description": " ".join(x for x in (props[f].get("description"), "(left out, Nova's standard one)") if x)}
             add({"name": f"create_{n}", "title": f"New {lab.lower()}",
                  "description": f"Make {schema.a_an(lab.lower())}.{start}", "inputSchema": _obj(props, req),
                  "annotations": {**WRITE, "title": f"New {lab.lower()}"}, "_call": ("create", rt.id)})
@@ -811,7 +815,7 @@ def _core_tools(member: dict) -> list[dict]:
               for t in sources.MENTION_TOOLS)]
     if member.get("kind") == "person":
         record = {**mcp_names.RECORD, "description": "a record: its key, its name or Type/id"}
-        out += [mcp_assign.tool(_obj, WRITE, record, mcp_names.PERSON), *mcp_comments.tools(_obj, READ, WRITE, record)]
+        out += [mcp_assign.tool(_obj, WRITE, record, mcp_names.PERSON), *mcp_lists.tools(_obj, WRITE, record), *mcp_comments.tools(_obj, READ, WRITE, record)]
     if not acts_as_agent(member):  # a person sends work an agent passed up back to the agents (decisions are theirs, on the item's page)
         out.insert(5, {
             "name": "ask_agent_again", "title": "Ask the agent again",
@@ -1116,8 +1120,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return {**found, **_summary(hub, rt, rec), "_text": f"{found['key']}: {hub.title(rec)}"}
     if what == "query":
         return _query(hub, member, a)
-    if what == "assign":
-        out = mcp_assign.give(hub, member, a, seq, batch)
+    if what == "assign" or what in mcp_lists.KINDS:
+        out = mcp_assign.give(hub, member, a, seq, batch) if what == "assign" else mcp_lists.change(hub, member, what, a)
         rec = hub.redact(member, hub.records.read(*a["record"].split("/", 1)))
         return {**_summary(hub, hub.record_type(rec["resourceType"]), rec), **out}
     if what == "comment":
@@ -1209,7 +1213,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
                 "_text": hub.title(rec) + (f" ({gone['note'].lower()})" if gone else "")}
     if what == "create":
         rt = hub.record_type(target)
-        rec = hub.create_record(member, target, _values(rt, a), cause=seq)
+        first = {n: v for n, v in hub.space_defaults(target).items() if not a.get(n)}   # as the page's form starts
+        rec = hub.create_record(member, target, {**_values(rt, a), **first}, cause=seq)
         return {**_summary(hub, rt, rec), "_text": f"made {target}/{rec['id']}"}
     if what == "move_to_place":
         ref = hub.resolve_ref(a["ref"]) or a["ref"]

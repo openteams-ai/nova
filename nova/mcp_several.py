@@ -1,5 +1,5 @@
 """Several changes in one MCP call (#510): a plan a person agreed to once is saved whole, or not at all. Each change is one of
-the tools the caller is shown (make, change, move, give to someone, comment), run as it would be by itself: the same checks, the same access, a line of
+the tools the caller is shown (make, change, move, give to someone, list in a space, comment), run as it would be by itself: the same checks, the same access, a line of
 its own on the track. All of them are one transaction, so one refused undoes the rest, and the answer says what was wrong
 with every change that was refused, not only the first.
 
@@ -13,7 +13,8 @@ from . import naming
 from .hub import HubError, Invalid
 
 NAME = "change_several"
-ONE_OF = ("create", "update", "move", "move_to_place", "assign", "comment")  # what a change may be (``_call``)
+BESIDE = ("assign", "add_to_space", "take_out_of_space", "comment")   # the core's own, about a record of any type: they go with a change of another
+ONE_OF = ("create", "update", "move", "move_to_place", *BESIDE)  # what a change may be (``_call``)
 MOST = 25  # they hold one transaction, and every other write waits for it
 
 
@@ -40,13 +41,13 @@ class NoneSaved(Invalid):
 def tool(ts: list[dict], obj) -> dict | None:
     """The tool, for a caller shown ``ts``; None where none of them makes a change it could be one of several of."""
     each = [t for t in ts if t["_call"][0] in ONE_OF]
-    if all(t["_call"][0] in ("assign", "comment") for t in each):  # (none, or the core's server alone: they go with a change of another)
+    if all(t["_call"][0] in BESIDE for t in each):  # (none, or the core's server alone)
         return None
     named = {t["_call"][0]: t.get("_tool", t["name"]) for t in each}
     return {"name": NAME, "title": "Make several changes at once",
             "description": f"Make up to {MOST} changes as one: all of them are saved, or none. Use it whenever a person asked for "
                            f"more than one, so they confirm once. Each change is a tool of this list that makes, changes or moves "
-                           f"a record (create_*, update_*, move_*{''.join(f', {named[w]}' for w in ('assign', 'comment') if w in named)}), "
+                           f"a record (create_*, update_*, move_*{''.join(f', {named[w]}' for w in BESIDE if w in named)}), "
                            f"with its arguments. They are made in order. Where a "
                            f"record is asked for, $1 is the record change 1 made or changed, $2 that of change 2; a record "
                            f"made or changed before it in the same call needs no version. A deletion is asked for by itself.",

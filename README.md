@@ -752,7 +752,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 
 | server     | tools |
 |------------|-------|
-| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `query_records`, `sources_search`, `sources_read`, and for people `ask_agent_again`, `assign_record`, `add_comment`, `read_comments` |
+| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `query_records`, `sources_search`, `sources_read`, and for people `ask_agent_again`, `assign_record`, `add_to_space`, `take_out_of_space`, `add_comment`, `read_comments` |
 | `organization` | the overlay's own record types, workflows and views |
 | `<module>` | each installed module's (`/mcp/dms`) |
 | `all`      | every server the member may connect to, at one address, each tool named `<server>__<tool>` (each call is admitted against its own server) |
@@ -776,6 +776,10 @@ exactly as a name nobody has. A service's calls take ids only, as before.
 page: to someone who can open it, with the page's refusals, and the work under way on it goes with it. Who has what, and what
 is late, is `query_records`: `due < today AND NOT finished`, with the columns `assignee` and `due`.
 
+**In another space too.** `add_to_space` (on `core`) lists a record in a space it is not kept in, under one of that space's
+sections and with the day it is needed there; `take_out_of_space` takes it off that list. Both are for whoever may edit the space.
+The record is not changed or moved, and being listed lets nobody open it.
+
 **Several changes, one confirmation.** `change_several` makes up to 25 changes in one call: each is one of the
 server's own create, update and move tools with its arguments (on `all`, any server's), all are saved or none, and every
 one that is refused says why. `$1` stands for the record change 1 made, wherever a record is asked for, so a call can make
@@ -792,7 +796,7 @@ a change of kind, and a move from which no way leads back.
 **Comments.** `add_comment` (on `core`) writes a comment on a record as its page does, answers one that is there
 (`thread`), and notifies the people named in `tell`; `read_comments` gives the threads. Only people who may read the record
 can be told, and nobody else is named. The page shows that a chat wrote it. A chat never sets an agent to work: a person
-asks an agent, on the page. `change_several` takes a comment, or `assign_record`, beside the change it goes with.
+asks an agent, on the page. `change_several` takes a comment, `assign_record` or `add_to_space` beside the change it goes with.
 
 **Ready-made prompts.** A module or an overlay may ship prompts (`prompts/*.json`): sentences an MCP client that shows
 prompts offers a person to start from. A prompt gives no access and runs nothing by itself, and plain sentences work
