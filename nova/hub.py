@@ -2667,6 +2667,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return None, None
 
     @property
+    def given(self):
+        """Which records are with whom, and the notice that tells a person one was given to them (``nova/given.py``)."""
+        from .given import given_of
+        return given_of(self)
+
+    @property
     def following(self):
         """Who follows which record, and the notices that tell them (``nova/following.py``)."""
         from .following import following_of
@@ -10143,6 +10149,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.engine.on_record("created", rt, rec, None, member, ev)
             if start_workflow and not getattr(self, "_upgrading", False):
                 self._start_record_workflow(member, rt, rec, ev, inputs, parent=run_id, origin=origin)
+            if rt.assignee and self.named_assignee(rec, rt) and not imported and not getattr(self, "_upgrading", False):
+                self.given.changed(member, f"{rtype}/{rec['id']}", None, ev)   # (who has it otherwise was not given it by anyone)
         if rt.is_a("Restriction"):
             self.restrictions.reset()  # in force at once, in this process
             self.credentials_within_reach(member, "a directive changed")
@@ -10708,8 +10716,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       self.package_of(rec, rt) if governed_by is not None else None, ev)
             self.engine.on_record("transitioned" if moved else "updated", rt, rec, before, member, ev)
             self._scope_followed(member, rt, ref, before, rec, ev)
+            given = self.given.changed(member, ref, self.assignee_of(before), ev, tell=not imported) \
+                if self.assignee_of(before) != self.assignee_of(rec) and not getattr(self, "_upgrading", False) else ()
             if tell:
-                self.following.changed(member, ref, rec, cause=ev)
+                self.following.changed(member, ref, rec, cause=ev, besides=given)
         if rt.is_a("Restriction"):
             self.restrictions.reset()
             self.credentials_within_reach(member, "a directive changed")
@@ -12085,10 +12095,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
         from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
         from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
+        from .given import GIVEN_SOURCE, GIVEN_WORKFLOW
         from .mentions import MENTION_SOURCE, MENTION_WORKFLOW
         from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
         return {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE, ACCOUNT_WORKFLOW: ACCOUNT_SOURCE,
-                APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE}
+                APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE,
+                GIVEN_WORKFLOW: GIVEN_SOURCE}
 
     def _own_id_problems(self, wid: str) -> list[str]:
         """Why a workflow may not be proposed under ``wid``: Nova's own workflow of that id has a page, and it would become

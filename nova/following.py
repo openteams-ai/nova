@@ -133,12 +133,13 @@ class Following:
             self.hub.track.append(actor, "follow.added", ref, cause=cause, data={"member": actor["id"], "how": "commented"})
         self.changed(actor, ref, cause=cause)
 
-    def changed(self, actor: dict, ref: str, rec: dict | None = None, cause: int | None = None) -> list[str]:
+    def changed(self, actor: dict, ref: str, rec: dict | None = None, cause: int | None = None, besides=()) -> list[str]:
         """``ref`` was moved, commented on or changed by ``actor``: each follower but ``actor`` who may read it is told,
-        once (an open notice counts it). Returns the ids of the notices told."""
+        once (an open notice counts it). ``besides``: the ids of those told of this very change already, in other words
+        (it gave them the record: ``nova/given.py``). Returns the ids of the notices told."""
         told, items = [], []
         for m in self.followers(ref, rec):
-            if m["id"] == actor.get("id"):
+            if m["id"] == actor.get("id") or m["id"] in besides:
                 continue
             told.append(m["id"])
             items.append(self._tell(actor, ref, m, cause))

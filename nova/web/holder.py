@@ -4,6 +4,9 @@ A piece of work is held by the member who took it (``claimed_by``), else by the 
 (``assignee``); with neither, it waits for anyone in its role. Finished work is held by nobody: it was done by the
 member who finished it. The item page, the board, Your work and the words of a refusal all ask here, so they never
 disagree about whose it is.
+
+A record is with a person without any work on it: its assignee (``nova/given.py``). Those still open are listed with the
+person's work (:meth:`HolderWords.given_work`), each once.
 """
 from __future__ import annotations
 
@@ -69,6 +72,33 @@ class HolderWords:
             return ""
         name = self._holder_role(role)
         return f"the {name}" if name.lower().endswith("agent") else f"the {name} agent"
+
+    def given_work(self, me: dict, inbox: list[dict]) -> list[dict]:
+        """The open records ``me`` is the assignee of and that no work in ``inbox`` (theirs) is about,
+        as ``Given.of`` gives them, each with ``work`` (its due time, in the shape of a piece of work), ``late`` and
+        ``under_way`` (``RecordType.progress``: no longer to do). Your work and the sidebar's count both ask here, once a request."""
+        kept = self._memo("given")
+        if me["id"] not in kept:
+            out = self.hub.given.of(me, inbox)
+            for g in out:
+                g["work"] = {"kind": "record", "status": "open", "due_at": g["due_at"]}
+                g["late"] = self._overdue(g["work"])
+                g["under_way"] = g["rt"].progress(g["state"]) != "todo"
+            kept[me["id"]] = out
+        return kept[me["id"]]
+
+    def given_rows(self, me: dict, given) -> list[str]:
+        """The rows of Your work for ``given`` (``given_work``), in the columns of its other work: the record is the work, and
+        About says what kind of record it is."""
+        if not given:
+            return []
+        made = {ev["subject"]: ev["at"] for ev in self.hub.db.events.find(
+            {"subject": {"$in": [g["ref"] for g in given]}, "action": "record.created"}, fields=["subject", "at"])}
+        return [f'<tr><td style="white-space:nowrap"><span class="key">{e(self.hub.key_shown(g["rec"]) or "")}</span></td>'
+                f'<td><a href="{e(self.record_href(g["ref"]))}">{e(self.hub.title(g["rec"]))}</a>{self._urgency(g["work"])}</td>'
+                f'<td>{e(g["rt"].label)}</td><td></td><td>{self.who(me["id"])}</td>'
+                f'<td>{self._where_loz(me, g["ref"], g["rec"], g["rt"], g["state"])}</td>'
+                f'<td class="muted" style="white-space:nowrap">{self._at(made.get(g["ref"]))}</td></tr>' for g in given]
 
     def holder_text(self, item: dict) -> str:
         """Plain words: "Noor Haddad", "Noor Haddad (given to them)", "anyone in Manager", or "nobody yet"."""

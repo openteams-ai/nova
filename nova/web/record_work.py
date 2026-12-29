@@ -26,6 +26,7 @@ from .. import clock
 from .. import schema
 from .. import visibility
 from ..following import FOLLOW_WORKFLOW
+from ..given import GIVEN_WORKFLOW
 from ..mentions import MENTION_WORKFLOW
 from ..visibility import Viewer
 from .holder import SPIN
@@ -42,7 +43,7 @@ def names_an_agent(name: str) -> bool:
 
 class RecordWork:
     # the notices that are one person's own, in their Your work: no work about the record they hang on, so not on its Work tab
-    NOTICES = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
+    NOTICES = (FOLLOW_WORKFLOW, GIVEN_WORKFLOW, MENTION_WORKFLOW)
 
     # ------------------------------------------------------------------------------------------ where work lives
     def run_href(self, run) -> str:

@@ -4197,18 +4197,22 @@ class Engine:
                                            status="waiting", cause=cause, persons_only=0))
         return item_id
 
+    def due_moment(self, value) -> datetime | None:
+        """When what is due by ``value`` is due, as an instant: a date at the end of that day in the organization, a time as
+        it is. None when ``value`` is neither."""
+        if isinstance(value, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", value.strip()):
+            value = value.strip() + "T23:59:00"  # a day: due by its end, as a person reads "due 26 December"
+        elif isinstance(value, date) and not isinstance(value, datetime):
+            value = datetime(value.year, value.month, value.day, 23, 59)
+        return _moment(value, self.zone())
+
     def _due_by(self, run: dict, due: str) -> str | None:
         """When work due by a date (``due = "{{record.due}} - 2d"``) is due, as a track time: a date at the end of
         that day in the organization, a time as it is, then moved by the duration. None when the run's record (or what
         else it names) holds no date or time there: the work then has no due time."""
         m = wfmod.due_from(due)
         tz = self.zone()
-        value = wfmod.render(m.group(1), self._live_ctx(run))
-        if isinstance(value, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", value.strip()):
-            value = value.strip() + "T23:59:00"  # a day: due by its end, as a person reads "due 26 December"
-        elif isinstance(value, date) and not isinstance(value, datetime):
-            value = datetime(value.year, value.month, value.day, 23, 59)
-        when = _moment(value, tz)
+        when = self.due_moment(wfmod.render(m.group(1), self._live_ctx(run)))
         if when is None:
             return None
         if m.group(2):
@@ -5720,7 +5724,8 @@ class Engine:
             return None
         ref = run.get("record") if "/" in str(run.get("record") or "") else None
         told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref, hands=True)
-        if ref:
+        if ref:  # one notice says it is theirs: the work's, which says what to do
+            hub.given.close(ref, by or self.automation_actor(run), cause, "work on it was given to them", member=person)
             from .following import following_of
             from .hub import Denied, NotFound
             fol = following_of(hub)

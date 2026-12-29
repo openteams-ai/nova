@@ -62,6 +62,7 @@
     "covers": {},
     "date": {},
     "dropped_notes": {},
+    "due": {},
     "extends": {
       "type": "string"
     },

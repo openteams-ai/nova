@@ -196,11 +196,14 @@ class AssigneesMixin:
         if may and fits:
             self.engine.take_over(member, item["id"], "The record was given to them", to=to)
 
-    def _give(self, actor: dict, ref: str, rec: dict, to: str, *, cause: int | None = None, run_id: str | None = None) -> int:
-        """The record is with ``to`` from now on: no version, one event."""
+    def _give(self, actor: dict, ref: str, rec: dict, to: str, *, cause: int | None = None, run_id: str | None = None,
+              tell: bool = True) -> int:
+        """The record is with ``to`` from now on: no version, one event. They are told (``nova/given.py``), unless not ``tell``."""
         self.records.assign(rec["resourceType"], rec["id"], to)
-        return self.track.append(actor, "record.assigned", ref, cause=cause, run_id=run_id,
-                                 data={"from": self.assignee_of(rec), "to": to})
+        seq = self.track.append(actor, "record.assigned", ref, cause=cause, run_id=run_id,
+                                data={"from": self.assignee_of(rec), "to": to})
+        self.given.changed(actor, ref, self.assignee_of(rec), seq, tell=tell)
+        return seq
 
     # ------------------------------------------------------------------ the workflow's steps
     def work_given(self, run_id: str, item_id: str, person: str | None, actor: dict, cause: int | None) -> None:
@@ -226,13 +229,16 @@ class AssigneesMixin:
     def _records_passed_on(self, mid: str, actor: dict, cause: int | None) -> int:
         """``mid`` was switched off: each record they still had is with whoever has the one above it. How many there were. (A field
         that names them is left as it is: what the record says, and what was signed, does not change because they left.)"""
-        rows = self.db.records.find({"assignee": mid}, fields=["_id"], sort="_id")
+        rows, went = self.db.records.find({"assignee": mid}, fields=["_id"], sort="_id"), {}
         for row in rows:
             rec = self.records.read(*row["_id"].split("/", 1))
             rt = self.record_type_for_reading(rec["resourceType"])
             to = self._first_assignee(rt, rec, ref=row["_id"]) if rt is not None else None
             if to:
-                self._give(actor, row["_id"], rec, to, cause=cause)
+                self._give(actor, row["_id"], rec, to, cause=cause, tell=False)
+                went[row["_id"]] = to
+        if went:
+            self.given.passed_on(actor, self.db.members.get(mid)["name"], went, cause)
         return len(rows)
 
     # ------------------------------------------------------------------ records from before

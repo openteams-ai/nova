@@ -1179,6 +1179,29 @@ of any edit, and no step of a workflow writes it. While it is empty, the record 
 
 On the record it is `meta.assignee`, a member's id; no write of a record sets it, `Hub.assign` does.
 
+**What a person has is in their Your work**, without any workflow: every open record they are the assignee of, with their work in
+progress once it has left the state it starts in, else with what is ready for them. It leaves when it is finished (a state its workflow or its
+type marks `terminal`), deleted or given to someone else. A record there is no work in is not listed: one of a type with no
+lifecycle, or with none of its states marked, such as a space or a folder. Nor is a member's own record. Work a workflow step gives them on a record is
+listed in its place: one row.
+
+They are told once, when someone else gives it to them: "Sarah Martin gave you ERR-12." A step's own notice says it for a
+step, an automation gives it in the name of whoever set it going, and what someone who left had is told in one notice. Nobody
+is told of what they gave themselves, of what came to them because they have the record above it, of a record that is finished,
+or of the records an import brings in. The notice is done when the record is. It is not a way to be told of every change: that is
+`followers`.
+
+A type says which of its dates a record is due by:
+
+```json
+{
+  "due": "wanted_by"
+}
+```
+
+It is a date or a time. Past it (a date: the end of that day) the record is in the Urgent band of whoever has it, and in the
+sidebar's red count. A type under another inherits it.
+
 ### Changing a record's kind: `change_kind_by`
 
 A person changes a record to another kind of its family (a story to a bug, a document to a policy) from the "..." menu in
