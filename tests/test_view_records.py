@@ -377,7 +377,7 @@ def test_a_view_of_a_space_is_seen_by_whoever_may_open_it_and_answers_the_others
     app = App(h, dev=True)
     assert [v.id for v in h.views_of_space(M(h, "liam"), manual)] == ["docs-0"] and h.views_of_space(M(h, "liam"), hidden) == []
     assert [v.id for v in h.views_of_space(M(h, "rana"), hidden)] == ["docs-1"]
-    assert get(app, "/views/docs-0", "liam")[0] == 200 and get(app, "/views/docs-1", "rana")[0] == 200
+    assert get(app, "/views/docs-0", "liam")[0] == 303 and get(app, "/views/docs-1", "rana")[0] == 303   # to the tab of its space's page
     gone, none = get(app, "/views/docs-1", "liam"), get(app, "/views/docs-9", "liam")
     assert gone[0] == none[0] == 404 and gone[1].replace("docs-1", "docs-9") == none[1]
     assert get(app, "/records/View/docs-1", "liam")[0] in (403, 404) and get(app, "/define/views/docs-1/edit", "liam")[0] == 404

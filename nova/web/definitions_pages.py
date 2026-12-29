@@ -151,6 +151,7 @@ class DefinitionPages:
                 f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(noun.capitalize())}</th>'
                 f'<th scope="col">What it has</th><th scope="col">Active</th><th scope="col">From</th></tr></thead>'
                 f'<tbody>{"".join(rows)}</tbody></table></div>')
+        body += self.views_in_spaces(me) if kind == "view" else ""
         body += self.not_used_list(req, kind) if kind in ("type", "view") else ""
         structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""
         new = kind != "view" or hub.view_change_refusal(me, None, "create") is None
@@ -740,9 +741,11 @@ class DefinitionPages:
         """The editor: for a record type the form-based builder (``?as=json``: the text); for others the text. Only
         what the organization owns is edited; what modules added is shown beside it, read only."""
         kind, title, noun = KINDS[kinds]
+        space = None
         if kind == "view":
             now = self._view_to_change(req["me"], did) if did else None
             in_force = now.source if now else None
+            space = self.view_space_asked(req, did)
         else:
             in_force = self._in_force(kind, did)
         additions = schema.module_additions(in_force or "")
@@ -762,7 +765,7 @@ class DefinitionPages:
                   f'data-check="/api/define/{kinds}/check" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
                   f'data-checked="1">{self._check_status(kind, source)}</div>'
-                  + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "")
+                  + (f'<input type="hidden" name="did" value="{e(did)}">' if did else f'<input type="hidden" name="space" value="{e(space)}">' if space else "")
                   + (self.view_version_field(did) + f'<label>What changes and why<input name="note" value="{e(note)}"></label>' if kind == "view" else
                      f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>') +
                   f'<div class="actions"><button class="primary">{"Save" if kind == "view" else "Propose"}</button>{to_form}</div></form>')

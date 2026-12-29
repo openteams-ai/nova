@@ -370,7 +370,7 @@ details.break-glass{margin-top:8px}details.break-glass>summary{cursor:pointer;fo
 .break-glass-form{margin-top:8px;max-width:560px}.break-glass-form textarea{width:100%;box-sizing:border-box}
 .withheld-panel{border-left:4px solid var(--warning-icon)}tr.withheld td{color:var(--muted)}
 .note{font-size:14px;color:var(--danger-fg)}
-nav.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--border);margin:0 0 16px}nav.tabs a{padding:6px 10px;color:var(--subtle);text-decoration:none;margin-bottom:-2px;border-bottom:2px solid transparent}nav.tabs a:hover{color:var(--fg)}nav.tabs a[aria-current]{color:var(--selected-fg);border-bottom-color:currentColor;font-weight:600}.issue-side h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:16px 0 4px}.sign{font-size:14px}
+nav.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--border);margin:0 0 16px}nav.tabs a{padding:6px 10px;color:var(--subtle);text-decoration:none;margin-bottom:-2px;border-bottom:2px solid transparent}nav.tabs a:hover{color:var(--fg)}nav.tabs a[aria-current]{color:var(--selected-fg);border-bottom-color:currentColor;font-weight:600}nav.tabs .tab-new::before{content:"+ "}.view-acts{margin-top:16px;align-items:center}.q-save{margin-top:16px}.issue-side h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:16px 0 4px}.sign{font-size:14px}
 
 /* ---- tables (wrap wide ones in <div class="tablewrap">) */
 .tablewrap{--cover:var(--bg);overflow-x:auto;position:relative;max-width:100%;margin:0 0 16px;scrollbar-width:thin;
@@ -7428,7 +7428,8 @@ function dashEditor(root) {
   function clean() { return JSON.parse(JSON.stringify(doc)); }
   async function post(body) {
     const r = await fetch("/api/views/draft", { method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(root.dataset.space ? { ...body, space: root.dataset.space } : body) });   // a view of a space lists what is kept there
     return r.json();
   }
   async function draft() {

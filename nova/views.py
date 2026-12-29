@@ -514,6 +514,12 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
                                  where, problems, wip=kind == "board")
     quick = _quick(w.get("quick"), kind, where, problems)
     add, empty, progress = _add_empty_progress(w, kind, src, via, where, problems)
+    asked = w.get("query")
+    if asked is not None and (not isinstance(asked, str) or not asked.strip() or src != "records" or w.get("type") != schema.ROOT):
+        problems.append(f"{where}: query is an advanced search (\"type = Task AND due < now()\"), for a widget of records of any type ({schema.ROOT})")
+        asked = None
+    elif asked and (sort or w.get("descending")):
+        problems.append(f"{where}: sort: what an advanced search finds is ordered by the search itself (ORDER BY)")
     every = w.get("every_kind", False)
     if not isinstance(every, bool):
         problems.append(f"{where}: every_kind is true or false: list every kind of page in the type's tree that the "
@@ -539,7 +545,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
              "sections_where": sections_where, "unsectioned": unsectioned, "quick": quick, "days": w.get("days"), "window": w.get("window"),
              "stack": bool(w.get("stack")), "guide": bool(w.get("guide")), "kept": w.get("kept"),
              "start": w.get("start"), "end": w.get("end"), "date": w.get("date"), "add": add, "empty": empty, "progress": progress,
-             "every_kind": every, "edit": edit}, problems)
+             "every_kind": every, "edit": edit, "query": asked}, problems)
 
 
 def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list[str]):
@@ -1086,7 +1092,7 @@ TOP = ("id", "title", "summary", "of", "period", "lead", "nav", "roles", "defaul
 WIDGET_KEYS = ("kind", "title", "source", "type", "via", "workflow", "role", "status", "where", "rows", "measure", "x",
                "series", "columns", "group_by", "lanes", "stack", "days", "window", "kept", "guide", "sort", "descending", "limit",
                "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "date", "add", "empty",
-               "progress", "every_kind", "edit")
+               "progress", "every_kind", "edit", "query")
 def _prefix(source: str | None) -> str:
     return "row." if source in ("items", "runs", "signatures") else "record."
 
@@ -1802,6 +1808,7 @@ def context(hub, member: dict, view: View, of: str | None = None, start: str | N
     date; reading the record may be refused (``Denied``)."""
     from .visibility import withheld
     out: dict = {"me": member.get("id")}
+    of = view.space or of   # a space's view is of that space, whatever its address asks for
     if view.of and of:
         vt = hub.record_type(view.of)
         label = schema.mid_sentence(vt.label if vt else view.of)

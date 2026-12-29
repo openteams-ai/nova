@@ -482,8 +482,9 @@ class CatalogMixin:
         if key not in defs:
             if row["status"] in ("active", "retired") and not row.get("record"):
                 self._require_sealed(kind, row)
-            d = self._def_parse(kind, row["source"])
+            d = self._def_parse(kind, self.as_in_space(row["source"], row.get("space")) if kind == "view" else row["source"])
             if kind == "view":
+                d.source = row["source"]
                 d.ref, d.space, d.tab, d.version = row.get("record") or "", row.get("space"), row.get("tab"), row["version"]
             if kind == "type":  # its chain: itself, then its parent's (whose new version makes it anew)
                 d.chain = ((did, row["version"], sha),) + (parent.chain if parent is not None else ())

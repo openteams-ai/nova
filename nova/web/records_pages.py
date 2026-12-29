@@ -3872,6 +3872,7 @@ class RecordPages:
                     # the tab a type's default makes for what it owns repeats the tree for the types the column draws
                     if not (drawn and v.generated and v.widgets and all(w.get("type") in drawn for w in v.widgets))
                     } if not gone_whole else {}
+        of_views |= {} if gone_whole or deleted else self.space_view_tabs(me, ref)   # a space's own views
         lead = next((t for t, v in of_views.items() if v.lead), None)  # a view that leads: it is the page's content
         # the tabs of its view screen, those with something this person may read: the first is Details, the others beside it
         view = hub.screen_for(rt, "view", rec)
@@ -4196,7 +4197,7 @@ class RecordPages:
             tab = "details"
         nav_tabs = ('<nav class="tabs" id="tabs" aria-label="Sections">' + "".join(
             f'<a href="?tab={e(t)}#tabs"{" aria-current=page" if t == tab else ""}>{e(lbl)}</a>' for t, lbl in tabs)
-            + "</nav>")
+            + ("" if gone_whole or deleted or editing else self.space_new_view(me, ref)) + "</nav>")
         if tab == "details":
             panel = details + read_only + attach + parts["scratch"]  # an agent's scratchpad last: long, and folded
         elif tab in {t["id"] for t in on_screen}:
@@ -4204,7 +4205,7 @@ class RecordPages:
         elif tab == "revisions":
             panel = self._revisions_table(rt, ref, html.unescape(url), revs)
         elif tab in of_views:  # a view's tab is the view
-            panel = self.view_of_html(req, me, of_views[tab], ref, keep={"tab": tab})
+            panel = self.space_view_html(req, me, of_views[tab]) if of_views[tab].space else self.view_of_html(req, me, of_views[tab], ref, keep={"tab": tab})
         elif tab == "signatures":
             panel = self._signatures_panel(me, rt, rec, ref, st, None if typed else kept, error)
         elif tab == "links":
@@ -5177,6 +5178,8 @@ class RecordPages:
         """A view or dashboard the organization defined: each widget computed for the member looking at it."""
         me = req["me"]
         v = self._view_here(me, vid)  # its groups, or its space, keep it from others by its address too, not only in the sidebar
+        if v.space:   # seen through its space alone: the tab it is there
+            raise self._redirect(self.space_tab_href(v.space, v.id))
         out = [f"<p class='muted'>{e(v.summary)}</p>"] if v.summary else []
         if v.of:  # a view of one record: which one, and over what days
             out.append(self.view_of_html(req, me, v, req["query"].get("of") or None))
