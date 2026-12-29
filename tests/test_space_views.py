@@ -195,6 +195,38 @@ def test_a_search_that_can_t_be_used_is_said_when_the_view_is_saved(spaces, widg
     assert why in " ".join(no.value.problems)
 
 
+# ------------------------------------------------------------------ as a board, and as a calendar
+def _type(**days):
+    return schema.parse(json.dumps({"id": "Task", "key": "TSK", "label": "Task", "plural": "Tasks", "scheme": "work", "title": "{name}", "field": [
+        {"name": "name", "type": "string"}, *({"name": n, "type": t} for n, t in days.items())]}))
+
+
+def test_a_calendar_of_a_search_may_be_by_a_date_each_of_its_types_has():
+    from nova.any_record import own_days
+    a, b = _type(starts="date", seen="datetime", due="date", updated="date"), _type(due="date", starts="string")
+    assert own_days([a]) == ["starts", "due"] and own_days([a, b]) == ["due"] and own_days([a, None]) == own_days([]) == []
+
+
+def test_a_search_is_saved_as_a_board_or_a_calendar(spaces, monkeypatch):  # noqa: F811
+    from datetime import datetime, timezone
+
+    from nova import clock
+    from nova import views as viewmod
+    h, manual, _ = spaces
+    rana, app = M(h, "rana"), App(h, dev=True)
+    monkeypatch.setattr(clock, "real", lambda: datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc))
+    for name, day in (("In December", "2026-12-24"), ("Next spring", "2027-04-02")):
+        ref = f"Document/{make_doc(h, rana, {'title': name, 'owned_by': {'reference': manual}})['id']}"
+        h.db.records.update({"_id": ref}, {"$set": {"data.effective": day}})   # (only its workflow sets it)
+    for kind in ("board", "calendar"):
+        assert post(app, "/views/from-search", "rana", **{"q": "type = document ORDER BY title", "name": f"As a {kind}", "as": kind, "space": manual})[0] == 303
+    board, month = (viewmod.compute(h, rana, h.view(f"as-a-{kind}"))[0] for kind in ("board", "calendar"))
+    assert sorted(h.title(r) for r in board["groups"]["todo"]) == ["In December", "In Manual", "Next spring"] and board["total"] == 3
+    assert month["date"] == "effective" and month["total"] == 1
+    assert {d: [h.title(r) for r in rs] for d, rs in month["days"].items()} == {"2026-12-24": ["In December"]}
+    assert "In December" in space_page(app, manual, "liam", "as-a-calendar")
+
+
 # ------------------------------------------------------------------ from the chat
 def test_a_person_s_chat_makes_one_as_that_person_may(spaces):  # noqa: F811
     h, manual, hidden = spaces

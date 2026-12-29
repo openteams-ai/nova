@@ -2716,7 +2716,8 @@ A calendar (`"kind": "calendar"`, `type`, `date`, optionally `where`, `columns`,
 }
 ```
 
-- `date` is a date or time field of the type, or `meta.lastUpdated`. Over records of any type it is `updated`.
+- `date` is a date or time field of the type, or `meta.lastUpdated`. Over records of any type it is `updated`, or, beside a `query`
+  that names types, a date field each of them has.
 - A day is the organization's, in its time zone: a time kept in another zone is on the day it is there. A time is said before the
   name.
 - The month is this one, and links go to the months beside it. The month is in the page's address

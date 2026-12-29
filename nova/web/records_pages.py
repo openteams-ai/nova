@@ -5574,10 +5574,10 @@ class RecordPages:
         from .. import views_calendar
         from .month import draw, name_of
         first, today, zone = w["first"], self.hub.engine.now().date(), self.hub.engine.zone()
-        path, cols = views_calendar.date_path(self.hub, w), [c for c in w["columns"] if c["path"] not in ("title", w["date"])]
+        cols = [c for c in w["columns"] if c["path"] not in ("title", w["date"])]
 
         def entry(r) -> str:
-            at = clock.shown(schema.first(r, path), zone)[11:16]
+            at = clock.shown(schema.first(r, views_calendar.date_path(self.hub, w, r)), zone)[11:16]
             title = self.hub.title(r)
             rest = " · ".join(x for c in cols if (x := str(self._cell_words(w["value"](r, c["path"])))) not in ("", title))
             return (f'<a href="{e(self._view_href(w, r))}">' + (f'<span class="month-at">{e(at)}</span> ' if at else "")

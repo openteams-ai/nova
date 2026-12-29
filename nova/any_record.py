@@ -18,7 +18,7 @@ so this one reads what every record has, by the names advanced search has for th
   anywhere below it too; a place is named by its key, its title or its address, or it is ``of``, the record the view is of. A list is ordered by ``type``, ``key`` or ``updated``, else newest first.
 
 ``"query": "type = Task AND status != done ORDER BY due"`` is a search as it was typed (``/search/advanced``), beside the condition or in place of
-it. It has its own order, and when it names types, a column may also be a field each of them has.
+it. It has its own order, and when it names types, a column may also be a field each of them has, and a calendar's date a date each has.
 
 It is an advanced search: the condition becomes that search's (``query.compile``) and the database finds, orders and counts
 the records, so a long list costs what one page of it does. Each is found and shown as its own page shows it to the viewer,
@@ -93,9 +93,11 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
                    + (", and a field each type its query names has)" if w.get("query") else ")"))
     if w.get("sort") and not (BY_NAME.get(w["sort"]) or {}).get("sort"):
         out.append(f"{where}: records of any type are not ordered by {w['sort']!r} (by: {_names('sort')})")
-    if w["kind"] == "calendar" and w.get("date") and (BY_NAME.get(w["date"]) or {}).get("type") not in ("date", "datetime"):
+    if w["kind"] == "calendar" and w.get("date") and (BY_NAME.get(w["date"]) or {}).get("type") not in ("date", "datetime") \
+            and w["date"] not in own_days(kinds):
         dates = ", ".join(f["name"] for f in FIELDS if f["type"] in ("date", "datetime"))
-        out.append(f"{where}: a record of any type has no date {w['date']!r} (its dates: {dates})")
+        out.append(f"{where}: a record of any type has no date {w['date']!r} (its dates: {dates}"
+                   + (", and a date each type its query names has)" if w.get("query") else ")"))
     for name, cond in [("where", w.get("where")), *((f"quick filter {i}: where", q["where"]) for i, q in enumerate(w.get("quick") or [], 1))]:
         out += [f"{where}: {name}: {x}" for x in _asks(hub, cond, of)]
     return out
@@ -136,6 +138,16 @@ def _type(hub, text):
     low = str(text or "").strip().lower()
     return next((rt for t, rt in hub.record_types().items() if low in (t.lower(), str(rt.label).lower(), str(rt.plural).lower())), None) \
         or hub.record_type(hub.renamed_type(str(text or "").strip()))
+
+
+def own_days(types) -> list[str]:
+    """The date fields each of ``types`` has, in the order the first has them: what a calendar of a search that names those types may be by.
+    A time is not among them: which day it falls on is the organization's to say, and a search reads it as it is written."""
+    if not types or None in types:
+        return []
+    days = [[f["name"] for f in rt.fields if f["type"] == "date" and not f.get("list") and "*" not in f["path"] and f.get("show", True) is not False]
+            for rt in types]
+    return [d for d in days[0] if d not in BY_NAME and all(d in more for more in days)]
 
 
 def _states(types, text) -> list[str]:
@@ -326,6 +338,10 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
             q.types, q.text, q.order = [x for x in typed.types if _reads(hub, x[0], seen.kinds)], typed.text, q.order or typed.order   # (a calendar's own order)
             if typed.types and not q.types:   # of types they don't read: nothing is found, and nothing is said of it
                 return [], 0, None
+        if w.get("between"):   # a calendar by a date of the types' own
+            name, lo, hi = w["between"]
+            days = ("and", *(("cmp", op, ("path", name, 0), ("lit", d.isoformat(), 0)) for op, d in ((">=", lo), ("<=", hi))))
+            q.ast, q.order = ("and", q.ast, days) if q.ast else days, [(name, False, 0)]
         c = query.compile(hub, member, q, by=partial(_Condition, kinds=seen.kinds))
     except NoPlace as exc:
         return [], 0, str(exc)
@@ -451,7 +467,8 @@ def _calendar(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
     from . import keep, views_calendar
     lo, hi = views_calendar.span(w["first"])
     dated = " and ".join([*([f"({w['where']})"] if w.get("where") else []), f"record.{w['date']} >= '{lo}'", f"record.{w['date']} <= '{hi}'"])
-    rows, total, note = found(hub, member, {**w, "where": dated, "sort": w["date"], "descending": False}, ctx, seen, limit=w["limit"])
+    within = {"where": dated, "sort": w["date"], "descending": False} if w["date"] in BY_NAME else {"between": (w["date"], lo, hi)}
+    rows, total, note = found(hub, member, {**w, **within}, ctx, seen, limit=w["limit"])
     said = value(hub, member, rows)
     return {**w, "columns": _with_kind(w), "note": note, "value": said, "every_kind": True,
             **views_calendar.month(hub, w, keep.framed_all(hub, member, rows)), "total": total, **({"refused": True} if note else {})}

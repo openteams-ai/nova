@@ -8,7 +8,7 @@
     }
 
 ``date`` is a date or a time field of the type, or when the record last changed (``meta.lastUpdated``; ``updated`` over records of any
-type, which have no other date). A day is the organization's: a time that says its zone, or is kept in UTC, is on the day it is in the
+type, which have no other date, but for one that each type its ``query`` names has). A day is the organization's: a time that says its zone, or is kept in UTC, is on the day it is in the
 organization's time zone, and one that says none is the organization's already.
 
 The month is in the address (``month<n>=2026-12``, ``n`` the widget's place among the view's), so a month is a link, shared and
@@ -70,20 +70,22 @@ def day_of(value, tz) -> date | None:
         return None
 
 
-def date_path(hub, w: dict) -> str | None:
-    """Where the widget's date is in a record; None when the field is gone since."""
+def date_path(hub, w: dict, row: dict) -> str | None:
+    """Where the widget's date is in the record ``row``; None when the field is gone since."""
     from .views_query import CHANGED
-    if w["type"] == schema.ROOT or w["date"] == CHANGED:
+    if w["date"] in (CHANGED, "updated") and (w["type"] == schema.ROOT or w["date"] == CHANGED):
         return CHANGED
-    return (hub.record_type(w["type"]).field(w["date"]) or {}).get("path")
+    rt = hub.record_type(row.get("resourceType") if w["type"] == schema.ROOT else w["type"])
+    return (rt and rt.field(w["date"]) or {}).get("path")
 
 
 def month(hub, w: dict, rows: list[dict]) -> dict:
     """The widget's month from its rows: ``days``, the records of each day drawn that has some (``2026-12-10``), by their time and then their name,
     ``rows``, all of those, at most the widget's ``limit``, and ``total``, how many there are."""
-    tz, path, (lo, hi) = hub.engine.zone(), date_path(hub, w), span(w["first"])
+    tz, (lo, hi) = hub.engine.zone(), span(w["first"])
     on = []
     for r in rows:
+        path = date_path(hub, w, r)
         v = schema.first(r, path) if path else None
         d = day_of(v, tz)
         if d and lo <= d <= hi:
