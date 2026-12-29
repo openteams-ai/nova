@@ -19,7 +19,6 @@ from .. import module_package
 from .. import export as exportmod
 from .. import defaults, keep, keylinks, listing, pictures, schema, visibility
 from .. import query as querymod, query_help
-from ..natural import natural_key
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
@@ -2968,13 +2967,14 @@ class RecordPages:
         return out
 
     def owner_sections(self, me, ref: str, drawn: tuple = (), container: bool = False,
-                       listed: set | None = None) -> tuple[str, list[tuple[str, str, int]], int]:
+                       listed: set | None = None, beneath=frozenset()) -> tuple[str, list[tuple[str, str, int]], int]:
         """A record's parts, one section per part type (by ``order``): heading and count, newest first, and an Add
         button that opens the create dialog with the owner set. Then the records that link to it, grouped by type,
         each with its own New. ``drawn``: the types the navigator's tree already draws (a tree of spaces): what they
         own is under this record there, with a "+" to add, so it is not listed a second time. Returns (html, rail
         entries (anchor, words, count), records hidden from this member). ``listed``: a set that takes the address of
-        every record listed under "Linked here", for what else on the page names a record, to say it once."""
+        every record listed under "Linked here", for what else on the page names a record, to say it once. ``beneath``: what the
+        section of what is under this record has already (``under_section``)."""
         hub = self.hub
         rtype = ref.split("/", 1)[0]
         q = urllib.parse.quote(ref)
@@ -3015,7 +3015,7 @@ class RecordPages:
                     or t in hub.member_types() or rt.abstract
                     or (t == rtype and rt.parent and len(tree) == 1)  # a tree of one type: all its links are its tree's
                     or (rt.parent and t in tree and x["rel"] == tree_rel(rt))
-                    or ((t in drawn or container) and rt.owner and x["rel"] == (rt.field(rt.owner["field"]) or {}).get("rel"))
+                    or ((t in drawn or container or x["ref"] in beneath) and rt.owner and x["rel"] == (rt.field(rt.owner["field"]) or {}).get("rel"))
                     or (rt.link(x["rel"]) or {}).get("back")):
                 continue  # parts are under their own owner; a tree's children are under it already; a link that
                 # reads back from here is in its own section (``back_sections``)
@@ -3858,37 +3858,23 @@ class RecordPages:
         belongs: list[str] = []
         listed_here: set[str] = set()   # the records "Linked here" lists: the family lines of the work panel leave them out
         read = self._page_reader()  # one read of each record for the whole page: its contents and its Linked panel share it
+        beneath: set[str] = set()   # the records the section of what is under it lists, or holds folded: the Linked tab leaves them out
         container = rtype in hub.space_types() or bool(rt.package) or hub.is_a(rtype, "Folder")
         backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
         if not editing:
-            if rt.parent and not drawn:
-                kids = hub.children(me, ref)
-                first = list(rt.doc.get("adds") or [])  # the kinds its type puts first, in its order; the rest by label
-                open_to_add = self.open_to_add(rt, rec)
-                kinds = sorted((t for t in hub.tree_types(rtype) if open_to_add
-                                and not hub.record_type(t).abstract and self._may_create(me, t)
-                                and any(rt.is_a(x) for x in hub.record_type(t).field(hub.record_type(t).parent)["target"])),
-                               key=lambda t: (first.index(t) if t in first else len(first), hub.record_type(t).label))
-                add = ('<div class="filters child-add">' + "".join(  # each kind of the tree that may sit under this one
-                    f'<a class="btn secondary" href="/records/{e(t)}/new?parent={e(urllib.parse.quote(ref))}" data-modal>'
-                    f'Add {e(a_an(self._lower(hub.record_type(t).label)))} under this one</a>' for t in kinds)
-                       + "</div>") if kinds else ""
-                belongs.append(f"<section class='children'><h2>Under this {e(self._lower(rt.label))}</h2>{add}" + (
-                    "<ul class='plain'>" + "".join(
-                        f'<li>{self.key_tag_of(k, hub.title(k))}<a href="{e(self.record_href(f"{k["resourceType"]}/{k["id"]}"))}">{e(hub.title(k))}</a>'
-                        f'{self._kind_badge(rtype, k)}</li>'
-                        for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing under this yet. Add one with the buttons above.</p>" if kinds else "<p class='muted'>Nothing under this yet.</p>") + "</section>")
             belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
             if rt.is_a("Group"):   # a group's page says who is in it
                 belongs.insert(1, self.group_section(me, rec))
-            if container:   # a space, a folder, a template or a package: what it holds is its content
-                belongs.insert(1, self.contents_html(me, ref, read=read))
-            sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here) if not is_page else ("", [], 0)
+            under = hub.under(me, ref)
+            section, beneath = self.under_section(me, rt, rec, ref, under, contents=container, drawn=drawn, query=req["query"], read=read)
+            belongs.append(section)   # what is under it: for a space, a folder, a template or a package, its content
+            listed_here |= beneath
+            sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here, beneath=beneath) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
             belongs.append(sections)
-            if hidden:
+            if hidden or under.hidden:
                 belongs.append('<p class="muted">Some records are kept from you and are not shown.</p>')
 
         beside = self._draft_name(me, rt, rec, ref, st) if used and not editing else ""
@@ -3998,9 +3984,9 @@ class RecordPages:
         # work, whoever reads the tab
         runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in self.NOTICES]
         if tab == "links":   # the panel (rows, states, unlink forms) is built only when it is open; a closed tab has its count
-            links_html, n_links = self._links(me, rt, rec, ref, read)
+            links_html, n_links = self._links(me, rt, rec, ref, read, beneath)
         else:
-            links_html, n_links = "", self._links_count(me, rt, rec, ref)
+            links_html, n_links = "", self._links_count(me, rt, rec, ref, beneath)
         n_versions = int(str((rec.get("meta") or {}).get("versionId") or 0) or 0)
         # a count on each tab that lists things: what is in it before it is opened
         revs = hub.revisions(me, ref)
@@ -4363,31 +4349,6 @@ class RecordPages:
                    f'<button class="primary">Sign</button></form>')
         return "".join(out)
 
-    def contents_html(self, me, ref: str, read=None) -> str:
-        """What a space, a folder, a template or a package holds, as a table: its folders first, then its documents,
-        each by name, kind and state, only what the reader may see. The tree beside the page draws the same; this is the
-        page's own content, there whether or not a tree is drawn."""
-        hub = self.hub
-        held = [r for r in (self._seen(me, x, read) for x in hub.owned_directly(ref)) if r and not hub.is_gone(r)]   # what was put aside is not in it
-        held.sort(key=lambda r: (not hub.is_a(r["resourceType"], "Folder"), natural_key(hub.title(r)), r.get("id") or ""))
-        shown = held[:200]
-        gone = not held and hub.is_gone(hub.records.read(*ref.split("/", 1)))   # put aside itself: nothing is added to it
-        stops = self.stop_lozenges(me, shown)
-        rows = ""
-        for r in shown:
-            k = f'{r["resourceType"]}/{r["id"]}'
-            krt = hub.record_type(r["resourceType"])
-            rows += (f'<tr><td>{self.key_tag_of(r, hub.title(r))}<a href="{e(self.record_href(k))}">{e(hub.title(r))}</a></td>'
-                     f'<td>{e(krt.label if krt else r["resourceType"])}</td>'
-                     f'<td>{stops.get(k) or (self._status_of(krt, r) if krt else "")}</td></tr>')
-        return (f"<section class='children contents' aria-labelledby='contents-h'><h2 id='contents-h'>Contents "
-                f"<span class='count'>{len(held)}</span></h2>"
-                + (f"<div class='tablewrap'><table><thead><tr><th scope='col'>Name</th><th scope='col'>Type</th>"
-                   f"<th scope='col'>Status</th></tr></thead><tbody>{rows}</tbody></table></div>"
-                   + (f"<p class='muted'>The first 200 of {len(held)}.</p>" if len(held) > 200 else "")
-                   if held else "<p class='muted'>Nothing in it.</p>" if gone
-                   else "<p class='muted'>Nothing in it yet. Add a document or a folder to start it.</p>") + "</section>")
-
     def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> str:
         """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to
         (and the state that record is in), a Link button while there is room for another, and Unlink on each."""
@@ -4549,12 +4510,13 @@ class RecordPages:
             return held[r]
         return read
 
-    def _link_sets(self, me, rt, rec, ref) -> tuple[list[str], dict[str, dict]]:
+    def _link_sets(self, me, rt, rec, ref, beneath=frozenset()) -> tuple[list[str], dict[str, dict]]:
         """What the Linked tab is made of, without reading a record or asking what may be unlinked: the records this
         one holds (``Contains``: what it owns or has as its parent) and every other record linked to or from it, each once,
         with the link's own names (the field that holds it, "Referred by"; or, from the other side, the link's words
         for it) and the hand links into this record that have an Unlink to offer (to be asked ``may_unlink``). The
-        tab's count and its panel are both made of this, so they agree."""
+        tab's count and its panel are both made of this, so they agree. ``beneath``: the records the page lists as under
+        this one (``under_section``), which are not said again here for that; one linked in another way too is, by that."""
         hub = self.hub
         structural = {f["name"] for f in (rt.field(rt.owner["field"]) if rt.owner else None, rt.field(rt.parent) if rt.parent else None)
                       if f}  # the fields that put it somewhere: named only when nothing else links the two
@@ -4589,23 +4551,22 @@ class RecordPages:
             rel_of = lambda fname: (srt.field(fname) or {}).get("rel") or fname
             holds = srt is not None and ((bool(srt.parent) and x["rel"] == rel_of(srt.parent))
                                          or (bool(srt.owner) and x["rel"] == rel_of(srt.owner["field"])))
-            if holds and src not in contains:
-                contains.append(src)
-                continue
             if holds:
+                if src not in contains and src not in beneath:
+                    contains.append(src)
                 continue
             name(src, (link.get("back") or self.human(x["rel"])).lower())
             if x.get("hand") and srt:   # an Unlink is offered only where the hub would do it (``may_unlink``, asked when drawn)
                 row(src)["hand"].append((x["rel"], src, ref, link.get("label") or (link.get("back") or x["rel"]).lower()))
         return contains, rows
 
-    def _links_count(self, me, rt, rec, ref) -> int:
+    def _links_count(self, me, rt, rec, ref, beneath=frozenset()) -> int:
         """How many records the Linked tab lists, as ``_links`` counts them, for a tab that is not open: no record
         is read, no state drawn and no unlink asked."""
-        contains, rows = self._link_sets(me, rt, rec, ref)
+        contains, rows = self._link_sets(me, rt, rec, ref, beneath)
         return len(contains) + sum(1 for to in rows if to not in contains and to != ref)
 
-    def _links(self, me, rt, rec, ref, read=None) -> tuple[str, int]:
+    def _links(self, me, rt, rec, ref, read=None, beneath=frozenset()) -> tuple[str, int]:
         """The Linked tab and how many records it lists: each record once. What this record holds (what is owned by it, or has it as its parent)
         is under "Contains"; every other record, whichever way the link points, is one row with the link's own name
         (the field that holds it, "Referred by"; or, from the other side, the link's words for it), never the same
@@ -4614,7 +4575,7 @@ class RecordPages:
         ``read``: the page's read memo (``_page_reader``)."""
         hub = self.hub
         read = read or self._page_reader()
-        contains, rows = self._link_sets(me, rt, rec, ref)
+        contains, rows = self._link_sets(me, rt, rec, ref, beneath)
         here = f"{self.record_href(ref)}#links"
 
         def unlinks(r):   # the hand links the member may take off, each as a form: asked of the hub only here

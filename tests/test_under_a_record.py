@@ -1,0 +1,264 @@
+"""What is under a record, on its page (#551): how far the work on every level below it is, and the records right under it in their
+order, each opening in place; what the reader may not open is left out, and said to be. On the yard kept in basins (tests/yardspace.py)
+and, for what only documents have, on document control."""
+import contextlib
+import html as htmllib
+import json
+import re
+import threading
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from chrome_helper import chrome_tab
+from conftest import M, tree_org
+from dmstree import proposal_template, ref
+from nova import under as undermod
+from nova.web import under_pages
+from nova.web.server import App, make_handler
+from test_assignee import in_force
+from test_dms_revision import _released_then_revised
+from test_view_numbers import _customers, _lockbox
+from test_web import call, token
+from test_workflow_editor_in_browser import Driven
+from yardspace import CHORE, _kind, basins, make
+
+
+WORK = {**CHORE, "due": "due", "lifecycle": {**CHORE["lifecycle"], "terminal": ["done"]}}   # a chore is over once it is done, and has a day
+
+
+@pytest.fixture
+def yard(monkeypatch, tmp_path):
+    hub, ids = basins(monkeypatch, tmp_path)
+    approve(hub, WORK)
+    return hub, ids
+
+
+def approve(hub, doc: dict) -> None:
+    """A type the yard adds, or a new version of one it has."""
+    hub.approve(hub.member("finn"), "type", doc["id"], hub.propose("type", hub.member("una"), json.dumps(doc), "for this test")["version"])
+
+
+@contextlib.contextmanager
+def served(hub, dev=False):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=dev)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_port}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def page(hub, who, r, query="") -> str:
+    with served(hub) as base:
+        code, got = call(base, "GET", f"/records/{r}{query}", token(hub, who))
+    assert code == 200, (r, code)
+    return got
+
+
+def section(got: str) -> str:
+    found = re.findall(r"<section class='children[^']*' id='under'.*?</section>", got, re.S)
+    assert len(found) == 1, len(found)
+    return found[0]
+
+
+def words(piece: str) -> str:
+    return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", piece)).split())
+
+
+def rows(got: str) -> list[list[str]]:
+    """Each row of the section, a cell at a time, in words."""
+    body = section(got).split("<tbody", 1)[1]
+    return [[words(c) for c in re.findall(r"<td.*?</td>", tr, re.S)] for tr in re.findall(r"<tr.*?</tr>", body, re.S)]
+
+
+def heads(got: str) -> list[str]:
+    return re.findall(r'role="columnheader">([^<]+)</th>', section(got))
+
+
+def named(hub, ids, refs) -> set[str]:
+    return {n for n, r in ids.items() if r in refs}
+
+
+# ------------------------------------------------------------------------------------------------ the walk
+def test_the_work_at_every_level_below_is_counted_by_how_far_it_is(yard):
+    hub, ids = yard
+    got = hub.under(hub.member("una"), ids["Harbour"])
+    # Sweep the slip and the claim are to do, Paint the bollards and Bent cleat in progress; a locker and a note have no states
+    assert got.progress == {"todo": 2, "doing": 2, "done": 0} and got.deep and not got.hidden
+    assert named(hub, ids, got.kids[ids["Harbour"]]) == {"Shelf", "Sweep the slip"}
+    assert named(hub, ids, got.kids[ids["Shelf"]]) == {"Paint the bollards", "Bent cleat", "Settle the scrape", "Tide table"}
+    hub.move_record(hub.member("una"), ids["Paint the bollards"], "done")
+    assert hub.under(hub.member("una"), ids["Harbour"]).progress == {"todo": 2, "doing": 1, "done": 1}
+    assert not hub.under(hub.member("una"), ids["Sweep the slip"]).refs
+
+
+def test_a_type_whose_work_is_never_done_is_not_counted(monkeypatch, tmp_path):
+    hub, ids = basins(monkeypatch, tmp_path)   # no state of a chore is marked as its end there: a count of them would never be whole
+    assert hub.under(hub.member("una"), ids["Harbour"]).progress == {"todo": 1, "doing": 1, "done": 0}
+
+
+def test_what_the_reader_may_not_open_is_left_out_with_what_is_in_it_and_only_that_there_is_some_is_said(yard):
+    hub, ids = yard
+    approve(hub, _kind("Crate", "Crate", key="CRT", owner=("Basin", "Locker"), members={"field": "people", "restricted": "private"},
+                       fields=[{"name": "people", "type": "member", "list": True}, {"name": "private", "type": "boolean"}]))
+    approve(hub, {**WORK, "owner": ["Basin", "Locker", "Crate"]})
+    crate = make(hub, "Crate", "Finn's crate", ids["Dry dock"], who="finn", people=["finn"], private=True)
+    inside = make(hub, "Chore", "Wax the oars", crate, who="finn")
+    finn, una = (hub.under(hub.member(w), ids["Dry dock"]) for w in ("finn", "una"))
+    assert {crate, inside} <= finn.refs and finn.progress["todo"] == 2 and not finn.hidden
+    assert una.refs == {ids["Prop the hull"]} and una.progress == {"todo": 1, "doing": 0, "done": 0} and una.hidden
+    # a type of a scheme they do not read is no different
+    kit = hub.under(hub.member("kit"), ids["Harbour"])
+    assert ids["Settle the scrape"] not in kit.refs and kit.progress == {"todo": 1, "doing": 2, "done": 0} and kit.hidden
+
+
+def test_a_record_put_aside_is_not_there_and_not_said_to_be_kept_from_anyone(yard):
+    hub, ids = yard
+    hub.delete_record(hub.member("una"), ids["Sweep the slip"], "Done by the tide")
+    got = hub.under(hub.member("una"), ids["Harbour"])
+    assert ids["Sweep the slip"] not in got.refs and got.progress["todo"] == 1 and not got.hidden
+
+
+def test_a_record_with_a_parent_is_under_that_one_and_not_again_under_its_owner(yard):
+    hub, ids = yard
+    approve(hub, {**_kind("Leaf", "Leaf", key="LEF", owner=("Basin",), fields=[{"name": "up", "label": "Under", "type": "reference", "target": ["Leaf"]}]),
+                  "parent": "up"})
+    top = make(hub, "Leaf", "Tides", ids["Dry dock"])
+    low = make(hub, "Leaf", "Spring tides", ids["Dry dock"], up={"reference": top})
+    got = hub.under(hub.member("una"), ids["Dry dock"])
+    assert set(got.kids[ids["Dry dock"]]) == {top, ids["Prop the hull"]} and got.kids[top] == [low]
+    own = page(hub, "una", top)   # rows of its own type alone: the type is not said again on each
+    assert heads(own) == ["Name"] and [r[0].split(" ", 1)[1] for r in rows(own)] == ["Spring tides"]
+
+
+def test_past_the_most_it_reads_it_does_not_say_how_far_the_work_is(yard, monkeypatch):
+    hub, ids = yard
+    monkeypatch.setattr(undermod, "MAX_UNDER", 4)
+    got = hub.under(hub.member("una"), ids["Harbour"])
+    assert got.progress is None and got.kids[ids["Harbour"]]
+    said = words(section(page(hub, "una", ids["Harbour"])))
+    assert "There is too much under this to say how far it is." in said and " done" not in said and "Sweep the slip" in said
+
+
+def test_a_state_a_restriction_withholds_from_the_reader_is_not_counted(hub):
+    in_force(hub, {"id": "Bench", "label": "Bench", "key": "BNC", "scheme": "workshop-visits", "title": "{name}", "field": [{"name": "name", "required": True}]})
+    in_force(hub, {"id": "Fitting", "label": "Fitting", "key": "FIT", "scheme": "workshop-visits", "title": "{name}", "owner": "Bench",
+                   "field": [{"name": "name", "required": True}, {"name": "customer", "type": "reference", "target": ["Customer"], "rel": "subject"},
+                             {"name": "status", "type": "choice", "choices": ["open", "shut"]}],
+                   "lifecycle": {"field": "status", "initial": "open", "terminal": ["shut"], "transition": [{"from": ["open"], "to": "shut", "label": "Shut it"}]}})
+    amara, (one, two) = M(hub, "amara"), _customers(hub)
+    bench = f"Bench/{hub.create_record(amara, 'Bench', {'name': 'By the window'})['id']}"
+    for name, customer in (("First", one), ("Second", two)):
+        hub.create_record(amara, "Fitting", {"name": name, "customer": {"reference": customer}, "owned_by": bench})
+    _lockbox(hub, one, withhold_classes=["workshop-visits"], allow_members=[{"reference": "Practitioner/amara"}])
+    assert hub.under(amara, bench).progress["todo"] == 2
+    assert hub.under(M(hub, "liam"), bench).progress["todo"] == 1
+    got = page(hub, "liam", bench)   # its row says what it is, and neither its name nor where it is
+    assert "First" not in section(got) and "Withheld" in section(got) and "Second" in section(got)
+
+
+def test_documents_count_by_what_their_page_shows_and_a_templates_own_do_not(hub):
+    tree_org(hub)
+    t = proposal_template(hub)
+    assert hub.under(M(hub, "sam"), t["template"]).total == 0 and hub.under(M(hub, "sam"), t["template"]).refs   # a pattern's documents are nobody's work
+    assert hub.under(M(hub, "sam"), t["vol1"]).total == 0                                                       # from a folder in it too
+    d, _, _ = _released_then_revised(hub)   # released, and a draft of the next revision is open: it is still released
+    space = hub.direct_owner(hub.records.read(*(d if isinstance(d, str) else ref(d)).split("/", 1)))
+    assert hub.under(M(hub, "sam"), space).progress["done"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ the page
+def test_the_page_says_how_far_it_is_and_lists_what_is_right_under_it_in_order(yard, frozen_clock):
+    hub, ids = yard
+    make(hub, "Chore", "Coil the ropes", ids["Harbour"], due="2026-12-01")
+    got = page(hub, "una", ids["Harbour"])
+    assert "<b>0 of 5 done</b>, 2 in progress, 3 to do, at every level" in section(got)
+    assert re.search(r'<i class="doing" style="flex-grow:2"></i><i class="todo" style="flex-grow:3"></i>', got) and 'class="done"' not in section(got)
+    assert heads(got) == ["Name", "Type", "Status", "Assignee", "Due"]
+    key = lambda n: hub.key_of(ids[n])  # noqa: E731
+    una = hub.member("una")["name"]
+    lines = [[re.sub(r"^[A-Z]{2} ", "", c) if i == 3 else c for i, c in enumerate(r)] for r in rows(got)]   # (the initials of their picture)
+    assert [r[0].split(" ", 1)[1] for r in lines] == ["Coil the ropes", "Shelf", "Sweep the slip"]
+    assert lines[2] == [f"{key('Sweep the slip')} Sweep the slip", "Chore", "To do", una, "2026-12-10"]
+    assert lines[0][4] == "2026-12-01 Overdue" and lines[1][1:] == ["Locker", "", "", ""]
+    # said once: not again among what links to it, nor in its Linked tab
+    assert got.count(">Sweep the slip</a>") == 1 and "Linked (0)" in got
+    linked = page(hub, "una", ids["Harbour"], "?tab=links")
+    assert linked.count(">Sweep the slip</a>") == 1 and "Contains" not in linked
+
+
+def test_a_row_opens_to_what_is_under_it_by_its_link_alone_and_the_address_keeps_it(yard):
+    hub, ids = yard
+    shelf = ids["Shelf"]
+    shut = page(hub, "una", ids["Harbour"])
+    fold = re.search(r'<a class="under-fold" href="([^"]+)" data-under="' + shelf + r'" aria-expanded="false" aria-label="What is under Shelf">', shut)
+    assert fold and htmllib.unescape(fold.group(1)).endswith(f"?open={shelf}#under") and shut.count('class="under-fold"') == 1
+    assert "Bent cleat" not in section(shut)
+    opened = page(hub, "una", ids["Harbour"], f"?open={shelf}")
+    assert [r[0] for r in rows(opened)] == [
+        f"{hub.key_of(shelf)} Shelf", *(f"Under Shelf: {hub.key_of(ids[n])} {n}" for n in ("Bent cleat", "Paint the bollards", "Settle the scrape", "Tide table")),
+        f"{hub.key_of(ids['Sweep the slip'])} Sweep the slip"]
+    assert 'aria-expanded="true"' in opened and f'href="{under_link(opened)}"' in opened and "open=" not in under_link(opened)
+    # nothing that is not under it opens, whatever the address says
+    assert "Prop the hull" not in page(hub, "una", ids["Harbour"], f"?open={ids['Dry dock']}")
+
+
+def under_link(got: str) -> str:
+    return re.search(r'<a class="under-fold" href="([^"]+)"', got).group(1)
+
+
+def test_the_page_says_once_that_some_is_kept_from_the_reader_and_not_how_much(yard):
+    hub, ids = yard
+    note = "Some records are kept from you and are not shown."
+    kit = page(hub, "kit", ids["Shelf"])
+    assert kit.count(note) == 1 and "Settle the scrape" not in kit and "0 of 2 done" in section(kit)
+    assert note not in page(hub, "una", ids["Shelf"])
+    for n in ("Paint the bollards", "Bent cleat", "Tide table"):
+        hub.delete_record(hub.member("una"), ids[n], "Not needed")
+    assert "id='under'" not in page(hub, "kit", ids["Shelf"]) and page(hub, "kit", ids["Shelf"]).count(note) == 1   # nothing they may open: only that
+
+
+def test_a_long_list_shows_the_first_ones_and_the_rest_are_in_the_linked_tab(yard, monkeypatch):
+    hub, ids = yard
+    monkeypatch.setattr(under_pages, "SHOWN", 2)
+    got = page(hub, "una", ids["Shelf"], "?tab=links")
+    assert [r[0].split(" ", 1)[1] for r in rows(got)] == ["Bent cleat", "Paint the bollards"]
+    assert "The first 2 of 4. The rest are in the Linked tab." in section(got)
+    contains = got.split("<h2>Contains</h2>", 1)[1].split("</ul>", 1)[0]
+    assert "Settle the scrape" in contains and "Tide table" in contains and "Bent cleat" not in contains
+
+
+def test_one_may_be_added_of_each_kind_that_is_there_and_that_the_reader_may_make(yard):
+    hub, ids = yard
+    adds = re.findall(r'href="/records/(\w+)/new\?owned_by=([^"]+)" data-modal>Add (?:a|an) ([^<]+) under this one<', section(page(hub, "una", ids["Shelf"])))
+    assert adds == [(t, ids["Shelf"], said) for t, said in (("Chore", "chore"), ("Fault", "fault"), ("Claim", "scrape claim"), ("YardNote", "yard note"))]
+
+
+# ------------------------------------------------------------------------------------------------ in the browser
+@contextlib.contextmanager
+def opened(hub, path, window=(1280, 900)):
+    with served(hub, dev=True) as base, chrome_tab(f"{base}{path}", cookie=("nova_as", "una"), window=window) as (chrome, tab, _):
+        yield Driven(chrome, tab)
+
+
+def test_a_row_opens_in_place_with_the_keyboard_and_the_page_stays(yard):
+    hub, ids = yard
+    fold = json.dumps(f'a[data-under="{ids["Shelf"]}"]')
+    with opened(hub, f"/records/{ids['Harbour']}") as d:
+        d.run(f"window.stayed = true; document.querySelector({fold}).focus()")
+        d.key("Enter")
+        d.until("document.querySelectorAll('#under tbody tr').length === 6")
+        assert d.run("[window.stayed, document.activeElement.dataset.under, document.activeElement.getAttribute('aria-expanded'), "
+                     "new URLSearchParams(location.search).get('open')]") == [True, ids["Shelf"], "true", ids["Shelf"]]
+        d.key("Enter")
+        d.until("document.querySelectorAll('#under tbody tr').length === 2")
+        assert d.run("[window.stayed, new URLSearchParams(location.search).get('open')]") == [True, None]
+
+
+def test_at_a_phones_width_the_rows_fit_with_no_sideways_scroll(yard):
+    hub, ids = yard
+    with opened(hub, f"/records/{ids['Harbour']}?open={ids['Shelf']}", window=(390, 800)) as d:
+        assert d.run("document.documentElement.scrollWidth - document.documentElement.clientWidth") == 0
+        assert d.run("(() => { const w = document.querySelector('#under .tablewrap'); return w.scrollWidth - w.clientWidth; })()") == 0

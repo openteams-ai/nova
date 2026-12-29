@@ -115,6 +115,7 @@ from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .assignee_pages import AssigneePages
 from .deletion_pages import DeletionPages
+from .under_pages import UnderPages
 from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
 from ..groups import GROUP_TYPE
@@ -181,7 +182,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, AssigneePages, UnderPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):

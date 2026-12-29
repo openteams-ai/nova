@@ -8428,6 +8428,11 @@ from .in_place_assets import IN_PLACE_CSS, IN_PLACE_JS  # noqa: E402
 CSS = CSS + IN_PLACE_CSS
 JS = JS + IN_PLACE_JS
 
+# what is under a record (``under_pages.py``)
+from .under_assets import UNDER_CSS, UNDER_JS  # noqa: E402
+CSS = CSS + UNDER_CSS
+JS = JS + UNDER_JS
+
 # the settings' columns (``settings_pages.py``)
 from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402
 CSS = CSS + SETTINGS_CSS

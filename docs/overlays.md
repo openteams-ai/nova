@@ -1115,10 +1115,23 @@ retired by the upgrade, or, while a type in force still shows it, by the next on
 Code asks which screen has a name on a record in one place, `hub.screen_for(rt, name, rec)`; `hub.screens_of(rt, rec)` lists them all.
 The answer is data: `id`, `title` and `tabs`, each a label and the names of the type's own fields.
 
+### What a record's page says is under it
+
+A record others are kept in (they name it as their `owner` or their `parent`) lists them on its page: Contents on a space, a folder or
+a package, "Under this job" on any other. Each row has the record's key and title, its status, who has it and when it is due (the field
+its type names with `due`), and its type, unless they are all of the same type as the record itself. A row with records under it opens in place. Folders come first,
+then titles in order.
+
+Above the rows a bar says how far the work is: how many of the records under it are done, in progress and to do, on every level. A
+state counts as `lifecycle.progress` says, else by what the state is, as on a board of records of any type. A record of a type with no
+states, or with none in which the work is done (mark one `terminal`), isn't counted, nor is one that was put aside.
+
+A reader sees what they may open. The page says when some is left out, and not how much.
+
 ### What a tree's page offers to add
 
-A record of a tree type (one with a `parent`) lists what is under it, with an "Add a ... under this one" button for each
-kind that may sit there, in a row under the heading. They come in the order of `adds`, a list of type ids the type puts
+A record of a tree type (one with a `parent`) has an "Add a ... under this one" button for each
+kind that may sit there, in a row above the list of what is under it. They come in the order of `adds`, a list of type ids the type puts
 first (`"adds": ["Page", "Procedure", "Note"]`); a kind it does not name follows, by label. Without `adds`, all
 follow by label. A name that is no kind of the tree is skipped. `adds_when` is a condition over the record
 (`"adds_when": "record.status != 'done' and record.status != 'wont-do'"`): the buttons are offered only while it holds, so a closed record
