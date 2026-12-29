@@ -10650,7 +10650,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return self.redact(member, before)
             self._check_said_why(rt, moved, after, comment, member, run_id)
             # a store replaces the record: store what was validated
-            follows = handed[1] if handed else self._chosen_workflow(rt, after)  # its type's, when the one it carried was taken away
+            # its type's, when the one it carried was taken away
+            follows = handed[1] if handed else self._chosen_workflow(rt, after) if rt.workflow else None
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": follows} if follows else {}),
                                       **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause)))
