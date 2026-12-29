@@ -147,6 +147,21 @@ def test_the_first_save_tells_what_it_changes_and_the_second_saves_it(hub, kept,
     assert on(hub, lease) == ({"rana"}, {"document-author"}, "Until it is signed") and on(hub, lease, CHANGE) is None
 
 
+def test_work_that_nobody_left_could_do_is_warned_of_before_anything_else(hub, kept, monkeypatch):
+    """The core finds it (``newly_kept_out``); what is seen here is that the panel says it, and first."""
+    _, _, _, lease = kept
+    real, told = hub.newly_kept_out, {"work": ["Read the lease"], "nobody": ["Approve the lease"], "records": ["Annex"]}
+    monkeypatch.setattr(hub, "newly_kept_out", lambda *a: {**real(*a), **told})
+    follows = part(ask(hub, "POST", f"/records/{lease}/limits", form=only("member:rana"))[2], "follows")
+    said = [words(x) for x in re.findall(r"<li.*?</li>", follows)]
+    assert said[0].startswith("Nobody left can do this work: Approve the lease") and 'class="limit-warn"' in follows.split("</li>", 1)[0]
+    assert said[1].startswith("No longer see it:") and said[2] == "Open work that goes back to its group: Read the lease"
+    assert said[3] == "Open records that go to whoever has what they are kept in: Annex"
+    monkeypatch.setattr(hub, "newly_kept_out", real)   # and with none of it, not a word
+    follows = part(ask(hub, "POST", f"/records/{lease}/limits", form=only("member:rana"))[2], "follows")
+    assert "Nobody left" not in follows and "Open records" not in follows
+
+
 def test_a_choice_that_was_changed_after_it_was_told_is_told_again(hub, kept):
     s, _, _, lease = kept
     _, _, page = ask(hub, "POST", f"/records/{lease}/limits", form=only("member:rana", "member:sam"))

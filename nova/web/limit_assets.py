@@ -51,7 +51,7 @@ svg.lock{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-w
 .limits .limit-no{margin:4px 0 8px;padding:4px 8px;list-style:none;border-radius:var(--radius);background:var(--danger-bg);color:var(--danger-fg);font-size:13px}
 .limits label.radio>input{flex:none}.limits table.kv p{margin:0}.limits .limit-follows:not(:has(h3)){display:none}
 .limits .limit-follows{padding:12px;border-radius:var(--radius);background:var(--sunken)}.limits .limit-follows ul{margin:0}.limits .limit-follows ul+h3{margin-top:12px}
-.limits .limit-follows li{overflow-wrap:anywhere}.limits .limit-more{display:inline}.limits .limit-more[open]>summary{display:none}
+.limits .limit-follows li{overflow-wrap:anywhere}.limits .limit-follows .limit-warn{margin:0 0 8px;padding:8px 12px;list-style:none;border-radius:var(--radius);background:var(--warning-bg);color:var(--warning-fg)}.limits .limit-more{display:inline}.limits .limit-more[open]>summary{display:none}
 .limits .limit-more>summary{display:inline;cursor:pointer;text-decoration:underline}
 .limits .limit-now{margin:0 0 16px}
 .limits-stuck{max-width:680px}.limits-stuck .limit-stuck{margin:16px 0 0}.limits-stuck .limit-stuck>:is(h2,p){margin:0}.limits-stuck form{margin:12px 0 0}.limits-stuck form>.filters{margin-bottom:0}.limits-stuck .limit-by{font-size:12px;line-height:16px}

@@ -275,8 +275,11 @@ class LimitPages:
             rows = [f"<li><b>{words}:</b> {self._limit_names(got[key])}</li>" for key, words in (("loses", LOSES[k]), ("gains", GAINS[k])) if got[key]]
             if not got["loses"]:
                 rows.insert(0, f"<li>{KEPT[k]}</li>")
-            if got["work"]:
-                rows.append(f"<li><b>Open work that goes back to its group:</b> {self._limit_names(got['work'])}</li>")
+            if got.get("nobody"):   # first: it is what stops, where the rest goes on with somebody else
+                rows.insert(0, f'<li class="limit-warn"><b>Nobody left can do this work:</b> {self._limit_names(got["nobody"])}. It waits until somebody who takes it is on the limit.</li>')
+            for key, words in (("work", "Open work that goes back to its group"), ("records", "Open records that go to whoever has what they are kept in")):
+                if got.get(key):
+                    rows.append(f"<li><b>{words}:</b> {self._limit_names(got[key])}</li>")
             if still := self._limit_still_out(rec, told, who[k], k):
                 rows.append(f"<li><b>Named, but still kept out:</b> {self._limit_names(still)}. The permission specification, or a limit further up, doesn’t let them in.</li>")
             follows.append(f'<h3>{"Who sees it" if k == SEE else "Who changes it"}, once saved</h3><ul class="plain">{"".join(rows)}</ul>')
