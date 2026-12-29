@@ -4185,7 +4185,7 @@ class RecordPages:
         # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
         # record), is that person's own, in their Your work: not work about the record, so not listed among its
         # work, whoever reads the tab
-        runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in self.NOTICES]
+        runs = hub.engine.runs(mentions=ref, member=me, work=True)
         if tab == "links":   # the panel (rows, states, unlink forms) is built only when it is open; a closed tab has its count
             links_html, n_links = self._links(me, rt, rec, ref, read)
         else:

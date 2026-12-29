@@ -13,6 +13,10 @@ themselves, by hand or through what their own act set going; of a record they ma
 one that came to them because they have what is above it; or of the records an import or an upgrade brings in. What someone who
 left had is told in one notice, however many they are (:meth:`Given.passed_on`).
 
+A package stands for what is in it (``Hub.package_of``): while a person has a package they may open and the work on it is not
+finished, what they have in it is said on its line, not listed one by one, and what was made with it, in the same run, is told
+with it. A record in it that is given to someone else, or to them later, is told as any is.
+
 A record shows once and is told once. Work a workflow step gives the person on it stands for it: that work is listed in
 its place (:meth:`Given.of`, ``inbox``), and the step's own notice is the one they get. The notice is done when the
 record goes to someone else, is finished or is deleted, or when the person acknowledges it.
@@ -50,8 +54,9 @@ class Given:
     # ------------------------------------------------------------------ what a person has
     def of(self, member: dict, inbox=()) -> list[dict]:
         """The open records ``member`` has, the first due first: ``{"ref", "rt", "rec" (as they may read it), "state",
-        "due_at"}``. Only what they may read. ``inbox``: their work (``Engine.inbox``); a record a piece of it is about is
-        left out, for that work already says it is with them."""
+        "due_at", "parts"}``. Only what they may read. ``inbox``: their work (``Engine.inbox``); a record a piece of it is about is
+        left out, for that work already says it is with them. ``parts``: what they have in the record, when it is a package, as
+        ``(ref, its type)`` each; none of it is listed itself, and the package is due by the first of it."""
         hub = self.hub
         types = [t for t, rt in sorted(hub.record_types().items()) if self.has_work(rt)]
         if not types or not hasattr(hub.records, "assign"):
@@ -69,13 +74,43 @@ class Given:
         recs = hub.search_records(member, types, limit=None, match={
             "$and": [{"$eq": ["$assignee", member["id"]]}, *([{"$not": [{"$or": over}]}] if over else [])]})
         recs = [r for r in recs if f"{r['resourceType']}/{r['id']}" not in besides]
-        done, out = hub.finished(recs), []
+        done, out = hub.finished(recs), {}
         for rec in recs:
             ref = f"{rec['resourceType']}/{rec['id']}"
             if ref not in done:
                 rt = hub.type_for(hub.record_type(rec["resourceType"]), rec)
-                out.append({"ref": ref, "rt": rt, "rec": rec, "state": rt.state_of(rec), "due_at": self.due_at(rt, rec)})
-        return sorted(out, key=lambda g: (g["due_at"] or "~", schema.first(g["rec"], "meta.key") or "", g["ref"]))
+                out[ref] = {"ref": ref, "rt": rt, "rec": rec, "state": rt.state_of(rec), "due_at": self.due_at(rt, rec), "parts": []}
+        for ref, package in self._within_theirs(member, [g["rec"] for g in out.values()]).items():
+            whole = out.get(package)
+            if whole is None and (out[ref]["due_at"] or package not in besides):
+                continue   # work on the package stands for the package, and does not say when this is due
+            part = out.pop(ref)
+            if whole is not None:
+                whole["parts"].append((ref, part["rt"]))
+                whole["due_at"] = min(filter(None, (whole["due_at"], part["due_at"])), default=None)
+        return sorted(out.values(), key=lambda g: (g["due_at"] or "~", schema.first(g["rec"], "meta.key") or "", g["ref"]))
+
+    def _within_theirs(self, member: dict, recs: list[dict]) -> dict[str, str]:
+        """Those of ``recs`` that are in a package that is in ``member``'s own work (they have it, may open it, and it is not
+        finished): ``{ref: the package}``."""
+        hub = self.hub
+        kinds = hub._package_content_types()
+        hub._warm_owners(r for r in recs if r["resourceType"] in kinds)
+        inside = {f"{r['resourceType']}/{r['id']}": pk.ref for r in recs
+                  if r["resourceType"] in kinds and (pk := hub.package_of(r)) is not None}
+        if not inside:
+            return {}
+        wholes = {ref: rec for ref, rec in hub.records.read_many(set(inside.values())).items()
+                  if hub.assignee_of(rec) == member["id"] and hub.following.may_read(member, ref)
+                  and self.has_work(hub.type_for(hub.record_type(rec["resourceType"]), rec))}
+        open_ = set(wholes) - hub.finished(list(wholes.values()))
+        return {ref: package for ref, package in inside.items() if package in open_}
+
+    def _made_with(self, package: str, cause: int | None) -> bool:
+        """Whether the run that made a record (``cause``, on the track) made the package it is in too."""
+        made = self.db.events.find_one({"seq": cause}, fields=["run_id"]) if cause else None
+        return bool(made and made.get("run_id") and self.db.events.find_one(
+            {"subject": package, "action": "record.created", "run_id": made["run_id"]}, fields=["seq"]))
 
     # ------------------------------------------------------------------ telling them
     def changed(self, actor: dict, ref: str, was: str | None, cause: int | None, *, tell: bool = True) -> list[str]:
@@ -92,9 +127,14 @@ class Given:
         if (giver or {}).get("id") == now or not hub.following.may_read(hub.member(now), ref) or self._has_step(now, ref) \
                 or hub.finished([rec]):
             return []
+        package = self._within_theirs(hub.member(now), [rec]).get(ref)
+        if package and was is None and self._made_with(package, cause):
+            return []   # it came with the package, which they are told of
         name = hub.following._named(ref)
+        where = f"{name} is in {hub.following._named(package)}, which you have." if package else \
+            f"{name} is in Your work until it is finished or given to someone else."
         self._tell(actor, now, cause, f"{giver['name']} gave you {name}." if giver else f"{name} is yours.",
-                   {"summary": f"{name} is in Your work until it is finished or given to someone else.", "about": ref}, ref, name)
+                   {"summary": where, "about": ref}, ref, name)
         hub.track.append(actor, "given.told", ref, cause=cause, data={"told": [now]})
         return [now]
 
@@ -146,6 +186,14 @@ class Given:
             self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
                                   data={"why": why})
         return [row["_id"] for row in rows]
+
+
+def parts_words(types) -> str:
+    """How many records of each of ``types`` (one for each record) there are: "15 controlled documents and 1 note"."""
+    kinds: dict[str, list] = {}
+    for rt in types:
+        kinds.setdefault(rt.id, []).append(rt)
+    return " and ".join(schema.counted(len(v), schema.mid_sentence(v[0].label), schema.mid_sentence(v[0].plural)) for v in kinds.values())
 
 
 def given_of(hub) -> Given:

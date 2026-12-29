@@ -189,9 +189,17 @@ def test_a_folder_in_a_space_lists_its_children_once_in_its_contents_and_the_two
     assert all(w in tabs(html) for w in ("Details", "Signatures", "Linked", "History", "Work"))
     assert not any(w in tabs(html) for w in ("Controlled documents", "Document folders", "Document packages", "Templates"))  # the tree draws them
     assert "Linked here" not in re.sub(r'<nav class="subnav".*?</nav>', "", _page(server, hub, "rana", f"/records/{ref_of(space)}"), flags=re.S)
-    # one indent for a level, for the outline and the column alike (no rule of the column's own), and a wider column
+    # one indent for a level, for the outline and the column alike, and a wider column
     assert len(re.findall(r"ul\.ot-list\{[^}]*margin:0 0 0 8px;padding:0 0 0 4px", OUTLINE_CSS)) == 1
-    assert not re.search(r"\.ot-nav[^{]*ul\.ot-list\{[^}]*(margin|padding)", OUTLINE_CSS)
+    # but from the fourth level on (#563), where the column, and the outline on a phone, go in by a third of it, the same in both
+    wide, _, column = OUTLINE_CSS.partition("@media (max-width:640px){")
+    phone, column = column.split("\n}", 1)
+    deep = lambda css: re.findall(r"([^{}]*ul\.ot-list)\{([^}]*(?:margin|padding)[^}]*)\}", css)  # noqa: E731
+    (outlines, less), = deep(phone)
+    (columns, same), = deep(column)
+    assert less == same == "margin-left:1px;padding-left:2px" and columns.split() == outlines.replace(".otree", ".ot-nav").split()
+    assert all(s.count(".ot-list ") + s.count(".ot-list>") >= 3 for s in columns.split(","))
+    assert not any(".ot-nav" in s or s.count(".ot-list") > 1 for s, _ in deep(wide))
     assert "--nav-w,340px" in COLS_CSS and "nav:{def:root.dataset.cols?260:340," in COLS_BOOT      # (the settings' own is narrower)
 
 

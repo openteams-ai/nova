@@ -1868,7 +1868,7 @@ def test_an_sme_has_one_row_of_work_for_each_submission_the_package_gives_its_ke
     for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
         pkg = pref(firm, number)
         assert read(firm, pkg)["no_task"] is True
-        assert {r["workflow_id"] for r in firm.engine.runs(record=pkg, limit=5)} - {"follow-notice"} == {WF}   # the submission's own work (and the word to who follows it that no deep research was made); the package itself asks no one for anything
+        assert {r["workflow_id"] for r in firm.engine.runs(record=pkg, limit=5, work=True)} == {WF}   # the submission's own work; the package itself asks no one for anything
         assert not [i for i in rows(sme) if i["step_id"] == "finish"]                       # no task for the SME while the analyst agent fills
         docs = [d for d in firm.records.search("Document", limit=None) if schema.ref_of(d.get("owned_by") or {}) == pkg]
         assert docs, "the package holds the documents made from the template"

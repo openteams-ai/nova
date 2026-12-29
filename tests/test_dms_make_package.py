@@ -147,9 +147,9 @@ def test_a_package_made_with_no_task_is_walked_from_the_day_it_is_sent_in_one_ru
     h, t, folders, rec = work
     pkg = make(h, rec, {**PARAMS, "no_task": True})["package"]
     assert read(h, pkg)["no_task"] is True and status(h, pkg) == "drafting"
-    assert not h.db.runs.find({"record": pkg})                                       # nothing began, so nothing ended at once
+    assert not h.engine.runs(record=pkg, work=True)                                  # nothing began, so nothing ended at once
     h.update_record(M(h, "sam"), pkg, {"status": "review"})
-    (walk,) = h.db.runs.find({"record": pkg})                                          # the one run
+    (walk,) = h.engine.runs(record=pkg, work=True)                                     # the one run
     assert walk["status"] == "running" and not (walk["ctx"].get("run") or {}).get("previous")
     assert status(h, pkg) == "review"
     h.update_record(M(h, "sam"), pkg, {"status": "withdrawn", "withdrawn_because": "Wrong month"})
@@ -162,7 +162,7 @@ def test_a_package_with_no_task_that_is_returned_is_walked_again_by_its_keeper(w
     h.update_record(M(h, "sam"), pkg, {"status": "review"})
     decide(h, pkg, "return", workflow="dms-package", note="Fix the dates")
     assert status(h, pkg) == "drafting" and read(h, pkg)["returned_because"] == "Fix the dates"
-    runs = list(h.db.runs.find({"record": pkg}))
+    runs = h.engine.runs(record=pkg, work=True)
     assert len(runs) == 2 and any(r["status"] == "running" for r in runs)
     live = next(r for r in runs if r["status"] == "running")
     assert any(i["step_id"] == "prepare" for i in h.db.items.find({"run_id": live["id"]}))   # a returned package asks its keeper again

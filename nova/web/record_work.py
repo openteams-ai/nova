@@ -27,9 +27,7 @@ from .. import clock
 from .. import schema
 from .. import scratch as pad
 from .. import visibility
-from ..following import FOLLOW_WORKFLOW
-from ..given import GIVEN_WORKFLOW
-from ..mentions import MENTION_WORKFLOW
+from ..engine import notice_workflows
 from ..visibility import Viewer
 from .holder import SPIN, agent_work_mark, holder, live_attrs, names_an_agent, work_words
 from .records_pages import REQ, keep_dates
@@ -39,7 +37,7 @@ e = html.escape
 
 class RecordWork:
     # the notices that are one person's own, in their Your work: no work about the record they hang on, so not on its Work tab
-    NOTICES = (FOLLOW_WORKFLOW, GIVEN_WORKFLOW, MENTION_WORKFLOW)
+    NOTICES = tuple(notice_workflows())
 
     # ------------------------------------------------------------------------------------------ where work lives
     def run_href(self, run) -> str:
@@ -255,7 +253,7 @@ class RecordWork:
 
     def _agent_did(self, me, ref: str) -> str:
         """What is said of a record nothing is waited for on, whose last work ended with an agent's step: who did it, and what."""
-        run = next(iter(self.hub.db.runs.find({"record": ref}, sort=[("created_at", -1), ("n", -1)], limit=1)), None)
+        run = next(iter(self.hub.engine.runs(record=ref, limit=1, work=True)), None)
         item = self.hub.db.items.get(run["item"]) if run and run.get("status") == "completed" and run.get("item") else None
         if not item or not self.may_see_item(me, item, run):
             return ""

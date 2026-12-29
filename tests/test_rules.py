@@ -967,7 +967,14 @@ def test_a_failing_block_fails_the_step_and_tells_a_person(hub):
 
 
 def test_block_outputs_are_checked_like_any_answer(hub):
-    _new_block_version(hub, FEE, lambda d: d.update(code=d["code"].replace('"reason": "cancelled with', '"why": "cancelled with', 1)))
+    """A wrong output is refused as the block is proposed, where its code says it; one made up as the code runs, by the run."""
+    said = """return {"charge": False, "amount": 0, "late": False, "reason": "cancelled with at least 24 hours' notice"}"""
+    assert said in remarks.raw(hub.block(FEE)[1]["source"])["code"]
+    with pytest.raises(Invalid) as e:
+        _new_block_version(hub, FEE, lambda d: d.update(code=d["code"].replace(said, said.replace('"reason"', '"why"'))))
+    assert any("lacks the output `reason`" in p for p in e.value.problems) and hub.block(FEE)[1]["version"] == 1
+    _new_block_version(hub, FEE, lambda d: d.update(code=d["code"].replace(
+        said, """out = {"charge": False, "amount": 0, "late": False}\n        out["wh" + "y"] = "cancelled"\n        return out""")))
     run = hub.engine.start(M(hub, "jo"), _fee_workflow(hub), record=_customer(hub), inputs={"notice_hours": 48})
     assert hub.engine.run(run["id"])["steps"]["assess"]["state"] == "failed"
 

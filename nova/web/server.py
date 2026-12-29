@@ -102,6 +102,7 @@ def client_address(peer: str, headers: dict) -> str:
         except ValueError:
             pass
     return str(near)
+from ..given import parts_words
 from ..visibility import Viewer, without_kept, workflow_classes as visibility_classes
 from . import prefix as prefixmod
 from .holder import HolderWords, holder, live_attrs
@@ -2574,7 +2575,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         items = self.hub.engine.inbox(me, include_ineligible=True)
         given = self.given_work(me, [i for i in items if i["eligible"]])
         parts = [self._modules_stopped_band(me), self._get_set_up(me), self.inbox_html(me, items),
-                 self._home_records(me, listed=[g["ref"] for g in given])]
+                 self._home_records(me, listed=[r for g in given for r in (g["ref"], *(x for x, _ in g["parts"]))])]
         sponsored = [m for m in self.hub.members() if m["sponsor"] == me["id"]]
         if sponsored:
             rows = "".join(f'<tr><td>{self.who(m["id"])}</td><td>{e(self._role_words(m["roles"]))}</td>'
@@ -2727,13 +2728,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             if not link:
                 continue
             how, rt = c["how"], c["rt"]
-            kinds: dict[str, list] = {}
-            for part in parts.get(c["ref"], []):
-                kinds.setdefault(part["rt"].id, []).append(part["rt"])
-            if kinds:
-                how += ", and " + " and ".join(schema.counted(len(v), schema.mid_sentence(v[0].label),
-                                                              schema.mid_sentence(v[0].plural))
-                                                for v in kinds.values()) + " in it"
+            if c["ref"] in parts:
+                how += f", and {parts_words([x['rt'] for x in parts[c['ref']]])} in it"
             rows.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._where_loz(me, c["ref"], c["rec"], rt, c["st"])}'
                         f'</td><td class="muted">{how}</td></tr>')
         return rows
@@ -6069,7 +6065,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                       f'Who opened or changed this file</a>')
         parts.insert(1, f'<div class="file-tools" role="group" aria-label="This file">{tools}</div>')
         parts.append(self.comments_section(me, self.hub.record_type(st), p, ref))
-        runs = self.hub.engine.runs(record=ref, member=me)
+        runs = self.hub.engine.runs(record=ref, member=me, work=True)
         parts.append(f"<h2 id='work'>Work about this {e(word)}</h2>" + (
             "<table>" + "".join(f'<tr><td><a href="{e(self.run_href(r))}">{e(self.hub.run_title(req["me"], r))}</a></td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
                                 f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs)

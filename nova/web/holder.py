@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from html import escape as e
 
+from ..given import parts_words
+
 OPEN = ("open", "claimed", "held", "waiting")
 
 SPIN = '<span class="jr-spin" aria-hidden="true"></span> '  # turning while something is going on that no one here is doing
@@ -132,13 +134,14 @@ class HolderWords:
 
     def given_rows(self, me: dict, given) -> list[str]:
         """The rows of Your work for ``given`` (``given_work``), in the columns of its other work: the record is the work, and
-        About says what kind of record it is."""
+        About says what kind of record it is. What they have in a package is said under its name, not listed."""
         if not given:
             return []
         made = {ev["subject"]: ev["at"] for ev in self.hub.db.events.find(
             {"subject": {"$in": [g["ref"] for g in given]}, "action": "record.created"}, fields=["subject", "at"])}
         return [f'<tr><td style="white-space:nowrap"><span class="key">{e(self.hub.key_shown(g["rec"]) or "")}</span></td>'
-                f'<td><a href="{e(self.record_href(g["ref"]))}">{e(self.hub.title(g["rec"]))}</a>{self._urgency(g["work"])}</td>'
+                f'<td><a href="{e(self.record_href(g["ref"]))}">{e(self.hub.title(g["rec"]))}</a>{self._urgency(g["work"])}'
+                + (f'<div class="note">{e(parts_words([rt for _, rt in g["parts"]]))} in it</div>' if g["parts"] else "") + '</td>'
                 f'<td>{e(g["rt"].label)}</td><td></td><td>{self.who(me["id"])}</td>'
                 f'<td>{self._where_loz(me, g["ref"], g["rec"], g["rt"], g["state"])}</td>'
                 f'<td class="muted" style="white-space:nowrap">{self._at(made.get(g["ref"]))}</td></tr>' for g in given]

@@ -308,7 +308,7 @@ class MovesMixin:
         if not rt.lifecycle or not rec:
             return []
         rt = self.type_for(rt, rec)  # the moves of the workflow this record follows
-        runs = self.engine.runs(record=ref, limit=20)
+        runs = self.engine.runs(record=ref, limit=20, work=True)
         wids = [w for w in [self.record_workflow(rt), *(r["workflow_id"] for r in runs if r["status"] == "running")] if w]
         there = schema.put(dict(rec), rt.lifecycle["path"], to)
         t = rt.transition(schema.first(rec, rt.lifecycle["path"]), to)

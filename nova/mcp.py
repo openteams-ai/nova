@@ -43,6 +43,7 @@ from . import fields as fieldmod
 from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
 from . import views as viewmod
 from .db import utcnow
+from .given import parts_words
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
 from .people import is_member_type
 from .places import moves_by_place
@@ -1092,7 +1093,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         hub.note_list(member, [g["rec"] for g in given], how="mcp", what="inbox")
         return {"items": items, "records": [{"key": hub.key_shown(g["rec"]), "record": g["ref"], "title": hub.title(g["rec"]),
                                              "type": g["rt"].label, "due_at": g["due_at"],
-                                             **({"state": g["rt"].state_label(g["state"])} if g["state"] is not None else {})}
+                                             **({"state": g["rt"].state_label(g["state"])} if g["state"] is not None else {}),
+                                             **({"holds": parts_words([rt for _, rt in g["parts"]])} if g["parts"] else {})}
                                             for g in given],
                 "_text": f"{len(items)} item(s), and {len(given)} record{'' if len(given) == 1 else 's'} you have"}
     if what == "key":

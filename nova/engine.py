@@ -1200,6 +1200,15 @@ def home_run(hub, wid: str, *, title: str, started_by: str, cause, record: str |
     return run_id
 
 
+def notice_workflows() -> list[str]:
+    """The hub's own workflows whose runs (``home_run``) each hold one person's notice of a record: they follow it, it was given to them,
+    or they were named in it. It is theirs, and no work about the record."""
+    from .following import FOLLOW_WORKFLOW
+    from .given import GIVEN_WORKFLOW
+    from .mentions import MENTION_WORKFLOW
+    return [FOLLOW_WORKFLOW, GIVEN_WORKFLOW, MENTION_WORKFLOW]
+
+
 def _own_words(item: dict, step, data: dict) -> dict:
     """What the step's own words are, for the addresses that may be read: all it is given to read. Of the list a step works through
     in parts (``in_parts``), only the element it is on, as the hub was told when that one started (:meth:`parts`): the
@@ -1323,9 +1332,11 @@ class Engine:
         return _plain(row)
 
     def runs(self, *, record: str | None = None, mentions: str | None = None, status: str | None = None,
-             limit: int = 100, member: dict | None = None) -> list[dict]:
+             limit: int = 100, member: dict | None = None, work: bool = False) -> list[dict]:
         """``record``: runs about that record. ``mentions``: runs about it or that carry it in their inputs or data
-        (a result review is about the client, and its input is the result). ``member``: leave out the runs that member
+        (a result review is about the client, and its input is the result). ``work``: only the runs that are
+        work, none that holds one person's notice (``notice_workflows``): for whoever looks for a record's own work among its
+        latest runs, or counts them. ``member``: leave out the runs that member
         may not see (``visibility.may_see_run``: about a record out of their reach under scopes, or a notice told to
         others; the one place a list of runs is limited so; the newest ``limit`` of what they may see are returned).
         Without it nothing is left out: the hub's own automation asks of all of them."""
@@ -1334,6 +1345,8 @@ class Engine:
             flt["record"] = record
         if status:
             flt["status"] = status
+        if work:
+            flt["workflow_id"] = {"$nin": notice_workflows()}
         order, viewer = RUNS_NEWEST, visibility.Viewer(self.hub, member) if member and mentions else None
         if mentions:  # about it, or carrying it anywhere in its data: a run keeps the records it carries in ``refs``
             flt["refs"] = mentions

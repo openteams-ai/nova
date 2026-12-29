@@ -1270,10 +1270,12 @@ gives one to another, and it is not counted among what someone has to do.
 progress once it has left the state it starts in, else with what is ready for them. It leaves when it is finished (a state its workflow or its
 type marks `terminal`), deleted or given to someone else. A record there is no work in is not listed: one of a type with no
 lifecycle, or with none of its states marked, such as a space or a folder. Nor is a member's own record. Work a workflow step gives them on a record is
-listed in its place: one row.
+listed in its place: one row. So is a package (`[package]`) they have: what they have in it is said on its line ("15 controlled
+documents in it"), which is due by the first of it that is, and is not listed itself.
 
 They are told once, when someone else gives it to them: "Sarah Martin gave you ERR-12." A step's own notice says it for a
-step, an automation gives it in the name of whoever set it going, and what someone who left had is told in one notice. Nobody
+step, an automation gives it in the name of whoever set it going, and what someone who left had is told in one notice. A package
+made for someone is told once, not each document one run made with it; what they are given in it later is told. Nobody
 is told of what they gave themselves, of what came to them because they have the record above it, of a record that is finished,
 or of the records an import brings in. The notice is done when the record is. It is not a way to be told of every change: that is
 `followers`.

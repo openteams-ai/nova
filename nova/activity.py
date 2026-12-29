@@ -383,9 +383,10 @@ class ActivityMixin:
                     continue
                 ref = row.get("record")
             elif x in made:
+                from .engine import notice_workflows   # (its holder was told of it: that is no work on it)
                 ref = x
                 row = self.db.runs.find_one({"record": ref, "ctx.run.parent": own}, sort=RUNS_OLDEST) \
-                    or self.db.runs.find_one({"record": ref}, sort=RUNS_OLDEST)
+                    or self.db.runs.find_one({"record": ref, "workflow_id": {"$nin": notice_workflows()}}, sort=RUNS_OLDEST)
             else:
                 continue
             key = ref or (row or {}).get("id")

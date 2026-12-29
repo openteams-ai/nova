@@ -358,13 +358,14 @@ def test_an_item_page_that_stays_is_one_column_with_its_details_under_it(yard): 
 def test_home_lists_the_records_a_person_follows_and_has_opened_lately(yard):  # noqa: F811
     hub, ids = yard
     app = App(hub, dev=True)
-    mel = hub.member("mel")
+    una = hub.member("una")
     ref = f"Job/{ids['Job']}"
-    page = get(app, "/", "mel")[2]
-    assert "Records you lead or follow" not in page
-    following_of(hub).follow(mel, ref)
-    page = get(app, "/", "mel")[2]
-    assert "Records you lead or follow" in page and "You follow it" in page and "Replace the bilge pump" in page
+    led = lambda who: get(app, "/", who)[2].partition('id="home-led"')[2].partition("</section>")[0]  # noqa: E731
+    assert not led("una")
+    following_of(hub).follow(una, ref)
+    assert "Records you lead or follow" in led("una") and "You follow it" in led("una") and "Replace the bilge pump" in led("una")
+    following_of(hub).follow(hub.member("mel"), ref)
+    assert "Replace the bilge pump" in get(app, "/", "mel")[2] and not led("mel")   # mel has it: in their work above, once
     get(app, app.record_href(f"Haulout/{ids['Haulout']}"), "mel")                  # opening one
     page = get(app, "/", "mel")[2]
     assert "<h2 id=\"home-recent\">Recent</h2>" in page
@@ -622,8 +623,10 @@ def test_home_lists_the_record_someone_leads_in_a_type_with_hundreds_of_records(
                                               **{k: v for k, v in space.items() if k != "start_workflow"}},
                           start_workflow=False)
     app = App(hub, dev=True)
-    page = get(app, "/", "rana")[2]
-    assert "Records you lead or follow" in page and "Rana&#x27;s oldest procedure" in page.replace("&#39;", "&#x27;") \
-        and "You lead it" in page
-    amaras = get(app, "/", "amara")[2]
+    work, _, rest = get(app, "/", "rana")[2].partition('id="home-')
+    assert "Rana&#x27;s oldest procedure" in work and "Rana&#x27;s oldest procedure" not in rest   # rana has it: in their work, once
+    # and among what someone leads that no work above is about
+    led = app._home_records(rana)
+    assert "Records you lead or follow" in led and "Rana&#x27;s oldest procedure" in led and "You lead it" in led
+    amaras = app._home_records(amara)
     assert amaras.count("You lead it") == app.HOME_RECORDS and "oldest procedure" not in amaras   # the cap holds
