@@ -1,0 +1,155 @@
+"""Lessons: Nova's own pages with invented work in them, for a new person to press through in the browser (#601).
+
+A lesson is two files. ``lessons/<name>.json`` is written by hand: its words, and for each step what to point at and what to do
+there. ``lessons/pages/<name>.json`` is made by ``scripts/lessons/record.py``: that script starts a scratch organization of
+invented people, does the lesson in it, and keeps every page Nova drew and every answer it gave. The core's lessons are in
+``nova/lessons``; a module's are in its own folder, are about that module, and are there where it is installed. Only the modules that came
+with this Nova have lessons: the pages are of the Nova that drew them, and a module's package may have been made with another.
+
+Nothing of a lesson happens in the organization. The browser is given the kept pages all at once and shows them in a sealed frame
+(``nova/web/lesson_player.py``); what the page asks for there is answered from what was kept. The one thing Nova is told is which
+lesson a person finished (``finish``). That is theirs: it is not on the track, and no page tells anyone else.
+
+``tests/test_lessons.py`` has Nova draw each kept page again, and fails when one is not as it was kept.
+
+A step says ``say`` (the words), ``do`` and, but for ``read``, ``at``:
+
+* ``read``: read the words, then press Next (``at`` may name what they are about);
+* ``press``: press it;
+* ``type``: write ``text`` in it, after what is there;
+* ``send``: press Enter in it.
+
+``at`` names one thing as a person sees it: ``{"link": "Jobs"}``, ``button``, ``field`` or ``choice`` by its words, or ``part``, a
+CSS selector; ``in``, a selector, narrows where it is looked for. ``if_shown``: a step only for a window that shows it (the
+menu button of a phone).
+"""
+from __future__ import annotations
+
+import functools
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import pack as packmod
+from . import remarks
+from .db import utcnow
+
+HERE = Path(__file__).with_name("lessons")
+FOLDER, PAGES = "lessons", "pages"
+NAME = re.compile(r"[a-z][a-z0-9-]{0,60}")
+SORTS = ("link", "button", "field", "choice", "part")
+DOES = ("read", "press", "type", "send")
+KEYS = {"title", "summary", "minutes", "order", "as", "step"}
+STEP_KEYS = {"say", "do", "at", "text", "if_shown"}
+
+
+@dataclass(frozen=True)
+class Lesson:
+    id: str                 # "find-your-way"; a module's: "<module>.<name>"
+    module: str             # "" for the core's
+    title: str
+    summary: str            # one line: what it shows
+    minutes: int
+    order: int              # its place among the lessons of the core, or of its module
+    who: str                # the invented person whose pages it shows
+    steps: tuple            # as written (the module's docstring)
+    file: Path              # where it was read from
+
+    @property
+    def pages_file(self) -> Path:
+        return self.file.parent / PAGES / self.file.name
+
+    def written(self) -> str:
+        """A digest of what the kept pages depend on: whose they are and what each step does. New words need no new pages."""
+        does = [{k: v for k, v in s.items() if k != "say"} for s in self.steps]
+        return hashlib.sha256(json.dumps([self.who, does], sort_keys=True).encode()).hexdigest()[:16]
+
+    def kept(self) -> dict:
+        """What the recorder kept of this lesson (``scripts/lessons/record.py``)."""
+        return json.loads(self.pages_file.read_text())
+
+
+def problems(data) -> list[str]:
+    """What is wrong with a lesson as written, in words; empty when nothing is."""
+    if not isinstance(data, dict):
+        return ["a lesson is an object"]
+    out = [f"{k} is no part of a lesson" for k in sorted(set(data) - KEYS)]
+    out += [f"it says no {k}" for k in sorted(KEYS - {"order"} - set(data))]
+    steps = data.get("step") or []
+    for n, step in enumerate(steps, 1):
+        at, do = step.get("at"), step.get("do")
+        out += [f"step {n}: {k} is no part of a step" for k in sorted(set(step) - STEP_KEYS)]
+        if not str(step.get("say") or "").strip():
+            out.append(f"step {n} says nothing")
+        if do not in DOES:
+            out.append(f"step {n}: do is one of {', '.join(DOES)}")
+        if at is None and do != "read":
+            out.append(f"step {n} does not say where (at)")
+        if at is not None and (not isinstance(at, dict) or set(at) - {"in", *SORTS} or len(set(at) & set(SORTS)) != 1):
+            out.append(f"step {n}: at names one {', '.join(SORTS[:-1])} or {SORTS[-1]}, and may say where it is (in)")
+        if (do == "type") != bool(step.get("text")):
+            out.append(f"step {n}: text goes with type, and type with text")
+    if not steps or steps[-1].get("do") != "read":
+        out.append("the last step is one to read, so that its page is kept")
+    return out
+
+
+@functools.lru_cache(maxsize=256)
+def _read(file: Path, module: str, _stamp: int) -> Lesson:
+    data = remarks.loads(file.read_text())
+    if wrong := problems(data):
+        raise ValueError(f"the lesson {file} does not read: " + "; ".join(wrong))
+    return Lesson(id=f"{module}.{file.stem}" if module else file.stem, module=module, title=data["title"], summary=data["summary"],
+                  minutes=data["minutes"], order=data.get("order", 100), who=data["as"], steps=tuple(data["step"]), file=file)
+
+
+def in_folder(folder: Path, module: str = "") -> list[Lesson]:
+    """The lessons in ``folder`` that have their pages, in their order."""
+    if not folder.is_dir():
+        return []
+    found = [_read(f, module, f.stat().st_mtime_ns) for f in sorted(folder.glob("*.json"))
+             if NAME.fullmatch(f.stem) and (folder / PAGES / f.name).is_file()]
+    return sorted(found, key=lambda x: (x.order, x.id))
+
+
+def lessons(hub) -> list[Lesson]:
+    """Every lesson there is here: the core's, then those of each installed module."""
+    out = in_folder(HERE)
+    for mid in sorted(hub.installed_modules()):
+        out += in_folder(packmod.MODULES_DIR / mid / FOLDER, mid)
+    return out
+
+
+def lesson(hub, lid: str) -> Lesson | None:
+    return next((x for x in lessons(hub) if x.id == lid), None)
+
+
+# ------------------------------------------------------------------------------------------------ what the browser is given
+def to_play(it: Lesson) -> dict:
+    """All the browser needs to play the lesson with no further word from Nova: ``pages`` (each with its address, ``at``, its
+    ``html`` and the ``answers`` to what it asked for) and ``steps`` (as written, each with the number of its ``page``)."""
+    pages, on = [], [0] * len(it.steps)
+    for got in it.kept()["asked"]:
+        if got.get("page"):
+            pages.append({"at": got["at"], "html": "".join(got["lines"]), "answers": []})
+            on[got["step"] + 1:] = [len(pages) - 1] * (len(on) - got["step"] - 1)   # the step that asked for it was on the page before
+        elif not got.get("sent"):
+            pages[-1]["answers"].append({"method": got["method"], "path": got["path"], "dialog": bool(got.get("dialog")),
+                                         "status": got["status"], "headers": got.get("headers") or {},
+                                         "text": "".join(got.get("lines") or [])})
+    return {"id": it.id, "title": it.title, "pages": pages,
+            "steps": [{**s, "n": n, "page": on[n]} for n, s in enumerate(it.steps)]}
+
+
+# ------------------------------------------------------------------------------------------------ what a person finished
+def finish(hub, member: dict, lid: str) -> None:
+    """``member`` finished a lesson. Kept for them alone: nothing on the track, and no notice."""
+    with hub.db:
+        hub.db.lessons_done.replace({"_id": f"{member['id']}|{lid}", "member": member["id"], "lesson": lid, "at": utcnow()})
+
+
+def finished(hub, member: dict) -> set[str]:
+    """The lessons ``member`` finished."""
+    return {r["lesson"] for r in hub.db.lessons_done.find({"member": member["id"]})}

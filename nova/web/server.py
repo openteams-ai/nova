@@ -118,7 +118,7 @@ from .draft_pages import Says
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
 from .type_preview import TypePreview
-from . import viewport
+from . import lesson_player, viewport
 from .search_pages import SearchPages
 from .settings_pages import SettingsPages
 from .policy_pages import PolicyPages
@@ -148,6 +148,7 @@ from .mcp_pages import McpPages
 from .passes import PassPages
 from .add_here import AddHere
 from .in_place import InPlace
+from .learn_pages import LearnPages
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .draw_pages import DrawPages
@@ -212,7 +213,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, UsedPages, PicturePages, FlowDetails,
-          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
+          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
@@ -353,6 +354,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         self.search_routes(R)
         self.calendar_routes(R)
         self.live_routes(R)
+        self.learn_routes(R)
         self.work_routes(R)
         self.part_routes(R)
         self.queue_routes(R)
@@ -532,7 +534,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     STATIC = {"/static/app.css": ("text/css; charset=utf-8", CSS), "/static/app.js": ("text/javascript; charset=utf-8", JS),
               "/static/nova.svg": ("image/svg+xml", ICON_SVG),
-              viewport.SCRIPT_PATH: ("text/javascript; charset=utf-8", viewport.page_script())}
+              viewport.SCRIPT_PATH: ("text/javascript; charset=utf-8", viewport.page_script()),
+              lesson_player.SCRIPT_PATH: ("text/javascript; charset=utf-8", lesson_player.page_script())}
 
     def _dispatch(self, method, path, query, is_api, req, headers):
         if method == "GET" and path in self.STATIC:
@@ -540,6 +543,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             return 200, {"Content-Type": ctype, "Cache-Control": "no-cache"}, text.encode()
         if method == "GET" and path == viewport.FRAME_PATH:  # the sealed frame's document: no data, and a policy of its own
             return 200, *viewport.frame()
+        if method == "GET" and path == lesson_player.frame_path():  # the same for a lesson's (nova/learn.py)
+            return 200, *lesson_player.frame()
         if method == "GET" and path.startswith("/static/vendor/"):  # the vendored scripts (nova/web/vendor), by digest
             script = vendor_scripts().get(path.rpartition("/")[2])
             if script is not None:

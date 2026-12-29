@@ -1,0 +1,25 @@
+{
+  "id": "Guide",
+  "extends": "Page",
+  "owner": ["Handbook", "Guide"],
+  "key": "GUIDE",
+  "label": "Guide",
+  "plural": "Guides",
+  "scheme": "centre",
+  "order": 10,
+  "summary": "How the centre does something, a page for each.",
+  "navigator": {
+    "tops": "Handbooks"
+  },
+  "field": [
+    {
+      "name": "parent",
+      "target": ["Guide"],
+      "rel": "parent"
+    },
+    {
+      "name": "owned_by",
+      "label": "Location"
+    }
+  ]
+}

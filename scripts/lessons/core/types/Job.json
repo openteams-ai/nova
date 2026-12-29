@@ -1,0 +1,46 @@
+{
+  "id": "Job",
+  "key": "JOB",
+  "label": "Job",
+  "plural": "Jobs",
+  "scheme": "centre",
+  "summary": "Something to be done at the centre.",
+  "title": "{what}",
+  "workflow": {
+    "id": "job",
+    "when": "record.stage == 'to-do'"
+  },
+  "field": [
+    {
+      "name": "what",
+      "label": "What to do",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "about",
+      "label": "About it",
+      "type": "text"
+    },
+    {
+      "name": "due",
+      "label": "Due",
+      "type": "date"
+    },
+    {
+      "name": "stage",
+      "label": "Stage",
+      "type": "choice",
+      "choices": ["to-do", "check", "done"],
+      "required": true
+    }
+  ],
+  "lifecycle": {
+    "field": "stage",
+    "initial": "to-do",
+    "abandoned": {
+      "to-do": "to-do",
+      "check": "to-do"
+    }
+  }
+}

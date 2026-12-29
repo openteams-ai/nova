@@ -1,0 +1,64 @@
+{
+  "remark": [
+    "The invented organization the core's lessons are drawn in (scripts/lessons/record.py), and nothing else: it is in no image,",
+    "no installer offers it, and what a lesson keeps of it is its pages. It uses no module, so the core's lessons name none.",
+    "Every name in it is invented."
+  ],
+  "version": "1",
+  "base": "base",
+  "organization": {
+    "requires_core": "1",
+    "id": "maple-street",
+    "kind": "community-centre",
+    "name": "Maple Street Community Centre",
+    "jurisdiction": "",
+    "data_residency": "",
+    "timezone": "America/Toronto",
+    "escalation_role": "coordinator",
+    "shortcuts": ["Handbook", "Job"]
+  },
+  "groups": [
+    {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "description": "Runs the centre and checks what was done."
+    },
+    {
+      "id": "staff",
+      "name": "Staff",
+      "description": "Does the centre's jobs and keeps its guides."
+    }
+  ],
+  "schemes": [
+    {
+      "id": "centre",
+      "name": "The centre's work",
+      "record_types": ["Handbook", "Guide", "Job"]
+    }
+  ],
+  "access": {
+    "schemes": {
+      "centre": {
+        "view": ["everyone"],
+        "create": ["coordinator", "staff"],
+        "edit": ["coordinator", "staff"],
+        "delete": ["coordinator"],
+        "move": ["coordinator", "staff"]
+      }
+    },
+    "workflows": {
+      "job": {
+        "start": ["coordinator", "staff"],
+        "exits": {
+          "done-it": ["staff"],
+          "good": ["coordinator"],
+          "again": ["coordinator"]
+        }
+      }
+    },
+    "organization": {
+      "policy_owner": ["coordinator"],
+      "member_admin": ["coordinator"]
+    }
+  }
+}

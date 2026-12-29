@@ -1,0 +1,99 @@
+{
+  "title": "Find your way",
+  "summary": "Your work, the search, and the pages of a handbook.",
+  "minutes": 3,
+  "order": 10,
+  "as": "sarah",
+  "step": [
+    {
+      "say": "This is Your work: what waits for you and for the groups you are in. In this lesson you are Sarah Martin, at an invented community centre.",
+      "do": "read",
+      "at": {
+        "part": "main .card, main"
+      }
+    },
+    {
+      "say": "Look for something: write \"chairs\" in the search at the top.",
+      "do": "type",
+      "at": {
+        "field": "Search people"
+      },
+      "text": "chairs"
+    },
+    {
+      "say": "Press Enter to see everything it found.",
+      "do": "send",
+      "at": {
+        "field": "Search people"
+      }
+    },
+    {
+      "say": "Open the job it found.",
+      "do": "press",
+      "at": {
+        "link": "Set out the chairs for the open day",
+        "in": "main"
+      }
+    },
+    {
+      "say": "This is a job: what it says, who has it, when it is due, and what may happen to it next.",
+      "do": "read"
+    },
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "Now the handbook: press Handbooks.",
+      "do": "press",
+      "at": {
+        "link": "Handbooks",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "The tree of handbooks is folded away in this window. Open it.",
+      "do": "press",
+      "at": {
+        "button": "Show the navigator"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "Open the Centre handbook.",
+      "do": "press",
+      "at": {
+        "link": "Centre handbook",
+        "in": "main, #subnav"
+      }
+    },
+    {
+      "say": "Guides are kept in a tree, one under another. Open \"Running an open day\".",
+      "do": "press",
+      "at": {
+        "link": "GUIDE-1 Running an open day",
+        "in": "main, #subnav"
+      }
+    },
+    {
+      "say": "This is a page of the handbook. The line at the top says where it is kept; press a part of it to go back up.",
+      "do": "read"
+    },
+    {
+      "say": "Last, your own menu: press your name, at the top right.",
+      "do": "press",
+      "at": {
+        "button": "Sarah Martin",
+        "in": "header.top"
+      }
+    },
+    {
+      "say": "Your profile, your settings and signing out are here. That is the way around Nova.",
+      "do": "read"
+    }
+  ]
+}

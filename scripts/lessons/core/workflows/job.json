@@ -1,0 +1,73 @@
+{
+  "id": "job",
+  "title": "Job",
+  "record": "Job",
+  "summary": "One of the staff does the job and says how it went; a coordinator looks at it.",
+  "start": {
+    "to": "to-do"
+  },
+  "state": [
+    {
+      "id": "to-do",
+      "label": "To do",
+      "tone": "active",
+      "work": [
+        {
+          "id": "do",
+          "title": "Do the job",
+          "kind": "task",
+          "persons_only": true,
+          "fields": [
+            {
+              "name": "how",
+              "label": "How did it go?",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "label": "To check",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "look",
+          "title": "Check the job",
+          "kind": "gate",
+          "signer": "person",
+          "meaning": "I looked at this job",
+          "context": ["do"]
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "label": "Done",
+      "tone": "done",
+      "terminal": true
+    }
+  ],
+  "edge": [
+    {
+      "id": "done-it",
+      "label": "Done",
+      "from": "to-do",
+      "to": "check"
+    },
+    {
+      "id": "good",
+      "label": "Looks good",
+      "from": "check",
+      "to": "done"
+    },
+    {
+      "id": "again",
+      "label": "Needs more work",
+      "from": "check",
+      "to": "to-do"
+    }
+  ]
+}

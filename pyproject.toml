@@ -27,7 +27,7 @@ include = ["nova*"]
 # publishers whose signature on a module package it takes (nova/module_package.py)
 [tool.setuptools.package-data]
 "nova.base" = ["*.json", "gates/*.json"]
-nova = ["legacy_digests.json", "publishers.json"]
+nova = ["legacy_digests.json", "publishers.json", "lessons/*.json", "lessons/pages/*.json"]
 "nova.web" = ["fonts/*", "mark/*", "vendor/*"]   # the bundled fonts and their licences (nova/web/fonts), Nova's mark (nova/web/mark)
 
 [tool.pytest.ini_options]

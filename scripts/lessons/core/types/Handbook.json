@@ -1,0 +1,18 @@
+{
+  "id": "Handbook",
+  "extends": "Record",
+  "key": "BOOK",
+  "label": "Handbook",
+  "plural": "Handbooks",
+  "scheme": "centre",
+  "title": "{name}",
+  "order": 9,
+  "summary": "A set of guides, kept together.",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "required": true
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+"""A person taking a lesson (``nova/web/lesson_player.py``) in Chrome: real presses and keys, on the page as Nova serves it."""
+import json
+from contextlib import contextmanager
+
+from chrome_helper import chrome_tab
+from live_page import _serving
+from nova.web.server import App, make_handler
+
+WIDE, PHONE = (1360, 900), (390, 780)
+KEYS = {"Enter": (13, "\r"), "Tab": (9, ""), "Escape": (27, ""), "ArrowDown": (40, ""), " ": (32, " ")}
+LIT = "document.getElementById('lesson-after').hidden ? stage.dataset.lit || null : 'over'"
+
+
+class Person:
+    def __init__(self, chrome, tab, run, asked: list):
+        self.chrome, self.tab, self.run, self.asked = chrome, tab, run, asked   # asked: what the server was asked, (method, path)
+
+    def step(self, after=None):
+        """The step that is lit and waiting, once it is another than ``after``; "over" at the end."""
+        got = self.run("new Promise((go) => { const stage = document.getElementById('lesson-stage'), end = Date.now() + 30000, look = () => {"
+                       f" const n = {LIT}; if (n !== null && n !== {json.dumps(after)} || Date.now() > end) go(n); else setTimeout(look, 20); }}; look(); }})")
+        assert got is not None and got != after, f"the lesson stands still after step {after}: {self.words()}"
+        return got
+
+    def words(self) -> str:
+        return self.run("document.querySelector('.lesson-bar').innerText")
+
+    def inside(self, script: str):
+        """``script`` (an expression) in the page the frame shows."""
+        root = self.chrome.call("DOM.getDocument", {"depth": 0}, self.tab)["root"]["nodeId"]
+        frame = self.chrome.call("DOM.querySelector", {"nodeId": root, "selector": "#lesson-stage iframe.on"}, self.tab)["nodeId"]
+        doc = self.chrome.call("DOM.describeNode", {"nodeId": frame}, self.tab)["node"]["contentDocument"]["backendNodeId"]
+        obj = self.chrome.call("DOM.resolveNode", {"backendNodeId": doc}, self.tab)["object"]["objectId"]
+        got = self.chrome.call("Runtime.callFunctionOn", {"objectId": obj, "functionDeclaration": f"async function () {{ return {script}; }}",
+                                                          "awaitPromise": True, "returnByValue": True, "userGesture": True}, self.tab)
+        assert "exceptionDetails" not in got, got
+        return got["result"].get("value")
+
+    def key(self, key: str) -> None:
+        code, text = KEYS.get(key) or (ord(key.upper()), key)
+        for kind in ("keyDown", "keyUp"):
+            self.chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "windowsVirtualKeyCode": code,
+                                                        **({"text": text} if text and kind == "keyDown" else {})}, self.tab)
+
+    def press(self, x: float, y: float) -> None:
+        for kind in ("mousePressed", "mouseReleased"):
+            self.chrome.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}, self.tab)
+
+    def press_in_frame(self, selector: str) -> None:
+        x, y = self.inside(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getClientRects()[0];"
+                           " return [r.x + r.width / 2, r.y + r.height / 2]; })()")
+        top = self.run("document.querySelector('#lesson-stage iframe.on').getBoundingClientRect().top")
+        self.press(x, top + y)
+
+    def do(self, step: dict) -> None:
+        """A step, as its words ask for it, with the mouse where it is a press."""
+        if step["do"] == "read":
+            self.run("document.getElementById('lesson-next').click()")
+        elif step["do"] == "press":
+            self.press_in_frame("[data-lesson-here]")
+        elif step["do"] == "send":
+            self.key("Enter")
+        else:
+            self.press_in_frame("[data-lesson-here]")
+            for letter in step["text"]:
+                self.key(letter)
+
+
+@contextmanager
+def taking(hub, lesson: str, who: str, window=WIDE, args: tuple = ()):
+    """``who`` has the lesson open, in ``window``: yields the ``Person``."""
+    app, asked = App(hub, dev=True), []
+    answer = app.handle
+
+    def noted(method, path, *rest, **kw):
+        asked.append((method, path))
+        return answer(method, path, *rest, **kw)
+    app.handle = noted
+    # the frame in the page's own process, so that the test can look into it
+    with _serving(make_handler(app)) as url, chrome_tab(f"{url}/learn/{lesson}", cookie=("nova_as", who), window=window,
+                                                        args=("--disable-features=IsolateSandboxedIframes", *args)) as (chrome, tab, run):
+        yield Person(chrome, tab, run, asked)

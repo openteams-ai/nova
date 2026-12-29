@@ -299,6 +299,7 @@ def test_every_page_of_an_organization_that_is_none_of_ours_says_nothing_of_ours
     """A boatyard's pages, every GET route as every member: nothing the core answers (a page, a refusal, an API's
     JSON) says a word of another organization, and nothing fails. A route the walk has no address for is named in SKIP
     with its reason, so a new route is walked or explained."""
+    from nova import learn
     from nova.web.server import App
     hub, ids = yard
     app = App(hub, dev=True)
@@ -313,7 +314,7 @@ def test_every_page_of_an_organization_that_is_none_of_ours_says_nothing_of_ours
         pattern = rx.pattern.removesuffix("/?$")
         if method != "GET" or pattern in SKIP:
             continue
-        urls = _urls(pattern, ids, hub.pack.subjects, pick={"tid": [together]})
+        urls = _urls(pattern, ids, hub.pack.subjects, pick={"tid": [together], "lid": [x.id for x in learn.lessons(hub)]})
         if not urls:
             unwalked.append(pattern)
         for url in urls:

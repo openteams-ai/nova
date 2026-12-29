@@ -1,0 +1,147 @@
+"""The lessons (``nova/learn.py``, #601): what they show is what Nova draws now, holds nothing that runs or loads, and what a person
+finished is theirs alone."""
+import json
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts" / "lessons"))
+import record
+
+from nova import learn
+from nova.web import lesson_player
+from nova.web.server import App
+
+LESSONS = {x.id: x for x in record.every()}
+every_lesson = pytest.mark.parametrize("lid", LESSONS)
+AGAIN = ("{lid}: Nova does not draw this as the lesson keeps it: {what}. If the page is right as it is now, draw the lessons again:"
+         " python scripts/lessons/record.py (with --walk when a page asks Nova for something else, or a step changed)")
+
+
+@pytest.fixture(autouse=True)
+def secret(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+
+
+def not_as_kept(it: learn.Lesson) -> list[str]:
+    """What Nova draws otherwise than the lesson keeps it."""
+    kept = it.kept()
+    if kept["lesson"] != it.written():
+        return ["its steps were changed"]
+    now = record.drawn(it, kept["asked"])["asked"]
+    said = [f"{a['method']} {a['path']}, line {next((n for n, (x, y) in enumerate(zip(a.get('lines', []), b.get('lines', [])), 1) if x != y), 0)}"
+            for a, b in zip(kept["asked"], now) if a != b]
+    return said or ([] if len(now) == len(kept["asked"]) else ["the number of its pages"])
+
+
+# ------------------------------------------------------------------------------------------------ the pages are Nova's
+@every_lesson
+def test_a_lesson_shows_the_pages_as_nova_draws_them(lid):
+    different = not_as_kept(LESSONS[lid])
+    assert not different, AGAIN.format(lid=lid, what="; ".join(different))
+
+
+def test_a_page_that_changed_is_seen(monkeypatch):
+    real = App._me_menu
+    monkeypatch.setattr(App, "_me_menu", lambda self, me: real(self, me).replace("Sign out", "Leave Nova"))
+    different = not_as_kept(LESSONS["find-your-way"])
+    assert len(different) == 6 and different[0].startswith("GET /, line")   # each page has that menu
+
+
+def test_other_words_need_no_new_pages_and_another_step_does():
+    it = LESSONS["find-your-way"]
+    said = [{**s, "say": "Other words."} for s in it.steps]
+    assert learn.Lesson(**{**it.__dict__, "steps": tuple(said)}).written() == it.written()
+    said[3] = {**said[3], "at": {"link": "Another job"}}
+    assert learn.Lesson(**{**it.__dict__, "steps": tuple(said)}).written() != it.written()
+
+
+# ------------------------------------------------------------------------------------------------ they hold nothing that runs or loads
+class _Reaches(HTMLParser):
+    """What in a page would run, or be loaded from anywhere."""
+    LOADS = {"src", "srcset", "data", "poster", "background", "ping", "formaction"}
+
+    def __init__(self):
+        super().__init__()
+        self.found = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.found += [tag] if tag in ("link", "meta", "iframe", "object", "embed", "base") else []
+        self.found += [tag] if tag == "script" and attrs.get("type") != "application/json" else []
+        self.found += [f"{tag} {k}" for k, v in attrs.items() if k.startswith("on") or k in self.LOADS and not str(v).startswith("data:")]
+        self.found += [f"{tag} {k}={v}" for k, v in attrs.items()
+                       if k in ("href", "action", "xlink:href") and "//" in str(v).partition("?")[0] or k == "style" and "url(" in str(v)]
+        self.found += [f"{tag} {k}" for k, v in attrs.items() if str(v).strip().lower().startswith("javascript:")]
+
+
+def reaches(page: str) -> list[str]:
+    p = _Reaches()
+    p.feed(page)
+    return p.found
+
+
+@every_lesson
+def test_a_kept_page_runs_nothing_and_loads_nothing(lid):
+    kept = LESSONS[lid].kept()["asked"]
+    assert {f"{a['path']}: {r}" for a in kept for r in reaches("".join(a.get("lines", [])))} == set()
+    assert any("lines" in a for a in kept)
+
+
+def test_what_a_page_runs_and_loads_is_seen():
+    page = ('<head><link rel="stylesheet" href="/static/app.css"><script src="/static/app.js"></script></head><p onclick="x()">'
+            '<img src="https://example.org/a.png"><a href="https://example.org/">out</a><script type="application/json">{}</script>')
+    assert reaches(page) == ["link", "script", "script src", "p onclick", "img src", "a href=https://example.org/"]
+    assert reaches(record.without_scripts(page).partition("<p")[0]) == []
+
+
+def test_the_players_frame_runs_one_script_and_loads_nothing():
+    headers, body = lesson_player.frame()
+    page = body.decode()
+    assert page.count("<script") == page.lower().count("</script") == 1 and "url(fonts/" not in page and "<!--" not in page
+    policy = dict(p.strip().partition(" ")[::2] for p in headers["Content-Security-Policy"].split(";"))
+    assert policy["default-src"] == policy["form-action"] == "'none'" and policy["sandbox"] == "allow-scripts allow-forms"
+    assert policy["script-src"].startswith("'sha256-") and policy["img-src"] == policy["font-src"] == "data:"
+
+
+# ------------------------------------------------------------------------------------------------ how a lesson is written
+@pytest.mark.parametrize("change, said", [
+    ({"title": None}, "it says no title"),
+    ({"colour": "red"}, "colour is no part of a lesson"),
+    ({"step": []}, "the last step is one to read"),
+    ({"step": [{"say": "Go", "do": "press"}]}, "step 1 does not say where (at)"),
+    ({"step": [{"say": "Go", "do": "press", "at": {"link": "a", "button": "b"}}]}, "step 1: at names one"),
+    ({"step": [{"say": "Go", "do": "type", "at": {"field": "a"}}]}, "step 1: text goes with type"),
+    ({"step": [{"say": " ", "do": "jump"}]}, "step 1 says nothing"),
+])
+def test_a_lesson_written_wrong_says_what_is_wrong(change, said):
+    right = {"title": "T", "summary": "S", "minutes": 1, "as": "sarah", "step": [{"say": "Read", "do": "read"}]}
+    assert learn.problems(right) == []
+    wrong = {k: v for k, v in {**right, **change}.items() if v is not None}
+    assert any(said in p for p in learn.problems(wrong)), learn.problems(wrong)
+
+
+def test_a_lesson_without_its_pages_is_not_offered(tmp_path):
+    (tmp_path / "learn.json").write_text(json.dumps({"title": "T", "summary": "S", "minutes": 1, "as": "sarah",
+                                                     "step": [{"say": "Read", "do": "read"}]}))
+    assert learn.in_folder(tmp_path) == []
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "pages" / "learn.json").write_text("{}")
+    assert [x.id for x in learn.in_folder(tmp_path)] == ["learn"]
+    assert [x.id for x in learn.in_folder(tmp_path, "boats")] == ["boats.learn"]
+
+
+# ------------------------------------------------------------------------------------------------ what a person finished
+def test_a_finished_lesson_is_kept_for_that_person_and_is_no_event(hub):
+    app, me = App(hub, dev=True), hub.member("amara")
+    before = hub.db.events.count({})
+    sent = {"cookie": "nova_as=amara", "sec-fetch-site": "same-origin"}
+    assert app.handle("POST", "/learn/find-your-way/finished", sent, b"")[0] == 200
+    assert app.handle("POST", "/learn/find-your-way/finished", sent, b"")[0] == 200   # again: once
+    assert learn.finished(hub, me) == {"find-your-way"}
+    assert learn.finished(hub, hub.member("rana")) == set()
+    assert hub.db.events.count({}) == before
+    assert app.handle("POST", "/learn/no-such/finished", sent, b"")[0] == 404
+    assert app.handle("GET", "/learn/no-such", sent, b"")[0] == 404
