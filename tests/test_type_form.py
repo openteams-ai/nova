@@ -435,3 +435,26 @@ def test_records_of_a_type_the_form_keeps_in_a_space_or_under_its_own_kind_are_m
     low = hub.create_record(me, "Chore", {"title": "Sand", "owned_by": {"reference": f"Chore/{top['id']}"}})
     hub.place(me, f"Chore/{low['id']}", space)
     assert target(hub.records.read("Chore", low["id"])["owned_by"]) == space
+
+
+# ---- what a field holds (issue #549, phase 2)
+def test_a_list_of_people_offers_people_on_the_record_and_a_field_of_its_own_type_finds_its_records(hub, server):
+    """People and groups are picked by name, and kept by id; a list of words is still typed."""
+    tree_org(hub)
+    rana = token(hub, "rana")
+    _in_force(hub, {"id": "Chore", "label": "Chore", "plural": "Chores", "key": "CHOR", "scheme": "documents", "title": "{title}", "field": [
+        {"name": "title", "required": True}, {"name": "crew", "type": "list", "people": True}, {"name": "tags", "type": "list"},
+        {"name": "checkers", "type": "member", "list": True}, {"name": "after", "type": "reference", "list": True, "target": "Chore"}]})
+    first = hub.create_record(M(hub, "rana"), "Chore", {"title": "First"})
+    new, group = call(server, "GET", "/records/Chore/new", rana)[1], hub.roles()[0]
+    offered = html.unescape(re.search(r'name="crew".*?name="tags"', new, re.S).group(0))
+    assert 'value="sam"' in offered and M(hub, "sam")["name"] in offered and f"{group['name']} (group)" in offered
+    assert re.search(r'<textarea name="tags"', new) and not re.search(r'<textarea name="crew"', new) and "First" in new
+    code, _ = call(server, "POST", "/records/Chore", rana, form=[
+        ("title", "Second"), ("crew", ""), ("crew", "sam"), ("crew", group["id"]), ("tags", "a\nb"), ("checkers", "rana"), ("checkers", "sam"),
+        ("after", f"Chore/{first['id']}")])
+    rec = next(r for r in hub.records.search("Chore") if r["title"] == "Second")
+    assert code == 303 and rec["crew"] == ["sam", group["id"]] and rec["tags"] == ["a", "b"] and len(rec["checkers"]) == 2
+    assert [target(x) for x in rec["after"]] == [f"Chore/{first['id']}"]
+    again = call(server, "GET", f"/records/Chore/{rec['id']}?edit=1", rana)[1]
+    assert all(re.search(rf'value="{v}"( checked| selected)', again) for v in ("sam", group["id"]))
