@@ -1186,7 +1186,10 @@ You can then say what should be different, or save it.
 - **Code that fails** when your browser draws it goes back once by itself, with the kind of error and its line. The error's message is not
   sent: it could hold a value.
 - **What is kept.** Nothing until you save. The picture is then yours. Its code is a drawing of its own that says a model wrote it, and it
-  needs a policy owner's approval like any other. Only you and the agent can see what you asked before that.
+  needs a policy owner's approval like any other.
+- **Who sees what you asked.** Nova shows your words, the place and the answer to you alone; the agent is given the words, not the place. The
+  track says, as of all work, that you asked for a picture, when, and which agent. A policy owner reads that there, and no more. But a backup
+  or a seed of the whole organization holds everything its database does, so your words too.
 
 ## 5. A capability any organization can install: a module
 

@@ -8,7 +8,8 @@ import urllib.parse
 import pytest
 
 from conftest import M
-from nova import acting, drawing_agent, drawings, models, pictures
+from mcp_yard import call, ok, refused
+from nova import acting, drawing_agent, drawings, export, models, pictures
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Denied, Invalid, NotFound
 from nova.web.server import App
@@ -95,6 +96,9 @@ def test_it_is_offered_the_fields_the_asker_may_read_as_a_person_reads_them(box)
     assert amara["status"]["choices"][0] == "To do" and amara["helps"]["holds"] == "Site" and amara["who"]["holds"] == "a person" and amara["tags"]["many"]
     offered = [x["type"] for x in drawing_agent.offer(box.hub, M(box.hub, "liam"), box.open)]
     assert offered[0] == "Job" and not {"Plan", "Visualization", "Drawing"} & set(offered)   # what is there comes first
+    box.ask(who="jo")
+    box.works(BARS)
+    assert '"points"' in box.sent[0] and '"cost"' not in box.sent[0]   # the agent itself may read a cost
 
 
 def test_types_past_the_room_are_given_by_name_alone(box, monkeypatch):
@@ -157,6 +161,50 @@ def test_only_the_agent_that_was_asked_answers_and_only_whoever_asked_sees_it(bo
     for who in (AGENT, "amara"):
         with pytest.raises(Denied), acting.acting_for(box.hub, M(box.hub, "amara"), "a chat"):
             box.ask(who=who)
+
+
+def test_no_other_way_to_the_work_tells_what_was_asked_or_where(box):
+    """Asked by one who may open the place (Liam), a policy owner who may not (Rana) and one who is neither (Jo), before the answer and after: the
+    lists and pages of work, Your work, the agent's queue, the track, what is exported, and a chat. A policy owner sees on the track that a
+    picture was asked for, by whom and when."""
+    hub = box.hub
+    hub.update_record(M(hub, "amara"), box.shut, {"people": ["amara", "liam"]})
+    run = box.ask("Count the starlings", who="amara", ref=box.shut)
+    rid, item, seq = run["id"], box.got(run)["item"], run["root_event"]
+    told, place = ("starlings", "Magpies", "sum(points)"), ("Shut site", box.shut.split("/")[1], hub.key_of(box.shut))
+    lists = ["/runs?status=any", "/runs?status=any&q=picture", "/api/runs", "/", "/api/inbox", "/board", f"/team/{AGENT}/queue",
+             "/search?q=starling", "/search?q=picture", "/records/Site"]
+    itself = [f"/runs/{rid}", f"/api/runs/{rid}", f"/items/{item}", f"/api/items/{item}/context"]
+    track = [f"/api/events?run={rid}", f"/api/events/{seq}/chain", f"/track/{seq}", f"/team/{AGENT}"]   # an agent's page has what it did, for a policy owner
+    whole_track = ["/api/events", "/track", f"/access?subject={box.shut}", f"/access?subject={box.shut}&format=csv"]   # the place's own events too
+
+    for path in (*lists, *itself[:2], *track, *whole_track):   # each is a way that is there: the asker, a policy owner too, is answered
+        assert box.request("amara", "GET", path)[0] == 200, path
+
+    def nowhere(secrets, said, way):
+        assert not [x for x in secrets if x in said], way
+    for answered in (False, True):
+        if answered:
+            assert box.works({**BARS, "title": "Magpies"}) == 1 and box.got(run)["answer"]["title"] == "Magpies"
+        assert rid in box.request("amara", "GET", "/api/runs")[2]   # the asker's own list has it
+        for who in ("liam", "rana", "jo"):
+            secrets = (*told, *(place if who != "liam" else ()))
+            for path in [*lists, *itself, *track, *whole_track]:
+                status, _, said = box.request(who, "GET", path)
+                nowhere(told if path in whole_track else secrets, said, (who, path))
+                if path in lists:
+                    nowhere((rid, item), said, (who, path))
+                assert status in ((403, 404) if path in itself else (200, 403, 404)), (who, path, status)
+            for model in (False, True):
+                chat = lambda tool, **args: call(hub, who, tool, args, sid="core", model=model)
+                assert ok(chat("query_records", query='text ~ "starlings"'))["total"] == 0
+                refused(chat("find_by_key", key=hub.item_key(item)), "not_found")
+                refused(chat("read_item", item=item), "not_found", "denied")
+                nowhere((*secrets, item), json.dumps(ok(chat("list_inbox"))), who)
+        [asked] = json.loads(box.request("rana", "GET", f"/api/events/{seq}/chain")[2])["chain"]
+        assert (asked["action"], asked["actor"], asked["data"]) == ("picture.asked", "amara", {"agent": AGENT})
+        files, _ = export.everything(hub, M(hub, "rana"))
+        nowhere(told, b"".join(files.values()).decode(), "everything")
 
 
 def test_an_asker_who_may_no_longer_open_the_place_gets_nothing(box):
