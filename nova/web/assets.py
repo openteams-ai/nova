@@ -8682,6 +8682,11 @@ from .state_menu_assets import STATE_MENU_CSS, STATE_MENU_JS  # noqa: E402
 CSS = CSS + STATE_MENU_CSS
 JS = JS + STATE_MENU_JS
 
+# what is under a record (``under_pages.py``)
+from .under_assets import UNDER_CSS, UNDER_JS  # noqa: E402
+CSS = CSS + UNDER_CSS
+JS = JS + UNDER_JS
+
 # the settings' columns (``settings_pages.py``)
 from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402
 CSS = CSS + SETTINGS_CSS

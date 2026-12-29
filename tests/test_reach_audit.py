@@ -106,6 +106,12 @@ FUNCTIONS = {
                                "edit the record (``why_not``, by reach and access); only a member comes back",
     ("nova/shown.py", "_ask"): "which screen of the record's type has the name and whom the record is about, to ask the one person ``_who`` found; "
                                "nothing of the record is said to anyone else",
+    ("nova/under.py", "_in_pattern"): "whether the record whose page was opened (``read_record``) is in a package that is only a pattern; a yes or no, "
+                                      "never shown",
+    ("nova/under.py", "_standing"): "where the records under one are kept and how far each is, for ``under`` alone, which leaves out those closed to "
+                                    "the member (``views_access.closed``: reach and the type's scheme) before one is counted, named or walked through, and "
+                                    "counts none whose state a directive withholds",
+    ("nova/web/under_pages.py", "under_section"): "whether the record the page was opened on (``read_record``) is put aside; a yes or no, never shown",
     ("nova/reporters.py", "_reporters_ready"): "the core's own, when the hub opens: says who asked for each older record that says nobody; only "
                                                "how many were given one comes back",
     ("nova/reporters.py", "_reporter_before"): "the core's own, for one of those that no person made: the id of whoever set it going or has the one "

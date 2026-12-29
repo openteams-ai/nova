@@ -1,5 +1,5 @@
 """Fixes to a record's page found in review of the record-page merge: the Linked panel is built only when its tab is
-open (a closed tab has the same count, cheaply), a held record that is also linked by hand keeps its Unlink, the edit
+open (a closed tab has the same count, cheaply), a record it holds that is also linked by hand keeps its Unlink, the edit
 form has no header actions or move buttons, and a kind that narrows a move by its label meets the moves it names."""
 import re
 import traceback
@@ -10,6 +10,7 @@ import pytest
 from conftest import M, tree_org
 from dmstree import doc, folder, ref, space
 from nova import schema
+from nova.web import under_pages
 from nova.web.server import App
 from test_type_language import PARENT, UNDER, moves_of
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -41,6 +42,7 @@ def _count(label: str, labels: list[str]) -> int:
 
 def test_a_closed_linked_tab_has_its_count_without_the_panel_being_built_and_the_open_tab_lists_as_many(dms, server, monkeypatch):
     h = dms
+    monkeypatch.setattr(under_pages, "SHOWN", 5)   # the page lists the first five of what the folder holds: the tab has the rest
     where = folder(h, "sam", "Many", space(h, "Bulk"))
     for n in range(30):
         doc(h, "sam", f"Gloves {n:02}", where)
@@ -49,17 +51,18 @@ def test_a_closed_linked_tab_has_its_count_without_the_panel_being_built_and_the
         was = getattr(owner, name)
         monkeypatch.setattr(owner, name, lambda self, *a, _was=was, _n=name, **k: (asked.update([_n]), _was(self, *a, **k))[1])
     page = _page(server, h, "sam", ref(where))                                       # the Details tab
-    assert _count("Linked", _tab_labels(page)) == 31 and not asked, dict(asked)      # 30 held and its space: the count, and nothing of the panel
+    assert _count("Linked", _tab_labels(page)) == 26 and not asked, dict(asked)      # 25 held and its space: the count, and nothing of the panel
     assert "<h2>Contains</h2>" not in page
     opened = _page(server, h, "sam", ref(where), "?tab=links")
     panel = _tab_panel(opened)
-    assert _count("Linked", _tab_labels(opened)) == 31 and "<h2>Linked records</h2>" in panel
-    assert len(re.findall(r"<li>", panel.split("<h2>Contains</h2>", 1)[1].split("</ul>", 1)[0])) == 30
-    assert asked["_link_state"] >= 30                                                 # the open tab draws each row's state
+    assert _count("Linked", _tab_labels(opened)) == 26 and "<h2>Linked records</h2>" in panel
+    assert len(re.findall(r"<li>", panel.split("<h2>Contains</h2>", 1)[1].split("</ul>", 1)[0])) == 25
+    assert asked["_link_state"] >= 25                                                 # the open tab draws each row's state
 
 
-def test_a_child_is_read_once_for_a_page_that_lists_it_as_contents_and_as_linked(dms, server, monkeypatch):
+def test_a_child_is_read_once_for_a_page_that_lists_it_as_contents_or_as_linked(dms, server, monkeypatch):
     h = dms
+    monkeypatch.setattr(under_pages, "SHOWN", 2)   # two in its contents, the rest in its Linked tab
     where = folder(h, "sam", "Few", space(h, "Bulk"))
     kids = [ref(doc(h, "sam", f"Gloves {n}", where)) for n in range(5)]
     reads = Counter()
@@ -67,7 +70,7 @@ def test_a_child_is_read_once_for_a_page_that_lists_it_as_contents_and_as_linked
 
     def counting(rtype, rid, *a, **k):
         names = {f.name for f in traceback.extract_stack()}
-        if names & {"contents_html", "_links", "_link_state", "record_link", "_seen"}:   # the Contents table and the Linked panel
+        if names & {"under_section", "_links", "_link_state", "record_link", "_seen"}:   # the Contents table and the Linked panel
             reads[f"{rtype}/{rid}"] += 1
         return was(rtype, rid, *a, **k)
     monkeypatch.setattr(h.records, "read", counting)
@@ -75,7 +78,7 @@ def test_a_child_is_read_once_for_a_page_that_lists_it_as_contents_and_as_linked
     assert all(reads[k] == 1 for k in kids), {k: reads[k] for k in kids}
 
 
-def test_a_held_record_that_is_also_linked_by_hand_has_its_unlink_once_on_its_contains_row(dms, server):
+def test_a_held_record_that_is_also_linked_by_hand_is_in_the_linked_tab_by_that_link_with_its_unlink(dms, server):
     h = dms
     where = folder(h, "sam", "Held", space(h, "Bulk"))
     kept = doc(h, "sam", "Gloves", where)
@@ -84,14 +87,12 @@ def test_a_held_record_that_is_also_linked_by_hand_has_its_unlink_once_on_its_co
                        "to_ref": ref(where), "hand": True})
     page = _page(server, h, "sam", ref(where), "?tab=links")
     panel = _tab_panel(page)
-    contains = panel.split("<h2>Contains</h2>", 1)[1]
-    rows = re.findall(r"<li>.*?</li>", contains, re.S)
+    rows = re.findall(r"<li>.*?</li>", panel.split("<h2>Linked records</h2>", 1)[1], re.S)
     mine = [r for r in rows if "Gloves" in r]
     assert len(mine) == 1 and "/unlink" in mine[0] and f'action="/records/{ref(kept)}/unlink"' in mine[0]
-    assert panel.count("/unlink") == 1                                                # once on the whole tab
-    assert not [r for r in rows if "Masks" in r and "/unlink" in r] and other                  # a held record with no hand link has none
-    assert "Gloves" not in panel.split("<h2>Linked records</h2>", 1)[1]                 # and not again as linked
-    assert _count("Linked", _tab_labels(page)) == 3   # its space and the two it holds
+    assert panel.count("/unlink") == 1 and "<h2>Contains</h2>" not in panel            # once on the whole tab
+    assert "Masks" not in panel and other                                              # held and not linked by hand: the page's contents say it
+    assert _count("Linked", _tab_labels(page)) == 2   # its space and the one linked by hand
 
 
 def test_the_edit_form_has_no_edit_button_no_menu_and_no_move_buttons(dms, server):

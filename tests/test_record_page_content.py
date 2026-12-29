@@ -49,8 +49,8 @@ def test_a_space_a_folder_a_template_and_a_package_each_list_what_they_hold_in_a
                           ("sam", t["template"], "Cover letter"), ("sam", ref(pkg), inside["title"])):
         content = _content(_page(server, h, who_, r))
         table = content.split("<section class='children contents'", 1)[1].split("</section>", 1)[0]
-        assert "<table>" in table and held in table and "<th scope='col'>Type</th>" in table, r
-        assert table.count(held) >= 1 and "Contents <span class='count'>" in table
+        assert '<table class="under nostack' in table and f">{held}</a>" in table and "<h2 id='contents-h'>Contents " in table, r
+        assert 'role="columnheader">Type</th>' in table, r   # said, as they are no spaces, folders or templates themselves
 
 
 def test_the_step_the_viewer_does_is_under_the_content_and_the_header_has_no_status(dms, server):
@@ -97,7 +97,7 @@ def test_a_never_released_draft_is_not_offered_to_be_superseded_and_a_revision_o
     assert "to=retiring" in _page(server, h, "sam", revised)
 
 
-def test_the_linked_tab_lists_each_record_once_under_contains_or_by_the_links_name(dms, server):
+def test_the_linked_tab_lists_each_record_once_and_not_what_the_page_lists_as_its_contents(dms, server):
     h = dms
     t = proposal_template(h)
     page = _page(server, h, "sam", t["tech"], "?tab=links")
@@ -106,7 +106,8 @@ def test_the_linked_tab_lists_each_record_once_under_contains_or_by_the_links_na
     assert "owned by" not in panel.lower() and "<h2>This record points at</h2>" not in panel
     folder_page = _page(server, h, "sam", t["vol1"], "?tab=links")
     panel = folder_page.split('class="rec-tab"', 1)[1]
-    assert "<h2>Contains</h2>" in panel and panel.count(">Technical volume</a>") == 1 and panel.count(">Annexes</a>") == 1
+    assert "<h2>Contains</h2>" not in panel and ">Technical volume</a>" not in panel and ">Annexes</a>" not in panel
+    assert _content(folder_page).count(">Technical volume</a>") == 1 and _content(folder_page).count(">Annexes</a>") == 1
 
 
 def test_every_tab_that_lists_things_has_its_count(dms, server):
