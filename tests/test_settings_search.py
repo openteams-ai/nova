@@ -13,9 +13,17 @@ from nova import frames, mcp
 from nova import pack as packmod
 from nova.web import settings_fields
 from nova.web.server import App
+from nova.web.settings_pages import plain, rank
 from test_settings_column import tab
 from test_settings_policy import SCHEMA
 from test_web import call, server, token  # noqa: F401 - server is a fixture
+
+
+def test_words_find_a_name_whatever_their_capitals_accents_and_punctuation_the_closest_first():
+    of = lambda q, name, more="": rank(plain(q).split(), name, more)
+    assert [of(q, "Time zone", "when the day starts") for q in ("time zone", "Time-zone:", "tim", "zone", "timezone", "day", "night")] \
+        == [0, 0, 1, 2, 3, 4, None]
+    assert of("may also be given files:", "It may also be given files") is not None and of("reglage", "Réglage (général)") == 1
 
 
 @pytest.fixture
@@ -114,7 +122,8 @@ def test_it_finds_the_pages_the_settings_and_what_they_hold_and_says_where_each_
     assert first("jurisdiction") == ("Jurisdiction", "/settings/data-location#setting-jurisdiction", "Where data goes, The law")
     assert first("start work")[:2] == ("Shortcuts", "/settings#setting-shortcuts")
     assert first("track") == ("Track", "/track", "Audit") and first("what the organization keeps records of")[1] == "/define/types"
-    for q, got in (("referral", ("Referral to a specialist", "/workflows/workshop-referral", "Workflows")),
+    for q, got in (("referral", ("Referral", "/define/types/ServiceRequest", "Record types")),
+                   ("referral to", ("Referral to a specialist", "/workflows/workshop-referral", "Workflows")),
                    ("referral workflow", ("Referral to a specialist", "/workflows/workshop-referral", "Workflows")),
                    ("Calibration", ("Calibration", "/define/types/Calibration", "Record types")),
                    ("liam", ("Liam Fraser", "/team/liam", "People")), ("scribe", ("Scribe agent", "/team/scribe-agent", "Agents")),
@@ -192,7 +201,7 @@ def test_time_zone_is_found_and_opened_by_keyboard_alone(hub, width):
             run("document.querySelector('.menu-toggle').click()")
         got = run("(async () => {" + FIND + """
           await type("time zone", "Time zone");
-          const out = [menu.querySelector("[role=status]").textContent, groups(), menu.scrollWidth <= menu.clientWidth];
+          const out = [menu.querySelector("[role=status]").textContent, groups(), side.scrollWidth <= side.clientWidth];
           press("Escape"); out.push(box.value, menu.hidden, groups());
           await type("time zone", "Time zone"); press("ArrowDown"); out.push(document.activeElement.getAttribute("href"));
           press("ArrowUp"); out.push(document.activeElement === box); press("ArrowDown");
@@ -212,6 +221,9 @@ def test_a_setting_in_a_fold_is_opened_and_a_row_takes_the_keyboard_for_who_only
     import test_settings_column
     monkeypatch.setattr(test_settings_column, "App", lambda h, dev: everything)
     with tab(everything.hub, "/settings/connections#setting-connect_clients", 1440, 700) as (run, go):
+        assert run(ON)[1:] == ["setting-connect_clients", True]
+        # (this browser opens a fold it goes into by itself; not every one does: the page's script alone, here)
+        run("document.activeElement.closest('details').open = false; document.activeElement.blur(); dispatchEvent(new Event('hashchange'))")
         assert run(ON)[1:] == ["setting-connect_clients", True]
     with tab(everything.hub, "/settings#setting-timezone", 1440, 700, who="sam") as (run, go):
         assert run(ON)[1:] == ["setting-timezone", True] and run("document.activeElement.tagName") == "TR"
