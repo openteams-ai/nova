@@ -489,7 +489,28 @@ person is refused on a way out that Nova takes by itself (out of an automated st
 that piece is Nova's), also inside an `any`: nobody would be there to ask about. The start has no gates. A gate in use is not
 retired, and a new version of it, or of the record type, that would break a workflow in force is refused.
 
-**The moves do not ask gates yet.** Until they do, a workflow that names one is refused when it is proposed, so that nobody relies on one.
+**When they are asked.** As the way out is taken, before anything else of the move is done: when a gate refuses, nothing is
+written, signed or sent, and the work stays open for whoever may do it. Every way a record is moved is asked the same
+(work that is finished, a move by hand on its page or a board, a signature that moves it, the API, an MCP tool, an import, another
+workflow, work that is cancelled), by one function, and an agent is refused as a person is. A gate only narrows: whoever the access
+list keeps out stays out.
+
+- **Who makes the move** is the person or agent whose act sets it going. For work that is finished, it is whoever answered. For an agent's
+  work that waits for a person's approval, it is the agent. Where several people answer the same work, everyone who chose that way
+  out must pass.
+- **What Nova does by itself** (a route, a time that has come, another workflow's write) passes gates about the record, and is refused by one
+  about a person, because nobody is there to ask about.
+- A gate about a person reads the record as it stood before the move, so nobody names themself in the same change. A gate about the
+  record reads it with what the move writes.
+- They are asked once, before the edge's `do`. What those automations then write is not asked over, nor is a second try of one that failed.
+- When Nova takes a way out by itself and a gate refuses, the record stays where it is, and the step is shown as failed with the
+  reason. **Try again** asks once more. The edge's `on_fail` is not followed: the way out was never taken.
+- They are not asked when a record is made in a state, when a deleted record is restored, and when a record is converted or an
+  organization upgraded: none of these takes a way out.
+
+**What the page shows.** A way out that a gate about the person closes to you is not offered, and the page says who may take it. One that
+waits for something about the record is grey, with what has to hold first. The words never name a person or a value in the record, and a
+field you may not see is only "a field of the record".
 
 ### Reading a workflow's page
 

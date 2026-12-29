@@ -412,10 +412,14 @@ class RecordWork:
                                     if own else {})
                                 shut = [(b, stopped_by[to]) for b in w["buttons"]
                                         if (to := self._outcome_state(wf, step, b["outcome"])) in stopped_by]
+                                # one a gate keeps shut for now is greyed the same way; one that is never the reader's is said once, in words
+                                shut = [(b, b["shut"]) for b in w["buttons"] if b.get("shut")] + [(b, x) for b, x in shut if not b.get("shut")]
+                                drawn = {b["outcome"] for b in w["buttons"]}
                                 acts.append({"title": step.title, "own": own,  # own: it walks the record's own status (its moves are the record's)
                                        "about": w["about"],
                                        "shut": [(b["label"], why) for b, why in shut],  # in sight, greyed, each with why
-                                       "leads": {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]}
+                                       "not_yours": [words for o, words in w["gates"] if o not in drawn],
+                                       "leads": {self._outcome_state(wf, step, o) for o in [b["outcome"] for b in w["buttons"]] + [o for o, _ in w["gates"]]}
                                        if own else set(),  # every state a way of the step leads to, offered or refused here
                                        "ways": [(self._outcome_state(wf, step, b["outcome"]) if own else None, b)
                                                 for b in w["buttons"] if all(b is not x for x, _ in shut)]})
@@ -579,7 +583,7 @@ class RecordWork:
             b["kind"] = "secondary" if b["kind"] == "primary" else b["kind"]
         return (refused + "".join(w["up"]) + (f'<span class="rw-moves" role="group">'
                                               f'{"".join(self.work_button_html(b) for b in w["buttons"])}</span>'
-                                              if w["buttons"] else "") + w["head"] + w["tail"]
+                                              if w["buttons"] else "") + self.gates_html(w["gates"]) + w["head"] + w["tail"]
                 + self._item_actions(me, kid, back=back, folded=True))
 
     SUBTASK = {"planned": ("Planned", ""), "in-progress": ("In progress", "prog"), "done": ("Done", "done"), "failed": ("Failed", "removed")}
@@ -1126,7 +1130,8 @@ class RecordWork:
         ``record_work_parts``' screen (the record page's one way to move a record: the same dialogs, the same checks) and
         the buttons of the open steps that are theirs (``parts["acts"]``), outlined, with the main one filled and last. When
         they hold more than one step, each one's buttons are under its title. A next move the record's own checks refuse now
-        stays there, greyed, with why in one line; why they may not make any other is in the menu's dialog. A step's own words
+        stays there, greyed, with why in one line, and so does one a gate of its workflow keeps shut; a way out of a step that a
+        gate keeps for others is said in a line, with whose it is; why they may not make any other is in the menu's dialog. A step's own words
         are under "How this step works". Empty for a type with no lifecycle. ``parts``: ``record_work_parts``."""
         lc = rt.lifecycle
         if not lc:
@@ -1169,6 +1174,7 @@ class RecordWork:
             return "".join([*[b for b in may if b not in filled], *grey, *filled])
 
         moves = [b for v in offered.values() for b in v]  # the record's own, by hand
+        whys += [f'<div class="wfs-why"><p>{e(x)}</p></div>' for a in acts for x in a.get("not_yours", ())]
         multi = len(acts) > 1  # one person's two open steps: each one's buttons are under a line of its own that names it
         own = next((a for a in acts if a.get("own")), None) if multi else None  # the step that walks the record: its own moves are this step's
         groups = []
