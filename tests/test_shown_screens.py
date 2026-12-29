@@ -342,6 +342,7 @@ def test_closed_and_opened_again_it_holds_what_was_typed_and_only_that(hub, serv
     assert (stored(hub, ref)["hours"], stored(hub, ref)["paint"]) == (6, "blue") and told(hub, ref) == []
 
 
+@pytest.mark.integration   # a browser
 def test_in_the_browser_it_opens_by_itself_and_closing_it_loses_nothing(hub):
     ref = to_working(hub)
     with opened(hub, f"/items/{the_item(hub, ref, 'work')['id']}/answer?outcome=finish", "bo") as page:

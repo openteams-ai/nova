@@ -316,6 +316,7 @@ def opened(hub, path, window=(1280, 900)):
         yield Driven(chrome, tab)
 
 
+@pytest.mark.integration   # a browser
 def test_a_row_opens_in_place_with_the_keyboard_and_the_page_stays(yard):
     hub, ids = yard
     fold = json.dumps(f'a[data-under="{ids["Shelf"]}"]')
@@ -330,6 +331,7 @@ def test_a_row_opens_in_place_with_the_keyboard_and_the_page_stays(yard):
         assert d.run("[window.stayed, new URLSearchParams(location.search).get('open')]") == [True, None]
 
 
+@pytest.mark.integration   # a browser
 def test_a_title_and_enter_at_the_end_adds_one_there_and_the_bar_and_the_list_follow(yard):
     hub, ids = yard
     with opened(hub, f"/records/{ids['Harbour']}?open={ids['Shelf']}") as d:
@@ -353,6 +355,7 @@ def listed(first: str) -> str:
     return (f"document.querySelector('#under tbody tr td.t a[aria-keyshortcuts]').textContent === {json.dumps(first)} && !document.querySelector('#under .pending')")
 
 
+@pytest.mark.integration   # a browser
 def test_a_row_is_put_in_order_by_keyboard_and_by_dragging_it(yard):
     hub, ids = yard
     row = lambda n: f'#under tr[data-place="{ids[n]}"]'  # noqa: E731
@@ -384,6 +387,7 @@ def test_a_row_is_put_in_order_by_keyboard_and_by_dragging_it(yard):
         assert d.run("[...document.querySelectorAll('#under tbody td.t a[aria-keyshortcuts]')].map((a) => a.textContent).join()") == "Tide table,Settle the scrape"
 
 
+@pytest.mark.integration   # a browser
 def test_at_a_phones_width_the_rows_fit_with_no_sideways_scroll(yard):
     hub, ids = yard
     with opened(hub, f"/records/{ids['Harbour']}?open={ids['Shelf']}", window=(390, 800)) as d:

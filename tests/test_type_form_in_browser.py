@@ -3,6 +3,7 @@ kind, with a list of people, is made without its text, approved, and its records
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import pytest
 import contextlib
 import json
 import threading
@@ -14,6 +15,8 @@ from dmstree import target
 from nova.places import moves_by_place
 from nova.web.server import App, make_handler
 from test_workflow_editor_in_browser import Driven
+
+pytestmark = pytest.mark.integration   # a browser
 
 
 class Page(Driven):

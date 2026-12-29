@@ -253,6 +253,7 @@ return {page: document.documentElement.scrollWidth,
 """
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [390, 1280])
 def test_the_marks_are_words_that_read_and_fit(school, width):  # noqa: F811
     hub, _ = school

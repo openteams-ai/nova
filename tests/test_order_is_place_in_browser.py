@@ -16,6 +16,8 @@ from test_change_in_place_in_browser import sideways
 from test_workflow_editor_in_browser import ALT, Driven
 from yardspace import basins, make
 
+pytestmark = pytest.mark.integration   # a browser
+
 SIZES = [(1280, 900), (390, 844)]
 CRATE = {"id": "Pallet", "label": "Pallet", "key": "PLT", "scheme": "yardwork", "title": "{name}", "field": [{"name": "name", "required": True}]}
 PARCEL = {"id": "Parcel", "label": "Parcel", "key": "PCL", "scheme": "yardwork", "title": "{name}", "owner": ["Basin"],

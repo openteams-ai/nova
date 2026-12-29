@@ -141,6 +141,7 @@ def test_a_calendar_of_no_date_is_refused(yard, widget, words):
 
 
 # ------------------------------------------------------------------------------------------ in a browser
+@pytest.mark.integration   # a browser
 def test_a_calendar_put_on_a_view_takes_the_types_first_date_and_reads_as_a_list_on_a_phone(yard):
     """In the view editor the date follows the type; a month drawn narrow hides the days that hold nothing."""
     hub, ids = yard

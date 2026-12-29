@@ -62,6 +62,7 @@ def test_the_named_fixture_keeps_its_field_names():
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_collabora_opens_the_blank_and_makes_a_pdf():
     from nova import filetext

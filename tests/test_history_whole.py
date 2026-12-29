@@ -132,6 +132,7 @@ OPENED = """(() => {
 })()"""
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [1440, 390])
 def test_the_whole_value_opens_in_its_place_and_is_copied_with_its_lines_on_a_wide_and_a_narrow_screen(width):
     script = assets.JS.replace("</script", "<\\/script")   # the app's own: it stacks each row on a narrow screen

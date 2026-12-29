@@ -2,6 +2,7 @@
 the sidebar, and the state kept per browser the way the widths are, applied before first paint. The navigator hides to a thin
 strip; the sidebar collapses to the rail of icons (and widens again), never to an empty strip."""
 
+import pytest
 import json
 import re
 
@@ -10,6 +11,8 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture the
 from chrome_helper import find_chrome as _chrome
 from test_page_editor import _run_in_chrome
 from nova.web import assets
+
+pytestmark = pytest.mark.integration   # a browser
 
 
 def _buttons(page):

@@ -12,6 +12,8 @@ from nova.hub import Hub
 from test_seed import SECRET_TWO, seeded  # noqa: F401
 from oldhub import pinned
 
+pytestmark = pytest.mark.integration   # docker
+
 QUERY = "authSource=admin&replicaSet=rs0&directConnection=true"
 
 

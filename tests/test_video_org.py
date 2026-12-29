@@ -47,6 +47,7 @@ def _hub(tmp_path, **k):
                         model="standin", owner="Ana Ng", owner_id="ana-ng", log=lambda *_: None, **k)
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_init_makes_the_organization_with_its_owner_and_the_overlay_s_agent(tmp_path):
     hub = _hub(tmp_path)
     try:
@@ -58,6 +59,7 @@ def test_init_makes_the_organization_with_its_owner_and_the_overlay_s_agent(tmp_
         hub.stop()
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_init_stops_when_the_owner_id_is_not_the_directions(tmp_path):
     hub = _hub(tmp_path)
     hub.owner_id = "someone-else"

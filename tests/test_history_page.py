@@ -499,6 +499,7 @@ def _measured(page: str, script: str, window) -> dict:
     return chrome_json(doc=doc, window=window)
 
 
+@pytest.mark.integration   # a browser
 def test_a_date_is_on_one_line_beside_long_names_and_values_in_a_narrow_column(yard):
     """The width the table has at 1440 px beside the document tree: a date used to break at each of its dashes."""
     long = "The crane is inspected before each lift: the hook and its latch, the wire rope over its whole length, and the brake"
@@ -518,6 +519,7 @@ def test_a_date_is_on_one_line_beside_long_names_and_values_in_a_narrow_column(y
     assert got["beside"] and abs(got["top"]) <= 4 and got["after"], got   # the avatar by the first line of a long name, the badge after its last word
 
 
+@pytest.mark.integration   # a browser
 def test_a_cell_with_nothing_to_say_takes_no_line_on_a_narrow_screen(yard):
     body = render(yard, row_(kind="created", change="Created", before="—", after="—"))
     page = f'<table class="history-table stacked">{body}</table>'
@@ -526,6 +528,7 @@ def test_a_cell_with_nothing_to_say_takes_no_line_on_a_narrow_screen(yard):
     assert _measured(page, script, (1440, 800)) == [False] * 5
 
 
+@pytest.mark.integration   # a browser
 def test_a_forms_button_stands_on_the_line_of_its_fields_and_each_part_apart_from_the_one_above(yard, web):
     hub = yard
     ref = made(hub)

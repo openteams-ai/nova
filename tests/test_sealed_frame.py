@@ -100,6 +100,7 @@ def page(shared):
 
 # ------------------------------------------------------------------------------------------------ the ways out
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("without, out", [
     ((), set()),
     (("sweep", "connections"), set()),            # each wall holds alone: the policy,
@@ -118,6 +119,7 @@ def test_the_code_reaches_nobody(without, out):
         assert world.left(chrome) == out
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("without, out", [
     ((), set()),
     (("connections",), {"webrtc"}),
@@ -139,6 +141,7 @@ def test_the_frames_own_document_reaches_nobody(without, out):
         assert left == out
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("way, script, guards", [
     ("frame", "location.href = U;", ("connections", "page")),
     ("download", "add('a', {href: U, download: 'x'}).click();", ("connections", "page")),  # of another site's file: it goes there
@@ -157,6 +160,7 @@ def test_neither_the_frame_nor_the_page_goes_to_another_address(way, script, gua
         assert world.left(chrome) == set()
 
 
+@pytest.mark.integration   # a browser
 def test_a_page_ends_a_frame_that_tries_to_go_elsewhere():
     """In a browser that knows no ``Connection-Allowlist`` it is the page's policy that stops the frame: the browser shows an
     error of its own there, and the page sees the frame load a second time."""
@@ -167,6 +171,7 @@ def test_a_page_ends_a_frame_that_tries_to_go_elsewhere():
         assert world.asked == set()
 
 
+@pytest.mark.integration   # a browser
 def test_a_source_map_the_code_names_is_not_told_to_developer_tools(page):
     """An open developer tools window fetches the address a script names for its source map."""
     chrome, tab, run = page
@@ -204,6 +209,7 @@ READS = {
 }
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("without, read", [((), set()), (("sandbox",), set(READS))], ids=["sealed", "without-sandbox"])
 def test_novas_page_cookies_and_storage_cannot_be_read(without, read):
     script = ("(async () => { const got = {};" + "".join(
@@ -316,6 +322,7 @@ def test_a_picture_is_made_only_of_the_shapes_on_the_list(page):
     assert words_in(chrome, tab) == ["=kept"]
 
 
+@pytest.mark.integration   # a browser
 def test_an_address_in_a_picture_is_not_asked_for_even_with_no_policy(monkeypatch):
     """The list of shapes is a wall of its own: it holds where the browser's policies would not."""
     tree = {"tag": "svg", "children": [{"tag": "image", "attrs": {"href": "http://image.way.test/x"}},
@@ -368,6 +375,7 @@ def test_the_frame_is_as_tall_as_its_picture_up_to_a_limit(page):
 
 # ------------------------------------------------------------------------------------------------ the limits
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("code", ["function draw() { while (true) {} }", "for (;;) {}"], ids=["in-draw", "before-draw"])
 def test_stop_ends_an_endless_loop_and_the_page_stays_usable(code):
     with sealed_page() as (_, chrome, tab, run):

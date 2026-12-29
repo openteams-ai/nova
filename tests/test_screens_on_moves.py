@@ -361,6 +361,7 @@ def opened(hub, path, who):
         httpd.server_close()
 
 
+@pytest.mark.integration   # a browser
 def test_a_required_field_on_a_second_tab_stops_the_move_and_opens_that_tab(hub):
     ref = to_checking(hub)
     with opened(hub, f"/items/{the_item(hub, ref)['id']}/answer?outcome=pass", "bo") as page:

@@ -91,6 +91,7 @@ def built(tmp_path_factory):
             hub.stop()
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_members_and_groups_exist_and_each_themes_is_set(built):
     hub, *_ = built
     got = _run(hub, SHOW)
@@ -98,6 +99,7 @@ def test_members_and_groups_exist_and_each_themes_is_set(built):
     assert got["priya"][1] == "dark" and got["sam"][1] == "light" and got["ana-ng"][1] == "light"
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_each_person_signs_in_with_the_passphrase_held_in_memory(built):
     hub, words, *_ = built
     assert set(words) == {"priya", "sam"} and words["priya"] != words["sam"]
@@ -106,6 +108,7 @@ def test_each_person_signs_in_with_the_passphrase_held_in_memory(built):
         assert _run(hub, SIGN_IN, json.dumps([who, w + "x"])) is False
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_no_passphrase_reaches_the_state_folder_the_database_the_log_stderr_or_a_child_process(built):
     # (the server is not started in this test, so hub.lines holds nothing to scan; the log the build writes is `log`)
     hub, words, log, calls = built
@@ -139,6 +142,7 @@ INBOX = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hu
          "print(json.dumps([i['title'] for i in h.engine.inbox(h.member('lee'))]))")
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_a_person_in_a_group_the_owner_does_not_reach_gets_a_passphrase_and_no_setup_notice(built):
     hub, *_ = built
     got = _run(hub, GROUP_AFTER)
@@ -148,6 +152,7 @@ def test_a_person_in_a_group_the_owner_does_not_reach_gets_a_passphrase_and_no_s
     assert not [t for t in _run(hub, INBOX) if "setup code" in t.lower()]
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_a_held_back_group_ends_approved_by_the_owner_alone(built):
     hub, *_ = built
     hub.people([{"id": "kit", "name": "Kit Roy", "groups": ["director"], "theme": None}])   # the owner asked: approved alone (#121)
@@ -163,6 +168,7 @@ RETRY = ("import sys,json\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[
          "print(json.dumps({'commits':n[0],'in':bool(h.sign_in('sam','three-fresh-words-here'))}))")
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_hubctl_runs_a_passphrase_again_when_the_database_loses_the_transaction_once(built):
     hub, *_ = built
     got = subprocess.run([hub.python, "-c", RETRY, str(hub.state), str(Path(H.__file__).parent)], env=hub.env,
@@ -182,6 +188,7 @@ ACK = ("import sys,json\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[2]
        "print(json.dumps({'commits':n[0],'left':len([i for i in h.engine.inbox(m) if i['id']==ids[0] and i['status'] in ('open','claimed')])}))")
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_hubctl_acknowledges_a_notice_again_when_the_database_loses_the_transaction_once(built):
     hub, *_ = built
     # the script gives sam a notice (the owner issuing a setup code sends one), then acknowledges it
@@ -197,6 +204,7 @@ SEEDED = ("import sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Pa
           "h.set_preferences(h.member('rae'),{'theme':'dark'});print('true')")
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_a_person_already_stored_as_dark_comes_out_light_under_the_directions_theme(built):
     hub, *_ = built
     _run(hub, SEEDED)

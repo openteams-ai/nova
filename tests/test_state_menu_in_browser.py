@@ -2,6 +2,7 @@
 Chrome over the running app: with the mouse, the keys and a finger, one that asks for something, and one refused.
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
+import pytest
 import contextlib
 import json
 import threading
@@ -12,6 +13,8 @@ from nova.web.server import App, make_handler
 from test_change_in_place_in_browser import sideways
 from test_state_menu import SAID, _repair, _state, hub  # noqa: F401 - hub is a fixture
 from test_workflow_editor_in_browser import Driven
+
+pytestmark = pytest.mark.integration   # a browser
 
 VIEW = {"id": "yard", "title": "Yard", "widget": [
     {**SAID, "kind": "table", "title": "Repairs", "where": "record.status != 'mended'"},

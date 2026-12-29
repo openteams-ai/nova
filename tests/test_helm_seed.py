@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 CHART = Path(__file__).resolve().parent.parent / "deploy" / "helm" / "nova"
-pytestmark = pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")
+pytestmark = [pytest.mark.integration,   # helm
+              pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")]
 
 
 def render(*values) -> tuple[int, str]:

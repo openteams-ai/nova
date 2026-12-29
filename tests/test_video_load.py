@@ -102,6 +102,7 @@ def test_running_the_template_loader_twice_changes_nothing(organization):
     assert counts(organization) == before
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_the_load_step_files_the_fixture_documents_in_the_named_space(organization):
     plan = loading.plan(DIRECTIONS, rehearse=True)
     env = {**os.environ, "NOVA_STATE": str(organization)}
@@ -225,6 +226,7 @@ def run_typed(state, *values, extra=()):
                                             *[x for v in values for x in ("--value", v)], *extra])
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_records_are_made_once_and_one_site_is_part_of_the_other(organization):
     make_lea(organization)
     for _ in range(2):   # the second load changes nothing
@@ -237,6 +239,7 @@ def test_records_are_made_once_and_one_site_is_part_of_the_other(organization):
     assert got["North Ridge"]["identifier"] == "NR"
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_a_record_the_organization_already_has_is_left_alone(organization):
     make_lea(organization)
     hub = Hub(organization)
@@ -245,6 +248,7 @@ def test_a_record_the_organization_already_has_is_left_alone(organization):
     assert len(sites(organization)) == 1
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_a_record_value_that_names_no_record_stops_the_load_in_words(organization):
     make_lea(organization)
     p = hubctl_load(organization, {"records": RECORDS[1:]})   # the ridge before the camp it is part of
@@ -252,6 +256,7 @@ def test_a_record_value_that_names_no_record_stops_the_load_in_words(organizatio
     assert sites(organization) == {}
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_the_template_loader_makes_a_typed_template_with_its_values(typed):
     make_lea(typed)
     assert hubctl_load(typed, {"records": RECORDS}).returncode == 0
@@ -329,6 +334,7 @@ def holds(hub) -> dict:
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_a_setup_kept_as_a_seed_gives_the_same_people_documents_and_template(tmp_path):
     from pipeline import seedcache
     plan = loading.plan(SETUP, rehearse=True)
@@ -375,6 +381,7 @@ def test_a_kept_setup_fits_only_what_it_was_made_from_and_never_stays_in_a_repos
     assert cut.found() is None
 
 
+@pytest.mark.integration   # a process of its own on the database
 def test_the_page_verb_changes_the_stand_in_page_and_lets_the_next_tick_read_it(organization):
     # the clock reads watched pages at most every 15 minutes, and a scene reads one twice within a minute (its baseline, its change)
     import threading

@@ -77,6 +77,7 @@ def test_an_organization_with_such_a_workflow_is_not_set_up(tmp_path, monkeypatc
 
 
 # --------------------------------------------------------------------------------------------------------------- the editor
+@pytest.mark.integration   # a browser
 def test_removing_a_start_field_takes_it_from_what_every_work_reads(hub):
     with editing(hub) as page:
         page.until(READY)

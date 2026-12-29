@@ -1,6 +1,7 @@
 """An ``@id`` in a page's text: drawn as the member's name when the page is read, offered from a list while it is typed,
 and kept as ``@id`` in the stored text (what reads the table, such as a batch's accept, still finds the id)."""
 
+import pytest
 import json
 import re
 
@@ -56,6 +57,7 @@ def test_the_page_editor_carries_the_hook_for_the_at_list(notes):
     assert "sam" in [m["id"] for m in got]
 
 
+@pytest.mark.integration   # a browser
 def test_typing_at_in_the_page_editor_opens_the_list_of_people():
     script = """
     const area = document.createElement("textarea");

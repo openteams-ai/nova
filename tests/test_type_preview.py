@@ -296,6 +296,7 @@ return {page: document.documentElement.scrollWidth,
 """
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [390, 1280])
 def test_the_preview_s_disabled_controls_read_and_fit(school, width):
     """Drawn with Nova's own style sheet: nothing dimmed, 4.5:1, and nothing wider than a phone."""

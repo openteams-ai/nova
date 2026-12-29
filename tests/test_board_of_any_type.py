@@ -171,6 +171,7 @@ def test_a_chip_narrows_every_column(yard):
 
 
 # ------------------------------------------------------------------------------------------ in a browser
+@pytest.mark.integration   # a browser
 def test_a_drop_on_a_column_makes_the_cards_own_move_into_it(yard):
     """Two cards dropped on Done: a chore posts its move to done, a fault opens the screen its move to closed asks on."""
     hub, ids = yard

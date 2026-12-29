@@ -12,6 +12,8 @@ from nova.web.server import App
 from test_subjectless_overlay import firm as no_subject  # noqa: F401 - an organization with no main record type
 from test_workflow_editor_in_browser import FOCUS, READY, editing, model, pick, seen, tab_to
 
+pytestmark = pytest.mark.integration   # a browser
+
 BUTTON = "#wf-status .ed-go"
 
 

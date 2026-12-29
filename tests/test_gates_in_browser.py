@@ -12,6 +12,8 @@ from test_gates_asked import a_job, do, stored, the_item, use
 from test_pick_box import opened, rows
 from test_workflow_editor_in_browser import FOCUS, READY, Driven, editing, model, pick
 
+pytestmark = pytest.mark.integration   # a browser
+
 BOX = "#wf-panel [data-k~=gates]"
 ADD = BOX + " > .pick"
 EDIT = "/workflows/yard-job/edit"

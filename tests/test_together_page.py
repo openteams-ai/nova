@@ -254,6 +254,7 @@ READ = SCRIPT + """
 """
 
 
+@pytest.mark.integration   # a browser
 def test_the_page_fits_a_phone(hub):
     got = served(hub, f"/define/together/{proposed(hub)}", READ, 390, 844, who="amara")
     assert got.get("error") is None, got.get("error")

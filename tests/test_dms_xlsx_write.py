@@ -100,6 +100,7 @@ def test_values_are_texts_numbers_or_yes_and_no_and_a_sheet_name_is_one_excel_ta
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_a_real_collabora_keeps_the_rows_the_drop_down_and_the_hidden_sheet(lib, monkeypatch):
     for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL"):

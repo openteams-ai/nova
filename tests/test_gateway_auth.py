@@ -507,6 +507,7 @@ helm = pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installe
 ON = ("gatewaySignIn.enabled=true", f"gatewaySignIn.issuer={ISS}", f"gatewaySignIn.client={CLIENT}")
 
 
+@pytest.mark.integration   # helm
 @helm
 def test_the_chart_leaves_it_off_and_one_switch_gives_nova_settings_it_starts_with():
     off, on = _parts(_chart()), _parts(_chart(*ON, "gatewaySignIn.owner=sarah.martin",
@@ -517,6 +518,7 @@ def test_the_chart_leaves_it_off_and_one_switch_gives_nova_settings_it_starts_wi
     gateway.check_start(env)
 
 
+@pytest.mark.integration   # helm
 @helm
 @pytest.mark.parametrize("values, says", [
     (ON[:2], "gatewaySignIn.client"),

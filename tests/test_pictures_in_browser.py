@@ -16,6 +16,8 @@ from test_pictures import CODE, Plans
 from test_sealed_frame import press
 from yard_world import at
 
+pytestmark = pytest.mark.integration   # a browser
+
 UNTIL = "const until = (f) => new Promise((go) => { const look = () => { const v = f(); v ? go(v) : setTimeout(look, 5); }; look(); });"
 
 

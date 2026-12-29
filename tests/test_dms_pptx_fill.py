@@ -267,6 +267,7 @@ def test_a_template_type_becomes_the_presentation_it_makes_and_nothing_else_chan
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_a_real_collabora_opens_the_filled_presentation_and_makes_a_pdf_with_the_values_in_it(lib, monkeypatch):
     for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL"):

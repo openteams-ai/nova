@@ -473,6 +473,7 @@ def test_a_history_chart_counts_the_changes_it_reads_of_what_the_member_reaches_
 
 
 # ---------------------------------------------------------------------------------------- the plan of a query
+@pytest.mark.integration   # MongoDB's own plan for a query
 def test_a_list_of_a_member_is_read_by_the_index_on_scope_and_time(hub):
     """Plan rule 15: the query a list is made of is answered by the index on (scope, updated_at): one read of each scope
     the member is in, merged in the order of time, and not a walk down every record of the type and a filter. Shown

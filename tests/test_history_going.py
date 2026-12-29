@@ -231,6 +231,7 @@ def test_the_list_alone_is_refused_as_its_page_is(hub, server):  # noqa: F811
     assert _get_with(server, f"/records/{ref}/changes", token(hub, "jo"), {"If-None-Match": had})[0] == 403
 
 
+@pytest.mark.integration   # a browser
 def test_the_row_goes_and_the_change_comes_without_a_reload(asked, server):  # noqa: F811
     """The page's script, in headless Chrome, over the record's own page: ``fetch`` answers as the server did while the agent
     took the work and when it was done. A difference the reader opened stays open, and only that one."""

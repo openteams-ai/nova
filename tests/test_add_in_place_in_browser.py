@@ -17,6 +17,8 @@ from test_change_in_place_in_browser import sideways
 from test_workflow_editor_in_browser import Driven
 from yardspace import basins
 
+pytestmark = pytest.mark.integration   # a browser
+
 PAGE = [
     {"kind": "list", "type": "Errand", "title": "Errands", "where": "record.owned_by under of", "order": "rank", "add": "Errand"},
     {"kind": "board", "type": "Errand", "title": "How far", "where": "record.owned_by under of", "group_by": "status", "add": "Errand"},

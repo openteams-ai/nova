@@ -36,6 +36,7 @@ def _shape(db):
             for c in db.list_collection_names()}
 
 
+@pytest.mark.integration   # MongoDB's own indexes
 def test_the_indexes_are_the_ones_nova_makes_and_each_is_asked_for_once(name, commands):
     conftest.ENSURE(SimpleNamespace(db=_db(name)), INDEXES)  # Nova's own way
     wanted = _shape(_db(name))
@@ -48,6 +49,7 @@ def test_the_indexes_are_the_ones_nova_makes_and_each_is_asked_for_once(name, co
     assert commands == []
 
 
+@pytest.mark.integration   # MongoDB's own indexes
 def test_an_open_through_another_address_asks_for_every_index_itself(name, commands):
     """An address names a database user, and MongoDB may refuse one what it let another do."""
     _index(_db(name), _nova())
@@ -56,6 +58,7 @@ def test_an_open_through_another_address_asks_for_every_index_itself(name, comma
     assert sorted(commands) == sorted(INDEXES)
 
 
+@pytest.mark.integration   # MongoDB's own indexes
 def test_a_collection_dropped_and_made_again_gets_its_indexes_again(name, commands):
     db = _db(name)
     _index(db, _nova())

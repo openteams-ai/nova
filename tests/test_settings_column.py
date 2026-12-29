@@ -11,6 +11,8 @@ import pytest
 from chrome_helper import chrome_tab
 from nova.web.server import App, make_handler
 
+pytestmark = pytest.mark.integration   # a browser
+
 PAGES = ["/settings", "/settings/organization", "/team", "/modules", "/workflows", "/define/types", "/define/types/Customer",
          "/define/structure", "/settings/data-location", "/settings/connections", "/track", "/settings/access", "/outbox"]
 OVER = "document.documentElement.scrollWidth - document.documentElement.clientWidth"

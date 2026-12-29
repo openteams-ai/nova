@@ -37,6 +37,7 @@ def shapes(chrome, tab, tag: str) -> list[dict]:
     return [dict(zip(n["attributes"][::2], n["attributes"][1::2])) for n in inside(chrome, tab) if n["nodeName"] == tag]
 
 
+@pytest.mark.integration   # a browser
 def test_d3_draws_and_what_it_draws_opens_its_row(page):
     chrome, tab, run = page
     code = """function draw({rows, rowOf}) {

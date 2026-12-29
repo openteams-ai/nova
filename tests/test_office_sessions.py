@@ -20,6 +20,8 @@ import coedit_host as H
 from test_dms_control import dms  # noqa: F401 - a fixture
 from test_review_comments import DOCX, Review
 
+pytestmark = pytest.mark.integration   # a real Collabora
+
 WRITER, READER = "rana", "jo"
 # a drop-down of Word's old form fields, which Collabora lets a view choose in without typing: "Spade" is chosen
 DROP_DOWN = ('<w:p><w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="Tool"/><w:enabled/><w:ddList><w:result w:val="0"/>'

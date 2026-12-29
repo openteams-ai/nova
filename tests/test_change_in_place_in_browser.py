@@ -3,6 +3,7 @@ running app with the browser's own keys, mouse and finger, at a desktop's width 
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import pytest
 import contextlib
 import json
 import threading
@@ -14,6 +15,8 @@ from nova.web.server import App, make_handler
 from test_change_in_place import COLUMNS, _chore, _read, chores  # noqa: F401 - chores is a fixture
 from test_manual_order import _versions
 from test_workflow_editor_in_browser import Driven
+
+pytestmark = pytest.mark.integration   # a browser
 
 DUE_LATE = "record.due == null or record.due < '2026-06-01'"
 VIEW = {"id": "chores", "title": "Chores", "widget": [

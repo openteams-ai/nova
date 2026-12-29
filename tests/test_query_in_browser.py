@@ -4,8 +4,11 @@ none picked searches, Shift and Enter starts a line, and a query that could not 
 form beside it puts what it says in the box. The server is a stand-in for the two addresses the script asks.
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
+import pytest
 from chrome_helper import NO_FRAMES_JS, after_load, app_css, chrome_json
 from nova.web import assets
+
+pytestmark = pytest.mark.integration   # a browser
 
 PAGE = """<!doctype html><meta charset=utf-8><style>%s</style><body><main>
 <form class="q-form" action="/search/advanced" method="get"><label for="q-text">Query</label>

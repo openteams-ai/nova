@@ -226,6 +226,7 @@ FILLS = [  # (tag, value, title, the field's index in document order)
 ]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_each_kind_of_field_is_filled_in_black_and_nothing_else_changes(plan):
     """Every blank holds the same mark, so the right one is found by where it is. Undo: take ``nth`` as 1 in
     ``_select_blank``, or leave out the ``.uno:Color`` in ``_write_blank``, and this fails."""
@@ -251,6 +252,7 @@ def test_each_kind_of_field_is_filled_in_black_and_nothing_else_changes(plan):
     assert [e["data"]["version"] for e in events(hub, "coedit.saved")] == list(range(2, len(FILLS) + 2))
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_drop_down_takes_only_one_of_its_choices(plan):
     """Collabora takes any words in a list, so Nova checks. Undo: drop the ``blank.value not in blank.choices`` test (and
     the one on the control's ``items``) in ``_write_blank`` and this fails."""
@@ -271,6 +273,7 @@ def test_a_drop_down_takes_only_one_of_its_choices(plan):
 NOT_BLANK = "not blank: the field does not hold the mark alone"
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_field_that_is_not_blank_is_left_alone(plan):
     """A field a person has written in, saved or still unsaved in their open session. Undo: drop the ``!= blank.mark`` test in
     ``_write_blank`` and this fails."""
@@ -290,6 +293,7 @@ def test_a_field_that_is_not_blank_is_left_alone(plan):
     assert not events(hub, "coedit.saved")
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_field_that_cannot_be_named_is_not_filled_and_said_why(plan):
     """No such tag, another title. Undo: drop the title test in ``_write_blank`` and this fails."""
     hub, w, host, ref, row = plan
@@ -301,6 +305,7 @@ def test_a_field_that_cannot_be_named_is_not_filled_and_said_why(plan):
     assert [e["data"]["applied"] for e in events(hub, "coedit.step")] == [False, False]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_document_with_a_field_in_its_header_is_not_filled_at_all(hub):
     """The editor's process segfaults listing the fields of such a file once it has saved it, so nothing is joined, for the
     header's field or a body's. Undo: drop the header and footer test in ``fill_blank`` and this fails."""
@@ -333,6 +338,7 @@ def test_only_a_word_file_is_filled(hub, name, kind):
     assert [e["data"]["mention"] for e in events(hub, "coedit.refused")] == [row["id"]]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_an_agent_with_internet_access_fills_nothing(plan, monkeypatch):
     """It reads outside words, so it writes no document. ``Coedit.allow`` says so; Nova's other bars on such an agent stand
     behind it. Undo: drop the ``is_web_agent`` refusal in ``allow`` and the first of these fails."""
@@ -345,6 +351,7 @@ def test_an_agent_with_internet_access_fills_nothing(plan, monkeypatch):
     assert not list(w.db.find({"ref": ref})) and len(versions(hub, ref)) == 1
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("on", [True, False])
 def test_the_value_is_not_a_tracked_change_and_track_changes_are_as_they_were(plan, on):
     """Undo: run ``_write_blank`` without ``_untracked`` and the first of these fails; do not set it back in ``_untracked`` and
@@ -365,6 +372,7 @@ def test_the_value_is_not_a_tracked_change_and_track_changes_are_as_they_were(pl
         person.leave()
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_person_typing_elsewhere_at_the_same_time_keeps_their_words(plan):
     """They have typed and not saved, and type on while the field is filled. Undo: compare the whole document rather than the
     fields after the write and this fails."""
@@ -403,6 +411,7 @@ class Altering(ce.CoolSocket):
         return at
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.parametrize("typed_after", [False, True])
 def test_a_value_that_reads_back_different_is_taken_back(plan, typed_after):
     """The mark is there again, red, and nothing is saved by the agent. When a person typed after the agent's write, the editor
@@ -434,6 +443,7 @@ def test_a_value_that_reads_back_different_is_taken_back(plan, typed_after):
     assert colours(xml, controls[4]) == [RED]
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_drop_down_is_put_back_after_a_person_has_typed(plan):
     """A list takes no typing, so its mark goes back by tag (the editor gives it no colour back that way). Undo: drop the
     ``_set_by_tag`` branch of ``_blank_again`` and this fails."""
@@ -458,6 +468,7 @@ def test_a_drop_down_is_put_back_after_a_person_has_typed(plan):
     assert controls[7].shown == MARK
 
 
+@pytest.mark.integration   # a real Collabora
 def test_a_fill_that_cannot_be_saved_is_taken_back(plan):
     """Undo: drop the ``_take_blank_back`` call in ``fill_blank`` and this fails."""
     hub, w, host, ref, row = plan

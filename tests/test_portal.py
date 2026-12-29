@@ -1102,6 +1102,7 @@ def _laid_out(page: str, width: int) -> dict:
     return chrome_json(doc=page, window=(width, 900), budget=5000, timeout=60)
 
 
+@pytest.mark.integration   # a browser
 def test_a_buttons_words_wrap_inside_it_and_never_run_out_of_both_ends(hub):
     """A portal's buttons say what they do in the organization's words, which may be a long sentence (the home page's
     "Sign in to ..." says what signing in is for). Its words wrap onto more lines inside the button, on a phone and on

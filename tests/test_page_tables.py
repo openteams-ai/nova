@@ -6,6 +6,7 @@ takes the whole width of the content (a page has no margin beside its text), and
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import pytest
 import re
 
 from nova import markup
@@ -83,6 +84,7 @@ def test_a_pages_tables_wrap_between_words_and_the_editors_title_wraps_too():
     assert 'el("input", { type: "text", class: "live-title"' not in assets.JS            # no one-line box that cuts a long title
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_a_pages_table_fits_its_column_by_taking_the_whole_width_and_keeps_every_word_whole():
     got = _measure(page(), 1440, READ)
     assert got["cells"] == len(HEAD) and got["links"][:2] == ["ABC-1", "ABC-2"], got
@@ -91,6 +93,7 @@ def test_in_a_browser_a_pages_table_fits_its_column_by_taking_the_whole_width_an
     assert got["page"] <= 1440, got
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_a_table_too_wide_even_for_the_whole_width_scrolls_and_says_so():
     head = HEAD + [f"Column {i}" for i in range(6)]
     rows = [r + [f"A longer cell {i}-{j} words" for j in range(6)] for i, r in enumerate(ROWS)]
@@ -99,6 +102,7 @@ def test_in_a_browser_a_table_too_wide_even_for_the_whole_width_scrolls_and_says
     assert got["page"] <= 1440, got
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_an_address_alone_wider_than_a_cell_breaks_at_the_cells_cap_and_other_words_stay_whole():
     got = _measure(page(rows=ROWS + [ADDRESS]), 1440, READ)
     assert got["broken"] == [], got["broken"]
@@ -141,6 +145,7 @@ return out;
 """
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_keys_and_dates_stay_on_one_line_beside_a_long_address_column():
     url = "https://topics.example/calls/doe-2027-01/c01-01/with/a/long/path/that/goes/on/and/on/0123456789"
     rows = [[f"CALL-C0{i}-01", f"Topic {i} with some ordinary words in its title", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", url, "Hypersonics"]

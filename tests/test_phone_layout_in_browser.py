@@ -5,12 +5,15 @@ whole width). The tree is measured by its own box too, on part of a view's grid 
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import pytest
 from conftest import M
 from measure_page import _measure
 from nova import views as viewmod
 from nova.web.server import App
 from test_ui_fixes import _rows_table
 from test_view_via import FOLDER, _folders, _type, _view
+
+pytestmark = pytest.mark.integration   # a browser
 
 TREE = """
 const rows = [...document.querySelectorAll('ul.tree.cols li:not(.tree-head)')].map(li => {

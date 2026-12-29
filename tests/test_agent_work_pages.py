@@ -258,6 +258,7 @@ UNTIL = ("new Promise((go)=>{const t0=Date.now(),look=()=>{if(%s||Date.now()-t0>
          ".replace(/\\s+/g,' '));else setTimeout(look,100);};look();})")
 
 
+@pytest.mark.integration   # a browser
 def test_a_thread_being_answered_waits_with_its_news_while_a_reply_is_typed_in_it(doc, served):
     hub, at = doc
     rana, agent = M(hub, "rana"), M(hub, "scribe-agent")
@@ -275,6 +276,7 @@ def test_a_thread_being_answered_waits_with_its_news_while_a_reply_is_typed_in_i
         assert run("document.querySelector('#threads .c-reply').open") is True    # what was opened stays open
 
 
+@pytest.mark.integration   # a browser
 def test_the_strip_goes_from_queued_to_done_in_an_open_page_and_what_is_typed_in_the_page_stays(asked, served):
     hub, at, _ = asked
     with chrome_tab(served(hub) + App(hub, dev=True).record_href(at), cookie=("nova_as", "amara"), window=(1280, 900)) as (_, _, run):

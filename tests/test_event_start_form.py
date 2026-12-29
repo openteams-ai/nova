@@ -100,6 +100,7 @@ EVENT = "#wf-panel [data-k=event] input"
 OFFERED = f"[...document.querySelector({json.dumps(EVENT)}).list.options].map((o) => o.value)"
 
 
+@pytest.mark.integration   # a browser
 def test_the_event_box_offers_the_events_of_the_record_it_is_about_and_takes_any_other(hub):
     with editing(hub) as page:
         page.until(READY)

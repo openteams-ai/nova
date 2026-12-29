@@ -379,6 +379,7 @@ def check_saved(got, hub, capsys):
     assert len([e for e in hub.track.list(limit=5000) if e["action"] == "organization.exported"]) == 1
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_the_button_downloads_the_file(hub, tmp_path, capsys):
     server = serving(make_handler(App(hub, dev=True)))
     try:
@@ -390,6 +391,7 @@ def test_in_a_browser_the_button_downloads_the_file(hub, tmp_path, capsys):
     check_saved(got, hub, capsys)
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_browser_under_the_tapas_prefix_the_button_downloads_the_file(hub, tapas_mode, tmp_path, capsys):
     who = tapas_person(hub, "rana")["x-tapas-id"]
     server = serving(gateway(App(hub), who))
@@ -402,6 +404,7 @@ def test_in_a_browser_under_the_tapas_prefix_the_button_downloads_the_file(hub, 
 
 
 # ------------------------------------------------------------------------------------------ as the app's own user
+@pytest.mark.integration   # docker
 def test_the_app_s_own_database_user_exports_as_a_tapas_app(tmp_path, monkeypatch, tapas_runtime, capsys):
     """MongoDB's ``readWrite`` on its own database and nothing more, on a server with auth on."""
     with auth_mongo() as server:

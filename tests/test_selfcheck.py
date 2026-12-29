@@ -75,6 +75,7 @@ def run(env, port, modules=None):
     return code, out.getvalue()
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_passes_on_a_sound_install_and_prints_the_commit(sound):
     env, port = sound
     code, text = run(env, port)
@@ -112,6 +113,7 @@ def test_an_unreachable_outside_host_is_named(sound, monkeypatch):
     assert "  outside hosts: no TLS handshake with 127.0.0.1" in text
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_a_missing_optional_key_is_a_note_not_a_failure(sound):
     env, port = sound
     del env["ANTHROPIC_API_KEY"]
@@ -171,6 +173,7 @@ def test_the_commit_comes_from_the_environment_then_the_file(tmp_path):
     assert selfcheck.commit({"NOVA_COMMIT_FILE": str(tmp_path / "none")}) == "unknown"
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_it_writes_nothing_to_the_database(sound):
     import pymongo
     env, port = sound
@@ -228,6 +231,7 @@ def gateway(app, path="/board", prefix=PREFIX, peer="10.1.2.3"):
     return app.handle("GET", path, {pfx.HEADER: prefix, pfx.PEER_HEADER: peer}, b"")
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_a_sound_tapas_install_passes_and_a_request_with_no_viewer_is_refused(live):
     hub, app, port = live
     got = named(port)
@@ -309,6 +313,7 @@ def test_without_a_token_on_disk_or_with_a_stale_one_the_checks_that_ask_the_ser
     assert gone["nova answers"].ok and gone["anchors"].ok  # what needs no status still runs
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_outside_tapas_mode_there_is_no_endpoint_and_the_checks_that_need_it_ask_nothing(server, monkeypatch, tmp_path):
     from conftest import workshop_overlay
     from nova.hub import Hub
@@ -348,6 +353,7 @@ def test_anchors_that_are_not_a_database_or_do_not_answer_are_named(live, monkey
     assert not bad.ok and "hunter2hunter2" not in bad.detail
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_no_check_writes_and_none_asks_as_a_person(live, server):
     """The self-check only reads: it writes no record, event, request or pick, and sends no ``X-Tapas-*`` header."""
     hub, app, port = live
@@ -381,6 +387,7 @@ def test_the_status_the_server_gives_the_self_check_names_no_demo_and_no_picker(
     assert code == 200 and not {"demo", "picker"} & set(json.loads(body))
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_the_checks_run_again_every_hour_with_the_same_lines(live):
     hub, app, port = live
     out = io.StringIO()
@@ -444,6 +451,7 @@ def editor():
     return [packmod.load_module("dms")]
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_collabora_in_the_pod_is_checked_for_docx_xlsx_and_pptx_viewing(sound, cool_server, editor):
     env, port = sound
     served, cport = cool_server
@@ -479,6 +487,7 @@ def test_collabora_whose_discovery_lacks_pptx_is_named_as_lacking_it(sound, cool
     assert code == 1 and "does not offer to view .xlsx and .pptx" in text
 
 
+@pytest.mark.integration   # the check opens the database by itself
 def test_without_collabora_nothing_is_said_unless_the_start_turned_it_off(sound, editor):
     env, port = sound
     assert run(env, port, editor)[1] == "nova selfcheck: passed (commit abc123def456)\n"

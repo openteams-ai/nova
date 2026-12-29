@@ -153,6 +153,7 @@ DROP = """(() => {
 })()"""
 
 
+@pytest.mark.integration   # a browser
 def test_a_drag_says_what_it_adds_or_ends_before_it_is_proposed(yard):
     """In a browser: the words a drop asks with, and what its form sends; what a type says below itself stays clear of the
     drawing beside it."""

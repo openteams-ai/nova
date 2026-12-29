@@ -53,6 +53,7 @@ def _measured(width: int) -> list[dict]:
     return chrome_json(doc=doc, window=(1000, 1600), budget=4000, timeout=60)
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [340, 480])
 def test_a_title_ends_before_the_buttons_its_row_shows_on_hover(width):
     rows = _measured(width)
@@ -66,6 +67,7 @@ def test_a_title_ends_before_the_buttons_its_row_shows_on_hover(width):
     assert plain["name"] > moved["name"] + 60   # a row with no buttons keeps its whole width for the title
 
 
+@pytest.mark.integration   # a browser
 def test_in_a_very_narrow_column_the_title_comes_before_the_buttons_that_move_a_row():
     """Too narrow for both: the pointer is offered the "+" alone, and the title gets the room of the others."""
     for r in _measured(200):
@@ -99,6 +101,7 @@ def _deep(levels: int, nav: bool) -> str:
     return f'<div class="otree{" ot-nav" if nav else ""}"><ul class="ot-list ot-top">{inner}</ul></div>'
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width, nav, window", [(340, True, 1280), (366, False, 390)], ids=["the column", "the outline on a phone"])
 def test_a_title_of_forty_letters_is_read_whole_at_every_level_down_to_the_seventh(width, nav, window):
     doc = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><style>{app_css()}</style><body style='margin:0'>"

@@ -184,6 +184,7 @@ def test_a_file_that_is_not_a_word_document_is_refused_in_words(ww):
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 
+@pytest.mark.integration   # a real Collabora
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_the_note_survives_a_round_trip_through_collabora(ww):
     from dmslib import collabora

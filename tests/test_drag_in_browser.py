@@ -110,6 +110,7 @@ def _crated(hub):
 LIST = {"kind": "list", "type": "Parcel", "columns": ["name"], "order": "rank", "sections": "crate", "limit": 50}
 
 
+@pytest.mark.integration   # a browser
 def test_a_row_dropped_between_two_others_is_placed_between_them_in_one_version(hub, server):
     north, south, (a, b, c, d, e) = _crated(hub)
     amara = M(hub, "amara")
@@ -136,6 +137,7 @@ def test_a_row_dropped_between_two_others_is_placed_between_them_in_one_version(
     assert [(x["action"], x["subject"]) for x in _writes(hub, seq)] == [("record.updated", d)]
 
 
+@pytest.mark.integration   # a browser
 def test_a_row_dropped_in_another_section_sets_its_field_with_its_place_in_one_version(hub, server):
     north, south, (a, b, c, d, e) = _crated(hub)
     amara = M(hub, "amara")
@@ -193,6 +195,7 @@ BOARD = {"kind": "board", "type": "Job", "group_by": "status", "columns": ["titl
 COLUMNS = [{"label": "To do", "states": ["todo"], "wip": 3}, {"label": "Under way", "states": ["doing", "done"]}]
 
 
+@pytest.mark.integration   # a browser
 def test_a_card_dragged_to_another_column_of_its_row_moves_and_to_another_row_does_not(jobs):
     hub, made = jobs
     amara = M(hub, "amara")
@@ -229,6 +232,7 @@ def test_a_card_dragged_to_another_column_of_its_row_moves_and_to_another_row_do
     assert hub.records.read(*made["two"].split("/"))["status"] == "todo"
 
 
+@pytest.mark.integration   # a browser
 def test_the_manual_order_script_places_a_card_within_its_column_of_its_row(jobs):
     hub, made = jobs
     amara = M(hub, "amara")

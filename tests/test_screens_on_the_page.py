@@ -114,6 +114,7 @@ def test_a_tab_with_nothing_filled_in_says_so_to_whoever_can_fill_it_in_and_is_n
     assert [t[0] for t in tabs(page(hub, server, ref))][:2] == ["details", "screen-when-how-long"]
 
 
+@pytest.mark.integration   # a browser
 def test_by_keyboard_and_with_no_sideways_scroll_on_a_phone(hub):
     ref = a_job(hub, due="2027-03-01")
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))   # (dev: the cookie says who)

@@ -78,6 +78,7 @@ def _unread_type(monkeypatch):
     monkeypatch.setattr(App, "_may_read", lambda self, me, rtype: False)
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [1440, 390])
 def test_a_run_s_page_draws_its_steps_as_cards_with_links_and_the_current_one_in_view(hub, monkeypatch, width):
     run, _ = _visit(hub, upto="in-progress")
@@ -103,6 +104,7 @@ def test_a_run_s_page_draws_its_steps_as_cards_with_links_and_the_current_one_in
     assert got["draggable"] is False and got["afterDrag"] is False and got["afterClick"] == [True]
 
 
+@pytest.mark.integration   # a browser
 def test_a_step_a_member_may_not_see_is_drawn_without_its_title_condition_or_state(hub, monkeypatch):
     run = run_of(hub, "workshop-reading-review")
     wf = hub.workflow(run["workflow_id"], run["version"])[0]
@@ -173,6 +175,7 @@ DIALOG = OPEN + """run(async () => {
 });"""
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_the_map_in_its_dialog_loads_the_graph_when_opened_and_shows_where_the_record_is(hub, width, height):
     _, ref = _visit(hub)
@@ -196,6 +199,7 @@ def test_the_map_in_its_dialog_loads_the_graph_when_opened_and_shows_where_the_r
     assert got["reopened"] == [1, 1] and got["gone"] == [False, 0, None]
 
 
+@pytest.mark.integration   # a browser
 def test_the_graph_s_script_and_a_card_s_link_are_under_the_app_s_prefix(hub, monkeypatch):
     """A Tapas app is served under a path: the addresses the page's script loads from and links to have it in front."""
     run, ref = _visit(hub, upto="in-progress")
@@ -216,6 +220,7 @@ def test_the_graph_s_script_and_a_card_s_link_are_under_the_app_s_prefix(hub, mo
     assert got["links"] and all(h.startswith("/u/x/items/") for h in got["links"])
 
 
+@pytest.mark.integration   # a browser
 def test_a_graph_that_does_not_arrive_is_said_so_and_leaves_no_key_to_nothing(hub):
     _, ref = _visit(hub)
     got = live(hub, App(hub, dev=True).record_href(ref), OPEN + """run(async () => {
@@ -248,6 +253,7 @@ WALK = """
 """
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_a_keyboard_walk_of_the_map_has_every_stop_on_the_screen(hub, width, height):
     _, ref = _visit(hub)
@@ -261,6 +267,7 @@ def test_a_keyboard_walk_of_the_map_has_every_stop_on_the_screen(hub, width, hei
     assert not [s for s in got["walk"] if not s["on"]], [s["name"] for s in got["walk"] if not s["on"]]
 
 
+@pytest.mark.integration   # a browser
 def test_the_map_s_own_page_draws_it_too_and_says_it_without_scripts(hub):
     _, ref = _visit(hub)
     path = App(hub, dev=True).record_href(ref) + "/workflow"
@@ -325,6 +332,7 @@ def test_a_wire_from_no_step_is_not_drawn():
     assert step_wires(steps) == {"a": [], "b": ["a"], "c": ["b"]}
 
 
+@pytest.mark.integration   # a browser
 def test_no_installed_type_s_map_draws_one_box_on_another(hub):
     """In every state: the current box is taller, so each state of each type is a drawing of its own."""
     app = App(hub, dev=False)
@@ -347,6 +355,7 @@ def test_no_installed_type_s_map_draws_one_box_on_another(hub):
     assert got == {"over": [], "drawn": len(maps)}
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [1000, 360])
 def test_the_first_view_shows_the_current_box_however_far_along_it_is(width):
     """The component on its own: a long graph opens where its current box is, not at its start."""
@@ -375,6 +384,7 @@ def test_the_first_view_shows_the_current_box_however_far_along_it_is(width):
     assert got["num"][:2] == ["1", "Went, step 1"] and got["trail"]
 
 
+@pytest.mark.integration   # a browser
 def test_the_overview_never_lies_on_the_current_box():
     """A current box low in the first column would sit under the overview, bottom left: the view is moved up."""
     from test_nodegraph_in_browser import played

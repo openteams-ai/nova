@@ -1212,6 +1212,7 @@ def test_a_save_that_changes_the_file_moves_the_stamp_the_open_page_watches_and_
     assert code != 200
 
 
+@pytest.mark.integration   # a browser
 def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_frame_alone(docs, mock_cool, monkeypatch):
     """The page script, in headless Chrome, over the record's own page before and after a save: ``fetch`` answers as
     the server did."""

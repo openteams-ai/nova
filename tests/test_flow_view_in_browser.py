@@ -189,6 +189,7 @@ def served(hub, path, script, width, height, *, who="lee", graph=True):
     return _run(page.replace("</body>", out), width, height, path)
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_under_the_graph(firm, width, height):  # noqa: F811
     got = served(firm, "/workflows/flows-trip", BREAKDOWN, width, height)
@@ -235,6 +236,7 @@ def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_under_the_gr
     assert not st["beside"] and lay["panelTop"] >= lay["canvasBottom"] - 1
 
 
+@pytest.mark.integration   # a browser
 def test_a_way_out_taken_with_no_click_is_dotted_and_says_auto_and_a_decision_says_who_signs(firm):  # noqa: F811
     got = served(firm, "/workflows/dms-document", DMS, 1440, 900)
     assert got.get("error") is None, got.get("error")
@@ -251,6 +253,7 @@ def test_a_way_out_taken_with_no_click_is_dotted_and_says_auto_and_a_decision_sa
     assert got["gate"]["ways"] and "Approve" in got["gate"]["ways"][0]
 
 
+@pytest.mark.integration   # a browser
 def test_the_proposed_version_is_drawn_the_same_and_opens_its_details(firm):  # noqa: F811
     source = firm.workflow("flows-trip")[1]["source"].replace("Put the drafted legs on the trip",
                                                                       "Put the drafted rows on the trip")
@@ -320,6 +323,7 @@ def assert_the_drawing_is_clean(got):
     assert not got["spilt"], [got["words"][b] for b in got["spilt"]]
 
 
+@pytest.mark.integration   # a browser
 def test_no_arrow_of_the_trip_workflow_runs_through_a_box_and_the_way_back_goes_round_the_automations(firm):  # noqa: F811
     """"Draft again" goes back to Drafting legs from an automation beside "Make a leg for each row": a line through
     that box read as if making the legs sent the trip back to drafting. A way back runs along a lane of its own under
@@ -342,6 +346,7 @@ def drawn_clear_with_its_ways_back(hub, workflow, who, missing):
     assert sum(ln["to"] == f"s:{missing}" and ln["from"].startswith("a:") for ln in got["lines"]) >= 3  # its ways back
 
 
+@pytest.mark.integration   # a browser
 def test_a_large_workflow_s_many_automations_and_ways_back_are_drawn_clear_of_each_other(monkeypatch):
     drawn_clear_with_its_ways_back(station.org(monkeypatch), "station-permit", "sophie", "form-missing")
 
@@ -372,6 +377,7 @@ def every_stop_is_reached_on_a_phone(hub, workflow, who):
     assert got["stops"] > 60 and not got["lost"], got["lost"]
 
 
+@pytest.mark.integration   # a browser
 def test_every_stop_of_a_large_workflow_is_on_a_phone_s_screen_when_the_keyboard_reaches_it(monkeypatch):
     every_stop_is_reached_on_a_phone(station.org(monkeypatch), "station-permit", "sophie")
 
@@ -388,6 +394,7 @@ NO_GRAPH = SCRIPT + """
 """
 
 
+@pytest.mark.integration   # a browser
 def test_a_graph_whose_script_did_not_arrive_says_so_in_plain_words(firm):  # noqa: F811
     got = served(firm, "/workflows/flows-trip", NO_GRAPH, 1440, 900, graph=False)
     assert got.get("error") is None, got.get("error")
@@ -418,6 +425,7 @@ MOVED = SCRIPT + """
 """
 
 
+@pytest.mark.integration   # a browser
 def test_a_stage_dragged_on_the_page_is_kept_under_the_workflow_and_its_version(firm):  # noqa: F811
     got = served(firm, "/workflows/flows-trip", MOVED, 1440, 900)
     assert got.get("error") is None, got.get("error")
@@ -531,6 +539,7 @@ def opens_readable_and_whole_at_the_left(got, zoom, most):
     assert 10 <= min(c["at"][0] for c in got["cards"]) - left <= 30, "no box is cut at the left"
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width,height,zoom,most", SIZES)
 def test_dms_document_is_read_stage_by_stage_and_opens_with_no_box_cut(monkeypatch, width, height, zoom, most):
     got, flow = read(station.org(monkeypatch), "dms-document", "sophie", width, height)
@@ -561,6 +570,7 @@ def read_stage_by_stage(hub, workflow, who, width, height, zoom, most):
     return {p["pick"]: p["name"] for p in got["stops"]}
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width,height,zoom,most", SIZES)
 def test_a_large_workflow_is_read_stage_by_stage_with_every_stop_named_apart(monkeypatch, width, height, zoom, most):
     names = read_stage_by_stage(station.org(monkeypatch), "station-permit", "sophie", width, height, zoom, most)
@@ -569,6 +579,7 @@ def test_a_large_workflow_is_read_stage_by_stage_with_every_stop_named_apart(mon
     assert names["do:withdraw:withdraw-said"] == "Automation: Say why it was withdrawn, on Withdraw the application from With the surveyor"
 
 
+@pytest.mark.integration   # a browser
 def test_two_automations_that_would_go_by_one_name_are_told_apart(firm):  # noqa: F811
     source = firm.workflow("flows-trip")[1]["source"]
     assert '"Make a leg for each row"' in source
@@ -646,6 +657,7 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
 """
 
 
+@pytest.mark.integration   # a browser
 def test_an_action_s_settings_are_a_typed_form_that_writes_the_params_and_keeps_what_it_does_not_know(firm):  # noqa: F811
     got = served(firm, "/workflows/flows-trip/edit", ACTION_FORM, 1440, 900)
     assert got.get("error") is None, got.get("error")
@@ -733,6 +745,7 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
 """
 
 
+@pytest.mark.integration   # a browser
 def test_the_form_changes_no_value_it_was_not_typed_over_and_types_one_as_it_was(firm):  # noqa: F811
     got = served(firm, "/workflows/flows-trip/edit", KEEPING, 1440, 900)
     assert got.get("error") is None, got.get("error")
@@ -838,6 +851,7 @@ def editing(hub, wid):
         httpd.server_close()
 
 
+@pytest.mark.integration   # a browser
 def test_the_due_date_and_assignee_controls_write_their_keys_and_keep_what_they_do_not_offer(firm):  # noqa: F811
     with editing(firm, "flows-trip") as (_, _, run):
         got = run(DUE)
@@ -868,6 +882,7 @@ def test_the_due_date_and_assignee_controls_write_their_keys_and_keep_what_they_
 KEYS = {"Tab": 9, "Enter": 13, "ArrowDown": 40}
 
 
+@pytest.mark.integration   # a browser
 def test_a_due_date_and_an_assignee_are_set_by_keyboard_and_the_workflow_is_proposed(firm):  # noqa: F811
     had = len(firm.versions("flows-trip"))
     with editing(firm, "flows-trip") as (chrome, tab, run):

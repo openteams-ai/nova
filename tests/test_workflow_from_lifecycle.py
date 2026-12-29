@@ -204,6 +204,7 @@ def stages(page):
     return [s["id"] for s in model(page)["state"]]
 
 
+@pytest.mark.integration   # a browser
 def test_choosing_the_type_starts_from_its_states_until_the_diagram_is_changed(hub):
     in_force(hub, ("type", errand()), ("type", {k: v for k, v in errand("Note").items() if k != "lifecycle"}))
     with editing(hub, who="amara") as page:
@@ -224,6 +225,7 @@ def test_choosing_the_type_starts_from_its_states_until_the_diagram_is_changed(h
         assert stages(page) == plain
 
 
+@pytest.mark.integration   # a browser
 def test_a_diagram_that_was_changed_is_kept_and_the_button_offers_the_types_states(hub):
     in_force(hub, ("type", errand()))
     with editing(hub, who="amara") as page:
