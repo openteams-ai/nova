@@ -184,7 +184,7 @@ def act_save(engine, run, step, params, actor):
     """``sbir.save-changes``: the unread automation of the edge out of the analyst's step (:data:`UNREAD`). It writes the new words into the fields that were
     offered and that are still an agent's (worked out again now), leaves out words that do not fit their field, and keeps what was done about each suggestion: a suggestion is done only when a field at its place
     was changed, and a field is changed only for a suggestion said to be done. A document that cannot be written is left as it is, and said. A workbook that was
-    changed is calculated once, and the summary names each error value (document control's ``check_workbook``). ``{"changed": n, "summary"}``."""
+    changed is calculated once, and the summary names each error value (document control's ``check_workbooks``). ``{"changed": n, "summary"}``."""
     from nova import keep
     from nova.hub import HubError
     hub, ref = engine.hub, str(run.get("record") or "")
@@ -231,7 +231,7 @@ def act_save(engine, run, step, params, actor):
     if not person:
         keep.mark_kept(hub, ref, by=who, outside=True)
     n = sum(1 for done, _ in answers.values() if done)
-    told = [words for at in sorted({at for at, _ in changed}) if (words := lib.package_fields.check_workbook(hub, at)[1])]
+    told = [words for _, words in lib.package_fields.check_workbooks(hub, sorted({at for at, _ in changed})).values() if words]
     return {"changed": len(changed), "summary": " ".join([f"{n} of {len(answers)} suggestion(s) acted on, {len(changed)} field(s) changed.", *told])}
 
 

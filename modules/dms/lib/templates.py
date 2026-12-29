@@ -1057,7 +1057,7 @@ def act_fill_document(engine, run, step, params, actor):
     the draft's file with the filled one (a new version of the document, as a saved edit is). Only words that change the file
     are written (:func:`_changed`): a field changed in the file since the answer's form was read is not written over, and is
     named. A document that is not a draft is refused in words. A workbook is calculated once after it is written
-    (``package_fields.check_workbook``): the answer then has ``checked`` and ``errors``, and the summary names each error value."""
+    (``package_fields.check_workbooks``): the answer then has ``checked`` and ``errors``, and the summary names each error value."""
     hub = engine.hub
     cool = _cool()
     doc, data = _own(hub, params.get("document") or run.get("record"))
@@ -1123,7 +1123,7 @@ def act_fill_document(engine, run, step, params, actor):
                       comment=("Filled in its fields" if values or not figures else "Drew its figures")
                       + (f"; {_figure_words(figures)}" if figures and values else "")
                       + (f"; still to fill: {', '.join(left)}." if left else ".") + (f" {clashed}" if clashed else ""))
-    found, told = pf.check_workbook(hub, ref) if sheet else (None, "")
+    found, told = pf.check_workbooks(hub, [ref])[ref] if sheet else (None, "")
     return {"reference": ref, "blob": new["blob"], "left": left, **(found or {}),
             "summary": f"Filled in {hub.short_title(doc)}" + (f" ({_figure_words(figures)})" if figures else "")
                        + (f"; {len(left)} field(s) are still to fill ({', '.join(left)})." if left else ": no field is left to fill.")

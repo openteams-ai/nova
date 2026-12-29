@@ -1139,15 +1139,18 @@ def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=No
             **({"noted": noted, "unplaced": [n for i, n in enumerate(notes) if i not in placed]} if notes is not None else {})}
 
 
-def check_workbook(hub, ref: str) -> tuple[dict | None, str]:
-    """``(what a document's workbook shows once it is calculated, as a sentence)`` (``xlsx_formulas.check`` and ``said``), for the result of
-    a fill that has just written it: ``(None, "")`` for a document whose file is no workbook, or one with no formula. It only reports."""
-    doc = hub.records.read(*ref.split("/", 1)) or {}
-    got = _file(hub, doc)
-    if got is None or got[1] != "xlsx":
-        return None, ""
-    found = lib.xlsx_formulas.check(got[0])   # noqa: F821
-    return found, lib.xlsx_formulas.said(found, f"{hub.key_of(ref) or ref} {hub.short_title(doc)}")   # noqa: F821
+def check_workbooks(hub, refs) -> dict[str, tuple[dict | None, str]]:
+    """``{document: (what its workbook shows once it is calculated, as a sentence)}`` (``xlsx_formulas.check`` and ``said``), for the result of
+    a fill that has just written the documents ``refs``: ``(None, "")`` for one whose file is no workbook, or has no formula. They have one
+    time limit together, so give all the documents of a fill in one call; one it does not reach could not be checked. It only reports."""
+    fo, out = lib.xlsx_formulas, {}   # noqa: F821
+    until = fo.time_limit()
+    for ref in refs:
+        doc = hub.records.read(*ref.split("/", 1)) or {}
+        got = _file(hub, doc)
+        found = fo.check(got[0], until) if got is not None and got[1] == "xlsx" else None
+        out[ref] = found, fo.said(found, f"{hub.key_of(ref) or ref} {hub.short_title(doc)}")
+    return out
 
 
 def unfilled_fields(hub, pkg: str, required_only: bool = False) -> list[dict]:
@@ -1422,14 +1425,14 @@ def act_fill_package(engine, run, step, params, actor):
     ``values`` (one object for all of them, keyed by each field's tag or ``fill_`` name); with ``mark``, every field still
     unfilled after holds ``{REQUIRES INPUT}`` in red. What a field already holds is never written over. ``said`` leads what
     each document's history says was filled ("Filled by the review agent"). A workbook that was written is calculated once
-    (:func:`check_workbook`): its entry in ``documents`` then has ``checked`` and ``errors``, and the summary names each error value."""
+    (:func:`check_workbooks`): its entry in ``documents`` then has ``checked`` and ``errors``, and the summary names each error value."""
     hub = engine.hub
     pkg = _package(hub, run, params)
     got = fill_package(hub, actor, pkg, _values(params.get("values")), mark=params.get("mark") is True,
                        run_id=run.get("id"), said=str(params.get("said") or "Filled").strip()[:200] or "Filled")
-    told = []
+    told, checked = [], check_workbooks(hub, [d["reference"] for d in got["documents"]])
     for d in got["documents"]:
-        found, words = check_workbook(hub, d["reference"])
+        found, words = checked[d["reference"]]
         d.update(found or {})
         told += [words] if words else []
     return {"package": pkg, **got,

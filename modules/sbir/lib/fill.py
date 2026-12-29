@@ -829,7 +829,7 @@ def act_fill_document(engine, run, step, params, actor):
     (:func:`signs`) is marked for a person whatever an agent answered. The ``rows`` are added to the tables of that one document in the
     same version (:func:`_sort_rows`), and a table grows once, so no later answer adds them again.
     ``{"written": n, "marked": m, "rows": r, "document": "Document/<id>", "summary"}``, and for a workbook with formulas ``checked`` and
-    ``errors``, what it shows once it is calculated (document control's ``check_workbook``)."""
+    ``errors``, what it shows once it is calculated (document control's ``check_workbooks``)."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     rtype = ref.split("/", 1)[0]
@@ -895,7 +895,7 @@ def act_fill_document(engine, run, step, params, actor):
     rows_bad += [("", " | ".join(r["cells"])[:ROW_SHOWN], why) for r, why in (got or {}).get("rows_left") or []]
     rows_out = _nameless(f"Rows left out, for a person to add if they are needed. {_rows_said(rows_bad)}") if rows_bad else ""
     drew, refused = _draw_figures(engine, run, step, actor, docref, good, bad)
-    found, sums = lib.check_workbook(hub, docref)   # a workbook calculated once: an error value is told, and stops nothing
+    found, sums = lib.check_workbooks(hub, [docref])[docref]   # a workbook calculated once: an error value is told, and stops nothing
     gaps = str(params.get("gaps") or "").replace("@", "").strip()   # a comment that names nobody
     left_out = ""
     if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps (at most MAX_LEFT_OUT names)
