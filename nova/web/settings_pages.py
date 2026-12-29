@@ -30,7 +30,7 @@ class SettingsPages:
     # the settings that hold a list, by the address of their page: what they hold, in words, and its kind of definition
     SETTINGS_HELD = {"/team": ("people and groups", None), "/modules": ("modules", None), "/workflows": ("workflows", "workflow"),
             "/define/types": ("record types", "type"), "/define/views": ("views", "view"), "/blocks": ("blocks", "block"),
-            "/actions": ("actions", "action"), "/define/skills": ("skills", "skill")}
+            "/actions": ("actions", "action"), "/define/gates": ("gates", "gate"), "/define/skills": ("skills", "skill")}
 
     # ------------------------------------------------------------------------------------------ what they hold
     def settings_held(self, me, setting: str) -> list[Held]:
