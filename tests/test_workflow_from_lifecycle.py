@@ -127,7 +127,7 @@ def test_a_move_that_asks_and_a_correction_and_a_reopening_stay_the_types_own(hu
             {"from": ["in progress"], "to": "done", "label": "Finish"},
             {"from": ["done"], "to": "in progress", "label": "Reopen"},
             {"from": ["*"], "to": "void", "label": "Entered in error"}]
-    flow = walked(hub, server, errand(states=[*STATES[:2], "on hold", "done", "void"], ways=ways))
+    flow = walked(hub, server, errand(states=[*STATES[:2], "on hold", "done", "void"], ways=ways, terminal=["done", "void"]))
     assert [(e["from"], e["to"]) for e in flow["edge"]] == [
         ("to do", "in progress"), ("to do", "on hold"), ("in progress", "on hold"), ("in progress", "done"), ("on hold", "in progress")]
     me, ref = M(hub, "amara"), made(hub)
@@ -140,7 +140,7 @@ def test_a_move_that_asks_and_a_correction_and_a_reopening_stay_the_types_own(hu
     assert status(hub, ref) == "in progress"
     finish(hub, ref, "finish")
     assert status(hub, ref) == "done"
-    hub.move_record(me, ref, "in progress")   # reopened, and the work with it, where the move put it
+    hub.move_record(me, ref, "in progress", comment="A page was missing")   # reopened, and the work with it, where the move put it
     assert status(hub, ref) == "in progress" and hub.open_step(hub.record_type("Errand"), ref)[2].id == "do-in-progress"
     assert len(lines(hub, server, ref)) == 1
     hub.move_record(me, ref, "void")

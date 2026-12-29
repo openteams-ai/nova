@@ -70,7 +70,7 @@ def test_it_waits_for_what_is_under_it_at_every_level(hub):
     assert refused(hub, top) == "Can't take 'Finish': 2 records under it are still open."
     do(hub, "una", deep, "drop")                                                   # dropped is finished too: its state is marked
     assert refused(hub, top) == "Can't take 'Finish': 1 record under it is still open."
-    hub.move_record(M(hub, "una"), fitting, "open")                                # taken up again: open again
+    hub.move_record(M(hub, "una"), fitting, "open", comment="It came loose")       # taken up again: open again
     assert refused(hub, top).endswith("2 records under it are still open.")
     hub.move_record(M(hub, "una"), fitting, "fitted")
     do(hub, "una", child, "finish")                                                # everything under the child is finished

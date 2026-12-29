@@ -104,6 +104,57 @@ def test_a_removed_modules_records_open_by_page_key_and_search_and_are_not_writt
         firm.create_record(lee, "Alpha", {"name": "New"})
 
 
+STAGES = """
+[[field]]
+name = "stage"
+label = "Stage"
+type = "choice"
+choices = ["open", "done"]
+
+[lifecycle]
+field = "stage"
+initial = "open"
+terminal = ["done"]
+[[lifecycle.transition]]
+from = ["open"]
+to = "done"
+label = "Finish it"
+[[lifecycle.transition]]
+from = ["done"]
+to = "open"
+label = "Open it again"
+"""
+
+
+def test_a_removed_modules_records_with_states_open_and_offer_no_way_on_or_back(tmp_path, modules_dir):  # noqa: F811
+    """Under way, sent on by whoever reads it, or finished: the page says where it is, and an offer it can't make is none, never a refusal."""
+    t = with_extras(modules_dir) / "types" / "Alpha.toml"
+    t.write_text(t.read_text() + STAGES)
+    root = make_root(tmp_path, ["alpha", "beta"], requires=["beta"])
+    make_module(modules_dir, "beta")
+    firm = Hub(None, pack=str(root))
+    firm.install(str(root))
+    lee, kai = M(firm, "lee"), M(firm, "kai")
+    under_way, finished = (f"Alpha/{firm.create_record(lee, 'Alpha', {'name': n})['id']}" for n in ("Boiler", "Lathe"))
+    firm.move_record(lee, finished, "done")
+
+    def page(ref):
+        return str(App(firm, dev=False).page_record({"me": lee, "query": {}, "path": "/records/" + ref, "headers": {}}, *ref.split("/")))
+    assert "Finish it" in page(under_way) and "Open it again" in page(finished)
+    _asked(firm)
+    firm.approve_module_removal(kai, "alpha")
+    firm.authz.write([("scheme:alpha-data", "viewer", member_ref("lee")), ("scheme:alpha-data", "editor", member_ref("lee"))])
+    for ref, name, state in ((under_way, "Boiler", "open"), (finished, "Lathe", "done")):
+        assert firm.take_back_offer(lee, ref) is None
+        screen = firm.transition_screen(lee, ref)
+        assert (screen["state"], screen["may"], screen["may_not"]) == (state, [], [])
+        html = page(ref)
+        assert name in html and "belongs to a module that was removed" in html
+        assert "Finish it" not in html and "Open it again" not in html and "Take back" not in html
+        with pytest.raises(Invalid, match="no longer"):
+            firm.move_record(lee, ref, "open" if state == "done" else "done", comment="Needed after all")
+
+
 # ------------------------------------------------------------------------------------------- the module pages tell the truth
 def _req(who, path="/", **query):
     return {"me": who, "query": query, "path": path, "headers": {}}

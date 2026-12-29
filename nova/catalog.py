@@ -85,7 +85,7 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
                      f"to {t['to']!r} (its edge {made[f, t['to']]}); leave it out"
                      for f in t["from"] if (f, t["to"]) in made]
     # a workflow from before the mark says nothing of it, so there is nothing to disagree with
-    finished = set(terminal_states(shape)) if any(s.get("terminal") for s in shape["states"]) else set()
+    finished = set(terminal_states(shape, rt.begins)) if any(s.get("terminal") for s in shape["states"]) else set()
     problems += [f"lifecycle.terminal: {st!r} is a state of the {wf.id} workflow, which does not say that the work is finished "
                  f"there: mark it in the workflow (\"terminal\": true), or leave it out here"
                  for st in lc["terminal"] if finished and st in has - finished and st not in lc["unmarked"]]
@@ -966,11 +966,11 @@ class CatalogMixin:
         # where the work is finished: its workflow says it of its own states, the type of the values the workflow has no
         # state for. What the type lists counts beside a workflow from before the mark (else ``lifecycle_fit`` has them agree).
         walked = {st["id"]: st for st in wf.shape["states"]}
-        ends = set(terminal_states(wf.shape))
+        ends = set(terminal_states(wf.shape, rt.begins))
         own = [s for s in lc["unmarked"] if s not in walked]
         lc["terminal"] = [s for s in lc["terminal"] if s not in lc["unmarked"] or s in own]
         lc.update(terminal=[s for s in dict.fromkeys([*states, *walked]) if s in ends or s in lc["terminal"]],
-                  unmarked=[*own, *[s for s in no_edge_leaves(wf.shape) if not walked[s].get("terminal")]])
+                  unmarked=[*own, *[s for s in no_edge_leaves(wf.shape) if s in ends and not walked[s].get("terminal")]])
         lc.update(transition=moves, labels=labels, tones=tones,
                   # a workflow starting on the record again (its entry) is no way back into use
                   revising=schema.revising_states(states, [t for t in moves if not t.get("entry")], lc.get("in_use"),

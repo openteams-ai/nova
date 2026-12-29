@@ -201,7 +201,7 @@ def test_a_finished_or_deleted_record_is_in_nobodys_work(desk):
     assert len(told(hub, "noor")) == 2
     hub.move_record(noor, done, "done")
     assert has(hub, "noor") == [deleted] and len(told(hub, "noor")) == 1
-    hub.move_record(noor, done, "open")                                            # taken up again: theirs again
+    hub.move_record(noor, done, "open", comment="Two more pairs")                  # taken up again: theirs again
     assert set(has(hub, "noor")) == {done, deleted}
     hub.move_record(noor, done, "done")
     hub.delete_record(amara, deleted, "made twice")

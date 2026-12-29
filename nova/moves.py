@@ -508,15 +508,18 @@ class MovesMixin:
         does), what it requires, the signature it asks for, whether it asks for anything
         at all before it is made (``asks_first``: ``move_asks``) and whether it is the forward move (the one the open
         step makes, else the first way on that is not a correction); and the moves out of where it is that they may
-        not make, each with why in words."""
+        not make, each with why in words. A record whose module was removed has none: it is only read."""
         rtype, _, rid = ref.partition("/")
-        rt = self._type(rtype)
+        gone = self.record_type(rtype) is None and self.record_type_for_reading(rtype)
+        rt = gone or self._type(rtype)
         rec = self.read_record(actor, ref, stored=True)
         if not rt.lifecycle:
             return {"state": None, "state_label": "", "may": [], "may_not": []}
         raw = self.records.read(rtype, rid)
         rt = self.type_for(rt, raw)  # the moves of the workflow this record follows
         cur = rt.state_of(raw)
+        if gone:
+            return {"state": cur, "state_label": rt.state_label(cur), "may": [], "may_not": []}
         opened = self.open_step(rt, ref) or False
         options = self.move_options(actor, rt, ref, raw, opened)
         made = opened[2].state if opened and opened[2].kind == "task" and opened[2].state else None

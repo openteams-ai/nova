@@ -11,6 +11,7 @@ from nova.catalog import lifecycle_fit
 from nova.hub import Hub, Invalid
 from nova.schema import DefinitionError as TypeProblems
 from nova.states import terminal_states
+from nova.web.server import App
 from conftest import M, give_workflow_to, item_for, run_on
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 from test_pending_checks import _problems, _yard_job
@@ -101,6 +102,62 @@ def test_a_workflow_that_only_acts_marks_nothing(yard):  # noqa: F811
     tell = {"id": "tell", "title": "Tell the office", "action": "notice.send", "params": {"to": ["bo"], "text": "Good morning"}}
     source = json.dumps({"id": "yard-tell", "title": "Tell", "record": "Job", "summary": "It only tells the office.", "start": {"do": [tell]}})
     assert hub.check_workflow(source).id == "yard-tell"
+
+
+# a vendor is made as a draft and proposed by hand; the workflow begins there, and one sent back is a draft again
+VENDOR = {"id": "Vendor", "scheme": "jobs", "field": [{"name": "title"}, {"name": "status", "type": "choice", "choices": ["draft", "proposed", "approved"]}],
+          "lifecycle": {"field": "status", "initial": "draft", "abandoned": {"proposed": "draft"},
+                        "transition": [{"from": ["draft"], "to": "proposed", "label": "Propose"}]}}
+SENT_BACK = {"id": "vendor-flow", "title": "Approve a vendor", "record": "Vendor", "start": {"to": "proposed"},
+             "state": [{"id": "draft"}, {"id": "proposed", "work": [{"id": "approve", "title": "Approve it", "kind": "gate", "meaning": "I approve it"}]},
+                       {"id": "approved", "terminal": True}],
+             "edge": [{"id": "yes", "from": "proposed", "to": "approved"}, {"id": "no", "from": "proposed", "to": "draft"}]}
+
+
+def _vendors(hub, scheme: str, change=lambda d: None, **lc) -> dict:
+    """The vendor's type in force, and the flow as ``change`` leaves it."""
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    kind = {**VENDOR, "scheme": scheme, "lifecycle": {**VENDOR["lifecycle"], **lc}}
+    hub.approve(amara, "type", "Vendor", hub.propose("type", rana, json.dumps(kind), "vendors")["version"])
+    change(flow := json.loads(json.dumps(SENT_BACK)))
+    return kind, flow
+
+
+def test_the_state_a_record_is_made_in_is_no_end_where_a_workflow_sends_it_back_there(hub):
+    """The workflow is done with a vendor it sends back, and the work on the vendor is all still to do: nobody is asked to mark the draft,
+    it isn't finished, and proposing it (the first time, or again) opens nothing again, so nobody is asked why."""
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    kind, flow = _vendors(hub, "workshop-visits")
+    v = hub.propose_workflow(rana, json.dumps(flow), "vendors")["version"]          # not refused for a draft without the mark
+    hub.approve_workflow(amara, "vendor-flow", v)
+    kind["workflow"] = {"id": "vendor-flow", "when": "record.status in ['proposed']"}
+    hub.approve(amara, "type", "Vendor", hub.propose("type", rana, json.dumps(kind), "walked")["version"])
+    give_workflow_to(hub, "vendor-flow", "workshop-technician")
+    rt, wf = hub.record_type("Vendor"), hub.workflow("vendor-flow")[0]
+    assert (rt.begins, rt.is_terminal("draft"), rt.progress("draft"), rt.is_terminal("approved")) == ("draft", False, "todo", True)
+    assert not rt.lifecycle["unmarked"] and hub.finished_in(wf) == ["approved"]
+    drawn = App(hub, dev=False)._workflow_graph(wf, hub.workflow("vendor-flow")[1]["source"], "")
+    assert '"finished": ["approved"]' in drawn and drawn.count('"the work is finished here"') == 1   # its page says it of that one alone
+    ref = f"Vendor/{hub.create_record(amara, 'Vendor', {'title': 'Harbour Rope'})['id']}"
+    for _ in range(2):
+        hub.move_record(amara, ref, "proposed")                                     # no reason asked
+        run = run_on(hub, ref, "vendor-flow")
+        hub.engine.decide(M(hub, "liam"), item_for(hub, run, "approve"), "no", comment="No insurance yet")
+        assert hub.records.read(*ref.split("/"))["status"] == "draft"
+    assert not hub.db.events.find({"action": "record.transitioned", "subject": ref, "data.pulled_back": True})
+
+
+def test_a_first_state_with_no_way_on_of_its_own_says_it_or_is_given_one(hub):
+    """Where the type has no move out of it either, a record sent back is stuck there: the workflow says what that means."""
+    _, flow = _vendors(hub, "workshop-visits", transition=[{"from": ["proposed"], "to": "approved", "label": "Approve"}])
+    with pytest.raises(workflows.DefinitionError, match="state draft: nothing leads out of it"):
+        hub.check_workflow(json.dumps(flow))
+
+
+def test_a_first_state_its_workflow_marks_is_believed(hub):
+    """The mark is its author's word: a record in it is finished, and a move out of it pulls it back."""
+    kind, flow = _vendors(hub, "workshop-visits", lambda d: d["state"][0].update(terminal=True))
+    assert terminal_states(hub.check_workflow(json.dumps(flow)).shape, "draft") == ["draft", "approved"]
 
 
 # ------------------------------------------------------------------------------------------------------------- one from before

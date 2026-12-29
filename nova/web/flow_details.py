@@ -25,7 +25,7 @@ import re
 
 from .. import workflows as wfmod
 from ..schema import a_an
-from ..states import terminal_states, ways
+from ..states import ways
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 EMPTY = ([], {}, "", None)
@@ -78,7 +78,7 @@ class FlowDetails:
             chips.append(f"in {st['phase']}")
         if st.get("automated"):
             chips.append("automated")
-        finished = st["id"] in terminal_states(wf.shape)
+        finished = st["id"] in self.hub.finished_in(wf)
         if finished:
             chips.append("the work is finished here")
         sections = [{"h": "What it is for", "items": [{"t": st.get("help") or self._state_purpose(ctx, st, works)}]}]
@@ -109,7 +109,7 @@ class FlowDetails:
             return ("Nothing waits for a person here: the work is done automatically, and the record leaves by "
                     "the first way out whose condition holds.")
         if not works:
-            return "The work on the record is finished here." if st["id"] in terminal_states(ctx.wf.shape) else "The record waits here."
+            return "The work on the record is finished here." if st["id"] in self.hub.finished_in(ctx.wf) else "The record waits here."
         if st.get("in_order"):
             return "The work below is done one piece after the other, in this order. The record leaves once the last is done."
         who = _list(sorted({self._role_name(w.role) for w in works if w.role}))

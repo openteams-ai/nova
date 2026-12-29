@@ -2405,9 +2405,9 @@ function editor(root, boot) {
   const stepTitle = (o) => o.title || human(o.id);
   const allSteps = () => [...wf.start.do, ...wf.state.flatMap((s) => s.work), ...wf.edge.flatMap((e) => e.do)];
   const outOf = (sid) => wf.edge.filter((e) => e.from === sid);
-  // whether the work on a record is finished in a state: its author says so (``terminal``). In a version read as it is in force, one
-  // from before the mark, a state with no way out counts too (``states.terminal_states``)
-  const finishedIn = (s) => s.terminal ?? (ro && !outOf(s.id).length);
+  // whether the work on a record is finished in a state: its author says so (``terminal``). Of a version only shown, one from before the
+  // mark among them, the hub says it (``Hub.finished_in``)
+  const finishedIn = (s) => s.terminal ?? (boot.finished || []).includes(s.id);
   const rests = (s) => !!s && s.terminal === true && !s.work.length;   // finished, with nothing waiting: a way out of it pulls the record back
   const pullsBack = (e) => rests(stateById(e.from)) && !!stateById(e.to) && !stateById(e.to).terminal;
   const automated = (s) => s.work.length > 0 && s.work.every((w) => w.kind === "automation" || w.kind === "wait");

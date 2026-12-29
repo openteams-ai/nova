@@ -88,10 +88,12 @@ class PullBackMixin:
 
     def take_back_offer(self, member: dict, ref: str) -> dict | None:
         """The way back for whoever sent the record ``ref`` on: ``{"from", "to" (where they sent it from), "to_label", "why"}`` (``why``: in words, why it
-        can't be taken back now, or None). None when ``member`` did not send it where it is, or nobody waits for it there."""
+        can't be taken back now, or None). None when ``member`` did not send it where it is, or nobody waits for it there, and for a record
+        whose module was removed: it is only read."""
         from .hub import HubError
         rec = self.records.read(*ref.split("/", 1))
-        rt = self.type_for(self._type(rec["resourceType"]), rec) if rec else None
+        kind = self.record_type(rec["resourceType"]) if rec else None
+        rt = self.type_for(kind, rec) if kind is not None else None
         if rt is None or not rt.lifecycle or self.deleted_mark(rec) or not self._sends(member):
             return None
         sent = self._sent(member, rt, ref, rec)

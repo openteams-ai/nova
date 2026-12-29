@@ -67,7 +67,6 @@ from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
 from ..owners import MAX_OWNER_DEPTH
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
-from ..states import terminal_states
 from ..store import RUNS_NEWEST, Transient
 
 CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
@@ -4434,7 +4433,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                     f'{" <span class=wf-mark>taken</span>" if took else ""}</div>{cond}'
                     + (f'<ul class="wf-do">{"".join(dos)}</ul>' if dos else "") + "</li>")
 
-        edges, finished = {x["id"]: x for x in shape["edges"]}, set(terminal_states(shape))
+        edges, finished = {x["id"]: x for x in shape["edges"]}, set(self.hub.finished_in(wf))
         out = [f'<div class="wf-state wf-entry"><div class="wf-state-head"><span class="muted">Enters</span></div>'
                f'<ul class="wf-edges">{edge_block(shape["start"])}</ul></div>']
         for st in shape["states"]:
@@ -4985,13 +4984,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
 
     def _draft_ends(self, source: str) -> list[str]:
         """The words of the states of a workflow's text, as it is edited, in which the work on a record is finished
-        (``states.terminal_states``; none while it cannot be read)."""
+        (``Hub.finished_in``; none while it cannot be read)."""
         try:
-            shape = wfmod.parse(source).shape or {}
+            wf = wfmod.parse(source)
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
-        named = {st["id"]: st.get("label") or st["id"] for st in shape.get("states") or []}
-        return [named[i] for i in terminal_states(shape)]
+        named = {st["id"]: st.get("label") or st["id"] for st in (wf.shape or {}).get("states") or []}
+        return [named[i] for i in self.hub.finished_in(wf)]
 
     def _draft_agent_work(self, source: str) -> list[str]:
         """``_agent_work`` of a workflow's text as it is edited (none while it cannot be read)."""
@@ -5021,7 +5020,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         data = remarks.loads(source)
         boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(
                                data, lambda c: cond_words(wf, c, self.hub.record_type).removeprefix("when ")),
-                           "old": False, "readonly": True, "agent_work": sorted(self._agent_work(wf)),
+                           "old": False, "readonly": True, "finished": self.hub.finished_in(wf), "agent_work": sorted(self._agent_work(wf)),
                            "details": self.flow_details(wf), "graph": f"nova.graph.{wf.id}.v{version}", "marks": marks},
                           default=str).replace("</", "<\\/")
         return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"><div class="wf-split">'

@@ -8307,7 +8307,7 @@ id = "approved"
 terminal = true
 """
 POLICY = '[[{on}.do]]\nid = "policy"\ntitle = "Read the policy"\naction = "context.set"\nparams = {{ signoff = "second" }}\n'
-VENDOR_STARTED = '[start]\nto = "proposed"\n' + POLICY.format(on="start") + '[[state]]\nid = "draft"\nterminal = true\n'
+VENDOR_STARTED = '[start]\nto = "proposed"\n' + POLICY.format(on="start") + '[[state]]\nid = "draft"\n'
 VENDOR_WALKED = ('[start]\nto = "draft"\n[[state]]\nid = "draft"\n[[state.work]]\nid = "write"\n'
                  'title = "Write it and propose it"\nkind = "wait"\nuntil = "record.status != \'draft\'"\n'
                  '[[edge]]\nid = "propose"\nfrom = "draft"\nto = "proposed"\n' + POLICY.format(on="edge"))

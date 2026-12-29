@@ -293,7 +293,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   type), nor that no edge leaves it: a released document is finished, and one that is revised is a draft, open again. A new
   version of a workflow is refused, in words that name the state, until
   - at least one of its states is marked (a workflow that only acts has none);
-  - every state with no edge out is marked, or given a way out;
+  - every state with no edge out is marked, or given a way out. The one its records are made in is not asked of, where their type has a
+    move of its own on from there: a workflow that begins later and sends a record back there ends, and nothing is finished;
   - no marked state holds work for anyone: only a `wait` may stand in one, until something takes the record on.
 
   Everything that asks whether a record is finished asks its type (`RecordType.is_terminal`), which has the marks of its

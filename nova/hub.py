@@ -93,7 +93,7 @@ from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import SetupError
 from .anchors import choose as anchors_for
-from .states import leads_back
+from .states import leads_back, terminal_states
 from .track import Track, hub_secret, with_older
 from . import decimals
 from . import expr
@@ -12710,6 +12710,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   data={"version": r["version"], "reason": reason, **({"together": tid} if tid else {})})
             self._settle_approval(self._waits(kind, row))
 
+    def finished_in(self, wf: wfmod.Workflow) -> list[str]:
+        """The states of a workflow in which the work on its record is finished (``states.terminal_states``), as its record's type has them."""
+        rt = self.record_type(wf.record) if wf.record else None
+        return terminal_states(wf.shape or {}, rt.begins if rt is not None else None)
+
     def check_workflow(self, source: str, *, approving: bool = False, legacy: bool = False, member: dict | None = None) -> wfmod.Workflow:
         """Parse a workflow and check it against this organization: the pack's roles, skills and actions, and the blocks
         it uses. Raises DefinitionError with every problem. A text approved before is checked like any other: going
@@ -12733,7 +12738,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
             problems += self._own_id_problems(wf.id)
-            problems += [p for p in (wf.shape or {}).get("unmarked") or [] if p not in problems]   # where the work is finished
+            rt = self.record_type(wf.record) if wf.record else None
+            problems += [p for p in (wf.shape or {}).get("unmarked") or [] if p not in problems   # where the work is finished
+                         and not (rt is not None and p.state and p.state == rt.begins)]   # (not where it is sent back to begin again)
             problems += [p for p in self._value_problems(wf, approving=approving) if p not in problems]
             problems += [p for p in self._taken_problems(wf, approving=approving, member=member) if p not in problems]
         problems += [p for p in self._state_problems(wf) if p not in problems]

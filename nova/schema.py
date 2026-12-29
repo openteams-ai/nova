@@ -892,6 +892,14 @@ class RecordType:
         workflow has (``Hub.stops_of``)."""
         return st is not None and st in ((self.lifecycle or {}).get("terminal") or [])
 
+    @property
+    def begins(self) -> str | None:
+        """The state a record is made in, where the type has a move of its own out of it (what a workflow adds aside). None: it has no
+        such move. No work is finished there by there being no way on in a workflow (``states.terminal_states``): only a mark says so."""
+        lc = self.bare_lifecycle or self.lifecycle or {}
+        first = lc.get("initial")
+        return first if any(leaves(lc, t, first) and t["to"] != first and not t.get("abandon") for t in lc.get("transition") or []) else None
+
     def pulls_back(self, old, new) -> bool:
         """Whether a move from ``old`` to ``new`` pulls the record back: out of a state in which the work on it is finished, to one in
         which it is not. It always says why (``Hub.asks_why``)."""

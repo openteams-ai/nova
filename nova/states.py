@@ -188,12 +188,13 @@ def ways(shape: dict) -> list[dict]:
     return [*(shape.get("edges") or []), *(shape.get("pull_backs") or [])]
 
 
-def terminal_states(shape: dict) -> list[str]:
+def terminal_states(shape: dict, begins: str | None = None) -> list[str]:
     """The states of a workflow in which the work on its record is finished, in the order it lists them: the ones it marks
     (``"terminal": true``). A state no edge leaves that is not marked counts too: a version from before the mark
-    (``shape["unmarked"]``: what a new version must put right). What asks about a record asks its type
-    (``RecordType.is_terminal``), which has these."""
-    ends = set(no_edge_leaves(shape))
+    (``shape["unmarked"]``: what a new version must put right), but never ``begins``: the state its record is made in, where its type
+    has a move on from there (``RecordType.begins``). A workflow that sends the record back there ends, and the work on the record is
+    all still to do. What asks about a record asks its type (``RecordType.is_terminal``), which has these."""
+    ends = set(no_edge_leaves(shape)) - {begins}
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st.get("terminal", st["id"] in ends)]
 
 
@@ -552,11 +553,12 @@ def _loops(edges: list[dict], order: list[str], first=None) -> set:
 class Problem(str):
     """A problem of a workflow, in its words, that also knows which part of the document it is about (``place``:
     ``("state", i)``, ``("work", i, j)``, ``("edge", i)``, ``("do", i, j)`` with ``i`` -1 for ``[start]``, or
-    ``("input",)``), by position, since ids may be missing or twice while someone is writing."""
+    ``("input",)``), by position, since ids may be missing or twice while someone is writing. ``state``: the id of the state it
+    asks to be marked (``shape["unmarked"]``)."""
 
-    def __new__(cls, words: str, place: tuple = ()):
+    def __new__(cls, words: str, place: tuple = (), state: str | None = None):
         self = super().__new__(cls, words)
-        self.place = place
+        self.place, self.state = place, state
         return self
 
 
@@ -922,7 +924,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                             f"it, until something takes the record on")
         elif not outs and not ws and s.get("terminal") is not True:
             unmarked.append(Problem(f"{state_said(sid)}: nothing leads out of it: say that the work is finished there (\"terminal\": true), or "
-                                    f"give it a way out", ("state", state_at[si])))
+                                    f"give it a way out", ("state", state_at[si]), sid))
         automated = bool(ws) and kinds <= {"automation", "wait"}
         if kinds & {"automation", "wait"} and not automated and not in_order:
             problems.append(f"{state_said(sid)}: a state is worked by people or automated, not both at once: have its pieces done one after "
