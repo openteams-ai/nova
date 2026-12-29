@@ -198,7 +198,7 @@ def _pump(read, dst) -> None:
             if not chunk:
                 break
             dst.sendall(chunk)
-    except OSError:
+    except (OSError, ValueError):   # (ValueError: the connection was closed meanwhile)
         pass
     finally:
         try:

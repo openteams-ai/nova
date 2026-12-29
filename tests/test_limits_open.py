@@ -222,6 +222,27 @@ def test_what_an_editor_kept_for_them_is_no_version_and_is_said_once(editor):
     assert h.db.events.count({"action": "office.save_refused", "subject": r}) == 1
 
 
+@pytest.mark.parametrize("kind", [SEE, CHANGE])
+@pytest.mark.parametrize("leaving", [True, False])
+def test_a_save_that_is_not_taken_keeps_nobody_else_from_writing(editor, kind, leaving):
+    """Collabora asks nothing more with that token, not to release its lock either."""
+    w, h, at, r, blob = editor
+    fid, jo_token = _open(w, h, r, blob, "jo")
+    _, sam_token = _open(w, h, r, blob, "sam")
+    lock = lambda name, op="LOCK": _call(w, "POST", fid, sam_token, b"", override=op, x_wopi_lock=name)[0]
+    _call(w, "POST", fid, jo_token, b"", override="LOCK", x_wopi_lock="L1")
+    keep_out(h, r if kind == CHANGE else at["level 2"], kind)
+    assert lock("L2") == 409
+    _call(w, "POST", fid, jo_token, _odt("By Jo"), x_wopi_lock="L0", x_cool_wopi_isexitsave="true")   # (not under the lock there is)
+    assert lock("L2") == 409
+    _call(w, "POST", fid, jo_token, _odt("By Jo"), x_wopi_lock="L1", **({"x_cool_wopi_isexitsave": "true"} if leaving else {}))
+    assert bool(w.db.get(fid)["lock"]) != leaving and lock("L2", "REFRESH_LOCK") == 409
+    if not leaving:   # Sam has it open too: the lock is theirs as well, and a save under it says so
+        assert _call(w, "POST", fid, sam_token, _odt("By Sam"), x_wopi_lock="L1")[0] == 200 and lock("L2") == 409
+        _call(w, "POST", fid, jo_token, _odt("By Jo"), x_wopi_lock="L1")
+    assert lock("L2") == 200 and _call(w, "POST", fid, sam_token, _odt("By Sam again"), x_wopi_lock="L2")[0] == 200
+
+
 def test_a_copy_others_worked_in_too_is_saved_by_one_of_them(editor):
     w, h, at, r, blob = editor
     fid, sam_token = _open(w, h, r, blob, "sam")

@@ -1014,6 +1014,8 @@ class Wopi:
             if method == "POST":
                 return self.override(member, claims, sess, headers)
         except Denied as exc:
+            if method == "POST" and contents:
+                self._not_taken(sess, headers)
             if self.hub.kept_from(member, sess["ref"]):   # (a token given out before it was: answered as for a file that never was)
                 return self._json(404, {"error": "no such file"})
             return self._json(403, {"error": str(exc)})
@@ -1213,7 +1215,7 @@ class Wopi:
         editors = [m for m in (sess.get("editors") or []) if m != member["id"]] + [member["id"]]
         self.db.update({"_id": sess["_id"]}, {"$set": {"working": att["blob"], "modified": modified,
                                                         "editors": editors, "updated_at": modified},
-                                              "$unset": {"conflict": "", "left": ""}})   # (what seats left behind is in it)
+                                              "$unset": {"conflict": "", "left": "", **({"lock.left": ""} if held else {})}})   # (what seats left behind is in it)
         sess = self.db.get(sess["_id"])
         self._tell_mentioned(member, sess, att["blob"], seat)  # every save, an autosave too: each comment is sent once
         if exitsave or not autosave:
@@ -1275,8 +1277,17 @@ class Wopi:
             return None
         return out if out[0] == 200 else None
 
+    def _not_taken(self, sess: dict, headers: dict) -> None:
+        """A save was refused to who sent it, and Collabora asks nothing more with that token, not to release its lock either: the next to
+        open the file would be given it read only for ``LOCK_TTL``. So the lock goes with the save the file closes with, and one that is
+        kept, for whoever else may have the file open, is the next one's who asks (``override``) until a save under it is taken."""
+        if self._exiting(headers):
+            self._release(sess, headers)
+        elif self._lock_of(sess):
+            self.db.update({"_id": sess["_id"]}, {"$set": {"lock.left": True}})
+
     def _release(self, sess: dict, headers: dict):
-        """Release the lock the call names, for an agent's token whose edit is over (``_seat_gone``); refused, a kept lock would
+        """Release the lock the call names, where nothing else will (``_seat_gone``, ``_not_taken``); refused, a kept lock would
         stand for ``LOCK_TTL`` and the next to join the file would be given it read only. Nothing is saved and no version
         is made here: a working copy left behind waits for ``settle``, as any does."""
         held = self._lock_of(sess)
@@ -1301,7 +1312,7 @@ class Wopi:
             self.db.update({"_id": sess["_id"]}, {"$set": {"lock": {"id": want, "exp": exp, "by": member["id"]}}})
             return 200, {}, b""
         if op in ("LOCK", "REFRESH_LOCK"):
-            if not want or (held and held != want) or (op == "REFRESH_LOCK" and held != want):
+            if not want or (held and held != want and not (op == "LOCK" and sess["lock"].get("left"))) or (op == "REFRESH_LOCK" and held != want):
                 return conflict()
             # (nobody had it open: a sitting starts, and what seats said as they left, ``left``, is of an earlier one)
             self.db.update({"_id": sess["_id"]}, {"$set": {"lock": {"id": want, "exp": exp, "by": member["id"]}},

@@ -80,6 +80,19 @@ EDITOR_JS = r"""(() => {
     ask();
   };
   if (refused && document.body.dataset.comments) watchRefusals();
+  // Nova takes no more saves of this page's, whatever the reason: Collabora then asks its page for another token, or says that it can't
+  // open the document again, in words that send the person to an administrator. Said here (in a review the words above say it, as long
+  // as there is a record to ask about).
+  const over = async () => {
+    if (document.getElementById('office-over')) return;
+    if (document.body.dataset.comments) {
+      try { if ((await fetch(location.pathname.replace(/\/$/, '') + '/saves', {credentials: 'same-origin'})).ok) return; } catch (_) { return; }
+    }
+    const say = document.createElement('div');
+    say.id = 'office-over'; say.className = 'office-note'; say.setAttribute('role', 'alert');
+    say.textContent = 'What you change here is not saved any more. Copy what you want to keep, then open the document again.';
+    document.querySelector('.office-main').before(say);
+  };
   const draw = () => {
     if (!users) return;
     // each person once, though they have it open twice (editing here, reading in another tab): reading only when
@@ -105,6 +118,7 @@ EDITOR_JS = r"""(() => {
     if (msg.MessageId === 'View_Added') { views.set(v.ViewId, v); draw(); }
     if (msg.MessageId === 'View_Removed') { views.delete(v.ViewId); draw(); }
     if (msg.MessageId === 'UI_Close') location.href = back;
+    if (msg.MessageId === 'App_TokenExpired' || (msg.MessageId === 'Action_Load_Resp' && loaded && v.success === false)) over();
     // Collabora answers an Action_Save only when it was asked with ``Notify: true``: ``{success: true}`` when it saved,
     // ``{success: false, result: 'unmodified'}`` when there was nothing to save (``DontSaveIfUnmodified``: also a good
     // answer, seen in CODE 26.04), and ``{success: false, result, errorMsg}`` when the save did not go through (the
