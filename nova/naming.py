@@ -91,9 +91,10 @@ def people_near(said: str, among: list[dict]) -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------------ records
-def may_be_told(hub, member: dict, ref: str) -> bool:
-    """Whether the reader may be told there is such a record: its type is one they read, and it is not kept from them."""
-    return hub.may_read(member, ref.split("/", 1)[0]) and not hub.kept_from(member, ref)
+def may_be_told(hub, member: dict, ref: str, reach=None) -> bool:
+    """Whether the reader may be told there is such a record: its type is one they read, and it is not kept from them. ``reach``:
+    theirs, when the caller has it."""
+    return hub.may_read(member, ref.split("/", 1)[0]) and not hub.kept_from(member, ref, reach=reach)
 
 
 def told(hub, member: dict, ref: str) -> dict | None:

@@ -93,7 +93,8 @@ class JourneyMixin:
         """The record's journey as ``{"stages", "live", "busy", "going", "token"}``, oldest stage first::
 
             stage = {"key", "kind": "lifecycle" | "stop" | "none", "state", "label", "tone", "at", "until",
-                     "seconds", "now", "entered": {"how", "by", "label", "from"} | None, "by", "lines", "moves"}
+                     "seconds", "now", "entered": {"how", "by", "label", "from", "work", "said"} | None, "by", "lines", "moves"}
+                     (``work``: the title of another record's work that made it, ``said``: what its step says it did)
             line  = {"kind": "work", "what": "task" | "decision" | "wait" | "automatic", "title", "status", "by",
                      "for", "at", "done_at", "seconds", "since", "chose", "signed", "approved_by", "via_move",
                      "error", "thoughts", "retrievals", "going" (``{"state", "by", "since"}``, or None: below),
@@ -554,8 +555,12 @@ class _Journey:
             origin = self.hub.engine.started_by(run0) if came else None
             if origin and not self.others.known(origin["ref"]):
                 origin = None  # work on a record the viewer may not open started it: they are told nothing of it
-            entered = {"how": "started" if origin else first["kind"], "by": by,
-                       "label": (origin or {}).get("label"), "from": (origin or {}).get("ref")}
+            # the work of another record made it (a template's made its package and all in it): which work, and what it says it did
+            work = self.others.making(first.get("run"), first["seq"]) or {}
+            if by and by["kind"] == "automatic" and work.get("by"):
+                by = self.who(work["by"]) or by
+            entered = {"how": "started" if origin else first["kind"], "by": by, "label": (origin or {}).get("label"),
+                       "from": (origin or {}).get("ref"), "work": work.get("work"), "said": work.get("said")}
         state0 = first["state"] if first is not None and self.lc else None
         at0 = first["at"] if first is not None else (run0 or {}).get("created_at")
         stages = [self.stage("lifecycle" if state0 is not None else "none", state0, at0, None, entered, -2)]
@@ -675,6 +680,7 @@ class _Journey:
     # ------------------------------------------------------------------ lines
     def place_lines(self, stages: list[dict], bounds: list[dict]) -> None:
         last = stages[-1]
+        wrote = self.others.writers(self.changes)
         for c in self.changes:
             if c["kind"] in ("created", "filed", "move"):
                 continue
@@ -693,7 +699,7 @@ class _Journey:
                 st["_lines"].append((c["seq"], {"kind": "signature", "at": c["at"], "by": self.who(c["actor"]),
                                                 "meaning": c["meaning"]}))
             else:
-                st["_lines"].append((c["seq"], {"kind": "edit", "at": c["at"], "by": self.who(c["actor"]),
+                st["_lines"].append((c["seq"], {"kind": "edit", "at": c["at"], "by": self.who(wrote.get(c["seq"]) or c["actor"]),
                                                 "changed": c.get("changed") or [], "unread": c["unread"],
                                                 "comment": c.get("comment"),
                                                 **({"placed": 1} if c.get("placed") else {})}))

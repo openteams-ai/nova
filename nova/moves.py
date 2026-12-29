@@ -818,7 +818,8 @@ class MovesMixin:
         ``to``, ``run``: the run that made it, None by hand; ``moved``: the transition's seq; ``dropped``: the revision was dropped by it (``Hub.drop_revision``); ``cause``: what caused
         the write; ``said``: the values it wrote, ``[label, words]``; ``signed``: ``{"meaning", "actor"}`` of the
         signature that made the move, never one given over the version it wrote afterwards), ``edit``
-        (``changed``: the labels of the fields changed), ``same`` (saved with no change) and ``signature`` (one that
+        (``changed``: the labels of the fields changed; ``by_run``, ``via`` and ``authors``, as its version keeps them: the run whose
+        step wrote it, the event that set the step going, and who wrote it), ``same`` (saved with no change) and ``signature`` (one that
         moved nothing: ``meaning``). ``placed``: a drag to a place in a manual order (the order's own field is not said changed); ``unread``: it
         also changed fields the viewer may not read (``unread_classes``: the schemes they are of); ``hide``: it changed
         only such fields (the data classes they are of, and nothing else is told); ``comment``; ``version``: the version
@@ -887,6 +888,7 @@ class MovesMixin:
             row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"), "version": v["version"], "wrote": wrote,
                    "unread": len(seen_) < len(changed), "hide": None,
                    "unread_classes": sorted({f.get("data_class") or rt.data_class for f in changed if top(f) in gone}),
+                   "by_run": v.get("run_id"), "via": v.get("via"), "authors": v.get("authors") or [],
                    "comment": v.get("comment") or None, "comment_links": v.get("comment_links") or None}
             if e["action"] == "record.converted":  # its kind changed: said first, then any field it changed with it
                 was = self.record_type_for_reading(str((e.get("data") or {}).get("from") or "").split("/", 1)[0])

@@ -147,6 +147,10 @@ class JourneyPages:
                 how += f' from {self.record_link(ent["from"])}'
                 if ent.get("label"):
                     how += f' (“{e(ent["label"])}”)'
+            elif ent.get("work"):
+                how += f' with “{e(ent["work"])}”'
+            if ent.get("said"):
+                how += f': {e(ent["said"])}'
             how += "</span>"
         # on the rail, in place of a dot: who or what put it in this stage, by the legend's marks
         by, dot = st.get("by"), ""

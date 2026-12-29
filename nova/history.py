@@ -352,7 +352,9 @@ class HistoryMixin:
                 continue
             if kind in ("filed", "created"):
                 after = rt.state_label(c.get("state")) if lc and c.get("state") else ""
-                out.append(b.row(**base, sub=0, kind="created", change="Created", after=after))
+                said = (b.others.making(c.get("run"), seq) or {}).get("said")   # the work that made it, in its own words
+                out.append(b.row(**base, sub=0, kind="created", change="Created", after=after,
+                                 **({"ran": [{"step": None, "title": None, "state": "done", "said": said}]} if said else {})))
                 continue
             if kind == "move":
                 ran = b.ran(c)

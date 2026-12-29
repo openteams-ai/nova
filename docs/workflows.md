@@ -907,6 +907,11 @@ managers", "Ask an analyst to call the client"):
   nothing is stored and old packages have it too. A reader who may not open the package is told nothing of it: no line, no row, no
   count, no word that something is left out, and what the package's workflow wrote on the record is said to be Nova's, with no
   workflow and no person named behind it (the versions the API gives name no run there either).
+  **What made it, and who wrote it.** A record the work of another one made says so first: who asked for that work, its title and the
+  sentence its step gave ("created by Sam Comeau with “Use this template”: DPKG-4 March pack made from TPL-2 Proposal pack revision
+  1: 5 documents in 3 folders."). In By stage that is on the first stage, in the list under Created. A field that work filled in is
+  told as the change of whoever wrote it, the person or the agent whose answer set the step going (a decision writes no one's
+  words). A reader who may not open what that work was on, or any record its sentence names, reads only that it was created.
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
   stop is where that run is, not the record (a record another workflow has filed elsewhere is still where it was),
