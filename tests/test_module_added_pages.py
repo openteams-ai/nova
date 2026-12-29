@@ -128,12 +128,14 @@ def test_a_package_is_dropped_from_its_page_by_any_policy_owner(tmp_path, mods, 
     _, hub = _organization(tmp_path, mods)
     for mid in ("pump", "siren"):
         _add(hub, made("2", mid))
+    listed = lambda: _get(hub, "lee", "/modules").partition("<main")[2]   # noqa: E731 - the page, without the links beside it
+    assert "siren" in listed() and "waits" in listed()
     code, head, _ = _post(hub, "wren", "/modules/pump/drop")
     assert code == 403 and hub.waiting_package("pump")
     for mid in ("pump", "siren"):
         code, head, _ = _post(hub, "kai", f"/modules/{mid}/drop")
         assert (code, head["Location"]) == (303, "/modules") and hub.waiting_package(mid) is None
-    assert "siren" not in _get(hub, "lee", "/modules") and "waits" not in _get(hub, "lee", "/modules")
+    assert "siren" not in listed() and "waits" not in listed()
     code, _, said = _post(hub, "kai", "/modules/pump/drop")
     assert code == 422 and "No package of the module pump waits here" in said
 
