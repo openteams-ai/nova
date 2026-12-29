@@ -5528,7 +5528,8 @@ class Engine:
         here, taken or not. Escalated work reaches whom it was escalated to by its notice.
         Work about a record out of their reach is not listed (a list says nothing of what it hides), unless it is
         theirs, assigned or claimed: that is listed, with the reason they may not take it, but for a record that a limit keeps from them,
-        which isn't there for them at all (``nova/limits.py``). ``titles=False``: the rows
+        which isn't there for them at all (``nova/limits.py``). Nor is work about a record of a type they do not read, unless it is theirs or
+        they may take it (``visibility.of_kind_unread``). ``titles=False``: the rows
         say no ``run_title`` (a title costs the reads of its record: a caller that counts, or draws other words, leaves it
         out)."""
         rows = self.notes_ahead(self._open_items())
@@ -5561,18 +5562,20 @@ class Engine:
                     and not reach.limit_kept_from(run["record"])):
                 continue  # about a record out of reach: not listed, but for work of theirs it holds them off from
             ok, why = self.eligibility(member, item, reach)
+            if include_ineligible and not ok and visibility.of_kind_unread(self.hub, member, item, run, reach):
+                continue
             if ok or include_ineligible:
                 if item["kind"] == "notice" and not ok:
                     continue
                 item.update(eligible=ok, reason=why, record=run["record"],
                             **({"run_title": self.hub.run_title(member, run, reach)} if titles else {}))
-                out.append(self.item_given(member, item))
+                out.append(self.item_given(member, item, reach))
         return out
 
     @_as_reader
     def queue(self, member: dict | None = None, *, theirs: bool = False) -> list[dict]:
         """Every open item, for the organization board (run titles name the record only for a member who may read it; work
-        about a record out of the member's reach is left out). ``theirs``: only those open to the member (``open_to``)."""
+        about a record out of the member's reach, or of a type they do not read, is left out). ``theirs``: only those open to the member (``open_to``)."""
         out = []
         reach = self.hub.reach(member) if member is not None else None  # one for the whole board
         for r in self.notes_ahead(self._open_items()):
@@ -5580,10 +5583,12 @@ class Engine:
             run = self.run(item["run_id"])
             if member is not None and run["record"] and kept_by_reach(self.hub, member, run["record"], reach):
                 continue  # work about a record out of their reach is not on the board they see
+            if member is not None and visibility.of_kind_unread(self.hub, member, item, run, reach):
+                continue
             if theirs and not self.open_to(member, item, run, reach):
                 continue
             item.update(run_title=self.hub.run_title(member, run, reach), record=run["record"])
-            out.append(self.item_given(member, item))
+            out.append(self.item_given(member, item, reach))
         return out
 
     def require_in_reach(self, member: dict, item: dict) -> None:

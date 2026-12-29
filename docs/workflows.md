@@ -2527,6 +2527,9 @@ A reading model that reads no words, or does not read pictures, sends the step t
 how to read goes to the reading model only; one it does not goes to the model for pictures, as above. Setting or
 changing `reading_model` is approved by a second policy owner too.
 
+Work about a record that somebody is on no View list for is in no list of work of theirs (Your work, the board, a view, the API, MCP),
+unless it is assigned to them, they have taken it, or they may take it. Its row then says what kind of record it is about, and not which.
+
 **Schemes travel with data.** A member may take work only if their groups are on the View list of every scheme it reads:
 
 - the schemes in its `record:` entries;

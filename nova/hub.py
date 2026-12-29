@@ -4844,7 +4844,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not member or not ref or not self.pack or "/" not in ref:
             return base
         rtype, _, rid = ref.partition("/")
-        if self.closed_type(member, rtype):
+        if self.closed_record(member, ref, reach):
             return base
         if visibility.kept_by_reach(self, member, ref, reach):  # a record out of their reach is not named to them
             return base
@@ -4866,7 +4866,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type_for_reading(rtype)
         if rt is None:
             return ""
-        if self.closed_type(member, rtype) or visibility.kept_by_reach(self, member, ref, reach):
+        if self.closed_record(member, ref, reach) or visibility.kept_by_reach(self, member, ref, reach):
             return rt.label
         try:
             rec = self.records.read(rtype, rid)

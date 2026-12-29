@@ -106,7 +106,7 @@ def client_address(peer: str, headers: dict) -> str:
             pass
     return str(near)
 from ..given import parts_words
-from ..visibility import Viewer, may_see_run, without_kept, workflow_classes as visibility_classes
+from ..visibility import Viewer, may_see_run, of_kind_unread, without_kept, workflow_classes as visibility_classes
 from . import prefix as prefixmod
 from .holder import HolderWords, holder, live_attrs
 from .analytics_pages import AnalyticsPages
@@ -2880,9 +2880,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
         eng.notes_ahead([x for x in self.hub.db.items.prefetch(r["id"] for r in done_rows) or () if x])
         for r in done_rows:
-            it = eng.item_given(me, eng.item(r["id"]))
+            it = eng.item_given(me, eng.item(r["id"]), reach)
             run = run_of(it["run_id"])
-            if reach.keeps_from(run.get("record")):
+            if reach.keeps_from(run.get("record")) or of_kind_unread(self.hub, me, it, run, reach):
                 continue  # work about a record out of reach is not here, and not in the count of what is kept back
             it.update(run_title=self.hub.run_title(req["me"], run, reach), record=run["record"])
             items.append(it)

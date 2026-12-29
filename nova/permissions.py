@@ -102,11 +102,11 @@ class PermissionsMixin:
                 break
         return Answer(tuple(steps))
 
-    def listed(self, member: dict, action: str, what, *, at=None, by_hand: bool = True) -> bool:
+    def listed(self, member: dict, action: str, what, *, at=None, by_hand: bool = True, reach=None) -> bool:
         """Whether the lists that hold for ``what`` let the member take ``action``, whether or not they reach it (the module says when
-        to ask this and not :meth:`may`)."""
+        to ask this and not :meth:`may`). ``reach``: theirs, when the caller has it."""
         rtype, rec = about(what)
-        return all(s.ok for s in self._by_list(member, action, rtype, rec if rec is not None else at, by_hand, None))
+        return all(s.ok for s in self._by_list(member, action, rtype, rec if rec is not None else at, by_hand, reach))
 
     def those(self, member: dict, action: str, recs: list[dict], *, reach=None) -> set[str]:
         """Those of ``recs`` the member may take ``action`` on, by ``Type/id``: :meth:`may` for a page of them, with the lists asked
@@ -253,6 +253,13 @@ class PermissionsMixin:
     def closed_type(self, member: dict, rtype: str) -> bool:
         """Whether the member may read records of the type nowhere. False for a type this organization does not know."""
         return self.record_type_for_reading(rtype) is not None and not self.may_read(member, rtype)
+
+    def closed_record(self, member: dict, ref: str, reach=None) -> bool:
+        """Whether the View list that holds for the record ``ref`` (of the permission specification its space follows, ``standard`` as any
+        other) is one the member is not on. ``closed_type`` is of every record of the type. False for a type this organization does not know."""
+        rtype = ref.partition("/")[0]
+        return self.record_type_for_reading(rtype) is not None and not self.may_everywhere(member, "view", rtype) \
+            and not self.listed(member, "view", ref, reach=reach)
 
     def _makeable(self, rtype: str) -> list:
         """The types a new record of ``rtype`` would be: itself, or, for an abstract one, those under it."""

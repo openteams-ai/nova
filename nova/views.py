@@ -1696,9 +1696,9 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
         return rows, note
     if w["source"] == "items":
         from .engine import handed_at
-        from .visibility import Viewer, kept_by_reach
+        from .visibility import Viewer, kept_by_reach, of_kind_unread
         statuses = w["status"] or ["open", "claimed"]
-        rows, viewer, hidden = [], Viewer(hub, member), 0
+        rows, viewer, hidden, reach = [], Viewer(hub, member), 0, hub.reach(member)
         # work, not what someone was told about it (a reassignment, an escalation): a notice is listed only by a
         # widget that asks for notices by name (its where reads row.kind)
         kinds = {"kind": {"$ne": "notice"}} if "row.kind" not in (expr.paths(w["where"]) if w["where"] else []) \
@@ -1711,10 +1711,12 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
         hub.db.records.prefetch(x["record"] for x in (hub.db.runs.get(i) for i in dict.fromkeys(r["run_id"] for r in found))
                                 if x and x.get("record"))
         for r in found:
-            it = hub.engine.item_told(member, hub.engine.item(r["id"]))
+            it = hub.engine.item_told(member, hub.engine.item(r["id"]), reach)
             run = hub.engine.run(it["run_id"])
-            if kept_by_reach(hub, member, run.get("record")):
+            if kept_by_reach(hub, member, run.get("record"), reach):
                 continue  # out of reach: not listed, not counted, whoever it is addressed to
+            if of_kind_unread(hub, member, it, run, reach):
+                continue
             if w["workflow"] and run["workflow_id"] != w["workflow"] or w["type"] and not walks(hub, run["record"], run["workflow_id"], w["type"]):
                 continue
             if w["role"] and it["role"] != w["role"]:

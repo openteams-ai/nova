@@ -850,17 +850,33 @@ def own_pins(run: dict | None) -> dict[str, int]:
     return (((run or {}).get("ctx") or {}).get("run") or {}).get("actions") or {}
 
 
+def of_kind_unread(hub, me: dict | None, item: dict, run: dict, reach=None) -> bool:
+    """Whether the work is about a record that ``me`` is on no View list for (Standard's as another specification's), and is neither
+    theirs, assigned or taken, nor work they may take: then it is in no list of work of theirs, not counted there, and at no address. The
+    one question of each of those (``Engine.inbox``, ``Engine.queue``, the board, a view's work, ``may_see_item``)."""
+    ref = str(run.get("record") or "")
+    if me is None or "/" not in ref or me["id"] in (item.get("assignee"), item.get("claimed_by")) or not hub.closed_record(me, ref, reach):
+        return False
+    try:
+        return not hub.engine.eligibility(me, item, reach)[0]
+    except KeyError:   # its step is gone from the workflow: nobody takes it
+        return True
+
+
 def may_see_item(hub, me: dict, item: dict, run: dict, reach=None) -> bool:
     """Whether a member may see a work item: a notice only whom (or whose role) it is for; a step only who may see
     that step on its run's page; neither past a subject's directive on the record it is about, except for whom the
     item is (urgent work on a lockboxed file is not a dead end: its page shows the directive's note in place of the
     content, and points to emergency access). Work about a record out of the member's reach (under a scope they are not
-    a member of) is not seen by anyone out of it, the one it is assigned to included."""
+    a member of) is not seen by anyone out of it, the one it is assigned to included; work about one of a type they do not read is
+    seen by them only where it is theirs, or may be (``of_kind_unread``)."""
     reach = reach or hub.reach(me)
     if acting.is_model(me) and acting.hides_item(hub, me, item, run):
         return False
     if run.get("record") and kept_by_reach(hub, me, run["record"], reach):
         return False  # work about a record out of reach is not theirs to see, even where it is addressed to them
+    if of_kind_unread(hub, me, item, run, reach):
+        return False
     if item["kind"] == "notice":
         ok = item.get("assignee") == me.get("id") or (item.get("role") or None) in (me.get("roles") or [])
     else:
