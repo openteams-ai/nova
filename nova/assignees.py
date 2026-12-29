@@ -28,7 +28,7 @@ from __future__ import annotations
 from . import schema
 from .authz import SCHEME_RELATIONS
 from .definition_records import is_definition_type
-from .people import MEMBER_TYPE, is_member_type
+from .people import is_member_type
 from .setup_space import is_setup_type
 from .owners import MAX_OWNER_DEPTH
 from .store import ASC
@@ -280,7 +280,7 @@ class AssigneesMixin:
     # ------------------------------------------------------------------ someone leaves
     def records_with(self, mid: str) -> int:
         """How many records are with this member, those of members aside (their own is no work of theirs)."""
-        return self.db.records.count({"assignee": mid, "type": {"$ne": MEMBER_TYPE}})
+        return self.db.records.count({"assignee": mid, "type": {"$nin": self.types_no_work()}})
 
     def _records_passed_on(self, mid: str, actor: dict, cause: int | None) -> int:
         """``mid`` was switched off: each record they still had is with whoever has the one above it. How many there were. (A field

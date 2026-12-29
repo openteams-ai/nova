@@ -9,7 +9,8 @@ from conftest import M, set_access
 from nova import defaults, importer, mcp, schema
 from nova.hub import Denied, HubError, Invalid
 from nova.integrations import tapas
-from nova.people import MEMBER_BASE, MEMBER_SCHEME, MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, member_type_source, of_account
+from nova.people import (KIND_TYPES, MEMBER_BASE, MEMBER_SCHEME, MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, kept_fields, member_kind_source, member_type_source,
+                         of_account)
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard: una and finn manage members and own policy; bo and mel do not)
 
 ISS = "https://id.example.org/realms/team"
@@ -22,18 +23,23 @@ LEFT = {"id": "kim", "kind": "person", "name": "Kim Roy", "status": "disabled"}
 class Desk(PeopleMixin):
     """What the rules ask of a hub: the accounts, and who manages members (lee)."""
     db = SimpleNamespace(members={m["id"]: m for m in (SAM, LEE, BOT, LEFT)})
+    pack = None
 
     def can(self, member, relation, obj):
         return member["id"] == "lee"
 
 
-def text(**more):
-    return json.dumps({**json.loads(member_type_source()), "remark": ["Ours."], **more})
+def text(kind="", **more):
+    return json.dumps({**json.loads(member_kind_source(kind) if kind else member_type_source()), "remark": ["Ours."], **more})
+
+
+def of_kind(kind, source=None):
+    return schema.parse(source or member_kind_source(kind), parent=schema.parse(member_type_source()))
 
 
 def tried(who, whose, change, kind="person", run_id=None):
     before = {"id": whose, "name": "Someone", "kind": kind, "status": "active"}
-    Desk()._check_member_write(who, schema.parse(member_type_source()), f"{MEMBER_TYPE}/{whose}", before, {**before, **change}, run_id)
+    Desk()._check_member_write(who, of_kind(kind), f"{KIND_TYPES[kind]}/{whose}", before, {**before, **change}, run_id)
 
 
 def test_the_types_own_text_holds_no_field_and_the_cores_base_holds_novas():
@@ -45,6 +51,19 @@ def test_the_types_own_text_holds_no_field_and_the_cores_base_holds_novas():
     assert {f["name"] for f in rt.fields} - kept == {"title", "phone", "manager"}
     assert [f["name"] for f in rt.fields if f["self_change"]] == ["phone"]
     assert {f["name"] for f in schema.in_place_fields(rt)} == {"title", "phone", "manager"}   # no form offers the account's
+
+
+def test_each_kind_has_the_fields_that_say_something_of_it_and_is_a_member():
+    """Nova's three types under ``Member``: a person has no owner, an agent and a service no manager, and an agent alone says what it answers with."""
+    every = {f["name"] for f in schema.parse(member_type_source()).fields}
+    assert schema.parse(member_type_source()).abstract   # nobody is only a member
+    for kind, less, more in (("person", {"sponsor"}, set()), ("agent", {"manager"}, {"model", "max_risk"}), ("service", {"manager"}, set())):
+        rt = of_kind(kind)
+        assert (rt.id, rt.label) == (KIND_TYPES[kind], kind.capitalize()) and rt.is_a(MEMBER_TYPE) and not rt.abstract
+        assert {f["name"] for f in rt.fields} == every - less | more, kind
+        assert rt.field("kind")["choices"] == [kind] and rt.scheme == MEMBER_SCHEME and rt.key == "MBR"   # who may read one, and its key, are Member's
+        assert set(kept_fields(rt)) == {"name", "email", "kind", "status", *({"sponsor"} - less), *more}
+        assert PeopleMixin.member_type_problems(None, rt) == []
 
 
 @pytest.mark.parametrize("more, word", [({"by": "account"}, "account"), ({"self_change": True}, "self_change")])
@@ -64,9 +83,31 @@ def test_an_organizations_text_of_the_type_adds_fields_and_stops_nobody_joining(
     assert problems and word in " ".join(problems)
 
 
-def test_a_field_of_the_organizations_own_is_fine():
-    field = {"name": "office", "label": "Office", "type": "choice", "choices": ["pier", "town"], "self_change": True}
-    assert PeopleMixin.member_type_problems(None, schema.parse(text(field=[field]))) == []
+@pytest.mark.parametrize("more, word", [
+    ({"id": "Contractor"}, "no other type is under it"), ({"base": {}}, "Nova's to say"), ({"base": {"sponsor": False, "manager": False}}, "Nova's to say"),
+    ({"field": []}, "no other type is under it"),   # (it says of no kind that it is that kind's)
+    ({"field": [{"name": "kind", "choices": ["person"], "labels": {"person": "Colleague"}}]}, "it is Nova's own"), ({"unique": [["title"]]}, "unique"),
+    ({"field": [*json.loads(member_kind_source("person"))["field"], {"name": "badge", "type": "string", "required": True}]}, "required")])
+def test_nor_does_its_text_of_the_type_of_one_kind(more, word):
+    problems = PeopleMixin.member_type_problems(None, of_kind("person", text("person", **more)))
+    assert problems and word in " ".join(problems)
+
+
+OFFICE = {"name": "office", "label": "Office", "type": "choice", "choices": ["pier", "town"], "self_change": True}
+
+
+def test_a_field_of_the_organizations_own_is_fine_for_everyone_or_for_one_kind():
+    ours = schema.parse(text(field=[OFFICE]))
+    assert PeopleMixin.member_type_problems(None, ours) == []
+    assert all(schema.parse(member_kind_source(k), parent=ours).field("office") for k in KIND_TYPES)   # what Member has, each kind has
+    own = of_kind("person", text("person", field=[*json.loads(member_kind_source("person"))["field"], OFFICE]))
+    assert own.field("office") and PeopleMixin.member_type_problems(None, own) == []
+
+
+def test_a_field_of_the_organizations_own_called_as_one_of_an_agents_stays_the_organizations():
+    ours = schema.parse(text(field=[{"name": "model", "label": "Model", "type": "string"}, {"name": "top", "label": "Highest Risk", "type": "string"}]))
+    agent = schema.parse(member_kind_source("agent", parent=ours), parent=ours)
+    assert agent.field("model")["by"] == "anyone" and agent.field("max_risk") is None and "model" not in kept_fields(agent)
 
 
 @pytest.mark.parametrize("who, whose, change", [
@@ -79,11 +120,11 @@ def test_whoever_manages_members_changes_a_field_and_a_person_their_own_phone(wh
     (SAM, "sam", {"title": "Manager"}), (SAM, "sam", {"manager": "lee"}), (SAM, "lee", {"phone": "1"}),
     (LEE, "lee", {"manager": "sam"}),   # not even whoever manages members, of themselves
     (BOT, "bot", {"phone": "1"}), ({"id": "workflow:x@1", "kind": "automation", "name": "X"}, "sam", {"phone": "1"}),
-    *((LEE, "sam", {k: v}) for k, v in (("name", "Else"), ("email", "else@example.org"), ("kind", "service"), ("status", "disabled"),
-                                        ("sponsor", "lee")))])
+    *((LEE, "sam", {k: v}) for k, v in (("name", "Else"), ("email", "else@example.org"), ("kind", "service"), ("status", "disabled"))),
+    *((LEE, "bot", {k: v}) for k, v in (("sponsor", "lee"), ("model", "other"), ("max_risk", "high")))])
 def test_everyone_else_and_everything_the_account_keeps_is_refused(who, whose, change):
     with pytest.raises(Denied):
-        tried(who, whose, change)
+        tried(who, whose, change, kind="agent" if whose == "bot" else "person")
 
 
 @pytest.mark.parametrize("who", [SAM, BOT])
@@ -104,7 +145,7 @@ def test_what_is_no_field_of_the_record_is_refused_not_kept(change):
 
 
 @pytest.mark.parametrize("whose, kind, manager, word", [("sam", "person", "sam", "their own manager"), ("sam", "person", "kim", "switched off"),
-                                                        ("bot", "agent", "sam", "an owner, not a manager")])
+                                                        ("bot", "agent", "sam", "an agent has no manager")])
 def test_a_manager_is_someone_else_who_works_here_and_only_a_person_has_one(whose, kind, manager, word):
     with pytest.raises(Invalid, match=word):
         tried(LEE, whose, {"manager": manager}, kind=kind)
@@ -112,7 +153,11 @@ def test_a_manager_is_someone_else_who_works_here_and_only_a_person_has_one(whos
 
 # ------------------------------------------------------------------------------------------ one for each, in step
 def rec(hub, mid):
-    return hub.records.read(MEMBER_TYPE, mid)
+    return hub.records.read(*hub.member_ref_of(mid).split("/"))
+
+
+def everyones(hub):
+    return {"$in": hub.types_of_members()}
 
 
 def seq(hub):
@@ -127,9 +172,12 @@ def test_each_member_has_one_record_with_the_accounts_id_and_words_and_a_second_
     hub, _ = yard
     members = hub.members()
     assert {m["kind"] for m in members} >= {"person", "agent"}
-    assert hub.db.records.count({"type": MEMBER_TYPE}) == len(members)
+    assert hub.db.records.count({"type": everyones(hub)}) == len(members) and hub.db.records.count({"type": MEMBER_TYPE}) == 0
     for m in members:
-        assert of_account(rec(hub, m["id"])) == of_account(m), m["id"]
+        r = rec(hub, m["id"])
+        assert r["resourceType"] == KIND_TYPES[m["kind"]] and hub.resolve_ref(f"{MEMBER_TYPE}/{m['id']}") == f"{r['resourceType']}/{m['id']}"
+        says = kept_fields(hub.record_type(r["resourceType"]))
+        assert {k: r.get(k) or "" for k in says} == {k: v for k, v in of_account(m).items() if k in says}, m["id"]
     at = seq(hub)
     assert hub.sync_member_records() == {"made": [], "changed": []} and seq(hub) == at
 
@@ -137,20 +185,21 @@ def test_each_member_has_one_record_with_the_accounts_id_and_words_and_a_second_
 def test_everyone_there_already_is_given_a_record_at_the_first_start(yard):  # noqa: F811
     """An organization from before, or an older export of one: no type, no scheme and no records. The next start makes them."""
     hub, _ = yard
-    for table, where in (("records", {"type": MEMBER_TYPE}), ("record_versions", {"type": MEMBER_TYPE}),
-                         ("type_versions", {"type_id": MEMBER_TYPE}), ("data_classes", {"_id": "access-members"})):
+    every = everyones(hub)
+    for table, where in (("records", {"type": every}), ("record_versions", {"type": every}),
+                         ("type_versions", {"type_id": every}), ("data_classes", {"_id": "access-members"})):
         assert hub.db[table].delete(where), table
     hub._defs_reset()
     assert hub.record_type(MEMBER_TYPE) is None
     hub.keep_groups()   # what a start does
-    assert {r["id"] for r in hub.db.records.find({"type": MEMBER_TYPE})} == {m["id"] for m in hub.members()}
+    assert {(r["type"], r["id"]) for r in hub.db.records.find({"type": every})} == {(KIND_TYPES[m["kind"]], m["id"]) for m in hub.members()}
 
 
 def test_joining_by_sign_in_makes_the_member_and_the_record_or_neither(hub, monkeypatch):
     real, people = hub.records.create, hub.db.members.count({})
 
     def fails(rtype, data, **k):
-        if rtype == MEMBER_TYPE:
+        if rtype == "Person":
             raise RuntimeError("the store is away")
         return real(rtype, data, **k)
     monkeypatch.setattr(hub.records, "create", fails)
@@ -161,7 +210,7 @@ def test_joining_by_sign_in_makes_the_member_and_the_record_or_neither(hub, monk
     me = hub.join_from_sign_in(viewer())
     r = rec(hub, me["id"])
     assert (r["name"], r["email"], r["kind"], r["status"]) == ("Alice Tremblay", "alice@example.org", "person", "active")
-    made = hub.db.events.find_one({"subject": f"{MEMBER_TYPE}/{me['id']}", "action": "record.created"})
+    made = hub.db.events.find_one({"subject": f"Person/{me['id']}", "action": "record.created"})
     assert made["actor"] == "hub" and hub.db.events.find_one({"seq": made["cause"]})["action"] == "member.added"
 
 
@@ -330,7 +379,8 @@ def test_an_organizations_own_type_called_member_is_left_alone_and_people_still_
     hub, _ = yard
     theirs = json.dumps({"id": MEMBER_TYPE, "label": "Club member", "plural": "Club members", "scheme": "access-groups", "key": "CLUB",
                          "title": "{name}", "field": [{"name": "name", "type": "string"}]})
-    for table, where in (("records", {"type": MEMBER_TYPE}), ("record_versions", {"type": MEMBER_TYPE}), ("type_versions", {"type_id": MEMBER_TYPE})):
+    every = everyones(hub)
+    for table, where in (("records", {"type": every}), ("record_versions", {"type": every}), ("type_versions", {"type_id": every})):
         hub.db[table].delete(where)                       # an organization from before, which then made a type by that name
     hub.db.data_classes.delete({"_id": MEMBER_SCHEME})
     hub.authz.delete([MEMBERS_SEEN])
@@ -340,4 +390,4 @@ def test_an_organizations_own_type_called_member_is_left_alone_and_people_still_
     assert hub.sync_member_records() == {"made": [], "changed": []}
     assert hub.db.data_classes.get(MEMBER_SCHEME) is None and MEMBERS_SEEN not in hub.authz.read()   # nor is anything of Nova's added
     hub._create_member(M(hub, "una"), {"id": "sarah", "kind": "person", "name": "Sarah Martin"})
-    assert hub.db.records.count({"type": MEMBER_TYPE}) == 0 and hub.member("sarah")["status"] == "active"
+    assert hub.db.records.count({"type": every}) == 0 and hub.member("sarah")["status"] == "active"

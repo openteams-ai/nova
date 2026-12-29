@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 
 from . import protocols, reach, remarks, sandbox, schema
 from .fields import FieldError, check_spec, coerce, normalize
+from .people import names_all
 from .sandbox import check_code
 from .workflows import DefinitionError
 
@@ -283,7 +284,7 @@ def check_definition(hub, source: str) -> Action:
     rt = hub.record_type(a.record)
     if rt is None:
         raise DefinitionError([f"record: there is no record type {a.record!r}"])
-    if rt.abstract:
+    if rt.abstract and not names_all(rt):
         problems.append(f"record: {rt.label} is a base type with no records of its own; name a type under it")
     problems += [f"{where}: no action works on definitions ({t}): they change only by a proposal that a second policy owner approves"
                  for where, t in [("record", a.record), *(("writes.create", t) for t in a.create)] if t in hub.types_not_automated()]

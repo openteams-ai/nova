@@ -19,7 +19,7 @@ import re
 from .. import query, schema
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
-from ..people import MEMBER_KINDS, MEMBER_TYPE
+from ..people import MEMBER_KINDS, MEMBER_TYPE, kind_of_type
 from ..setup_space import SETUP_REF, SETUP_TYPE
 from .definitions_pages import KINDS, OWN_PAGES
 from .record_held import to_add
@@ -28,7 +28,7 @@ from .settings_pages import Held
 e = html.escape
 HOME = f"/records/{SETUP_REF}"
 OF_ONE = re.compile(rf"/(?:define/)?(?:{'|'.join(k for k in KINDS if k != 'views')})/[\w-]+(?:/|$)")   # a definition, one of its pages, or a new one
-OF_WHO = re.compile(rf"/records/({MEMBER_TYPE}|{GROUP_TYPE})/([\w-]+)(?:/|$)")   # a person, an agent, a service or a group, or one of its pages
+OF_RECORD = re.compile(r"/records/(\w+)/([\w-]+)(?:/|$)")   # one record, or one of its pages
 OF_TEAM = re.compile(r"/(?:team|settings/groups/new)(?:/|$)")   # everyone together, the forms that add one, and the older address of a person's page
 BESIDE = 300   # the most names in the list beside one of them
 PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
@@ -38,7 +38,7 @@ class SetupMake:
     # ------------------------------------------------------------------------------------------ what there is to make
     def setup_makes(self, me) -> list[dict]:
         """What the member may make in Setup, in the order of a start: ``{"name", "href", "of", "summary", "page"}``, ``of`` the type its
-        record is of (a member's with the kind after it: ``Member:agent``) and ``page`` whether the address is an editor's page and not a dialog's."""
+        record is of and ``page`` whether the address is an editor's page and not a dialog's."""
         hub = self.hub
         if not me or me["kind"] != "person" or hub.setup_type() is None or not self._may_read(me, SETUP_TYPE):
             return []
@@ -50,7 +50,8 @@ class SetupMake:
             t = type_of(kind)
             if t in kinds and t in kept and kind != "setup" and self._may_read(me, t):   # (of Setup's own workflow there is one)
                 out.append({"name": noun, "href": f"{OWN_PAGES.get(at) or f'/define/{at}'}/new", "of": t, "summary": hub.record_type(t).summary, "page": True})
-        out += [{"name": k, "href": f"/team/new?kind={k}", "of": f"{MEMBER_TYPE}:{k}", "summary": words, "page": False} for k, words in self.member_kinds_added(me)]
+        types = hub.member_kind_types()
+        out += [{"name": k, "href": f"/team/new?kind={k}", "of": types.get(k, ""), "summary": words, "page": False} for k, words in self.member_kinds_added(me)]
         if self._owner(me):
             out.append({"name": "group", "href": "/settings/groups/new", "of": GROUP_TYPE, "summary": "Who works together, and so who may do what.", "page": False})
         if hub.view_change_refusal(me, None, "create") is None:
@@ -72,10 +73,9 @@ class SetupMake:
         read, each with how many there are, the way to them and, for whoever may, the way to add one."""
         rows = ""
         for x in self.hub.who_works_here(me):
-            href = self._list_href(x.type, {"f.kind": x.kind} if x.kind else {})
             off = f' <span class="muted">({x.off} {"switched off" if x.kind else "no longer defined"})</span>' if x.off else ""
-            rows += (f'<tr><th scope="row"><a href="{e(href)}">{e(x.words)}</a></th><td class="num">{x.n}{off}</td>'
-                     f'<td>{self.setup_new(me, f"{x.type}:{x.kind}" if x.kind else x.type)}</td></tr>')
+            rows += (f'<tr><th scope="row"><a href="/records/{e(x.type)}">{e(x.words)}</a></th><td class="num">{x.n}{off}</td>'
+                     f'<td>{self.setup_new(me, x.type)}</td></tr>')
         return ('<section class="children contents setup-team" id="team" aria-labelledby="team-h"><h2 id="team-h">Who works here</h2>'
                 '<div class="tablewrap"><table><thead><tr><th scope="col">Kind</th><th scope="col" class="num">How many</th>'
                 '<th scope="col"><span class="visually-hidden">Add one</span></th></tr></thead>'
@@ -112,19 +112,19 @@ class SetupMake:
         path = req.get("path") or "/"
         if not self.of_setup(me, path):
             return "", ""
-        path = re.sub(r"^/team/(?!new(?:/|$))", f"/records/{MEMBER_TYPE}/", path)   # one page, two addresses
-        if (at := OF_WHO.match(path)) is None:
+        path = re.sub(r"^/team/(?!new(?:/|$))([\w-]+)", lambda m: self.member_href(m.group(1)), path)   # one page, two addresses
+        if (at := OF_RECORD.match(path)) is None or at.group(1) not in self.hub.types_of_who_works_here():
             return self.settings_column(req, me)
         t, rid = at.groups()
         here = self._seen(me, f"{t}/{rid}") if self.hub.found_in_setup(f"{t}/") and self._may_read(me, t) else None
         if here is None:
             return "", ""
-        kind = here.get("kind") if t == MEMBER_TYPE else ""
+        kind = kind_of_type(self.hub.record_type(t))
         words = MEMBER_KINDS.get(kind) or self.hub.record_type(t).plural
-        got = query.run(self.hub, me, f"type = {t}{f' AND kind = {kind}' if kind else ''} ORDER BY name", limit=BESIDE, most=BESIDE)
+        got = query.run(self.hub, me, f"type = {t} ORDER BY name", limit=BESIDE, most=BESIDE)
         rows, waits = {r["id"]: r for r in [here, *got.rows] if r["id"] == rid or not r.get("retired")}, self.changes_of_members() if kind else {}
         held = self._by_name([Held(self.hub.title(r), f"/records/{t}/{i}", waits=waits.get(i, 0), off=r.get("status") == "disabled") for i, r in rows.items()])
-        everyone = f'<p class="set-all"><a href="{e(self._list_href(t, {"f.kind": kind} if kind else {}))}">All {got.total or ""} {e(self._lower(words))}</a></p>'
+        everyone = f'<p class="set-all"><a href="/records/{e(t)}">All {got.total or ""} {e(self._lower(words))}</a></p>'
         return self.column_of(held, f"setup/{kind or t}", self._lower(words), path, everyone if len(got.rows) == BESIDE else "")
 
     def setup_crumbs(self, crumbs) -> list:

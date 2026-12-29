@@ -22,10 +22,10 @@ class ReporterPages:
         hub, mid = self.hub, self.hub.reporter_of(rec)
         if not mid:
             return ""
-        m = hub.db.members.get(mid) or {"name": mid}
+        m = hub.db.members.get(mid) or {"id": mid, "name": mid}
         change = "" if hub.reporter_refusal(me, rec) else (f' <a class="btn secondary small" href="/records/{e(ref)}/reporter" data-modal '
                                                            f'aria-label="Change the reporter">Change</a>')
-        return f'<tr><th>Reporter</th><td><a href="{e(self.member_href(mid))}">{e(m["name"])}</a>{change}</td></tr>'
+        return f'<tr><th>Reporter</th><td><a href="{e(self.member_href(m))}">{e(m["name"])}</a>{change}</td></tr>'
 
     def page_reporter(self, req, rtype, rid, problem: Exception | None = None, chosen: str = ""):
         me, hub = req["me"], self.hub

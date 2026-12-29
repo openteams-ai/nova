@@ -48,7 +48,7 @@ from .db import utcnow
 from .given import parts_words
 from .hub import Conflict, Denied, HubError, Invalid, MoveAsks, NotFound
 from .move_space import LOCKS_OUT
-from .people import is_member_type
+from .people import kind_of_type, names_all
 from .places import moves_by_place
 from .store import Shut, Transient
 from .view_records import is_view_type
@@ -344,7 +344,8 @@ def _types(hub, sid: str) -> list[schema.RecordType]:
         ids |= {t for t in hub.pack.record_types() if hub._owner_of("type", t) is None}
     ids |= _given_on(hub, sid)
     apart = hub.fixed_types()   # (a definition is read by ``read_definition``)
-    return [rt for tid, rt in hub.record_types().items() if tid in ids and tid not in apart and not hub.accounts_only(tid)]
+    return [rt for tid, rt in hub.record_types().items() if tid in ids and tid not in apart and not hub.accounts_only(tid)
+            and not kind_of_type(rt)]   # (a person's, an agent's and a service's records have the tools of every member's)
 
 
 def _given_on(hub, sid: str) -> set[str]:
@@ -637,10 +638,10 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                                  "description": "why it is deleted (kept with the record)"}},
                                      ["id", "version", "reason"]),
                  "annotations": {**CHANGE, "title": f"Delete {schema.a_an(lab.lower())}"}, "_call": ("delete", rt.id)})
-        someone = is_member_type(rt)   # a person: changed field by field, each by whom it is for (``people.py``)
+        someone = names_all(rt)   # a member: changed field by field, each by whom it is for (``people.py``)
         makes = hub.may_create(member, rt.id)   # (not a type only a workflow makes: schema.made_only_by_workflow)
         changes = hub.may_change_members(member) if someone else hub.may_write(member, rt.id)
-        if rt.abstract or not (makes or changes):  # an abstract type's records are its subtypes'
+        if rt.abstract and not someone or not (makes or changes):  # an abstract type's records are its subtypes'
             continue
         unset = visibility.hidden_fields(hub, member, rt, write=True)  # a field of a class they may not write
         kept = hub.member_fields_kept(member, None, rt) if someone else ()

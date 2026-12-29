@@ -33,7 +33,6 @@ from . import views as viewmod
 from . import views_history, views_query, web_access, who_changes
 from .drawings import DRAWING_TYPE
 from .pack import Pack, forked, parse_skill
-from .people import MEMBER_TYPE
 from .restrictions import Restrictions
 from .states import no_edge_leaves, terminal_states, ways
 from .store import ASC, DESC
@@ -1466,14 +1465,6 @@ class CatalogMixin:
                     not value(other, f) or not value(rec, f) or value(other, f) == value(rec, f) for f in matchers):
                 out.append(other)
         return out
-
-    def member_ref_type(self) -> str:
-        """The record type a reference to a member names (``Practitioner/<id>``)."""
-        kinds = list(self.pack.organization.get("member_types", []) if self.pack else []) or ["Member"]
-        return kinds[0]
-
-    def member_types(self) -> set[str]:
-        return self.pack.member_types() if self.pack else {"Member"}
 
     def subject_of(self, rec: dict) -> str | None:
         """What a record is about: itself, for a subject type; else its ``rel = "subject"`` reference."""
@@ -3545,7 +3536,7 @@ class CatalogMixin:
         and the runs open on it; for a record type, the types under it; for a screen, the types that use it. ``retire`` and ``_retirable`` refuse while
         there is any."""
         users: list[tuple[str, str | None]] = []
-        if kind == "type" and did == MEMBER_TYPE and self.member_record_type() is not None:
+        if kind == "type" and did in self.types_of_members():
             users.append(("Nova keeps a record of it for each member", None))
         if kind == "type" and did in self.fixed_types():
             users.append(("Nova keeps its records of the definitions as it", None))

@@ -46,9 +46,9 @@ def test_a_colleague_reads_the_card_and_the_groups_and_is_offered_nothing_of_the
     code, _, page = get(app, "mel", "/records/Member/bo")
     seen = main(page)
     assert code == 200 and all(x in seen for x in ("Bo Zwicker", "Shipwright", "902 555 0147", "Una Falk", 'id="groups"', "What they have"))
-    assert ">Comments</h2>" in seen and 'action="/records/Member/bo/comments"' in seen
+    assert ">Comments</h2>" in seen and 'action="/records/Person/bo/comments"' in seen
     assert offered(page) == set() and "MBR-" not in seen
-    assert re.search(r'<nav class="crumbs"[^>]*><ol><li><a href="/records/Setup/setup">Setup</a></li><li><a href="/records/Member\?f\.kind=person">People</a></li></ol></nav>', seen)   # their name is all they go by
+    assert re.search(r'<nav class="crumbs"[^>]*><ol><li><a href="/records/Setup/setup">Setup</a></li><li><a href="/records/Person">People</a></li></ol></nav>', seen)   # their name is all they go by
     assert "Recent actions" not in seen and "What was done to the account" not in seen and "You may read this record" not in seen
 
 
@@ -81,10 +81,10 @@ def test_whoever_may_finds_every_action_on_the_persons_page(app):
 def test_the_old_address_is_the_same_page_and_everyone_is_linked_to_the_new_one(app):
     def plain(page):
         return re.sub(r'name="_?(csrf|nonce)" value="[^"]*"', "", main(page))
-    assert plain(get(app, "mel", "/team/bo")[2]) == plain(get(app, "mel", "/records/Member/bo")[2])
+    assert plain(get(app, "mel", "/team/bo")[2]) == plain(get(app, "mel", "/records/Person/bo")[2]) == plain(get(app, "mel", "/records/Member/bo")[2])
     team = get(app, "mel", "/team")[2]
-    assert 'href="/records/Member/bo"' in main(team) and 'href="/team/bo"' not in main(team)
-    assert 'href="/records/Member/mel"' in team                                    # "Your profile", in the menu
+    assert 'href="/records/Person/bo"' in main(team) and 'href="/records/Agent/yard-agent"' in main(team) and 'href="/team/bo"' not in main(team)
+    assert 'href="/records/Person/mel"' in team                                    # "Your profile", in the menu
     assert get(app, "mel", "/records/Member/nobody")[0] == 404
     side = {at: re.search(r'<nav[^>]*aria-label="(Main|Settings)"', get(app, "una", at)[2]).group(1) for at in ("/records/Member/bo", "/team/bo", "/team/una")}
     assert side == {"/records/Member/bo": "Main", "/team/bo": "Main", "/team/una": "Main"}   # in Setup, at either address
@@ -132,6 +132,7 @@ def test_the_team_lists_the_records_and_reads_each_person_once(app, monkeypatch)
 def test_where_the_organization_keeps_no_such_records_a_member_still_has_their_page(app, monkeypatch):
     real = app.hub.record_type
     monkeypatch.setattr(app.hub, "record_type", lambda tid, *a, **k: real("Job" if tid == "Member" else tid, *a, **k))   # another thing by that name
+    monkeypatch.setattr(app.hub, "member_kind_types", dict)
     code, _, page = get(app, "una", "/team/bo")
     assert code == 200 and offered(page) == {"disable", "roles", "setup-code", "issue-passphrase"} and "Switched on" in main(page)
     assert 'href="/team/bo"' in main(get(app, "una", "/team")[2])

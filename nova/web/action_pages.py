@@ -18,6 +18,7 @@ from .. import remarks
 from .. import schema
 from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
+from ..people import names_all
 from .draft_pages import Says
 
 e = html.escape
@@ -119,7 +120,7 @@ class ActionPages:
 
     def _type_for(self, me, name: str):
         rt = self.hub.record_type(name) if name else None
-        if rt is None or rt.abstract or not self.hub.may_read(me, rt.id):
+        if rt is None or rt.abstract and not names_all(rt) or not self.hub.may_read(me, rt.id):
             raise NotFound(f"there is no record type {name!r} you can read")
         return rt
 
@@ -229,7 +230,7 @@ class ActionPages:
 
     def _action_new_form(self, req, problems):
         me = req["me"]
-        types = [rt for rt in self.hub.record_types().values() if not rt.abstract and self.hub.may_read(me, rt.id)]
+        types = [rt for rt in self.hub.record_types().values() if (not rt.abstract or names_all(rt)) and self.hub.may_read(me, rt.id)]
         opts = "".join(f'<option value="{e(rt.id)}">{e(rt.label)}</option>' for rt in sorted(types, key=lambda t: t.label))
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         note = ("<div class='warn'>Code is written by a person: an agent does not propose an action.</div>"

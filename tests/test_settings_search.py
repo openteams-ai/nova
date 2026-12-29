@@ -126,7 +126,7 @@ def test_it_finds_the_pages_the_settings_and_what_they_hold_and_says_where_each_
                    ("referral to", ("Referral to a specialist", "/workflows/workshop-referral", "Workflows")),
                    ("referral workflow", ("Referral to a specialist", "/workflows/workshop-referral", "Workflows")),
                    ("Calibration", ("Calibration", "/define/types/Calibration", "Record types")),
-                   ("liam", ("Liam Fraser", "/records/Member/liam", "People")), ("scribe", ("Scribe agent", "/records/Member/scribe-agent", "Agents")),
+                   ("liam", ("Liam Fraser", "/records/Person/liam", "People")), ("scribe", ("Scribe agent", "/records/Agent/scribe-agent", "Agents")),
                    ("scheduler", ("Scheduler", "/records/UserGroup/workshop-scheduler", "Groups"))):
         assert first(q) == got, q
     for page_ in ("/blocks", "/define/skills", "/modules"):

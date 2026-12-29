@@ -243,8 +243,10 @@ skills, blocks, own actions and gates, and the [specifications](#how-a-space-wor
 definitions of each kind are drafts, wait for approval, are in force or were retired. Below that it lists every space with the
 specifications it is set up by. A space whose lists keep the reader out is counted there, not named, and of a private one nothing is said.
 
-**Who works here** is found in Setup too: the people, the agents, the services and the groups. Its page says how many there are of each, above the
-definitions, and each has a list; a person's page and a group's stand in Setup, with the others of their kind beside them. Whoever may add one does it
+**Who works here** is found in Setup too: the people, the agents, the services and the groups, each a type of record of its own (`Person`, `Agent`,
+`Service`, `UserGroup`). Its page says how many there are of each, above the
+definitions, and each has a list; a person's page and a group's stand in Setup, with the others of their kind beside them. The people, the agents and
+the services together are the type `Member`, and `/records/Member` lists them all. Whoever may add one does it
 from **Add** or at the row: a group, an agent, a service, and a person unless people come from the sign-in service. The whole team on one page is at
 `/team`, with who is in which group. A search finds them by the place, `under "Setup"`. Everyone reads Setup, and that gives nobody a name
 they could not read before: a reader who may not read the people's records, or the groups', sees no row, no number and no name of them.
@@ -266,7 +268,8 @@ workflow may do with it, is said by their own access and their own way of being 
   owner approves (or the organization's owner alone, with a reason).
 
 An organization that has a record type of its own called `Setup` keeps it, and has the definitions' records without the space. One that has a type of
-its own called `Member` or `UserGroup` keeps that too, and it isn't listed in Setup.
+its own called `Member` or `UserGroup` keeps that too, and it isn't listed in Setup. One that has its own `Person`, `Agent` or `Service` keeps it
+beside Nova's, which is then called "Person here" (`MemberPerson`).
 
 In code these are two questions: `Hub.found_in_setup(ref)` for what a reader finds there, and `Hub.ruled_by_setup(ref)` for what goes by the rules.
 

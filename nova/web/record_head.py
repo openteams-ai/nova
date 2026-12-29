@@ -71,8 +71,7 @@ class RecordHead:
         hub = self.hub
         if is_member_type(rt):
             kind = rec.get("kind")
-            return [(f"/records/{SETUP_REF}", "Setup", "", False), (self._list_href(rt.id, {"f.kind": kind}), MEMBER_KINDS.get(kind, rt.plural), "", False)
-                    ] if hub.found_in_setup(ref) else [("/team", "Team", "", False)]
+            return [(f"/records/{SETUP_REF}", "Setup", "", False), (f"/records/{rt.id}", MEMBER_KINDS.get(kind, rt.plural), "", False)] if hub.found_in_setup(ref) else [("/team", "Team", "", False)]
         if ref.startswith(f"{GROUP_TYPE}/") and hub.found_in_setup(ref):   # (named by its name, as a person is)
             return [(f"/records/{SETUP_REF}", "Setup", "", False), (f"/records/{rt.id}", rt.plural, "", False)]
         if ref == SETUP_REF:

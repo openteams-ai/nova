@@ -1013,7 +1013,7 @@ def act_booking_book(engine, run, step, params, actor):
         rec = schema.compose(rt, {"start": start.isoformat(timespec="minutes"),
                                   "end": (start + timedelta(minutes=minutes)).isoformat(timespec="minutes"),
                                   "with": [member], **given},
-                             hub.member_ref_type(), {**existing, **dict(params.get("defaults") or {})})
+                             hub.ref_to_member, {**existing, **dict(params.get("defaults") or {})})
         hub.update_record(actor, ref, rec, run_id=run["id"])
         return {"reference": ref, "when": start.strftime("%A %B %d at %H:%M"), "member": member,
                 "member_name": who["name"]}
@@ -1023,7 +1023,7 @@ def act_booking_book(engine, run, step, params, actor):
         "reason": str(params.get("reason") or ""), "subject": params.get("subject") or run["record"],
         "with": [member],
         **{k: str(params[k]) for k in ("kind", "priority") if params.get(k) and k in hub.record_type(rtype).base_map}},
-        hub.member_ref_type(), dict(params.get("defaults") or {}))
+        hub.ref_to_member, dict(params.get("defaults") or {}))
     made = hub.create_record(actor, rtype, rec, run_id=run["id"], origin=_origin(step))
     return {"reference": f"{rtype}/{made['id']}", "when": start.strftime("%A %B %d at %H:%M"),
             "member": member, "member_name": who["name"]}
@@ -1473,6 +1473,7 @@ class Engine:
             val = values.get(f["name"])
             if f["type"] != "reference" or not val:
                 continue
+            val = values[f["name"]] = hub.own_ref(val)
             rtype, rid = val.split("/", 1)
             targets = f.get("target")
             if targets:

@@ -152,10 +152,11 @@ def test_a_field_with_a_list_of_its_own_is_nowhere_for_others(app):
     assert send(app, "bo", "/records/Member/bo/edit", payroll="Mine") in (303, 403, 422) and said(app)["payroll"] == word
 
 
-def test_the_list_opens_on_people_and_everyone_is_a_filter_away(app):
-    code, head, _ = get(app, "mel", "/records/Member")
-    assert (code, head["Location"]) == (303, "/records/Member?f.kind=person")
-    page = main(get(app, "mel", "/records/Member?f.kind=person")[2])
-    assert "Bo Zwicker" in page and "Estimating agent" not in page and "MBR-" not in page and 'href="/records/Member?as=list"' in page
-    assert "Import" not in page and "/records/Member/new" not in page
-    assert "Estimating agent" in main(get(app, "mel", "/records/Member?as=list")[2])
+def test_each_kind_has_its_list_and_everyone_is_the_list_of_members(app):
+    code, head, _ = get(app, "mel", "/records/Member?f.kind=person&sort=name")   # the address the list of one kind had
+    assert (code, head["Location"]) == (303, "/records/Person?sort=name")
+    page = main(get(app, "mel", "/records/Person")[2])
+    assert "Bo Zwicker" in page and "Estimating agent" not in page and "MBR-" not in page
+    assert "Import" not in page and "/records/Person/new" not in page
+    every = main(get(app, "mel", "/records/Member")[2])
+    assert "Bo Zwicker" in every and "Estimating agent" in every and "MBR-" not in every and "/records/Member/new" not in every

@@ -871,7 +871,7 @@ def test_a_customers_technician_is_picked_from_the_team_and_shown_by_name(hub):
     ctl = app._input(f, pat, M(hub, "jo"))
     assert "Practitioner/amara" in ctl and ">Amara Okafor<" in ctl
     link = app.record_link("Practitioner/amara")
-    assert 'href="/records/Member/amara"' in link and "Practitioner/amara" not in link
+    assert 'href="/records/Person/amara"' in link and "Practitioner/amara" not in link
 
 
 def test_registering_a_customer_offers_one_technician_and_their_emergency_contact(hub):
@@ -1358,7 +1358,7 @@ def test_the_member_menu_and_settings(hub, server):
     page = call(server, "GET", "/", sam)[1]
     menu = re.search(r'<div class="me avatar-menu">.*?</div></div>', page, re.S).group(0)
     assert 'aria-haspopup="menu"' in menu and 'aria-expanded="false"' in menu and 'role="menu"' in menu
-    assert 'href="/records/Member/sam"' in menu and 'href="/me/settings"' in menu and 'href="/logout"' in menu
+    assert 'href="/records/Person/sam"' in menu and 'href="/me/settings"' in menu and 'href="/logout"' in menu
     assert "/me/passphrase" not in menu  # the passphrase is on the profile
     profile = call(server, "GET", "/team/sam", sam)[1]
     assert '<section id="passphrase"' in profile and 'action="/me/passphrase"' in profile
@@ -2503,8 +2503,8 @@ def test_a_mention_in_a_comment_shows_the_member_not_their_id(hub):
     app = App(hub, dev=False)
     agent = next(m for m in hub.members("agent"))
     out = app.mention_text(f"Ask @amara, then @{agent['id']}.\nmail jo@amara.example or @nobody <b>")
-    assert '<a href="/records/Member/amara">Amara Okafor</a>' in out and 'data-member="amara"' in out
-    named = f'<a href="/records/Member/{agent["id"]}">{html.escape(agent["name"])}</a>'
+    assert '<a href="/records/Person/amara">Amara Okafor</a>' in out and 'data-member="amara"' in out
+    named = f'<a href="/records/Agent/{agent["id"]}">{html.escape(agent["name"])}</a>'
     assert "agent" in agent["name"].lower() and f"{named}</span>" in out and 'class="av agent"' in out
     assert app._kind_tag({**agent, "name": "Ada"}) == ' <span class="badge agent">agent</span>'
     assert app._kind_tag({**agent, "name": "Agents of change"}) != ""   # the word itself, not a longer one

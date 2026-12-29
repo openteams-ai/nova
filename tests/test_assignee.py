@@ -406,7 +406,7 @@ def test_the_page_says_who_has_it_and_gives_it_to_someone_else(desk):
     hub = desk
     r, noor = errand(hub), M(hub, "noor")["name"]
     _, _, html = page(hub, "liam", f"/records/{r}")
-    assert f'<th>Assignee</th><td><a href="/records/Member/amara">{M(hub, "amara")["name"]}</a>' in html and f'href="/records/{r}/assign"' in html
+    assert f'<th>Assignee</th><td><a href="/records/Person/amara">{M(hub, "amara")["name"]}</a>' in html and f'href="/records/{r}/assign"' in html
     _, _, dialog = page(hub, "liam", f"/records/{r}/assign")
     assert '<option value="amara" selected>' in dialog and f'<option value="noor">{noor}</option>' in dialog and 'value="sam"' not in dialog
     code, headers, _ = page(hub, "liam", f"/records/{r}/assign", "to=noor")

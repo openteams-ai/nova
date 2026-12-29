@@ -135,7 +135,7 @@ from .under_pages import UnderPages
 from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
 from ..groups import GROUP_TYPE
-from ..people import MEMBER_KINDS, MEMBER_TYPE
+from ..people import MEMBER_KINDS, kept_fields, names_all
 from .gate_pages import GatePages
 from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
@@ -1682,7 +1682,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                 f'aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>'
                 f'</button><div role="menu" id="me-menu" aria-label="Your profile and settings" hidden>'
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
-                + item(self.member_href(me["id"]), "Your profile") + item("/me/settings", "Your settings") + item("/learn", "Learn Nova")
+                + item(self.member_href(me), "Your profile") + item("/me/settings", "Your settings") + item("/learn", "Learn Nova")
                 + ('<div role="separator"></div>' + item(gateway.sign_out() if self.gateway else "/logout", "Sign out")
                    if not self.tapas else "")
                 + '</div></div>')
@@ -1809,7 +1809,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         hub, pack = self.hub, self.hub.pack
         if pack is None or pack.requires_by or pack.type_sources or pack.workflow_sources:
             return True
-        novas = [GROUP_TYPE, MEMBER_TYPE, *hub.types_not_automated()]
+        novas = [GROUP_TYPE, *hub.member_types(), *hub.types_not_automated()]
         return bool(hub.db.records.find({"type": {"$nin": novas}, "data.meta.deleted": None}, fields=["_id"], limit=1) or hub.db.runs.count({}))
 
     def _sidebar(self, req, me) -> str:
@@ -2148,7 +2148,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
 
     def who_html(self, m: dict) -> str:
         """A member, drawn: their avatar, their name linked to their page, and what they are when not a person."""
-        return f'<span class="who">{self._av(m)}<a href="{e(self.member_href(m["id"]))}">{e(m["name"])}</a>{self._kind_tag(m)}</span>'
+        return f'<span class="who">{self._av(m)}<a href="{e(self.member_href(m))}">{e(m["name"])}</a>{self._kind_tag(m)}</span>'
 
     @staticmethod
     def _kind_tag(m: dict) -> str:
@@ -2166,7 +2166,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         if plain:
             return e(mem["name"])
         return (f'<span class="at who" data-member="{e(mem["id"])}">{self._av(mem)}'
-                f'<a href="{e(self.member_href(mem["id"]))}">{e(mem["name"])}</a>{self._kind_tag(mem)}</span>')
+                f'<a href="{e(self.member_href(mem))}">{e(mem["name"])}</a>{self._kind_tag(mem)}</span>')
 
     # what is drawn in a comment's escaped words: a line break, a member named by ``@id``, and a document named as an
     # agent's search named it to it (``Document DOC-12#file:<sha>``, the kind before it or not)
@@ -2905,7 +2905,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         hub = self.hub
         if not self._sets_up(me) or not self._has_own():   # (while it is Setup alone, Setup says what to do next)
             return ""
-        novas = "|".join([GROUP_TYPE, MEMBER_TYPE, *hub.types_ruled_by_setup()])   # setting it up is not using it, nor is what Nova itself made there
+        novas = "|".join([GROUP_TYPE, *hub.member_types(), *hub.types_ruled_by_setup()])   # setting it up is not using it, nor is what Nova itself made there
         if (len([m for m in hub.members("person") if m["status"] == "active"]) > 1 or hub.db.runs.count({})
                 or hub.db.events.count({"action": "record.created", "actor": {"$ne": "hub"}, "subject": {"$not": {"$regex": f"^({novas})/"}}})):
             return ""
@@ -4966,7 +4966,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                 if self.main else []
         main = self.main["type"] if self.main else None
         apart = hub.types_not_automated()   # nothing is automated on how the organization works
-        rts = [t for t in hub.record_types().values() if not t.abstract and t.id not in apart and hub.may_read(me, t.id)]
+        rts = [t for t in hub.record_types().values() if (not t.abstract or names_all(t)) and t.id not in apart and hub.may_read(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
         # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article
         return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label))} for t in rts]
@@ -5564,7 +5564,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                            f'{" checked" if prefs[key] == v else ""}> {e(words.get(v, v))}</label>'
                            for v in self.hub.PREFERENCES[key])
             groups += f'<fieldset class="choices options"><legend>{e(legend)}</legend>{opts}</fieldset>'
-        sign_in = (f'<h2>Signing in and signing</h2><p>Your passphrase is on <a href="{e(self.member_href(me["id"]))}#passphrase">'
+        sign_in = (f'<h2>Signing in and signing</h2><p>Your passphrase is on <a href="{e(self.member_href(me))}#passphrase">'
                    f'your profile</a>: you sign in with it, and every electronic signature asks for it.</p>'
                    if me["kind"] == "person" and not self.signed_in_by else
                    f'<h2>Signing in and signing</h2><p>{self.signed_in_by} signs you in. Signing a decision asks for no '
@@ -5572,7 +5572,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                    f'{self.signed_in_by}.</p>'
                    if me["kind"] == "person" else "")
         body = (f'{ok}{err}<p>These change how Nova looks and works for you only. '
-                f'<a href="{e(self.member_href(me["id"]))}">Your profile</a> shows your groups and what you may do.</p>'
+                f'<a href="{e(self.member_href(me))}">Your profile</a> shows your groups and what you may do.</p>'
                 f'<form method="post" action="/me/settings" class="card settings">{groups}'
                 f'<button>Save settings</button></form>{sign_in}')
         return self.layout(req, "Your settings", body, crumbs=[("/team", "Team"), ("/team/" + me["id"], me["name"]),
@@ -6924,7 +6924,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         me, m = req["me"], self.hub.member(mid)
         parts = self.member_parts(req, m, **shown)
         if self._shows_member_record(me):
-            return self.page_record(req, MEMBER_TYPE, mid, member=parts)
+            return self.page_record(req, self.hub.member_ref_of(m).partition("/")[0], mid, member=parts)
         info = {"Kind": m["kind"].capitalize(), "Title": m["title"], "Account": "Switched on" if m["status"] == "active" else "Switched off",
                 "Owner": self.member_name(m["sponsor"]) if m["sponsor"] else None, **parts["info"]}
         return self.layout(req, m["name"], self.member_card("", info) + parts["told"] + self.member_section(parts, me, m),
@@ -6940,8 +6940,9 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         if m["kind"] == "person" and hub.is_organization_owner(m):
             info["Organization owner"] = "Yes: may approve governance changes alone, with a reason that is kept on the track"
         if m["kind"] == "agent":
-            info.update({"Model": m["profile"].get("model"), "Highest risk": m["profile"].get("max_risk"),
-                         "Skills": ", ".join(m["profile"].get("skills", []))})
+            said = kept_fields(rt) if (rt := hub.record_type(hub.member_ref_of(m).partition("/")[0])) is not None else ()
+            info.update({label: m["profile"].get(k) for k, label in (("model", "Model"), ("max_risk", "Highest risk")) if k not in said})
+            info["Skills"] = ", ".join(m["profile"].get("skills", []))
         actions = []
         can_admin = hub.can(me, "member_admin", "organization:main")
         off_form = ""

@@ -1,7 +1,8 @@
 {
   "remark": [
-    "Core base type: someone who works here: a person, an agent or a service. Nova keeps one record of the type under it",
-    "(``Member``) for each account, with the account's id (``nova/people.py``). The account stays the truth for signing in,",
+    "Core base type: someone who works here: a person, an agent or a service. Nova keeps one record for each account, with the",
+    "account's id, of the type of its kind (``Person``, ``Agent``, ``Service``), which leaves out the field that says nothing of it.",
+    "All are under ``Member``, which holds none itself (``nova/people.py``). The account stays the truth for signing in,",
     "groups, access and switching off: a field ``by`` the account shows what the account says and is changed by nothing else.",
     "The others are changed on the record, by whoever manages members; one that says ``self_change`` by its person too."
   ],

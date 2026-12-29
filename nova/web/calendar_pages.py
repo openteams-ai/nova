@@ -491,7 +491,7 @@ class CalendarPages:
             rec = schema.compose(rt, {"start": start.isoformat(timespec="minutes"),
                                       "end": (start + timedelta(minutes=minutes)).isoformat(timespec="minutes"),
                                       **({"reason": why} if why else {}), "subject": subject,
-                                      "with": [who], **extra}, self.hub.member_ref_type())
+                                      "with": [who], **extra}, self.hub.ref_to_member)
             over = str(f.get("overbook_reason") or "").strip() if f.get("overbook") else ""
             if f.get("overbook") and not over:
                 raise Invalid(f"say {(rt.booking or {}).get('overbook_reason', 'why').lower()}")
@@ -676,7 +676,7 @@ class CalendarPages:
             values = {"start": start.isoformat(timespec="minutes")}
             if seen.get("end"):
                 values["end"] = (start + length).isoformat(timespec="minutes")
-            new = schema.compose(rt, values, self.hub.member_ref_type(), {k: v for k, v in rec.items() if k != "meta"})
+            new = schema.compose(rt, values, self.hub.ref_to_member, {k: v for k, v in rec.items() if k != "meta"})
             old, to = str(f.get("_from") or ""), str(f.get("with") or "")
             if to and old and to != old:
                 if to not in {m["id"] for m in self.calendar_members()}:
@@ -699,12 +699,12 @@ class CalendarPages:
         held = (rt.base_map.get("with") or {}).get("fields") or []
         if not held:
             raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} keeps no members to move it to")
-        mref = self.hub.member_ref_type()
+        mref = self.hub.ref_to_member
         top = {rt.field(n)["path"].split(".")[0] for n in held}
 
         def swap(v):
             if isinstance(v, str):
-                return {f"{mref}/{old}": f"{mref}/{new}", f"member:{old}": f"member:{new}", old: new}.get(v, v)
+                return {mref(old): mref(new), f"member:{old}": f"member:{new}", old: new}.get(v, v)
             if isinstance(v, dict):
                 return {k: swap(x) for k, x in v.items()}
             if isinstance(v, list):

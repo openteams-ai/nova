@@ -44,7 +44,7 @@ def test_a_reader_who_may_not_say_who_has_it_opens_the_person(yard, app):  # noq
     hub, ids = yard
     got = get(app, hub, "bo", at(ids))[1]   # a shipwright reads claims, and works on chores
     assert "Settle the scrape" in section(got) and link(got, ids["Settle the scrape"]) is None and link(got, ids["Paint the bollards"])
-    assert '<a href="/records/Member/una">Una Falk</a>' in section(got)
+    assert '<a href="/records/Person/una">Una Falk</a>' in section(got)
 
 
 def test_where_a_field_says_who_has_it_only_who_may_change_that_field_is_offered_to(yard, app):  # noqa: F811

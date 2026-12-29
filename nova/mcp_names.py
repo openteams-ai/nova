@@ -228,8 +228,8 @@ class Names:
                 self.refuse(where, said, f"({ref}) is not {schema.a_an(self.kind_words(kinds))}")
         if schema.REF_TEXT.fullmatch(said):
             t, _, rid = said.partition("/")
-            if t in people or kinds is None and hub.record_type(t) is not None or t in (kinds or []):
-                return said
+            if people and any(hub.is_a(t, p) for p in people) or kinds is None and hub.record_type(t) is not None or t in (kinds or []):
+                return hub.own_ref(said)
             if hub.record_type(t) is not None:  # one of a type above the one it is of, or of another
                 ref = hub.resolve_ref(said)
                 if ref and ref.split("/", 1)[0] in (kinds or []) and naming.may_be_told(hub, self.member, ref):
@@ -244,8 +244,10 @@ class Names:
         if more:
             return self.refuse(where, said, "is in the words of too many records to tell which is meant: give its key")
         rows = [self.shown(r) for r in found]
-        rows += [{"ref": f"{t}/{m['id']}", "title": m["name"]} for t in people
-                 for m in naming.people_called(said, naming.people_offered(hub, {}))]
+        ours, kinds_of = hub.types_of_members(), hub.member_kind_types()
+        rows += [{"ref": hub.member_ref_of(m) if t in ours else f"{t}/{m['id']}", "title": m["name"]} for t in people
+                 for kind in [next((k for k, x in kinds_of.items() if x == t), "person")]
+                 for m in naming.people_called(said, naming.people_offered(hub, {}) if kind == "person" else [m for m in hub.members(kind) if m["status"] == "active"])]
         if len(rows) == 1:
             return rows[0]["ref"]
         if rows:

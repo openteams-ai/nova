@@ -25,8 +25,9 @@ def world(hub) -> tuple[dict, dict]:
     # but what says who may do what: that is open to policy owners and to who manages members, which nobody could ask before (test_permission_pages.py)
     for event in hub.db.events.find({"action": "record.created"}, sort=[("seq", 1)], fields=["subject"]):
         rtype, _, rid = (event["subject"] or "").partition("/")   # the first one made, so the same one each time
-        if rtype not in (*first, permission_lines.TYPE) and hub.record_type(rtype) is not None and hub.records.read(rtype, rid) is not None:
-            first[rtype] = event["subject"]
+        name = "Member" if rtype in hub.member_kind_types().values() else rtype   # (what every member's record was called)
+        if name not in (*first, permission_lines.TYPE) and hub.record_type(rtype) is not None and hub.records.read(rtype, rid) is not None:
+            first[name] = event["subject"]
     records, places = dict(first), {}
     for name in ("open", "private"):
         space = hub.create_record(rana, "Space", {"name": f"The {name} one", **hub.space_defaults("Space")})

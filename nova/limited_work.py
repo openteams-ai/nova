@@ -43,7 +43,6 @@ from . import approved, limits, permission_lines, schema
 from . import shown as shownmod
 from . import workflows as wfmod
 from .given import GIVEN_WORKFLOW
-from .people import MEMBER_TYPE
 from .reach import Reach
 from .store import utcnow
 
@@ -233,7 +232,7 @@ class LimitedWorkMixin:
         theirs: dict[str, str] = {}
         went: dict[str, dict[str, str]] = {}
         for flt in [covers] if isinstance(covers, dict) else ({"_id": {"$in": some}} for some in limits.in_thousands(sorted(covers))):
-            for r in self.db.records.find({"$and": [flt, {"assignee": {"$gt": ""} if only is None else {"$in": sorted(only)}, "type": {"$ne": MEMBER_TYPE}}]},
+            for r in self.db.records.find({"$and": [flt, {"assignee": {"$gt": ""} if only is None else {"$in": sorted(only)}, "type": {"$nin": self.types_no_work()}}]},
                                           fields=["assignee", *limits.where_kept(self)]):
                 had.setdefault(r["assignee"], []).append(r["data"])
         for mid, recs in had.items():
@@ -369,7 +368,7 @@ class LimitedWorkMixin:
                 out["nobody"] += m is not None or row["id"] not in already
             elif m is not None:
                 out["work"] += 1
-        held = [r for r in self.db.records.find({"$and": [covers, {"assignee": {"$in": sorted(off)}, "type": {"$ne": MEMBER_TYPE}}]}, fields=["assignee", "data"])
+        held = [r for r in self.db.records.find({"$and": [covers, {"assignee": {"$in": sorted(off)}, "type": {"$nin": self.types_no_work()}}]}, fields=["assignee", "data"])
                 if r["assignee"] in here and (r["assignee"], r["_id"]) not in said and not sees(here[r["assignee"]], r["data"])
                 and self.given.has_work(self.record_type_for_reading(r["data"]["resourceType"]))]
         out["records"] = len({r["_id"] for r in held} - self.finished([r["data"] for r in held]))
@@ -408,7 +407,7 @@ class LimitedWorkMixin:
                 out["nobody"].append(title)
         if kind == limits.SEE:
             people = [m["id"] for m in self.members("person") if would(m).limit_kept_from(ref)]
-            held = [r for r in self.db.records.find({"assignee": {"$in": people}, "type": {"$ne": MEMBER_TYPE}}, fields=["type", "assignee", "data"])
+            held = [r for r in self.db.records.find({"assignee": {"$in": people}, "type": {"$nin": self.types_no_work()}}, fields=["type", "assignee", "data"])
                     if (r["assignee"], r["_id"]) not in theirs and under(r["_id"])]
             done = self.finished([r["data"] for r in held])
             out["records"] = [self.following._named(r["_id"]) for r in held if r["_id"] not in done and not may.keeps_from(r["_id"])

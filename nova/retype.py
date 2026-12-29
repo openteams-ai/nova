@@ -14,7 +14,11 @@ track's events, the earlier versions of the records that pointed at them) and ke
 as before (``_own_digest`` reads the old id).
 
 The core names no type here: the pairs come from the module's own text, and are kept (``type_renames``) so a later
-read of an old ref, and a second rename of the same type, find their way."""
+read of an old ref, and a second rename of the same type, find their way.
+
+A type of Nova's own whose records become those of the types under it (``Hub.split_types``: a ``Member``'s are a person's, an agent's or
+a service's) goes the same way, each record to the type of its own (``split_type``). The type stays and takes in those under it, so naming it
+means what it did, and a ref by its name finds the record in the family (``Hub.resolve_ref``)."""
 
 from __future__ import annotations
 
@@ -40,6 +44,22 @@ def _swap_fn(renames: dict[str, str], *, anywhere: bool = False):
     def swap(v):
         if isinstance(v, str):
             return rx.sub(lambda m: renames[m.group(1)] + "/", v, count=0 if anywhere else 1) if "/" in v else v
+        if isinstance(v, dict):
+            return {k: swap(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [swap(x) for x in v]
+        return v
+    return swap
+
+
+def _split_fn(old: str, into: dict[str, str], *, anywhere: bool = False):
+    """The same for a type whose records became those of several others: ``into`` says which, by the record's id. A ref to a record it does not
+    know is left as it is."""
+    rx = re.compile((r"(?<![A-Za-z0-9_])" if anywhere else r"\A") + re.escape(old) + r"/([\w.-]*\w)" + ("" if anywhere else r"(?=\S*\Z)"))
+
+    def swap(v):
+        if isinstance(v, str):
+            return rx.sub(lambda m: f"{into[m.group(1)]}/{m.group(1)}" if m.group(1) in into else m.group(0), v) if old in v else v
         if isinstance(v, dict):
             return {k: swap(x) for k, x in v.items()}
         if isinstance(v, list):
@@ -90,17 +110,17 @@ class RetypeMixin:
             raise Invalid("a record type cannot be defined under a name another one had", gone)
 
     def former_types(self, tid: str) -> list[str]:
-        """The ids a record type had before it was renamed, oldest first."""
-        return [o for o, n in self.type_renames().items() if n == tid]
+        """The ids a record type had before it was renamed, oldest first, and that of the type its records were of before they became its own."""
+        return [*(o for o, n in self.type_renames().items() if n == tid), *(o for o, kinds in self.split_types().items() if tid in kinds)]
 
     def types_called(self, text: str) -> list:
         """The record types ``text`` names, in any case, the best first: by its id, then by its label or its plural (the organization's own
-        before a module's), and then by what a type was called before an upgrade renamed it. So what somebody wrote in a query or a condition
+        before a module's, and Nova's of the members last), and then by what a type was called before an upgrade renamed it. So what somebody wrote in a query or a condition
         goes on meaning the same type when an upgrade renames that, or brings another of the same name."""
         low, types = text.strip().lower(), self.record_types()
         words = [t for t, rt in types.items() if low in (str(rt.label).lower(), str(rt.plural).lower())]
         if len(words) > 1:
-            words.sort(key=lambda t: bool(self._owner_of("type", t)))
+            words.sort(key=lambda t: (t in self.types_of_members(), bool(self._owner_of("type", t))))
         found = [*(t for t in types if low == t.lower()), *words, self._former_words().get(low)]
         return [types[t] for t in dict.fromkeys(found) if t in types]
 
@@ -124,7 +144,7 @@ class RetypeMixin:
         if "/" not in (ref or ""):
             return [ref]
         t, rid = ref.split("/", 1)
-        names = [ref, *(f"{o}/{rid}" for o in self.former_types(t))] if self.type_renames() else [ref]
+        names = [ref, *(f"{o}/{rid}" for o in self.former_types(t))]
         changes = self._kind_changes()
         if not changes:  # no record's kind was ever changed: nothing more to look up (the usual case, asked per record)
             return names
@@ -144,6 +164,8 @@ class RetypeMixin:
         row, now = self.db.records.get(ref), f"{self.renamed_type(t)}/{rid}"
         if row is None and now != ref:
             row = self.db.records.get(now)
+        for kind in self.split_types().get(t, ()) if row is None else ():
+            row = row or self.db.records.get(f"{kind}/{rid}")
         if row is None and rid:   # (a changed kind keeps the id: few rows are looked at)
             row = next((got for new in self._kind_changes() if new.partition("/")[2] == rid and ref in self.refs_of(new)
                         and (got := self.db.records.get(new)) is not None), None)
@@ -196,10 +218,9 @@ class RetypeMixin:
     def _first_named(self, v):
         """A record's contents, or what a signature covers, with each renamed type read by the id it had first: a
         signature was hashed before the rename, and the record is as signed whatever its type is called now."""
-        renames = self.type_renames()
-        if not renames:
+        renames, back = self.type_renames(), {kind: old for old, kinds in self.split_types().items() for kind in kinds}
+        if not renames and not back:
             return v
-        back: dict[str, str] = {}
         for old, new in renames.items():
             back.setdefault(new, old)
         born = self._worked_out(("type renames born",), lambda: frozenset(self.db.get_setting(self.BORN_AS) or ()))
@@ -285,14 +306,42 @@ class RetypeMixin:
         self.repoint_work(moved)
         return len(moved)
 
-    def _rename_what_is_not_records(self, pairs: dict[str, str]) -> None:
+    def split_type(self, actor: dict, old: str, into: dict[str, str], cause: int | None = None) -> dict[str, int]:
+        """Turn each record of the type ``old`` into one of the type ``into`` says for its id, in place, as ``retype_records`` does, and what
+        names it with it: ``{type: how many}``. In the caller's transaction. Many are written in one go, so that thousands take seconds."""
+        swap, counted = _split_fn(old, into), {}
+        with self.db:
+            for some in _parts(sorted(into)):
+                refs = [f"{old}/{rid}" for rid in some]
+                rows = [r for r in self.db.records.get_many(refs) if r is not None]
+                versions = self.db.record_versions.find({"type": old, "id": {"$in": [r["id"] for r in rows]}})
+                self.db.records.delete({"_id": {"$in": [r["_id"] for r in rows]}})   # first: a key is unique
+                self.db.record_versions.delete({"_id": {"$in": [v["_id"] for v in versions]}})
+                index = getattr(self.records, "_indexed", None) or (lambda rec: {})
+                self.db.records.insert_many([{**swap(r), "_id": f"{into[r['id']]}/{r['id']}", "type": into[r["id"]], "data": data, **index(data)}
+                                             for r in rows for data in [swap({**r["data"], "resourceType": into[r["id"]]})]])
+                self.db.record_versions.insert_many([
+                    {**swap(v), "_id": f"{into[v['id']]}/{v['id']}@{v['version']}", "type": into[v["id"]],
+                     "data": swap({**v["data"], "resourceType": into[v["id"]]})} for v in versions])
+                for r in rows:
+                    new, key = into[r["id"]], r.get("key")
+                    self._keys.pop(r["_id"], None)
+                    counted[new] = counted.get(new, 0) + 1
+                    self.track.append(actor, "record.retyped", f"{new}/{r['id']}", cause=cause,
+                                      data={"from": r["_id"], **({"key": key} if key else {}), "summary": self.title_for_the_record(r["data"])})
+            self.repoint_work({f"{old}/{rid}": f"{t}/{rid}" for rid, t in into.items()})
+            self._rename_what_is_not_records({}, old, into)
+        return counted
+
+    def _rename_what_is_not_records(self, pairs: dict[str, str], split: str = "", into: dict[str, str] | None = None) -> None:
         """Everything else that names the old ids: what points at a retyped record, the indexes beside the records, the
-        runs, a member's saved filters, numbering series and key counters."""
-        if not pairs:
+        runs, a member's saved filters, numbering series and key counters. ``split``: of a type whose records became those of several others,
+        ``into`` by id; what names the type itself still means it."""
+        if not pairs and not split:
             return
         db = self.db
-        exact, anywhere = _swap_fn(pairs), _swap_fn(pairs, anywhere=True)
-        starts = "|".join(map(re.escape, pairs))
+        exact, anywhere = (_split_fn(split, into), _split_fn(split, into, anywhere=True)) if split else (_swap_fn(pairs), _swap_fn(pairs, anywhere=True))
+        starts = "|".join(map(re.escape, pairs or [split]))
         rx = {"$regex": f"^({starts})/"}
         inside = {"$regex": f"(^|[^A-Za-z0-9_])({starts})/"}
         # the records and versions that point at a retyped one: the row as it stands, and the version it is at
@@ -327,10 +376,11 @@ class RetypeMixin:
                              ("live_ops", ("session",)), ("live_ended", ("_id",))):
             _put_anew(db[coll], [(row["_id"], {k: (anywhere(v) if isinstance(v, (str, list, dict)) else v) for k, v in row.items()})
                                  for row in db[coll].find({"$or": [{f: inside} for f in fields]})])
-        _put_anew(db.titles, [(row["_id"], {"_id": anywhere(row["_id"]), "type": pairs[row["type"]], "key": row["key"]})
-                              for row in db.titles.find({"type": {"$in": sorted(pairs)}})])
-        for some in _parts(db.mention_names.find({"type": {"$in": sorted(pairs)}})):
-            db.mention_names.set_each({row["_id"]: {"type": pairs[row["type"]]} for row in some})
+        now = lambda row, ref: pairs.get(row["type"]) or anywhere(ref).partition("/")[0]   # noqa: E731  (the type the record is of now)
+        _put_anew(db.titles, [(row["_id"], {"_id": anywhere(row["_id"]), "type": now(row, row["_id"]), "key": row["key"]})
+                              for row in db.titles.find({"type": {"$in": sorted(pairs or [split])}})])
+        for some in _parts(db.mention_names.find({"type": {"$in": sorted(pairs or [split])}})):
+            db.mention_names.set_each({row["_id"]: {"type": now(row, row["from_ref"])} for row in some})
         # runs (done ones too), and the work still going on
         for row in db.runs.find({"$or": [{"record": rx}, {"subject": rx}, {"refs": rx}]}):
             fixed = exact(row)
@@ -342,7 +392,7 @@ class RetypeMixin:
             prefs["filters"] = [{**f, "type": pairs.get(f.get("type"), f.get("type"))} for f in prefs.get("filters") or []]
             db.members.set(m["_id"], {"prefs": prefs})
         # numbering series ("number:<root type>:...") and the record that holds a key's code
-        for row in db.counters.find({"_id": {"$regex": f"^number:({starts}):"}}):
+        for row in db.counters.find({"_id": {"$regex": f"^number:({starts}):"}}) if pairs else ():   # (a series is its family's: a split leaves it)
             _, old, rest = row["_id"].split(":", 2)
             db.counters.delete({"_id": row["_id"]})
             db.counters.insert({**row, "_id": f"number:{pairs[old]}:{rest}"})

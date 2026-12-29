@@ -157,12 +157,12 @@ def test_whoever_may_make_a_space_sees_the_button_and_what_one_is_for_in_the_con
 def test_whoever_may_not_make_one_is_told_the_group_that_may_and_the_people_who_can_put_them_in_it(org):
     html = page(org, "noor")
     said = content(html)
-    ask = '<a href="/records/Member/maya">Maya Test</a> or <a href="/records/Member/omar">Omar Test</a>'
+    ask = '<a href="/records/Person/maya">Maya Test</a> or <a href="/records/Person/omar">Omar Test</a>'
     assert f"{WHO} To be put in the group, ask {ask}.</p>" in said and SUMMARY in said
     assert "/records/Space/new" not in html and "Pick something" not in html
-    assert 'href="/records/Member/maya"' in page(org, "noor", "/team")   # the Team page names them to anyone here
+    assert 'href="/records/Person/maya"' in page(org, "noor", "/team")   # the Team page names them to anyone here
     # one of the two asks the other; whoever is alone in managing members can't be told to ask themselves
-    assert f'{WHO} To be put in the group, ask <a href="/records/Member/omar">Omar Test</a>.</p>' in content(page(org, "maya"))
+    assert f'{WHO} To be put in the group, ask <a href="/records/Person/omar">Omar Test</a>.</p>' in content(page(org, "maya"))
     lists(org, "spaces", create=["document-controller", "document-author", station.LEAD])
     assert "<p>Only the Document author, Document controller or HSE lead groups may make a space. To be put in one of the groups, ask " \
         in content(page(org, "noor"))
@@ -253,7 +253,7 @@ def test_what_only_a_workflow_makes_is_said_in_its_types_words_and_offered_to_no
 
 
 @pytest.mark.integration   # a browser
-@pytest.mark.parametrize("who,sees", [("cara", ".btn.primary"), ("noor", 'a[href="/records/Member/omar"]')])
+@pytest.mark.parametrize("who,sees", [("cara", ".btn.primary"), ("noor", 'a[href="/records/Person/omar"]')])
 def test_on_a_phone_the_words_and_the_button_fit_the_page(org, who, sees):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(org, dev=True)))
     t = threading.Thread(target=httpd.serve_forever, daemon=True)

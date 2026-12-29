@@ -879,7 +879,7 @@ class _Compiler:
         if fits and name == "me" and info.kind == "reference":  # a record of the reader: how a reference names a person
             whose = [t for _, f in info.per for t in f.get("target") or [] if t in self.hub.member_types()]
             if whose:
-                return ("lit", f"{whose[0]}/{self.member['id']}", _at(n))
+                return ("lit", self.hub.own_ref(f"{whose[0]}/{self.member['id']}"), _at(n))
             fits = False
         if not fits:
             what = {"type": "the name of a type", "key": "a key, like ENG-12", "state": "the name of a state"}.get(info.name) or WANTS[info.kind]
@@ -900,8 +900,8 @@ class _Compiler:
         """The condition that a record is kept in one of the places ``names`` (None: in none at all), read from its own field for
         where it is kept, by its type; a person's, an agent's and a group's are found in Setup, which no field says (``Hub.found_where``). One whose
         field the reader may not read says to them that it is kept nowhere."""
-        if names and SETUP_REF in names and self.hub.found_in_setup(f"{MEMBER_TYPE}/"):
-            self.named.add(MEMBER_TYPE)   # what is in Setup is asked for, and they are
+        if names and SETUP_REF in names:
+            self.named.update(t for t in self.hub.types_of_members() if self.hub.found_in_setup(f"{t}/"))   # what is in Setup is asked for, and they are
         if "$place" not in self.exprs:
             said: dict[str, list] = {}   # each way a type says it: most say it in the one field, so the database tries few
             for t in self.placed():
@@ -1059,8 +1059,8 @@ def compile(hub, member, q: Query | str, place: frozenset | None = None, *, by=N
     there = c.kept(place) if place is not None else None
     # a view is no part of what a list or a total of records holds: it is found by its words, or when its type is asked for
     kin = [r.id for r in c.scope] if c.scope else [t for t in c.readable_types() if words or t != hub.view_type()]
-    if not c.scope and MEMBER_TYPE not in c.named and hub.member_record_type() is not None:
-        kin = [t for t in kin if t != MEMBER_TYPE]   # a member's own record is asked for by its type, as in any search of everything
+    if not c.scope and MEMBER_TYPE not in c.named:   # a member's own record is asked for by its type, as in any search of everything
+        kin = [t for t in kin if t in c.named or t not in hub.types_of_members()]
     if words and len(words) > 200:
         raise QueryError("the words to search for are longer than 200 characters", q.text[0][1])
     held = [] if q.ast is not None and _contains(q.ast, "folder") else hub.held_by_patterns()

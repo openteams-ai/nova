@@ -90,7 +90,7 @@ from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
 from . import permission_lines, setup_flow, specifications
 from .groups import GROUPS_SEEN, GroupsMixin
-from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
+from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
 from .setup_flow import SetupFlowMixin
@@ -446,6 +446,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._defs = {}  # what is worked out from the definitions in force (``CatalogMixin``)
         if hasattr(self.records, "renames"):
             self.records.renames = self.type_renames  # a record asked for by the ref it had before its type was renamed
+            self.records.split = self.split_types     # or before the kinds under it had types of their own
         self._stored_names_upgraded()
         self._overlay_tmp: Path | None = None  # where copies are unpacked for a hub with no state directory
         self._aliases: dict[str, str] | None = None   # older digests and what they covered (``_digest_aliases``)
@@ -1963,7 +1964,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     raise Invalid(f"{r['resourceType']}/{r['id']} is {schema.mid_sentence(x.state_label(st))}: nothing changes "
                                   f"it, so it keeps its type and is not converted")
             body = schema.exact(rt, limitsmod.not_said_in(rt, {k: v for k, v in data.items() if k not in ("resourceType", "meta")}))
-            body = schema.with_references_held(rt, body)
+            body = self.references_held(rt, body)
             body["id"] = new_id
             if numbered:  # moved within its family: the same series, so the same number
                 body = schema.put(body, rt.number["path"], numbered)
@@ -2850,7 +2851,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None, None
         t, rid = ref.split("/", 1)
         if (rec := self.records.read(t, rid)) is not None:   # almost always: only one that isn't there needs the types under it
-            return ref, rec
+            return f"{rec['resourceType']}/{rid}" if t in self.split_types() else ref, rec
         for k in self.family(t):
             rec = self.records.read(k, rid) if k != t else None
             if rec is not None:
@@ -6980,9 +6981,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.track.append(actor, "agent.profile_reduced", member_ref(mid),
                           data={"version": version, "note": note, "before": base["profile"], "after": profile,
                                 "source_sha256": hashlib.sha256(source.encode()).hexdigest()})
-        self.track.append(actor, "member.profile_changed", member_ref(mid),
-                          data={"before": target["profile"], "after": profile, "version": version,
-                                "reduction": True})
+        ev = self.track.append(actor, "member.profile_changed", member_ref(mid),
+                               data={"before": target["profile"], "after": profile, "version": version,
+                                     "reduction": True})
+        self._keep_member_record(mid, ev)
         return {"agent_id": mid, "version": version, "profile": profile, "status": "active"}
 
     def approve_agent_profile(self, actor: dict, mid: str, version: int, meaning: str = "", alone: str = "",
@@ -7033,9 +7035,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     **extra},
                               signed={"agent": mid, "version": row["version"], "meaning": meaning,
                                       "source_sha256": digest})
-            self.track.append(actor, "member.profile_changed", member_ref(mid),
-                              data={"before": target["profile"], "after": profile, "asked_by": row["author"],
-                                    "version": row["version"], **extra})
+            ev = self.track.append(actor, "member.profile_changed", member_ref(mid),
+                                   data={"before": target["profile"], "after": profile, "asked_by": row["author"],
+                                         "version": row["version"], **extra})
+            self._keep_member_record(mid, ev)
         return self.member(mid)
 
     def _list_hosted(self, actor: dict, mid: str, profile: dict, row: dict, alone: dict | None = None) -> None:
@@ -7708,7 +7711,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def types_kept_apart(self) -> list[str]:
         """The types a search of everything leaves out, which are listed when they are asked for by type: people are found as people
         (their account), not a second time as records, and how the organization works is not among what it works on."""
-        return [*([MEMBER_TYPE] if self.member_record_type() is not None else []), *self.fixed_types()]
+        return [*self.types_of_members(), *self.fixed_types()]
 
     def _listed_where(self, member: dict | None, kin: list[str] | None, match: dict | None, aside: bool, words: bool = False) -> dict | None:
         """The database condition of a member's list, search or count: what is in their reach (``reach_filter``) and,
@@ -9460,7 +9463,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for rel, to in schema.links(rt, rec) if not problems else []:  # a reference points at a record that exists
             t, _, tid = to.partition("/")
             if t in members:  # a member, by its id: one the write adds is one the hub has, or the hub's own actor
-                if to not in had and not tid.startswith(BUILT_IN_ACTORS) and tid not in self._member_ids():
+                if to not in had and not tid.startswith(BUILT_IN_ACTORS) and (
+                        tid not in self._member_ids() or t in self.types_of_members() and to != self.member_ref_of(tid)):   # (an agent is no Person)
                     problems.append(f"{rt.label}: {rel} points at {to}: there is no such member")
             elif self.record_type(t):
                 there = self.records.read(t, tid)
@@ -9842,7 +9846,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         values = {"overbooked": reason.strip()[:500]}
         if b.get("overbook_priority") and "priority" in rt.base_map:
             values["priority"] = b["overbook_priority"]
-        return schema.compose(rt, values, self.member_ref_type(), rec)
+        return schema.compose(rt, values, self.ref_to_member, rec)
 
     def _note_overbook(self, member: dict, rt: schema.RecordType, ref: str, clashes: list, reason: str, *,
                        cause: int | None, run_id: str | None) -> int:
@@ -10484,7 +10488,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             kf = rt.base_field("keeper")  # a keeper left empty, where the type says it starts as whoever makes the record
             if kf and kf.get("form_default") == "me" and schema.first(data, kf["path"]) in (None, "", []):
                 data = schema.put(data, kf["path"], member["id"])  # whichever way it was made: the form, the API, a tool
-        data = schema.with_references_held(rt, data)  # its references held as {reference}, whoever wrote them
+        data = self.references_held(rt, data)  # its references held as {reference}, whoever wrote them
         data = specifications.names_what_is_to_come(self, rt, data) if rt.space else data
         data = self.owner_follows_parent(rt, None, data)  # a page under a page is owned by it
         data = self._fill_from_files(rt, None, data, self._file_words(rt, data))
@@ -10968,6 +10972,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         holds no such grant: its reply is let through only while the office host writes it (``web_file_reply``)."""
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
+        if rtype in self.split_types() and (own := self.resolve_ref(ref)):   # named by the type of them all
+            ref, rt = own, self._type(rtype := own.partition("/")[0])
         if rt.abstract:  # records from before it was: kept as they are, each moved to a type under it (convert)
             raise Invalid(f"{rt.label} is abstract: its records are kept as they are, and change only by moving each "
                           f"to a type under it")
@@ -11030,7 +11036,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             after = {**before, **{k: v for k, v in data.items() if k not in ("resourceType", "id", "meta")}}
             after = {k: v for k, v in after.items() if v is not None}  # None clears a field
             after = schema.exact(rt, after)
-            after = schema.with_references_held(rt, after)
+            after = self.references_held(rt, after)
             after = {k: v for k, v in self.owner_follows_parent(rt, before, after).items() if v is not None}
             after = self._section_left_behind(rt, before, after)
             after = self._fill_from_files(rt, before, after, words)
@@ -12128,7 +12134,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if as_it_stands and not schema.shows(rt, f, rec):
             return f"{f['label']} does not apply to this {schema.mid_sentence(rt.label)} as it stands"
         if is_member_type(rt):
-            return self.member_field_refusal(member, self.member_ref_of(rec["id"]), f, rec=rec)
+            return self.member_field_refusal(member, f"{rt.id}/{rec['id']}", f, rec=rec)
         return self.change_by_refusal(member, rt, f, rec)
 
     def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:

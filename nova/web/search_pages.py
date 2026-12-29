@@ -83,7 +83,7 @@ class SearchPages:
                     first, rec = found["ref"], {**rec, "resourceType": rtype, "id": rid}
                     row(*self._record_row(rec), self.lock_beside(self.limits_on(me, [rec]), first))
             for m in self._search_people(me, q, SUGGESTED):
-                row(self.member_href(m["id"]), m.get("name") or m["id"], "Person" if m["kind"] == "person" else "Agent")
+                row(self.member_href(m), m.get("name") or m["id"], "Person" if m["kind"] == "person" else "Agent")
             recs = self._search_records(me, q, SUGGESTED)
             on = self.limits_on(me, recs)
             for r in recs:
@@ -112,7 +112,7 @@ class SearchPages:
 
         def block(title, items):
             return f"<h2>{e(title)}</h2><ul>{''.join(items)}</ul>" if items else ""
-        body = (block("People", [f'<li><a href="{e(self.member_href(m["id"]))}">{e(m.get("name") or m["id"])}</a> '
+        body = (block("People", [f'<li><a href="{e(self.member_href(m))}">{e(m.get("name") or m["id"])}</a> '
                                  f'<span class="muted">{e(self._role_words(m["roles"]) if m.get("roles") else "")}'
                                  f'{"" if m["kind"] == "person" else " (agent)"}</span></li>' for m in people])
                 + block("Records", [f'<li><a href="{e(h)}">{e(t)}</a>{self.lock_beside(on, ref)} <span class="muted">{e(k)}</span></li>'

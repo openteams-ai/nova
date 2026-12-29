@@ -25,7 +25,7 @@ from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, MoveAsks, NotFound
 from .. import clock, decimals
-from ..people import MEMBER_KINDS, MEMBER_TYPE, is_member_type
+from ..people import MEMBER_KINDS, is_member_type, kind_of_type, names_all
 from ..records import fold
 from .empty_tree import empty_tree
 from .record_head import unsaid
@@ -273,7 +273,7 @@ class RecordPages:
         if fmt:
             return self._download(exportmod.records_list(hub, me, rtype, fmt, text=text, limit=SHOWN, every=every))
         rt = hub.record_type(rtype)
-        if not rt or rt.abstract or hub.accounts_only(rtype):
+        if not rt or rt.abstract and not names_all(rt) or hub.accounts_only(rtype):
             raise NotFound(f"there is no record type {rtype}")
         hub.require_allowed(me, "view", ("type", rt.id), f"read {hub.records_words(rtype)}")
         n = len(hub.search_records(me, rtype, limit=SHOWN, text=text))
@@ -458,7 +458,9 @@ class RecordPages:
 
     def record_href(self, ref: str) -> str:
         t, _, rid = ref.partition("/")
-        if t in self.hub.member_types():  # a member of the organization: their page on the team
+        if t in self.hub.member_kind_types().values():
+            return f"/records/{urllib.parse.quote(ref)}"
+        if t in self.hub.member_types():  # a member, by what the organization calls them or by the type of them all: asked which it is
             return self.member_href(rid)
         sc = self.subject_cfg(t)
         if sc:
@@ -474,7 +476,12 @@ class RecordPages:
         """An address that says the id a record type had before it was renamed or handed over, as the one that says its id now: the page
         it opens, and what is done from there (a follow, a comment, an edit), go by the new name."""
         m = re.match(r"((?:/api)?/records/)([A-Za-z]\w*)(?=/|$)", path)
-        return f"{m.group(1)}{self.hub.renamed_type(m.group(2))}{path[m.end():]}" if m else path
+        if m is None:
+            return path
+        now, rid = self.hub.renamed_type(m.group(2)), path[m.end():].partition("/")[2].partition("/")[0]
+        if rid and now in self.hub.split_types():   # its records are those of the types under it now
+            now = (self.hub.resolve_ref(f"{now}/{urllib.parse.unquote(rid)}") or now).partition("/")[0]
+        return f"{m.group(1)}{now}{path[m.end():]}"
 
     def flat_path(self, path: str) -> str:
         """A part's nested address (``/clients/7f3a/visits/91c2/notes/44de/edit``) as the one its pages are routed
@@ -1333,14 +1340,10 @@ class RecordPages:
                 scope = schema.ref_of(schema.first(rec, sf["path"])) if sf["type"] == "reference" \
                     else schema.first(rec, sf["path"])
         members = self.hub.member_types()
+        options += self.hub.members_offered(f)   # a reference to a member of the organization: the people on the team
         for t in self.hub.concrete(f["target"]):
-            if t in members and f.get("roles"):  # only the people who hold one of the field's roles
-                held = {f"{t}/{m['id']}": m["name"] for rid in f["roles"]
-                        for m in self.hub.active_holders(rid, persons_only=True)}
-                options += sorted(held.items(), key=lambda o: o[1])
-            elif t in members:  # a reference to a member of the organization: the people on the team
-                options += [(f"{t}/{m['id']}", m["name"]) for m in self.hub.members("person")
-                            if m["status"] == "active"]
+            if t in members:
+                continue
             elif t in specifications.KINDS and specifications.KINDS[t].kept and not self._may_read(me, t):
                 options += [(r, specifications.choice(self.hub, me, r)) for r in specifications.in_force_of(self.hub, t)]   # by name: they may not open one
             elif t != "*" and self.hub.record_type(t) and self._may_read(me, t):
@@ -2177,8 +2180,8 @@ class RecordPages:
         people = is_member_type(rt)
         if hub.accounts_only(rtype):  # members with no records of their own: the team
             raise self._redirect("/team")
-        if people and not req["query"]:   # their list opens on people: agents and services are a filter away
-            raise self._redirect(self._list_href(rtype, {"f.kind": "person"}))
+        if people and (kind := req["query"].get("f.kind")) in hub.member_kind_types():   # each kind has a list of its own
+            raise self._redirect(self._list_href(hub.member_kind_types()[kind], {k: v for k, v in req["query"].items() if k != "f.kind"}))
         if not rt:
             raise Invalid(f"there is no record type {rtype}")
         if not hub.may_read(me, rtype):
@@ -2240,8 +2243,7 @@ class RecordPages:
             + (f"match '{e(said_q)}'. Check the spelling, or search by another word." if said_q else
                "match. Clear a filter to see more." if lst.chips else
                "yet. Use Create to add the first." if may_create else "yet.") + "</p>")
-        kind = lst.query().get("f.kind") if people else None   # one kind of member: people, agents or services
-        made_here = self.setup_new(me, f"{rtype}:{kind}" if people else rtype, "btn primary") if novas else ""
+        made_here = self.setup_new(me, rtype, "btn primary") if novas else ""
         if req["query"].get("parent"):  # the old way to add under a record: its create form now has its own page
             raise self._redirect(f"/records/{rtype}/new?parent={urllib.parse.quote(req['query']['parent'])}")
         create = f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>Create</a>' if may_create else made_here
@@ -2282,7 +2284,7 @@ class RecordPages:
                                subnav=self.navigator(me, rtype))
         export += "".join(f'<a class="btn secondary" href="{e(l["href"])}">{e(l["text"])}</a>'
                           for l in self.pack_page_links(me, list_of=rtype))   # a module's own page for this kind
-        named = MEMBER_KINDS.get(kind, rt.plural)
+        named = MEMBER_KINDS.get(kind_of_type(rt), rt.plural)
         return self.layout(req, named, search + table + note,
                            crumbs=[("/team", "Team") if people else ("/records", "Records"), (None, named)], subnav=self.navigator(me, rtype),
                            actions=export + create)
@@ -2295,7 +2297,8 @@ class RecordPages:
         rtype = rt.id if rt is not None else None
         if columns is None:  # a part: which record it is part of, first; the export has the same
             columns = querymod.columns_of(hub, me, rt)
-        key = lambda r: "" if r.get("resourceType") == MEMBER_TYPE else (r.get("meta") or {}).get("key") or ""  # noqa: E731  (a person's is their name)
+        named = hub.types_of_members()
+        key = lambda r: "" if r.get("resourceType") in named else (r.get("meta") or {}).get("key") or ""  # noqa: E731  (a person's is their name)
         keyed = any(key(r) for r in recs)  # a store that keeps keys: a Key column
         # a type with kinds under it lists theirs too: a Type column says which
         kinds = rt is None or len(hub.family(rtype)) > 1 or any(r.get("resourceType") not in (None, rtype) for r in recs)
@@ -2365,8 +2368,6 @@ class RecordPages:
     # ---------------------------------------------------------------- a list's filters and sort, and saved filters
     @staticmethod
     def _list_href(rtype: str, query: dict) -> str:
-        if rtype == MEMBER_TYPE and not query:   # whose bare address opens on people (``page_records``): everyone, asked for
-            query = {"as": "list"}
         return f"/records/{rtype}" + (f"?{listing.encode(query)}" if query else "")
 
     def _filter_bar(self, me, rtype: str, rt, lst, query: dict) -> str:
@@ -2712,7 +2713,7 @@ class RecordPages:
             path = f["path"].removesuffix(".*")
             if not kinds or (seed and schema.first(seed, path)) or not SIMPLE.fullmatch(path):
                 continue
-            mine = {"reference": f"{kinds[0]}/{me['id']}"}
+            mine = {"reference": self.hub.member_ref_of(me) if set(kinds) & set(self.hub.types_of_members()) else f"{kinds[0]}/{me['id']}"}
             seed = schema.put({"resourceType": rt.id, **(seed or {})}, path,
                               [mine] if f["path"].endswith(".*") else mine)
         if not seed:

@@ -48,7 +48,7 @@ def _who_may(pages, me: dict, rt) -> str:
     into = "the group" if len(groups) == 1 else "one of the groups"
     admins = [m for m in hub.member_admins() if m["id"] != me["id"]]
     if admins or not hub.can(me, "member_admin", "organization:main"):
-        names = [f'<a href="{e(pages.member_href(m["id"]))}">{e(m["name"])}</a>' for m in admins[:NAMED]] or ["a member admin"]
+        names = [f'<a href="{e(pages.member_href(m))}">{e(m["name"])}</a>' for m in admins[:NAMED]] or ["a member admin"]
         ask = " or ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
         return f"{said} To be put in {into}, ask {ask}.</p>"
     # the reader is the only one who could put them there, and nobody changes their own groups

@@ -333,8 +333,7 @@ def _values(hub, member, types, name: str, part: str) -> list[Item]:
         return pick([("me", "me", "you"), *people(hub)])
     if f["type"] == "reference":
         members = hub.member_types()
-        named = pick([(query.word(f"{t}/{m['id']}"), m["name"], "") for t in f.get("target") or [] if t in members
-                      for m in hub.members("person") if m["status"] == "active"])
+        named = pick([(query.word(ref), name, "") for ref, name in hub.members_offered(f)])
         kin = [t for t in hub.concrete(f.get("target") or []) if t != "*" and t not in members]
         return named + (_records(hub, member, kin, part) if kin else [])
     if f.get("people"):

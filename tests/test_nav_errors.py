@@ -60,7 +60,7 @@ def test_the_top_bar_searches_people_records_and_work_and_a_key_opens_its_record
     code, page = _get(app, h, "sam", "/search?q=calibration")
     assert code == 200 and "<h2>Records</h2>" in page and "Calibration plan" in page
     code, page = _get(app, h, "sam", "/search?q=" + h.member("rana")["name"].split()[0])
-    assert "<h2>People</h2>" in page and f'href="/records/Member/rana"' in page
+    assert "<h2>People</h2>" in page and f'href="/records/Person/rana"' in page
     code, _, headers = None, None, None
     got = app.respond("GET", f"/search?q={h.key_of(ref(plan))}", {"authorization": f"Bearer {token(h, 'sam')}"}, b"")
     assert got[0] == 303 and got[1]["Location"].endswith(f"{plan['id']}")   # a key opens its record
@@ -77,7 +77,7 @@ def test_the_suggestions_are_links_the_server_draws_and_wait_for_two_letters(dms
     assert code == 200 and "<html" not in frag and "Calibration plan" in frag and 'role="option"' in frag
     assert f'href="/records/{ref(plan)}"' in frag and 'href="/search?q=calib"' in frag
     code, frag = _get(app, h, "sam", "/search/suggest?q=" + h.member("rana")["name"].split()[0])
-    assert 'href="/records/Member/rana"' in frag and "Person" in frag
+    assert 'href="/records/Person/rana"' in frag and "Person" in frag
     assert _get(app, h, "sam", "/search/suggest?q=zzzzqq") == (200, "")
     from nova.web import assets
     assert "function searchSuggest" in assets.JS and "/search/suggest?q=" in assets.JS

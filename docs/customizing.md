@@ -1244,7 +1244,8 @@ A field is named as the type names it (`due`, not "Due date"), and a field of th
 A dot also goes on from a person to what their own record says: `assignee.manager = me` is the work of everyone who reports to
 the reader, `reporter.location = Halifax` what people there asked for. One name follows the person. A type with a field of its own
 called `assignee` or `reporter` is asked by that field. A field of a member that the reader may not see is no field to them.
-The members' own records are found by a query that names their type (`type = Member AND location = Halifax`), and by no other.
+The members' own records are found by a query that names their type, and by no other: `type = Person AND location = Halifax` for the people, `type = Agent`
+or `type = Service` for the others, and `type = Member` for all of them.
 
 | Value | What it is |
 |---|---|

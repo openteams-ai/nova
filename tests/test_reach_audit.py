@@ -288,6 +288,11 @@ FUNCTIONS = {
                                       "(``views_access.closed``); what comes back is a version they are told of (``_told_through``)",
     ("nova/people.py", "_keep_member_record"): "Nova's own bookkeeping, as the hub: reads the member's record only to put it in step with "
                                               "their account; nothing is shown",
+    ("nova/people.py", "_free_kind_id"): "whether there is a record of a type by that name, before Nova gives one of its own the name: yes or no",
+    ("nova/people.py", "_members_by_kind"): "Nova's own upgrade, as the hub: which records of Member there are, to make each one of its kind; "
+                                            "nothing of them is given to anybody",
+    ("nova/retype.py", "split_type"): "rewrites every record of a type under the types that take its place, for the upgrade; "
+                                      "only counts leave it",
     ("nova/people.py", "sync_member_records"): "the same for every member, in one query: only ids come back",
     ("nova/groups.py", "sync_group_records"): "Nova's own bookkeeping, as the hub: reads the group records it keeps in step "
                                               "with the groups' definitions, only to write what differs; nothing is shown",

@@ -137,7 +137,7 @@ def test_the_page_says_who_asked_and_only_who_manages_members_is_offered_the_cha
     r = errand(hub, by="noor")
     boss = manages(hub)["id"]
     seen = page(hub, "liam", f"/records/{r}")[2]
-    assert f'<th>Reporter</th><td><a href="/records/Member/noor">{M(hub, "noor")["name"]}</a></td>' in seen
+    assert f'<th>Reporter</th><td><a href="/records/Person/noor">{M(hub, "noor")["name"]}</a></td>' in seen
     assert f'href="/records/{r}/reporter"' in page(hub, boss, f"/records/{r}")[2]
     assert page(hub, "liam", f"/records/{r}/reporter", "to=liam")[0] == 403 and asked(hub, r) == "noor"
     assert '<option value="noor" selected>' in page(hub, boss, f"/records/{r}/reporter")[2]
@@ -150,29 +150,29 @@ def test_a_person_has_their_own_record_and_an_agents_owner_the_agents(yard):  # 
     una = M(hub, "una")
     owner = hub.member("yard-agent")["sponsor"]
     other = "finn" if owner != "finn" else "bo"
-    assert has(hub, "Member/bo") == "bo" == asked(hub, "Member/bo") and has(hub, "Member/yard-agent") == owner
+    assert has(hub, "Person/bo") == "bo" == asked(hub, "Person/bo") and has(hub, "Agent/yard-agent") == owner
     hub.add_member(una, {"id": "liam", "name": "Liam Roy", "kind": "person"})
-    assert has(hub, "Member/liam") == "liam" and asked(hub, "Member/liam") == "una"    # it is theirs, and una had it made
+    assert has(hub, "Person/liam") == "liam" and asked(hub, "Person/liam") == "una"    # it is theirs, and una had it made
     assert hub.records_with("bo") == hub.db.records.count({"assignee": "bo"}) - 1  # their own is not among what they have to do
     for who in (una, M(hub, "bo")):
         with pytest.raises(Denied, match="a person has their own record"):
             hub.assign(who, "Member/bo", "mel")
     hub.set_sponsor(una, "yard-agent", other)
-    assert has(hub, "Member/yard-agent") == other
+    assert has(hub, "Agent/yard-agent") == other
     hub._set_status(una, hub.member("mel"), "disabled", "left")
-    assert has(hub, "Member/mel") not in (None, "mel")
+    assert has(hub, "Person/mel") not in (None, "mel")
     hub._set_status(una, hub.member("mel"), "active", "back")
-    assert has(hub, "Member/mel") == "mel" and asked(hub, "Member/mel") == "mel"
+    assert has(hub, "Person/mel") == "mel" and asked(hub, "Person/mel") == "mel"
 
 
 def test_a_start_puts_right_whose_a_persons_record_is_and_the_next_one_writes_nothing(yard):  # noqa: F811
     hub, _ = yard
     owner = hub.member("yard-agent")["sponsor"]
     for mid in ("bo", "yard-agent"):   # as an earlier version left them: with whoever answers for the organization, or with nobody
-        hub.records.assign("Member", mid, "mel" if mid == "bo" else None)
+        hub.records.assign(hub.member_ref_of(mid).split("/")[0], mid, "mel" if mid == "bo" else None)
     seq = hub.track.head()["seq"]
     hub.sync_member_records()
-    assert has(hub, "Member/bo") == "bo" and has(hub, "Member/yard-agent") == owner and hub.track.head()["seq"] == seq
+    assert has(hub, "Person/bo") == "bo" and has(hub, "Agent/yard-agent") == owner and hub.track.head()["seq"] == seq
     kept = []
     hub.records.assign = lambda *a: kept.append(a)
     hub.sync_member_records()

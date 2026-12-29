@@ -223,11 +223,11 @@ class WhyPages:
 
     def _why_admins(self, q: _Asked) -> str:
         """Who manages members, by name; not the person asked about, as nobody changes their own groups."""
-        names = [f'<a href="{e(self.member_href(m["id"]))}">{e(m["name"])}</a>' for m in self.hub.member_admins() if m["id"] != q.who["id"]][:NAMED]
+        names = [f'<a href="{e(self.member_href(m))}">{e(m["name"])}</a>' for m in self.hub.member_admins() if m["id"] != q.who["id"]][:NAMED]
         return " or ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names) or "Somebody who manages members"
 
     def _why_page(self, q: _Asked) -> str:
-        return f'<a href="{e(self.member_href(q.who["id"]))}">the page of {q.name}</a>'
+        return f'<a href="{e(self.member_href(q.who))}">the page of {q.name}</a>'
 
     # ------------------------------------------------------------------------------------------ views and limits
     def _why_view(self, q: _Asked, act: str, ok: bool) -> tuple[str, list[str]]:

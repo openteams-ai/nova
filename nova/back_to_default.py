@@ -44,6 +44,8 @@ class BackToDefaultMixin:
             return specifications.KINDS[did].source(rt.key, self.setup_type() is not None, self.setup_flow())
         if did == self.view_type():
             return view_records.type_source(did, rt.data_class, rt.key)
+        if kind := people.kind_of_type(rt):
+            return people.member_kind_source(kind, did, self.member_record_type())
         return {groups.GROUP_TYPE: groups.group_type_source, drawings.DRAWING_TYPE: drawings.type_source,
                 people.MEMBER_TYPE: lambda: people.member_type_source(rt.key)}.get(did, lambda: None)()
 

@@ -21,9 +21,12 @@ WORK_SHOWN = 50
 class PeoplePages:
     """Mixed into the web App."""
 
-    def member_href(self, mid: str) -> str:
-        """The address of a member's page: their record's, or the Team's where the organization keeps no such records."""
-        return (f"/records/{MEMBER_TYPE}/" if self.hub.member_record_type() is not None else "/team/") + urllib.parse.quote(str(mid))
+    def member_href(self, who: str | dict) -> str:
+        """The address of a member's page (their id, or their account when the caller has it): their record's, or the Team's where the
+        organization keeps no such records."""
+        if not self.hub.member_kind_types():
+            return "/team/" + urllib.parse.quote(str(who["id"] if isinstance(who, dict) else who))
+        return "/records/" + urllib.parse.quote(self.hub.member_ref_of(who))
 
     def _what_they_have(self, me, m: dict) -> str:
         """The way from a person's page to the records they have, and to those the people who report to them have, each a search."""
@@ -79,12 +82,12 @@ class PeoplePages:
         """The members of one kind, each from their record: the fields a list of them has, their groups, and whether their account
         is switched on. An agent and a service have an owner in place of a job title, a phone and a manager. ``tell``: with who they
         sign in as. An agent has how much work it has beside it, as its queue counts it."""
-        hub, rt = self.hub, self.hub.member_record_type()
+        hub, rt = self.hub, self.hub.record_type(self.hub.member_kind_types().get(kind, ""))
         members, names = hub.members(kind), {r["id"]: r["name"] for r in hub.roles()}
         recs, fields, work = {}, [], hub.agent_queue_counts(me) if kind == "agent" else {}
         if kind == "person" and self._shows_member_record(me):
             fields = visibility.shown(hub, me, rt, schema.list_columns(rt))
-            recs = {r["id"]: r for r in hub.search_records(me, MEMBER_TYPE, limit=None)}
+            recs = {r["id"]: r for r in hub.search_records(me, rt.id, limit=None)}
         rows = []
         for m in members:
             prof = m["profile"]

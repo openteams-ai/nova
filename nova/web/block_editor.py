@@ -13,6 +13,7 @@ from .. import blocks as blockmod
 from .. import protocols, remarks, schema, visibility
 from .. import workflows as wfmod
 from ..hub import Invalid, NotFound
+from ..people import names_all
 from .action_pages import code_editor_script, marks_of
 
 e = html.escape
@@ -25,7 +26,7 @@ class BlockEditor:
 
     # ------------------------------------------------------------------------------------------ what a class may name
     def _asked_types(self, me) -> list:
-        types = [rt for rt in self.hub.record_types().values() if not rt.abstract and self.hub.may_read(me, rt.id)]
+        types = [rt for rt in self.hub.record_types().values() if (not rt.abstract or names_all(rt)) and self.hub.may_read(me, rt.id)]
         return sorted(types, key=lambda t: t.label)
 
     @staticmethod
@@ -42,7 +43,7 @@ class BlockEditor:
 
     def _asked_type(self, me, name: str):
         rt = self.hub.record_type(name) if name else None
-        if rt is None or rt.abstract or not self.hub.may_read(me, rt.id):
+        if rt is None or rt.abstract and not names_all(rt) or not self.hub.may_read(me, rt.id):
             raise NotFound(f"there is no record type {name!r} you can read")
         return rt
 

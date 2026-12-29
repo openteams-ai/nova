@@ -732,7 +732,8 @@ def reference_words(hub, member, rt, node, fixed: dict | None = None):
     """``node`` (a parsed condition over records of ``rt``) with each comparison of a reference field to a text that is
     no address (``owner == 'ENX-12'``, ``parent in ['Spring batch']``) made over the references that text names
     (:func:`named_refs`): ``==`` and ``in`` hold for any of them, ``!=`` for none. A text that names nothing is left as it
-    was, so it matches nothing, as before. Each comparison with an address (``Batch/7f3a``) is untouched. What is asked
+    was, so it matches nothing, as before. Each comparison with an address (``Batch/7f3a``) is untouched, but one by the type of every member
+    (``Hub.own_ref``). What is asked
     ``under`` a place is made over the places at and below it (:func:`places_of`; ``fixed``: what the view is of), and raises
     :class:`NoPlace` when the reader has no such place."""
     def field_of(n):
@@ -746,10 +747,13 @@ def reference_words(hub, member, rt, node, fixed: dict | None = None):
         return isinstance(n, tuple) and n and n[0] == "lit" and isinstance(n[1], str) and n[1].strip() \
             and not schema.REF_TEXT.fullmatch(n[1].strip())
 
+    def former(n):   # an address by the type of them all (``Member/bo``), which the records hold by the record's own
+        return n[0] == "lit" and isinstance(n[1], str) and hub.own_ref(n[1]) != n[1]
+
     def pick(f, lits):
         refs = []
         for lit in lits:
-            refs += named_refs(hub, member, f, lit[1].strip()) if wordy(lit) else [lit[1]]
+            refs += named_refs(hub, member, f, lit[1].strip()) if wordy(lit) else [hub.own_ref(lit[1])] if former(lit) else [lit[1]]
         return ("list", [("lit", r) for r in dict.fromkeys(refs)])
 
     def walk(n):
@@ -760,13 +764,13 @@ def reference_words(hub, member, rt, node, fixed: dict | None = None):
         if n[0] == "cmp" and n[1] in ("==", "!=", "in"):
             sym, a, b = n[1], n[2], n[3]
             f = field_of(a)
-            if f is not None and sym in ("==", "!=") and wordy(b):
+            if f is not None and sym in ("==", "!=") and (wordy(b) or former(b)):
                 hit = pick(f, [b])
                 if hit[1]:
                     node_in = ("cmp", "in", a, hit)
                     return node_in if sym == "==" else ("not", node_in)
             elif f is not None and sym == "in" and isinstance(b, tuple) and b[0] == "list" \
-                    and all(x[0] == "lit" for x in b[1]) and any(wordy(x) for x in b[1]):
+                    and all(x[0] == "lit" for x in b[1]) and any(wordy(x) or former(x) for x in b[1]):
                 return ("cmp", "in", a, pick(f, b[1]))
             return n
         if n[0] in ("and", "or"):
@@ -998,7 +1002,8 @@ class Pipeline:
         if f["path"] not in self.hops:
             i = len(self.hops)
             at = _walk("$_rows", f["path"].rpartition(".*.")[2]) if row else _walk("$data", f["path"])
-            to = {"$concat": [f"{person_paths.MEMBER_TYPE}/", _person(at)]} if f["type"] == "member" else _ref(at)  # (null: null)
+            to = _ref(at) if f["type"] != "member" else {"$let": {"vars": {"p": _person(at)}, "in": {   # (null: null; a person's is of their kind)
+                "$cond": [{"$eq": [{"$type": "$$p"}, "string"]}, [{"$concat": [f"{t}/", "$$p"]} for t in self.hub.member_kind_types().values()], None]}}}
             ref = self.masked(to, self.rt, f["path"], "$subject", "$_id")
             (self.after if row else self.stages).extend([
                 {"$set": {f"r{i}": ref}},

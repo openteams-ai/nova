@@ -32,7 +32,7 @@ from dataclasses import dataclass
 
 from . import remarks, schema
 from .groups import GROUP_BASE, GROUP_TYPE, HUB
-from .people import MEMBER_KINDS, MEMBER_TYPE
+from .people import MEMBER_KINDS, MEMBER_TYPE, kind_of_type
 
 SETUP_BASE = "SetupSpace"          # the core base type
 SETUP_TYPE = "Setup"
@@ -72,7 +72,7 @@ def kept_in(rt, tid: str) -> bool:
 
 @dataclass
 class WorksHere:
-    """A row of who works here on Setup's page: the type of the records and, of the members', the kind of member (``person``, ``agent``,
+    """A row of who works here on Setup's page: the type of the records and, of a member's, the kind of member (``person``, ``agent``,
     ``service``); what they are called; how many there are, and how many of those are switched off (a group: no longer defined)."""
     type: str
     kind: str
@@ -106,8 +106,7 @@ class SetupSpaceMixin:
     # ---- is it found there?
     def types_of_who_works_here(self) -> list[str]:
         """The types of the members' and the groups' records, where they are Nova's: an organization may have a type of its own by such an id."""
-        return [*([MEMBER_TYPE] if self.member_record_type() is not None else []),
-                *([GROUP_TYPE] if (rt := self.record_type(GROUP_TYPE)) is not None and rt.is_a(GROUP_BASE) else [])]
+        return [*self.types_of_members(), *([GROUP_TYPE] if (rt := self.record_type(GROUP_TYPE)) is not None and rt.is_a(GROUP_BASE) else [])]
 
     def types_found_in_setup(self) -> dict[str, schema.RecordType]:
         """The types of what is found in the space, beside its own: the definitions', and those of who works here. Whether somebody may read a
@@ -141,15 +140,15 @@ class SetupSpaceMixin:
     def who_works_here(self, member: dict) -> list[WorksHere]:
         """Who works here, for the member, as Setup lists them: the people, the agents, the services and the groups, of the types they may read,
         each with how many there are. One read for all, however many there are."""
-        mine = [t for t in self.types_of_who_works_here() if self.may_read(member, t)] if self.setup_type() is not None else []
+        mine = [t for t in self.types_of_who_works_here() if t != MEMBER_TYPE and self.may_read(member, t)] if self.setup_type() is not None else []
         if not mine:
             return []
-        out = {(t, k): WorksHere(t, k, words) for t in mine for k, words in ((MEMBER_KINDS if t == MEMBER_TYPE else {"": self.record_type(t).plural}).items())}
-        for row in self._setup_tally(member, mine, {"k": "$data.kind", "off": {"$or": [{"$eq": ["$data.status", "disabled"]}, {"$eq": ["$data.retired", True]}]}}):
+        kinds = {t: kind_of_type(rt) or "" for t in mine if (rt := self.record_type(t))}
+        out = {t: WorksHere(t, kind, MEMBER_KINDS.get(kind) or self.record_type(t).plural) for t, kind in kinds.items()}
+        for row in self._setup_tally(member, mine, {"off": {"$or": [{"$eq": ["$data.status", "disabled"]}, {"$eq": ["$data.retired", True]}]}}):
             at = row["_id"]
-            if x := out.get((at["t"], at.get("k") or "" if at["t"] == MEMBER_TYPE else "")):
-                x.n += row["n"]
-                x.off += row["n"] if at["off"] else 0
+            out[at["t"]].n += row["n"]
+            out[at["t"]].off += row["n"] if at["off"] else 0
         return list(out.values())
 
     def _setup_tally(self, member: dict, types: list[str], by: dict) -> list[dict]:

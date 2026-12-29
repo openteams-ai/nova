@@ -13,7 +13,7 @@ from conftest import M, off_the_list
 from nova import query, remarks
 from nova.groups import GROUP_TYPE, HUB
 from nova.hub import Denied, Invalid
-from nova.people import MEMBER_TYPE, MEMBERS_SEEN
+from nova.people import KIND_TYPES, MEMBER_TYPE, MEMBERS_SEEN
 from nova.setup_space import SETUP_REF, SETUP_TYPE
 from nova.store import Collection
 from nova.web.server import App, make_handler
@@ -22,6 +22,7 @@ from test_definition_records import JOB, flow, refused
 from yardspace import shown, view_of
 
 HOME = f"/records/{SETUP_REF}"
+KINDS = set(KIND_TYPES.values())   # Person, Agent and Service, the types their records are of
 
 
 @pytest.fixture
@@ -81,7 +82,7 @@ def test_no_person_is_added_where_people_sign_in_through_the_gateway(team, monke
     app = App(team, dev=True)
     monkeypatch.setattr(app, "signed_in_by", "https://id.example.org/realms/team", raising=False)
     assert [k for k, _ in app.member_kinds_added(M(team, "una"))] == ["agent", "service"] and app.member_kinds_added(M(team, "emily")) == []
-    assert [x["href"] for x in app.setup_makes(M(team, "una")) if x["of"].startswith(MEMBER_TYPE)] == ["/team/new?kind=agent", "/team/new?kind=service"]
+    assert [x["href"] for x in app.setup_makes(M(team, "una")) if x["of"] in KINDS] == ["/team/new?kind=agent", "/team/new?kind=service"]
 
 
 def test_an_agent_and_somebody_off_the_list_find_nobody_there(team):
@@ -94,7 +95,7 @@ def test_an_agent_and_somebody_off_the_list_find_nobody_there(team):
     code, text = page(team, "emily", HOME)
     assert code == 200 and not any(n in text for n in ("Bo Zwicker", ">People<", "Tide feed"))
     assert page(team, "emily", "/records/Member/bo")[0] in (403, 404) and names(team, "emily", "/records/Member/bo") == []
-    assert MEMBER_TYPE not in {r["resourceType"] for r in query.run(team, emily, 'under "Setup"', limit=500).rows}
+    assert not KINDS & {r["resourceType"] for r in query.run(team, emily, 'under "Setup"', limit=500).rows}
 
 
 def test_whoever_reads_the_groups_alone_finds_the_groups_alone_and_the_other_way(team, monkeypatch):
@@ -128,8 +129,9 @@ def test_a_customer_of_the_portal_reaches_none_of_it(hub):
 
 # ------------------------------------------------------------------------------------------ the pages stand in Setup
 @pytest.mark.parametrize("path, trail, beside", [
-    ("/records/Member/bo", ["Setup", "People"], "Mel Tanner"), ("/records/Member/yard-agent", ["Setup", "Agents"], None),
-    ("/records/Member/tide-feed", ["Setup", "Services"], "Tide feed"), ("/records/UserGroup/yard-lead", ["Setup", "Groups"], None),
+    ("/records/Person/bo", ["Setup", "People"], "Mel Tanner"), ("/records/Agent/yard-agent", ["Setup", "Agents"], None),
+    ("/records/Service/tide-feed", ["Setup", "Services"], "Tide feed"), ("/records/UserGroup/yard-lead", ["Setup", "Groups"], None),
+    ("/records/Member/bo", ["Setup", "People"], "Mel Tanner"),   # the address it had
     ("/team/bo", ["Setup", "People"], "Mel Tanner"), ("/team", ["Setup", "Team"], "Mel Tanner")])
 def test_the_page_of_each_stands_in_setup_with_the_others_of_its_kind_beside_it(team, path, trail, beside):
     code, text = page(team, "una", path)
@@ -161,18 +163,18 @@ def test_a_long_list_beside_one_of_them_is_cut_and_says_where_all_are(team, monk
 # ------------------------------------------------------------------------------------------ and a search by place finds them
 @pytest.mark.parametrize("q, found", [
     ('type = Member AND under "Setup"', "all"), ('type = Member AND in folder "Setup"', "all"), ('type = Member AND NOT under "Setup"', "none"),
-    ('type = UserGroup AND under "Setup"', "all"), ('type = Member AND under "Setup" AND name = "Bo Zwicker"', "bo")])
+    ('type = Person AND under "Setup"', "all"), ('type = Service AND under "Setup"', "all"), ('type = UserGroup AND under "Setup"', "all"), ('type = Member AND under "Setup" AND name = "Bo Zwicker"', "bo")])
 def test_a_search_of_what_is_under_setup_finds_them(team, q, found):
     rtype = q.split()[2]
-    every = {r["id"] for r in team.db.records.find({"type": rtype}, fields=["id"])}
+    every = {r["id"] for r in team.db.records.find({"type": {"$in": team.family(rtype)}}, fields=["id"])}
     assert {r["id"] for r in query.run(team, M(team, "emily"), q, limit=500).rows} == {"all": every, "none": set(), "bo": {"bo"}}[found]
 
 
 def test_a_search_of_everything_under_setup_has_them_and_one_that_names_no_place_does_not(team):
     emily = M(team, "emily")
     kinds = lambda q: {r["resourceType"] for r in query.run(team, emily, q, limit=500).rows}  # noqa: E731
-    assert {MEMBER_TYPE, GROUP_TYPE} <= kinds('under "Setup"')
-    assert MEMBER_TYPE not in kinds('text ~ "Zwicker"')   # as before: a person's name is not every search's business
+    assert {*KINDS, GROUP_TYPE} <= kinds('under "Setup"')
+    assert not KINDS & kinds('text ~ "Zwicker"')   # as before: a person's name is not every search's business
 
 
 def test_a_list_of_every_type_says_that_they_are_in_setup(team):
@@ -190,17 +192,17 @@ def test_a_view_that_asks_what_they_are_kept_under_says_where_they_are(team):
 
 # ------------------------------------------------------------------------------------------ and no rule of a definition's holds for them
 def test_only_the_definitions_go_by_setups_rules(team):
-    for t in (MEMBER_TYPE, GROUP_TYPE):
+    for t in (MEMBER_TYPE, *KINDS, GROUP_TYPE):
         assert team.found_in_setup(f"{t}/x") and not team.ruled_by_setup(f"{t}/x") and t not in team.types_not_automated()
     assert team.found_in_setup(JOB) and team.ruled_by_setup(JOB) and team.ruled_by_setup(SETUP_REF) and not team.found_in_setup(SETUP_REF)
     assert not team.found_in_setup("Job/x") and not team.ruled_by_setup("Job/x") and not team.found_in_setup(None)
     for rec in (team.records.read(MEMBER_TYPE, "bo"), team.records.read(GROUP_TYPE, "yard-lead")):
         assert team.direct_owner(rec) is None and team.found_where(rec) == SETUP_REF   # nothing is written on the record
-    assert team.setup_counts(M(team, "una")) and not {MEMBER_TYPE, GROUP_TYPE} & {rt.id for rt, _ in team.setup_counts(M(team, "una"))}
+    assert team.setup_counts(M(team, "una")) and not {MEMBER_TYPE, *KINDS, GROUP_TYPE} & {rt.id for rt, _ in team.setup_counts(M(team, "una"))}
 
 
 def test_what_the_organization_automates_goes_on_reading_and_starting_on_them(team):
-    for t in (MEMBER_TYPE, GROUP_TYPE):
+    for t in (MEMBER_TYPE, *KINDS, GROUP_TYPE):
         team.check_workflow(flow(record=t))
         team.check_workflow(flow(trigger={"event": f"record.updated:{t}"}))
         assert team.automation_refusal(team.record_type(t), HUB, None) is None and team.automation_refusal(team.record_type(t), M(team, "una"), "run-1") is None
@@ -226,13 +228,13 @@ def test_each_is_changed_by_whom_it_was_and_by_its_own_way(team):
 # ------------------------------------------------------------------------------------------ an organization that was there before
 def test_one_from_before_needs_no_step_and_no_record_is_written_again(team):
     seen = {t: [(r["id"], json.dumps(r["data"], sort_keys=True, default=str)) for r in team.db.records.find({"type": t}, sort=[("id", 1)])]
-            for t in (MEMBER_TYPE, GROUP_TYPE)}
+            for t in (MEMBER_TYPE, *KINDS, GROUP_TYPE)}
     was = team.db.events.count({})
     assert team.sync_member_records() == {"made": [], "changed": []}
     team.sync_group_records()
     team.sync_definition_records()
     now = {t: [(r["id"], json.dumps(r["data"], sort_keys=True, default=str)) for r in team.db.records.find({"type": t}, sort=[("id", 1)])]
-           for t in (MEMBER_TYPE, GROUP_TYPE)}
+           for t in (MEMBER_TYPE, *KINDS, GROUP_TYPE)}
     assert now == seen and team.db.events.count({}) == was and team.verify()["ok"]
 
 
@@ -265,8 +267,10 @@ def reads(monkeypatch, make) -> list[str]:
 
 def test_no_page_asks_more_of_the_database_with_more_people(team, monkeypatch):
     una = M(team, "una")
-    paths = (HOME, "/records/Member?f.kind=person", "/records/Member/bo", "/your-work")
+    paths = (HOME, "/records/Member", "/records/Person", "/records/Person/bo", "/your-work")
     ask = lambda: {p: reads(monkeypatch, lambda p=p: page(team, "una", p)) for p in paths}  # noqa: E731
+    for n in range(50):   # (a page of a list has as many as it holds)
+        team._create_member(una, {"id": f"mate-{n}", "kind": "person", "name": f"Mate {n}"})
     ask()   # (what is worked out once and kept)
     few = ask()
     for n in range(40):

@@ -160,6 +160,8 @@ class LocalRecordStore:
         # and this: the record type ids a module renamed, each with the id it has now (``Hub.type_renames``): a record
         # asked for by the ref it had is the one it became
         self.renames = lambda: {}
+        # and those whose records became those of the types under them, each with these (``Hub.split_types``)
+        self.split = lambda: {}
 
     def _indexed(self, rec: dict) -> dict:
         rec = self.searched_fn(rec)
@@ -387,15 +389,21 @@ class LocalRecordStore:
         row = self.db.records.get(f"{rtype}/{rid}")
         if row is None and rtype in self.renames():
             row = self.db.records.get(f"{self.renames()[rtype]}/{rid}")
+        if row is None and rtype in self.split():
+            row = next((r for r in self.db.records.get_many([f"{t}/{rid}" for t in self.split()[rtype]]) if r is not None), None)
         return row["data"] if row else None
 
     def read_many(self, refs):
         """The records at these addresses ("Type/id"), by address, in one read; one that does not exist is left out."""
-        out = {}
+        out, split = {}, self.split()
         refs = sorted(set(refs))
-        for i in range(0, len(refs), 1000):
-            for row in self.db.records.find({"_id": {"$in": refs[i:i + 1000]}}, fields=["_id", "data"]):
-                out[row["_id"]] = row["data"]
+        # (one named by the type of them all is looked for as each of the types under it, in the same read)
+        under = {f"{t}/{r.split('/', 1)[1]}": r for r in refs if r.split("/", 1)[0] in split for t in split[r.split("/", 1)[0]]} if split else {}
+        names = sorted({*refs, *under})
+        for i in range(0, len(names), 1000):
+            for row in self.db.records.find({"_id": {"$in": names[i:i + 1000]}}, fields=["_id", "data"]):
+                out.update({r: row["data"] for r in (row["_id"], under.get(row["_id"])) if r is not None})
+        out = {r: out[r] for r in refs if r in out}
         renames = self.renames()
         if renames:  # a ref from before a module renamed the type
             asked = {r: f"{renames[r.split('/', 1)[0]]}/{r.split('/', 1)[1]}" for r in refs
@@ -479,6 +487,8 @@ class LocalRecordStore:
         renames = self.renames() if rtype else {}
         if renames:  # a type asked for by the id it had before a module renamed it
             rtype = renames.get(rtype, rtype) if isinstance(rtype, str) else list(dict.fromkeys(renames.get(t, t) for t in rtype))
+        if isinstance(rtype, str) and rtype in (split := self.split()):   # whose records are those of the types under it
+            rtype = [rtype, *split[rtype]]
         if rtype:  # a type, or several (a type and those under it)
             flt["type"] = rtype if isinstance(rtype, str) else rtype[0] if len(rtype) == 1 else {"$in": list(rtype)}
         if subject:

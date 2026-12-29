@@ -60,7 +60,7 @@ class RecordDetails:
         """What the tab says of the record itself: who has it, who asked for it, which other spaces list it, who follows it where anyone does
         (Follow, and who opened it, are in the header's "…" menu)."""
         folk = self.hub.following.followers(ref, rec)
-        names = ", ".join(f'<a href="{e(self.member_href(x["id"]))}">{e(x["name"])}</a>' for x in folk)
+        names = ", ".join(f'<a href="{e(self.member_href(x))}">{e(x["name"])}</a>' for x in folk)
         return (self.assignee_row(me, rt, rec, ref) + self.reporter_row(me, rec, ref) + self.also_in_row(me, rt, ref)
                 + (f"<tr><th>Followers</th><td>{names}</td></tr>" if names else ""))
 

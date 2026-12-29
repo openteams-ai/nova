@@ -233,7 +233,7 @@ class _Reader:
             t, _, rid = text.partition("/")
             if schema.REF_TEXT.fullmatch(text) and (hub.record_type(t) or t in members):
                 if self._exists(t, rid, members, listed):
-                    return text
+                    return hub.own_ref(text)
                 kind = hub.record_type(t)
                 raise _Bad(f"no {schema.mid_sentence(kind.label) if kind else 'record'} has the address {text!r}: write its "
                            f"name, its key or its code, or pick one from the list")
@@ -262,12 +262,15 @@ class _Reader:
                      str(hub.key_of(ref) or "").lower(), str(r["id"]).lower()}
             if low in names:
                 exact.append(ref)
-        for t in (t for t in targets if t in members):  # a person: by their id or their name
-            exact += [f"{t}/{m['id']}" for m in hub.members("person") if low in (m["id"].lower(), m["name"].lower())]
+        if named := [t for t in targets if t in members]:  # a person: by their id or their name
+            kinds = {t: k for k, t in hub.member_kind_types().items()}
+            exact += [f"{t}/{m['id']}" for t in named for kind in [kinds.get(t, "person")] if kind == "person" or t in f["target"]
+                      for m in hub.members(kind) if low in (m["id"].lower(), m["name"].lower())]
         if not exact and anywhere and low == SAYS["name"].lower() and hub.setup_type() is not None and hub.may_read(member, SETUP_TYPE):
             exact = [SETUP_REF]   # (a search of everything leaves it out; a record of the organization's own by that name is the one meant)
         hits = list(dict.fromkeys(exact if whole else exact or found))
         kinds = {t for t in targets if t != "*"}
+        kinds = kinds if not kinds <= set(hub.types_of_members()) else {*f["target"]}   # (of every member: "member")
         one = hub.record_type(next(iter(kinds))) if len(kinds) == 1 else None
         what = schema.mid_sentence(one.label) if one is not None else "record"
         many = schema.mid_sentence(one.plural) if one is not None else "records"

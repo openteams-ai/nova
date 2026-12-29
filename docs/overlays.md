@@ -426,20 +426,28 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   organization's owner alone, with a reason, marked on the track). It may do nothing until a list names it. No upgrade of the
   overlay changes it or takes it away, and an export of the organization carries it. Someone who approves changes is put in it on
   their own page, once it is made: nobody proposes or approves a group they are put in themselves.
-- **People.** Nova also keeps one record of the type `Member` for each person, agent and service, with the member's id. The
+- **People.** Nova also keeps one record for each person, agent and service, with the member's id: a `Person`, an `Agent` or a `Service` (core
+  1.247). All three are under the type `Member`, which no record is made of itself. A field, a path, a gate, a view, a query or a workflow
+  that names `Member` means every one of them, and one that names `Agent` the agents alone; a field that refers to a `Member` offers the people, and
+  the agents where it names `Agent` too. A person's has a manager, an agent's and a service's an owner, and an agent's the model and the highest risk its
+  profile in force says. A reference may be written `Member/<id>` and is kept by the record's own type. The
   overlay never lists them and never writes one: Nova makes each with its account and changes it in the same step. The account
-  stays the truth for signing in, groups, access and switching off, so the record's name, email, kind, whether it is switched on
-  and an agent's sponsor are changed there and nowhere else. The job title, phone and manager are changed on the record by whoever
+  stays the truth for signing in, groups, access and switching off, so the record's name, email, kind, whether it is switched on,
+  and an agent's owner, model and highest risk are changed there and nowhere else. The job title, phone and manager are changed on the record by whoever
   manages members; a field that says `"self_change": true` (the phone) also by the person it is about, who never changes who their
   own manager is. No page, import, tool, workflow or own action makes, converts or deletes one, and none but a person changes one.
   Everyone views them; Nova's agents do not, unless a group of theirs is on the View list of the scheme `access-members`. An
-  organization, or a module, that has a type called `Member` for something else keeps it, and no such records are kept.
+  organization, or a module, that has a type called `Member` for something else keeps it, and no such records are kept. One that has a type
+  called `Person`, `Agent` or `Service` (in force, retired, proposed, or by its label) when Nova makes its own keeps that too, and Nova's goes by `MemberPerson`,
+  `MemberAgent` or `MemberService`, called "Person here" and so on. After that the ids Nova uses are taken: a new type by one is refused, and told so.
+  An organization from before, whose records were all of the type `Member`, has each made one of its kind at its next start, with its id, key, history,
+  comments and place in every list; the old address and `Member/<id>` still lead to it.
 - **An organization's own fields of a person** (an office, a start date) are added in the form of the type `Member`, under Nova's
-  own, which it cannot change. None is `required` (Nova makes the record as someone signs in, knowing a name and an email) and none
+  own, which it cannot change; those of the people alone, or of the agents, in that of `Person` or `Agent`. None is `required` (Nova makes the record as someone signs in, knowing a name and an email) and none
   is a file. Whoever manages members changes them; with `"self_change": true` the person changes theirs too, but never a field that
   names a member. A field with a `scheme` of its own is seen only by those on that scheme's View list: for the others it is on no
   page, in no list, search or export, and in no tool. Each reader is asked only for the fields they may change, on the page, in a
-  list and in the chat (the tool `update_member`). The list of members opens on people: agents and services are a filter away.
+  list and in the chat (the tool `update_member`). People, agents and services each have a list.
 - **Schemes.** A scheme is a name for one set of lists, each a list of group ids: **View, Create, Edit, Delete, Move** and **Limit**.
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
   is also allowed to anyone who may create, edit, delete or move. Limit is saying of one record which people and groups may see or change

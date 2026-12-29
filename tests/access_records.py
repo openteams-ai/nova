@@ -68,7 +68,8 @@ def table(hub, records: dict[str, str], places: dict[str, tuple[str, dict]]) -> 
     """``{member: {act: {outcome: [names]}}}``. ``records``: a name for each record's reference; ``places``: a name for each
     record to make, with its type and what it says. An act nobody is told ``yes`` or ``not now`` for is left out: it is a no."""
     from nova import acting
-    kinds = sorted({r.split("/", 1)[0] for r in records.values()})
+    of_members = set(hub.member_kind_types().values())
+    kinds = sorted({"Member" if (t := r.split("/", 1)[0]) in of_members else t for r in records.values()})   # (asked for by the type of them all, as it was)
     stored = {name: hub.records.read(*ref.split("/", 1)) for name, ref in records.items()}
     named = {ref: name for name, ref in records.items()}
 

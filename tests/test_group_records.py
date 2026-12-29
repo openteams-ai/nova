@@ -88,7 +88,7 @@ def test_a_groups_page_says_who_is_in_it_and_its_history_and_comments_are_the_re
     holders = [m["id"] for m in hub.group_members("yard-lead")]
     assert holders and "una" in holders
     code, _, page = app.handle("GET", "/records/UserGroup/yard-lead", _as("mel"), b"")
-    assert code == 200 and b"Who is in it" in page and b'href="/records/Member/una"' in page and b"Yard lead" in page
+    assert code == 200 and b"Who is in it" in page and b'href="/records/Person/una"' in page and b"Yard lead" in page
     assert b"What this group may do" not in page          # the page of what it may do is for whoever manages access
     code, _, page = app.handle("GET", "/records/UserGroup/yard-lead", _as("una"), b"")
     assert b"What this group may do" in page and b"/settings/access?by=group" in page

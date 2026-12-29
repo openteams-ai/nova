@@ -12,12 +12,14 @@ import access_matrix as am
 from nova import approved, specifications
 from nova.definition_records import type_of
 from nova.hub import Hub
+from nova.people import KIND_TYPES
 
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
 # kinds of record, and the workflows watching a page adds, that came after the tables were made: not in them, and not a change
 NEWER = ("type:PermissionSpecification:",   # #682: who may do what, as records: ``specified`` says who has a part in them
-         "type:UserGroup:", "type:Member:",   # #627: the members' records, which every person may view
+         # #627: the members' records, which every person may view; since #753 a person's, an agent's and a service's each of a type of its own
+         "type:UserGroup:", "type:Member:", *(f"type:{t}:" for t in KIND_TYPES.values()),
          # #577: what a space is set up by. Any person writes one, and it counts once a policy owner who did not write it approves it
          "type:RecordSpecification:", "type:WorkflowSpecification:", "type:ScreenSpecification:",
          "type:Drawing:", "type:SpacePicture:",   # #511: a picture of what a space holds, and the code one is drawn with

@@ -27,12 +27,12 @@ class AssigneePages:
         hub, mid = self.hub, self.hub.assignee_of(rec)
         if not mid or rt.assignee and hub.named_assignee(rec, rt) == mid:
             return ""
-        m = hub.db.members.get(mid) or {"name": mid}
+        m = hub.db.members.get(mid) or {"id": mid, "name": mid}
         change = "" if hub.assign_refusal(me, rt, rec) else (f' <a class="btn secondary small" href="/records/{e(ref)}/assign" data-modal '
                                                              f'aria-label="Change the assignee">Change</a>')
         agent = hub.draft_agent(rec) if rt.agent_drafts else None
-        writes = f' <span class="muted">· <a href="{e(self.member_href(agent["id"]))}">{e(agent["name"])}</a> writes a draft</span>' if agent else ""
-        return f'<tr><th>Assignee</th><td><a href="{e(self.member_href(mid))}">{e(m["name"])}</a>{writes}{change}</td></tr>'
+        writes = f' <span class="muted">· <a href="{e(self.member_href(agent))}">{e(agent["name"])}</a> writes a draft</span>' if agent else ""
+        return f'<tr><th>Assignee</th><td><a href="{e(self.member_href(m))}">{e(m["name"])}</a>{writes}{change}</td></tr>'
 
     def assignee_link(self, me, rec: dict, mid: str, back: str) -> str:
         """Who has the record, in a list: the link that gives it to someone else, which comes back to the list (``back``); for a reader
@@ -40,7 +40,7 @@ class AssigneePages:
         hub = self.hub
         if hub.assign_refusal(me, hub.type_for(hub.record_type(rec["resourceType"]), rec), rec):
             return self.who(mid)
-        m = hub.db.members.get(mid) or {"name": mid}
+        m = hub.db.members.get(mid) or {"id": mid, "name": mid}
         to = f"/records/{rec['resourceType']}/{rec['id']}/assign?" + urllib.parse.urlencode({"_back": back})
         return (f'<a class="ip" href="{e(to)}" data-modal><span class="who">{self._av(m)}{e(m["name"])}</span>'
                 '<span class="visually-hidden">, change the assignee</span></a>')

@@ -1608,7 +1608,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if k in doc and not isinstance(doc[k], str):
             problems.append(f"{k}: text, not {doc[k]!r}")
             doc.pop(k)
-    abstract = doc.get("abstract") is True
+    abstract = doc.get("abstract") is True or doc.get("extends") == MEMBER_BASE and not base_ok   # (a member's record is of its kind: ``nova/people.py``)
     if doc.get("extends") == ROOT:  # every type is under Record: to say so is to extend nothing else
         doc.pop("extends")
     if tid == ROOT and not base_ok:
@@ -1667,7 +1667,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             paths.add(f["path"])
     if not base_ok:  # what only a member's record says (``nova/people.py``)
         for raw in own.get("field") if isinstance(own.get("field"), list) else []:
-            if isinstance(raw, dict) and raw.get("by") == "account":
+            if isinstance(raw, dict) and raw.get("by") == "account" and not (parent is not None and parent.is_a(MEMBER_BASE)):
                 problems.append(f"field {raw.get('name')}: by 'account' is for Nova's own fields of a member's record")
             if isinstance(raw, dict) and raw.get("self_change") is True and doc.get("extends") != MEMBER_BASE:
                 problems.append(f"field {raw.get('name')}: self_change is for a field of a member's record: the person it is "
@@ -1701,6 +1701,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         after = parent.base_last if parent is not None else tuple(
             f["name"] for f in base.fields if f["name"] not in names and f["name"] not in (spec or {}))
         fields, base_map, ps = _inherit(base, fields, spec or {}, after)
+        if base.id == MEMBER_BASE:   # what the account says of one kind alone comes after what it says of them all
+            fields.sort(key=lambda f: f["by"] == "account" and base.field(f["name"]) is None)
         problems += ps
     elif spec and ext is None:
         problems.append("base: says which fields hold a base type's fields; say which type it extends")
@@ -3981,6 +3983,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
             problems += more
         elif k == "package" and isinstance(v, dict) and set(v) == {"own_workflows"} and isinstance(pdoc.get(k), dict):
             out[k] = {**pdoc[k], **v}  # its parent's holds, and when what is below them is worked on by itself
+        elif k == "base" and pdoc.get("extends") == MEMBER_BASE and isinstance(v, dict) and not any(x is not False for x in v.values()):
+            out[k] = {**(pdoc.get(k) or {}), **v}  # what a kind of member has nothing of (a person: no owner): ``nova/people.py``
         elif k in FIXED_KEYS:
             if v != pdoc.get(k) \
                     and not (k in ("subject", "strict") and v == getattr(parent, k)):
@@ -4517,9 +4521,9 @@ def project(rt: RecordType | None, rec: dict, member_types=()) -> dict:
     return out
 
 
-def compose(rt: RecordType, values: dict, member_ref: str, rec: dict | None = None) -> dict:
+def compose(rt: RecordType, values: dict, member_ref, rec: dict | None = None) -> dict:
     """A record of ``rt`` from base-field values (the inverse of ``project``), on top of ``rec``. A member becomes a
-    reference to ``member_ref``/id where the pack keeps references; a ``*`` path or a list adds an item."""
+    reference (``member_ref(id)``) where the pack keeps references; a ``*`` path or a list adds an item."""
     base = bases().get(rt.base or "")
     if base is None:
         raise ValueError(f"{rt.label} extends no base type")
@@ -4534,7 +4538,7 @@ def compose(rt: RecordType, values: dict, member_ref: str, rec: dict | None = No
         f = rt.field(m["fields"][0])
         for item in (val if bf["list"] and isinstance(val, list) else [val]):
             if f["type"] == "reference":
-                ref = item if "/" in str(item) else f"{member_ref}/{item}"
+                ref = item if "/" in str(item) else member_ref(item)
                 item = {"reference": str(ref)}
             rec = _place(rec, f, item)
     return rec
@@ -4906,6 +4910,20 @@ def with_references_held(rt: RecordType | None, rec: dict) -> dict:
     return rec
 
 
+def with_each_reference(rt: RecordType, rec: dict, named: dict[str, str]) -> dict:
+    """``rec``, a copy, with each reference that is one of ``named`` (``Type/id``) replaced by what that says, in the shape it is held in."""
+    import copy
+    rec = copy.deepcopy(rec)
+
+    def said(v):
+        now = named.get(ref_of(v) or "")
+        return v if now is None else {**v, "reference": now} if isinstance(v, dict) else now
+
+    for f in rt.references:
+        _map_at(rec, f["path"].split("."), lambda v: [said(x) for x in v] if isinstance(v, list) else said(v))
+    return rec
+
+
 def _map_at(obj, parts: list[str], fn) -> None:
     """Replace, in place, each value at a path (``*`` for every item of a list) with ``fn(value)``."""
     head, rest = parts[0], parts[1:]
@@ -5239,6 +5257,9 @@ def list_columns(rt: RecordType) -> list[dict]:
     heads = [f for f in form_fields(rt, moves=True)
              if f["type"] in ("string", "choice", "date", "member", "number", "decimal")
              and not (whole and f["name"] == whole.group(1))][:3]
+    if rt.is_a(MEMBER_BASE) and not rt.abstract:   # an agent or a service: who answers for it, and what is said of it alone, before the rest
+        own = [f for f in rt.fields if f["by"] == "account" and f["path"] not in ("name", "email", "kind", "status")]
+        heads = [*sorted(own, key=lambda f: f["path"] != "sponsor"), *heads][:3]
     owner = rt.field(rt.part_of["field"]) if rt.part_of else None
     if owner is None:
         owner = next((f for f in rt.fields if f["type"] == "reference" and f.get("rel") == "subject"

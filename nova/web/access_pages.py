@@ -468,7 +468,7 @@ class AccessPages:
             raise NotFound(f"there is no member {mid!r}") from None
         groups = ", ".join(self._group_link(r) for r in m["roles"]) or "none"
         status = "" if m["status"] == "active" else " They are switched off, so they may do none of it now."
-        head = (f'<h2>{e(m["name"])}</h2><p>Groups: {groups}. <a href="{e(self.member_href(mid))}">Their page</a>.{e(status)}</p>')
+        head = (f'<h2>{e(m["name"])}</h2><p>Groups: {groups}. <a href="{e(self.member_href(m))}">Their page</a>.{e(status)}</p>')
         with acting.at_a_page(None):   # (what the lists say by themselves, also of whoever holds the key)
             may = hub.access_of_member(m)
         return head + self._key_said(req["me"], m) + self._access_tables(may, group=False)

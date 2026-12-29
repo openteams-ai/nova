@@ -147,7 +147,7 @@ class SettingsPages:
         rows = hub.db.members.find({}, fields=["id", "name", "kind", "status"])
         out = []
         for kind, group in MEMBER_KINDS.items():
-            out += self._by_name([Held(m["name"], self.member_href(m["id"]), group=group, waits=waits[m["id"]], off=m["status"] != "active")
+            out += self._by_name([Held(m["name"], self.member_href(m), group=group, waits=waits[m["id"]], off=m["status"] != "active")
                                   for m in rows if m["kind"] == kind])
         if self._may_read(me, GROUP_TYPE):
             gone = hub.undefined_role_ids()

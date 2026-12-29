@@ -81,7 +81,7 @@ def test_for_everybody_and_every_record_it_answers_what_they_could_do_when_it_wa
             assert not [act for act in access_records.ACTS if could(act, what) and not got[act]], (name, what)
             if what in makes:
                 assert got["create"] == (could("create", makes[what]) or could("create", makes[what], "not now")), (name, what)
-            real = {act: bool(hub.may(member, act, at)) for act in ACTS if act != "create" and not (act == "edit" and at.startswith("Member/"))}
+            real = {act: bool(hub.may(member, act, at)) for act in ACTS if act != "create" and not (act == "edit" and what == "Member")}
             assert {act: got[act] for act in real} == real, (name, what)
     assert seen > 100
 

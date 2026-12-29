@@ -19,6 +19,7 @@ from .. import remarks
 from .. import schema
 from .. import views as viewmod
 from .. import views_access
+from ..people import names_all
 from ..workflows import DefinitionError
 
 
@@ -38,7 +39,7 @@ class DashboardPages:
         hub = self.hub
         types, theirs = [], person_paths.known(hub.record_type)
         for tid, rt in sorted(hub.record_types().items(), key=lambda kv: kv[1].label.lower()):
-            if rt.abstract:
+            if rt.abstract and not names_all(rt):
                 continue
             states = rt.states()
             fields = []
