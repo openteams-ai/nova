@@ -31,10 +31,8 @@ MOST_NAMED = 100         # types given at all
 MOST_CHOICES = 40        # of one field
 MOST_SAID = 500          # characters of the agent's own words shown to the person
 
-HOW = """You turn what a person asks to see into a picture: what to ask the data for, and what draws it. You are never given a record. You \
-are given the types of record there are, and the fields, kinds and choices of each: use those names, exactly as written, and no others.
-
-1. data: what to ask for. One request is enough for most pictures. A request has a query, and then either by and totals or columns, never both.
+# how a picture is said, for whoever writes one: the agent, and a person's chat (``nova/mcp_pictures.py``)
+FORM = """1. data: what to ask for. One request is enough for most pictures. A request has a query, and then either by and totals or columns, never both.
 - query: which records. It starts with type = and one type, and adds conditions joined by AND or OR: type = Task AND status != "Done" AND \
 due <= today + 28d. A choice or a state is in quotes, as its choices are written. A person asking about themselves is me. A field may be \
 "is empty" or "is not empty". Dates: today, today - 7d, startOfWeek(), startOfMonth(), endOfMonth(), or 2026-01-31.
@@ -54,12 +52,17 @@ pixels. Observable Plot is there as Plot and D3 as d3: return Plot.plot({width, 
 no import. Label what is drawn, and give the unit of a number.
 4. title: what the picture shows, in at most eight words.
 
-Two answers, where a Task has assignee, status, points, start and due:
+Two pictures, where a Task has assignee, status, points, start and due:
 - "How many points does each person have open?" {"title": "Open points for each person", "data": [{"query": "type = Task AND status != \\"Done\\"", \
 "by": "assignee", "totals": "sum(points)"}], "chart": "bars"}
 - "Points against due date for each task" {"title": "Points against due date", "data": [{"query": "type = Task AND due is not empty", "columns": \
 "record, due, points"}], "code": "function draw({rows, width, rowOf}) {\\n  return Plot.plot({width, marks: [Plot.dot(rows, {x: (r) => new Date(r.due), \
-y: \\"points\\", href: (r) => \\"#\\" + rowOf(r), title: \\"record\\"})]});\\n}"}
+y: \\"points\\", href: (r) => \\"#\\" + rowOf(r), title: \\"record\\"})]});\\n}"}"""
+
+HOW = f"""You turn what a person asks to see into a picture: what to ask the data for, and what draws it. You are never given a record. You \
+are given the types of record there are, and the fields, kinds and choices of each: use those names, exactly as written, and no others.
+
+{FORM}
 
 When there is a <draft>, the person is changing that picture: keep what they did not ask to change. If what they ask for is in no field you \
 were given, set "escalate" to true and say in "reason" what is missing, in words for the person."""
@@ -120,13 +123,14 @@ def kinds(hub, member: dict, rec: dict) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ what the agent is given
-def offer(hub, member: dict, at: str | None) -> list[dict]:
+def offer(hub, member: dict, at: str | None, *, only: list[str] | None = None, most: int = MOST_OFFERED) -> list[dict]:
     """What a picture for ``member`` may be asked of: each type they may read, with the fields they may read, those kept under ``at`` first.
-    Names, kinds and choices, as the types define them; nothing that a record holds."""
+    Names, kinds and choices, as the types define them; nothing that a record holds. ``only``: these types; ``most``: the characters with
+    fields, and past them a type is given by its name alone."""
     first = _kept_there(hub, member, at)
     types = [rt for t in hub.record_types() if hub.may_read(member, t) and (rt := hub.record_type(t)) and not rt.abstract
-             and not rt.is_a(pictures.PICTURE) and rt.id != drawings.DRAWING_TYPE]
-    out, room = [], MOST_OFFERED
+             and not rt.is_a(pictures.PICTURE) and rt.id != drawings.DRAWING_TYPE and (not only or {rt.id.lower(), rt.label.lower()} & {o.lower() for o in only})]
+    out, room = [], most
     for rt in sorted(types, key=lambda rt: (rt.label not in first, rt.id))[:MOST_NAMED]:
         whole = {"type": rt.id, "label": rt.label, "fields": [_field(hub, rt, f) for f in listing.filterable(hub, member, rt)]}
         room -= len(json.dumps(whole))
@@ -219,7 +223,7 @@ def ask(hub, member: dict, at: str, words: str = "", *, after: str | None = None
     if agent is None:
         raise Invalid(NOBODY)
     earlier = asked(hub, member, at, after)["ctx"]["picture"] if after else {}
-    before, said = _before(hub, member, rec, earlier)
+    before, said = as_it_is(hub, member, rec, earlier)
     if failed:
         if not (before or {}).get("code") or earlier.get("failed"):
             raise Invalid("an error is given back once, and only of code")
@@ -246,7 +250,7 @@ def ask(hub, member: dict, at: str, words: str = "", *, after: str | None = None
 NOBODY = "no agent draws pictures here yet: a policy owner gives one the skill “Draw pictures of data”"
 
 
-def _before(hub, member: dict, rec: dict, earlier: dict) -> tuple[dict | None, list[str]]:
+def as_it_is(hub, member: dict, rec: dict, earlier: dict) -> tuple[dict | None, list[str]]:
     """The picture that is being changed, as the agent is given it, and what was asked for it so far."""
     if earlier:
         return earlier.get("answer") or earlier.get("before"), earlier["words"]
@@ -287,7 +291,7 @@ def take(hub, agent: dict, item_id: str, said: dict) -> dict:
     if not why:
         try:
             with hub.reading_as(who):
-                answer = _answer(hub, who, ask, said)
+                answer = checked(hub, who, said, ask.get("before"))
         except RequestError as exc:
             raise Invalid("the picture could not be drawn", exc.plain) from None
     with hub.db:
@@ -298,18 +302,22 @@ def take(hub, agent: dict, item_id: str, said: dict) -> dict:
     return {"taken": answer is not None}
 
 
-def _answer(hub, who: dict, ask: dict, said: dict) -> dict:
-    """``said`` as it is kept, once it could be drawn for ``who``. Raises :class:`RequestError`; its ``plain`` words name no record."""
+def checked(hub, who: dict, said: dict, before: dict | None = None, *, places: bool = False, redrawn: bool = True) -> dict:
+    """The picture ``said`` (:data:`SCHEMA`) as it is kept, once it could be drawn for ``who``. Raises :class:`RequestError`; its ``plain``
+    words name no record. ``before``: the picture it changes. ``places``: a request may name a place, for one who reads as ``who`` does.
+    ``redrawn``: False when what draws it stays as it is, and isn't said."""
     title, chart, code = (str(said.get(k) or "").strip() for k in ("title", "chart", "code"))
     raw = [{k: str(r.get(k) or "").strip() for k in data_request.KEYS} for r in said.get("data") or [] if isinstance(r, dict)]
     asks = data_request.parse([{k: v for k, v in r.items() if v} for r in raw])
     problems, plain, columns = [], [], {}
     for n, (q, r) in enumerate(zip(asks, raw)):
-        if q.place not in (HERE, EVERYWHERE):
+        if places and r["place"]:   # it said which
+            r["place"] = q.place
+        elif q.place not in (HERE, EVERYWHERE):
             problems.append(f"{q.name}: its place is {HERE} or {EVERYWHERE}")
             plain.append(problems[-1])
         elif q.place == HERE:
-            r["place"] = _chosen_place(ask.get("before"), len(raw), n)
+            r["place"] = _chosen_place(before, len(raw), n)
         try:
             columns[q.name] = data_request.shape(hub, who, q)
         except RequestError as exc:
@@ -322,7 +330,7 @@ def _answer(hub, who: dict, ask: dict, said: dict) -> dict:
         more.append("code: it defines a function called draw")
     elif len(code) > drawings.MAX_CODE:
         more.append(f"code: at most {drawings.MAX_CODE:,} characters")
-    elif chart not in ("", *pictures.CHARTS) or not (chart or code):
+    elif redrawn and (chart not in ("", *pictures.CHARTS) or not (chart or code)):
         more.append(f"chart: {' or '.join(pictures.CHARTS)}, or else code")
     elif chart and not problems:
         more += pictures.lacking(asks, chart, None, columns)
@@ -370,32 +378,41 @@ def save(hub, member: dict, run: dict, kind: str, title: str = "") -> str:
         raise Invalid("there is no picture to save yet")
     if ask.get("saved"):   # pressed twice
         return ask["saved"]
-    rec, code = picture(hub, member, run, kind)
-    data = {"title": title.strip() or rec["title"], "about": rec["about"], "data": rec["data"], "chart": rec.get("chart"), "drawing": None}
-    changes = ask["at"].partition("/")[0] == kind
+    rec, _ = picture(hub, member, run, kind)
     with hub.db:
-        if code is not None:
-            data["drawing"] = {"reference": _drawing(hub, member, ask, data, code, ask["at"] if changes else "")}
-        if changes:
-            hub.update_record(member, ask["at"], data)
-            ref = ask["at"]
-        else:
-            owner = hub.record_type(kind).owner["field"]
-            made = hub.create_record(member, kind, {**{k: v for k, v in data.items() if v}, owner: {"reference": ask["at"]}})
-            ref = f"{made['resourceType']}/{made['id']}"
+        ref = keep(hub, member, ask["at"], kind, {**ask["answer"], "title": title.strip() or rec["title"], "about": rec["about"]}, ask["agent"])
         hub.db.runs.set(run["id"], {"ctx": {**run["ctx"], "picture": {**ask, "saved": ref}}})
     return ref
 
 
-def _drawing(hub, member: dict, ask: dict, data: dict, code: drawings.Code, of: str) -> str:
+def keep(hub, member: dict, at: str, kind: str, said: dict, by: str, *, cause: int | None = None, version: str | None = None) -> str:
+    """The picture ``said`` (as :func:`checked` gives it, with ``about``) kept as ``member``'s: made at the record ``at``, or, when ``at`` is a
+    picture, that one changed (the ``version`` that was read of it); without a chart or code, what draws it stays. ``by``: the agent or
+    client that wrote it. The picture's address."""
+    data = {"title": said["title"], "about": said["about"], "data": _rows(said["data"])}
+    changes = at.partition("/")[0] == kind
+    with hub.db:
+        if said["code"]:
+            data |= {"chart": None, "drawing": {"reference": _drawing(hub, member, data, said, at if changes else "", by, cause)}}
+        elif said["chart"]:
+            data |= {"chart": said["chart"], "drawing": None}
+        if changes:
+            hub.update_record(member, at, data, cause=cause, expected_version=version)
+            return at
+        owner = hub.record_type(kind).owner["field"]
+        made = hub.create_record(member, kind, {**{k: v for k, v in data.items() if v}, owner: {"reference": at}}, cause=cause)
+        return f"{made['resourceType']}/{made['id']}"
+
+
+def _drawing(hub, member: dict, data: dict, said: dict, of: str, by: str, cause: int | None) -> str:
     """The drawing that holds the code: the draft of theirs that draws only the picture ``of`` when there is one, else a new one."""
-    text = {"code": code.code, "needs": code.needs, "about": data["about"][-2000:]}
+    text = {"code": said["code"], "needs": said["needs"], "about": data["about"][-2000:]}
     was = schema.ref_of((hub.read_record(member, of, raw=True) if of else {}).get("drawing"))
     mine = drawings.draft(hub, member, was) if was else None
-    with acting.acting_for(hub, member, ask["agent"]) as held:
+    with acting.acting_for(hub, member, by) as held:
         if mine is not None and drawings.in_force(hub, member, was) is None and hub.read_record(member, was, raw=True).get("status") == drawings.DRAFT \
                 and [f"{p['resourceType']}/{p['id']}" for p in drawings.pictures(hub, member, was)[0]] == [of]:
-            hub.update_record(held, was, text)
+            hub.update_record(held, was, text, cause=cause)
             return was
-        made = hub.create_record(held, drawings.DRAWING_TYPE, {"name": data["title"][:120], **text})
+        made = hub.create_record(held, drawings.DRAWING_TYPE, {"name": data["title"][:120], **text}, cause=cause)
     return f"{drawings.DRAWING_TYPE}/{made['id']}"

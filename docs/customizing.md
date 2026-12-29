@@ -1191,6 +1191,20 @@ You can then say what should be different, or save it.
   track says, as of all work, that you asked for a picture, when, and which agent. A policy owner reads that there, and no more. But a backup
   or a seed of the whole organization holds everything its database does, so your words too.
 
+#### Pictures from your own chat
+
+A chat connected over MCP draws too, with three tools of the `core` server. They are there once a type of picture that a record owns is in
+force, for people only: an agent has none of them.
+
+- `what_can_be_drawn`: at a place, the types you may read with their fields, and how a picture is asked for; of a picture, what it is now.
+- `draw_picture`: draws at a place and saves. The answer has the numbers, a link to the page and what still waits for a person.
+- `change_picture`: what is left out stays as it is. It needs the version you were given last.
+
+The rules are the box's, with two differences. **The picture is saved at once**, because a chat has no page to show it on first. **The model
+sees the numbers**, since it reads what you may read, less what your organization shows to no model. A place goes by its name: two of one name
+are both answered, and one you may not open is not there. Code it writes is a draft that a model wrote. No tool approves it: the answer
+links to the page where a policy owner does.
+
 ## 5. A capability any organization can install: a module
 
 A module adds record types, views, workflows, skills and schemes to whatever organization installs it. Document control

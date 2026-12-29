@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict
 
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
+from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
 from . import views as viewmod
 from .db import utcnow
 from .given import parts_words
@@ -585,7 +585,7 @@ def tools(hub, sid: str, member: dict) -> list[dict]:
 
 def _tools(hub, sid: str, member: dict) -> list[dict]:
     if sid == CORE:
-        return _core_tools(member)
+        return [*_core_tools(member), *(mcp_pictures.tools(hub, _obj, READ, WRITE, mcp_names.RECORD) if member.get("kind") == "person" else [])]
     if sid == SETUP:
         from . import mcp_setup
         return mcp_setup.tools(hub, member)
@@ -1115,6 +1115,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return mcp_comments.add(hub, member, a, seq)
     if what == "comments":
         return mcp_comments.read(hub, member, a["record"])
+    if what in mcp_pictures.CALLS:
+        return mcp_pictures.run(hub, member, what, a, seq)
     if what == "sources_search":
         got = sources.own_search(hub, member, a["query"], a.get("limit"))
         for h in got["hits"]:  # its words were given: a view of the record, or of its file

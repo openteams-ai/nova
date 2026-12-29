@@ -112,6 +112,9 @@ class Names:
             if not self.problems and what == "comment":
                 from . import mcp_comments
                 a = mcp_comments.told(self, a)
+        elif what in ("drawable", "draw", "redraw"):
+            from . import mcp_pictures
+            a = mcp_pictures.settled(self, what, a)
         elif what == "view" and a.get("of"):
             a["of"] = self.record("of", a["of"], [hub.view(target).of])
         return a
