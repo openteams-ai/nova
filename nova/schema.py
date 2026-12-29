@@ -164,6 +164,8 @@ answer that becomes a record, an engine calling the API.
     pattern_field = "blank"       # a yes/no field: a record of it with the box ticked is only a pattern to make others from,
                                   #   so a step's broad source (``type:Type``) leaves it out (``record:`` and ``tree:`` still
                                   #   read it); a type under it keeps the rule (core 1.37)
+    agent_drafts = true           # whoever has a record may ask an agent to write a draft of it beside them (nova/agent_drafts.py):
+                                  #   the person still has it and finishes it, and the agent gets no right by it
     one_file = true               # it holds one file: one attachment field, a single file at a plain path (not a list,
                                   #   not inside a list, a table or an object). A type under it keeps the rule and adds no
                                   #   second attachment field, and cannot say false: the file of another goes in its own
@@ -647,6 +649,7 @@ class RecordType:
     data_class: str                 # the id of the access scheme its records are in (the key is ``scheme``)
     fields: list[dict] = field(default_factory=list)
     subject: bool = False
+    agent_drafts: bool = False      # an agent may write a draft beside whoever has a record (``nova/agent_drafts.py``)
     space: bool = False             # its records are spaces: what the organization keeps its work in, above everything it holds
     strict: bool = True
     object_references: bool = False  # its references are held as {"reference": "Type/id"}, whoever writes them
@@ -942,7 +945,7 @@ KEYS = {
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "assignee", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
+         "package", "period", "closing", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -1566,7 +1569,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     tid = str(doc.get("id", ""))
     if not TYPE_ID.fullmatch(tid) or tid.lower() == "new":
         problems.append("id: give the record type an id of letters, digits and dashes, starting with a letter")
-    for k in ("subject", "strict", "alert", "abstract", "object_references", "hidden", "one_file", "space"):
+    for k in ("subject", "strict", "alert", "abstract", "object_references", "hidden", "one_file", "space", "agent_drafts"):
         if k in doc and not isinstance(doc[k], bool):
             problems.append(f"{k}: true or false, not {doc[k]!r}")
     for k in ("label", "plural", "summary", "scheme", "title", "short_title", "active", "date", "flag", "version",
@@ -1986,6 +1989,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     rt = RecordType(id=tid, label=label, plural=str(doc.get("plural") or plural_of(label)),
                     data_class=str(doc.get("scheme") or ""), fields=fields,
                     subject=doc.get("subject") is True, space=doc.get("space") is True,
+                    agent_drafts=doc.get("agent_drafts") is True,
                     strict=doc.get("strict", True) is not False, date=doc.get("date"), flag=doc.get("flag"),
                     flag_tones=flag_tones,
                     object_references=doc.get("object_references") is True,
@@ -2101,6 +2105,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     elif base is not None and base.assignee:   # as its core base says, by whatever field holds it here (none: the type has none)
         f = rt.base_field(next(x["name"] for x in base.fields if x["path"] == base.assignee))
         rt.assignee = f["path"] if f and f["type"] == "member" and not f.get("list") and not f.get("data_class") else None
+    if rt.agent_drafts and rt.assignee:
+        problems.append("agent_drafts: an agent is asked beside the assignee the core keeps, and a field of this type says who has its records (assignee)")
     if doc.get("due") is not None:
         f, why = _one_field(rt, doc["due"], "a date or a time of one value", ("date", "datetime"), "due")
         problems += [why] if why else []

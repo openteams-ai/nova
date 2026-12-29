@@ -221,7 +221,7 @@ class JourneyPages:
         if kind == "stayed":
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">→</span> '
                     f'{e(ln["text"])}: {e(ln["why"])} <span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}</li>')
-        if kind == "listed":
+        if kind in ("listed", "drafts"):
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">→</span> '
                     f'{e(ln["text"])} <span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}</li>')
         if kind in ("deleted", "restored"):

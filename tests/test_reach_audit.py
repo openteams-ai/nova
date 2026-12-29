@@ -107,6 +107,8 @@ FUNCTIONS = {
                                           "nothing of it is returned",
     ("nova/mcp_assign.py", "give"): "whose the record was and at which version, compared with what Hub.assign answers, which refuses who may not give it; "
                                     "no field of it is said",
+    ("nova/agent_drafts.py", "_to_draft"): "for ask_agent and drop_agent, past _check_reach_before and draft_refusal (which asks untold): they take from it "
+                                           "who has it and which agent writes, and hand back no field of it",
     ("nova/given.py", "changed"): "who has a record now and whether its work is finished; the one person told of it may read it (Following.may_read, asked "
                                   "first), and only their id comes back",
     ("nova/shown.py", "_who"): "who has the record now, one of the people a screen may be asked of: each of them is asked first whether they may "

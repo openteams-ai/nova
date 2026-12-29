@@ -46,7 +46,7 @@ _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped",
                  "item.taken_over", "item.passed_on", "item.overdue"]
 _OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved",
                 "record.placed", "record.deleted", "record.restored", "record.assigned", "record.reported", "record.stayed",
-                "record.listed", "record.unlisted"]
+                "record.listed", "record.unlisted", "record.drafts"]
 _GOING = ("queued", "running")
 LIVE_FOR = 600  # seconds an agent's open work, or a message waiting to be sent, keeps the page asking for news
 THINKING_FOR = 300  # seconds thinking that has not ended may go unwritten (the model is writing its answer) before
@@ -106,6 +106,7 @@ class JourneyMixin:
                   | {"kind": "reported", "at", "by", "from", "to"} (who asked for it was corrected: no version)
                   | {"kind": "stayed", "at", "by", "text", "why"} (a workflow meant to give it to someone who can't have it)
                   | {"kind": "listed", "at", "by", "text"} (another space lists it, or no longer does: no version)
+                  | {"kind": "drafts", "at", "by", "text"} (an agent was asked to write a draft beside whoever has it: no version)
                   | {"kind": "deleted" or "restored", "at", "by", "why"} (put aside, or back: no version)
                   | {"kind": "signature", "at", "by", "meaning"}
                   | {"kind": "package", "at", "by", "package": {"ref", "name", "label"}, "move": {"label", "to", "to_label",
@@ -705,6 +706,8 @@ class _Journey:
                 st["_lines"].append((c["seq"], {"kind": "stayed", "at": c["at"], "by": self.who(c["actor"]), "text": c["text"], "why": c["why"]}))
             elif c["kind"] in ("deleted", "restored"):
                 st["_lines"].append((c["seq"], {"kind": c["kind"], "at": c["at"], "by": self.who(c["actor"]), "why": c.get("comment")}))
+            elif c["kind"] == "drafts":
+                st["_lines"].append((c["seq"], {"kind": "drafts", "at": c["at"], "by": self.who(c["actor"]), "text": c["text"]}))
             elif c["kind"] == "listed":
                 st["_lines"].append((c["seq"], {"kind": "listed", "at": c["at"], "by": self.who(c["actor"]), "text": self.hub.listing_words(c)}))
             elif c["kind"] == "signature":

@@ -77,7 +77,7 @@ def _type() -> dict:
             "check": _list(_table(k["check"], {"message": TEXT}, closed=True)),
             "totals": _list(_table(k["totals"], {"label": {"type": "string"}, "measure": {"type": "string"}}, closed=True)),
             "also": {"type": "object"}, "summary": TEXT, "id": {"type": "string"}, "extends": {"type": "string"},
-            "abstract": {"type": "boolean"}, "one_file": {"type": "boolean"}, "space": {"type": "boolean"},
+            "abstract": {"type": "boolean"}, "one_file": {"type": "boolean"}, "agent_drafts": {"type": "boolean"}, "space": {"type": "boolean"},
             "instead_of": {"type": "object"}}
     out = _table(k[""], root, closed=True, top=True, title="A Nova record type")
     out["required"] = ["id"]

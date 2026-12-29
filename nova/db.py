@@ -44,7 +44,7 @@ record shows its record's key, work on no record the organization's code and ``n
 store has none. ``records.workflow`` is the workflow a record follows, by id, given when it is made and kept in its data too
 (``meta.workflow``); a record of a type that names none, or in another store, has none. ``records.assignee``
 is the person who has the record (``nova/assignees.py``), kept in its data too (``meta.assignee``), and ``records.reporter`` who asked for it (``nova/reporters.py``,
-``meta.reporter``). A record made
+``meta.reporter``). ``meta.agent`` is the agent asked to write a draft beside whoever has it (``nova/agent_drafts.py``). A record made
 of an agent's kept words has ``meta.kept`` (``{by, at, outside}``): written by the core alone, carried by every version.
 ``records.by_model`` is the model client that changed the record (or set going what did), until a person writes it or
 tries its failed step again; a wait ending, a scheduled sweep or work a later write starts does not put such a record

@@ -93,6 +93,7 @@ from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
 from .deletion import DeletionMixin
 from .pull_back import PullBackMixin
 from .revisions import DropRevisionMixin
+from .agent_drafts import AgentDraftsMixin
 from .assignees import AssigneesMixin
 from .reporters import ReportersMixin
 from .package_history import PackageHistoryMixin
@@ -386,7 +387,7 @@ class _OutsideCalls:
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
-          DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, ReportersMixin, UnderMixin, SpaceListsMixin,
+          DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin,
           upgrades.UpgradesMixin, PackageHistoryMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,

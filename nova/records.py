@@ -242,8 +242,16 @@ class LocalRecordStore:
                                       {"$set": {"workflow": workflow, "data.meta.workflow": workflow}}, many=True)
 
     def assign(self, rtype: str, rid: str, member: str) -> None:
-        """Who has a record from now on, with no new version: the record says nothing different (``nova/assignees.py``)."""
-        self.db.records.update({"_id": f"{rtype}/{rid}"}, {"$set": {"assignee": member, "data.meta.assignee": member}})
+        """Who has a record from now on, with no new version: the record says nothing different (``nova/assignees.py``). An agent
+        that was asked beside whoever had it is there no more."""
+        self.db.records.update({"_id": f"{rtype}/{rid}"}, {"$set": {"assignee": member, "data.meta.assignee": member},
+                                                           "$unset": {"data.meta.agent": ""}})
+
+    def draft_by(self, rtype: str, rid: str, agent: str | None) -> None:
+        """The agent asked to write a draft beside whoever has the record (``meta.agent``, ``nova/agent_drafts.py``), or None: nobody
+        is. No new version: the record says nothing different."""
+        self.db.records.update({"_id": f"{rtype}/{rid}"},
+                               {"$set": {"data.meta.agent": agent}} if agent else {"$unset": {"data.meta.agent": ""}})
 
     def report(self, rtype: str, rid: str, member: str) -> None:
         """Who asked for a record, with no new version (``nova/reporters.py``)."""
@@ -377,6 +385,7 @@ class LocalRecordStore:
             has = named if named and named != self.assignee_fn(row["data"]) else row.get("assignee") or named or assignee
             asked = row.get("reporter") or reporter
             marked = self._model_mark() or kept or ((row.get("data") or {}).get("meta") or {}).get("kept")
+            drafts = ((row.get("data") or {}).get("meta") or {}).get("agent")
             deleted = ((row.get("data") or {}).get("meta") or {}).get("deleted")   # only an upgrade writes a deleted record
             if rank is _AS_IT_IS:
                 rank = ((row.get("data") or {}).get("meta") or {}).get("rank")
@@ -385,6 +394,7 @@ class LocalRecordStore:
                                                                       **({"workflow": follows} if follows else {}),
                                                                       **({"assignee": has} if has else {}),
                                                                       **({"reporter": asked} if asked else {}),
+                                                                      **({"agent": drafts} if drafts else {}),
                                                                       **({"kept": marked} if marked else {}),
                                                                       **({"rank": rank} if rank else {}),
                                                                       **({"deleted": deleted} if deleted else {})}}

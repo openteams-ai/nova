@@ -329,6 +329,10 @@ class HistoryMixin:
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
                                  kind="field", change=c["text"], before="", after="", note=c["why"]))
                 continue
+            if c["kind"] == "drafts":   # an agent asked to write beside whoever has it: nothing it says changed
+                out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
+                                 kind="field", change="Writes a draft", before=c["from_label"], after=c["to_label"]))
+                continue
             if c["kind"] == "listed":   # what another space lists is no part of the record
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
                                  kind="field", change="Also in", before=c["from_label"],

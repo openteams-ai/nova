@@ -1519,6 +1519,19 @@ say `"one_file": false`; a pack that does is refused when it loads, naming both 
 extra would be a second. Keep that file in its own Document and link it`). A type that does not say it may hold several
 attachment fields, as before. Core 1.42.
 
+### A type whose records an agent may write a draft for: `agent_drafts`
+
+```json
+{ "agent_drafts": true }
+```
+
+Beside who has such a record, **Change** also offers **An agent writes a draft**: whoever may say who has the record picks an agent that can
+already open it, and says what to write. The agent is asked in a comment, and answers there. The record and its status stay as they are.
+
+A person still has the record and finishes it. The agent gets no right by being asked: what it may open, change or do is what its groups say,
+as before. It is taken off by hand, or when the record is given to someone else. Only a person asks, on the page: no chat and no agent does. A
+type that names a field of its own as its `assignee` can't say it. Core 1.181.
+
 ### A type whose records may hold an agent's kept words: `keep`
 
 A type says that its records may hold words an agent wrote, kept by a person or by a workflow in a person's name:

@@ -10,6 +10,9 @@
     "active": {},
     "adds": {},
     "adds_when": {},
+    "agent_drafts": {
+      "type": "boolean"
+    },
     "alert": {},
     "also": {
       "type": "object"

@@ -44,6 +44,14 @@ were made with.
 - **A wrong move is put right by moving back.** A task that is done, or that won't be done, is reopened by hand, with a reason, which
   History keeps.
 
+## An agent writes a first draft
+
+**Change**, beside who has the task, also offers **An agent writes a draft**: choose one that can open the task and say what to write. It
+answers in the task's comments, and nothing of the task changes: whoever has it takes what is useful, and moves the task on. The agent never
+starts, finishes or approves a task, and can open no more than before. Giving the task to someone else takes the agent off.
+
+An agent answers only what it may open: let its group **View** the spaces and the tasks (Access), or it isn't offered.
+
 ## Past its date
 
 The morning after a task was due (06:30) and is not finished, whoever has it is told in their work, once (`tasks-overdue`). They are told
