@@ -39,7 +39,7 @@ class PolicyPages:
 
     # what an approval, a decline or a withdrawal says on the page it goes back to (``?done=`` on the address)
     DONE_WORDS = {"approved": "Approved and signed. It is in force now.", "declined": "Declined. Nothing changed.",
-                  "withdrawn": "Withdrawn. Nothing changed."}
+                  "withdrawn": "Withdrawn. Nothing changed.", "proposed": "Proposed. A second policy owner approves it."}
 
     def _flash(self, error: str = "", done: str = "", req=None) -> str:
         done = done or (self.DONE_WORDS.get(req["query"].get("done", "")) if req else "") or ""

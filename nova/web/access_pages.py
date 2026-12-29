@@ -1,6 +1,6 @@
 """Groups and access on the web: the page of a group (who is in it), the Access tab of a record type and of a workflow
 (who may do what, and a change to it proposed for a second policy owner to approve), and the read-only page of who may
-do what, by person and by group. Mixed into the web App.
+do what, by person and by group, where a new group is proposed too. Mixed into the web App.
 
 The lists are groups (``nova/authz.py``): a record type's scheme lists who may view, create, edit, delete and move its
 records; a workflow lists who may start it and each exit; the organization lists who holds each of its powers. A change
@@ -37,6 +37,8 @@ class AccessPages:
         R("GET", r"/workflows/(?P<wid>[\w-]+)/access", self.page_workflow_access)
         R("POST", r"/workflows/(?P<wid>[\w-]+)/access", self.post_workflow_access)
         R("GET", r"/settings/access", self.page_access_review)
+        R("GET", r"/settings/groups/new", self.page_group_new)
+        R("POST", r"/settings/groups/new", self.post_group_new)
 
     # ------------------------------------------------------------------------------------------ whose access report
     REPORTED_HELP = "Its key, its title, or its address (Type/id)"
@@ -132,6 +134,44 @@ class AccessPages:
             out.append(f'<p><a href="/settings/access?by=group&amp;id={e(urllib.parse.quote(gid))}">What this group may do</a></p>')
         out.append("</section>")
         return "".join(out)
+
+    # ------------------------------------------------------------------------------------------ a new group
+    def new_group_button(self, me) -> str:
+        """The way to propose a group, for whoever may (``Hub.propose_group``), else nothing."""
+        return '<a class="btn secondary" href="/settings/groups/new" data-modal>New group</a>' if self._owner(me) else ""
+
+    def page_group_new(self, req, error: str = "", kept: dict | None = None):
+        hub, me, kept = self.hub, req["me"], kept or {}
+        if not self._owner(me):
+            raise Denied(f"a new group is proposed by {hub.policy_owners_words()}")
+        have = set(_many(kept.get("people")))
+        people = "".join(
+            f'<label class="radio multi"><input type="checkbox" class="opt-input" name="people" value="{e(m["id"])}"'
+            f'{" checked" if m["id"] in have else ""}> {e(m["name"])}</label>'
+            for m in hub.members("person") if m["status"] == "active" and not hub.is_policy_owner(m))
+        body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="/settings/groups/new" class="card stack access-form">'
+                f'<label>Name<input name="name" required maxlength="80" value="{e(str(kept.get("name", "")))}"></label>'
+                f'<label>What it is for<input name="description" maxlength="300" value="{e(str(kept.get("description", "")))}"></label>'
+                f'<fieldset class="choices options"><legend>Who is in it</legend><p class="muted">Someone who approves changes here is '
+                f'put in a group on their own page, once it is made.</p>{people}</fieldset>'
+                f'<label class="radio multi"><input type="checkbox" class="opt-input" name="people_only" value="1"'
+                f'{" checked" if kept.get("people_only") else ""}> Only people may be in it, never an agent or a service</label>'
+                f'{NOTE}<div class="filters"><button class="primary">Propose this group</button></div>'
+                f'<p class="muted">Another policy owner approves it. A new group may do nothing until a list names it, on a record '
+                f'type\'s or a workflow\'s Access tab.</p></form></div>')
+        return self.layout(req, "New group", body, crumbs=[("/settings", "Settings"), (hub.GROUPS_HREF, "Who may do what"),
+                                                           (None, "New group")])
+
+    def post_group_new(self, req):
+        f, hub = self.form(req), self.hub
+        kept = {k: f.get(k, "") for k in ("name", "description", "people_only")} | {"people": _many(f.get("people"))}
+        try:
+            hub.propose_group(req["me"], kept["name"], kept["description"], kept["people"],
+                              people_only=bool(kept["people_only"]), note=str(f.get("note", "")))
+        except Invalid as exc:
+            self._render(req, self.page_group_new, error=str(exc), kept=kept)
+        from .server import Redirect
+        raise Redirect(f"{hub.GROUPS_HREF}&done=proposed")
 
     # ------------------------------------------------------------------------------------------ lists, in words and as a form
     def _group_link(self, gid: str) -> str:
@@ -351,8 +391,9 @@ class AccessPages:
         elif by == "group" and who:
             body = self._access_of_group(req, who)
         else:
-            body = self._access_index(by)
-        return self.layout(req, "Who may do what", intro + tabs + body, crumbs=[("/settings", "Settings"), (None, "Who may do what")])
+            body = (self._waiting(req, "group") if by == "group" else "") + self._access_index(by)
+        return self.layout(req, "Who may do what", self._flash(req=req) + intro + tabs + body, actions=self.new_group_button(me),
+                           crumbs=[("/settings", "Settings"), (None, "Who may do what")])
 
     def _access_index(self, by: str) -> str:
         hub = self.hub
