@@ -85,8 +85,42 @@ def test_a_server_a_test_started_is_told_to_stop_and_stops_at_once():
     assert inspect.signature(socketserver.BaseServer.serve_forever).parameters["poll_interval"].default < .05   # (Python's own is half a second)
 
 
-@pytest.mark.parametrize("script", ["scripts/test-parallel.sh", "scripts/ci-shards.sh"])
-def test_the_whole_suite_s_scripts_ask_for_both_kinds(script):
-    runs = [line for line in (conftest._ROOT / script).read_text().splitlines()
-            if "-p no:cacheprovider" in line and not line.lstrip().startswith("#")]
-    assert runs and all("--integration" in line for line in runs)
+def _script(tmp_path, script, *args) -> list[str]:
+    """What the script starts, a line each: "MongoDB", and pytest as "<the database it is given>|<its arguments>"."""
+    (tmp_path / "scripts").mkdir()
+    for name, does in (("scripts/test-mongo.sh", 'echo MongoDB >>"$SAID"; echo "MongoDB replica set rs0 on 127.0.0.1:9"'), ("docker", "exit 1"),
+                       ("python", 'case "$*" in "-m pytest"*) echo "${NOVA_TEST_DATABASE:-none}|$*" >>"$SAID" ;; *) cat >/dev/null ;; esac')):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{does}\n")
+        (tmp_path / name).chmod(0o755)
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "bin").symlink_to(tmp_path)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "SAID": str(tmp_path / "said"), "HOME": str(tmp_path), "TMPDIR": str(tmp_path), "NOVA_TEST_LOCKED": "1",
+           "XDG_RUNTIME_DIR": str(tmp_path)}
+    done = subprocess.run(["sh", str(conftest._ROOT / script), *args], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return (tmp_path / "said").read_text().splitlines()
+
+
+@pytest.mark.parametrize("given, mongo, pytest_is_given", [
+    ([], False, "-m pytest -q -p no:cacheprovider"),
+    (["1", "--integration"], True, "-m pytest -q -p no:cacheprovider --integration"),   # every test: to the end, too
+    (["1", "tests/test_a.py"], False, "-m pytest -q -p no:cacheprovider -x tests/test_a.py"),
+    (["--integration", "tests/test_a.py"], True, "-m pytest -q -p no:cacheprovider -x --integration tests/test_a.py"),
+])
+def test_the_script_that_runs_them_in_parts_starts_mongodb_only_for_integration_tests(tmp_path, given, mongo, pytest_is_given):
+    said = _script(tmp_path, "scripts/test-parallel.sh", *given)
+    where = "mongodb://127.0.0.1:9/?replicaSet=rs0&directConnection=true" if mongo else "none"
+    assert said.count("MongoDB") == mongo
+    assert {line for line in said if line != "MongoDB"} == {f"{where}|{pytest_is_given}"}
+
+
+@pytest.mark.parametrize("given", [[], ["--integration"]])
+def test_a_job_on_github_runs_the_kind_it_is_told_to(tmp_path, given):
+    said = _script(tmp_path, "scripts/ci-shards.sh", "0", "1", "2", str(tmp_path / "logs"), *given)
+    assert said == [f"none|{' '.join(['-m pytest -q -rfE -p no:cacheprovider -x', *given, 'tests'])}"] * 2
+
+
+def test_github_runs_every_test_but_on_a_pull_request():
+    said = (conftest._ROOT / ".github/workflows/tests.yml").read_text()
+    assert "EVERY: ${{ github.event_name != 'pull_request' }}" in said
+    assert 'both=""; [ "$EVERY" = true ] && both=--integration\n' in said and said.count('"$RUNNER_TEMP/logs" $both\n') == 1

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Run this job's share of the suite on GitHub Actions. Usage: scripts/ci-shards.sh JOB JOBS PER_JOB LOGDIR
-# The suite is cut into JOBS * PER_JOB shards; this job runs shards JOB*PER_JOB .. JOB*PER_JOB+PER_JOB-1, at once, against
-# the MongoDB in NOVA_TEST_DATABASE (conftest.py reads NOVA_SHARD=i/n and NOVA_SNAPSHOTS). Each shard's output goes to
+# Run this job's share of the suite on GitHub Actions. Usage: scripts/ci-shards.sh JOB JOBS PER_JOB LOGDIR [pytest arguments]
+# As with pytest itself, the suite is the unit tests, on the stand-in for MongoDB in memory; with --integration it is every
+# test, on the MongoDB in NOVA_TEST_DATABASE. It is cut into JOBS * PER_JOB shards; this job runs shards JOB*PER_JOB ..
+# JOB*PER_JOB+PER_JOB-1, at once (conftest.py reads NOVA_SHARD=i/n and NOVA_SNAPSHOTS). Each shard's output goes to
 # LOGDIR/shard-i.log and, when it ends, to the job log. The job fails when any shard does.
 # With NOVA_CI_COVERAGE set (a manual run asking for coverage), each shard runs under coverage and writes its data to
 # LOGDIR/coverage/cov.<host>.<pid>.<random> (a name without a leading dot, so the artifact upload keeps it).
@@ -13,7 +14,7 @@
 set -u
 # only NOVA_TEST_ALL=1 (or true) runs every test to the end
 all=""; case "${NOVA_TEST_ALL:-}" in 1|true) all=1 ;; esac
-job=$1; jobs=$2; per=$3; logs=$4
+job=$1; jobs=$2; per=$3; logs=$4; shift 4
 total=$((jobs * per))
 mkdir -p "$logs" "$logs/snapshots"
 # the hubs the tests start from are built once and shared by this job's shards
@@ -67,7 +68,7 @@ for k in $(seq 0 $((per - 1))); do
   # a subshell per shard, which records the shard's exit code in a file (see scripts/test-parallel.sh)
   (
     NOVA_SHARD=$i/$total NOVA_SNAPSHOTS=$snaps \
-      $pytest --integration -q -rfE -p no:cacheprovider $xflag tests >"$logs/shard-$i.log" 2>&1
+      $pytest -q -rfE -p no:cacheprovider $xflag "$@" tests >"$logs/shard-$i.log" 2>&1
     echo $? >"$logs/shard-$i.rc.tmp"; mv "$logs/shard-$i.rc.tmp" "$logs/shard-$i.rc"
   ) &
   echo $! >"$logs/shard-$i.pid"
