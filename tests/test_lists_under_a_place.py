@@ -1,6 +1,9 @@
 """What is anywhere under a place: ``record.<where it is kept> under 'LKR-3'`` in the condition of a view's widget, of one type or
 of any (part of #510 and #554)."""
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -170,3 +173,10 @@ def test_the_picker_offers_only_places_the_editor_may_open_by_name_and_key(yard)
     assert not _places(hub, "una", type="Chore", q="scrape") and not _places(hub, "una", type="Holder")   # no place; a type kept in nothing
     fields = {f["name"]: f for f in next(t for t in App(hub, dev=False)._dashboard_catalog()["types"] if t["id"] == "Chore")["fields"]}
     assert fields["owned_by"]["place"] and not fields["name"]["place"]
+
+
+@pytest.mark.parametrize("first", ["views_query", "views_access", "any_record"])
+def test_the_modules_of_a_list_are_read_in_any_order(first):
+    """They ask each other for names: whichever another module reads first is whole."""
+    done = subprocess.run([sys.executable, "-c", f"import nova.{first}"], cwd=Path(viewmod.__file__).parents[1], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
