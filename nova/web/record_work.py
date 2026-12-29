@@ -245,7 +245,7 @@ class RecordWork:
         member may not make, each with why, as list items); ``starts`` (the work that walks the record
         they may start, as buttons); ``ends`` (cancelling the work, as buttons); ``recap`` (what the latest move ran,
         for the History tab); ``stop`` (the lozenge of a stop only the run keeps, where the record's status has not
-        caught up with it, or None: the strip rings it as the badge says it), ``aside`` (for a type whose lifecycle only puts a
+        caught up with it, or None: the strip rings it as the badge says it), ``drop`` (the button that drops a revision, ``drop_offer``), ``aside`` (for a type whose lifecycle only puts a
         record aside, ``RecordType.only_aside``: that move's button, when they may make it) and ``stop_at`` (the id of that stop, or of the
         state its work ended at); ``now`` (what the workflow strip says under its stages: the one sentence on what the
         record waits for and who, with its due date, and the rest of where it is: a pass, other work about it); ``alerts``
@@ -451,6 +451,8 @@ class RecordWork:
                 continue
             quiet.append(f"<li>{e(m['why'])}</li>" if m["why"].startswith("Can't ")
                          else f"<li><b>{e(m['label'])}</b>: {e(m['why'])}</li>")
+        drop, no_drop = self.drop_offer(me, rt, ref) if rt is not None and rec and not editing else ("", "")
+        quiet += [no_drop] if no_drop else []
         moved_err = again.get("error") if not again.get("iid") else None
         for f in (rt.references if rt is not None and rec else []):  # a link that reads back (``back``): where it
             to = schema.ref_of(schema.first(rec, f["path"])) if f.get("back") else None  # came from, by its title
@@ -494,7 +496,7 @@ class RecordWork:
                 if parts else '<span id="work"></span>')
         return {"head": head, "now": now, "alerts": "".join(alerts), "open": body, "act": act, "acts": acts, "screen": screen,
                 "quiet": quiet, "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
-                "stop_at": stopped_at, "waits": waits, "aside": aside, "scratch": "".join(scratch)}
+                "stop_at": stopped_at, "waits": waits, "aside": aside, "drop": drop, "scratch": "".join(scratch)}
 
     def _child_work_html(self, me, run: dict, wf, item: dict, again: dict, back: str) -> str:
         """The run's work done side by side with other work (or once per person): one line for each piece in the
@@ -1117,6 +1119,7 @@ class RecordWork:
         if at is not None and not (offered or step_btns or loose) and not any(x.get("from") == here for x in shape["edges"]):
             items.append('<li class="wfs-none">Ends here</li>')
         others = [b for to, v in offered.items() if to not in on or (on[to] == at and to != here) for b in v]  # moves to no other stage shown
+        others += [parts["drop"]] if parts.get("drop") else []   # (it goes back to a version, not on to a stage)
         extra = ""
         multi = len(acts) > 1  # one person's two open steps: each one's moves sit under a line of its own that names it
         mine = next((a for a in acts if a.get("own")), None) if multi else None  # the step that walks the record: the record's own moves are its

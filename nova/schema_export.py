@@ -60,6 +60,7 @@ def _type() -> dict:
     lifecycle = _table(k["lifecycle"], {"transition": _list(transition), "final": _list({"type": "string"}),
                                         "gone": _list({"type": "string"}),
                                         "edit_by": {"type": "object"}, "comment_by": {"type": "object"}, "obsolete": {"type": "object"},
+                                        "drop_revision": {"type": "object"},
                                         "states": _list({"type": "string"}), "labels": {"type": "object"},
                                         "tones": {"type": "object"}}, closed=True)
     field = _table(k["field"], {"name": {"type": "string"}, "type": {"type": "string"},

@@ -89,7 +89,7 @@ def test_a_released_document_is_not_deleted_and_neither_is_a_draft_of_one(dms):
     h.move_record(M(h, "sam"), d, "draft", {"revision_reason": "A better text"})
     with pytest.raises((Denied, Invalid)) as no:
         h.delete_record(M(h, "sam"), d, WHY)
-    assert "It was released once" in str(no.value) + str(getattr(no.value, "problems", ""))
+    assert "it was released once" in str(no.value)
 
 
 def test_an_empty_folder_of_a_space_is_deleted_and_comes_back_only_into_a_folder_that_is_there(dms):

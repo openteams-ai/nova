@@ -203,6 +203,37 @@ def act_withdraw_training(engine, run, step, params, actor):
     return {"withdrawn": done, "summary": f"Withdrew {done} training record{'' if done == 1 else 's'}."}
 
 
+def act_close_dropped(engine, run, step, params, actor):
+    """dms.close-dropped, when a document's revision was dropped (dms-revision-dropped): what the draft had started ends. Each
+    training record still waiting to be read at a revision that is not the one in force is withdrawn, and each page watch made for the
+    document since the revision was opened is paused, both saying why. What is about the revision in force is left as it is."""
+    hub, ref = engine.hub, str(run.get("record") or "")
+    doc = hub.records.read(*ref.split("/", 1))
+    drop = hub.db.events.find_one({"subject": {"$in": hub.refs_of(ref)}, "action": "record.transitioned", "data.dropped": {"$ne": None}},
+                                  sort=[("seq", -1)])
+    if doc is None or drop is None:
+        return {"withdrawn": 0, "paused": 0, "summary": "No revision of it was dropped: there is nothing to close."}
+    why = f"the revision it was for was dropped: {drop['data']['dropped']['why']}"
+    withdrawn = paused = 0
+    for tref, rec in _trainings(hub, ref) if _training_run(hub) else []:
+        if rec.get("status") in OPEN and _revision(rec) != _revision(doc):
+            _withdraw(hub, actor, run, tref, rec, why)
+            withdrawn += 1
+    opened = drop["data"]["dropped"].get("opened")
+    kinds = hub.family("WatchedPage") if opened and hub.record_type("WatchedPage") is not None else []
+    for link in hub.db.links.find({"to_ref": ref, "rel": "about"}, sort="from_ref") if kinds else []:
+        rtype, rid = link["from_ref"].split("/", 1)
+        watch = hub.records.read(rtype, rid) if rtype in kinds else None
+        if watch and not watch.get("paused") and not hub.is_gone(watch) and hub.db.events.find_one(
+                {"subject": link["from_ref"], "action": "record.created", "seq": {"$gt": opened}}, fields=["seq"]):
+            hub.update_record(actor, link["from_ref"], {**watch, "paused": True}, run_id=run["id"], comment=f"Paused: {why}")
+            paused += 1
+    said = [f"withdrew {schema.counted(withdrawn, 'training record')}"] * bool(withdrawn) + [f"paused {schema.counted(paused, 'page watch')}"] * bool(paused)
+    words = " and ".join(said)
+    return {"withdrawn": withdrawn, "paused": paused,
+            "summary": f"{words[0].upper()}{words[1:]}." if words else "The dropped revision had started nothing that is still open."}
+
+
 def _readers(hub, doc_ref: str, doc: dict) -> list[str]:
     """Everyone the document concerns as a reader: each person asked to read any revision of it (a training record of
     theirs that was not withdrawn), each person it names or whose role it names now, and each who signed that they read it."""
@@ -945,20 +976,23 @@ def check_folder_removable(record: dict, hub) -> list[str]:
     return [schema.Sentence(held)] if held else []
 
 
+NOT_DISCARDED = "It was released once, so it is not discarded: drop this revision, or propose superseding the document instead."
+
+
 def check_never_released(record: dict, hub, before=None) -> list[str]:
     """dms.never-released, on a document put aside (``discarded``): only a draft that was never released is. A document that
-    was in force once, in any version of its history (or was ever numbered: its first approval numbers it), is superseded
-    instead. A write of a document already discarded is not asked again."""
+    was in force once, in any version of its history (or was ever numbered: its first approval numbers it), has its revision
+    dropped, or is superseded, instead. A write of a document already discarded is not asked again."""
     if before and before.get("status") == record.get("status"):
         return []
     if record.get("revision") not in (None, "") or (before or {}).get("revision") not in (None, ""):
-        return ["It was released once, so it is not discarded: propose superseding it instead."]
+        return [NOT_DISCARDED]
     kind = record.get("resourceType") or "Document"   # the record's own type: a kind of document keeps its own history
     rt = hub.record_type_for_reading(kind)
     live = ((rt.lifecycle if rt is not None else None) or {}).get("in_use") or "released"
     if record.get("id") and hub.db.record_versions.find_one({"type": kind, "id": record["id"], "data.status": live},
                                                            fields=["version"]):
-        return ["It was released once, so it is not discarded: propose superseding it instead."]
+        return [NOT_DISCARDED]
     return []
 
 
@@ -1124,7 +1158,7 @@ UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-space
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
            "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
-           "dms.notify": act_notify}
+           "dms.notify": act_notify, "dms.close-dropped": act_close_dropped}
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
@@ -1170,6 +1204,7 @@ ACTION_PARAMS = {
         {"name": "training", "label": "Training record", "type": "string",
          "help": "the training record to mark overdue: TrainingRecord/<id>, or {{run.record}} (the run's record when not given); one read, withdrawn or not yet due is left as it is"},
     ],
+    "dms.close-dropped": [],   # reads no parameter: the run's record says which document's revision was dropped
     "dms.open-training": [],   # reads no parameter: it finds the training record from the signature that started the run
     "dms.release-package": [
         {"name": "package", "label": "Package", "type": "string",

@@ -304,6 +304,9 @@ answer that becomes a record, an engine calling the API.
     # gone = ["discarded"]        # a record put aside: locked, no move leaves it, and it is left out of trees, outlines,
                                   #   the navigator and a package's contents and counts; it is still a record (it opens
                                   #   by its link, its history shows, nothing deletes it)
+    # drop_revision = { from = ["amended"], only_by = { roles = ["admin"] } }   # a revision opened by mistake is dropped: the
+                                  #   version in use is the record again, and what was written stays in its history
+                                  #   (``Hub.drop_revision``; ``clear``: notes emptied with it; ``label``: its words)
     # abandoned = { amended = "final" }   # where a record goes when the work moving it is cancelled: a move of its
                                   #   own, with no transition written for it; a state named as its own target stays
     [[lifecycle.transition]]      # a move people make by hand
@@ -800,7 +803,7 @@ class RecordType:
 # it with (``hooks.segments``).
 SLUG = re.compile(r"[a-z][a-z0-9-]*")
 RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach", "override", "files", "workflow",
-                               "reschedule", "everything", "link", "unlink", "links"})
+                               "reschedule", "everything", "link", "unlink", "links", "drop-revision"})
 
 
 # Every key each table of a record type may hold: anything else is a typo, said so rather than quietly ignored.
@@ -818,7 +821,7 @@ KEYS = {
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
               "back", "row_key", "office", "attach", "accept"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
-                  "labels", "tones", "edit_by", "comment_by", "obsolete"},
+                  "labels", "tones", "edit_by", "comment_by", "obsolete", "drop_revision"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
@@ -1632,10 +1635,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                                   **({"check": t["check"]} if t.get("check") is not None else {}),
                                   **({"stamp": list(stamp)} if stamp else {}),
                                   **({"writes": writes.strip()} if writes else {}),
-                                  **({"only_by": {"fields": list(only_by.get("fields") or []),
-                                                  "roles": list(only_by.get("roles") or []),
-                                                  **({"escalation": True} if only_by.get("escalation") else {})}}
-                                     if only_by else {}),
+                                  **({"only_by": _only_by_row(only_by)} if only_by else {}),
                                   **({"today": list(today)} if today else {})))
         # further states a person may make a new record in, besides the initial one (a record of work already done,
         # filed after the fact), each starting whatever the type's workflow starts for it
@@ -1722,11 +1722,12 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if in_use is not None and in_use not in states:
             problems.append(f"lifecycle.in_use: {in_use!r} is not one of its states")
         revising = revising_states(states, trans, in_use, final)
+        drop_revision = _drop_revision(lc.get("drop_revision"), revising, problems)
         tones = _lifecycle_tones(lc.get("tones"), states, problems)
         lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones,
               "starts": list(starts), "transition": trans, "locked": locked, "final": final, "gone": gone,
               "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels,
-              "edit_by": edit_by, "comment_by": comment_by, "obsolete": obsolete}
+              "edit_by": edit_by, "comment_by": comment_by, "obsolete": obsolete, "drop_revision": drop_revision}
     flag_tones = _flag_tones(doc.get("flag_tones"), bool(doc.get("flag")), problems)
     for key in ("date", "flag", "version"):
         p = doc.get(key)
@@ -1954,6 +1955,14 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         _, why = _one_field(rt, name, "a member field of one value", ("member",), "lifecycle.edit_by")
         if why:
             problems.append(why)
+    drops = (rt.lifecycle or {}).get("drop_revision") or {}
+    for name in (drops.get("only_by") or {}).get("fields", []):
+        _, why = _one_field(rt, name, "a member field of one value", ("member",), "lifecycle.drop_revision: only_by")
+        if why:
+            problems.append(why)
+    for name in drops.get("clear") or []:   # a note alone: clearing what a signature covers would undo the approval that stands
+        if not (rt.field(name) or {}).get("note"):
+            problems.append(f"lifecycle.drop_revision: clear: {name!r} is not a field of it that is a note (\"note\": true)")
     for key, types in (("on", ("date", "datetime")), ("by", ("reference",))):
         name = ((rt.lifecycle or {}).get("obsolete") or {}).get(key)
         if name:
@@ -2455,6 +2464,36 @@ def _obsolete(v, states: list, problems: list) -> dict | None:
     if bad:
         return None
     return {"states": list(v["states"]), "on": v.get("on") or "", "by": v.get("by") or ""}
+
+
+def _drop_revision(v, revising: list, problems: list) -> dict | None:
+    """A lifecycle's ``drop_revision``: ``{ from, label, only_by, clear }``. A record in one of the states ``from`` that was in its
+    ``in_use`` state before is a revision that may be dropped, with a reason, by whoever ``only_by`` says (as a move's): the
+    version in use is the record again, and the draft stays in its history (``Hub.drop_revision``). ``clear``: notes that are
+    emptied as it comes back (what had asked for the revision). ``label``: its words, "Drop this revision". None when the
+    lifecycle says nothing."""
+    if v is None:
+        return None
+    ok = (isinstance(v, dict) and set(v) <= {"from", "label", "only_by", "clear"} and _strings(v.get("from") or []) and v.get("from")
+          and isinstance(v.get("label", ""), str) and _strings(v.get("clear") or [])
+          and (v.get("only_by") is None or _only_by_shape(v["only_by"])))
+    if not ok:
+        problems.append("lifecycle.drop_revision: an object of when a revision opened by mistake is dropped: { \"from\": [\"draft\"], "
+                        "\"label\": \"Drop this revision\", \"only_by\": { \"fields\": [\"owner\"], \"roles\": [\"editor\"] }, "
+                        "\"clear\": [\"asked\"] } (from: states a revision is written in; only_by: as a move's; clear: notes emptied)")
+        return None
+    bad = [st for st in v["from"] if st not in revising]
+    for st in bad:
+        problems.append(f"lifecycle.drop_revision: {st!r} is not a state with a way back to its in_use state")
+    if bad:
+        return None
+    return {"from": list(v["from"]), "label": v.get("label") or "Drop this revision", "clear": list(v.get("clear") or []),
+            "only_by": _only_by_row(v["only_by"]) if v.get("only_by") else None}
+
+
+def _only_by_row(v: dict) -> dict:
+    return {"fields": list(v.get("fields") or []), "roles": list(v.get("roles") or []),
+            **({"escalation": True} if v.get("escalation") else {})}
 
 
 def _only_by_shape(v) -> bool:

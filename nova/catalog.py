@@ -1250,6 +1250,10 @@ class CatalogMixin:
             if [r for r in (t.get("only_by") or {}).get("roles", []) if r not in roles]:
                 problems.append(f"lifecycle.transition to {t['to']!r}: only_by: there is no group "
                                 f"{', '.join(repr(r) for r in t['only_by']['roles'] if r not in roles)}")
+        drops = ((rt.lifecycle or {}).get("drop_revision") or {}).get("only_by") or {}
+        if [r for r in drops.get("roles", []) if r not in roles]:
+            problems.append(f"lifecycle.drop_revision: only_by: there is no group "
+                            f"{', '.join(repr(r) for r in drops['roles'] if r not in roles)}")
         for f in rt.fields:
             if f["type"] == "member" and [r for r in f.get("roles") or [] if r not in roles]:
                 problems.append(f"field {f['name']}: there is no group "
