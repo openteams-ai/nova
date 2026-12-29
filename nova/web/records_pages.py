@@ -811,8 +811,8 @@ class RecordPages:
         cols = f["columns"]
         every = [row for row in rows if isinstance(row, dict)]
         me = self.reader()
-        rows = visibility.rows_shown(self.hub, me, cols, every, self.reach_of(me) if me else None)
-        kept = left + len(every) - len(rows)
+        rows, kept = visibility.rows_shown(self.hub, me, cols, every, self.reach_of(me) if me else None)
+        kept += left
         said = (f'<p class="muted small">{kept} row{" is about a record" if kept == 1 else "s are about records"} you may not open, '
                 f'and {"is" if kept == 1 else "are"} not shown.</p>') if kept else ""
         if not rows and said:
@@ -3358,7 +3358,7 @@ class RecordPages:
         kept = [x["from_ref"] for x in hub.db.links.find({"to_ref": ref}, fields=["from_ref"])
                 if hub.record_type(x["from_ref"].split("/")[0]) and not self._may_read(me, x["from_ref"].split("/")[0])]
         gone = hub.gone_among(kept)
-        hidden += sum(1 for x in kept if x not in gone)
+        hidden += len(visibility.kept_quiet(self.reach_of(me), [x for x in kept if x not in gone]))
         return Held("".join(out), rail, hidden, adds, linked, shown)
 
     def owner_rail(self, title: str, rail: list[tuple[str, str, int]], extra: list | tuple = (), label: str = "record") -> str:

@@ -163,7 +163,100 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
     out = hub.restrictions.apply(member, out) if hasattr(hub, "restrictions") else out
     reach = reach or hub.reach(member)
     # asked of the record whole: the field that names its scope may be one the member's data class hides
-    return reach.stub(rec) if reach.keeps_from(rec) else _pictures_told(hub, member, rt, _open_rows(hub, member, rt, out, reach))
+    if reach.keeps_from(rec):
+        return reach.stub(rec)
+    return _pictures_told(hub, member, rt, _open_rows(hub, member, rt, without_limited(hub, rt, out, reach), reach))
+
+
+# ---------------------------------------------------------------- what a record says of one that a limit keeps from its reader
+_GONE = object()
+
+
+def references_ahead(hub, recs: list[dict], reach) -> None:
+    """Reads what limits there are on all that ``recs`` refer to, in one query, before each of ``recs`` is told to somebody."""
+    if reach.limited_somewhere():
+        refs = {ref for r in recs if r and (rt := hub.record_type_for_reading(r.get("resourceType") or "")) for _, ref in schema.links(rt, r)}
+        reach.ahead([{"resourceType": t, "id": rid} for t, _, rid in (ref.partition("/") for ref in sorted(refs))])
+
+
+def without_limited(hub, rt, rec: dict, reach) -> dict:
+    """``rec`` without what refers to a record that a limit keeps from the reader: a field that does reads as one nobody filled in, a list is
+    without that item and a table without that row. Nothing says so, since that record is not there for them, and what they save is put back
+    beside it (:func:`limited_put_back`)."""
+    if rt is None or not reach.limited_somewhere():
+        return rec
+    references_ahead(hub, [rec], reach)
+    for path, f in _referring(rt):
+        value = schema.first(rec, path)
+        told = _less(f, value, reach.limit_kept_from)
+        if told is _GONE:
+            rec = strip(rec, [{"path": path}])
+        elif told != value:
+            rec = schema.put(rec, path, told)
+    return rec
+
+
+def limited_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> dict:
+    """``after``, sent by a member who was handed ``before`` without what refers to records a limit keeps from them (:func:`without_limited`),
+    with that as it was: they can't take out what they were not shown. A field that they fill in themselves holds what they chose."""
+    reach = hub.reach(member)
+    for path, f in _referring(rt) if reach.limited_somewhere() else ():
+        was, sent = schema.first(before, path), schema.first(after, path)
+        if was not in (None, "", [], {}) and (kept := _back(f, was, sent, reach.limit_kept_from)) != sent:
+            after = schema.put(after, path, kept)
+    return after
+
+
+def _referring(rt) -> list[tuple[str, dict]]:
+    """Where a record of the type refers to others: the path of each value that holds a reference, or lists of them however deep, with its field."""
+    out = {}
+    for f in sorted((f for f in rt.fields if f["type"] in ("table", "reference")), key=lambda f: f["type"] != "table"):
+        path = f["path"].split(".")[0] if f.get("with") else f["path"].partition(".*")[0]
+        if not any(path == p or path.startswith(f"{p}.") for p in out):
+            out[path] = f
+    return list(out.items())
+
+
+def _less(f: dict, value, shut):
+    """``value`` without what refers to a record that is ``shut`` (``_GONE``: that is all it was)."""
+    if isinstance(value, list):
+        return [y for x in value if (y := _less_item(f, x, shut)) is not _GONE]
+    if f["type"] == "table" or not isinstance(value, (dict, str)):
+        return value
+    if ref := _named(value):
+        return _GONE if shut(ref) else value
+    return {k: y for k, x in value.items() if (y := _less(f, x, shut)) is not _GONE} if isinstance(value, dict) else value
+
+
+def _less_item(f: dict, x, shut):
+    if f["type"] != "table" or not isinstance(x, dict):
+        return _less(f, x, shut)
+    row = row_shown(f.get("columns") or [], x, shut)
+    return _GONE if row is None else row
+
+
+def _back(f: dict, was, sent, shut):
+    """What is kept of the value ``sent`` by somebody who was handed ``was`` without what is ``shut``."""
+    told = _less(f, was, shut)
+    if told == was or sent == was:
+        return sent
+    empty = (None, "", [], {})
+    if sent == told or sent in empty and (told is _GONE or told in empty):
+        return was
+    if isinstance(was, list) and isinstance(sent or [], list):
+        each = [(x, _less_item(f, x, shut)) for x in was]
+        seen, out = [(x, y) for x, y in each if y is not _GONE], list(sent or [])
+        if len(seen) == len(out):   # each is the one that stood there, as it is now
+            out = [{**{k: v for k, v in x.items() if k not in y}, **s} if x != y and isinstance(s, dict) else s for (x, y), s in zip(seen, out)]
+        else:
+            out = [next((x for x, y in seen if y == s), s) for s in out]
+        for i, (x, y) in enumerate(each):
+            if y is _GONE and x not in out:
+                out.insert(i, x)
+        return out
+    if isinstance(was, dict) and isinstance(sent or {}, dict) and told is not _GONE:
+        return {**(sent or {}), **{k: _back(f, x, (sent or {}).get(k), shut) for k, x in was.items() if _less(f, x, shut) != x}}
+    return sent
 
 
 # ---------------------------------------------------------------- the rows of a table about a record the member may not open
@@ -184,17 +277,36 @@ def row_refs(cols: list[dict], row: dict) -> list[str]:
             if (isinstance(v, str) or c["type"] == "reference") and (ref := _named(v))]
 
 
-def rows_shown(hub, member: dict | None, cols: list[dict], rows: list, reach=None) -> list:
-    """A table's rows as the member is shown them (:func:`row_shown`)."""
+def rows_shown(hub, member: dict | None, cols: list[dict], rows: list, reach=None) -> tuple[list, int]:
+    """A table's rows as the member is shown them (:func:`row_shown`), and how many they are told were left out: not one about a record that a
+    limit keeps from them, which is not there for them (:func:`not_there`)."""
     if _sees_all(member):
-        return rows
+        return rows, 0
     known: dict[str, bool] = {}
+    reach = reach or hub.reach(member)
 
     def shut(ref: str) -> bool:
         if ref not in known:
             known[ref] = _closed(hub, member, ref, reach)
         return known[ref]
-    return [shown for row in rows if isinstance(row, dict) and (shown := row_shown(cols, row, shut)) is not None]
+    out, told = [], 0
+    for row in (r for r in rows if isinstance(r, dict)):
+        if (shown := row_shown(cols, row, shut)) is not None:
+            out.append(shown)
+        elif not any(shut(ref) and not_there(reach, ref) for ref in row_refs(cols, row)):
+            told += 1
+    return out, told
+
+
+def kept_quiet(reach, refs) -> list[str]:
+    """Those of ``refs``, which the member may not open, that a page may say there are, without naming them: not one that is not there for them."""
+    return [ref for ref in refs if not not_there(reach, ref)]
+
+
+def not_there(reach, ref: str) -> bool:
+    """Whether a record the member may not open is one that is not there for them, so that nothing says of a list, a table or a number that it
+    is without it: a limit keeps it from them (``nova/limits.py``)."""
+    return reach.kept_by(ref) == "limit"
 
 
 def _named(value) -> str | None:
@@ -217,12 +329,11 @@ def _noted(rt) -> list[dict]:
 
 
 def without_closed(hub, member: dict | None, f: dict, value, reach) -> tuple:
-    """A field's value without the rows about a record the member may not open, and how many went; a row that stays is without a link to one
-    (:func:`rows_shown`). An object's rows are the items of the lists it holds, however deep, each asked by the values beside each other in it."""
+    """A field's value without the rows about a record the member may not open, and how many of these they are told of; a row that stays is
+    without a link to one (:func:`rows_shown`). An object's rows are the items of the lists it holds, however deep, each asked by the values beside each other in it."""
     if f["type"] == "table":
-        kept = rows_shown(hub, member, f.get("columns") or [], value, reach) if isinstance(value, list) else value
-        return kept, len(value) - len(kept) if isinstance(value, list) else 0
-    gone = 0
+        return rows_shown(hub, member, f.get("columns") or [], value, reach) if isinstance(value, list) else (value, 0)
+    gone, reach = 0, reach or hub.reach(member)
 
     def walk(v):
         nonlocal gone
@@ -230,15 +341,21 @@ def without_closed(hub, member: dict | None, f: dict, value, reach) -> tuple:
             return {k: walk(x) for k, x in v.items()}
         if not isinstance(v, list):
             return v
-        kept = [x for x in v if not any(_closed(hub, member, y, reach) for y in (x.values() if isinstance(x, dict) else [x]))]
-        gone += len(v) - len(kept)
+        kept = []
+        for x in v:
+            shut = [_named(y) for y in (x.values() if isinstance(x, dict) else [x]) if _closed(hub, member, y, reach)]
+            if not shut:
+                kept.append(x)
+            elif not any(not_there(reach, ref) for ref in shut):
+                gone += 1
         return [walk(x) for x in kept]
     return walk(value), gone
 
 
 def _open_rows(hub, member: dict | None, rt, rec: dict, reach) -> dict:
     """``rec`` without the rows about a record the member may not open, in what only a workflow writes; ``meta.rows_left_out`` says
-    how many, by field, so that what is handed out is never silently less. (A link left out of a row that stays is not said.)"""
+    how many, by field, so that what is handed out is never silently less. (A link left out of a row that stays is not said, nor a row
+    about a record that a limit keeps from them.)"""
     left = {}
     for f in [] if _sees_all(member) else _noted(rt):
         value = schema.first(rec, f["path"])
@@ -262,16 +379,28 @@ def _pictures_told(hub, member: dict | None, rt, rec: dict) -> dict:
     return {**rec, "widgets": pictures.told(hub, member, rec["id"], rec["widgets"])}
 
 
-def rows_where(types: dict) -> dict | None:
-    """The database condition of the records of ``types`` (id to type) that hold rows one of their readers may be handed them without; None
-    when no type has such a field."""
-    some = [{"type": t, "$or": [{f"data.{f['path']}": {"$nin": [None, [], {}]}} for f in fs]} for t, rt in types.items() if (fs := _noted(rt))]
+_ID = re.compile(r"\b[0-9a-f]{8,}", re.I)   # a word that is a record's id, or begins one
+
+
+def less_of(rt, reach, text: str) -> list[str]:
+    """The paths of the type's fields that hold what a reader may be handed a record without, where a search for ``text`` may find it by that:
+    what only a workflow writes (:func:`_open_rows`), and, where anything is limited, every table and, for a text with an id, every reference
+    (:func:`without_limited`)."""
+    some = [f["path"] for f in _noted(rt)]
+    if rt is not None and reach.limited_somewhere():
+        some += [path for path, f in _referring(rt) if f["type"] == "table" or _ID.search(text)]
+    return list(dict.fromkeys(some))
+
+
+def rows_where(paths: dict[str, list[str]]) -> dict | None:
+    """The database condition of the records that hold something at these paths (by type; :func:`less_of`); None when there are none."""
+    some = [{"type": t, "$or": [{f"data.{p}": {"$nin": [None, [], {}]}} for p in ps]} for t, ps in paths.items() if ps]
     return {"$or": some} if some else None
 
 
-def rows_whole(rt, rec: dict, shown: dict) -> bool:
-    """Whether ``shown``, the stored ``rec`` as somebody is handed it, holds all that ``rec`` does in what only a workflow writes."""
-    return all(schema.first(rec, f["path"]) == schema.first(shown, f["path"]) for f in _noted(rt))
+def rows_whole(paths: list[str], rec: dict, shown: dict) -> bool:
+    """Whether ``shown``, the stored ``rec`` as somebody is handed it, holds all that ``rec`` does at these paths."""
+    return all(schema.first(rec, p) == schema.first(shown, p) for p in paths)
 
 
 def rows_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> dict:
@@ -1171,7 +1300,7 @@ class Viewer:
         """Whether the event is about a file a directive withholds from the member: then what it says of it (a
         break-glass reason, a step's output, a change) is not shown, on the track as anywhere else."""
         r = self.hub.restrictions
-        if not r.any() and not self.hub.scoped_types():
+        if not r.any() and self.reach().sees_all:
             return False
         refs = []
         if isinstance(data.get("subject"), str):
@@ -1202,7 +1331,7 @@ class Viewer:
         stubs, so the work about that file must not show the content itself. None when nothing is withheld."""
         ref = (run or {}).get("record")
         r = self.hub.restrictions
-        if not ref or (not r.any() and not self.hub.scoped_types()):
+        if not ref or (not r.any() and self.reach().sees_all):
             return None
         if ref not in self._withheld:
             try:
@@ -1229,8 +1358,7 @@ class Viewer:
     def event_refs(self, ev: dict, *, of_run: bool = True) -> list[str]:
         """The records an event is about: its subject, the records its data names, and its run's record (``of_run``)."""
         data = ev.get("data") or {}
-        refs = [v for v in (ev.get("subject"), *(data.get(k) for k in self.EVENT_REF_KEYS))
-                if isinstance(v, str) and "/" in v and ":" not in v.split("/", 1)[0]]
+        refs = [v for v in (ev.get("subject"), *(data.get(k) for k in self.EVENT_REF_KEYS)) if self._a_ref(v)]
         rid = ev.get("run_id") if of_run else None
         if rid:
             rec = (self.run(rid) or {}).get("record")
@@ -1238,16 +1366,27 @@ class Viewer:
                 refs.append(rec)
         return refs
 
+    @staticmethod
+    def _a_ref(v) -> bool:
+        return isinstance(v, str) and "/" in v and ":" not in v.split("/", 1)[0]
+
     def in_reach(self, ev: dict) -> bool:
         """Whether the member may open the records the event is about: an event about one they may not is not shown at all, as
         its subject, who and when are the record's. Out of their reach under scopes, or of a type they do not read (a step of a
-        run on a record of such a type is told by what the step reads, in ``event``)."""
+        run on a record of such a type is told by what the step reads, in ``event``). Nor is one that names, whatever for (what it was
+        linked to, where it was moved from), a record that a limit keeps from them."""
         if any(self._of_a_type_not_read(ref) for ref in self.event_refs(ev, of_run=False)):
             return False
         reach = self.reach()
         if reach.sees_all:
             return True
-        return not any(reach.keeps_from(ref) for ref in self.event_refs(ev))
+        if ev.get("action") == "file.added" and ev.get("actor") != self.me.get("id"):   # it names the file alone: told with a record that has it
+            held = (self.hub.db.file_meta(str(ev.get("subject") or "").removeprefix("file:")) or {}).get("records") or []
+            return any(not reach.keeps_from(ref) for ref in held)
+        if any(reach.keeps_from(ref) for ref in self.event_refs(ev)):
+            return False
+        return not reach.limited_somewhere() or not any(not_there(reach, v) for v in (ev.get("data") or {}).values()
+                                                        if self._a_ref(v) and self.hub.record_type(v.split("/", 1)[0]) is not None)
 
     def _of_a_type_not_read(self, ref: str) -> bool:
         """Whether ``ref`` is a record's, of a type whose records the member may not read (a member's is told by their account)."""
@@ -1260,5 +1399,21 @@ class Viewer:
         event about a record the member may not open (a scope they are not in, a type they do not read) is left out, not
         stubbed; the policy owner, who audits the whole track, is shown them all, with their content (what the data classes, and a
         subject's directive, keep from them is kept all the same)."""
-        return [self.event(e) for e in evs
-                if self._is_owner() or (e["action"] not in self.ACCESS_EVENTS and self.in_reach(e))]
+        return [self.event(e) for e in evs if self._told(e)]
+
+    def _told(self, ev: dict) -> bool:
+        return self._is_owner() or (ev["action"] not in self.ACCESS_EVENTS and self.in_reach(ev))
+
+    def latest(self, limit: int, **which) -> list[dict]:
+        """The newest ``limit`` events of those the member is told of (``which``: as ``Track.list`` is asked), as they are kept: they are read on
+        past what is left out, so that how many there are says nothing of that (as far back as :data:`LOOKED` times as many)."""
+        out, before = [], None
+        for _ in range(self.LOOKED):
+            evs = self.hub.track.list(limit=limit, before=before, **which)
+            out += [e for e in evs if self._told(e)]
+            if len(out) >= limit or len(evs) < limit:
+                break
+            before = evs[-1]["seq"]
+        return out[:limit]
+
+    LOOKED = 50

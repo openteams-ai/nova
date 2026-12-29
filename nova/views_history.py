@@ -423,9 +423,9 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
     labels = Labels(hub, member)
     shut = labels.closed(gc, dn)
     for diff in (dn, dm):  # the records the member can't open are one line
-        ones = [diff.pop(k) for k in list(diff) if k in shut]
-        if ones:
-            diff[views_access.NOT_SHOWN] = [sum(day) for day in zip(*ones)]
+        for k in [k for k in diff if k in shut]:
+            into, days_ = labels.shut_group(k), diff.pop(k)
+            diff[into] = [sum(day) for day in zip(diff[into], days_)] if into in diff else days_
     series = _series(hub, w, cols, dn, dm, drawn, labels)
     unit = mc.unit if mc else ""
     texts = lambda vs: [text_of(v, unit) if v is not None else "–" for v in vs]  # noqa: E731

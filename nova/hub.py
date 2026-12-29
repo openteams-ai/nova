@@ -7506,7 +7506,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         reach = self.reach(member)  # one for the lot: what it read of the scopes it asks of once
         recs = list(recs)
         reach.ahead(recs)
-        return [visibility.redact(self, member, r, reach=reach) for r in self.as_shown(member, recs)]
+        recs = self.as_shown(member, recs)
+        visibility.references_ahead(self, recs, reach)
+        return [visibility.redact(self, member, r, reach=reach) for r in recs]
 
     # ------------------------------------------------------------------ access scoped to a record's members (reach.py)
     def reach(self, member: dict | None):
@@ -7773,19 +7775,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _found_by_rows_unseen(self, member: dict | None, kin: list[str] | None, text: str) -> set[str]:
-        """The records that hold the words ``text`` only in rows about a record the member may not open, or in a link to one: they are handed
+        """The records that hold the words ``text`` only in rows about a record the member may not open, or in what refers to one: they are handed
         out without those (``visibility.redact``), so a search and its count do not find them by what those say. Nobody else's search reads more."""
         if visibility._sees_all(member) or not hasattr(self.records, "reindex"):
             return set()
-        types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
-        where = visibility.rows_where(types)
+        types, reach = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types(), self.reach(member)
+        paths = {t: visibility.less_of(rt, reach, text) for t, rt in types.items()}
+        where = visibility.rows_where(paths)
         if where is None:
             return set()
         from .records import has_words
         self._search_ready(types)
         found = self.records.search(kin, text=text, limit=None, reach=where)
         return {f"{r['resourceType']}/{r['id']}" for was, r in zip(found, self.redact_all(member, found))
-                if not has_words(self.searched(r), text) and not visibility.rows_whole(self.record_type_for_reading(was["resourceType"]), was, r)}
+                if not has_words(self.searched(r), text) and not visibility.rows_whole(paths[was["resourceType"]], was, r)}
 
     def _reach_arg(self, member: dict | None, types, aside: bool = False) -> dict:
         """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds, their
@@ -8646,8 +8649,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def linked(self, member: dict, ref: str) -> list[dict]:
         """Records that point at this one, that the member may read and reach: (rel, ref). One out of their reach
         under scopes is not among them, nor counted; nor is one put aside. A space's views are the tabs of its page
-        (``views_of_space``), not records linked to it."""
+        (``views_of_space``), not records linked to it. None, for a record that is itself out of their reach."""
         out, reach = [], self.reach(member)
+        if reach.keeps_from(ref):
+            return out
         rows = self.db.links.find({"to_ref": ref}, sort=[("from_ref", ASC), ("rel", ASC)])
         gone = self.gone_among(r["from_ref"] for r in rows)
         for r in rows:
@@ -8864,7 +8869,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 f = rt.field(rt.part_of["field"])
                 kept = {x["from_ref"] for x in self.db.links.find({"to_ref": ref, "rel": f["rel"] if f else rt.part_of["field"],
                                                                   "from_ref": {"$regex": f"^{re.escape(rt.id)}/"}})}
-                hidden += len(kept - self.gone_among(kept))
+                hidden += len(visibility.kept_quiet(self.reach(member), kept - self.gone_among(kept)))
                 continue
             recs = self.without_gone(self._part_records(ref, rt, exact=True))
             shown = self.reachable(self.redact_all(member, recs))
@@ -8910,7 +8915,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def navigator(self, member: dict, rtype: str, ref: str | None = None) -> dict | None:
         """A tree's second navigation column, for the member: its tops (spaces), and the tree of the top the open
         record is in. Records in their type's hidden states are left out, but the open one and those above it
-        never. Opened from any type in the tree, it is the tree of the first type in it that has a navigator."""
+        never. Opened from any type in the tree, it is the tree of the first type in it that has a navigator. A record the
+        member may not open is as none: nothing of where it is kept."""
+        ref = None if ref and self.reach(member).keeps_from(ref) else ref
         rt = self.record_type(rtype)
         if rt and not rt.navigator and not rt.parent:  # a record that owns a tree's pages (a space): the tree's navigator
             host = next((t for t in self.record_types().values() if t.navigator and t.navigator.get("says_tops") and t.owner
@@ -9107,7 +9114,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the old value, for they would then name one that is no longer of their own. Refused in words, naming the
         first few and what to do: clear the reference on them first. Checked when a write changes the shared field
         of a record that already is; a pack upgrade is taken as it was. One of them out of the ``member``'s reach (a scope
-        they are not in) is not named, only counted: "a record you are not a member of"."""
+        they are not in, a limit) is not named, only counted: "a record you may not open"."""
         if not before or not rec.get("id") or getattr(self, "_upgrading", False):
             return []
         me, out = f"{rt.id}/{rec['id']}", []
@@ -9136,15 +9143,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         key = (other.get("meta") or {}).get("key")
                         stale.append(f"{key} {self.title(other)}" if key else self.title(other))
                 if apart and not stale:  # nothing of them said: not their type, nor the field that names this one
-                    out.append(f"{sf['label']}: {'a record' if apart == 1 else f'{apart} records'} you are not a member "
-                               f"of {'has' if apart == 1 else 'have'} this {schema.mid_sentence(rt.label)} in its old "
-                               f"{sf['label'].lower()}, so it cannot change until {'that one' if apart == 1 else 'they'} "
-                               f"{'is' if apart == 1 else 'are'} cleared by a member")
+                    out.append(f"{sf['label']}: {'a record' if apart == 1 else f'{apart} records'} you may not open "
+                               f"{'has' if apart == 1 else 'have'} this {schema.mid_sentence(rt.label)} in its old "
+                               f"{sf['label'].lower()}, so it cannot change until someone who may open "
+                               f"{'it' if apart == 1 else 'them'} clears that")
                 elif stale:
                     stale.sort()
                     shown = ", ".join(stale[:3]) + (f" and {len(stale) - 3} more" if len(stale) > 3 else "")
                     if apart:
-                        shown += f" and {'a record' if apart == 1 else f'{apart} records'} you are not a member of"
+                        shown += f" and {'a record' if apart == 1 else f'{apart} records'} you may not open"
                     many = len(stale) + apart > 1
                     out.append(f"{sf['label']}: {shown} {'have' if many else 'has'} this {schema.mid_sentence(rt.label)} as "
                                f"{'their' if many else 'its'} {f['label'].lower()}, in its old {sf['label'].lower()}: "
@@ -9444,7 +9451,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         through the record must leave it by one of its references, and one it already had was checked when it was
         added. Breadth first, one read of the links a level; what the others point at is read from the links they
         made, never the record's own stored ones (reaching it ends the walk). A record on the loop that is out of the
-        ``member``'s reach is named only as "a record you are not a member of"."""
+        ``member``'s reach is named only as "a record you may not open"."""
         me = f"{rt.id}/{rec['id']}"
 
         def refs(r) -> set:
@@ -9459,7 +9466,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 way.append(came[way[-1]])
             way = way[::-1] + [me]    # from it, down the way it came, round to it again
             titles = {x: self.title(rec) if x == me else
-                      "a record you are not a member of" if self._out_of_writers_reach(member, x) else
+                      "a record you may not open" if self._out_of_writers_reach(member, x) else
                       self.title(self.records.read(*x.split("/", 1)) or {}) or x for x in way}
             return f"{rt.label}: {g['down']} would lead back to itself: " + " → ".join(titles[x] for x in way)
 
@@ -10952,6 +10959,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_number_kept(rt, before, after)
             self._check_stamps_kept(rt, before, after)
             after = visibility.rows_put_back(self, member, rt, before, after)   # rows they were not shown are not theirs to take out
+            if not self._by_workflow(member, run_id):   # nor is what a limit keeps from them
+                after = visibility.limited_put_back(self, member, rt, before, after)
             self._workflow_fields(rt, member, run_id, before, after)
             self._moved_fields(rt, member, run_id, before, after, _screen[0] if _screen else ())
             after = visibility.guard_write(self, member, rt, before, after)  # untouched: kept; changed: refused

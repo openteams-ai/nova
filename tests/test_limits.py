@@ -548,7 +548,8 @@ def test_a_type_that_says_otherwise_what_its_records_are_kept_under(yard):
 
 
 def test_a_list_asks_the_database_once_whatever_is_limited(yard):
-    """No row by itself: with limits on half of what is listed, a page asks a few questions more than with none, however long it is."""
+    """No row by itself: with limits on half of what is listed, a page asks a few questions more than with none, however long it is: one of these
+    for all that the rows refer to."""
     h, at = yard
     docs = [ref(doc(h, "sam", f"Zephyr {n}", at["level 1"])) for n in range(12)]
 
@@ -565,7 +566,7 @@ def test_a_list_asks_the_database_once_whatever_is_limited(yard):
     for r in docs[::2]:
         h.set_limit(M(h, "sam"), r, SEE, people=["sam", "jo"])
     more = reads(3) - few
-    assert 0 < more == reads(12) - many <= 6, (few, many, reads(3), reads(12))
+    assert 0 < more == reads(12) - many <= 7, (few, many, reads(3), reads(12))
 
 
 # ------------------------------------------------------------------------------------------------ the groups on one

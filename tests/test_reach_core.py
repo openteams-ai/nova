@@ -746,7 +746,7 @@ same = "site"
 
 def test_a_shared_field_held_by_records_out_of_reach_does_not_name_them(hub):
     """A crate whose site changes while parcels keep the old one is refused. Parcels in a squad the writer is not in are
-    counted as records they are not a member of: no title, no key, no field label. Those they reach are named."""
+    counted as records they may not open: no title, no key, no field label. Those they reach are named."""
     amara, liam, alfa, bravo, _ = _squads(hub)
     _in_force(hub, CRATE)
     _in_force(hub, PARCEL)
@@ -762,12 +762,12 @@ def test_a_shared_field_held_by_records_out_of_reach_does_not_name_them(hub):
     with pytest.raises(Invalid) as e:
         hub.update_record(amara, cref, {"site": "south"})
     (said,) = e.value.problems
-    assert "Visible" in said and "a record you are not a member of" in said and "Secret" not in said, said
+    assert "Visible" in said and "a record you may not open" in said and "Secret" not in said, said
     hub.update_record(amara, f"Parcel/{hub.records.search('Parcel', text='Visible')[0]['id']}", {"crate": None})
     with pytest.raises(Invalid) as e:  # only the one they do not reach is left: said with nothing of it
         hub.update_record(amara, cref, {"site": "south"})
-    assert e.value.problems == ["Site: a record you are not a member of has this crate in its old site, so it cannot "
-                                "change until that one is cleared by a member"], e.value.problems
+    assert e.value.problems == ["Site: a record you may not open has this crate in its old site, so it cannot "
+                                "change until someone who may open it clears that"], e.value.problems
     with pytest.raises(Invalid) as e:  # the hub's own automation is not limited
         hub.update_record(AUTOMATION, cref, {"site": "south"})
     assert "Secret has this crate as its crate" in e.value.problems[0], e.value.problems
@@ -798,7 +798,7 @@ graph = { down = "Leads to", up = "Led from" }
 
 def test_a_loop_through_records_out_of_reach_names_them_neutrally(hub):
     """A reference that would close a loop lists the titles on it; one on the loop the writer is not a member of is
-    shown as "a record you are not a member of". A loop of records they reach is listed as before."""
+    shown as "a record you may not open". A loop of records they reach is listed as before."""
     amara, liam, alfa, bravo, _ = _squads(hub)
     _in_force(hub, NODE)
     sq = lambda s: {"reference": f"Squad/{s['id']}"}  # noqa: E731
@@ -813,8 +813,7 @@ def test_a_loop_through_records_out_of_reach_names_them_neutrally(hub):
     hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["liam"]})
     with pytest.raises(Invalid) as e:
         hub.update_record(amara, f"Node/{a['id']}", {"next": {"reference": f"Node/{b['id']}"}})
-    assert e.value.problems == ["Node: Leads to would lead back to itself: Ay → Bee → a record you are not a member "
-                                "of → Ay"], e.value.problems
+    assert e.value.problems == ["Node: Leads to would lead back to itself: Ay → Bee → a record you may not open → Ay"], e.value.problems
     with pytest.raises(Invalid) as e:  # the hub's own automation is not limited
         hub.update_record(AUTOMATION, f"Node/{a['id']}", {"next": {"reference": f"Node/{b['id']}"}})
     assert "Hidden" in e.value.problems[0]

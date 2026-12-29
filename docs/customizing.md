@@ -841,7 +841,10 @@ Any record can be limited to some people and groups, with nothing written in its
 - **Who may change it.** That holds for the record alone, not for what is under it. Whoever may see it still opens it and comments on it.
 
 A limit only narrows. Being on one gives nobody what the permission specification does not, and a policy owner who is not on it does not
-see the record either. For somebody who is kept out the record isn't there: it is in no list, number or search.
+see the record either. For somebody who is kept out the record isn't there: it is in no list, number or search, in no event, notice or
+message, and nothing that names it says so. A field that refers to it reads as an empty one, a list or a table is without that line, and no
+page counts it among what is "not open to you". What that person saves puts none of it out: the record keeps what they were not shown.
+A policy owner who is kept out finds it only where the whole organization is audited, on the track.
 
 Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces: whoever may edit
 a space may limit it. A person on the list also has to be able to open and change the record. Only a person sets a limit: no agent, chat

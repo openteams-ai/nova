@@ -300,7 +300,8 @@ ROWS_SHUT = "rows about records you may not open are not counted"
 def open_rows(hub, member: dict | None, recs: list[dict], left: set | None = None) -> list[dict]:
     """``recs``, as the viewer is handed them, with the rows of their tables as they are shown them (``visibility.row_shown``), whoever fills
     the table in: a view lists, counts and compares a record as its page shows it, and saves none back. ``left`` is given the names and paths
-    of the tables that lose a row (``rows_said``); of a link that a row is without, nothing says so."""
+    of the tables that lose a row (``rows_said``), but for a row about a record that a limit keeps from them; of a link that a row is
+    without, nothing says so."""
     tables = {t: [f for f in rt.fields if f["type"] == "table" and "*" not in f["path"]] for t in {r.get("resourceType") or "" for r in recs}
               if (rt := hub.record_type_for_reading(t)) is not None}
     if visibility._sees_all(member) or not any(tables.values()):
@@ -310,13 +311,14 @@ def open_rows(hub, member: dict | None, recs: list[dict], left: set | None = Non
     shut = rows_shut(hub, member, (x for fs in of for f, rows in fs for row in rows for x in visibility.row_refs(all_about(f["columns"]), row)))
     if not shut:
         return recs
-    out = []
+    reach, out = hub.reach(member), []
+    silent = {r for r in shut if visibility.not_there(reach, r)}
     for rec, fs in zip(recs, of):
         for f, rows in fs:
             kept = [x for row in rows if (x := visibility.row_shown(f["columns"], row, shut.__contains__)) is not None]
             if kept != rows:
                 rec = schema.put(rec, f["path"], kept)
-            if left is not None and len(kept) < len(rows):
+            if left is not None and any(not silent.intersection(on) for row in rows if shut.intersection(on := visibility.row_refs(f["columns"], row))):
                 left |= {f["name"], f["path"]}
         out.append(rec)
     return out

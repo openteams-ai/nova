@@ -225,8 +225,9 @@ class Track:
         return self.db.events.get(seq) if seq is not None else None
 
     def list(self, *, run_id: str | None = None, actor: str | None = None, subject: str | None = None,
-             limit: int = 200) -> list[dict]:
-        flt: dict = {}
+             limit: int = 200, before: int | None = None) -> list[dict]:
+        """The newest events of these, newest first; ``before``: of those older than the event of that number."""
+        flt: dict = {"_id": {"$lt": before}} if before is not None else {}
         if run_id:
             flt["run_id"] = run_id
         if actor:

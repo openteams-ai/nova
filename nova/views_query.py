@@ -52,7 +52,7 @@ from decimal import Decimal
 
 from bson.decimal128 import Decimal128
 
-from . import decimals, expr, person_paths, schema, views_access
+from . import decimals, expr, person_paths, schema, views_access, visibility
 from .finished import Finished
 
 BUCKETS = ("day", "week", "month", "quarter", "year")
@@ -1240,7 +1240,7 @@ class Labels:
     shown": ``together``), a member by name, a choice or state in its words, a bucket as Mar 2025."""
 
     def __init__(self, hub, member):
-        self.hub, self.member, self.seen = hub, member, []
+        self.hub, self.member, self.seen, self.reach = hub, member, [], None
         self._titles: dict[str, str] = {views_access.NOT_SHOWN: views_access.NOT_SHOWN}
 
     def closed(self, col: Col | None, keys) -> set[str]:
@@ -1253,8 +1253,14 @@ class Labels:
             shut = self.closed(cols[name], (g["_id"][name] for g in groups))
             for g in groups if shut else ():
                 if g["_id"][name] in shut:
-                    g["_id"] = {**g["_id"], name: views_access.NOT_SHOWN}
+                    g["_id"] = {**g["_id"], name: self.shut_group(g["_id"][name])}
         return groups
+
+    def shut_group(self, ref: str) -> str | None:
+        """The group of the rows that point at a record the member can't open: "Not shown", or, where a limit keeps it from them, that of the rows
+        that point at none (``visibility.without_limited``)."""
+        self.reach = self.reach or self.hub.reach(self.member)
+        return None if visibility.not_there(self.reach, ref) else views_access.NOT_SHOWN
 
     def title(self, ref: str) -> str:
         if ref in self._titles:
@@ -1455,7 +1461,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
         said = (f"{held} record{'' if one else 's'} withheld from you at {'its' if one else 'their'} subject's "
                 f"request {'is' if one else 'are'} not counted")
         out["aside"] = "; ".join(x for x in (out["aside"], said) if x)
-    if any(about for about, _ in p._shut.values()):
+    if any(visibility.kept_quiet(hub.reach(member), about) for about, _ in p._shut.values()):
         out["aside"] = "; ".join(x for x in (out["aside"], views_access.ROWS_SHUT) if x)
     out["note"] = None
     return out, labels.seen
