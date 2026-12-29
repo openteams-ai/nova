@@ -21,7 +21,7 @@ def test_a_picture_is_shown_as_a_tab_from_its_menu_and_may_be_held_still(tabs): 
         assert d.run("document.querySelector('dialog[open] input[name=name]').value") == "What is written"
         d.click("dialog[open] button.primary")
         d.chrome.event("Page.loadEventFired")
-        assert d.run("location.pathname + location.search") == f"/records/{tabs.website}?tab=view-what-is-written"
+        assert d.run("location.pathname + location.search + location.hash") == f"/records/{tabs.website}?tab=view-what-is-written#tabs"   # it opens at its tabs
         assert "Write the pages" in d.run("document.querySelector('main .picture').textContent") and widget() == [{"kind": "picture", "picture": ref}]
         d.click(".view-acts a[href$='/edit']")
         d.chrome.event("Page.loadEventFired")

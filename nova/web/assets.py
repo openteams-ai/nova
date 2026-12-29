@@ -3766,11 +3766,12 @@ function editor(root, boot) {
 
 // Where the page goes once something posted from it was done (``go``: the server's X-Redirect). The page the person is
 // on already is drawn again as they left it, how far down it they are included; after a move, on the tab they had open too.
+// Another page opens at its top, unless it is one of its tabs that was made: that is what they want to see.
 const MOVES = /[/](?:move|complete|decide)$/;
 function onward(go, moved) {
   const to = new URL(NovaPfx.url(go), location.href);
   if (to.pathname === location.pathname && (to.search === location.search || (moved && !to.search))) { location.reload(); return; }
-  to.hash = "";
+  if (to.hash !== "#tabs") to.hash = "";
   NovaPfx.go(to.href);
 }
 // A move that asks for nothing (a form marked data-quick, a button of a record's workflow strip) is made on the press, from
