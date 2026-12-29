@@ -7145,40 +7145,28 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
     def page_access(self, req):
         """Who saw or changed a subject's file: the privacy officer's report, on screen or as CSV."""
         q, me = req["query"], req["me"]
-        subject = q.get("subject", "")
+        typed = q.get("subject", "").strip()
+        if not self.hub.is_policy_owner(me):  # before anything is looked up by what was typed
+            if typed:
+                self.hub.access_report(me, typed)  # refused there, and the refusal is on the track
+            raise Denied(f"who accessed a file is reported by {self.hub.policy_owners_words()}")
         sts = [sd["type"] for sd in self.subjects]
         whose = self.main["label"] if len(sts) == 1 else "Whose file" if sts else "Which record"
-        owner = self.hub.is_policy_owner(me)
+        crumbs = [("/track", "Track"), (None, "Access report")]
         # suggestions; any file is found by typing
-        recent = [r for st in sts for r in self.hub.records.search(self.hub.family(st), limit=SHOWN)] if owner else []
-        named = {f'{self.hub.title(r)} · {r["id"]}': f'{r["resourceType"]}/{r["id"]}' for r in recent}
-        typed = subject.strip()
-        picked = ""
-        if typed and "/" not in typed and owner and not sts:  # no subject to look a name up in: the record's own reference
-            subject, picked, msg = "", typed, "Name the record as Type/id."
-        elif typed and "/" not in typed and owner:
-            fld = {"label": whose, "target": sts}
-            try:
-                subject, picked = self._resolve_ref(fld, typed), typed
-            except Invalid as exc:
-                subject, picked, msg = "", typed, str(exc).split(": ", 1)[-1].capitalize() + "."
-        elif subject:
-            rec = owner and "/" in subject and self.hub.records.read(*subject.split("/", 1))
-            picked = f"{self.hub.title(rec)} · {rec['id']}" if rec else subject
-        opts = "".join(f'<option value="{e(n)}"></option>' for n in named)
+        opts = "".join(f'<option value="{e(self._reported_name(r))}"></option>' for r in self._reported_recent(me, sts, SHOWN))
+        subject, found = self._reported(me, typed) if typed else ("", [])
+        picked = typed
+        if subject == typed and subject:  # come by a link: its name, not its address
+            rec = None if self._reported_closed(me, subject) else self.hub.records.read(*subject.split("/", 1))
+            picked = self._reported_name(rec) if rec else subject
         form = (f'<form method="get" action="/access" class="card"><label>{e(whose)}'
                 f'<input name="subject" value="{e(picked)}" list="subjects" required autocomplete="off" '
-                f'placeholder="{"start typing a name" if sts else "Type/id"}"><small>'
-                f'{"Pick from the list, or type a name" if sts else "Name the record as Type/id"}</small></label>'
+                f'placeholder="A key or a title"><small>{e(self.REPORTED_HELP)}</small></label>'
                 f'<datalist id="subjects">{opts}</datalist><button>Report</button></form>')
-        if typed and not subject:
-            form += f'<p class="flash error">{e(msg)}</p>'
-            return self.layout(req, "Access report", form, crumbs=[("/track", "Track"), (None, "Access report")])
         if not subject:
-            if not self.hub.is_policy_owner(me):
-                raise Denied(f"who accessed a file is reported by {self.hub.policy_owners_words()}")
-            return self.layout(req, "Access report", self._unreviewed_html() + form,
-                               crumbs=[("/track", "Track"), (None, "Access report")])
+            return self.layout(req, "Access report", (form + self._reported_none(me, typed, found)) if typed else
+                               self._unreviewed_html() + form, crumbs=crumbs)
         rows = self.hub.access_report(me, subject)
         if q.get("format") == "csv":
             import csv
@@ -7206,12 +7194,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
               f'Download CSV</a> <span class="muted">{schema.counted(len(rows), 'event')} across every record in the file, people '
               f'and agents alike. Running this report is itself recorded.</span></p>')
         try:
-            whose = self.hub.records.read(*subject.split("/", 1)) if "/" in subject else None
+            whose = None if self._reported_closed(me, subject) else self.hub.records.read(*subject.split("/", 1))
         except Exception:  # noqa: BLE001
             whose = None
         head = f"<h2>{e(self.hub.short_title(whose))}</h2>" if whose else ""
-        return self.layout(req, "Access report", form + head + dl + table,
-                           crumbs=[("/track", "Track"), (None, "Access report")])
+        return self.layout(req, "Access report", form + head + dl + table, crumbs=crumbs)
 
     def _unreviewed_html(self, days: int = 90) -> str:
         """Emergency access that nobody could review in full (``access.unreviewed``: the file's directive keeps it

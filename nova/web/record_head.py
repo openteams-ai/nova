@@ -187,6 +187,7 @@ class RecordHead:
         if parts["quiet"]:
             more.append(f'<a class="rw-not" href="{url}/not-allowed" data-modal>What I can’t do here, and why…</a>')
         more.append(f'<a href="{url}/export" data-modal>Export</a>')
+        more.append(self.reported_link(me, ref))
         if change_kind:
             more.append(f'<a href="{url}/kind" data-modal>Change type</a>')
         last = [aside, parts["aside"]]

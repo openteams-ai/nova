@@ -10,12 +10,15 @@ the way a change under Settings is)."""
 from __future__ import annotations
 
 import html
+import re
 import urllib.parse
 
 from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, POWER_LABELS, POWER_WORDS, POWERS
-from ..hub import Denied, Invalid, NotFound
+from ..hub import KEY_TEXT, Denied, Invalid, NotFound
+from ..visibility import withheld
 
 e = html.escape
+ADDRESS = re.compile(r"([A-Za-z]\w*)/\S+")   # a record's address: Type/id
 NOTE = '<label>What changes, and why<input name="note" maxlength="300" placeholder="a line for the one who approves it"></label>'
 
 
@@ -34,6 +37,83 @@ class AccessPages:
         R("GET", r"/workflows/(?P<wid>[\w-]+)/access", self.page_workflow_access)
         R("POST", r"/workflows/(?P<wid>[\w-]+)/access", self.post_workflow_access)
         R("GET", r"/settings/access", self.page_access_review)
+
+    # ------------------------------------------------------------------------------------------ whose access report
+    REPORTED_HELP = "Its key, its title, or its address (Type/id)"
+    REPORTED_MOST = 500   # records looked through for a title: past it, more of the title is asked for
+
+    def _reported(self, me, typed: str) -> tuple[str, list[dict]]:
+        """The record whose access report was asked for by what was typed: its address, its key, its title, or its title and key
+        as the suggestions write them. ``(ref, [])`` for one; ``("", records)`` when several have the title, for the reader to
+        pick from; ``("", [])`` for none. A key or a title finds only what the reader may open: a record they may not is answered
+        in the words for one that is not there. An address is taken as it is, and the page does not name what they may not open."""
+        hub = self.hub
+        for said in dict.fromkeys((typed, typed.rpartition(" · ")[2].strip())):
+            at = ADDRESS.fullmatch(said)
+            if at and (hub.record_type_for_reading(at[1]) is not None or at[1] in hub.member_types()):
+                return said, []
+            ref = (hub.find_key(me, said) or {}).get("ref")
+            if ref and not self._reported_closed(me, ref):
+                return ref, []
+        name = lambda t: re.split(r" \(| · ", t, maxsplit=1)[0].strip()   # "Name (born ...) · card ...": the name alone
+        found = hub.search_records(me, None, text=name(typed), limit=self.REPORTED_MOST, aside=True) if name(typed) else []
+        rows = self._openable(found)
+        said = typed.casefold()
+        titles = [(r, {t.strip().casefold() for t in (hub.title(r), hub.short_title(r))}) for r in rows]
+        hits = ([r for r, ts in titles if said in ts] or [r for r, ts in titles if said in {name(t) for t in ts}]
+                or [r for r, ts in titles if any(said in t for t in ts)])
+        if len(hits) == 1 and len(found) < self.REPORTED_MOST:   # (cut short, another may be called the same)
+            return f"{hits[0]['resourceType']}/{hits[0]['id']}", []
+        if not rows and ADDRESS.fullmatch(typed):   # of a type that is gone: its events are still there
+            return typed, []
+        # words that only stand in a record are no name of it: offered, never taken. A key is no words: nothing has it
+        return "", hits or ([] if KEY_TEXT.fullmatch(typed) else rows)
+
+    def _openable(self, recs) -> list[dict]:
+        """Records found for a reader, without those that are there only as a note that they are withheld."""
+        return [r for r in self.hub.reachable(recs) if not (withheld(r) or {}).get("whole")]
+
+    def _reported_closed(self, me, ref: str) -> bool:
+        """Whether the report's reader may not open the record: its kind, its scope, or a directive that withholds it whole. The
+        report never names such a one, and finds it by nothing but its address."""
+        rec = None if self._record_closed(me, ref) else self.hub.redact(me, self.hub.records.read(*ref.split("/", 1)))
+        return rec is None or bool((withheld(rec) or {}).get("whole"))
+
+    def _reported_recent(self, me, types: list[str], limit: int) -> list[dict]:
+        """The files the box suggests, of those the reader may open."""
+        out = []
+        for t in types:
+            try:
+                out += self._openable(self.hub.search_records(me, t, limit=limit))
+            except Denied:   # a type they may not view: any of its files is still reported on by its address
+                continue
+        return out
+
+    def _reported_name(self, rec: dict) -> str:
+        """A record as the report's box writes it, and reads it again: its title, and its key (its address when it has none)."""
+        ref = f"{rec['resourceType']}/{rec['id']}"
+        return f"{self.hub.title(rec)} · {self.hub.key_of(ref) or ref}"
+
+    def _reported_none(self, me, typed: str, found: list[dict]) -> str:
+        """What the report says when the words name no record, or more than one: each a link to its own report."""
+        if not found:
+            return (f'<p class="flash error" role="alert">No record is called {e(repr(typed))}. Type its key, its title, or its '
+                    f'address (Type/id).</p>')
+        shown = found[:50]
+        self.hub.note_list(me, shown, how="search", what="access report", text=typed)
+        rows = ""
+        for r in shown:
+            ref, rt = f"{r['resourceType']}/{r['id']}", self.hub.record_type_for_reading(r["resourceType"])
+            rows += (f'<li><a href="/access?subject={e(urllib.parse.quote(ref))}">{e(self._reported_name(r))}</a> '
+                     f'<span class="muted">{e(rt.label if rt else r["resourceType"])}</span></li>')
+        more = "<p class='muted'>There are more. Type more of the title, or the key.</p>" if len(found) > len(shown) else ""
+        return f'<h2>Which record do you mean?</h2><ul class="plain">{rows}</ul>{more}'
+
+    def reported_link(self, me, ref: str) -> str:
+        """A record's way to its own access report, for whoever may read it (``Hub.access_report``), else nothing."""
+        if not self._owner(me):
+            return ""
+        return f'<a href="/access?subject={e(urllib.parse.quote(ref))}">Who opened this</a>'
 
     # ------------------------------------------------------------------------------------------ a group's page
     def group_section(self, me, rec: dict) -> str:
