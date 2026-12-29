@@ -154,7 +154,7 @@ def _hashes(name: str) -> dict:
 # that has them all: on a busy server that was most of a test's time. So this process asks once. It knows a collection by
 # its UUID: one that was dropped and made again, by whichever process, has another and is asked for in full.
 ENSURE = Store.ensure_indexes   # Nova's own
-_INDEXED: dict = {}   # a collection's UUID -> the indexes this process made on it
+_INDEXED: dict = {}   # (the address that asked, a collection's UUID) -> the indexes this process made on it there
 
 
 class _Asked(dict):
@@ -168,19 +168,21 @@ def _uuids(db) -> dict:
     return {c["name"]: c["info"].get("uuid") for c in db.list_collections()}
 
 
-def _index(db, asked: dict) -> None:
-    """Make the indexes ``asked`` for that this process has not made on these same collections already."""
+def _index(db, asked: dict, uri: str = "") -> None:
+    """Make the indexes ``asked`` for that this process has not made on these same collections already, through the same address
+    (``uri``): an address names a database user, and what one user made another may be refused."""
+    uri = uri or TEST_URI
     import bson
     want = {coll: {bson.encode({k: dict(v) if hasattr(v, "items") else v for k, v in sorted(m.document.items()) if v is not False})
                    for m in models} for coll, models in asked.items() if models}
     uuids = _uuids(db)
-    missing = [coll for coll in want if not want[coll] <= _INDEXED.get(uuids.get(coll), set())]
+    missing = [coll for coll in want if not want[coll] <= _INDEXED.get((uri, uuids.get(coll)), set())]
     for coll in missing:
         db[coll].create_indexes(asked[coll])
     if any(coll not in uuids for coll in missing):
         uuids = _uuids(db)
     for coll in missing:
-        _INDEXED.setdefault(uuids[coll], set()).update(want[coll])
+        _INDEXED.setdefault((uri, uuids[coll]), set()).update(want[coll])
 
 
 def _put_back(name: str) -> None:
@@ -288,7 +290,7 @@ def _database(monkeypatch, request):
     def asked_once(self, spec):
         asked = _Asked()
         ENSURE(SimpleNamespace(db=asked), spec)
-        _index(self.db, asked)
+        _index(self.db, asked, self.uri)
     monkeypatch.setattr(st.Store, "ensure_indexes", asked_once)
     try:
         yield

@@ -439,7 +439,7 @@ def test_a_person_with_the_file_open_sees_the_agents_change_arrive_and_the_saved
             until = lambda cond: ("new Promise((go, no) => { const t0 = Date.now(); const look = () => { if (" + cond + ") go(true); "
                                   "else if (Date.now() - t0 > 90000) no(new Error('timed out')); else setTimeout(look, 25); }; look(); })")
             run(until("window.loaded"))                                           # the person's document is open
-            frame = chrome.event("Runtime.executionContextCreated", lambda p: "19981" in p["context"]["origin"] and p["context"].get("auxData", {}).get("isDefault", True))["context"]["id"]
+            frame = chrome.event("Runtime.executionContextCreated", lambda p: p["context"]["origin"] == H.CODE_URL and p["context"].get("auxData", {}).get("isDefault", True))["context"]["id"]
             run("window.__told = []; app.socket.socket.addEventListener('message', e => { if (typeof e.data === 'string') "
                 "window.__told.push(e.data.slice(0, 300)); }); true", frame)
             res = ce.Coedit(w).edit(row["id"], {"steps": [replace(), {"op": "comment", "on": "Badges", "text": "The brief says same-day."}]})

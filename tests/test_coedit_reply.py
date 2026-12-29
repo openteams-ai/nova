@@ -151,6 +151,20 @@ def words_of(hub, ref):
     return data
 
 
+class Clock:
+    """The time the seat's limits are counted in here: it passes only while the seat waits for Collabora to say something, so a
+    limit runs out at the same step on every machine, however busy."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
 class Seats:
     """A stand-in for Collabora's websocket that answers as Collabora does, for the reply seat: the list of the document's
     comments, the Add for a reply (``silent``: none), and a save that reaches Nova's own WOPI endpoint with the seat's token."""
@@ -211,6 +225,7 @@ class Seats:
                 if self.q:
                     self.log.append(self.q.pop(0))
                     return self.log[-1]
+                ce.time.sleep(seconds)   # nothing was said for that long
                 return None
 
             def leave(self):
@@ -224,8 +239,9 @@ class Seats:
 
 
 @pytest.fixture
-def ready(docs, mock_cool):
-    """A draft document of rana's, a Wopi with a stand-in socket, and the agent let change documents (its grant)."""
+def ready(docs, mock_cool, monkeypatch):
+    """A draft document of rana's, a Wopi with a stand-in socket and its clock, and the agent let change documents (its grant)."""
+    monkeypatch.setattr(ce, "time", Clock())
     hub, ref, blob = docs
     hub.authz.write([("scheme:documents", "editor", member_ref(AGENT))])
     w = opened(hub, cool.Collabora(mock_cool, "http://hub.test"))
