@@ -228,12 +228,13 @@ class ViewRecordsMixin:
 
     def check_view_text(self, source: str, space: str | None) -> viewmod.View:
         """The view a text makes, checked as it will be worked out: in its ``space`` when it has one, where a widget may ask what only a view
-        of one record can (``add`` of whatever kinds it keeps). DefinitionError with every problem."""
-        if space:
-            vid = viewmod.parse(source).id   # as it is written first, so that what is wrong is said of that; then as its record would be refused
-            if bad := self.view_problems({**data_of(source), "id": vid, "space": {"reference": space}}):
-                raise DefinitionError(bad)
-        return self.check_definition("view", self.as_in_space(source, space))
+        of one record can (``add`` of whatever kinds it keeps), and as a view of the whole organization when it has none. DefinitionError with
+        every problem."""
+        view = None if space else self.check_definition("view", source)
+        vid = viewmod.parse(source).id   # as it is written first, so that what is wrong is said of that; then as its record would be refused
+        if bad := self.view_problems({**data_of(source), "id": vid, **({"space": {"reference": space}} if space else {})}):
+            raise DefinitionError(bad)
+        return view or self.check_definition("view", self.as_in_space(source, space))
 
     def _space_it_is_in(self, member: dict, source: str) -> str | None:
         """The space of the view a text is a change of, one of the tabs a space has from the start included; None for a new view, for one of
