@@ -1076,22 +1076,26 @@ class CatalogMixin:
     def record_types_for_reading(self) -> dict[str, schema.RecordType]:
         """Every type a record may be of: those in force, and each that was retired by its last version (``record_type_for_reading``). What
         limits who sees or changes a record asks these: a type's records keep their limits when it is retired. One that can't be
-        read is left out, as none of its records can be read either."""
-        from .hub import HubError
+        read is left out, as none of its records can be read either. As often as :meth:`record_types`, and both from the same rows,
+        so a type that is retired meanwhile is among them, whichever way it was read."""
+        return self._row_once(("types for reading", self._choices_asked()), self._types_for_reading)
 
-        def work():
-            out = self.record_types()
-            for t in self._def_ids("type", ("retired",)):
-                if t in out or t in self.type_renames():   # (a type that has another name now is the one of that name)
-                    continue
-                try:
-                    rt = self.record_type_for_reading(t)
-                except (DefinitionError, HubError):
-                    continue
-                if rt is not None:
-                    out[t] = rt
-            return out
-        return self._worked_out(("types for reading",), work)
+    def _types_for_reading(self) -> dict[str, schema.RecordType]:
+        from .hub import HubError
+        rows, last = self._type_rows(), {}
+        out = dict(self._row_once(("record types", self._choices_asked()), lambda: self._record_types_read(rows)))
+        for row in rows:
+            tid = row["type_id"]
+            if row["status"] == "retired" and tid not in out and (tid not in last or row["version"] > last[tid]["version"]):
+                last[tid] = row
+        for tid in sorted(last.keys() - self.type_renames().keys()):   # (a type that has another name now is the one of that name)
+            try:
+                rt = self._def_of_row("type", last[tid])
+            except (DefinitionError, HubError):
+                continue
+            if rt is not None:
+                out[tid] = rt
+        return out
 
     def record_types(self) -> dict[str, schema.RecordType]:
         """Every record type the organization uses now, by id, in the order lists show them. Worked out once for a request, as each one is
@@ -1099,11 +1103,14 @@ class CatalogMixin:
         without their lists, for a provider that is working one out."""
         return self._row_once(("record types", self._choices_asked()), self._record_types_read)
 
-    def _record_types_read(self) -> dict[str, schema.RecordType]:
-        table, col, _ = DEFINITIONS["type"]
-        active, ever = {}, set()  # one read of every type's rows, not one per type (this runs on every record write)
-        rows = self._row_once(("rows", "type"), lambda: list(self.db[table].find({"status": {"$in": ["active", "retired"]}})))
-        for row in rows or []:
+    def _type_rows(self) -> list[dict]:
+        """One read of every type's rows, those in force and those before them, not one per type (this runs on every record write)."""
+        return self._row_once(("rows", "type"), lambda: list(self.db.type_versions.find({"status": {"$in": ["active", "retired"]}})))
+
+    def _record_types_read(self, rows: list[dict] | None = None) -> dict[str, schema.RecordType]:
+        col = DEFINITIONS["type"][1]
+        active, ever = {}, set()
+        for row in self._type_rows() if rows is None else rows:
             ever.add(row[col])
             if row["status"] == "active":
                 active.setdefault(row[col], row)  # the first found, as find_one takes it

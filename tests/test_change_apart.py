@@ -33,7 +33,7 @@ def other():
 def kept(hub) -> dict:
     """What is in memory of the definitions for the thread that asks; nothing is read."""
     plan = hub._defs.get(("reach plan",))
-    return {"sealed": {k[:3] for k in hub._sealed_ok if k[3] == "active"}, "scoped": plan and plan.scoped,
+    return {"sealed": {k[:4] for k in hub._sealed_ok if k[3] in ("active", "retired")}, "scoped": plan and plan.scoped,
             "takers": hub._defs.get(("exit takers",)), "runs": runs(hub)}
 
 
@@ -89,8 +89,11 @@ def test_the_approval_of_any_other_definition(hub, other, monkeypatch, control):
 
 def test_a_retirement(hub, other, monkeypatch):
     _in_force(hub, CLIENT)
+    limited = hub.scoped_types()
     hub.retire(M(hub, "rana"), "type", "Client")
     undone_then_made(hub, other, monkeypatch, lambda: hub.approve_retirement(M(hub, "amara"), "type", "Client"), "type.retired")
+    assert limited["Client"] and hub.record_type("Client") is None   # and who is kept from its records is as it was, for every thread
+    assert hub.scoped_types() == other.submit(hub.scoped_types).result(LONG) == limited
 
 
 def test_an_edit_that_changes_only_remarks(hub, other, monkeypatch):
@@ -217,7 +220,7 @@ def test_a_module_that_comes_and_one_that_goes(tmp_path, modules, other, monkeyp
     undone_then_made(hub, other, monkeypatch, lambda: hub.install_module(M(hub, KAI), "crews"), "type.installed")
     hub.uninstall_module(M(hub, LEE), "crews", "not used")
     undone_then_made(hub, other, monkeypatch, lambda: hub.approve_module_removal(M(hub, KAI), "crews"), "type.retired")
-    assert hub.scoped_types() == AT_FIRST
+    assert hub.scoped_types() == {**AT_FIRST, "Crew": "people"}   # who is kept from its records is as it was
 
 
 def test_a_module_that_was_to_go_when_the_commit_is_lost(tmp_path, modules, other, monkeypatch):  # noqa: F811

@@ -97,14 +97,14 @@ def test_what_another_thread_works_out_during_a_trial_is_not_kept_from_it(yard, 
     governed = yard._package_content_types()
     assert governed == {"Section", "Leaf"}
     yard._defs.pop(("package content types",))
-    reading, types = threading.Event(), yard.record_types
+    reading, types = threading.Event(), yard.record_types_for_reading
     mine = threading.get_ident()
 
-    def record_types():
+    def for_reading():
         if threading.get_ident() != mine:
             reading.set()
         return types()
-    monkeypatch.setattr(yard, "record_types", record_types)
+    monkeypatch.setattr(yard, "record_types_for_reading", for_reading)
     binder = tomllib.loads(BINDER)
     with yard._as_if_in_force(tried(item("type", {**binder, "package": {**binder["package"], "contents": ["Section"]}}),
                                     item("type", changed(CRATE, package=None)))):
