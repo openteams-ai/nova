@@ -23,11 +23,13 @@ class StateMenu:
 
     def state_link(self, me, rt, ref: str, rec: dict, shown: str, back: str) -> str:
         """``shown`` (a record's state, as a list draws it) as the link that opens its moves; as it is for a member who may move none
-        of the type, or when nothing leads on from there. ``rec``: the record as it is kept. ``back``: the page the list is on."""
+        of the type, when nothing leads on from there, or for a reader the record is withheld from, who is told nothing of
+        where it is. ``rec``: the record as it is kept. ``back``: the page the list is on."""
         now = self.hub.type_for(rt, rec)
         lc, cur = now.lifecycle, now.state_of(rec) if now.lifecycle else None
         if (not lc or not self._may_write(me, rt.id) or self.hub.deleted_mark(rec)
-                or not any(schema.leaves(lc, t, cur) and t["to"] != cur and not t.get("entry") for t in lc["transition"])):
+                or not any(schema.leaves(lc, t, cur) and t["to"] != cur and not t.get("entry") for t in lc["transition"])
+                or self.hub.untold(me, rec, self.reach_of(me))):
             return shown
         href = f"/records/{ref}/moves?" + urllib.parse.urlencode({"_back": back})
         return (f'<a class="sm-link" href="{e(href)}" data-moves-of="{e(ref)}" title="Move it on">{shown or e(now.status_label(cur))}'
@@ -41,11 +43,12 @@ class StateMenu:
             raise NotFound("This record is not there.")
         rec = hub.read_record(me, ref, stored=True)
         back = self.safe_back(req["query"].get("_back")) or self.record_href(ref)
-        ways = self._record_moves(rt, rec, me, back)
         whole = hub.records.read(rtype, rid) or rec
+        untold = hub.untold(me, whole, self.reach_of(me))
+        ways = {} if untold else self._record_moves(rt, rec, me, back)
         now = hub.type_for(rt, whole)
         shut: dict = {}
-        for o in hub.move_options(me, now, ref, whole):
+        for o in () if untold else hub.move_options(me, now, ref, whole):
             if o["why"] and o["t"]["to"] not in ways:
                 shut.setdefault(o["t"]["label"] or now.state_label(o["t"]["to"]), o["why"])
         send = {"_ask": "1", "_version": str((rec.get("meta") or {}).get("versionId", "")), "_back": back}
@@ -61,7 +64,7 @@ class StateMenu:
                  for label, why in shut.items()]
         title = hub.title(rec)
         menu = (f'<ul role="menu" class="sm-menu" aria-label="{e(f"Move {title}")}">' + "".join(f'<li role="none">{x}</li>' for x in rows) + "</ul>"
-                if rows else '<p class="muted sm-menu" tabindex="-1">Nothing leads on from here now.</p>')
+                if rows else f'<p class="muted sm-menu" tabindex="-1">{e(untold or "Nothing leads on from here now")}.</p>')
         if (req.get("headers") or {}).get("x-modal") == "1":  # the script's: shown by the state, no page is drawn around it
             return menu
         return self.layout(req, f"Move {title}", f'{menu}<p><a class="btn secondary" href="{e(back)}">Back</a></p>',

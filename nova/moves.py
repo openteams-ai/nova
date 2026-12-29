@@ -225,6 +225,14 @@ class MovesMixin:
                 out[to] = why
         return out
 
+    def untold(self, member: dict, rec: dict, reach=None) -> str:
+        """Why nothing ``rec`` (as it is kept) says is shown to ``member``, the state it is in among it, in words, or "": a restriction of
+        its subject withholds it whole, or it is under a scope they are not in. (A state's field has no scheme of its own, so nothing
+        less keeps a state from a reader of the type.) Whatever offers a record's moves asks it first: which ways lead on says where it
+        is. ``reach``: the member's, when the caller asks of many."""
+        gone = visibility.withheld(visibility.redact(self, member, rec, reach=reach)) or {}
+        return gone["note"] if gone.get("whole") else ""
+
     def move_options(self, actor: dict, rt, ref: str, raw: dict, opened=None) -> list[dict]:
         """Each way out of where the record ``raw`` is now, as ``{"t", "why"}`` (``why``: in words, why ``actor`` may
         not make it now, else None), once per action: a move its workflow makes to one of several states along one
