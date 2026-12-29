@@ -29,8 +29,9 @@ from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
 from .drawings import DRAWING_TYPE
-from .pack import parse_skill
+from .pack import Pack, forked, parse_skill
 from .people import MEMBER_TYPE
+from .restrictions import Restrictions
 from .states import no_edge_leaves, terminal_states
 from .store import ASC, DESC
 from .workflows import DefinitionError, no_comments
@@ -176,7 +177,8 @@ def _named(hub, f: dict, v) -> str:
 
 
 class _KeptOfDefinitions:
-    """An attribute of the hub that holds what was worked out from the definitions in force. Every thread of the process
+    """An attribute of the hub that holds what was worked out from the definitions in force, or what runs beside them (the
+    organization with its modules, ``pack``, and what is known of those). Every thread of the process
     shares it, but a thread that has others than those (``CatalogMixin._definitions_apart``: it tries texts nobody has
     approved, or its approval is not committed yet) has its own for as long as it does: no other thread reads what comes
     of them, and none of it is there afterwards unless they came into force.
@@ -184,6 +186,11 @@ class _KeptOfDefinitions:
     A request goes on with the set there was when it began (``CatalogMixin.definitions_read_once``), as it does with the rows it
     has read: when a change puts another in its place meanwhile, what the request works out from its own rows is not put into the
     new one, where every other thread would read it."""
+
+    def __init__(self, own=lambda hub, value: value, stays: bool = True):
+        """``own(hub, value)``: what a change begins with in place of what every thread has, for it to alter. ``stays``: a change
+        that is committed puts its own in place for every thread (else it was the change's alone: ``_upgrading``)."""
+        self.own, self.stays = own, stays
 
     def __set_name__(self, owner, name):
         self.name = name
@@ -205,6 +212,8 @@ class _KeptOfDefinitions:
         try:
             return held[self.name]
         except KeyError:
+            if not self.stays:
+                return None
             raise AttributeError(self.name) from None
 
     def __set__(self, hub, value) -> None:
@@ -221,11 +230,18 @@ class CatalogMixin:
     """Mixed into Hub. Expects ``self.db``, ``self.pack``, ``self.track`` and the change-control helpers."""
 
     # ------------------------------------------------------------------ cache
-    _defs = _KeptOfDefinitions()          # what each text parsed to, and what was worked out from the types together
-    _sealed_ok = _KeptOfDefinitions()     # the versions found to be as the track sealed them
-    broken_types = _KeptOfDefinitions()   # the types that cannot be read, and why
-    restrictions = _KeptOfDefinitions()   # what a subject's directives withhold, read by the types in force
-    KEPT = ("_defs", "_sealed_ok", "broken_types", "restrictions")
+    _defs = _KeptOfDefinitions(lambda hub, v: dict(v))          # what was read and worked out, by what it was made from
+    _sealed_ok = _KeptOfDefinitions(lambda hub, v: set(v))      # the versions found to be as the track sealed them
+    broken_types = _KeptOfDefinitions(lambda hub, v: dict(v))   # the types that cannot be read, and why
+    restrictions = _KeptOfDefinitions(lambda hub, v: Restrictions(hub))   # what a subject's directives withhold, read by the types in force
+    pack = _KeptOfDefinitions(lambda hub, v: forked(v) if isinstance(v, Pack) else v)   # the organization as it runs: its overlay and its modules
+    module_problems = _KeptOfDefinitions(lambda hub, v: dict(v))      # what of them does not run, and why
+    connector_problems = _KeptOfDefinitions(lambda hub, v: dict(v))
+    _module_seq = _KeptOfDefinitions(lambda hub, v: dict(v))          # the sealed event each module that runs came from
+    _upgrading = _KeptOfDefinitions(stays=False)   # an upgrade of the records is writing: the rules for people do not hold it up
+    _coming = _KeptOfDefinitions(stays=False)      # the overlay being upgraded to: its types are checked before its workflows are in
+    _handing = _KeptOfDefinitions(stays=False)     # the hand-over the modules being put in take definitions by
+    KEPT = {k: v for k, v in list(vars().items()) if isinstance(v, _KeptOfDefinitions)}
     _defs_seen: dict | None = None        # the counters they were worked out under (``_definitions_mark``)
 
     def _defs_reset(self) -> None:
@@ -235,18 +251,28 @@ class CatalogMixin:
         with no transaction open needs no set of its own: a hub that opens serves nobody yet; ``sync_modules`` takes up what
         another process has committed; and where the running organization (``pack``) is changed after a commit, or put back
         after a change that failed, every thread is to read it anew."""
-        if _KeptOfDefinitions._apart(self) is None:
+        apart = _KeptOfDefinitions._apart(self) is not None
+        if not apart:
             self.db.steps_read_anew()  # first: what a step under way in another thread works out next is from the rows as they are
         self._defs = {}
         self._request_forgets()
         self._directives_reset()
-        hooks.editor_follows(self)
+        if not apart:   # (of modules that are not in force yet, none edits a file)
+            hooks.editor_follows(self)
+
+    def _as_it_runs(self, **to) -> None:
+        """The organization as it runs with these of its tables in place of what it had, for every thread at once: a page
+        under way keeps the one it began with."""
+        with self.db.lock:
+            new = forked(self.__dict__["pack"])
+            for name, value in to.items():
+                setattr(new, name, value)
+            self.pack = new
 
     def _directives_reset(self) -> None:
         """A subject's directives are read anew. Another object, not this one emptied: one a thread is filling as this is
         called would be filled with what was so before."""
         if hasattr(self, "restrictions"):
-            from .restrictions import Restrictions
             self.restrictions = Restrictions(self)
 
     def _worked_out(self, key: tuple, work):
@@ -280,6 +306,10 @@ class CatalogMixin:
                 self._sealed_ok, self.broken_types = set(), {}
                 self._defs_reset()
         return counters
+
+    def _keeps_its_own(self) -> bool:
+        """Whether this thread is in the middle of a change or of a request: it has a set of its own, to the end of that."""
+        return _KeptOfDefinitions._apart(self) is not None or _KeptOfDefinitions._of_request(self) is not None
 
     def _transaction_begun(self) -> None:
         if not self.db.only_reads():  # a page has one set of definitions to its end, whatever it notes down on the way
@@ -1680,7 +1710,7 @@ class CatalogMixin:
         got = self._active_workflow(wid)
         if got is None and self.pack and not self.db.workflow_versions.exists({"workflow_id": wid}):
             from . import workflows as wfmod
-            coming = getattr(self, "_coming", None)
+            coming = getattr(self, "_coming", None)   # of this thread's change
             src = next((p.workflow_sources[wid] for p in [*([coming] if coming else []), *self.pack.all_parts()]
                         if wid in p.workflow_sources), None)
             try:
@@ -2587,12 +2617,10 @@ class CatalogMixin:
         """For the length of the block, what this thread keeps of the definitions is its own (``_trial.kept``,
         ``_KeptOfDefinitions``), begun as a copy of what every thread has: no other thread is told of it, and it is gone when
         the block ends. Given to the block, for a change that is committed (``_definitions_change``)."""
-        from .restrictions import Restrictions
         trial = self.__dict__.setdefault("_trial", threading.local())
         around = getattr(trial, "kept", None)
         has = self.__dict__ if around is None else around  # what every thread has: this one's request may have begun before that
-        own = {"_defs": dict(has["_defs"]), "_sealed_ok": set(has["_sealed_ok"]),
-               "broken_types": dict(has.get("broken_types", {})), "restrictions": Restrictions(self)}
+        own = {name: attr.own(self, has[name]) for name, attr in self.KEPT.items() if name in has}
         trial.kept = own
         self._request_forgets()  # and it reads the rows as they are
         try:
@@ -2604,7 +2632,8 @@ class CatalogMixin:
     @contextlib.contextmanager
     def _definitions_change(self):
         """The transaction of a change to the definitions in force (an approval, a module that comes, changes or goes, a list
-        of who may do what). Until it is committed they are so for this thread only, and when it is undone nothing is left of
+        of who may do what), and to the organization as it runs (``pack``: a module goes in or out of this thread's own copy).
+        Until it is committed they are so for this thread only, and when it is undone nothing is left of
         them: what every other thread has meanwhile is not touched. Once it is committed, what this thread kept of them takes
         the place of what the others had, so nobody reads them again; another thread may be told what was in force until then
         up to that moment. The store's lock is held until that is done: of two changes, what the later one kept stands."""
@@ -2618,9 +2647,12 @@ class CatalogMixin:
                 if whole:  # the commit failed, and the database cannot always say whether it was made: all is read anew
                     self._defs_reset()
                 raise
+            for name in own.keys() - {"_defs", "_sealed_ok", "restrictions"}:
+                if self.KEPT[name].stays:
+                    setattr(self, name, own[name])
             self._defs_reset()
             self._sealed_ok = self._sealed_ok | own["_sealed_ok"]
-            self.broken_types, self._defs = own["broken_types"], own["_defs"]
+            self._defs = own["_defs"]
 
     @contextlib.contextmanager
     def _as_if_in_force(self, texts):

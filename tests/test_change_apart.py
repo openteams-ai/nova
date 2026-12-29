@@ -1,9 +1,11 @@
 """Every change to the definitions in force, not only the approval of a record type (``test_approval_apart.py``), is so for the
 thread that makes it until it is committed (``CatalogMixin._definitions_change``): a workflow, a block, an own action, a
-retirement, an edit of remarks, a list of who may do what, a module that comes, changes or goes, the organization's overlay.
+retirement, an edit of remarks, a list of who may do what, a module that comes, changes or goes, the organization's overlay. The organization as it runs (``hub.pack``:
+its modules, their code, its tables) goes with them.
 
 Each change is stopped at its event on the track, inside its transaction, where the thread that makes it reads every
 definition again; what another thread has in memory is then what it had before, and so is everybody's once the change is undone."""
+import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
 
@@ -11,6 +13,7 @@ import pytest
 
 from conftest import M
 from nova import groups
+from nova.hub import Hub
 from test_check_together import FLOW, LOAN, in_force
 from test_data_location_edits import api, org  # noqa: F401 - the boatyard with agents that read the internet (``api``: what it stands on)
 from test_leave_out import modules, write  # noqa: F401 - the invented yard module
@@ -31,7 +34,15 @@ def kept(hub) -> dict:
     """What is in memory of the definitions for the thread that asks; nothing is read."""
     plan = hub._defs.get(("reach plan",))
     return {"sealed": {k[:3] for k in hub._sealed_ok if k[3] == "active"}, "scoped": plan and plan.scoped,
-            "takers": hub._defs.get(("exit takers",))}
+            "takers": hub._defs.get(("exit takers",)), "runs": runs(hub)}
+
+
+def runs(hub) -> dict:
+    """The organization as it runs, for the thread that asks: its modules with what they bring, its code and its tables."""
+    p = hub.pack
+    return {"modules": [(m.id, m.version, sorted(m.type_sources), sorted(m.workflow_sources)) for m in p.modules],
+            "actions": sorted(p.actions), "problems": dict(hub.module_problems),
+            **{k: copy.deepcopy(getattr(p, k)) for k in ("access", "internet", "left_out", "record_labels")}}
 
 
 def read_all(hub) -> dict:
@@ -99,13 +110,14 @@ def test_a_list_of_who_may_take_an_exit(hub, other, monkeypatch):
     assert hub.exit_groups("equipment-loan", "handed") == ["workshop-technician"]
 
 
-def test_an_address_agents_may_read_that_is_not_approved_after_all(org, monkeypatch):  # noqa: F811
+def test_an_address_agents_may_read_that_is_not_approved_after_all(org, other, monkeypatch):  # noqa: F811
     hub, _ = org
     row, append = hub.propose_internet(M(hub, "una"), add=["pypi.org"]), hub.track.append
 
     def lost(actor, action, *a, **how):
         if action == "policy.approved":
             assert "pypi.org" in hub.pack.internet["allow_domains"]
+            assert "pypi.org" not in other.submit(runs, hub).result(LONG)["internet"]["allow_domains"]
             raise Lost
         return append(actor, action, *a, **how)
     with monkeypatch.context() as at:
@@ -113,6 +125,31 @@ def test_an_address_agents_may_read_that_is_not_approved_after_all(org, monkeypa
         with pytest.raises(Lost):
             hub.approve_policy(M(hub, "finn"), "internet", row["key"], row["version"])
     assert "pypi.org" not in hub.pack.internet["allow_domains"]
+
+
+def test_what_an_agent_would_read_with_is_tried_by_the_one_that_asks(org, other, monkeypatch):  # noqa: F811
+    from nova import web_access
+    hub, _ = org
+    before, check, told = runs(hub), web_access.check_pack, []
+
+    def tried(pack):
+        told.append((runs(hub), other.submit(runs, hub).result(LONG)))
+        return check(pack)
+    monkeypatch.setattr(web_access, "check_pack", tried)
+    hub._check_internet_table("scout-agent", {**before["internet"], "allow_domains": ["pypi.org"]})
+    [(here, there)] = told
+    assert here["internet"]["allow_domains"] == ["pypi.org"] and there == before == runs(hub)
+
+
+def test_what_an_upgrade_writes_past_the_rules_for_people_is_its_own_thread_s(hub, other, monkeypatch):
+    told = []
+
+    def upgrade(h, actor):
+        told.append((bool(h._upgrading), other.submit(lambda: bool(h._upgrading)).result(LONG)))
+        return {}
+    monkeypatch.setattr(hub.pack, "upgrades", {"fixture.looks": upgrade})
+    hub.run_pack_upgrades()
+    assert told == [(True, False)] and not hub._upgrading
 
 
 def test_novas_own_type_kept_in_step_when_a_hub_opens(hub, other, monkeypatch):
@@ -154,16 +191,40 @@ def test_a_module_upgrade(tmp_path, modules, other, monkeypatch):  # noqa: F811
     assert hub.scoped_types() == {"Crew": "people"}
 
 
-def test_a_module_that_comes_and_one_that_goes(tmp_path, modules, other, monkeypatch):  # noqa: F811
+def crews_waits(tmp_path, modules) -> Hub:  # noqa: F811
+    """An organization with a module, crews, that is reviewed and not installed."""
     _, _, hub = _yard(tmp_path)
     write(modules / "crews" / "module.json", {"module": {
         "requires_core": "1.21", "id": "crews", "name": "Crews", "version": "1", "summary": "Who works together.", "requires": ["yard"]}})
     crew(modules / "crews")
     hub.approve_module_code(M(hub, LEE), "crews")
+    return hub
+
+
+def test_a_module_that_comes_and_one_that_goes(tmp_path, modules, other, monkeypatch):  # noqa: F811
+    hub = crews_waits(tmp_path, modules)
     undone_then_made(hub, other, monkeypatch, lambda: hub.install_module(M(hub, KAI), "crews"), "type.installed")
     hub.uninstall_module(M(hub, LEE), "crews", "not used")
     undone_then_made(hub, other, monkeypatch, lambda: hub.approve_module_removal(M(hub, KAI), "crews"), "type.retired")
     assert hub.scoped_types() == {}
+
+
+def test_a_module_that_was_to_go_when_the_commit_is_lost(tmp_path, modules, other, monkeypatch):  # noqa: F811
+    hub = crews_waits(tmp_path, modules)
+    hub.install_module(M(hub, KAI), "crews")
+    hub.uninstall_module(M(hub, LEE), "crews", "not used")
+    before, told = runs(hub), []
+
+    def lost(s):
+        told.append(other.submit(runs, hub).result(LONG))
+        raise Lost
+    with monkeypatch.context() as at:
+        at.setattr(hub.db, "_commit", lost)
+        with pytest.raises(Lost):
+            hub.approve_module_removal(M(hub, KAI), "crews")
+    assert told == [before] and runs(hub) == before and not hub.sync_modules()
+    hub.approve_module_removal(M(hub, KAI), "crews")
+    assert "crews" not in {m.id for m in hub.pack.modules} and other.submit(runs, hub).result(LONG) == runs(hub)
 
 
 def test_a_workflow_that_is_used_here_again(tmp_path, modules, other, monkeypatch):  # noqa: F811
@@ -177,6 +238,7 @@ def test_an_upgrade_of_the_overlay(tmp_path, modules, other, monkeypatch):  # no
     root, _, hub = _yard(tmp_path)
     crew(root)
     version(root / "pack.json", "organization", "2")
+    write(root / "pack.json", {**json.loads((root / "pack.json").read_text()), "record_labels": {"Job": "Job card"}})
     hub.review_pack(M(hub, LEE))
     undone_then_made(hub, other, monkeypatch, lambda: hub.upgrade_pack(M(hub, KAI)), "type.installed")
     assert hub.scoped_types() == {"Crew": "people"}

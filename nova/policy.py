@@ -127,28 +127,22 @@ class PolicyMixin:
         meaning = meaning or f"I approve this change to the {KINDS[kind]}: {words['title']}"
         if extra:
             meaning = self._alone_meaning(meaning)
-        held = self.pack and (self.pack.access, self.pack.internet)
-        try:
-            with self._definitions_change():
-                getattr(self, f"_apply_{kind}")(actor, row)
-                self.db.policy_changes.update({"kind": kind, "key": key, "status": "active"}, {"$set": {"status": "retired"}},
-                                              many=True)
-                n = self.db.policy_changes.update({"_id": row["_id"], "status": "proposed"},
-                                                  {"$set": {"status": "active", "approved_by": actor["id"],
-                                                            "approved_at": utcnow()}})
-                if n != 1:
-                    raise Invalid("that change is no longer proposed")
-                self._settle_approval(f"policy:{kind}:{key}")
-                self.track.append(actor, "policy.approved", f"policy:{kind}:{key}",
-                                  data={"kind": kind, "key": key, "version": row["version"], "asked_by": row["author"],
-                                        "payload_sha256": digest, **extra},
-                                  signed={"kind": kind, "key": key, "version": row["version"], "meaning": meaning,
-                                          "payload_sha256": digest})
-                self._defs_reset()
-        except BaseException:
-            if held:  # undone: the running organization reads neither the lists nor the addresses that were refused
-                self.pack.access, self.pack.internet = held
-            raise
+        with self._definitions_change():
+            getattr(self, f"_apply_{kind}")(actor, row)
+            self.db.policy_changes.update({"kind": kind, "key": key, "status": "active"}, {"$set": {"status": "retired"}},
+                                          many=True)
+            n = self.db.policy_changes.update({"_id": row["_id"], "status": "proposed"},
+                                              {"$set": {"status": "active", "approved_by": actor["id"],
+                                                        "approved_at": utcnow()}})
+            if n != 1:
+                raise Invalid("that change is no longer proposed")
+            self._settle_approval(f"policy:{kind}:{key}")
+            self.track.append(actor, "policy.approved", f"policy:{kind}:{key}",
+                              data={"kind": kind, "key": key, "version": row["version"], "asked_by": row["author"],
+                                    "payload_sha256": digest, **extra},
+                              signed={"kind": kind, "key": key, "version": row["version"], "meaning": meaning,
+                                      "payload_sha256": digest})
+            self._defs_reset()
         return self.db.policy_changes.get(row["_id"])
 
     def withdraw_policy(self, actor: dict, kind: str, key: str, version: int, reason: str = "") -> None:
@@ -648,7 +642,7 @@ class PolicyMixin:
         if local and (pinned or local.get("agents")):  # nothing approved here: the list in memory is the pinned one
             table = self._internet_with_local(pinned or {})
             if table != self.pack.internet:
-                self.pack.internet = table
+                self._as_it_runs(internet=table)
 
     def propose_internet(self, actor: dict, add=(), drop=(), note: str = "") -> dict:
         """Propose that agents with internet access may read more addresses, or fewer. Another policy owner approves."""
@@ -735,9 +729,8 @@ class PolicyMixin:
         holds no role that writes. Refused in words, nothing is changed."""
         from . import web_access
         from .hub import Denied, Invalid
-        held = self.pack.internet
-        self.pack.internet = table
-        try:
+        with self._definitions_apart():   # the organization with this table is this check's alone, and gone after it
+            self.pack.internet = table
             try:
                 if table:   # read as the overlay's own file is: ``comments`` there is a table, and in memory its list
                     web_access.parse({**table, **({"comments": {"agents": table["comments"]}} if table.get("comments") else {})},
@@ -757,8 +750,6 @@ class PolicyMixin:
                 self._refuse_web_roles(target, self.roles_of(aid))
             except Denied as exc:
                 raise Invalid(str(exc)) from None
-        finally:
-            self.pack.internet = held
 
     def _internet_candidate(self, aid: str, tools, comments) -> tuple[dict, dict]:
         """``(local, table)``: what ``internet_local`` would hold, and the ``[internet]`` table it would give, if this

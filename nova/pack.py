@@ -2226,15 +2226,20 @@ def add_module(pack: Pack, m: Pack) -> None:
 
 
 def forked(pack: Pack) -> Pack:
-    """A copy of the organization whose module list and code tables are its own: changed off to the side and then put in
-    place with one assignment, so a request running in another thread sees the old modules or the new, never half."""
-    import copy
+    """A copy of the organization, or of one of its parts, whose lists and tables are its own: changed off to the side and then
+    put in place with one assignment, so a request running in another thread sees the old modules or the new, never half."""
     new = copy.copy(pack)
-    new.modules = list(pack.modules)
-    new.connectors = list(pack.connectors)
-    for what in (*CODE_TABLES, *READ_TABLES):
-        setattr(new, what, dict(getattr(pack, what)))
-    new.built = list(pack.built)
+    for name, value in vars(pack).items():
+        if type(value) in (dict, list, set):
+            setattr(new, name, copy.copy(value))
+    new.__dict__.pop("_type_schemes", None)  # worked out from its parts' types
+    return new
+
+
+def part_of_its_own(part: Pack) -> Pack:
+    """A copy of a module or a connector as it was read, for ``left_out_of`` and ``left_out_returned`` to change."""
+    new = forked(part)
+    new.data_classes, new.organization = copy.deepcopy(part.data_classes), copy.deepcopy(part.organization)
     return new
 
 
