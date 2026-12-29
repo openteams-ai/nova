@@ -403,7 +403,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.pack_warnings: list[str] = []  # told to owners; never a problem: the pack is in force and runs
         # modules another process (the command line) installs, upgrades or removes are picked up by sync_modules
         self._modules_live = not isinstance(pack_name, packmod.Pack)
-        self._modules_lock = threading.RLock()
         self._module_seq: dict[str, int | None] = {}  # the sealed install, upgrade or removal each loaded module came from
         self._modules_seen: tuple | None = None
         self._settings_seen: tuple | None = None  # the counter of the settings when they were last found to be so
@@ -1533,60 +1532,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {' and '.join(behind)} module{'s hand' if len(behind) > 1 else ' hands'} a record type over to another module "
                           f"and {'are' if len(behind) > 1 else 'is'} not in force here as Nova has it: upgrade that first, then the organization pack")
         handed = self._hand_over_ready(actor, p, alone)   # definitions of its own that a module has now (nova/handover.py)
-        # the definitions below are checked against the roles and data classes this pack brings, not the ones in
-        # force before it (a new workflow may use a new data class); put back if the upgrade does not go through
-        held = {k: getattr(self.pack, k) for k in self.PACK_CONFIG} if isinstance(self.pack, packmod.Pack) else None
-        tables = {k: dict(getattr(self.pack, k)) for k in (*packmod.CODE_TABLES, *packmod.READ_TABLES)} if handed else {}
-        code = self._reviewed_code_tables(p)
-        done = False
-        self._coming = p   # its types are checked before its workflows are in (``_workflow_at_hand``)
-        try:
-            out = self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, held,
-                                        extra, handed)
-            self.keep_groups()
-            done = True
-            return out
-        except BaseException:
-            for m, *_ in handed.install if handed is not None else ():
-                packmod.remove_module(self.pack, m)
-            for k, v in tables.items():
-                setattr(self.pack, k, v)
-            if held is not None:
-                for k, v in held.items():
-                    setattr(self.pack, k, v)
-                self._defs_reset()
-            raise
-        finally:
-            self._coming = None
-            if code is not None:  # this process goes on with the code it was started with: the new runs after a restart
-                for k, v in code.items():
-                    setattr(self.pack, k, v)
-            if handed is not None and done:   # but not with what the overlay gave away: that is the modules' now
-                self._gave_away(handed)
+        out = self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, extra, handed)
+        self.keep_groups()
+        return out
 
     CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "gates", "writes", "outside", "unread")
 
-    def _reviewed_code_tables(self, p: packmod.Pack) -> dict | None:
+    def _reviewed_code_tables(self, p: packmod.Pack) -> dict:
         """While a pack is upgraded, the definitions it brings are checked against what its reviewed code names (its
         actions, checks and the rest): a new workflow may use an action the code now in force does not have. The
         code is the bytes another policy owner reviewed (the digest was checked), loaded only to read its tables,
-        for the length of the upgrade. What this process held is returned, to be put back; None where nothing was
-        changed (no code in force to check against, or the reviewed code does not load)."""
+        for the length of the upgrade. Nothing where there is no code in force to check against, or the reviewed code does
+        not load."""
         if not isinstance(self.pack, packmod.Pack) or p.module_sha256 is None:
-            return None
+            return {}
         try:
             new = self._load_staged(p.dir, expect_sha256=p.module_sha256, run_modules=False)
         except (ValueError, OSError):
-            return None
-        held = {k: getattr(self.pack, k) for k in self.CODE_TABLES}
-        for k in self.CODE_TABLES:
-            setattr(self.pack, k, {**getattr(self.pack, k), **getattr(new, k)})
-        return held
+            return {}
+        return {k: getattr(new, k) for k in self.CODE_TABLES}
 
     def _upgrade_pack_in(self, actor, target: OverlayTarget, cfg, before, new_grants, old_grants, new_roles, new_classes,
-                         held, alone: dict | None = None, handed: handover.HandOver | None = None) -> dict:
+                         alone: dict | None = None, handed: handover.HandOver | None = None) -> dict:
         p = target.pack
+        code = self._reviewed_code_tables(p)
         with self._definitions_change():
+            self._coming = p
+            runs = {k: getattr(self.pack, k) for k in code}
+            for k, v in code.items():
+                setattr(self.pack, k, {**runs[k], **v})
             previous = self.db.get_setting(overlay_store.IN_FORCE)
             files = overlay_store.keep(self.db, target.folder, target.files, p.version, actor["id"])
             self.db.set_setting(overlay_store.IN_FORCE, files)
@@ -1598,7 +1572,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self.db.set_setting("overlay", target.source)
             self.db.set_setting("pack_config", cfg)
             self.left_out_settled(cfg["left_out"])  # what the new overlay says the same as a change made here: that change is done
-            if held is not None:
+            if isinstance(self.pack, packmod.Pack):
+                # the definitions below are checked against the groups and data classes this pack brings, not the ones in
+                # force before it (a new workflow may use a new data class)
                 for k in self.PACK_CONFIG:
                     setattr(self.pack, k, cfg[k])
                 self.pack.left_out = self.left_out_effective(cfg["left_out"])
@@ -1680,8 +1656,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.retire_undefined_role_assignments(actor, f"the organization pack {p.version}")
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the organization pack {p.version} changed what groups reach")
-        if handed is not None:
-            self._modules_noted(*[m.id for m, *_ in handed.install])
+            unread = web_access.unread_list(self.pack)
+            for k, v in runs.items():   # this process goes on with the code it was started with: the new runs after a restart
+                setattr(self.pack, k, v)
+            if handed is not None:   # but not with what the overlay gave away: that is the modules' now
+                self._gave_away(handed)
+                self._modules_noted(*[m.id for m, *_ in handed.install])
         # what this process's pack.py can do now (the new one runs after the restart), in batches of their own: the
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
@@ -1691,8 +1671,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 **({"handed_over": handed.said()} if handed is not None else {}),
                 "remarked": remarked, "retired": [f"{r['kind']} {r['id']}" for r in retired], "in_flight": [
                     r for r in retired if r["runs"] or r["records"]],
-                "unread": web_access.unread_list(self.pack),
-                **reach}
+                "unread": unread, **reach}
 
     LEFT_OUT_ORDER = ("workflows", "views", "types")   # a type is retired once the workflows about it are
 
@@ -1810,12 +1789,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
                 def apart():  # its transaction may be run again: each try has its own, and the reset below comes after the commit
                     with self._definitions_apart():
+                        self._upgrading = True
                         return batch()
-                self._upgrading = True
                 try:
                     step = self.db.atomic(apart)
                 finally:
-                    self._upgrading = False
                     self.upgrade_state = {}
                     self._defs_reset()
                 if step != "more":
@@ -2314,8 +2292,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``upgrade``, ``remove``) changed them: a removed module's code stops running, a new or upgraded one is loaded, and only if
         its pack.py is the code sealed into the track by its install or upgrade (whose review a second policy owner signed).
         Cheap when nothing changed: one small read, the store's counters, and the two settings rows of the modules only when
-        a setting was written. True if a module changed."""
-        settings = ({} if self.db.in_transaction() else self._definitions_followed()).get("settings")
+        a setting was written. In the middle of a change, or of a request, it does nothing: that one goes on with what it has.
+        True if a module changed."""
+        if self._keeps_its_own():
+            return False
+        settings = self._definitions_followed().get("settings")
         if not self.pack or not self._modules_live:
             return False
         if settings is not None and settings == self._settings_seen:
@@ -2324,7 +2305,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if mark == self._modules_seen:
             self._settings_seen = settings
             return False
-        with self._modules_lock:
+        with self.db.lock:  # a change made here is whole, with what it put in place (``_definitions_change``)
             mark = self._modules_mark()
             if mark == self._modules_seen:
                 return False
@@ -3183,34 +3164,36 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          f"of them reviews it first (nova overlay review)")
         try:
             new = connectors.load_connector(cid, expect_sha256=read.module_sha256, expect_digest=read.digest)
-            connectors.add_connector(self.pack, new)
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
-        try:
-            with self._definitions_change():
-                self.db.set_setting("connectors", [*(self.db.get_setting("connectors", []) or []), cid])
-                root = self.track.append(actor, "connector.installed", f"connector:{cid}",
-                                         data={"connector": cid, "version": new.version,
-                                               "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               "unread": web_access.unread_list(new), **extra},
-                                         signed={"connector": cid, "version": new.version,
-                                                 "meaning": (self._alone_meaning if extra else str)(
-                                                     f"I install the {new.organization.get('name', cid)} connector"),
-                                                 "pack_py_sha256": new.module_sha256})
-                self._install_part(actor, new, cid, root)
-                self._install_types(actor, [(new, cid)], root)
-                self._install_definitions(actor, new, cid, root, types=False)
-                self._defs_reset()
-                self._install_extensions(actor, new, root)
-                self._defs_reset()
-                self._scopes_ready()
-                reach = self.reach_sweep(actor, f"the {cid} connector was installed")
-        except Exception:
-            connectors.remove_connector(self.pack, new)
+        with self._definitions_change():
+            self._attach(new)
+            self.db.set_setting("connectors", [*(self.db.get_setting("connectors", []) or []), cid])
+            root = self.track.append(actor, "connector.installed", f"connector:{cid}",
+                                     data={"connector": cid, "version": new.version,
+                                           "pack_py_sha256": new.module_sha256, "digest": new.digest,
+                                           "unread": web_access.unread_list(new), **extra},
+                                     signed={"connector": cid, "version": new.version,
+                                             "meaning": (self._alone_meaning if extra else str)(
+                                                 f"I install the {new.organization.get('name', cid)} connector"),
+                                             "pack_py_sha256": new.module_sha256})
+            self._install_part(actor, new, cid, root)
+            self._install_types(actor, [(new, cid)], root)
+            self._install_definitions(actor, new, cid, root, types=False)
             self._defs_reset()
-            raise
-        self.connector_problems.pop(cid, None)
+            self._install_extensions(actor, new, root)
+            self._defs_reset()
+            self._scopes_ready()
+            reach = self.reach_sweep(actor, f"the {cid} connector was installed")
+            self.connector_problems.pop(cid, None)
         return {"connector": cid, "version": new.version, "unread": web_access.unread_list(new), **reach}
+
+    def _attach(self, c: packmod.Pack) -> None:
+        """A connector goes into the organization as this change has it; refused in words where it does not fit."""
+        try:
+            connectors.add_connector(self.pack, c)
+        except ValueError as exc:
+            raise Invalid(str(exc)) from None
 
     def upgrade_connector(self, actor: dict, cid: str, alone: str = "") -> dict:
         """Put a connector as it is on disk into force: another policy owner must have reviewed exactly these files.
@@ -3245,74 +3228,64 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] not in have_roles],
                                "data_classes": [d for d in new.data_classes if d["id"] not in have_dcs]})
         held = {tuple(t) for t in self.authz.read()}
-        connectors.remove_connector(self.pack, old)
-        try:
-            connectors.add_connector(self.pack, new)
-        except ValueError as exc:
-            connectors.add_connector(self.pack, old)
-            raise Invalid(str(exc)) from None
         proposed, added, remarked = [], [], []
-        try:
-            with self._definitions_change():
-                root = self.track.append(actor, "connector.upgraded", f"connector:{cid}",
-                                         data={"connector": cid, "version": new.version,
-                                               "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               "unread": web_access.unread_list(new), **extra},
-                                         signed={"connector": cid, "version": new.version,
-                                                 "meaning": (self._alone_meaning if extra else str)(
-                                                     f"I upgrade the {new.organization.get('name', cid)} "
-                                                     f"connector to version {new.version}"),
-                                                 "pack_py_sha256": new.module_sha256})
-                self._install_part(actor, part, cid, root)
-                fresh = [t for t in self._grant_tuples(new) if tuple(t) not in held]
-                if fresh:
-                    self.authz.write(fresh)
-                    self.track.append(actor, "grants.installed", f"module:{cid}", cause=root,
-                                      data={"tuples": [list(t) for t in fresh]})
-                self._defs_reset()
-                defs = list(self._module_definitions(new))
-                added += self._new_screens_in(actor, defs, f"Installed with the {cid} connector {new.version}", cid, root)
-                fresh = [(did, src) for kind, did, src in defs if kind == "type"
-                         and self._active_row("type", did) is None and not self.db[self.KINDS["type"][0]].exists(
-                             {self.KINDS["type"][1]: did})]
-                for did, src in fresh:  # its new types all go in, then each is checked: they may point at each other
-                    self._put_version(actor, "type", did, src, f"Installed with the {cid} connector {new.version}",
-                                      cid, root, "type.installed")
-                    added.append(f"type {did}")
-                self._defs_reset()
-                for did, src in fresh:
-                    self._check_source("type", did, src)
-                sets = self._screens_with_types(defs)
-                for kind, did, src in defs:
-                    if kind == "type" and any(did == f for f, _ in fresh):
-                        continue
-                    row = self._active_row(kind, did)
-                    if row is None and not self.db[self.KINDS[kind][0]].exists({self.KINDS[kind][1]: did}):
-                        self._check_source(kind, did, src)
-                        self._put_version(actor, kind, did, src, f"Installed with the {cid} connector {new.version}",
-                                          cid, root, f"{kind}.installed")
-                        if kind == "workflow":
-                            self._sync_starters(self.check_workflow(src, legacy=True))
-                        added.append(f"{kind} {did}")
-                    elif row is not None and row["source"] != src and remarks.same_meaning(row["source"], src):
-                        self._remarked(actor, kind, did, src, f"Remarks and layout only, with the {cid} connector "
-                                                              f"{new.version}", row, root)
-                        remarked.append(f"{kind} {did}")
-                    elif row is not None and row["source"] != src and not self.db[self.KINDS[kind][0]].exists(
-                            {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
-                        proposed.append({"kind": kind, "id": did, **self._propose(
-                            kind, actor, did, src, f"The {cid} connector {new.version}",
-                            module=None if (kind, did) in new.extensions else cid, together=sets.get((kind, did)))})
-                retyped = self._retype_upgrade(actor, new, root) if new.replaces_types else {}
-                self.connector_problems.pop(cid, None)
-                self._defs_reset()
-                self._scopes_ready()
-                reach = self.reach_sweep(actor, f"the {cid} connector was upgraded")
-        except Exception:
-            connectors.remove_connector(self.pack, new)
-            connectors.add_connector(self.pack, old)
+        with self._definitions_change():
+            connectors.remove_connector(self.pack, old)
+            self._attach(new)
+            root = self.track.append(actor, "connector.upgraded", f"connector:{cid}",
+                                     data={"connector": cid, "version": new.version,
+                                           "pack_py_sha256": new.module_sha256, "digest": new.digest,
+                                           "unread": web_access.unread_list(new), **extra},
+                                     signed={"connector": cid, "version": new.version,
+                                             "meaning": (self._alone_meaning if extra else str)(
+                                                 f"I upgrade the {new.organization.get('name', cid)} "
+                                                 f"connector to version {new.version}"),
+                                             "pack_py_sha256": new.module_sha256})
+            self._install_part(actor, part, cid, root)
+            fresh = [t for t in self._grant_tuples(new) if tuple(t) not in held]
+            if fresh:
+                self.authz.write(fresh)
+                self.track.append(actor, "grants.installed", f"module:{cid}", cause=root,
+                                  data={"tuples": [list(t) for t in fresh]})
             self._defs_reset()
-            raise
+            defs = list(self._module_definitions(new))
+            added += self._new_screens_in(actor, defs, f"Installed with the {cid} connector {new.version}", cid, root)
+            fresh = [(did, src) for kind, did, src in defs if kind == "type"
+                     and self._active_row("type", did) is None and not self.db[self.KINDS["type"][0]].exists(
+                         {self.KINDS["type"][1]: did})]
+            for did, src in fresh:  # its new types all go in, then each is checked: they may point at each other
+                self._put_version(actor, "type", did, src, f"Installed with the {cid} connector {new.version}",
+                                  cid, root, "type.installed")
+                added.append(f"type {did}")
+            self._defs_reset()
+            for did, src in fresh:
+                self._check_source("type", did, src)
+            sets = self._screens_with_types(defs)
+            for kind, did, src in defs:
+                if kind == "type" and any(did == f for f, _ in fresh):
+                    continue
+                row = self._active_row(kind, did)
+                if row is None and not self.db[self.KINDS[kind][0]].exists({self.KINDS[kind][1]: did}):
+                    self._check_source(kind, did, src)
+                    self._put_version(actor, kind, did, src, f"Installed with the {cid} connector {new.version}",
+                                      cid, root, f"{kind}.installed")
+                    if kind == "workflow":
+                        self._sync_starters(self.check_workflow(src, legacy=True))
+                    added.append(f"{kind} {did}")
+                elif row is not None and row["source"] != src and remarks.same_meaning(row["source"], src):
+                    self._remarked(actor, kind, did, src, f"Remarks and layout only, with the {cid} connector "
+                                                          f"{new.version}", row, root)
+                    remarked.append(f"{kind} {did}")
+                elif row is not None and row["source"] != src and not self.db[self.KINDS[kind][0]].exists(
+                        {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
+                    proposed.append({"kind": kind, "id": did, **self._propose(
+                        kind, actor, did, src, f"The {cid} connector {new.version}",
+                        module=None if (kind, did) in new.extensions else cid, together=sets.get((kind, did)))})
+            retyped = self._retype_upgrade(actor, new, root) if new.replaces_types else {}
+            self.connector_problems.pop(cid, None)
+            self._defs_reset()
+            self._scopes_ready()
+            reach = self.reach_sweep(actor, f"the {cid} connector was upgraded")
         return {"connector": cid, "version": new.version, "added": added, "proposed": proposed, "remarked": remarked,
                 **({"retyped": retyped} if retyped else {}), "unread": web_access.unread_list(new), **reach}
 
@@ -3388,15 +3361,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._module_ready(m)
         extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(m, self.pack.left_out)
-        try:
-            with self._definitions_change():
-                reach = self._put_module_in(actor, m, offered, extra)
-        except Exception:
-            packmod.remove_module(self.pack, m)
-            self._defs_reset()
-            raise
-        self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
-        self._modules_noted(m.id)
+        with self._definitions_change():
+            reach = self._put_module_in(actor, m, offered, extra)
+            self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
+            self._modules_noted(m.id)
         self._upgrades_after(actor)  # what the module does to records an earlier install left, when it can
         self.keep_groups()   # the groups it brings
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
@@ -3426,12 +3394,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _put_module_in(self, actor: dict, m: packmod.Pack, offered: OfferedModule, extra: dict) -> dict:
         """A module, read, reviewed and its code run, goes in, with the files it was read from (``offered``) kept: within the
-        caller's transaction (``install_module``, or the upgrade of an overlay that hands definitions over to it). The caller
-        takes it out of ``self.pack`` when that fails."""
-        try:
-            packmod.add_module(self.pack, m)
-        except ValueError as exc:
-            raise Invalid(str(exc)) from None
+        caller's change (``install_module``, or the upgrade of an overlay that hands definitions over to it)."""
+        self._module_goes_in(m)
         mods = list(self.db.get_setting("modules", []) or [])
         self.db.set_setting("modules", mods + [m.id])
         if m.upgrades and self._handing is None:   # records an earlier install left may be there: its upgrades run again (each is
@@ -3461,6 +3425,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._scopes_ready()
         self._modules_changed()
         return self.reach_sweep(actor, f"the {m.id} module was installed")
+
+    def _module_goes_in(self, m: packmod.Pack) -> None:
+        """A module's code runs in the organization as this change has it; refused in words where it does not fit."""
+        try:
+            packmod.add_module(self.pack, m)
+        except ValueError as exc:
+            raise Invalid(str(exc)) from None
 
     def _extended_source(self, src: str, mid: str, fragment: str | None) -> str:
         """``src`` with module ``mid``'s additions replaced by ``fragment`` (or taken out, for None): the definition's
@@ -3909,114 +3880,96 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
         given = self._types_ready(actor, new, alone)   # record types another module has now (nova/type_handover.py)
         new = self._load_reviewed(new, self.pack.left_out)
-        held = self._held_for_hand_over() if given else None
-        if old is not None:
-            packmod.remove_module(self.pack, old)
-        try:
-            packmod.add_module(self.pack, new)
-        except ValueError as exc:
-            if held:
-                self._put_back(held)
-            elif old is not None:
-                packmod.add_module(self.pack, old)
-            raise Invalid(str(exc)) from None
         proposed = []
-        try:
-            with self._definitions_change():
-                self._settle_approval(f"module:{new.id}")
-                root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
-                                         data={"module": new.id, "version": new.version,
-                                               "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               **self._keep_module(new.id, offered.files, new.version, actor["id"],
-                                                                   offered.package),
-                                               "unread": web_access.unread_list(new), "plan": plan, **extra},
-                                         signed={"module": new.id, "version": new.version,
-                                                 "meaning": (self._alone_meaning if extra else str)(
-                                                     f"I upgrade the {new.organization.get('name', new.id)} "
-                                                     f"module to version {new.version}"),
-                                                 "pack_py_sha256": new.module_sha256})
-                self._prune_module(new.id)
-                self._modules_in_order(new)
-                handed: dict = {}
-                if given:   # first: what is compared, proposed and checked below says the new names
-                    before = self._who_may_now(given)
-                    handed = self._hand_types_over(actor, given, root)
-                    plan = {**self.module_plan(name, new), **{k: plan[k] for k in ("handed_over", "along", "code_names")}}
-                part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] in plan["roles"]],
-                                       "data_classes": [d for d in new.data_classes
-                                                        if d["id"] in plan["data_classes"]]})
-                self._install_part(actor, part, new.id, root)
-                self._defs.pop(("exit takers",), None)
-                if plan["grants_added"]:
-                    self.authz.write([tuple(t) for t in plan["grants_added"]])
-                    self.track.append(actor, "grants.installed", f"module:{new.id}", cause=root,
-                                      data={"tuples": plan["grants_added"]})
-                if plan["grants_removed"]:
-                    self._revoke_module_grants(actor, new.id, plan["grants_removed"], root)
-                self._defs_reset()
-                for label in plan["removed"]:
-                    kind, did = label.split(" ", 1)
-                    if kind == "type" and did in new.replaces_types.values():
-                        continue  # retired below, once its records are the new type's
-                    if kind == "workflow" and did in (new.organization.get("replaces") or []):
-                        self._retire_replaced_workflow(actor, new, did, root)
-                    else:
-                        self._retire_now(actor, kind, did, f"The {new.id} module {new.version} no longer has it", by_module=True)
-                defs = list(self._module_definitions(new))
-                self._new_screens_in(actor, defs, f"Installed with the {new.id} module {new.version}", new.id, root)
-                # its new types all go in, then each is checked, as on install: they may point at each other
-                fresh = [(did, src) for kind, did, src in defs if kind == "type" and f"type {did}" in plan["new"]]
-                for did, src in fresh:
-                    self._put_version(actor, "type", did, src, f"Installed with the {new.id} module {new.version}",
-                                      new.id, root, "type.installed")
-                self._defs_reset()
-                needed = self._types_new_ones_need(actor, new, defs, plan, fresh, root)
-                sets = self._screens_with_types(defs, plan["kept"])
-                for kind, did, src in defs:
-                    label = f"{kind} {did}"
-                    if label in plan["new"] and kind in ("type", "screen"):
-                        continue
-                    if label in needed:
-                        continue
-                    if label in plan["new"]:
-                        self._check_source(kind, did, src)
-                        self._put_version(actor, kind, did, src, f"Installed with the {new.id} module {new.version}",
-                                          new.id, root, f"{kind}.installed")
-                        if kind == "workflow":
-                            self._sync_starters(self.check_workflow(src, legacy=True))
-                    elif label in plan["remarked"]:
-                        self._remarked(actor, kind, did, src,
-                                       f"Remarks and layout only, with the {new.id} module {new.version}",
-                                       self._active_row(kind, did), root)
-                    elif label in plan["changed"] or label in plan["kept"]:
-                        note = (f"The {new.id} module {new.version}" +
-                                (" (the organization had changed this: compare before approving)"
-                                 if label in plan["kept"] else ""))
-                        proposed.append({"kind": kind, "id": did,
-                                         **self._propose(kind, actor, did, src, note, together=sets.get((kind, did)),
-                                                         module=None if (kind, did) in new.extensions else new.id)})
-                retyped = {**handed, **(self._retype_upgrade(actor, new, root) if new.replaces_types else {})}
-                self.module_problems.pop(new.id, None)
-                self._defs_reset()
-                self._scopes_ready()
-                self._modules_changed()
-                if given:
-                    self._modules_noted(new.id)
-                    for mid in given.along:   # what would no longer find the records under the old name
-                        proposed += self.upgrade_module(actor, mid, alone)["proposed"]
-                    self._same_as_before(given, before)
-                self.retire_undefined_role_assignments(actor, f"the {new.id} module {new.version}")
-                reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
-        except Exception:
-            if held:
-                self._put_back(held)
-            else:
-                packmod.remove_module(self.pack, new)
-                if old is not None:
-                    packmod.add_module(self.pack, old)
+        with self._definitions_change():
+            if old is not None:
+                packmod.remove_module(self.pack, old)
+            self._module_goes_in(new)
+            self._settle_approval(f"module:{new.id}")
+            root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
+                                     data={"module": new.id, "version": new.version,
+                                           "pack_py_sha256": new.module_sha256, "digest": new.digest,
+                                           **self._keep_module(new.id, offered.files, new.version, actor["id"],
+                                                               offered.package),
+                                           "unread": web_access.unread_list(new), "plan": plan, **extra},
+                                     signed={"module": new.id, "version": new.version,
+                                             "meaning": (self._alone_meaning if extra else str)(
+                                                 f"I upgrade the {new.organization.get('name', new.id)} "
+                                                 f"module to version {new.version}"),
+                                             "pack_py_sha256": new.module_sha256})
+            self._prune_module(new.id)
+            self._modules_in_order(new)
+            handed: dict = {}
+            if given:   # first: what is compared, proposed and checked below says the new names
+                before = self._who_may_now(given)
+                handed = self._hand_types_over(actor, given, root)
+                plan = {**self.module_plan(name, new), **{k: plan[k] for k in ("handed_over", "along", "code_names")}}
+            part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] in plan["roles"]],
+                                   "data_classes": [d for d in new.data_classes
+                                                    if d["id"] in plan["data_classes"]]})
+            self._install_part(actor, part, new.id, root)
+            self._defs.pop(("exit takers",), None)
+            if plan["grants_added"]:
+                self.authz.write([tuple(t) for t in plan["grants_added"]])
+                self.track.append(actor, "grants.installed", f"module:{new.id}", cause=root,
+                                  data={"tuples": plan["grants_added"]})
+            if plan["grants_removed"]:
+                self._revoke_module_grants(actor, new.id, plan["grants_removed"], root)
             self._defs_reset()
-            raise
-        self._modules_noted(new.id)
+            for label in plan["removed"]:
+                kind, did = label.split(" ", 1)
+                if kind == "type" and did in new.replaces_types.values():
+                    continue  # retired below, once its records are the new type's
+                if kind == "workflow" and did in (new.organization.get("replaces") or []):
+                    self._retire_replaced_workflow(actor, new, did, root)
+                else:
+                    self._retire_now(actor, kind, did, f"The {new.id} module {new.version} no longer has it", by_module=True)
+            defs = list(self._module_definitions(new))
+            self._new_screens_in(actor, defs, f"Installed with the {new.id} module {new.version}", new.id, root)
+            # its new types all go in, then each is checked, as on install: they may point at each other
+            fresh = [(did, src) for kind, did, src in defs if kind == "type" and f"type {did}" in plan["new"]]
+            for did, src in fresh:
+                self._put_version(actor, "type", did, src, f"Installed with the {new.id} module {new.version}",
+                                  new.id, root, "type.installed")
+            self._defs_reset()
+            needed = self._types_new_ones_need(actor, new, defs, plan, fresh, root)
+            sets = self._screens_with_types(defs, plan["kept"])
+            for kind, did, src in defs:
+                label = f"{kind} {did}"
+                if label in plan["new"] and kind in ("type", "screen"):
+                    continue
+                if label in needed:
+                    continue
+                if label in plan["new"]:
+                    self._check_source(kind, did, src)
+                    self._put_version(actor, kind, did, src, f"Installed with the {new.id} module {new.version}",
+                                      new.id, root, f"{kind}.installed")
+                    if kind == "workflow":
+                        self._sync_starters(self.check_workflow(src, legacy=True))
+                elif label in plan["remarked"]:
+                    self._remarked(actor, kind, did, src,
+                                   f"Remarks and layout only, with the {new.id} module {new.version}",
+                                   self._active_row(kind, did), root)
+                elif label in plan["changed"] or label in plan["kept"]:
+                    note = (f"The {new.id} module {new.version}" +
+                            (" (the organization had changed this: compare before approving)"
+                             if label in plan["kept"] else ""))
+                    proposed.append({"kind": kind, "id": did,
+                                     **self._propose(kind, actor, did, src, note, together=sets.get((kind, did)),
+                                                     module=None if (kind, did) in new.extensions else new.id)})
+            retyped = {**handed, **(self._retype_upgrade(actor, new, root) if new.replaces_types else {})}
+            self.module_problems.pop(new.id, None)
+            self._defs_reset()
+            self._scopes_ready()
+            self._modules_changed()
+            if given:
+                self._modules_noted(new.id)
+                for mid in given.along:   # what would no longer find the records under the old name
+                    proposed += self.upgrade_module(actor, mid, alone)["proposed"]
+                self._same_as_before(given, before)
+            self.retire_undefined_role_assignments(actor, f"the {new.id} module {new.version}")
+            reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
+            self._modules_noted(new.id)
         self._upgrades_after(actor)  # what the new version does to the records the old one left, when it can
         self.keep_groups()
         return {"module": new.id, "version": new.version, "proposed": proposed, "plan": plan,
@@ -4202,15 +4155,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.set_setting(self.OVERRIDES, kept)  # nothing left of the module for an overlay to replace
             self._prune_module(name)  # nor anything that reads its files: its records need none of them (a package waits on)
             self._modules_changed()
+            if m is not None:
+                packmod.remove_module(self.pack, m)
+            self.module_problems.pop(name, None)
+            self._modules_noted(name)
             self._defs_reset()
-        if m is not None:
-            with self._modules_lock:  # off to the side, then in place: other threads never see it half taken out
-                new = packmod.forked(self.pack)
-                packmod.remove_module(new, m)
-                self.pack = new
-        self.module_problems.pop(name, None)
-        self._modules_noted(name)
-        self._defs_reset()
         self.keep_groups()   # a group nothing defines now is marked so
         return {"module": name, "retired": owned}
 

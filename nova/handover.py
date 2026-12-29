@@ -115,7 +115,6 @@ class HandOver:
 
 class HandOverMixin:
     DEFINITION_RENAMES = "definition_renames"   # setting: {"kind:old id": the id it has now}
-    _handing: HandOver | None = None            # while an upgrade puts the modules in that take over definitions
 
     # ------------------------------------------------------------------ reading an older name
     def renamed_definition(self, kind: str, did: str) -> str:

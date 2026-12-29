@@ -264,8 +264,7 @@ class LeaveOutMixin:
                         self._bring_back(actor, k, d, fresh, providers[(k, d)], root)
                         done.append((k, d))
             self._left_out_set(items, mode == "leave")
-            self._defs_reset()
-        self._left_out_in_memory(items, mode == "leave", fresh)
+            self._left_out_as_it_runs(items, mode == "leave", fresh)
         return {"mode": mode, "items": [{"kind": k, "id": d} for k, d in done]}
 
     # ------------------------------------------------------------------ the effect
@@ -299,10 +298,12 @@ class LeaveOutMixin:
         self.db.set_setting(self.LEFT_OUT_LOCAL, {"add": {k: sorted(v) for k, v in add.items() if v},
                                                   "back": {k: sorted(v) for k, v in back.items() if v}})
 
-    def _left_out_in_memory(self, items, out: bool, fresh: dict) -> None:
-        """The running organization reads the list as it now is: the modules as read are taken without what is left out,
-        or given it back (from the same modules read in full)."""
+    def _left_out_as_it_runs(self, items, out: bool, fresh: dict) -> None:
+        """The organization as it runs, in this change, reads the list as it now is: the modules as read are taken without what
+        is left out, or given it back (from the same modules read in full)."""
         self.pack.left_out = self.left_out_effective()
+        for parts in (self.pack.modules, self.pack.connectors):
+            parts[:] = [packmod.part_of_its_own(x) for x in parts]
         for kind, did in items:
             key = KEYS[kind]
             for part in [*self.pack.modules, *self.pack.connectors]:

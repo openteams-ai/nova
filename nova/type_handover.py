@@ -453,17 +453,3 @@ class TypeHandOverMixin:
         and is not proposed over what the type also says since."""
         return bool((row.get("was") or {}).get("joined")) and remarks.same_meaning(
             self._own_text(self._said_here(kind, row), ""), self._own_text(src, ""))
-
-    # ------------------------------------------------------------------ in the process
-    def _held_for_hand_over(self) -> tuple:
-        """What this process says of its organization, to be put back when the upgrade does not go through; from here on it works on a
-        copy (``packmod.forked``)."""
-        held = (self.pack, dict(self._module_seq), self._modules_seen, dict(self.module_problems))
-        self.pack = packmod.forked(self.pack)
-        return held
-
-    def _put_back(self, held: tuple) -> None:
-        self.pack, self._module_seq, self._modules_seen, self.module_problems = held
-        self._forget_renames()
-        self._defs_reset()
-        self._directives_reset()
