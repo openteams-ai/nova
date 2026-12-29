@@ -574,8 +574,8 @@ page; `docs/overlays.md`). These ship in `modules/`:
   - **A submission** (`SbirPackage`, a document package) is made for each of those from the released template of its agency
     and phase. The analyst agent fills it field by field and a reviewer agent scores it by the agency's criteria; the SME
     finishes it, a manager and a document controller sign it, and the lead writes down what the agency answers.
-  - **It brings no groups and no agents:** it names the ones it needs, and the organization's overlay gives them
-    ([docs/sbir.md](docs/sbir.md)).
+  - **It brings no agents:** the organization adds them. The groups it needs come from the organization's overlay, or with
+    the module when it is installed by itself ([docs/sbir.md](docs/sbir.md)).
 
 Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Document", "Space"]` in
 `"module"`, or in `"organization"`). These are the record types people work in most, listed in the sidebar and first in

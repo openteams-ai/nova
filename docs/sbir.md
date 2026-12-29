@@ -9,7 +9,9 @@ answer. Its types, workflows, skills, views, scheme, settings and code are the m
 
 ## What an organization brings
 
-An overlay that wants the work says `"requires": ["dms", "sbir"]` and gives, in its own `pack.json`:
+Installed by itself (**Settings > Modules**), the module makes the groups it names and says who may do what
+([Overlays and modules](overlays.md), "Who may do what at the start"). The agents, what it looks for and the documents are then still to be
+added, by people. An overlay that wants the work says `"requires": ["dms", "sbir"]` and gives, in its own `pack.json`:
 
 - **The groups the module names** (`needs_groups` in `modules/sbir/module.json`): `sbir-lead`, `sbir-manager`, `sbir-sme` (people only), `sbir-analyst`,
   `sbir-researcher`, `sbir-reviewer` (agents only) and document control's `document-controller`, each with a name and a description of its own. An overlay that

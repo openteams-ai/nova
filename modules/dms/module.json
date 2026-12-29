@@ -128,10 +128,10 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.234",
+    "requires_core": "1.243",
     "id": "dms",
     "name": "Document control",
-    "version": "112",
+    "version": "113",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -145,7 +145,96 @@
       }
     ],
     "replaces": ["dms-review"],
+    "needs_groups": [
+      {
+        "id": "document-author",
+        "name": "Document author",
+        "description": "Writes and revises controlled documents."
+      },
+      {
+        "id": "document-controller",
+        "name": "Document controller",
+        "description": "Reviews and approves controlled documents for use."
+      }
+    ],
+    "starts_with": {
+      "schemes": {
+        "documents": {
+          "view": ["everyone"],
+          "create": ["document-author", "document-controller"],
+          "edit": ["document-author", "document-controller"],
+          "move": ["document-author", "document-controller"],
+          "delete": ["document-author", "document-controller"]
+        }
+      },
+      "workflows": {
+        "dms-document-fill": {
+          "start": ["document-author"]
+        },
+        "dms-leave-blank": {
+          "start": ["document-author"]
+        },
+        "dms-needed-after-all": {
+          "start": ["document-author"]
+        },
+        "dms-template-definitions": {
+          "start": ["document-author"]
+        },
+        "dms-use-template": {
+          "start": ["document-author"]
+        },
+        "dms-template-fill": {
+          "start": ["document-author"]
+        },
+        "dms-check-page-now": {
+          "start": ["document-author"]
+        },
+        "dms-folder-to-template": {
+          "start": ["document-controller"]
+        },
+        "dms-document": {
+          "exits": {
+            "approve": ["document-controller"],
+            "return": ["document-controller"],
+            "supersede": ["document-controller"],
+            "keep": ["document-controller"]
+          }
+        },
+        "dms-package": {
+          "exits": {
+            "approve": ["document-controller"],
+            "return": ["document-controller"]
+          }
+        },
+        "dms-template": {
+          "exits": {
+            "approve": ["document-controller"],
+            "return": ["document-controller"],
+            "withdraw": ["document-controller"],
+            "keep": ["document-controller"]
+          }
+        },
+        "dms-page-changed": {
+          "exits": {
+            "updated": ["document-author"],
+            "no-change": ["document-author"]
+          }
+        },
+        "dms-page-unreadable": {
+          "exits": {
+            "fixed": ["document-author"],
+            "stop": ["document-author"]
+          }
+        },
+        "dms-training": {
+          "exits": {
+            "read": ["everyone"]
+          }
+        }
+      }
+    },
     "changes": [
+      "113: an organization that installs document control without groups or lists of its own for it gets two groups, Document author and Document controller, and who may do what with documents (#753), shown before the install. One that has its own keeps them. No stored data changes. Needs core 1.243.",
       "112: a document of a package that fewer people may see than the package, by a limit on it (#682), is left out of what is there for everybody who opens the package: the agents that fill, check and score a package are not given it, and the package's scores, suggestions, comments, counts and history say nothing of it. The people on its limit fill it in. The package still waits for it: it is not sent on while such a document has a field to fill, a change of an agent open or something over a limit, and whoever may not open it is told that only when nothing else holds the package, with no name and no number. No stored data changes. Needs core 1.234.",
       "111: three lessons for new people (#601), on Learn Nova: write a document and send it for review, approve or return one, and read and sign. They show Nova's own pages with invented work in them, and nothing done in one is kept. No stored data changes.",
       "109: a document has one way into its file, at the top of its page, named for what the reader may do there (#407): Edit document, Comment in the document (its approver, while it is in review) or Read full screen. It takes the place of Open and Edit together beside the file; Full screen and Download are still there. The step's words say so. No stored data changes. Needs core 1.174.",

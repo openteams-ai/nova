@@ -11,12 +11,106 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.234",
+    "requires_core": "1.243",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "28",
+    "version": "30",
     "replaces": ["sbir-score-again", "sbir-monthly"],
+    "starts_with": {
+      "remark": "spaces, documents and the dms workflows: what the groups made with this module may do there, beside whoever may already",
+      "schemes": {
+        "sbir": {
+          "view": ["sbir-lead", "sbir-manager", "sbir-sme"],
+          "create": ["sbir-lead", "sbir-manager", "sbir-sme"],
+          "edit": ["sbir-lead", "sbir-manager", "sbir-sme"],
+          "delete": ["sbir-lead", "sbir-manager", "sbir-sme"],
+          "move": ["sbir-lead", "sbir-manager", "sbir-sme"]
+        },
+        "spaces": {
+          "view": ["sbir-analyst", "sbir-reviewer"]
+        },
+        "documents": {
+          "view": ["sbir-analyst", "sbir-reviewer"]
+        }
+      },
+      "workflows": {
+        "dms-check-page-now": {
+          "start": ["sbir-lead", "sbir-manager"]
+        },
+        "dms-page-changed": {
+          "exits": {
+            "updated": ["sbir-lead", "sbir-manager"],
+            "no-change": ["sbir-lead", "sbir-manager"]
+          }
+        },
+        "dms-page-unreadable": {
+          "exits": {
+            "fixed": ["sbir-lead", "sbir-manager"],
+            "stop": ["sbir-lead", "sbir-manager"]
+          }
+        },
+        "sbir-page-changed": {
+          "exits": {
+            "updated": ["sbir-lead", "sbir-manager"],
+            "stage-draft-rfp": ["sbir-lead", "sbir-manager"],
+            "stage-final-rfp": ["sbir-lead", "sbir-manager"],
+            "no-change": ["sbir-lead", "sbir-manager"]
+          }
+        },
+        "sbir-batch": {
+          "start": ["sbir-lead"],
+          "exits": {
+            "loaded": ["sbir-lead"],
+            "close": ["sbir-lead"],
+            "drafted": ["sbir-analyst"],
+            "keep": ["sbir-lead"],
+            "redraft": ["sbir-lead"],
+            "drop": ["sbir-lead"],
+            "redrafted": ["sbir-analyst"],
+            "researched": ["sbir-researcher"],
+            "keep-again": ["sbir-lead"],
+            "drop-again": ["sbir-lead"],
+            "accept": ["sbir-lead"],
+            "reject-all": ["sbir-lead"]
+          }
+        },
+        "sbir-solicitation": {
+          "exits": {
+            "drafted": ["sbir-analyst"],
+            "approve": ["sbir-lead"],
+            "send-back": ["sbir-lead"]
+          }
+        },
+        "sbir-submission": {
+          "exits": {
+            "researched": ["sbir-analyst"],
+            "research-again": ["sbir-sme"],
+            "without-research": ["sbir-sme"],
+            "fill": ["sbir-analyst"],
+            "score": ["sbir-reviewer"],
+            "verify": ["sbir-reviewer"],
+            "improve": ["sbir-analyst"],
+            "rescore": ["sbir-reviewer"],
+            "to-management": ["sbir-sme"],
+            "score-again": ["sbir-sme"],
+            "withdraw": ["sbir-sme"],
+            "approve": ["sbir-manager"],
+            "send-back": ["sbir-manager"],
+            "withdraw-review": ["sbir-manager"],
+            "approve-release": ["document-controller"],
+            "return": ["document-controller"],
+            "withdraw-control": ["document-controller"],
+            "submitted": ["sbir-lead"],
+            "withdraw-submitted": ["sbir-lead"],
+            "accept": ["sbir-lead"],
+            "reject": ["sbir-lead"],
+            "withdraw-agency": ["sbir-lead"]
+          }
+        }
+      }
+    },
     "changes": [
+      "30: an organization that installs this module without the groups it needs gets them with it, and who may do what (#753), shown before the install. One that has its own keeps them. No stored data changes. Needs core 1.243.",
       "28: what Nova writes on a batch or a submission says nothing of a record that fewer people may see than it, by a limit (#682): a submission in a batch's summary, table and history, a document in the count of what is left to fill, the research and the scores, a template, a batch or a solicitation's profile in a submission's comments. A profile that is limited to fewer people than a submission sets nothing on it. No stored data changes. Needs core 1.234 and dms 112.",
       "27: a topic that is open to both programs, or to both phases, says SBIR and STTR, and Phase I and II, where it said BOTH, as SBIR.gov's file writes it (#125): in the batch's Word document, on the page of topics and submissions, and in what the analyst reads. The month's summary counts such a topic for each program. A batch that is there keeps the words of its Word document. A submission of such a topic is a Phase I proposal in everything, as its template already was: it is scored by the agency's criteria for Phase I, and its research and its analyst are given what the solicitation asks of Phase I, where they were given none of it. A month's second batch that finds nothing new says so of itself, and not that the month had no topics. Why the topics were not read leaves the page of a batch once its topics are read from the attached export. The page of topics and submissions says Topics not read yet of a batch that waits for them, where it said 0 topics. Where a person is asked for the month's export, it is called what its form on the Details tab calls it. No work, move or right changes, and no stored data changes.",
       "26: the agents' work on a submission reads the workflow it began on together with where the submission is kept, as each space says who may do what in it now (#682). Nobody gains or loses anything, nothing a person sees changes, and no stored data changes. Needs core 1.219.",

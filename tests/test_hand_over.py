@@ -428,7 +428,7 @@ def test_a_module_that_is_to_take_its_own_back_must_be_running(tmp_path, modules
         hand_over(tmp_path, modules_dir, state)
 
 
-def test_a_module_installed_by_itself_asks_for_the_groups_it_names(tmp_path, modules_dir):
+def test_a_module_installed_by_itself_comes_with_the_groups_it_names(tmp_path, modules_dir):
     d = overlay(tmp_path, 1, NEW, ["rooms"], hand_over=[{"to": "rooms"}], access={"organization": {"policy_owner": ["desk"]}},
                 groups=[{"id": "desk", "name": "Desk", "description": "Answers tickets."}],
                 members=[{"id": "lee", "name": "Lee Fraser", "groups": ["desk"], "owner": True},
@@ -438,9 +438,9 @@ def test_a_module_installed_by_itself_asks_for_the_groups_it_names(tmp_path, mod
     h.install(str(d))
     the_desk(modules_dir)
     h.approve_module_code(M(h, "kai"), "desk")
-    with pytest.raises(Invalid) as exc:
-        h.install_module(M(h, "lee"), "desk")
-    assert exc.value.problems == ["the desk module needs a group readers (Reading agents: Read tickets): define it in the overlay's groups"]
+    h.install_module(M(h, "lee"), "desk")
+    made = h.db.roles.get("readers")
+    assert (made["name"], made["module"], made["made_by"]) == ("Reading agents", "", "lee")   # the organization's own from then on
 
 
 def test_a_version_changed_outside_change_control_gets_no_new_seal(tmp_path, modules_dir, state):

@@ -872,6 +872,9 @@ class RecordPages:
                      "editor": "may edit", "creator": "may create", "mover": "may move", "deleter": "may delete", "commenter": "may comment on",
                      "limiter": "may limit"}
             return f"{by} {words.get(rel, rel)} {what} records"
+        if rel in ("starter", "taker"):
+            wid, _, edge = name.partition("/")
+            return f"{by} may start {wid}" if rel == "starter" else f"{by} may take the exit {edge} of {wid}"
         says = {"policy_owner": "approves changes to how the organization works", "member_admin": "manages members",
                 "break_glass": "may open what a subject's restriction withholds"}
         return f"{by} {says[rel]}" if rel in says else " ".join(str(x) for x in t)

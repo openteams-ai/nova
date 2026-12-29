@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.242"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.243"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -293,6 +293,8 @@ CORE_CONTRACT = "1.242"  # 1.1: a decimal field (exact text) and a table field (
 #        that only spaces (or records Nova keeps itself) name, it says nothing, and Nova says so when it starts: whoever may edit a space limits it. A list changed under Settings stays, as the others do.
 # 1.236: an organization may start without an overlay of its own (#753): ``nova init --name "<name>" --timezone <zone>`` (the chart's ``organization``) makes one that is the base organization with that
 #        name, kept, changed and exported as any other. Until it has a record or some work its first page, for whoever sets it up, is Setup. Setup is in everybody's sidebar.
+# 1.243: a module may say what an organization that has said nothing itself starts with (#753): ``[module] starts_with`` (``schemes`` and ``workflows``, as an overlay's ``access``), and the groups
+#        of its ``needs_groups`` that are not there are made with it. Both are the organization's own from then on. A list the organization has stays; to one, only a group made with the module is added.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

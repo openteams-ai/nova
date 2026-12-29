@@ -178,6 +178,7 @@ class Pack:
     replaces_types: dict = field(default_factory=dict)  # a module's or connector's [module] replaces_types: new type id -> the id it had
     hand_over: list = field(default_factory=list)      # the overlay's ``hand_over``: definitions it had that a module it requires has now (``_hand_over``)
     gives: list = field(default_factory=list)          # a module's [module] hand_over: record types it had that a module it requires has now (``_gives``)
+    starts_with: dict = field(default_factory=dict)   # a module's [module] starts_with: the lists an organization with none of its own gets with it (``_starts_with``)
     needs_groups: list = field(default_factory=list)   # a module's [module] needs_groups: the groups its definitions and code name, which the organization defines (``_needs_groups``)
     left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
     settings: list = field(default_factory=list)       # the overlay's ``settings``: the groups of its own organization settings, each with a schema (``settings_schema``)
@@ -1393,6 +1394,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                                               pack.type_sources)
         pack.gives = _gives(doc["organization"].get("hand_over"), kind, pack)
         pack.needs_groups = _needs_groups(doc["organization"].get("needs_groups"), f"the {kind} {pack_dir.name}")
+        pack.starts_with = _starts_with(doc["organization"].get("starts_with"), f"the {kind} {pack_dir.name}")
     if kind == "connector":
         from .connectors import check_ids
         check_ids(pack, pack_dir, workflows, blocks)
@@ -1626,6 +1628,19 @@ def _needs_groups(table, where: str) -> list[dict]:
         seen.add(g["id"])
         out.append({k: v for k, v in g.items() if k != "remark"})
     return out
+
+
+def _starts_with(table, where: str) -> dict:
+    """``"starts_with": {"schemes": {...}, "workflows": {...}}`` of a module's ``[module]``: who may do what with what it brings, as an
+    overlay's ``access`` says it, for an organization that has not said so itself (``Hub._start_with``). The lists are the organization's
+    from then on. The groups they name are the module's ``needs_groups``, those of a module it builds on, and ``everyone``."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict) or set(table) - {"schemes", "workflows", "remark"}:
+        raise ValueError(f"{where}: starts_with holds schemes and workflows, with their lists of groups, and nothing else")
+    if problems := access_keys({"access": table}, "organization", f"{where}: starts_with"):
+        raise ValueError("; ".join(problems))
+    return {k: copy.deepcopy(v) for k, v in table.items() if k != "remark"}
 
 
 def groups_missing(pack: Pack, have: dict[str, dict], modules: list | None = None) -> list[str]:
@@ -2051,7 +2066,7 @@ SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", 
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
                           "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join", "sign_in_groups", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
-                          "version", "replaces", "replaces_types", "hand_over", "needs", "needs_groups", "libraries"}
+                          "version", "replaces", "replaces_types", "hand_over", "needs", "needs_groups", "starts_with", "libraries"}
 
 
 def settings_schema(doc, where: str) -> list[dict]:

@@ -187,15 +187,15 @@ SPEC_KEYS = {"name", "label", "type", "required", "help", "choices", "choices_fr
 COMMON = {"groups", "schemes", "events", "portal", "calendar", "members", "models", "internet", "shortcuts"}
 
 
-def _access() -> dict:
+def _access(keys=packmod.ACCESS_KEYS) -> dict:
     """An organization's ``access``: lists of groups (ids) for each scheme's actions, each workflow's start and exits, and the
     organization's powers (``pack.check_access`` says which groups and schemes exist)."""
     groups = _list({"type": "string"})
-    return _table(packmod.ACCESS_KEYS, {
+    return _table(keys, {k: v for k, v in {
         "schemes": {"type": "object", "additionalProperties": _table(packmod.ACCESS_ACTIONS, dict.fromkeys(packmod.ACCESS_ACTIONS, groups), closed=True)},
         "workflows": {"type": "object", "additionalProperties": _table(
             {"start", "exits"}, {"start": groups, "exits": {"type": "object", "additionalProperties": groups}}, closed=True)},
-        "organization": _table(packmod.ORGANIZATION_POWERS, dict.fromkeys(packmod.ORGANIZATION_POWERS, groups), closed=True)},
+        "organization": _table(packmod.ORGANIZATION_POWERS, dict.fromkeys(packmod.ORGANIZATION_POWERS, groups), closed=True)}.items() if k in keys},
         closed=True, title="Lists of groups: who may take each action")
 
 
@@ -216,10 +216,10 @@ def _pack() -> dict:
 def _module() -> dict:
     return _table(COMMON | {"module", "requires"}, {"module": _table(
         {"id", "name", "version", "requires", "requires_core", "summary", "changes", "replaces", "replaces_types",
-         "hand_over", "shortcuts", "needs_groups", "libraries"}, {**_prose("summary", "changes"), "id": {"type": "string"},
+         "hand_over", "shortcuts", "needs_groups", "starts_with", "libraries"}, {**_prose("summary", "changes"), "id": {"type": "string"},
         "hand_over": _list(_table({"to", "types", "schemes", "remark"}, {"to": {"type": "string"}, **{
             k: {"type": "object", "additionalProperties": {"type": "string"}} for k in ("types", "schemes")}}, closed=True)),
-        "libraries": _list({"type": "string"}), "needs_groups": _list(_table(
+        "starts_with": _access(("schemes", "workflows")), "libraries": _list({"type": "string"}), "needs_groups": _list(_table(
              {"id", "name", "description", "people_only", "agents_only"},
              {**_prose("description"), "id": {"type": "string"}, "name": {"type": "string"}, "people_only": {"type": "boolean"},
               "agents_only": {"type": "boolean"}}, closed=True))}, closed=False),

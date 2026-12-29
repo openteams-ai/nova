@@ -825,16 +825,37 @@ again, and an organization that starts with the new overlay has nothing to hand 
 
 #### Groups a module names (`needs_groups`)
 
-A module defines no groups, but its code or its skills may have to name some. It lists them in `module.json`, and an
-organization that installs it defines a group under each of these ids, with a name, people and lists of its own:
+A module's code, types or skills may have to name some groups. It lists them in `module.json`. An organization whose overlay requires the
+module defines a group under each of these ids, with a name, people and lists of its own:
 
 ```json
 "module": {"id": "matters", "needs_groups": [
   {"id": "reviewers", "name": "Reviewers", "description": "Review a matter before it is closed.", "people_only": true}]}
 ```
 
-`people_only` and `agents_only` are optional. Installing the module, and reading an overlay that requires it, is refused in words
-that name the group, what it is for and which module needs it, until the organization has it.
+`people_only` and `agents_only` are optional. Reading an overlay that requires the module is refused in words that name the group, what
+it is for and which module needs it, until the overlay has it. Installing the module by itself (**Settings > Modules**, or `nova module
+install`) makes the groups that are not there. They are the organization's own from then on.
+
+#### Who may do what at the start (`starts_with`)
+
+A module may also say who may do what with what it brings, in the form of an overlay's `access`, for an organization that has not said so
+itself (core 1.243):
+
+```json
+"module": {"id": "matters", "starts_with": {
+  "schemes": {"matters": {"view": ["everyone"], "create": ["everyone"], "edit": ["everyone"], "move": ["reviewers"]}},
+  "workflows": {"matters-close": {"start": ["reviewers"]}}}}
+```
+
+- It counts only when the module is installed by itself. The module's page lists the groups and the lists before the install, and what is
+  installed is the organization's own: it changes on the Access tabs, and no later version of the module changes it.
+- A scheme or a workflow the organization has lists for keeps them. A group that is made with the module is added to those of them that
+  name somebody already.
+- The groups it names are the module's `needs_groups`, those of the modules it requires, and `everyone`.
+- Whoever installs it is put in the new groups for people when they are the organization's owner and nobody else manages its members.
+  Otherwise the groups start empty.
+- An overlay that requires a module says all of this itself, in `access`. The module's word isn't read then.
 
 #### Dropping a workflow the overlay itself defines
 

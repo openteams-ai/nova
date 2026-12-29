@@ -3136,6 +3136,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                                            "unread": web_access.unread_list(c)})
                 self._install_part(installer, c, c.id, croot)
             self._install_part(installer, p, "", root, views=True)
+            if not (p.requires_by or p.access):   # an overlay that brings no module and no lists: it says nothing of what every organization has
+                for m in ordered:
+                    self._start_with(installer, m, mroots[m.id])
             for m in sorted(p.members, key=lambda m: m.get("kind", "person") != "person"):
                 if m.get("sponsor") == self.FIRST_OWNER:   # made with the first owner (``make_first_owner``)
                     continue
@@ -3498,9 +3501,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_seen(m, seen)
         if any(x.id == m.id for x in self.pack.modules):
             raise Invalid(f"the module {m.id} is already installed")
-        missing = packmod.groups_missing(self.pack, {r["id"]: r for r in self.db.roles.find({})}, [m])
+        # (a group it needs that is not here is made with it: ``_start_with``)
+        missing = packmod.groups_missing(self.pack, {**{g["id"]: g for g in m.needs_groups}, **{r["id"]: r for r in self.db.roles.find({})}}, [m])
         if missing:
-            raise Invalid(f"the {m.id} module names groups this organization does not have", missing)
+            raise Invalid(f"the {m.id} module needs groups of another kind than this organization has", missing)
         self._module_ready(m)
         extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(m, self.pack.left_out)
@@ -3561,6 +3565,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._prune_module(m.id)
         self._settle_approval(f"module:{m.id}")
         self._install_part(actor, m, m.id, root)
+        if self._handing is None:   # (an overlay that hands over its definitions has the groups and the lists)
+            self._start_with(actor, m, root)
         self._defs_reset()
         self._give_back_roles(actor, m, root)
         self._install_definitions(actor, m, m.id, root)
@@ -3803,6 +3809,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         have_roles = set(self.db.roles.distinct("_id"))
         have_dcs = set(self.db.data_classes.distinct("_id"))
         plan["roles"] = [r["id"] for r in m.roles if r["id"] not in have_roles]
+        if m.id not in self.installed_modules():   # what an organization that has said nothing of it starts with
+            made, lists = self.started_with(m)
+            plan["roles"] += [f"{g['name']}: {g['description']}" for g in made]
+            plan["grants_added"] += [[obj, rel, f"group:{g}#member"] for (obj, rel), groups in lists.items() for g in groups]
         plan["data_classes"] = [d["id"] for d in m.data_classes if d["id"] not in have_dcs]
         ships = set()
         overrides = self.db.get_setting(self.OVERRIDES, {}) or {}

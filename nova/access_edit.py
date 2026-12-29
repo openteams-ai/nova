@@ -210,6 +210,66 @@ class AccessEditMixin:
             out.setdefault("organization", {}).update(copy.deepcopy(local["organization"]))
         return out
 
+    def started_with(self, m) -> tuple[list[dict], dict[tuple[str, str], list[str]]]:
+        """What the organization starts with when the module ``m`` is installed: the groups it needs that are not here, and the lists of its
+        ``starts_with`` that say something new here, whole, as ``(object, relation)`` to the groups. A list counts where the organization says
+        nothing yet of that scheme or that workflow; where it does, only the groups made now are added to it, as nobody has said anything
+        about them."""
+        made = [g for g in m.needs_groups if not self.db.roles.exists({"_id": g["id"]})]
+        new, said, lists = {g["id"] for g in made}, self.access_in_force(), {}
+
+        def take(obj: str, relation: str, groups: list[str], ours: bool) -> None:
+            have = [g for (_, _, s) in self.authz.read(obj=obj, relation=relation) if (g := _group_of(s))]
+            want = [*have, *(g for g in groups if g not in have and (ours or g in new))]
+            if want != have and (ours or have):   # (an exit with no list goes by Move: a list of the new groups alone would shut the others out)
+                lists[(obj, relation)] = want
+        for sid, by in (m.starts_with.get("schemes") or {}).items():
+            ours = not any((said.get("schemes") or {}).get(sid, {}).values())
+            for action, groups in by.items():
+                take(f"scheme:{sid}", LIST_RELATIONS[action], groups, ours)
+        for wid, spec in (m.starts_with.get("workflows") or {}).items():
+            ours = wid not in (said.get("workflows") or {})
+            take(f"workflow:{wid}", "starter", spec.get("start") or [], ours)
+            for edge, groups in (spec.get("exits") or {}).items():
+                take(f"exit:{wid}/{edge}", "taker", groups, ours)
+        return made, lists
+
+    def _start_with(self, actor: dict, m, cause: int) -> None:
+        """Make what ``started_with`` says, as the organization's own: its groups, and its lists as ones changed here are kept
+        (``access_local``). Whoever installs it is put in the new groups a person may be in when they are the organization's owner and nobody else
+        manages its members: nobody else could put them there."""
+        from .hub import Invalid
+        made, lists = self.started_with(m)
+        for g in made:
+            self.db.roles.insert({"_id": g["id"], "id": g["id"], "name": g["name"], "description": g["description"], "module": "",
+                                  "people_only": 1 if g.get("people_only") else 0, "agents_only": 1 if g.get("agents_only") else 0,
+                                  "made_by": actor["id"]})
+            self.track.append(actor, "group.made", self.group_ref(g["id"]), cause=cause, data={"name": g["name"], "people": [], "with_module": m.id})
+        if absent := sorted({g for groups in lists.values() for g in groups if g != EVERYONE and not self.db.roles.exists({"_id": g})}):
+            raise Invalid(f"the {m.id} module's lists name groups that are not here: {', '.join(absent)}")
+        if lists:
+            relation_action = {v: k for k, v in LIST_RELATIONS.items()}
+            local = copy.deepcopy(self.access_local())
+            before = {f"{o}#{r}": sorted(self._groups_on(o, r)) for o, r in lists}
+            for (obj, relation), groups in lists.items():
+                kind, _, of = obj.partition(":")
+                if kind == "scheme":
+                    local.setdefault("schemes", {}).setdefault(of, {})[relation_action[relation]] = groups
+                elif kind == "workflow":
+                    local.setdefault("workflows", {}).setdefault(of, {})["start"] = groups
+                else:
+                    wid, _, edge = of.partition("/")
+                    local.setdefault("workflows", {}).setdefault(wid, {}).setdefault("exits", {})[edge] = groups
+            self.db.set_setting("access_local", local)
+            self.keep_access_lists()
+            self.track.append(actor, "access.changed", f"policy:access:module:{m.id}", cause=cause,
+                              data={"target": "module", "id": m.id, "before": before, "after": {f"{o}#{r}": g for (o, r), g in lists.items()}})
+        self._defs_reset()
+        mine = {g["id"] for g in made if not g.get("agents_only")}
+        if mine and actor.get("kind") == "person" and self.is_organization_owner(actor) and [a["id"] for a in self.member_admins()] == [actor["id"]]:
+            had = set(self.member(actor["id"])["roles"])
+            self._apply_roles(actor, actor["id"], had, had | mine, why={"why": f"made with the {m.id} module, and nobody else here manages members"})
+
     def _local_tuples(self) -> dict[tuple[str, str], set[str]]:
         """What each list changed here says, as ``(object, relation)`` to the groups: what the tuples must be."""
         local, want = self.access_local(), {}

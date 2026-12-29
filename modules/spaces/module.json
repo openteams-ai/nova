@@ -9,11 +9,22 @@
     "2: the type SpacePicture, a picture of what a space holds (#511)."
   ],
   "module": {
-    "requires_core": "1.219",
+    "requires_core": "1.243",
     "id": "spaces",
     "name": "Spaces",
-    "version": "5",
+    "version": "8",
+    "starts_with": {
+      "schemes": {
+        "spaces": {
+          "view": ["everyone"],
+          "create": ["everyone"],
+          "edit": ["everyone"],
+          "move": ["everyone"]
+        }
+      }
+    },
     "changes": [
+      "8: an organization that has not said who may do what with its spaces starts with everyone seeing, making and changing them (#753). One that has said so keeps its lists. No stored data changes. Needs core 1.243.",
       "5: a space says who may do what with each type of record in it (#682), by a permission specification. Its form starts with Standard, which says what the organization's access lists say, and a space made before is given it, so nobody may do more, or less, than before.",
       "3: a space says how it works (#577), by a record specification (which types of record it offers) and a workflow specification (which workflow each follows), records that spaces share and a policy owner approves. A new space is not made without them: its form starts with Standard, which is every type on its usual workflow. A space made before is given Standard when this version is in force, so nothing changes for it.",
       "2: a space holds pictures: charts and drawings of what is kept in it, each worked out for whoever looks.",

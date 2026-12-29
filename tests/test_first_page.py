@@ -60,13 +60,15 @@ def test_setup_says_what_to_do_next_until_it_is_done(start):
         page = _open(app, f"/records/{SETUP_REF}", "olivia-owner")[2]
         card = re.search(r'<section class="card get-set-up".*?</section>', page, re.S)
         return re.findall(r'<li><a href="([^"]+)">', card[0]) if card else []
-    assert steps() == ["/modules", "/team/new"]
+    assert steps() == ["/modules", "/team/new", "/records/Space/new"]
     hub.db.set_setting("modules", ["spaces", "tasks"])
-    assert steps() == ["/team/new"]
+    assert steps() == ["/team/new", "/records/Space/new"]
     with hub.db:
         hub._create_member({"id": "installer", "kind": "installer"}, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
-    assert steps() == []
+    assert steps() == ["/records/Space/new"]
     assert 'class="card get-set-up"' not in _open(app, f"/records/{SETUP_REF}", "sam")[2]
+    hub.records.create("Space", {"name": "North field"})
+    assert steps() == []
 
 
 def test_board_work_and_records_come_with_the_first_record(start):
