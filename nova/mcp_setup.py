@@ -234,6 +234,8 @@ def _space(hub, member: dict, kind: str, said, active: dict | None) -> str | Non
     names = mcp_names.Names(hub, member, None)
     ref = names.record("space", str(said), hub.space_types())
     names.done()
+    if ref.partition("/")[0] not in hub.space_types() or not hub._may_open_space(member, ref):   # (an address is taken as it is given)
+        raise NotFound(f"there is no space {said!r}")
     return ref
 
 
@@ -290,7 +292,8 @@ def _prepare(hub, member: dict, a: dict) -> dict:
         else:
             # (a view of a space the person may not open is, to them, not there)
             now = hub._def_get(kind, did) if kind != "view" or got["active"] else None
-            got["impact"] = hub.impact_of(kind, did, now, hub._def_parse(kind, written))
+            got["impact"] = hub.impact_of(kind, did, now, hub._def_parse(kind, written)) if now or not got.get("space") else \
+                [f"A new tab on the page of {hub.title(hub.records.read(*got['space'].split('/', 1)))}, for whoever may open it."]
         got["refused_at_approval"] = hub.broken_by_text(kind, did, written)
     if kind == "view" and not problems:
         why = hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create")

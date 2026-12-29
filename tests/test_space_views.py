@@ -182,8 +182,9 @@ def test_a_search_that_can_t_be_used_is_said_when_the_view_is_saved(spaces, widg
 
 # ------------------------------------------------------------------ from the chat
 def test_a_person_s_chat_makes_one_as_that_person_may(spaces):  # noqa: F811
-    h, manual, _ = spaces
+    h, manual, hidden = spaces
     asked = {"kind": "view", "id": "chat", "text": json.dumps({"id": "chat", "title": "From the chat", "widget": [TABLE]}), "space": "Manual"}
+    assert mcp_setup.run(h, M(h, "rana"), "setup_check", asked, None)["impact"] == ["A new tab on the page of Manual, for whoever may open it."]
     out = mcp_setup.run(h, M(h, "rana"), "setup_propose", asked, None)
     assert out["status"] == "active" and h.view("chat").space == manual
     listed = {x["id"]: x.get("space") for x in mcp_setup.run(h, M(h, "liam"), "setup_list", {"kind": "view"}, None)["definitions"]}
@@ -191,3 +192,9 @@ def test_a_person_s_chat_makes_one_as_that_person_may(spaces):  # noqa: F811
     with pytest.raises((Denied, Invalid)):
         mcp_setup.run(h, M(h, "liam"), "setup_propose", {**asked, "id": "chat-2", "text": asked["text"].replace('"chat"', '"chat-2"')}, None)
     assert h.view("chat-2") is None
+    said, new = [], {**asked, "id": "chat-3", "text": asked["text"].replace('"chat"', '"chat-3"')}
+    for space in (hidden, "DocumentSpace/none"):   # one they may not open answers as one that isn't there
+        with pytest.raises(NotFound) as no:
+            mcp_setup.run(h, M(h, "liam"), "setup_check", {**new, "space": space}, None)
+        said.append(str(no.value).replace(space, ""))
+    assert said[0] == said[1]
