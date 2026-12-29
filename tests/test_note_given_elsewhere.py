@@ -248,9 +248,9 @@ def test_a_list_asks_the_database_no_more_for_each_note(dms, monkeypatch, place,
     ways = ("/board",) if done else ("/", "/board", "/api/inbox?all=1", "/api/queue", "a view")
     for n in (2, 6):
         for _ in range(n):
-            work = work_on(h, returned(h, where)[1])["id"]
-            if done:
-                h.db.items.set(work, {"status": "done"})
+            returned(h, where)
+        for r in h.db.items.find({"status": {"$in": ["open", "claimed"]}}) if done else ():   # (their notices too: a list of what is open reads nothing)
+            h.db.items.set(r["_id"], {"status": "done"})
         noted = {way: queries(h, monkeypatch, "noor", way) for way in ways}
         with monkeypatch.context() as m:
             m.setattr(Engine, "_came_with", staticmethod(lambda item: (False, False)))
