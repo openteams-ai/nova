@@ -105,6 +105,24 @@ def test_a_chat_is_told_no_more(hub, to):
     assert hub.transition_screen(M(hub, "amara"), ref)["state"] == "arrived" and not hub.transition_screen(M(hub, "liam"), ref)["may_not"]
 
 
+@pytest.mark.parametrize("had", ["amara", "liam"])
+def test_who_can_open_it_is_not_told_either(hub, server, had):  # noqa: F811
+    """The dialog that gives a record to someone lists the people who can open it, whoever has it now."""
+    ref, customer = arrived(hub)
+    hub.assign(M(hub, "liam"), ref, had)
+    offered = lambda who: re.findall(r'<option value="([^"]+)"', call(server, "GET", f"/records/{ref}/assign", token(hub, who))[1])  # noqa: E731
+    assert {"amara", "liam"} <= set(offered("liam"))
+    keep_from_liam(hub, customer)
+    code, page = call(server, "GET", f"/records/{ref}/assign", token(hub, "liam"))
+    main = words(page.split("<main", 1)[-1])
+    assert code == 200 and offered("liam") == [] and "you cannot say who has this: information withheld at the customer's request" in main
+    assert "amara" in offered("amara") and "liam" not in offered("amara")
+    code, page = call(server, "POST", f"/records/{ref}/assign", token(hub, "liam"), form={"to": "amara"})
+    assert code == 403 and "<option" not in page.split("<main", 1)[-1]
+    assert f"/records/{ref}/assign" not in call(server, "GET", f"/records/{ref}", token(hub, "liam"))[1]
+    assert hub.assignee_of(hub.records.read(*ref.split("/"))) == had
+
+
 def test_a_state_is_never_kept_in_a_scheme_of_its_own():
     doc = {"id": "Repair", "label": "Repair", "scheme": "yardwork", "title": "{name}",
            "field": [{"name": "name", "required": True}, {"name": "status", "type": "choice", "choices": ["a", "b"], "scheme": "berths"}],

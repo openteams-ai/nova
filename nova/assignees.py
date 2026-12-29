@@ -10,7 +10,8 @@ workflow it follows, not in its fields. It is a person, never an agent, and it g
 - It says who has the record now: when a step of the record's own workflow gives the work to a person, or a person takes
   that work, the record is theirs (``work_given``). Work spread over several people at once, and work of another workflow
   about the record, change nothing.
-- Only a person who can open the record is given it (``may_be_given``).
+- Only a person who can open the record is given it (``may_be_given``). Someone it is withheld from says nothing about who has it, though
+  they may write its type: the people offered would tell them who can open it (``assign_refusal``).
 - Changing it writes no version, as a move to another place writes none: the record says nothing different, and its
   signatures stand. The track has it (``record.assigned``), and History shows it.
 - A type whose records name a person for this already says so in one line, ``"assignee": "keeper"``: that field is the
@@ -134,13 +135,16 @@ class AssigneesMixin:
 
     def assign_refusal(self, member: dict, rt, rec: dict) -> str | None:
         """Why ``member`` may not say who has the record, or None. Whoever may edit records of its type may, in any state of it,
-        and whoever has it; where a field of the type says it, whoever may edit that field as the record stands."""
+        and whoever has it; where a field of the type says it, whoever may edit that field as the record stands. Nobody it is
+        withheld from may."""
         if not hasattr(self.records, "assign"):
             return "it is kept in a store that does not say who has a record"
         if self.deleted_mark(rec):
             return "it was deleted"
         if is_member_type(rt):
             return "a person has their own record, and the owner of an agent or a service has its"
+        if untold := self.untold(member, rec):   # the people who can open it are nothing to tell one who can't
+            return untold[:1].lower() + untold[1:]
         if rt.assignee:
             f = next(f for f in rt.fields if f["path"] == rt.assignee)
             return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, f, rec)
