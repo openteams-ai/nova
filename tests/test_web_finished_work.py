@@ -35,7 +35,7 @@ def test_a_second_move_on_work_that_is_done_says_it_was_done_by_whom_and_when_wi
         assert "Already done" in words and re.search(r"was already done by (\w+ )?Noor Siddiqui on \d{4}-\d\d-\d\d", words), (verb, words[:300])
         assert "Nothing was changed by this one." in words
         assert "may not take" not in words
-        assert f'<a class="btn" href="{back}">Back to the record</a>' in page, verb
+        assert f'<a class="btn" href="{back}" data-modal-close>Back to the record</a>' in page, verb
     # a way back that is not Nova's own is not followed: the record's own page is
     code, page = call(server, "POST", f"/items/{iid}/claim", token(hub, "noor"), form={"_back": "https://elsewhere.example/"})
     assert code == 409 and "elsewhere.example" not in page and 'class="btn" href="/' in page

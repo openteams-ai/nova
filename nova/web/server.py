@@ -602,7 +602,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 own = req.get("cookie_session") and method not in self.SAFE_METHODS   # their own sign-in on a page, never a token, theirs too
                 with acting.at_a_page(req["me"] if own else None), self._there(req, method, is_api):
                     if "iid" in got:   # an item's address: for whoever it is not, as an id that never was (``Engine.item_for``)
-                        self.hub.engine.item_for(req["me"], got["iid"], handing=got.get("verb") == "take-over")
+                        self.hub.engine.item_for(req["me"], got["iid"], handing=got.get("verb") == "take-over",
+                                                 at=None if is_api or method == "GET" else self.form(req).get("_step"))
                     if got.get("rtype") and got.get("rid"):   # whatever is asked of a record: its page, its files, a post, the API
                         self.hub.require_there(req["me"], f"{got['rtype']}/{got['rid']}")
                     result = fn(req, **got)
@@ -3592,13 +3593,18 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 f'{":" if told else "."}</b>{" " + e(told) if told else ""}</p>{draft}'
                 f'<p class="muted">{how}</p></div>')
 
+    def drawn_for(self, item: dict) -> str:
+        """In every form that does something with a step: which step it was drawn for (``Engine.step_mark``). An item walks the steps of
+        its run, so a form left open is refused once its step is over (``_already_done``)."""
+        return f'<input type="hidden" name="_step" value="{e(self.hub.engine.step_mark(item))}">'
+
     def _claim_html(self, me, item, back: str = "", *, hint: bool = True) -> str:
         """Assign to me: only on a shared queue, where it tells the others it is taken; Done takes it anyway. ``hint``: with
         those words beside it, else in its tooltip."""
         iid = item["id"]
         if item["status"] != "open" or item["assignee"] == me["id"] or not self.hub.engine.eligibility(me, item)[0]:
             return ""
-        hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
+        hidden = (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") + self.drawn_for(item)
         said = "Optional: tells the others you are on it. Finishing it assigns it to you anyway."
         return (f'<form method="post" action="/items/{iid}/claim" class="inline">{hidden}'
                 + (f'<button class="secondary" aria-describedby="claim-hint-{iid}">Assign to me</button> <span class="muted" '
@@ -3617,7 +3623,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         it over or reassign it. ``back``: where the forms return to (the record page the step is shown on). ``folded``: giving it
         on as links to its dialogs (``hand_on_ways``), as a record's page has them, not as open forms."""
         eng, iid = self.hub.engine, item["id"]
-        hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
+        hidden = (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") + self.drawn_for(item)
         actions = self._claim_html(me, item, back, hint=not folded)
         if folded:
             actions += "".join(f'<a class="btn subtle" href="{x["href"]}" data-modal>{e(x["label"])}</a>' for x in self.hand_on_ways(me, item, back))
@@ -3844,7 +3850,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                  "href": f'/items/{e(iid)}/answer?{tail_q[5:]}'}]
             for b in buttons if step else []:  # one that asks for nothing ends the step on the press
                 if not eng.asks_first(me, run, step, b["outcome"]):
-                    b.update(action=f"/items/{e(iid)}/complete", sends={"_dialog": "1", "_back": back, "outcome": b["outcome"]})
+                    b.update(action=f"/items/{e(iid)}/complete", sends={"_dialog": "1", "_back": back, "outcome": b["outcome"],
+                                                                                "_step": eng.step_mark(eng.item(iid))})
         main = self._main_button(wf, run, step, buttons)
         if main is not None:
             main["kind"] = "primary"
@@ -3946,7 +3953,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         about = self.hub.run_title(me, run)
         follows = eng.follows_said(run, step, outcome)  # steps of the workflow they are deciding in: theirs to see
         then = ("".join(f"<li>{e(s.title)}</li>" for s in follows) if follows else "")
-        hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
+        hidden = (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") + self.drawn_for(item)
         cancel = back or f"/items/{iid}"
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
                f'<p>Nothing was decided. What you typed is kept below.</p></div>' if error is not None else "")
@@ -4015,7 +4022,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         then = (f'<div class="card"><p class="muted">What follows</p><ul class="plain then">'
                 + "".join(f"<li>{e(s.title)}</li>" for s in follows) + "</ul></div>" if follows else "")
         hidden = (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") + \
-            (f'<input type="hidden" name="outcome" value="{e(outcome)}">' if outcome else "")
+            (f'<input type="hidden" name="outcome" value="{e(outcome)}">' if outcome else "") + self.drawn_for(item)
         cancel = back or f"/items/{iid}"
         err = ""
         if error is not None:
@@ -4045,7 +4052,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         told = str(((before or {}).get("data") or {}).get("note") or "")
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}</div>'
                if error is not None else "")
-        hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
+        hidden = (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") + self.drawn_for(item)
         cancel = back or f"/items/{iid}"
         passed = (f'<div class="card"><p class="muted">What the agent said when it passed this up</p>'
                   f'<p>{e(told)}</p></div>' if told else "")
@@ -5981,34 +5988,45 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 f'<p class="muted small">Until you save it, it stays in Your work, with what you typed.</p></form></div>')
         return self.layout(req, item["title"], body, crumbs=[(cancel, self.hub.run_title(me, run)), (None, item["title"])])
 
-    def _already_done(self, req, iid: str, back: str | None) -> Rendered | None:
+    def _already_done(self, req, iid: str, back: str | None, at: str | None = None) -> Rendered | None:
         """The page for a move on work that was finished already (a second click, two people or two tabs at once):
-        what it was, who finished it and when, and the way back to its record. None while the work is still open."""
+        what it was, who finished it and when, and the way back to its record. None while the work is still open, and, where the
+        form says which step it was drawn for (``at``: ``drawn_for``), still at that step."""
         item = self.hub.engine.item(iid)
-        if item["status"] not in ("done", "cancelled"):
+        over = self.hub.engine.step_over(item, at)
+        if over is None and item["status"] not in ("done", "cancelled"):
             return None
         who = holder(item)["member"] or next((h["by"] for h in reversed(item.get("history") or [])
                                                  if h.get("by") and ":" not in h["by"]), None)
-        word = "cancelled" if item["status"] == "cancelled" else "done"
+        word, what, when = "cancelled" if item["status"] == "cancelled" else "done", self.hub.engine.what(item), item["updated_at"]
+        if what.endswith("."):   # a title that is a sentence of its own ("... is yours to do.")
+            what = "This notice" if item["kind"] == "notice" else "This work"
+        if over is not None:   # told as the item's own list of its steps has it: a step they may not see by nothing but that it is over
+            viewer = Viewer(self.hub, req["me"])
+            seen = over.get("by") == req["me"]["id"] or viewer.step_visible(viewer.workflow_of_run(item["run_id"]), over["step"])[0]
+            word, what, when = "done", f"“{over['title']}”" if seen else "The step this was opened for", over["done_at"]
+            who = over["by"] if seen and ":" not in str(over.get("by") or ":") else None
         href = self.safe_back(back) or self.run_href(item["run_id"])
-        said = (f'<p>{e(self.hub.engine.what(item))} was already {word}'
-                + (f' by {self.who(who)}' if who else "") + f' on {self._at(item["updated_at"])}.</p>'
+        said = (f'<p>{e(what)} was already {word}'
+                + (f' by {self.who(who)}' if who else "") + f' on {self._at(when)}.</p>'
                 f'<p class="muted">Nothing was changed by this one.</p>')
-        return Rendered(409, self.layout(req, "Already done", f'<div class="card" role="status">{said}</div>'
-                                              f'<p><a class="btn" href="{e(href)}">Back to the record</a></p>'))
+        return Rendered(409, self.layout(req, "Already done",
+                                         '<div data-modal-body>'   # (in a dialog: this and no more of the page, and it is read first)
+                                         f'<div class="card" role="status" tabindex="-1" data-read-first>{said}</div>'
+                                         f'<p><a class="btn" href="{e(href)}" data-modal-close>Back to the record</a></p></div>'))
 
     def post_item(self, req, iid, verb):
         me, eng = req["me"], self.hub.engine
         f = self.form(req)
         item = eng.item(iid)
-        back = self.safe_back(f.get("_back"))  # from the record's page (or the board): back to it
-        if verb != "ack" and (done := self._already_done(req, iid, back)) is not None:  # finished by someone, or by this form once before
+        back, at = self.safe_back(f.get("_back")), f.get("_step")  # from the record's page (or the board): back to it
+        if verb != "ack" and (done := self._already_done(req, iid, back, at)) is not None:  # finished by someone, or by this form once before
             raise done
         if verb == "claim":
             try:
                 eng.claim(me, iid)
             except Denied as exc:  # the refusal names who holds it
-                raise (self._already_done(req, iid, back)  # finished while this was on its way
+                raise (self._already_done(req, iid, back, at)  # finished while this was on its way
                        or Denied(self.holder_refusal(me, item, str(exc)))) from None
             raise Redirect(back or f"/items/{iid}")
         if verb == "release":
@@ -6050,7 +6068,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                     self._confirm_signer(req, f)
                 eng.decide(me, iid, f.get("outcome", ""), f.get("comment", ""), seen=f.get("seen") or "-",
                            assign=assign, assign_required=True, record=self._screen_values(me, item, f.get("outcome", ""), f),
-                           version=f.get("_record_version") or None)
+                           version=f.get("_record_version") or None, at=at)
             else:
                 lists = ()
                 if item["kind"] == "task":  # its list fields: every value ticked or picked, not the last
@@ -6058,11 +6076,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                     lists = {x["name"] for x in eng.fields_for(step, run) if x["type"] == "list"}
                 typed = self._screen_values(me, item, f.get("outcome", ""), f) if item["kind"] == "task" else None
                 eng.complete(me, iid, {**{k: v for k, v in self._form_output(f, lists).items()
-                                          if k not in ("_dialog", "_record_version") and not k.startswith(("assign:", self.ON_SCREEN))},
+                                          if k not in ("_dialog", "_record_version", "_step") and not k.startswith(("assign:", self.ON_SCREEN))},
                                        **({"record": typed} if typed is not None else {})},
-                             assign=assign, assign_required=True, version=f.get("_record_version") or None)
+                             assign=assign, assign_required=True, version=f.get("_record_version") or None, at=at)
         except (Denied, Invalid) as exc:  # the page again, saying what went wrong, with what was typed kept
-            if (done := self._already_done(req, iid, back)) is not None:  # finished while this was on its way
+            if (done := self._already_done(req, iid, back, at)) is not None:  # finished while this was on its way
                 raise done from None
             if isinstance(exc, Denied):
                 exc = Denied(self.holder_refusal(me, eng.item(iid), str(exc)))

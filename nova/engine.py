@@ -5099,9 +5099,31 @@ class Engine:
             return self.eligibility(member, item, reach)[0]
         return False
 
-    def item_for(self, member: dict, item_id: str, *, handing: bool = False) -> dict:
+    @staticmethod
+    def step_mark(item: dict) -> str:
+        """Which visit to which step an item is at, for a form drawn for it to say (``at``): one item walks its run's steps,
+        and may come to one again."""
+        return f"{item.get('step_id') or ''}.{sum(h.get('step') == item.get('step_id') for h in item.get('history') or [])}"
+
+    def step_over(self, item: dict, at: str | None) -> dict | None:
+        """The step a form was drawn for (``at``: ``step_mark``) once the item has moved on from it, as the item's history has it
+        (who ended it, when); None while the item is still there, and for a mark that names no visit of the item."""
+        if not isinstance(at, str) or not at or at == self.step_mark(item):
+            return None
+        step, _, n = at.rpartition(".")
+        been = [h for h in item.get("history") or [] if h.get("step") == step and h.get("done_at")]
+        return been[int(n) - 1] if n.isdecimal() and 0 < int(n) <= len(been) else None
+
+    def _still_at(self, item: dict, at: str | None) -> None:
+        """Refuses the answer of a form drawn for another step than the item is at: it would end one that nobody had read."""
+        if at and at != self.step_mark(item):
+            from .hub import Conflict
+            raise Conflict("the work has moved on since this was opened: look at the step it is at now")
+
+    def item_for(self, member: dict, item_id: str, *, handing: bool = False, at: str | None = None) -> dict:
         """The item that an address or a tool's call names, for a member it is open to (``open_to``). ``handing``: also for one who
         may hand it on (``may_reassign``), in its group or not, where they may open the record it is about, or it is about none.
+        ``at``: the step the caller's form was drawn for, for one who ended that step themselves (they are told so, and nothing else).
         For anyone else it is as an id that never was, in the same words: an item's title can name a client and why. Every
         address and tool that takes an item's id asks this before anything else (``App._dispatch``, ``mcp._answer``), so none
         answers of itself."""
@@ -5111,7 +5133,7 @@ class Engine:
         if row:
             item = self._item_row(row)
             run = self.run(item["run_id"])
-            if self.open_to(member, item, run):
+            if self.open_to(member, item, run) or (self.step_over(item, at) or {}).get("by") == member["id"]:
                 return item
             ref = run.get("record")
             with contextlib.suppress(KeyError):   # (nor does anybody hand it on)
@@ -7566,8 +7588,9 @@ class Engine:
 
     @_as_reader
     def complete(self, member: dict, item_id: str, output: dict, *, assign: dict | None = None,
-                 assign_required: bool = False, cause: int | None = None, version: str | None = None) -> dict:
-        """Finish a task with its fields. ``assign``: who does each piece of work it sets going (``check_picks``).
+                 assign_required: bool = False, cause: int | None = None, version: str | None = None, at: str | None = None) -> dict:
+        """Finish a task with its fields. ``at``: the step it was answered at (``step_mark``); the work moved on since, nothing is
+        taken. ``assign``: who does each piece of work it sets going (``check_picks``).
         Where the work, or the way out it takes, asks a screen of the record (``screen_asked``), ``output["record"]`` is what was
         filled in there, by the names of the record's fields, and ``version`` the record's version it was filled in from: changed
         since by someone else, nothing is taken.
@@ -7577,7 +7600,7 @@ class Engine:
         out = dict(output or {})
         try:
             with self._picking(item_id, str(out.get("outcome") or ""), assign, assign_required, member):
-                return self._complete(member, item_id, out, cause, version)
+                return self._complete(member, item_id, out, cause, version, at)
         except Invalid as exc:
             self._answer_refused(member, item_id, exc)
             raise
@@ -7648,7 +7671,7 @@ class Engine:
             self.pick_problems([], assign)
         return self.holding(picks)
 
-    def _complete(self, member: dict, item_id: str, output: dict, cause: int | None = None, version: str | None = None) -> dict:
+    def _complete(self, member: dict, item_id: str, output: dict, cause: int | None = None, version: str | None = None, at: str | None = None) -> dict:
         from .hub import Invalid
         hub = self.hub
         with hub.db:
@@ -7656,6 +7679,7 @@ class Engine:
             if item["kind"] != "task":
                 raise Invalid("this item is a decision or a notice, not a task")
             self._require_eligible(member, item)
+            self._still_at(item, at)
             run, wf, step = self.step_of(item)
             signed = self._signed_move(run, step)
             if signed:  # the workflow cannot sign for a person: Done here would leave the record where it is
@@ -7777,20 +7801,22 @@ class Engine:
 
     @_as_reader
     def decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
-               assign: dict | None = None, assign_required: bool = False, record: dict | None = None, version: str | None = None) -> dict:
-        """Decide a gate (``_decide``). ``assign``: who does each piece of work the decision sets going. ``record`` and
+               assign: dict | None = None, assign_required: bool = False, record: dict | None = None, version: str | None = None,
+               at: str | None = None) -> dict:
+        """Decide a gate (``_decide``). ``at``: the step it was decided at, as ``complete`` has it. ``assign``: who does each
+        piece of work the decision sets going. ``record`` and
         ``version``: what was filled in on the screen its way out asks (``complete``: never a signed one's). A decision
         refused is on the track (``_answer_refused``): an agent's is, always, for a decision is people's alone."""
         from .hub import Invalid
         try:
             with self._picking(item_id, outcome, assign, assign_required, member):
-                return self._decide(member, item_id, outcome, comment, seen=seen, record=record, version=version)
+                return self._decide(member, item_id, outcome, comment, seen=seen, record=record, version=version, at=at)
         except Invalid as exc:
             self._answer_refused(member, item_id, exc, outcome)
             raise
 
     def _decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
-                record: dict | None = None, version: str | None = None) -> dict:
+                record: dict | None = None, version: str | None = None, at: str | None = None) -> dict:
         """Decide a gate. A person's decision is an electronic signature with the step's meaning, by this signer, over
         the hash of what they were shown (``seen``: the hash the page showed them; refused if it no longer matches).
         An outcome the gate leaves unsigned (``unsigned``: a decline, a send-back) is no signature: it is recorded,
@@ -7809,6 +7835,7 @@ class Engine:
             if item["kind"] != "gate":
                 raise Invalid("this item is not a decision")
             self._require_eligible(member, item)
+            self._still_at(item, at)
             run, wf, step = self.step_of(item)
             if outcome not in self.open_outcomes(run, step):
                 said = [self.outcome_label(step, o) for o in self.open_outcomes(run, step)]

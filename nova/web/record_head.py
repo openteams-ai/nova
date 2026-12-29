@@ -252,7 +252,7 @@ class RecordHead:
         if verb not in ways:  # (a refusal is theirs to read here only where the form is theirs to send)
             raise error or Denied("you have not taken this work, so there is nothing to give back" if verb == "release" else
                          "this work is not yours to give to someone else")
-        hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
+        hidden = (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") + self.drawn_for(item)
         cancel = back or f"/items/{iid}"
         said = eng.what(item)
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}</div>' if error is not None else "")
