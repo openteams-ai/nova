@@ -128,12 +128,13 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.138",
+    "requires_core": "1.151",
     "id": "dms",
     "name": "Document control",
-    "version": "99",
+    "version": "100",
     "replaces": ["dms-review"],
     "changes": [
+      "100: a package's score and suggestions are fields of its page (#600): the total, what to know of it, and a table each of the criteria, the suggestions and the passages the scores rest on, in place of the cards Score and Suggestions. A row about a document the reader may not open is left out and counted. The cards stay until the changed type is approved; a package that was scored before gets its latest score and its suggestions in the fields once, with no new version, and its signatures stay current. Needs core 1.151.",
       "99: works with Collabora Online 26.04.7 as with the one before (#517). That version writes a presentation's comments in PowerPoint's newer form alone, and Nova reads it, so a person named with @ in one is still told, once; it gives the link of a mention back letter by letter, and an agent's reply still finds the comment it answers in a file that is open. Approve this version when Nova's Collabora is updated: until then, on 26.04.7, nobody is told of an @ in a presentation, and an agent's reply to an @ in an open Word file waits until the file is closed. No stored data changes.",
       "98: a document or a package is not sent for review or approved while a tracked change an agent made is still open in its file (#491): the gate dms-agent-changes-settled on those ways out. The refusal says how many are open, and the record's page says how many and whose. A person's own open changes are shown and hold nothing back. A document already in review with one is returned, not approved. Work under way keeps the workflow it began on. No stored data changes. Needs core 1.138.",
       "97: who has a record (#553). Every record has an assignee now, and these name theirs by the field they had for it: a document, a template and a package their Owner, a watched page who looks after it, a training record who reads it. No stored data changes. Needs core 1.136.",

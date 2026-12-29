@@ -427,7 +427,8 @@ def test_the_submissions_page_shows_its_sme_the_score_and_the_suggestions_as_an_
     begin(h)
     walk(h)
     status, html = call(web, "GET", f"/records/{h.ref}", token(h, "ethan"))[:2]
-    assert status == 200 and "An agent&#x27;s estimate, not a prediction" in html and "3.0 of 5" in html and "Technical merit" in html and "<h2>Suggestions</h2>" in html
+    assert status == 200 and "An agent&#x27;s estimate, not a prediction" in html and '3.0 <span class="unit">of 5</span>' in html and "Technical merit" in html and "scope=colgroup>Suggestions</th>" in html
+    assert "<h2>Score</h2>" not in html and "<h2>Suggestions</h2>" not in html                              # among its details, in the group Agent review: no card
     assert "the weights are this organization&#x27;s own" in html
 
 

@@ -77,7 +77,7 @@
       "tab": [
         {
           "label": "Submission",
-          "fields": ["title", "close_date", "sme", "returned_because", "gaps"]
+          "fields": ["title", "close_date", "sme", "score", "returned_because", "gaps"]
         },
         {
           "label": "Topic",
@@ -97,7 +97,14 @@
         },
         {
           "label": "Agent review",
-          "fields": ["dossier", "dossier_note"]
+          "fields": [
+            "score_about",
+            "score_by_criterion",
+            "suggestions",
+            "score_passages",
+            "dossier",
+            "dossier_note"
+          ]
         },
         {
           "label": "Agency",

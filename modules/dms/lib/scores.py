@@ -9,6 +9,9 @@ A package may hold an **assessment** (its field ``assessment``, a workflow's not
                       "state": "open" or "done" or "left", "done": what was done, "commented": bool}],
      "left_out": n, "note": why there is no score}
 
+Its page says it in fields of its own (dms 100, :data:`SAID`): the total, what to know of it, and a table each of the criteria, the passages and the
+suggestions, written with every change of the assessment (:func:`as_fields`). Until its type in force has them, the page has two cards instead.
+
 What the organization scores by, and who scores, is the caller's (an overlay's workflow): this module knows neither. What it holds to:
 
 * A score is a whole number from 1 to 5, one for each criterion (:data:`LEVELS` says each level in words). The total is worked out
@@ -26,9 +29,10 @@ import re
 import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 
-from nova import clock, filetext
+from nova import clock, filetext, schema
 
 FIELD = "assessment"
+SAID = ("score", "score_about", "score_by_criterion", "score_passages", "suggestions")   # the fields a package's page says it in (:func:`as_fields`)
 LEVELS = {1: "Poor: it does not answer the criterion, or what it says is wrong.",
           2: "Weak: it answers part of the criterion, with large gaps or claims that nothing in the documents supports.",
           3: "Fair: it answers the criterion, and a reader would still have real doubts.",
@@ -38,6 +42,7 @@ GAINS = {"level": "could raise it by a level", "some": "would help some", "none"
 KINDS = ("wrong", "better")
 WHO = ("agent", "person")
 ESTIMATE = ("An agent's estimate, not a prediction of how anyone else will judge it. It stops nothing and approves nothing.")
+IDEAS = "An agent's suggestions, for people to weigh. Each open one is also a comment in its document, where one could be left."
 MAX_SUGGESTIONS = 10     # kept when a round is closed
 MAX_ROUNDS = 6           # kept on the package: the first and the latest (the history has them all)
 MAX_ANSWER = 8           # suggestions of one answer
@@ -272,8 +277,15 @@ def next_of(rec: dict) -> dict | None:
     return None
 
 
+def _has_fields(hub, pkg: str) -> bool:
+    """Whether the type in force of a package has the fields its page says the assessment in: a module's code runs before its changed
+    type is approved."""
+    rt = hub.record_type(pkg.split("/", 1)[0])
+    return rt is not None and all(rt.field(name) for name in SAID)
+
+
 def _write(hub, actor: dict, pkg: str, got: dict, words: str, run_id=None) -> None:
-    hub.update_record(actor, pkg, {FIELD: got}, run_id=run_id, comment=words)
+    hub.update_record(actor, pkg, {FIELD: got, **(as_fields(got) if _has_fields(hub, pkg) else {})}, run_id=run_id, comment=words)
 
 
 def start_round(hub, actor: dict, pkg: str, *, title: str, criteria=(), checks=(), said: str = "", by: str = "", note: str = "",
@@ -493,14 +505,106 @@ def place_comments(hub, actor: dict, pkg: str, *, by: str, run_id=None) -> dict:
     return {"placed": placed, "unplaced": unplaced}
 
 
+# ------------------------------------------------------------------------------------------------------------ in the package's fields
+def _about(got: dict) -> list[str]:
+    """What a reader has to know of a score and its suggestions, a line each: where the scoring stands, what went down, what the reviewer was not
+    shown, whose the weights are, how many suggestions were left out, and that it is all an estimate."""
+    before, after = compared(got)
+    under_way = bool(got["rounds"]) and not got["rounds"][-1].get("closed")
+    out = [("It is being scored." if after is None else "Its latest round is still being worked on.") if under_way else "", *went_down(got), got.get("note")]
+    if after:
+        scored, of = total(after)[1], len(after["criteria"])
+        out += [ESTIMATE, f"{before['title']} \u2192 {after['title']}. Before that, {_total_words(before)}." if before else f"{after['title']}.",
+                f"{scored} of {of} criteria scored." if scored < of else "", after.get("said"), after.get("note"), *(after.get("cut") or [])]
+    if any(s.get("n") for s in got["suggestions"]):
+        out += [f"{got['left_out']} more suggestion{'' if got['left_out'] == 1 else 's'} of less worth {'was' if got['left_out'] == 1 else 'were'} left out." if got.get("left_out") else "", IDEAS]
+    return [w for w in out if w]
+
+
+def as_fields(got: dict) -> dict:
+    """An assessment as the values of the fields a package's page says it in (:data:`SAID`): the total; what to know of it; a row for each
+    criterion, with the round before beside the latest; the first passage each score rests on; and a row for each suggestion, the open ones first.
+    A review under way has suggestions that are not yet put in order or cut to the ones kept: those are not in it. A row names its document
+    (``Type/id``), so that the page leaves it out for a reader who may not open that document."""
+    before, after = compared(got)
+    then = {c["name"]: c.get("score") for c in (before or {}).get("criteria") or []}
+    criteria, passages, ideas = [], [], []
+    for c in (after or {}).get("criteria") or []:
+        first = next(iter(c.get("passages") or []), None)
+        bare = "" if first or c.get("score") is None else "No passage it quoted was found in the documents."
+        criteria.append({"criterion": c["name"], "weight": c["weight"], "before": then.get(c["name"]), "score": c.get("score"),
+                         "why": " ".join(x for x in (c.get("why"), bare) if x)})
+        if first:
+            passages.append({"criterion": c["name"], "document": first["document"], "heading": first.get("heading"), "quote": first["quote"]})
+    for s in sorted((s for s in got["suggestions"] if s.get("n")), key=lambda s: (s["state"] != "open", s["n"])):
+        worth, who = GAINS[s["gain"]], "An agent" if s["who"] == "agent" else "A person"
+        ideas.append({"n": s["n"], "document": s["document"], "place": s["place"], "about": s["about"], "change": s["change"],
+                      "worth": f"May be wrong as it stands; {worth}" if s.get("wrong") else worth[:1].upper() + worth[1:],
+                      "who": who + (f": {s['because']}" if s.get("because") and who == "A person" else ""),
+                      "state": ("Done" if s["state"] == "done" else "Open") + (f": {s['done']}" if s.get("done") else "")})
+    rows = lambda table: [{k: v for k, v in row.items() if v not in (None, "")} for row in table] or None   # noqa: E731
+    return {"score": total(after)[0] if after else None, "score_about": "\n".join(_about(got)) or None, "score_by_criterion": rows(criteria),
+            "score_passages": rows(passages), "suggestions": rows(ideas)}
+
+
+def agrees(rec: dict) -> bool:
+    """Whether the fields of a package say what its assessment does: the total, each criterion's score, and each suggestion and whether it was
+    done. They do not on one that was scored before its type had them, until the upgrade (:func:`upgrade_fields`) or the next round writes them."""
+    main = lambda one: (str(one.get("score") or ""), bool(one.get("score_about")),   # noqa: E731
+                        [(r.get("criterion"), str(r.get("score", ""))) for r in one.get("score_by_criterion") or []],
+                        [(str(r.get("n")), str(r.get("state")).split(":")[0]) for r in one.get("suggestions") or []])
+    return main(rec) == main(as_fields(assessment_of(rec)))
+
+
+def _on_page(hub, rec: dict) -> bool:
+    """Whether the page of the package ``rec`` shows its score and suggestions as fields, so that the two cards are not needed: its type in
+    force has the fields, its view screen (when it has one) has a place for each, and they are written."""
+    if not _has_fields(hub, f"{rec['resourceType']}/{rec['id']}"):
+        return False
+    view = hub.screen_for(hub.record_type(rec["resourceType"]), "view", rec)
+    return (view is None or set(SAID) <= set(view.fields)) and agrees(rec)
+
+
+def upgrade_fields(hub, actor: dict) -> dict | None:
+    """dms-100-score-fields: a package that was scored before its type had fields for it gets its score and suggestions in them, once, whatever state it
+    is in: they are a workflow's note, which no signature covers. Written in place: no new version, no event, and no work set going. None until the
+    type in force has the fields; then a batch of packages a call. ``not_the_same``: how many have fields that do not say what the cards
+    did, and so keep the cards."""
+    if not _has_fields(hub, "DocumentPackage/"):
+        return None
+    kinds = [t for t in hub.record_types() if hub.is_a(t, "DocumentPackage")]
+    rows = hub.db.records.find({"type": {"$in": kinds}, "_id": {"$gt": hub.upgrade_state.get("after") or ""}}, sort="_id", limit=hub.UPGRADE_BATCH,
+                               fields=["_id", "data"])
+    written = wrong = 0
+    for row in rows:
+        hub.upgrade_state["after"] = row["_id"]
+        rec = hub.records.read(*row["_id"].split("/", 1)) if row["data"].get(FIELD) else None
+        if rec is None or agrees(rec):
+            continue
+        kind, rid = row["_id"].split("/", 1)
+        said = {k: v for k, v in as_fields(assessment_of(rec)).items() if v is not None}
+        hub.records.place(kind, rid, schema.exact(hub.record_type(kind), {**{k: v for k, v in rec.items() if k not in SAID}, **said}))
+        written += 1
+        wrong += not agrees(hub.records.read(kind, rid))
+    return {"packages": written, "not_the_same": wrong, "more": len(rows) == hub.UPGRADE_BATCH}
+
+
 # ------------------------------------------------------------------------------------------------------------ the page
+# The two cards of a package's page: drawn until the type in force says the same in fields (:func:`_on_page`).
 def _short(text, most: int = 220) -> str:
     return _one(text, most)
 
 
+def _may_read(hub, member, ref: str) -> bool:
+    doc = hub.records.read(*ref.split("/", 1))
+    return doc is not None and lib.folders.may_read_record(hub, member, ref, doc)   # noqa: F821
+
+
 def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a package's page with its scores: the total, then each criterion with the round before beside the latest, why it is not
-    higher and the first passage it rests on. None for a package that was never assessed."""
+    higher and the first passage it rests on. None for a package that was never assessed, and where the page says it in fields."""
+    if _on_page(hub, rec):
+        return None
     got = assessment_of(rec)
     before, after = compared(got)
     if after is None:
@@ -517,6 +621,8 @@ def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
             f", {_short(first['heading'], 80)}" if first.get("heading") else "") + ")."
         if now is not None and first is None:
             rests = "No passage it quoted was found in the documents."
+        elif first is not None and not _may_read(hub, member, first["document"]):
+            rests = "What it rests on is in a document you may not read."
         rows.append({"text": f"{c['name']} (weight {c['weight']})", "tags": [{"text": tag, "tone": tone}],
                      "detail": " ".join(x for x in (_short(c.get("why")), rests) if x)})
     return {"title": "Score", "tags": [{"text": f"{_total_words(before)} \u2192 {_total_words(after)}" if before else _total_words(after)}],
@@ -526,7 +632,10 @@ def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
 
 def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a package's page with its suggestions: the open ones first, in order, each with a link to its document, its place there, what
-    to change and who can; then those that were acted on, with what was done. One on a document the reader may not read is only counted."""
+    to change and who can; then those that were acted on, with what was done. One on a document the reader may not read is only counted. None
+    where the page says them in a field."""
+    if _on_page(hub, rec):
+        return None
     got = assessment_of(rec)
     if any(not s.get("n") for s in got["suggestions"]):   # a review under way: not yet put in order or cut to the ones kept
         got["suggestions"] = [s for s in got["suggestions"] if s.get("n")]
@@ -534,8 +643,7 @@ def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
     for s in sorted(got["suggestions"], key=lambda s: (s["state"] != "open", s["n"])):
         at = s["document"]
         if at not in may:
-            doc = hub.records.read(*at.split("/", 1))
-            may[at] = doc is not None and lib.folders.may_read_record(hub, member, at, doc)   # noqa: F821
+            may[at] = _may_read(hub, member, at)
         if not may[at]:
             hidden += 1
             continue
@@ -548,7 +656,7 @@ def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
         return None
     notes = [f"{got['left_out']} more of less worth were left out." if got.get("left_out") else "",
              f"{hidden} more {'is' if hidden == 1 else 'are'} on documents you may not read." if hidden else "",
-             "An agent's suggestions, for people to weigh. Each open one is also a comment in its document, where one could be left."]
+             IDEAS]
     return {"title": "Suggestions", "rows": rows, "note": [n for n in notes if n]}
 
 
@@ -559,6 +667,7 @@ def provide_summary(engine, run, step, member) -> list[str]:
     return summary_lines(assessment_of(rec)) if rec else []
 
 
+UPGRADES = {"dms-100-score-fields": upgrade_fields}
 PROVIDERS = {"dms-package-score": provide_summary}
 PANELS = {"dms.score": {"of": "DocumentPackage", "show": panel_scores},
           "dms.suggestions": {"of": "DocumentPackage", "show": panel_suggestions}}

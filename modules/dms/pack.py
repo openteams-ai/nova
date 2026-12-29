@@ -1156,7 +1156,8 @@ def upgrade_fields_from_file(hub, actor):
 
 
 UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-spaces": upgrade_spaces,
-            "dms-57-body-to-comment": upgrade_body_to_comment, "dms-71-fields-from-file": upgrade_fields_from_file}
+            "dms-57-body-to-comment": upgrade_body_to_comment, "dms-71-fields-from-file": upgrade_fields_from_file,
+            **lib.scores.UPGRADES}   # noqa: F821 - a package's score, in fields (lib/scores.py)
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,

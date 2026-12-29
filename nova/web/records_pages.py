@@ -740,11 +740,18 @@ class RecordPages:
         with nothing in any row, which would only take room to show a dash. A text column with words, or a string with
         a long value in these rows (a title), is given room to wrap at its spaces (``col-long``); the rest are
         ``col-mid``. A cell whose whole value is a web address is marked ``url``, so it may break anywhere (it has no
-        spaces to wrap at), and one whose whole value is a short key, id or date is marked ``tok``, so it stays on one line. Each cell carries its column's label (``data-label``) for a phone, where a row is stacked."""
+        spaces to wrap at), and one whose whole value is a short key, id or date is marked ``tok``, so it stays on one line. Each cell carries its column's label (``data-label``) for a phone, where a row is stacked.
+        A row about a record the reader may not open is left out, since its words are about that record, and counted."""
         if not isinstance(rows, list):
             return self._plain_html(rows)
         cols = f["columns"]
-        rows = [row for row in rows if isinstance(row, dict)]
+        every = [row for row in rows if isinstance(row, dict)]
+        rows = [row for row in every if not self._row_closed(cols, row)]
+        kept = len(every) - len(rows)
+        said = (f'<p class="muted small">{kept} row{" is about a record" if kept == 1 else "s are about records"} you may not open, '
+                f'and {"is" if kept == 1 else "are"} not shown.</p>') if kept else ""
+        if not rows and said:
+            return said
 
         def kind(c):
             if c["type"] in self._SHORT_COLUMNS:
@@ -771,7 +778,18 @@ class RecordPages:
                                         for c in cols)
                        + "</tr>" for row in rows)
         return (f'<div class="tablewrap"><table class="rows"><thead><tr>{head}</tr></thead><tbody>{body}</tbody>'
-                f'</table></div>')
+                f'</table></div>{said}')
+
+    def _row_closed(self, cols, row) -> bool:
+        """Whether a table's row is about a record the reader may not open: one it refers to, or names whole in a text column."""
+        me = self.reader()
+        for c in cols:
+            for v in self._cell_values(c, row):
+                ref = schema.ref_of(v) if c["type"] == "reference" else v if isinstance(v, str) and schema.REF_TEXT.fullmatch(v) else None
+                kind = ref.partition("/")[0] if ref else ""
+                if kind and kind not in self.hub.member_types() and self.hub.record_type(kind) and self._record_closed(me, ref):
+                    return True
+        return False
 
     def _grant_line(self, t) -> str:
         """A grant tuple (``["scheme:clinical", "viewer", "group:partner#member"]``, or one recorded under the older names:

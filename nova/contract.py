@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.150"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.151"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -196,6 +196,7 @@ CORE_CONTRACT = "1.150"  # 1.1: a decimal field (exact text) and a table field (
 # 1.148: a group may be made here (#414): one policy owner proposes it with its people, another approves it (a policy change of the kind ``group``, ``Hub.propose_group``); its row says who asked for it (``made_by``), it meets a module's ``needs_groups`` as the overlay's own groups do, and no upgrade changes it or takes it away.
 # 1.149: a record's page says less (#600): on a record that is there for what it holds (a space, a folder, a template, a package) a file only its workflow writes is a link among its details, never a frame at the top nor a box while there is none; Attach is offered only for a file the person can write; an agent's scratchpad is on the Details tab while the step that keeps it is open, then under that work on the Work tab; and ``Hub.package_words`` of a package is only that a signature given no longer covers what it holds (it said what it holds and whether it was signed), naming only what the reader may open.
 # 1.150: on a record's page, a heading of its view screen that has nothing under it on this record is not drawn (#600).
+# 1.151: in a table on a record's page, a row about a record the reader may not open (a reference, or a text cell that is one's ``Type/id``) is left out, and the page says how many (#600); it showed the row, with only the record's name kept back.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
