@@ -9983,7 +9983,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             clashes = self._check_clashes(rt, {"resourceType": rtype, **data}, member, over)
             follows = self._chosen_workflow(rt, {"resourceType": rtype, **data})  # its scope's choice, kept with it
             rec = self.records.create(rtype, data, **({"workflow": follows} if follows else {}),
-                                      **self._with_first(rt, {"resourceType": rtype, **data}, member, cause))
+                                      **self._with_first(rt, {"resourceType": rtype, **data}, member, cause, run_id))
             for blob in named:
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")
             self._write_version(rt, rec, member, run_id, authors=[a for a in (authors or []) if self.db.members.get(a)] or None)
@@ -10473,7 +10473,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # a store replaces the record: store what was validated
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": handed[1]} if handed else {}),
-                                      **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause)))
+                                      **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause, run_id)))
             # a person's own write is them acting on what a model changed (not a drag to a place, nor a comment in a file)
             if member.get("kind") == "person" and not acting.cause() and not placed and _commented is None:
                 self.records.person_acted(ref)

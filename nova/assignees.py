@@ -51,7 +51,8 @@ class AssigneesMixin:
         return mid if self._here(mid) else None
 
     # ------------------------------------------------------------------ who has it, when nobody was chosen
-    def _first_assignee(self, rt, rec: dict, actor: dict | None = None, cause: int | None = None, ref: str | None = None) -> str | None:
+    def _first_assignee(self, rt, rec: dict, actor: dict | None = None, cause: int | None = None, ref: str | None = None,
+                        run_id: str | None = None) -> str | None:
         """Who has a record nobody was chosen for: whoever makes it, a person; else whoever has the record above it, the
         nearest first; else who the agent works for, or whoever set the automation going; else whoever answers for the
         organization (``_answering_people``). One who cannot open it is passed over, unless nobody can (``ref``: the record,
@@ -63,18 +64,18 @@ class AssigneesMixin:
 
         def opens(m: dict) -> bool:
             return self.following.may_read(m, ref) if ref else self.may_read(m, rt.id)
-        for mid in self._above_and_behind(rt, rec, actor, cause):
+        for mid in self._above_and_behind(rt, rec, actor, cause, run_id):
             if self._here(mid) and opens(self.member(mid)):
                 return mid
         last = self._answering_people()
         return next((m["id"] for m in last if opens(m)), last[0]["id"] if last else None)
 
-    def _with_first(self, rt, rec: dict, actor: dict, cause: int | None) -> dict:
+    def _with_first(self, rt, rec: dict, actor: dict, cause: int | None, run_id: str | None) -> dict:
         """What a write of a record that is with nobody yet gives the store: ``{"assignee": id}``, or nothing."""
-        has = self._first_assignee(rt, rec, actor, cause)
+        has = self._first_assignee(rt, rec, actor, cause, run_id=run_id)
         return {"assignee": has} if has else {}
 
-    def _above_and_behind(self, rt, rec: dict, actor: dict | None, cause: int | None):
+    def _above_and_behind(self, rt, rec: dict, actor: dict | None, cause: int | None, run_id: str | None):
         seen, at, art = set(), rec, rt
         while len(seen) < MAX_OWNER_DEPTH:
             ref, up = self._owner_record(at, art)
@@ -87,16 +88,23 @@ class AssigneesMixin:
             at, art = up, self.record_type_for_reading(up["resourceType"])
         if actor:
             yield (self.db.members.get(actor.get("id")) or {}).get("sponsor")
-        yield self.set_going_by(cause)
+        yield self.set_going_by(cause, run_id)
 
-    def set_going_by(self, cause: int | None) -> str | None:
+    def set_going_by(self, cause: int | None, run_id: str | None = None) -> str | None:
         """Whose act set an automation going: back from the event ``cause`` through what automations did, to the first act of a
-        member. None when nobody's did (a schedule)."""
-        for _ in range(60):
-            ev = self.db.events.find_one({"seq": cause}, fields=["actor", "actor_kind", "cause"]) if isinstance(cause, int) else None
+        member. What a workflow's own step writes names no cause, only its run (``run_id``): it goes on from what started that.
+        None when nobody's act did (a schedule)."""
+        seen = set()
+        while len(seen) < 60:
+            if not isinstance(cause, int):
+                cause, run_id = ((self.db.runs.get(run_id) if run_id else None) or {}).get("root_event"), None
+            if not isinstance(cause, int) or cause in seen:
+                return None
+            seen.add(cause)
+            ev = self.db.events.find_one({"seq": cause}, fields=["actor", "actor_kind", "cause", "run_id"])
             if ev is None or ev.get("actor_kind") != "automation":
                 return ev["actor"] if ev else None
-            cause = ev.get("cause")
+            cause, run_id = ev.get("cause"), ev.get("run_id")
         return None
 
     def _answering_people(self) -> list[dict]:
