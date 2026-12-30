@@ -68,6 +68,7 @@ from . import org_key
 from . import overlay_store
 from . import pack as packmod
 from . import seed_owner
+from . import type_keys
 from .contract import CORE_CONTRACT, TooOldToRun, check_still_runs
 from .hub import Hub
 from .integrations import tapas
@@ -667,6 +668,8 @@ def _refused_contents(seed, manifest: dict) -> list[str]:
     if len(index) != manifest.get("files"):
         problems.append(f"it lists {len(index)} file(s), the manifest says {manifest.get('files')}")
     problems += [f"it holds {what}, which the seed does not name" for what in seed.unnamed(counts, index)]
+    if said := type_keys.gone_in_force(_held(seed, manifest, "type_versions")):
+        problems.append(said)
     return problems + _not_names(_settings(seed))
 
 

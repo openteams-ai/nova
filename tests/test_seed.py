@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from conftest import TEST_URI, M, workshop_overlay
-from nova import acting, cli, pack as packmod
+from nova import acting, cli, pack as packmod, type_keys
 from nova.hub import Hub
 from nova.store import client_for
 from nova.track import Track
@@ -149,6 +149,19 @@ def test_a_seed_is_loaded_only_into_an_empty_database(seeded, monkeypatch, tmp_p
              *pinned(seeded["seed"]))
     assert "not empty" in str(why.value)
     assert Hub(tmp_path / f"state-{name}").verify()["ok"]  # untouched
+
+
+def test_a_seed_with_a_type_that_says_an_entry_there_is_no_more_is_refused(seeded, monkeypatch, tmp_path):
+    hub = Hub(seeded["state"])
+    hub.db.type_versions.insert({"_id": "Widget@1", "type_id": "Widget", "version": 1, "status": "active",
+                                 "source": json.dumps({"id": "Widget", "old_entry": "x"})})
+    seed = tmp_path / "with-old"
+    _run("--state", str(seeded["state"]), "seed", "save", str(seed))
+    monkeypatch.setattr(type_keys, "GONE", ("old_entry",))
+    name = seeded["target"]()
+    with pytest.raises(SystemExit, match='the type Widget says "old_entry"'):
+        _load_into(seeded, monkeypatch, tmp_path, name, seed=seed)
+    assert not client_for(TEST_URI)[name].list_collection_names()
 
 
 def test_a_seed_from_newer_code_is_refused(seeded, monkeypatch, tmp_path):

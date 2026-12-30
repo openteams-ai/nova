@@ -515,7 +515,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from . import definitions, remarks
+from . import definitions, remarks, type_keys
 from . import decimals, expr, ranks
 from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
 
@@ -1624,6 +1624,8 @@ def _check_one_file(holder: str, fields: list[dict]) -> list[str]:
 
 def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | None,
            numbers: dict | None = None) -> RecordType:
+    if gone := type_keys.gone_in(doc):
+        raise DefinitionError([type_keys.gone_said(k) for k in gone])
     problems: list[str] = _unknown("top level", doc, "")
     doc = _with_also(doc, problems)
     doc = _number_words(doc, catalog, numbers)

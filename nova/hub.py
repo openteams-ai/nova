@@ -42,7 +42,7 @@ from . import protocols
 from . import markup
 from . import naming
 from . import notices
-from . import definitions, hooks, remarks
+from . import definitions, hooks, remarks, type_keys
 from . import schema
 from . import person_paths
 from . import pictures
@@ -436,6 +436,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         mark = self.db.load_mark()
         if mark and mark.get("token") != OWN_LOAD.get():
             raise SetupError(self.db.unfinished_load())  # half a seed, or one still being loaded
+        if said := type_keys.gone_in_force(self.db.type_versions.find({"status": {"$in": ["active", "retired"]}})):
+            raise SetupError(said)   # before anything is changed
         # every write reads them: once in a transaction, and kept between transactions and requests (the store's notes)
         self.db.cache(*{t for t, _ in self.KINDS.values()}, "settings", "roles", "data_classes")
         self.db.memoized_gets |= {"records", "runs", "items"}  # a write's checks read the same few records (what owns it, what it sits under) again and again

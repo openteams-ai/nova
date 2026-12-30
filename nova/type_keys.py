@@ -13,6 +13,8 @@ holds it; a key is still read where it always was until its part is built.
     decide     not settled: ``DECIDE`` says why
 """
 
+from . import remarks
+
 PLACES = ("stays", "workflow", "space", "screen", "goes", "decide")
 
 WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
@@ -96,3 +98,41 @@ GOES = {
 def places(table: str) -> dict:
     """Each key of one table of a record type -> where it goes."""
     return {k: place for place, keys in WHERE[table].items() for k in keys.split()}
+
+
+GONE: tuple[str, ...] = ()   # entries a record type had and has no more. One that says one is refused, never read
+                             # as if it didn't: an entry may limit what is done with its records
+
+
+def gone_in(doc: dict) -> list[str]:
+    """The entries of ``GONE`` a type's document says, itself or in what a module adds to it (``also``)."""
+    also = doc.get("also")
+    tables = [doc, *(t for t in also.values() if isinstance(t, dict))] if isinstance(also, dict) else [doc]
+    return [k for k in GONE if any(k in t for t in tables)]
+
+
+def gone_said(key: str) -> str:
+    return f'{key}: a record type has none any more; take "{key}" out of it'
+
+
+def gone_in_force(rows) -> str | None:
+    """Why this Nova does not open an organization with these rows of ``type_versions``, or None. Of each type the
+    version that is read: the one in force, else the newest it had."""
+    read: dict = {}
+    for row in rows:
+        if row.get("status") not in ("active", "retired"):
+            continue
+        rank = (row["status"] == "active", row.get("version") or 0)
+        if row["type_id"] not in read or rank > read[row["type_id"]][0]:
+            read[row["type_id"]] = (rank, row.get("source") or "")
+    said = []
+    for tid, (_, source) in sorted(read.items()):
+        try:
+            doc = remarks.loads(source)
+        except remarks.TextError:
+            continue
+        said += [f'the type {tid} says "{k}"' for k in gone_in(doc)]
+    if not said:
+        return None
+    return (f"This Nova reads no such entry on a record type any more, and {', '.join(said)}: with the Nova that ran "
+            f"before, take what is named out of the type, then upgrade")
