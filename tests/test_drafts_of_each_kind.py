@@ -126,7 +126,7 @@ def test_what_a_module_added_is_put_back_when_it_is_sent(yard):  # noqa: F811
 @pytest.mark.parametrize("kind", NEW)
 def test_the_editor_keeps_it_and_its_page_sends_it(yard, pages, kind):  # noqa: F811
     hub, _ = yard
-    (doc, change), at = NEW[kind], AT[kind]
+    (doc, change), at, listed = NEW[kind], AT[kind], f"/records/{type_of(kind)}"
     approved(hub, kind, doc)
     page, plain = f"{at}/{doc['id']}", "?as=json" if kind == "type" else ""
     assert 'name="keep"' in pages("bo", f"{page}/edit{plain}")[2]
@@ -136,9 +136,9 @@ def test_the_editor_keeps_it_and_its_page_sends_it(yard, pages, kind):  # noqa: 
     assert "This is your draft, version 2" in mine and said in mine and "your draft" not in theirs and said not in theirs + other
     mine, theirs, other = (pages(who, page)[2] for who in ("bo", "una", "mel"))
     assert f"{page}/2/send" in mine and f"{page}/2/drop" in theirs and "/2/send" not in theirs and "/2/" not in other
-    assert 'id="drafts"' in pages("mel", at)[2]
+    assert 'id="drafts"' in pages("mel", listed)[2]
     assert pages("bo", f"{page}/2/send", note="A clearer name")[0] == 303
-    assert "Approve and sign" in pages("una", page)[2] and 'id="drafts"' not in pages("mel", at)[2]
+    assert "Approve and sign" in pages("una", page)[2] and "<table" in pages("mel", listed)[2] and 'id="drafts"' not in pages("mel", listed)[2]
 
 
 @pytest.mark.parametrize("kind", NEW)

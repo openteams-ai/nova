@@ -24,6 +24,7 @@ NEWER = ("type:PermissionSpecification:",   # #682: who may do what, as records:
          "type:RecordSpecification:", "type:WorkflowSpecification:", "type:ScreenSpecification:",
          "type:Drawing:", "type:SpacePicture:",   # #511: a picture of what a space holds, and the code one is drawn with
          "type:Setup:", *(f"type:{type_of(k)}:" for k in Hub.KINDS if k != "view"),   # #623: the definitions' records and the space they are in, which every person may view
+         "type:NovaModule:view",   # #755: which modules are installed, which every person may read. Nobody makes, changes, moves or deletes one: that would show
          "type:View:",   # #554: the organization's views, which were definitions
          "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/",
          "type:SolicitationPage:", "workflow:dms-check-page-now:",   # #162: a solicitation's page, a kind of watched page, its watchers may check it now

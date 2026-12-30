@@ -117,6 +117,11 @@ def versions(h) -> dict:
     return {row["_id"]: row["data"]["meta"]["versionId"] for row in h.db.records.find({"type": {"$nin": list(h.definition_types())}})}
 
 
+def changed(before: dict, now: dict) -> set[str]:
+    """The records that are at another version, that are new or that are gone. (That of a module says which version of it is in force.)"""
+    return {ref for ref in {*before, *now} if before.get(ref) != now.get(ref)}
+
+
 def as_an_older_nova_left_it(h) -> None:
     """The rows as a Nova before core contract 1.238 kept them: who is in a space in columns of their own, and no limit anywhere."""
     db = h.db
@@ -157,7 +162,7 @@ def test_who_may_see_what_is_the_same_before_and_after(tmp_path, then):
     for hub in (h, Hub(tmp_path / "state")):
         assert hub.module_version("spaces") == packmod.load_module("spaces", run_code=False).version
         assert [f for f in OLD if hub.record_type("Space").field(f)] == [] and hub.record_type("Space").members is None
-        assert who_sees(hub) == before and what_each_may_do(hub) == said and work_of(hub) == work and versions(hub) == stamps
+        assert who_sees(hub) == before and what_each_may_do(hub) == said and work_of(hub) == work and changed(stamps, versions(hub)) == {"NovaModule/spaces"}
         assert {name: private_to(hub, refs["space"]) for name, refs in at.items()} == was
         assert hub.verify()["problems"] == [] and hub.scope_problems() == []
     for name, on in was.items():

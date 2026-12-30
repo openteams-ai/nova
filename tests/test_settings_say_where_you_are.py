@@ -23,9 +23,9 @@ def test_lists_several_types_share_are_approved_back_onto_the_type_they_were_rea
 
 def test_an_empty_list_of_definitions_says_how_the_first_is_made(yard):  # noqa: F811
     app = _app(yard[0])
-    page = _get(app, "una", "/define/screens")[2].decode().split("<main", 1)[1]
+    page = _get(app, "una", "/records/ScreenDefinition")[2].decode().split("<main", 1)[1]
     assert "No screens yet. Use New screen to add the first." in page and "<table" not in page
-    page = _get(app, "una", "/define/types")[2].decode().split("<main", 1)[1]
+    page = _get(app, "una", "/records/TypeDefinition")[2].decode().split("<main", 1)[1]
     assert "yet. Use New record type" not in page and "<table" in page
 
 

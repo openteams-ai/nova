@@ -110,5 +110,5 @@ def test_the_workflow_s_page_and_its_editor_load_the_node_graph_and_other_pages_
 
     for path in (f"/workflows/{wf}", f"/workflows/{wf}/edit", "/workflows/new"):
         assert page(path).count("/static/vendor/nodegraph.js?v=") == 1, path
-    for path in ("/workflows", "/board"):
+    for path in ("/records/WorkflowDefinition", "/board"):
         assert "nodegraph.js" not in page(path), path

@@ -14,7 +14,7 @@ from nova import connectors as conn
 from nova import store as st
 from nova.hub import Denied, Hub, Invalid
 from test_change_apart import runs
-from test_module_added_pages import _fields, _get, _post
+from test_module_added_pages import LIST, _fields, _get, _post
 from test_module_kept import HERE, _organization, _overlay, _pump, _put_in, _says, mods  # noqa: F401
 from test_upgrade_whole import everything, notes, pump_2, three_pumps, whole_or_not_at_all
 
@@ -131,14 +131,14 @@ def test_what_a_new_version_builds_on_is_installed_first(waits, mods, capsys):  
     cli.main(["--state", str(state), "upgrade"])
     said = capsys.readouterr().out
     assert "First: what waits builds on mooring, which is not installed" in said and "nova module install --as <the other> mooring" in said
-    page = _get(hub, "kai", "/modules")
+    page = _get(hub, "kai", LIST)
     assert "What waits builds on mooring, which is not installed" in page and "Upgrade all of it" not in page
     before, ran = everything(hub), runs(hub)
     with pytest.raises(Invalid, match="what waits builds on mooring, which is not installed"):
         hub.upgrade_all_that_waits(M(hub, "kai"))
     assert everything(hub) == before and runs(hub) == ran
     _put_in(hub, "mooring")
-    assert hub.what_waits()["first"] == [] and "Upgrade all of it" in _get(hub, "kai", "/modules")
+    assert hub.what_waits()["first"] == [] and "Upgrade all of it" in _get(hub, "kai", LIST)
     hub.upgrade_all_that_waits(M(hub, "kai"))
     in_force(hub, refs)
 
@@ -155,16 +155,16 @@ def test_the_command_line(waits, capsys):
 
 def test_the_modules_page(waits, mods):  # noqa: F811
     state, hub, refs = waits
-    page = _get(hub, "kai", "/modules")
+    page = _get(hub, "kai", LIST)
     assert "Waiting to be put into force" in page and "It can be upgraded once another policy owner has reviewed" in page
     assert "Upgrade all of it" not in page
     reviewed(hub)
-    fields = _fields(_get(hub, "kai", "/modules"), "/modules/upgrade")
+    fields = _fields(_get(hub, "kai", LIST), "/modules/upgrade")
     (mods / "pump" / "pack.py").write_text((mods / "pump" / "pack.py").read_text() + "\n# another\n")
     hub.approve_module_code(M(hub, "lee"), "pump")
     code, _, said = _post(hub, "kai", "/modules/upgrade", **fields)
     assert code == 422 and "has changed since you opened the page" in said and _says(hub) == "version 1"
-    code, head, _ = _post(hub, "kai", "/modules/upgrade", **_fields(_get(hub, "kai", "/modules"), "/modules/upgrade"))
+    code, head, _ = _post(hub, "kai", "/modules/upgrade", **_fields(_get(hub, "kai", LIST), "/modules/upgrade"))
     assert (code, head["Location"]) == (303, "/modules")
     in_force(hub, refs)
-    assert "Waiting to be put into force" not in _get(hub, "kai", "/modules")
+    assert "Waiting to be put into force" not in _get(hub, "kai", LIST)

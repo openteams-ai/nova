@@ -381,7 +381,7 @@ def test_a_new_organization_is_offered_a_get_set_up_card_and_the_yard_is_not(yar
     for who in ("finn", "mel", "bo"):
         bare.db.members.set(who, {"status": "disabled"})
     page = get(App(bare, dev=True), "/", "una")[2]
-    assert "Get set up" in page and 'href="/team/new"' in page
+    assert "Get set up" in page and 'href="/team/new?kind=person"' in page
     assert app._get_set_up(hub.member("mel")) == ""             # and only whoever may set it up is shown it
 
 

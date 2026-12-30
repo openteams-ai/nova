@@ -97,7 +97,7 @@ def test_the_code_editor_keeps_what_is_not_finished_and_opens_it_again(yard, pag
     assert "what is it to do" in begun and 'name="begun_from" value="2"' in begun and "neither of you is the second person" in begun
     mine, theirs, other = (pages(who, f"{at}/{did}")[2] for who in ("bo", "una", "mel"))
     assert f"{at}/{did}/2/send" in mine and f"{at}/{did}/2/drop" in theirs and "/2/send" not in theirs and "/2/" not in other
-    assert 'id="drafts"' in pages("mel", at)[2]
+    assert 'id="drafts"' in pages("mel", f"/records/{kind.title()}Definition")[2]
     assert pages("una", f"{at}/{did}/2/drop", x="1")[0] == 303 and hub.drafts(kind) == []
 
 

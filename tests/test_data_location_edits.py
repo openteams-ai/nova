@@ -215,7 +215,7 @@ def test_the_page_offers_the_changes_to_a_policy_owner_and_to_no_one_else(org):
         assert what in owner and what not in other
     assert "changes only when" not in owner and "upgraded" not in owner
     assert "Scout agent" in other and "fetch" not in other.lower()   # read-only: what is in force is shown, nothing to change
-    assert 'method="post"' not in other
+    assert 'method="post"' not in other.split("<main", 1)[1]   # (each person's own pins are sent from the left panel)
     code, _, page = _post(app, "una", "/settings/data-location/internet-agent", ("agent", "scout-agent"), ("tool", "fetch"),
                           ("tool", "search"), ("note", "needs to look things up"))
     assert code == 200 and b"Proposed" in page and b"Waiting for approval" in page

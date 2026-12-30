@@ -342,7 +342,7 @@ def test_the_settings_pages_list_what_is_in_force_and_who_may_propose(yard):  # 
     code, _, owner = app.handle("GET", "/settings/data-location", _as("una"), b"")
     code2, _, other = app.handle("GET", "/settings/data-location", _as("mel"), b"")
     assert code == 200 and code2 == 200
-    assert b'method="post"' in owner and b'method="post"' not in other and b"You may read what is in force" in other
+    assert all((b'method="post"' in page.split(b"<main", 1)[1]) is may for page, may in ((owner, True), (other, False))) and b"You may read what is in force" in other
     code, _, landing = app.handle("GET", "/settings", _as("una"), b"")
     assert b"/settings/data-location" in landing
     assert b"NOVA_ALLOW_EXTERNAL_MODELS" not in app.handle("GET", "/settings/data-location", _as("una"), b"")[2]

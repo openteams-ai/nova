@@ -42,7 +42,7 @@ def test_the_settings_page_says_what_the_organization_is_built_from_and_that_it_
     root = make_root(tmp_path, ["alpha"], requires=["alpha"])
     hub = Hub(None, pack=str(root))
     hub.install(str(root))
-    page = " ".join(_get(_app(hub), "lee", "/settings").split())
+    page = " ".join(_get(_app(hub), "lee", "/settings/organization").split())
     card = page[page.index("About this organization"):]
     assert f"Base</th><td>version {packmod.base_version()}</td>" in card
     assert f"<td>version {hub.module_version('alpha')}</td>" in card and "Module: " in card

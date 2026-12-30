@@ -132,8 +132,8 @@ def test_the_deleted_list_is_in_the_settings_of_an_administrator_and_restores(dm
     assert "Nothing is deleted." in call(server, "GET", "/settings/deleted", amara)[1]
     h.delete_record(M(h, "rana"), sp, WHY)
     h.delete_record(M(h, "sam"), d, "Written elsewhere")
-    assert 'href="/settings/deleted"' in call(server, "GET", "/settings", amara)[1]
-    assert 'href="/settings/deleted"' not in call(server, "GET", "/settings", token(h, "sam"))[1]
+    assert 'href="/settings/deleted"' in call(server, "GET", "/records/Setup/setup", amara)[1]
+    assert 'href="/settings/deleted"' not in call(server, "GET", "/records/Setup/setup", token(h, "sam"))[1]
     assert call(server, "GET", "/settings/deleted", token(h, "sam"))[0] == 403
     html = call(server, "GET", "/settings/deleted", amara)[1]
     rows = html.split('class="deleted-list"', 1)[1].split("</table>", 1)[0]
