@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import acting, mcp
 from nova.hub import Denied
 from test_check_together import FLOW, LOAN, in_force, loans, with_field
@@ -608,7 +608,7 @@ def test_a_new_type_and_its_workflow_are_one_proposal_with_one_link(hub):
     assert [(k, r["status"], r["author"], r["note"]) for k, r in hub.rows_together(tid)] == [
         ("type", "proposed", "jo", "to lend tools"), ("workflow", "proposed", "jo", "to lend tools")]
     assert hub.record_type("EquipmentLoan") is None  # nothing in force
-    told = hub.db.items.find({"kind": "notice", "output.waits": f"together:{tid}"})
+    told = notices_told(hub, {"kind": "notice", "output.waits": f"together:{tid}"})
     assert sorted(i["assignee"] for i in told) == ["amara", "rana"] and {i["output"]["where"] for i in told} == {out["link"]}
 
 

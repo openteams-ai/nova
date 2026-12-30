@@ -2,7 +2,7 @@
 of record and key, never by title, and the organization's owner puts one person on one, with a reason."""
 import pytest
 
-from conftest import M, tree_org
+from conftest import M, notices_told, tree_org
 from dmstree import doc, folder, ref, space
 from nova import acting
 from nova.limits import CHANGE, SEE
@@ -59,7 +59,7 @@ def test_the_owner_puts_one_person_on_it_and_is_told_so(hub, shut):
 
 def test_the_other_policy_owners_are_told_with_a_link_they_may_open(hub, shut):
     put(hub, shut)
-    told, = [i for i in hub.db.items.find({"kind": "notice", "assignee": "amara"}) if "nobody could open any more" in i["title"]]
+    told, = [i for i in notices_told(hub, {"kind": "notice", "assignee": "amara"}) if "nobody could open any more" in i["title"]]
     code, _, page = ask(hub, "GET", told["output"]["where"], who="amara")
     assert told["output"]["where"] == "/track?actor=rana" and code == 200 and "Zephyr" not in page and shut not in page
 

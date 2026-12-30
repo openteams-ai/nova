@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import defaults, importer, mcp, query, remarks, schema, setup_flow, views_access
 from nova.definition_records import BASE, DefinitionRecordsMixin, called, keys, standing, type_of, type_source
 from nova.groups import HUB
@@ -247,7 +247,7 @@ def test_whoever_follows_it_is_told_and_not_the_one_whose_act_it_was(yard):  # n
     assert told() == [["finn", "mel"]]
     hub.approve_workflow(finn, "yard-job", n)
     assert told() == [["finn", "mel"], ["mel", "una"]]
-    assert hub.db.items.find_one({"kind": "notice", "assignee": "mel", "output.follows": JOB})["title"] == "Workflow yard-job: 2 changes"
+    assert next(iter(notices_told(hub, {"kind": "notice", "assignee": "mel", "output.follows": JOB})), None)["title"] == "Workflow yard-job: 2 changes"
 
 
 def test_its_history_is_the_definitions_own(yard):  # noqa: F811

@@ -190,7 +190,7 @@ def test_a_notice_of_a_failure_names_a_step_to_who_may_see_it(stopped):
     hub, run = stopped
     rest = f" failed. Waiting on it: {HIDDEN}. Other steps go on. The record did not move."
     assert notices(hub, run) == {"workshop-manager": f"A step you may not see{rest}{FIX}",
-                                 "jo": f'After your "Look": A step you may not see{rest} A policy owner has been told and can try it again.'}
+                                 "jo": f'After your "Look": {HIDDEN}{rest} A policy owner has been told and can try it again.'}
 
 
 def managers(hub, *who):
@@ -200,22 +200,23 @@ def managers(hub, *who):
     hub.authz.delete([t for t in was if t[2].split(":")[1] not in who])
 
 
-def told(hub, run, act):
-    """The words of the notice for that group once ``act`` is done."""
+def told(hub, run, act, *who):
+    """The words of the notice for that group once ``act`` is done, as each of ``who`` reads it."""
+    managers(hub, *who)
     hub.db.items.delete({"run_id": run["id"], "kind": "notice"})
     act()
-    return notices(hub, run)["workshop-manager"]
+    assert hub.db.items.count({"run_id": run["id"], "kind": "notice", "role": "workshop-manager"}) == 1
+    return [notices(hub, run, m)["workshop-manager"] for m in who]
 
 
-def test_one_for_a_group_names_it_only_where_each_of_them_may_see_it(stopped):
+def test_one_for_a_group_names_it_to_each_of_them_who_may_see_it(stopped):
     hub, run = stopped
 
     def failing():
         hub.engine._failed(run, hub.workflow_of(run)[0].step("weigh"), ValueError("the scale is out"), 1)
-    managers(hub, "amara", "rana")
-    assert told(hub, run, failing).startswith("A step some of you may not see failed. Waiting on it: a step some of you may not see. Other")
-    managers(hub, "amara")
-    assert told(hub, run, failing).startswith(f"{TITLE} failed: the scale is out. Waiting on it: Check it; Move to Checking; Move to Done. Other")
+    amara, rana = told(hub, run, failing, "amara", "rana")
+    assert amara.startswith(f"{TITLE} failed: the scale is out. Waiting on it: Check it; Move to Checking; Move to Done. Other")
+    assert rana.startswith(f"A step you may not see failed. Waiting on it: {HIDDEN}. Other")
 
 
 def test_so_do_those_of_a_wait_that_failed_and_of_a_move_that_was_refused(stopped, monkeypatch):
@@ -234,12 +235,9 @@ def test_so_do_those_of_a_wait_that_failed_and_of_a_move_that_was_refused(stoppe
     def moving():
         row = hub.engine.run(run["id"])
         hub.engine._moves_due({**row, "steps": {**row["steps"], move.id: {"state": "done"}}}, wf, 1)
-    managers(hub, "rana")
-    assert told(hub, run, wait) == "A step you may not see failed"
-    assert told(hub, run, moving) == f"The record did not move to 'checking' at {HIDDEN}"
-    managers(hub, "amara")
-    assert told(hub, run, wait) == f"{TITLE} failed: no such day"
-    assert told(hub, run, moving) == f"{move.title}: the record did not move to 'checking': no such day"
+    assert told(hub, run, wait, "rana", "amara") == ["A step you may not see failed", f"{TITLE} failed: no such day"]
+    assert told(hub, run, moving, "rana", "amara") == ["A step you may not see: the record did not move to 'checking'",
+                                                       f"{move.title}: the record did not move to 'checking': no such day"]
 
 
 # ------------------------------------------------------------------------------------------------ a wait over several records

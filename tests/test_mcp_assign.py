@@ -5,6 +5,7 @@ import json
 import pytest
 
 import mcp_yard as y
+from conftest import notices_told
 from mcp_yard import call, ok, refused
 from nova import acting, mcp
 from nova.web.server import App
@@ -81,7 +82,7 @@ def test_whoever_is_given_it_from_a_chat_is_told_as_they_are_from_the_page(hub_i
         else:
             assert App(hub, dev=False).handle("POST", f"/records/{ref}/assign", _at(hub, "una", **{"content-type": "application/x-www-form-urlencoded"}), b"to=olive")[0] == 303
         key = hub.key_of(ref)
-        [notice] = [i for i in hub.db.items.find({"kind": "notice", "assignee": "olive"}) if key in json.dumps(i, default=str)]
+        [notice] = [i for i in notices_told(hub, {"kind": "notice", "assignee": "olive"}) if key in json.dumps(i, default=str)]
         told.append((notice["title"].replace(key, "KEY"), notice["priority"], notice["status"]))
     assert told[0] == told[1] and hub.member("una")["name"] in told[0][0]
 

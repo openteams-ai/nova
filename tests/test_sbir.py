@@ -25,7 +25,7 @@ import pytest
 import defs
 from builders import sbir as ob
 from builders.sbir import ORG, sbir_code, sbir_org
-from conftest import item_for, make_doc, prepared, private, private_to, quiet, snapshot_hub, stands
+from conftest import item_for, make_doc, notices_told, prepared, private, private_to, quiet, snapshot_hub, stands
 from dmslib import Wopi
 from sbir_people import install_with_people
 from nova import engine as engmod, keep, mcp_client, pack as packmod, remarks, schema, web_access, workflows
@@ -3781,7 +3781,7 @@ def test_the_clock_s_collection_fails_in_words_when_every_agency_is_retired_and_
     firm.engine._tick_failed("sbir.collect", str(e.value))                     # three in a row: the escalation role is told once
     for _ in range(2):
         firm.engine._tick_failed("sbir.collect", str(e.value))
-    assert [i for i in firm.db.items.find({"kind": "notice", "status": "open"}) if "sbir.collect" in str(i.get("title"))]
+    assert [i for i in notices_told(firm, {"kind": "notice", "status": "open"}) if "sbir.collect" in str(i.get("title"))]
 
 
 def test_an_agency_with_no_code_is_not_asked_by_its_full_name_and_the_batch_says_it_was_left_out(firm):

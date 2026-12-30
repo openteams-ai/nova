@@ -13,7 +13,7 @@ code (``parcels.not-held``, a pack's code, standing in here) and ship asks for a
 
 import pytest
 
-from conftest import M, item_for, give_workflow_to, set_access
+from conftest import M, item_for, give_workflow_to, set_access, notices_told
 from nova.hub import Invalid
 
 PARCEL = '''id = "Parcel"
@@ -305,7 +305,7 @@ def test_a_stuck_move_asks_the_policy_owner_for_the_missing_value_and_goes_on_wi
     assert now["steps"]["keep-tag"]["state"] == "done" and now["steps"][arrive]["state"] == "failed"
     assert _row(hub, ref)["status"] == "open"
     assert [f["label"] for f in hub.engine.missing_for_move(now, arrive)] == ["Tag"]
-    notices = [i["title"] for i in hub.db.items.find({"kind": "notice", "run_id": run["id"]})]
+    notices = [i["title"] for i in notices_told(hub, {"kind": "notice", "run_id": run["id"]})]
     assert notices and not any("run's page" in t for t in notices) and all("did not move" in t for t in notices)
     with pytest.raises(Invalid, match="fill in Tag"):
         hub.engine.retry(amara, run["id"], arrive, "filled in", {"tag": "  "})
@@ -424,7 +424,7 @@ def test_a_failed_automation_stops_the_edge_and_the_record_does_not_move(parcels
     said = hub.record_activity(M(hub, "amara"), ref)[-1]
     assert [(r["step"], r["state"]) for r in said["ran"]] == [("keep-tag", "done"), ("boom", "failed"),
                                                                 ("after-boom", "held")]
-    told = [i["title"] for i in hub.db.items.find({"kind": "notice", "run_id": run["id"]})]
+    told = [i["title"] for i in notices_told(hub, {"kind": "notice", "run_id": run["id"]})]
     assert told and all("The record did not move." in t for t in told)
 
 

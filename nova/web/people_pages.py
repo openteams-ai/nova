@@ -63,7 +63,7 @@ class PeoplePages:
                 more = True
                 break
             about = hub.run_title(me, run, reach)
-            rows.append(f'<li><a href="/items/{e(item["id"])}">{e(hub.engine.what(item))}</a>'
+            rows.append(f'<li><a href="/items/{e(item["id"])}">{e(hub.engine.what(hub.engine.item_told(me, item, reach)))}</a>'
                         f'{f" <span class=muted>{e(about)}</span>" if about else ""}</li>')
         body = f'<ul class="plain">{"".join(rows)}</ul>' if rows else '<p class="muted">No open work that you may see.</p>'
         note = f'<p class="muted">The {WORK_SHOWN} oldest are shown.</p>' if more else ""

@@ -24,7 +24,7 @@ Every follow and unfollow, and every change that told someone, is on the track (
 
 from __future__ import annotations
 
-from . import schema
+from . import notices, schema
 from .hub import Denied, NotFound
 from .store import utcnow
 from .workflows import acts_only_source
@@ -148,36 +148,35 @@ class Following:
             self.hub.track.append(actor, "follow.told", ref, cause=cause, data={"told": told})
         return items
 
-    def _named(self, ref: str) -> str:
+    def named(self, ref: str, rec: dict | None = None) -> str:
         """How a notice names the record: its key, else its type and id; never its title (a value people change). A definition's or a
-        module's by its id, which is what people know it by: its record's key is shown nowhere (``Hub.key_shown``)."""
+        module's by its id, which is what people know it by: its record's key is shown nowhere (``Hub.key_shown``). ``rec``: it, when read."""
         rtype, rid = ref.split("/", 1)
         rt = self.hub.record_type(rtype)
-        return (None if self.hub.definition_of(ref) or self.hub.module_at(ref) else self.hub.key_of(ref)) or f"{rt.label if rt else rtype} {rid}"
+        key = None if self.hub.definition_of(ref) or self.hub.module_at(ref) else ((rec or {}).get("meta") or {}).get("key") or self.hub.key_of(ref)
+        return key or f"{rt.label if rt else rtype} {rid}"
 
     def _tell(self, actor: dict, ref: str, m: dict, cause: int | None) -> str:
         from .engine import _item_doc, _new_id, home_run
-        hub, name = self.hub, self._named(ref)
+        hub = self.hub
         prior = self.db.items.find_one({"kind": "notice", "assignee": m["id"], "output.follows": ref,
                                         "status": {"$in": ["open", "claimed"]}})
         if prior:
             n = int(prior.get("repeats") or 1) + 1
-            self.db.items.set(prior["_id"], {"title": f"{name}: {changes_words(n)}", "repeats": n, "cause": cause,
-                                             "output": self._output(ref, name, n), "updated_at": utcnow()})
+            self.db.items.set(prior["_id"], {**self._says(ref, n), "repeats": n, "cause": cause, "output": {"follows": ref}, "updated_at": utcnow()})
             return prior["_id"]
-        run_id = home_run(hub, FOLLOW_WORKFLOW, title=f"A record you follow: {name}", started_by=actor.get("id") or "hub",
+        run_id = home_run(hub, FOLLOW_WORKFLOW, started_by=actor.get("id") or "hub",
                           cause=cause, record=ref, ctx={"follows": ref})
         item_id = _new_id("item")
         self.db.items.insert(_item_doc(
             hub, id=item_id, run_id=run_id, step_id="look", kind="notice", role=None, assignee=m["id"],
-            persons_only=1, status="open", cause=cause, title=f"{name}: {changes_words(1)}", repeats=1,
-            output=self._output(ref, name, 1)))
+            persons_only=1, status="open", cause=cause, repeats=1, output={"follows": ref}, **self._says(ref, 1)))
         return item_id
 
     @staticmethod
-    def _output(ref: str, name: str, n: int) -> dict:
-        return {"summary": f"{name} has {changes_words(n)} since you last looked. Open it to see what changed.",
-                "follows": ref}
+    def _says(ref: str, n: int) -> dict:
+        return notices.kept([notices.key(ref), f": {changes_words(n)}"],
+                            summary=[notices.key(ref), f" has {changes_words(n)} since you last looked. Open it to see what changed."])
 
 
 def following_of(hub) -> Following:

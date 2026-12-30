@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from nova import decimals, models, sources
 from nova.models import ModelGateway
-from tests.conftest import M, give_workflow_to
+from tests.conftest import M, give_workflow_to, notices_told
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, the test-only neutral organization, built once)
 
 AGENCY = '''id = "Agency"
@@ -203,7 +203,7 @@ def _mentioned(hub, who: str, visit) -> dict:
     from nova.mentions import mentions_of
     doc = mentions_of(hub)._send(hub.member("una"), f"Visit/{visit['id']}", hub.member(who), text="please look", anchor="",
                                  quote="", field="", cause=None)
-    return hub.db.items.get(doc["item"])
+    return hub.engine.item_told(hub.member(who), hub.db.items.get(doc["item"]))
 
 
 def test_a_notice_made_outside_a_request_names_a_record_to_the_member_who_may_read_it_and_hides_it_from_one_who_may_not(yard):  # noqa: F811
@@ -291,7 +291,7 @@ def test_what_an_action_stores_for_others_names_a_closed_record_to_no_one_but_a_
     assert said and all("Errand about a record you may not read" in b and SECRET not in b for b in said), said
     ran = [e for e in hub.db.events.find({"action": "action.ran"}) if (e.get("data") or {}).get("action") == "yard.say"]
     assert [e["data"]["output"]["summary"] for e in ran] == ["Looked at Errand about a record you may not read"]
-    told = hub.db.items.find({"assignee": "finn", "kind": "notice"})
+    told = notices_told(hub, {"assignee": "finn", "kind": "notice"}, who="finn")
     mentioned = [i["title"] for i in told if "mentioned" in i["title"]]
     assert mentioned and all(t.endswith(f"“Errand about {SECRET}”") for t in mentioned), mentioned  # for Finn, in his words
 

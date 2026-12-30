@@ -11,7 +11,7 @@ import shutil
 import defs
 import pytest
 
-from conftest import words_file, give_workflow_to, M, item_for, dms_org, make_doc as _make_doc, remove_module
+from conftest import words_file, give_workflow_to, M, item_for, dms_org, make_doc as _make_doc, remove_module, notices_told
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
 
@@ -329,7 +329,7 @@ def test_when_separation_of_duties_keeps_every_holder_out_a_policy_owner_is_told
     assert blocked and {m["id"] for m, _ in blocked} == {m["id"] for m in holders}
     ev = hub.db.events.find_one({"action": "item.blocked", "subject": f"item:{i}"})
     assert ev and {k["member"] for k in ev["data"]["kept_out"]} == {m["id"] for m in holders}
-    told = list(hub.db.items.find({"kind": "notice", "run_id": run["id"]}))
+    told = list(notices_told(hub, {"kind": "notice", "run_id": run["id"]}))
     assert any("Nobody may take" in (n.get("note") or n.get("title") or n.get("step_title") or str(n)) for n in told)
 
 

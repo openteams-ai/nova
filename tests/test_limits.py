@@ -6,7 +6,7 @@ import pytest
 
 import test_by_space as by_space
 from builders.org import build_dms
-from conftest import M, snapshot_onto
+from conftest import M, notices_told, snapshot_onto
 from dmstree import doc, folder, in_force, link, ref, release_document, revise_document, space
 from nova import acting, approved, limits, permission_lines, permissions, specifications
 from nova.access_edit import ACTIONS
@@ -503,7 +503,7 @@ def test_the_owner_opens_only_what_nobody_on_it_can(yard):
     assert set(got.people) == {"sam", "liam", "jo"} and at["top"] in sees(h, "jo") and at["top"] not in sees(h, "rana")
     e = h.db.events.find_one({"action": "limit.opened", "subject": at["top"]})
     assert (e["actor"], e["data"]["person"], e["data"]["why"], e["data"]["kind"]) == ("rana", "jo", "Sam and Liam left", SEE)
-    told = h.db.items.find_one({"kind": "notice", "assignee": "amara", "cause": e["seq"]})
+    told = next(iter(notices_told(h, {"kind": "notice", "assignee": "amara", "cause": e["seq"]})), None)
     assert h.key_of(at["top"]) in told["output"]["summary"] and "Zephyr" not in json.dumps(told, default=str)
     with pytest.raises(Denied):   # it is not stuck any more
         h.open_limit(owner, at["top"], SEE, "rana", "Me too")

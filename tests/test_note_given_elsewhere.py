@@ -7,7 +7,7 @@ from collections import Counter
 
 import pytest
 
-from conftest import M, item_for, off_the_list, private, tree_org
+from conftest import M, item_for, notices_told, off_the_list, private, tree_org
 from dmstree import decide, doc, folder, open_run, package, pdf, ref, space, take_off_gate
 from nova import mcp, views
 from nova import views as viewmod
@@ -60,6 +60,10 @@ def notice_of(h, d: str, who: str) -> dict:
     return h.engine.item(row["_id"])
 
 
+def words(h, item: dict, who: str) -> str:
+    return h.engine.item_given(M(h, who), item)["title"]
+
+
 def in_a_view(h, me: dict) -> list[dict]:
     return views.rows_for(h, me, viewmod.widget({"kind": "table", "source": "items", "where": "row.kind != 'hold'"}, 0)[0])[0]
 
@@ -91,7 +95,7 @@ def test_who_may_open_the_package_is_told_its_note_with_the_work_and_in_the_noti
     h = dms
     _, d = returned(h, space(h, "Plain"))
     work, told = work_on(h, d), notice_of(h, d, "noor")
-    assert (work["assignee"], work["note"], told["title"]) == ("noor", f"Note from Amara Okafor: {WHY}", WHOLE)
+    assert (work["assignee"], work["note"], words(h, told, "noor")) == ("noor", f"Note from Amara Okafor: {WHY}", WHOLE)
     said = everywhere(h, "noor", d, work["id"], told["id"])
     ways = set(found(said, WHY))
     assert {"/", "/board", "/api/inbox", "/api/queue", "list_inbox", "a view", "how", f"/records/{d}", f"/items/{told['id']}",
@@ -103,7 +107,7 @@ def test_where_a_specification_keeps_packages_to_some_the_others_are_told_only_t
     p, d = returned(h, shut_by_specification(h))
     assert h.may_know_of(M(h, "noor"), d) and not h.may_know_of(M(h, "noor"), p)
     work, told = work_on(h, d), notice_of(h, d, "noor")
-    assert told["title"] == PLAIN                                              # so nobody wrote it down for them either
+    assert words(h, told, "noor") == PLAIN
     for who, theirs in (("noor", (work["id"], told["id"])), ("sam", (work["id"],))):   # whose work it is, and one who may only see it
         said = everywhere(h, who, d, *theirs)
         assert found(said, WHY, "Amara", h.key_of(p), "Quarry purchase") == {}, who
@@ -135,8 +139,8 @@ def test_a_notice_kept_from_before_is_told_as_the_reader_may_know_now(dms, monke
     with monkeypatch.context() as now:
         off_the_list(h, now, PACKAGES, "noor")
         assert found(everywhere(h, "noor", d, work["id"], told["id"]), *GIVEN) == {}
-        assert h.engine.item_given(M(h, "noor"), told)["title"] == PLAIN
-    assert WHOLE in everywhere(h, "noor", d, told["id"])[mine] and h.db.items.get(told["id"])["title"] == WHOLE
+        assert words(h, told, "noor") == PLAIN
+    assert WHOLE in everywhere(h, "noor", d, told["id"])[mine] and words(h, told, "noor") == WHOLE
 
 
 @pytest.mark.parametrize("stored, says", [
@@ -147,11 +151,10 @@ def test_a_notice_kept_with_the_note_in_its_words_says_it_to_no_one_who_may_not_
     h = dms
     _, d = returned(h, shut_by_specification(h))
     told = notice_of(h, d, "noor")["id"]
-    h.db.items.set(told, stored)
+    h.db.items.set(told, {"says": None, **stored})
     said = everywhere(h, "noor", d, told)
     assert found(said, WHY, "Amara") == {}
-    assert h.engine.item_given(M(h, "noor"), h.engine.item(told))["title"] == says
-    assert h.engine.item_given(M(h, "amara"), h.engine.item(told))["title"] == stored["title"]
+    assert (words(h, h.engine.item(told), "noor"), words(h, h.engine.item(told), "amara")) == (says, stored["title"])
 
 
 def test_what_was_said_on_the_document_itself_goes_with_its_work_as_ever(dms, monkeypatch):
@@ -187,7 +190,7 @@ def test_who_is_off_the_list_of_a_type_does_not_read_the_note_on_its_work_unless
     note = f"Note from Amara Okafor: {WHY}"
     work = passed_to(h, p, None)
     off_the_list(h, monkeypatch, PACKAGES, "sam", "noor")
-    told, = h.db.items.find({"kind": "notice", "assignee": "rana", "run_id": work["run_id"], "hands": True})
+    told, = notices_told(h, {"kind": "notice", "assignee": "rana", "run_id": work["run_id"], "hands": True})
     given = lambda who, item: h.engine.item_given(M(h, who), item)  # noqa: E731
     assert work["note"] == note and "document-author" in M(h, "sam")["roles"]
     for who in ("sam", "noor"):
@@ -207,7 +210,7 @@ def test_once_given_back_the_work_and_its_notice_say_no_more_what_came_with_it(d
     p, _ = returned(h, space(h, "Plain"), "rana")
     off_the_list(h, monkeypatch, PACKAGES, "sam")
     work = passed_to(h, p, "sam")
-    row, = h.db.items.find({"kind": "notice", "assignee": "rana", "run_id": work["run_id"], "hands": True})
+    row, = notices_told(h, {"kind": "notice", "assignee": "rana", "run_id": work["run_id"], "hands": True})
     h.db.items.set(row["_id"], {"assignee": "sam"})
     told = lambda: h.engine.item_given(M(h, "sam"), h.engine.item(row["_id"]))["title"]  # noqa: E731
     assert WHY in told() and "Amara Okafor gave you" in told()

@@ -245,7 +245,7 @@ class RecordHead:
             out.append({"verb": "take-over", "label": label, "href": f"/items/{e(iid)}/take-over{q}"})
         if item["status"] == "claimed" and eng.eligibility(me, item)[0]:  # theirs: given back once taken (``Engine.release``)
             out.append({"verb": "release", "label": "Give it back…", "href": f"/items/{e(iid)}/release{q}"})
-        return [{**x, "step": iid, "title": eng.what(item)} for x in out]
+        return [{**x, "step": iid, "title": eng.what(eng.item_told(me, item))} for x in out]
 
     def page_hand_on(self, req, iid, verb, *, kept: dict | None = None, error=None):
         """The dialog that hands a piece of work on: to a named person, or back to the queue. It posts where its address is."""
@@ -261,7 +261,7 @@ class RecordHead:
                          "this work is not yours to give to someone else")
         hidden = (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") + self.drawn_for(item)
         cancel = back or f"/items/{iid}"
-        said = eng.what(item)
+        said = eng.what(eng.item_told(me, item))
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}</div>' if error is not None else "")
         off = f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a>'
         if verb == "release":

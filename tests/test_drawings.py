@@ -7,7 +7,7 @@ from contextlib import nullcontext
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import acting, drawings, schema
 from nova.drawings import APPROVED, DRAWING_TYPE
 from nova.hub import Denied, Invalid
@@ -251,7 +251,7 @@ def test_the_owner_may_approve_their_own_alone_with_a_reason_and_it_says_so(wall
 
 # ------------------------------------------------------------------------------------------------ told, and waiting
 def _notices(hub, who):
-    return [i for i in hub.db.items.find({"assignee": who, "kind": "notice"}) if "to approve" in i["title"]]
+    return [i for i in notices_told(hub, {"assignee": who, "kind": "notice"}) if "to approve" in i["title"]]
 
 
 def test_policy_owners_are_told_and_it_waits_among_the_approvals_until_it_is_decided(wall):

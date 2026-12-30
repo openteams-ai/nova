@@ -6,7 +6,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from conftest import M
+from conftest import M, notices_told
 from gates_yard import FIELDS, a_task, a_yard, job_flow, job_type
 from test_gates_asked import do, facts, stored, to_checking, use
 
@@ -442,7 +442,7 @@ def test_a_step_for_nobody_is_not_left_waiting_unseen(hub, why):
     else:
         off(hub, "bo")
     a_yard_job(hub)
-    told = [n["title"] for n in hub.db.items.find({"kind": "notice"})]
+    told = [n["title"] for n in notices_told(hub, {"kind": "notice"})]
     assert any(why in t and "is waiting" in t for t in told), told
 
 

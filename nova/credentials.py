@@ -17,7 +17,7 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from . import clock
+from . import clock, notices
 from .db import utcnow
 from .integrations import gateway
 from .workflows import acts_only_source
@@ -401,10 +401,10 @@ class CredentialsMixin:
 
     def _ask_for_code(self, actor: dict, target: dict) -> dict:
         """The proposal a second policy owner approves before the code for ``target`` works."""
-        who, name = actor.get("name") or actor["id"], target["name"]
-        return self._policy_propose(actor, CODE, target["id"], {"member": target["id"]}, "", f"A setup code for {name} waits for your approval",
-                                    f"{who} asked for a code that sets {name}'s passphrase. A second policy owner approves it, or declines it, on "
-                                    f"{name}'s page in the team.", f"/team/{target['id']}", exclude={target["id"]})
+        name = notices.who(target)
+        return self._policy_propose(actor, CODE, target["id"], {"member": target["id"]}, "", ["A setup code for ", name, " waits for your approval"],
+                                    [notices.who(actor), " asked for a code that sets ", name, "'s passphrase. A second policy owner approves it, or "
+                                     "declines it, on ", name, "'s page in the team."], f"/team/{target['id']}", exclude={target["id"]})
 
     def _code_words(self, row: dict) -> dict:
         """``policy_words`` of a code that waits."""
@@ -441,28 +441,27 @@ class CredentialsMixin:
         """A notice to the member that a setup code for their account was given: by whom and when (``given``), and by whom it was
         ``approved`` (``at``). Whoever holds it can set their passphrase and sign in as them, and it ends their sessions once used. ``waits``:
         it was asked for and does nothing yet; that notice goes when it is decided."""
-        who = THE_SERVER if actor.get("kind") == "installer" else actor.get("name") or actor["id"]
+        who, begins = (THE_SERVER, _sentence(THE_SERVER)) if actor.get("kind") == "installer" else [notices.who(actor)] * 2
         if waits:
-            title = f"A setup code for your account was asked for by {who}"
-            said = (f"{_sentence(who)} asked for a code that sets your passphrase, on {self._day_and_time(given)}. It does nothing until a second "
-                    f"policy owner approves it.")
+            title = ["A setup code for your account was asked for by ", who]
+            said = [begins, f" asked for a code that sets your passphrase, on {self._day_and_time(given)}. It does nothing until a second "
+                    "policy owner approves it."]
         else:
-            title = f"A setup code for your account was given by {who}"
-            said = f"{_sentence(who)} gave a code that sets your passphrase, on {self._day_and_time(given)}"
-            if approved:
-                said += (", and approved it alone" if approved["id"] == actor["id"] else f"; {approved.get('name') or approved['id']} approved it") + \
-                    f", on {self._day_and_time(at)}"
-            said += ". Whoever uses it sets your passphrase and can sign in as you; your other sessions end when it is used."
+            title = ["A setup code for your account was given by ", who]
+            by = [] if not approved else [", and approved it alone"] if approved["id"] == actor["id"] else ["; ", notices.who(approved), " approved it"]
+            said = [begins, f" gave a code that sets your passphrase, on {self._day_and_time(given)}", *by, f", on {self._day_and_time(at)}" if approved else "",
+                    ". Whoever uses it sets your passphrase and can sign in as you; your other sessions end when it is used."]
         return self._account_notice(
-            actor, target, cause, title, f"{said} If you did not ask for it, tell a policy owner now.",
+            actor, target, cause, title, [*said, " If you did not ask for it, tell a policy owner now."],
             {"issued_by": actor["id"], **({"approved_by": approved["id"]} if approved else {}), **({"waits": f"policy:{CODE}:{target['id']}"} if waits else {})},
             "setup code asked for" if waits else "setup code issued", run_title="A setup code for your account", ctx={"setup_issued": cause})
 
     def account_notices(self, mid: str) -> list[dict]:
-        """What a member has not yet said they read of what was done to their account, the newest first: their next sign-in opens it."""
+        """What a member has not yet said they read of what was done to their account, the newest first and as they read it: their next sign-in
+        opens it."""
         rows = self.db.items.find({"assignee": mid, "kind": "notice", "status": {"$in": ["open", "claimed"]}}, sort=[("n", -1)])
         ours = {r["id"] for r in self.db.runs.find({"_id": {"$in": [i["run_id"] for i in rows]}, "workflow_id": ACCOUNT_WORKFLOW}, fields=["id"])}
-        return [i for i in rows if i["run_id"] in ours]
+        return [self.engine.item_told(self.member(mid), i) for i in rows if i["run_id"] in ours]
 
     def codes_given(self, mid: str, limit: int = 10) -> list[dict]:
         """The setup codes given for a member's account, the newest first: by whom, when, who approved each and what became of it."""
@@ -474,7 +473,7 @@ class CredentialsMixin:
         except clock.ZoneError:
             return f"{stamp[:16].replace('T', ' at ')} UTC"
 
-    def _account_notice(self, actor: dict, target: dict, cause: int, title: str, summary: str, data: dict,
+    def _account_notice(self, actor: dict, target: dict, cause: int, title, summary, data: dict,
                         what: str, run_title: str = "About your account", ctx: dict | None = None) -> str:
         """An urgent notice, on the member's own work, about their account (a setup code issued, a lockout)."""
         from .engine import _item_doc, _new_id, home_run
@@ -483,8 +482,8 @@ class CredentialsMixin:
                           ctx=ctx or {"account": cause})
         self.db.items.insert(_item_doc(
             self, id=item_id, run_id=run_id, step_id="look", kind="notice", role=None, assignee=target["id"],
-            persons_only=1, status="open", cause=cause, priority="urgent", title=title,
-            output={"summary": summary, "member": target["id"], **data}))
+            persons_only=1, status="open", cause=cause, priority="urgent",
+            output={"member": target["id"], **data}, **notices.kept(title, summary=summary)))
         self.track.append(actor, "credential.member_told", f"member:{target['id']}", cause=cause,
                           data={"item": item_id, "what": what})
         return item_id

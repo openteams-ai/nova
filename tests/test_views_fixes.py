@@ -10,6 +10,7 @@ import re
 
 import pytest
 
+from conftest import notices_told
 from nova import blocks as blockmod
 from nova import engine as engmod
 from nova import views as viewmod
@@ -141,7 +142,7 @@ def test_a_workflow_tells_members_and_a_role_in_the_app(yard):  # noqa: F811
     out = send(hub.engine, run, None, {"to": ["role:shipwright", "member:mel", "bo", "yard-agent"],
                                        "text": "The estimate was agreed", "link": f"Job/{ids['Job']}"}, mel)
     assert out["told"] == ["Bo Zwicker", "Mel Tanner"]
-    rows = hub.db.items.find({"run_id": run["id"], "kind": "notice", "title": "The estimate was agreed"})
+    rows = notices_told(hub, {"run_id": run["id"], "kind": "notice", "title": "The estimate was agreed"})
     assert sorted(r["assignee"] for r in rows) == ["bo", "mel"]
     assert all(r["status"] == "open" and r["output"]["visit"] == f"Job/{ids['Job']}" for r in rows)
     with pytest.raises(ValueError, match="no one to tell"):
@@ -158,7 +159,7 @@ def test_a_notice_to_a_role_nobody_on_duty_holds_goes_to_the_next_in_line(yard):
     out = engmod.CORE_ACTIONS["notice.send"](hub.engine, run, None, {"to": "role:online-desk", "text": "Look at this"},
                                              hub.member("mel"))
     assert out["told"] == [] and "next in line" in out["summary"]
-    assert hub.db.items.exists({"run_id": run["id"], "kind": "notice", "title": "Look at this"})
+    assert notices_told(hub, {"run_id": run["id"], "title": "Look at this"})
 
 
 # ------------------------------------------------------------------------------------------ prompt blocks

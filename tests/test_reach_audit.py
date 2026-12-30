@@ -142,6 +142,8 @@ FUNCTIONS = {
                                            "who has it and which agent writes, and hand back no field of it",
     ("nova/given.py", "changed"): "who has a record now and whether its work is finished; the one person told of it may read it (Following.may_read, asked "
                                   "first), and only their id comes back",
+    ("nova/notices.py", "_record"): "a record's name in a notice, after ``shut`` (reach and the View list) has said that its reader may open it; "
+                                    "``Hub.short_title``, read as them, leaves out what a directive withholds",
     ("nova/shown.py", "_who"): "who has the record now, one of the people a screen may be asked of: each of them is asked first whether they may "
                                "edit the record (``why_not``, by reach and access); only a member comes back",
     ("nova/shown.py", "_ask"): "which screen of the record's type has the name and whom the record is about, to ask the one person ``_who`` found; "

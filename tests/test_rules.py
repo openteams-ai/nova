@@ -13,7 +13,7 @@ from bson import json_util
 import defs
 
 import station
-from conftest import M, may_sponsor, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, dms_org, visit_run, a_document_space, remove_module
+from conftest import M, may_sponsor, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, dms_org, visit_run, a_document_space, remove_module, notices_told
 from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -3102,7 +3102,7 @@ def test_work_for_a_role_nobody_on_duty_holds_is_raised_with_someone(hub):
     hub.engine.run(run["id"])
     ev = hub.db.events.find_one({"action": "item.unstaffed"}, sort=[("seq", -1)])
     assert ev and ev["data"]["role"] == "workshop-assistant"
-    notes = hub.db.items.find({"kind": "notice", "title": {"$regex": "nobody on duty"}})
+    notes = notices_told(hub, {"kind": "notice", "title": {"$regex": "nobody on duty"}})
     assert notes and all(n["role"] == "workshop-technician" or n["assignee"] for n in notes)
 
 
@@ -3268,7 +3268,7 @@ def test_when_someone_leaves_their_work_and_their_agents_approvals_are_not_stran
     out = hub.set_status(M(hub, "rana"), "amara", "disabled", "left the organization", stop="all")
     assert set(only_agents) <= set(out["roles_left_empty"])
     assert task in out["released"]
-    notes = hub.db.items.find({"kind": "notice", "status": "open", "title": {"$regex": "^Back in the queue"}})
+    notes = notices_told(hub, {"kind": "notice", "status": "open", "title": {"$regex": "^Back in the queue"}})
     assert any("My knee" not in n["title"] and n["run_id"] == other["id"] for n in notes)
     moved = hub.engine.item(hold)
     assert moved["assignee"] != "amara"
@@ -3291,7 +3291,7 @@ def test_an_overdue_item_whose_escalation_role_is_empty_reaches_someone(hub):
     assert not hub.active_holders("workshop-technician", persons_only=True)
     hub.db.items.set(iid, {"due_at": "2000-01-01T00:00:00Z"})
     hub.engine.tick(clock.real() + timedelta(minutes=1))
-    notes = hub.db.items.find({"kind": "notice", "title": {"$regex": "^Overdue"}, "run_id": run["id"]})
+    notes = notices_told(hub, {"kind": "notice", "title": {"$regex": "^Overdue"}, "run_id": run["id"]})
     assert notes and all(n["role"] == "workshop-manager" for n in notes)
 
 
@@ -3339,7 +3339,7 @@ def test_overdue_work_keeps_escalating_past_whoever_is_late_and_can_be_taken_ove
     assert iid in hub.engine.tick(now)["overdue"]
     assert iid not in hub.engine.tick(now)["overdue"]              # not again before its time allowed has passed
     assert iid in hub.engine.tick(now + timedelta(hours=1, minutes=1))["overdue"]
-    notes = hub.db.items.find({"kind": "notice", "run_id": run["id"], "title": {"$regex": "^(Overdue|Still)"}})
+    notes = notices_told(hub, {"kind": "notice", "run_id": run["id"], "title": {"$regex": "^(Overdue|Still)"}})
     assert len(notes) >= 2 and all(n["assignee"] != "noor" for n in notes)
     assert any(n["role"] == "workshop-technician" for n in notes) and any(n["assignee"] == "rana" for n in notes)
     assert hub.engine.item(iid)["escalated"] == 2
@@ -3373,7 +3373,7 @@ def test_work_assigned_to_someone_away_can_be_moved_to_another_who_can_do_it(hub
     out = hub.engine.take_over(M(hub, "rana"), iid, "Noor is on holiday", to="assistant-kim")
     assert out["assignee"] == "assistant-kim" and out["status"] == "open"
     assert hub.engine.eligibility(M(hub, "assistant-kim"), out)[0]
-    told = hub.db.items.find_one({"kind": "notice", "assignee": "noor", "run_id": run["id"]}, sort="n")
+    told = next(iter(notices_told(hub, {"kind": "notice", "assignee": "noor", "run_id": run["id"]}, sort="n")), None)
     assert told and "Noor is on holiday" in told["title"]
     # overdue and assigned (never claimed): the notice says "you may take it over", and it can be
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
@@ -3995,7 +3995,7 @@ def test_a_failed_step_holds_only_what_waits_on_it_and_the_signer_hears(hub):
     assert st["follow-up-now"]["state"] in ("done", "failed") and "call-customer-filed" not in \
         hub.workflow("workshop-reading-review")[0].step("follow-up-now").after
     assert hub.engine.run(run["id"])["status"] == "running"                # nor is the run done with a step failed
-    told = hub.db.items.find({"kind": "notice", "assignee": "amara", "run_id": run["id"],
+    told = notices_told(hub, {"kind": "notice", "assignee": "amara", "run_id": run["id"],
                               "title": {"$regex": "failed"}}, sort="n")
     assert told and told[0]["priority"] == "urgent" and "Other steps go on" in told[0]["title"]
 
@@ -4277,7 +4277,7 @@ def test_a_page_still_queued_past_its_deadline_is_escalated_and_given_to_a_perso
     assert hub.outbox_tick(now + timedelta(minutes=3)) == []  # not late yet
     assert hub.outbox_tick(now + timedelta(minutes=6)) == [msg["id"]]
     assert hub.outbox_tick(now + timedelta(minutes=60)) == []  # escalated once
-    notes = hub.db.items.find({"kind": "notice", "run_id": run["id"], "output": {"about": f"outbox:{msg['id']}"}}, sort="n")
+    notes = notices_told(hub, {"kind": "notice", "run_id": run["id"], "output": {"about": f"outbox:{msg['id']}"}}, sort="n")
     phone = [n for n in notes if n["title"].startswith("Phone the technician")]
     assert phone and phone[0]["role"] == "workshop-assistant" and phone[0]["priority"] == "urgent"
     assert any(n["role"] == hub.organization["escalation_role"] for n in notes)  # and the manager hears
@@ -4304,8 +4304,8 @@ def test_a_failed_delivery_is_given_to_a_person_and_its_reason_is_hidden_from_wh
     hub.outbox_failed(pager, msg["id"], "pager network down")
     row = hub.db.outbox.get(msg["id"])
     assert row["status"] == "failed" and row["note"] == "pager network down"
-    assert hub.db.items.exists({"kind": "notice", "role": "workshop-assistant", "status": "open",
-                                "title": {"$regex": "^Phone the technician"}, "output": {"about": f"outbox:{msg['id']}"}})
+    (told,) = notices_told(hub, {"role": "workshop-assistant", "status": "open", "title": {"$regex": "^Phone the technician"}})
+    assert told["output"] == {"about": f"outbox:{msg['id']}"}
     ev = next(e for e in hub.track.list(run_id=run["id"], limit=500) if e["action"] == "outbox.failed")
     assert Viewer(hub, M(hub, "noor")).event(ev)["data"]["reason"] == "pager network down"
     hidden = Viewer(hub, M(hub, "jo")).event(ev)["data"]
@@ -5049,7 +5049,7 @@ def _late_technician_item(hub):
 
 
 def _open_overdue_notices(hub, run):
-    return hub.db.items.find({"kind": "notice", "run_id": run["id"], "title": {"$regex": "^(Overdue|Still)"},
+    return notices_told(hub, {"kind": "notice", "run_id": run["id"], "title": {"$regex": "^(Overdue|Still)"},
                               "status": {"$in": ["open", "claimed"]}})
 
 
@@ -5114,7 +5114,7 @@ def test_unclaimed_overdue_work_reaches_its_escalate_to_role_even_someone_who_al
     iid = item_for(hub, run, "technician")
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
     assert iid in hub.engine.tick(clock.real())["overdue"]
-    notes = hub.db.items.find({"kind": "notice", "run_id": run["id"], "title": {"$regex": "^Overdue"}})
+    notes = notices_told(hub, {"kind": "notice", "run_id": run["id"], "title": {"$regex": "^Overdue"}})
     reached = {n.get("role") for n in notes} | {n.get("assignee") for n in notes}
     assert "workshop-technician" in reached or "amara" in reached, notes
 
@@ -6406,7 +6406,7 @@ def test_breaking_the_glass_needs_the_grant_and_a_reason_and_the_privacy_officer
     assert ev["action"] == "record.viewed" and ev["data"]["how"] == "override" and ev["actor"] == "noor"
     # reviewed by the privacy officer (who records directives), never by a technician the directive excludes (the
     # workshop director, here): the reason is on the notice, not in its title
-    reviews = hub.db.items.find({"run_id": got["run"], "kind": "notice"})
+    reviews = notices_told(hub, {"run_id": got["run"], "kind": "notice"})
     assert {r["assignee"] for r in reviews} == {"rana"} and set(got["told"]) == {"rana"}
     review = reviews[0]
     assert review["priority"] == "urgent" and "Customer collapsed" not in review["title"]
@@ -6904,7 +6904,7 @@ def test_an_emergency_access_nobody_may_fully_review_is_still_reviewed(hub):
     where = f"Visit/{enc[0]['id']}" if enc else ref
     got = hub.break_glass(M(hub, "noor"), where, "Collapsed in the waiting room, need her last visit")
     assert got["told"] and "noor" not in got["told"]
-    notes = hub.db.items.find({"run_id": got["run"], "kind": "notice"})
+    notes = notices_told(hub, {"run_id": got["run"], "kind": "notice"})
     assert notes and all("Collapsed" not in json.dumps(n["output"]) for n in notes)
 
 
@@ -7066,7 +7066,7 @@ def test_an_emergency_access_notice_says_what_happened_in_words_and_its_reason_r
     ref, obs = _ellen_and_her_result(hub)
     _lockbox(hub, ref, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/liam"}])
     got = hub.break_glass(M(hub, "noor"), obs, "Collapsed in the waiting room; need her results now")
-    notes = hub.db.items.find({"run_id": got["run"], "kind": "notice"})
+    notes = notices_told(hub, {"run_id": got["run"], "kind": "notice"})
     assert notes
     for n in notes:
         out = n["output"]
@@ -7078,7 +7078,7 @@ def test_an_emergency_access_notice_says_what_happened_in_words_and_its_reason_r
 def test_a_member_is_told_at_once_when_a_setup_code_is_issued_for_them(hub):
     hub.add_member(M(hub, "rana"), {"id": "temp", "name": "Tess Temp", "roles": []})
     hub.issue_setup_code(M(hub, "rana"), "temp")
-    told = [i for i in hub.db.items.find({"assignee": "temp", "kind": "notice"}) if "setup code" in i["title"]]
+    told = [i for i in notices_told(hub, {"assignee": "temp", "kind": "notice"}) if "setup code" in i["title"]]
     assert told and told[0]["priority"] == "urgent" and told[0]["output"]["issued_by"] == "rana"
 
 
@@ -7268,7 +7268,7 @@ def test_the_visit_note_says_author_for_its_editor_and_reviewed_for_anyone_else(
 
 
 def _notices_for(hub, mid):
-    return list(hub.db.items.find({"kind": "notice", "assignee": mid}))
+    return notices_told(hub, {"kind": "notice", "assignee": mid}, who=mid)
 
 
 def test_a_change_waiting_for_a_second_policy_owner_tells_those_who_may_approve_it(hub):
@@ -9639,7 +9639,7 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
     taken = hub.engine.take_over(liam, note["_id"])      # from the notice: the work, not the notice
     assert taken["id"] == iid and taken["claimed_by"] == "liam"
     assert hub.engine.item(note["_id"])["status"] == "done"
-    told = hub.db.items.find_one({"kind": "notice", "assignee": "noor", "run_id": run["id"]}, sort=[("n", -1)])
+    told = next(iter(notices_told(hub, {"kind": "notice", "assignee": "noor", "run_id": run["id"]}, sort=[("n", -1)])), None)
     assert told and "Liam" in told["title"]
     # back on the assistants' queue, overdue: the technician claims it outright; an agent never does
     hub.engine.release(liam, iid, "")
@@ -9658,7 +9658,7 @@ def test_repeated_escalations_of_one_item_are_one_notice_row_with_a_count(hub):
     now = clock.real()
     for hours in (0, 2, 4):
         assert iid in hub.engine.tick(now + timedelta(hours=hours))["overdue"]
-    rows = hub.db.items.find({"kind": "notice", "escalates": iid, "role": "workshop-technician"})
+    rows = notices_told(hub, {"kind": "notice", "escalates": iid, "role": "workshop-technician"})
     assert len(rows) == 1 and rows[0]["repeats"] == 3 and rows[0]["title"].startswith("Still not done (3)")
     hub.engine.acknowledge(M(hub, "liam"), rows[0]["_id"])   # acknowledged, the next one is a new row
     hub.engine.tick(now + timedelta(hours=6))
@@ -13820,7 +13820,7 @@ def test_an_edge_automation_that_fails_lands_the_record_where_on_fail_says_and_t
     assert steps["file"]["state"] == "failed" and steps["file"].get("failed_over")
     assert steps["stamp"]["state"] == "skipped" and steps["send--to"]["state"] == "skipped"
     assert hub.records.read("Memo", memo["id"])["status"] == "unsent" and not hub.records.read("Memo", memo["id"]).get("filed")
-    told = [i["title"] + " " + json.dumps(i.get("output") or {}) for i in hub.db.items.find(
+    told = [i["title"] + " " + json.dumps(i.get("output") or {}) for i in notices_told(hub,
         {"run_id": run["id"], "kind": "notice"})]
     assert told and any("goes to “Not sent” instead; the step is not tried again" in t for t in told), told
     assert not any("retry" in t for t in told)

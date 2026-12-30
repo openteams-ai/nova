@@ -22,6 +22,7 @@ Mixed into Hub."""
 
 from __future__ import annotations
 
+from . import notices
 from .groups import SPONSORS
 
 KEY = "sign_in_groups"
@@ -191,10 +192,10 @@ class SignInGroupsMixin:
                     seq = self.track.append(HUB, "member.sign_in_group_kept", f"member:{now['id']}",
                                             data={"kept": sorted(kept), "sign_in_groups": seen, "why": "; ".join(why)})
                     if own and SPONSORS not in (was.get("kept") or []):
-                        self._tell_approvers(HUB, seq, set(), f"{now['name']} still sponsors {len(own)} agent{'s' if len(own) > 1 else ''} or "
-                                             f"service{'s' if len(own) > 1 else ''}", f"Where they sign in, {now['name']} is no longer in a group that "
+                        self._tell_approvers(HUB, seq, set(), [notices.who(now), f" still sponsors {len(own)} agent{'s' if len(own) > 1 else ''} or "
+                                             f"service{'s' if len(own) > 1 else ''}"], ["Where they sign in, ", notices.who(now), " is no longer in a group that "
                                              f"gives {self._role_name(SPONSORS)}. They stay in it here while they sponsor "
-                                             f"{', '.join(d['name'] for d in own)}: give each a new sponsor, or switch it off, on its own page.",
+                                             f"{', '.join(d['name'] for d in own)}: give each a new sponsor, or switch it off, on its own page."],
                                              f"/team/{now['id']}", to=self.member_admins())
         try:
             settle(False)

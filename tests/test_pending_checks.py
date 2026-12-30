@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import notices_told
 from nova import remarks
 from nova.pack import parse_skill
 from nova.workflows import DefinitionError
@@ -154,7 +155,7 @@ def test_the_structure_page_says_a_change_waits_and_a_new_one_goes_on_top_of_it(
 
 # ---------------------------------------------------------------------------------------------- told on their work
 def _notices(hub, who):
-    return hub.db.items.find({"kind": "notice", "assignee": who, "output.waits": {"$regex": "^(type|view|skill|workflow):"}})
+    return notices_told(hub, {"kind": "notice", "assignee": who, "output.waits": {"$regex": "^(type|view|skill|workflow):"}}, who=who)
 
 
 def test_a_proposed_type_is_a_notice_on_the_other_policy_owners_work_until_it_is_decided(yard):  # noqa: F811

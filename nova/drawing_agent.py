@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import acting, data_request, drawings, listing, pictures, remarks, schema, views_access
+from . import acting, data_request, drawings, listing, notices, pictures, remarks, schema, views_access
 from .data_request import EVERYWHERE, HERE, RequestError
 from .store import utcnow
 from .workflows import acts_only_source
@@ -244,7 +244,7 @@ def ask(hub, member: dict, at: str, words: str = "", *, after: str | None = None
         run_id = home_run(hub, WORKFLOW, title="A picture to draw", started_by=member["id"], cause=seq, ctx={"picture": {
             "at": at, "agent": agent["id"], "words": said, "before": before, "failed": failed, "item": item_id}})
         hub.db.items.insert(_item_doc(hub, id=item_id, run_id=run_id, step_id="draw", kind="notice", assignee=agent["id"], cause=seq,
-                                      title="A picture to draw", output={"drawing_for": member["id"]}))
+                                      output={"drawing_for": member["id"]}, **notices.kept("A picture to draw")))
     hub.wake_agents()
     return run_id
 

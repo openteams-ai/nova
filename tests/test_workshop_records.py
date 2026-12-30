@@ -7,7 +7,7 @@ import pytest
 
 from nova import clock
 from nova.hub import Denied, Invalid
-from tests.conftest import M, item_for, quiet, run_all_local, run_of
+from tests.conftest import M, item_for, notices_told, quiet, run_all_local, run_of
 from tests.workshop_shapes import LAB, _pat  # noqa: F401  (also imported from here by other files, until they move)
 
 
@@ -368,7 +368,8 @@ def test_a_result_in_review_is_its_own_work_and_a_visit_booked_from_it_names_it(
     assert rt.state_label("received") == "In review"
     title = hub.run_title(M(hub, "amara"), hub.engine.run(run["id"]))
     assert title.startswith(f"Reading {LAB['test']} 131") and "MacLeod" in title and "review" not in title
-    assert hub.run_title(M(hub, "scheduling-agent"), hub.engine.run(run["id"])).startswith("Reading · ")  # no value
+    theirs = hub.run_title(M(hub, "scheduling-agent"), hub.engine.run(run["id"]))   # no reading: the workflow, and the customer it may read
+    assert theirs.startswith("Reading review: Ellen MacLeod") and "131" not in theirs
     run, ref = _flagged_review(hub, "book-visit")
     (visit,) = [v for v in hub.records.search("Visit", limit=None)
                 if (v.get("reasonReference") or [{}])[0].get("reference") == ref]
@@ -428,7 +429,7 @@ def test_a_late_critical_review_reaches_the_medical_director_by_name_and_a_chase
     assert iid in hub.engine.tick(now)["overdue"]
 
     def notes():
-        return hub.db.items.find({"kind": "notice", "run_id": run["id"], "escalates": iid})
+        return notices_told(hub, {"kind": "notice", "run_id": run["id"], "escalates": iid})
     first = notes()
     assert {(n["assignee"], n["role"]) for n in first} >= {("amara", None)}
     assert any(n["role"] == "workshop-manager" or n["assignee"] == "rana" for n in first)

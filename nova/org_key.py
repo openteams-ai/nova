@@ -18,7 +18,7 @@ It is handed over or put away by its holder, on Settings > Organization. Put awa
 holds the server (``nova owners key --give``). There is never a second one, and a seed carries none (``nova/seed.py``)."""
 from __future__ import annotations
 
-from . import acting
+from . import acting, notices
 from .db import utcnow
 
 SETTING = "organization_key"   # {"member": who holds it, "at": since when}
@@ -99,9 +99,9 @@ class OrgKeyMixin:
             raise Invalid("choose another person who is switched on here")
         with self.db:
             seq = self._key_goes_to(actor, target, "key.handed_over", {})
-            self._tell_approvers(actor, seq, set(), "You hold the organization's key", f"{actor['name']} handed it to you. While you are signed in, "
+            self._tell_approvers(actor, seq, set(), "You hold the organization's key", [notices.who(actor), " handed it to you. While you are signed in, "
                                  "you may see, make and change what the lists here would not let you. You may put it away, or hand it on, under "
-                                 "Settings, Organization.", "/settings/organization#key", to=[target])
+                                 "Settings, Organization."], "/settings/organization#key", to=[target])
             self._ends_if_by_one(actor, to)
         return self.member(to)
 

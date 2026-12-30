@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import approved, limits, move_words, schema, specifications
 from nova import pack as packmod
 from nova.hub import Denied, Invalid, MoveAsks
@@ -47,7 +47,7 @@ def moved(hub, ref) -> list[dict]:
 
 
 def told(hub, who) -> list[tuple[str, str]]:
-    return [(i["title"], i["output"]["summary"]) for i in hub.db.items.find({"kind": "notice", "assignee": who, "status": "open"}, sort="n")
+    return [(i["title"], i["output"]["summary"]) for i in notices_told(hub, {"kind": "notice", "assignee": who, "status": "open"}, sort="n")
             if " moved " in i["title"]]
 
 

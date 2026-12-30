@@ -20,7 +20,7 @@ import dataclasses
 import functools
 import json
 
-from . import schema, workflows
+from . import notices, schema, workflows
 from .store import utcnow
 
 SCREEN_WORKFLOW = "show-screen"
@@ -219,7 +219,7 @@ def _ask(engine, run: dict, step, params: dict, actor: dict, ref: str, name: str
     who, there, people = _who(engine, run, step, params, ref, name) if sc else (None, False, [])
     if who is None:
         why = "nobody was found who may fill it in" if sc else f"the record has no screen {name!r}" if rec else "there is no such record"
-        engine.alert(run, step, f"The screen “{(sc.title if sc else '') or name}” was not shown: {why}", cause=cause,
+        engine.alert(run, step, ["The screen “", notices.when((sc.title if sc else "") or name, "one you may not open", opens=[ref] if ref else []), f"” was not shown: {why}"], cause=cause,
                      role=hub.organization.get("escalation_role"), about=ref or None)
         return
     skill = str(params.get("skill") or "") if who["kind"] == "agent" else ""

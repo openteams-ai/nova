@@ -13,7 +13,7 @@ import re
 import pytest
 
 import station
-from conftest import M, make_doc, quiet
+from conftest import M, make_doc, notices_told, quiet
 from nova import visibility, web_access
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Denied, Invalid, member_ref
@@ -185,7 +185,7 @@ def test_mentioned_in_the_page_text_it_answers_in_a_thread_on_that_line(team):
 def test_its_own_at_names_nobody_so_no_notice_is_sent(team):
     h, ref = team, page(team)
     c, row = ask(h, ref)
-    notices_before = {i["id"] for i in h.db.items.find({"kind": "notice"})}
+    notices_before = {i["id"] for i in notices_told(h, {"kind": "notice"})}
     mentions_before = len(h.db.mentions.find({}))
     got = answer(h, row["id"], f"Thanks @sophie, and ask @daniel or @{OTHER_WEB} and @{ANALYST}.")
     r = got["replies"][-1]
@@ -194,7 +194,7 @@ def test_its_own_at_names_nobody_so_no_notice_is_sent(team):
     assert not h.db.mentions.find_one({"by": ANALYST})
     assert not events(h, "mention.created") or all(e["actor"] != ANALYST for e in events(h, "mention.created"))
     # no notice was sent by its @s: the only one new is the follow notice to the person whose thread it answered
-    new = [i for i in h.db.items.find({"kind": "notice"}) if i["id"] not in notices_before]
+    new = [i for i in notices_told(h, {"kind": "notice"}) if i["id"] not in notices_before]
     assert all(i["assignee"] == "sophie" and not (i.get("output") or {}).get("mention") for i in new)
     # the page draws its @ as plain words, not as a person
     shown = App(h)._thread_html(M(h, "sophie"), h.db.live_comments.get(c["id"]), ref=ref, url=f"/records/{ref}",
@@ -633,7 +633,7 @@ def test_a_mention_it_can_no_longer_read_is_put_aside_with_its_event_and_the_per
     item, acked = assert_whole(h, row)
     assert item["status"] == "done" and len(acked) == 1 and acked[0]["actor"] == ANALYST
     assert not h.db.live_comments.get(c["id"])["replies"]
-    told = [i for i in h.db.items.find({"kind": "notice", "assignee": "sophie", "status": "open"})
+    told = [i for i in notices_told(h, {"kind": "notice", "assignee": "sophie", "status": "open"})
             if "could not answer your mention" in (i.get("title") or "")]
     assert len(told) == 1 and "could not answer your mention" in told[0]["title"]
     runner.work_once()  # nothing comes back
@@ -844,7 +844,7 @@ def test_a_mentioner_who_lost_read_access_is_told_without_the_title(team, monkey
                         (member or {}).get("id") in (ANALYST, "sophie") or real(member, r, reaching, reach))
     AgentRunner(LocalClient(h, ANALYST), Models(h).gateway, quiet).work_once()
     title = h.short_title(h.records.read(*ref.split("/", 1)))
-    told = [i for i in h.db.items.find({"kind": "notice", "assignee": "sophie", "status": "open"})
+    told = [i for i in notices_told(h, {"kind": "notice", "assignee": "sophie", "status": "open"}, who="sophie")
             if "could not answer your mention" in (i.get("title") or "")]
     assert len(told) == 1 and title not in told[0]["title"]
 
@@ -853,7 +853,7 @@ def test_the_notice_to_the_mentioner_is_about_the_record_and_names_no_cause_it_c
     h, ref = team, page(team)
     c, row = ask(h, ref)
     decline(h, monkeypatch, row)
-    told = next(i for i in h.db.items.find({"kind": "notice", "assignee": "sophie", "status": "open"})
+    told = next(i for i in notices_told(h, {"kind": "notice", "assignee": "sophie", "status": "open"})
                 if "could not answer your mention" in (i.get("title") or ""))
     assert told["output"]["about"] == ref and "no longer read" not in told["title"]
 

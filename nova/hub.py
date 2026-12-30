@@ -41,6 +41,7 @@ from . import kinds
 from . import protocols
 from . import markup
 from . import naming
+from . import notices
 from . import definitions, hooks, remarks
 from . import schema
 from . import person_paths
@@ -133,9 +134,10 @@ from . import who_changes
 _ASK = object()  # an argument not given: asked of the hub
 RISK_ORDER = {"low": 0, "medium": 1, "high": 2}
 THINKING_ORDER = {"low": 0, "medium": 1, "high": 2, "max": 3}  # an agent profile's thinking
+APPROVAL_TITLE = "Waiting for a policy owner"
 APPROVAL_WORKFLOW = "approval-notice"  # the home of a notice that a change waits for a policy owner's approval
 APPROVAL_SOURCE = wfmod.acts_only_source(
-    APPROVAL_WORKFLOW, "Waiting for a policy owner",
+    APPROVAL_WORKFLOW, APPROVAL_TITLE,
     "A change someone asked for waits for a second policy owner to approve it.", "look", "Approve or decline it")
 # the hub's own actors (a workflow, a module, a pack, a record type, a trigger, the command line): who did the work,
 # named as a member is, though no member is kept for them
@@ -2898,14 +2900,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         p = self.organization
         return p.get("code") or initials(p.get("name", ""))
 
-    def item_key(self, iid: str) -> str:
+    def item_key(self, iid: str, member: dict | None = None, reach=None) -> str:
         """A work item's key: the key of the record it is about (ENG-12, the same for every piece of work on that
-        return), or, for work on no record, the organization's code and the item's number (HFM-12)."""
+        return), or, for work on no record, the organization's code and the item's number (HFM-12). So too, for ``member``, work on one that they
+        may not open: a record's key says what kind of record it is."""
         row = self.db.items.get(iid)   # by id: a page that lists many reads each once (``Store.reads_once``)
         if not row:
             return f"{self.organization_code()}-?"
         run = self.db.runs.get(row["run_id"]) if row.get("run_id") else None
-        return self.key_of((run or {}).get("record")) or f"{self.organization_code()}-{row['n']}"
+        return self.key_of(self.ref_told(member, (run or {}).get("record"), reach)) or f"{self.organization_code()}-{row['n']}"
 
     def type_keys(self) -> dict[str, str]:
         """Every key a type has or had: {key: the type's label}. A key once given to a type's records is that type's
@@ -2963,7 +2966,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         item = self.db.items.find_one({"n": int(m.group(2))})
         run = self.db.runs.find_one({"_id": item["run_id"]}) if item and item.get("run_id") else None
-        if not item or not run or run.get("record"):  # work on a record goes by the record's key, not this one
+        if not item or not run or self.ref_told(member, run.get("record"), reach):  # work on a record goes by the record's key, not this one
             return None
         if member is not None and not visibility.may_see_item(self, member, item, run):
             return None
@@ -3235,9 +3238,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 name = m.organization.get("name", m.id)
                 self._tell_approvers(actor, seq, set(self.module_code_reviewers(m.id, m)),
                                      f"The {name} module waits for a second policy owner",
-                                     f"{actor.get('name') or actor['id']} reviewed the {name} module, version "
-                                     f"{m.version}. A policy owner who did not review it puts it into force (or "
-                                     f"leaves it) on its page under Modules.", f"/modules/{m.id}", waits=f"module:{m.id}")
+                                     [notices.who(actor), f" reviewed the {name} module, version {m.version}. A policy owner who did not review it "
+                                      "puts it into force (or leaves it) on its page under Modules."], f"/modules/{m.id}", waits=f"module:{m.id}")
         return {"module": m.id, "version": m.version, "digest": m.digest}
 
     # ------------------------------------------------------------------ connectors
@@ -4180,9 +4182,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             seq = self.track.append(actor, "module.removal_proposed", f"module:{name}",
                                     data={"module": name, "reason": reason})
             self._tell_approvers(actor, seq, set(), f"Removing the {name.replace('-', ' ')} module waits for your approval",
-                                 f"{actor.get('name') or actor['id']} asked to remove the {name.replace('-', ' ')} module"
-                                 + (f" ({reason})" if reason else "") + ". A second policy owner approves it, or "
-                                 f"withdraws it, on its page under Modules.", f"/modules/{name}",
+                                 [notices.who(actor), f" asked to remove the {name.replace('-', ' ')} module" + (f" ({reason})" if reason else "")
+                                  + ". A second policy owner approves it, or withdraws it, on its page under Modules."], f"/modules/{name}",
                                  waits=f"module-removal:{name}")
         return {"module": name, "proposed": True, **req}
 
@@ -4866,8 +4867,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data class (a name and birth date are themselves personal health information).
 
         A run walking a record of its own (a result, an order, a visit) is that record's work, so it is named for the
-        record, as an issue is, then for whom it is about: "Lab result HbA1c 6.6 % · Ellen MacLeod". One who may not
-        read the record's class is told only what kind of record it is ("Lab result"). A record whose own title
+        record, as an issue is, then for whom it is about: "Lab result HbA1c 6.6 % · Ellen MacLeod". To one who may not
+        read the record it is named for its workflow: not what kind of record it is about. A record whose own title
         already names whom it is about ("Referral 2026 · Ellen MacLeod") is not followed by their name again. Any
         other run is named for its workflow and whom it is about: "Privacy request: Ellen MacLeod". ``reach``: the
         member's Reach already built, for a list of many runs."""
@@ -4875,7 +4876,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return self._run_title(member, run, reach)
 
     def _run_title(self, member: dict | None, run: dict, reach=None) -> str:
-        base = str(run.get("title") or "").split(": ", 1)[0]
+        base = APPROVAL_TITLE if run.get("workflow_id") == APPROVAL_WORKFLOW else str(run.get("title") or "").split(": ", 1)[0]
         own, subj = run.get("record") or "", run.get("subject") or ""
         if member and self.pack and "/" in own and "/" in subj and own != subj:
             name = self._own_record_name(member, own, reach)
@@ -4901,16 +4902,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # a title that already starts with what the work is ("Internal audit: purchasing") does not say it twice
         return short if base and short.lower().startswith(base.lower()) else f"{base}: {short}"
 
+    def ref_told(self, member: dict | None, ref: str | None, reach=None) -> str | None:
+        """``ref``, the record that work is about, or None where a list of work leaves it out: it says what kind of record it is, and
+        ``member`` may not read it. All of them to the hub itself (``None``)."""
+        shut = member is not None and ref and "/" in ref and (self.closed_record(member, ref, reach) or visibility.kept_by_reach(self, member, ref, reach))
+        return None if shut else ref
+
     def _own_record_name(self, member: dict, ref: str, reach=None) -> str:
         """What a run walking ``ref`` is called: its type's label and the record's short title ("Lab result HbA1c
-        6.6 %"; a title that already starts with the label, "Visit Mon Nov 23, 09:00", is not said twice), or the
-        label alone to one who may not read its class. "" when the type is unknown."""
+        6.6 %"; a title that already starts with the label, "Visit Mon Nov 23, 09:00", is not said twice).
+        "" when the type is unknown, and to one who may not read the record."""
         rtype, _, rid = ref.partition("/")
         rt = self.record_type_for_reading(rtype)
-        if rt is None:
+        if rt is None or self.ref_told(member, ref, reach) is None:
             return ""
-        if self.closed_record(member, ref, reach) or visibility.kept_by_reach(self, member, ref, reach):
-            return rt.label
         try:
             rec = self.records.read(rtype, rid)
         except Exception:  # noqa: BLE001
@@ -5614,26 +5619,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _role_name(self, rid: str) -> str:
         return self.role(rid)["name"] if self._role_known(rid) else rid
 
-    def _tell_approvers(self, actor: dict, cause: int | None, exclude: set, title: str, summary: str, href: str,
+    def _tell_approvers(self, actor: dict, cause: int | None, exclude: set, title, summary, href: str,
                         waits: str = "", to: list[dict] | None = None) -> list[str]:
         """A notice, on their work, to each active policy owner (or of the members ``to``) who may approve what is waiting: never the one who
         asked (``actor``) nor anyone in ``exclude`` (the member it is for, others who asked, reviewers). ``waits``
         names what waits (``profile:<agent>``, ``agent:<agent>``, ``roles:<member>``, ``module:<id>``): every notice of
-        it is closed, for every approver, when it is approved, declined, withdrawn or replaced (``_settle_approval``)."""
+        it is closed, for every approver, when it is approved, declined, withdrawn or replaced (``_settle_approval``). ``title`` and
+        ``summary`` (words, or pieces: ``nova/notices.py``) are for whoever is a policy owner as they are read, but where ``to`` says whom."""
         from .engine import _item_doc, _new_id, home_run
         who = [m for m in (self.policy_owners() if to is None else to) if m["status"] == "active" and m["id"] != actor.get("id")
                and m["id"] not in exclude]
         if not who:
             return []
-        run_id = home_run(self, APPROVAL_WORKFLOW, title=title, started_by=actor["id"], cause=cause,
+        if to is None:
+            title, summary = notices.when(title, "Something waited for a policy owner", owner=True), notices.when(summary, owner=True)
+        run_id = home_run(self, APPROVAL_WORKFLOW, started_by=actor["id"], cause=cause,
                           ctx={"waiting": cause})
         items = []
         for m in who:
             item_id = _new_id("item")
             self.db.items.insert(_item_doc(
                 self, id=item_id, run_id=run_id, step_id="look", kind="notice", role=None, assignee=m["id"],
-                persons_only=1, status="open", cause=cause, title=title,
-                output={"summary": summary, "where": href, **({"waits": waits} if waits else {})}))
+                persons_only=1, status="open", cause=cause, output={"where": href, **({"waits": waits} if waits else {})},
+                **notices.kept(title, summary=summary)))
             items.append(item_id)
         self.track.append(actor, "approval.owners_told", "organization:main", cause=cause,
                           data={"told": [m["id"] for m in who], "items": items})
@@ -6067,11 +6075,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                         data={"roles": sorted(wanted), "needs_approval": sorted(raised),
                                               **({} if admin else {"by_policy_owners": True})})
                 self._tell_approvers(actor, seq, {mid, *req.get("asked_by", [])},
-                                     f"Groups for {target['name']} wait for your approval",
-                                     f"{actor.get('name') or actor['id']} asked that {target['name']} hold "
-                                     f"{', '.join(self._role_name(r) for r in sorted(wanted)) or 'no groups'}. A "
-                                     f"second policy owner approves it, or declines it, on {target['name']}'s page "
-                                     f"in the team.", f"/team/{mid}", waits=f"roles:{mid}")
+                                     ["Groups for ", notices.who(target), " wait for your approval"],
+                                     [notices.who(actor), " asked that ", notices.who(target), " hold "
+                                      f"{', '.join(self._role_name(r) for r in sorted(wanted)) or 'no groups'}. A second policy owner approves it, "
+                                      "or declines it, on ", notices.who(target), "'s page in the team."], f"/team/{mid}", waits=f"roles:{mid}")
                 if not admin:
                     return self.member(mid)
                 wanted -= raised  # the rest applies now
@@ -6414,7 +6421,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not item.get("role"):
                 continue
             run = self.engine.run(item["run_id"])
-            out.append({"id": item["id"], "title": self.engine.what(item),
+            out.append({"id": item["id"], "title": self.engine.what(self.engine.item_told(viewer, item, reaches[viewer["id"]] if viewer else None)),
                         "about": (self.run_title(viewer, run, reaches[viewer["id"]]) if viewer else run.get("title")) or "",
                         "role": item["role"], "due_at": item.get("due_at"),
                         "may_name": viewer is None or self.engine.may_reassign(viewer, item),
@@ -6980,12 +6987,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             seq = self.track.append(actor, "agent.profile_proposed", member_ref(mid),
                                     data={"version": version, "note": note, "before": base["profile"],
                                           "after": profile})
-            self._tell_approvers(actor, seq, {mid}, f"A change to what {target['name']} may do waits for your approval",
-                                 f"{actor.get('name') or actor['id']} proposed version {version} of "
-                                 f"{target['name']}'s profile (its models, highest risk, skills, Frames and whether it may change "
-                                 f"records directly). A policy owner "
-                                 f"other than whoever proposed it approves it on {target['name']}'s page in the "
-                                 f"team.", f"/team/{mid}", waits=f"profile:{mid}")
+            self._tell_approvers(actor, seq, {mid}, ["A change to what ", notices.who(target), " may do waits for your approval"],
+                                 [notices.who(actor), f" proposed version {version} of ", notices.who(target), "'s profile (its models, highest risk, "
+                                  "skills, Frames and whether it may change records directly). A policy owner other than whoever proposed it approves "
+                                  "it on ", notices.who(target), "'s page in the team."], f"/team/{mid}", waits=f"profile:{mid}")
         return {"agent_id": mid, "version": version, "profile": profile, "status": "proposed"}
 
     def _reduce_profile(self, actor: dict, target: dict, base: dict, profile: dict, note: str) -> dict:
@@ -13176,15 +13181,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # not the author's sponsor, nor whoever wrote a proposal this one is built on (``approval_refusal``)
         to, refused, waits_in = self._told_of(kind, row)
         if waits_in:   # nothing is approved from there: whoever moves it on is told that it is there
-            self._tell_approvers(actor, seq, set(), f"A change to the {name} {noun} waits in {waits_in}",
-                                 f"{actor.get('name') or actor['id']} sent it there" + (f": {note}" if note else "") + ". It is moved on on its page.",
+            its = {"opens": [r for r in (self.definition_ref(kind, did),) if r]}   # of whoever moves it on there, not every policy owner
+            self._tell_approvers(actor, seq, set(), notices.when(f"A change to the {name} {noun} waits in {waits_in}", f"A change to {notices.RECORD} waits", **its),
+                                 [notices.who(actor), " sent it there", notices.when(f": {note}" if note else "", **its), ". It is moved on on its page."],
                                  href, waits=f"{kind}:{did}@{version}", to=to)
             return
         self._tell_approvers(actor, seq, {author.get("sponsor") or ""} | refused,
                              f"A change to the {name} {noun} waits for your approval",
-                             f"{actor.get('name') or actor['id']} proposed a new version of the {name} {noun}"
-                             + (f": {note}" if note else "") + f". A policy owner who did not write it approves it, or "
-                             f"declines it, on its page.", href, waits=f"{kind}:{did}@{version}")
+                             [notices.who(actor), f" proposed a new version of the {name} {noun}" + (f": {note}" if note else "")
+                              + ". A policy owner who did not write it approves it, or declines it, on its page."], href, waits=f"{kind}:{did}@{version}")
 
     def _check_writer(self, kind: str, actor: dict, did: str, source: str) -> None:
         """Whether this member may write a text of this kind at all, alone or with others (``propose_together``): code is written by a

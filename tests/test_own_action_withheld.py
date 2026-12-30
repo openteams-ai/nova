@@ -298,9 +298,9 @@ def test_an_action_that_is_a_states_own_work_says_nothing_of_the_value_in_the_hi
         assert line["status"] == "failed" and said in line["error"], who
 
 
-def notices(hub, run):
-    """The words of each notice of the run, by whom (or which group) it is for."""
-    return {i.get("assignee") or i.get("role"): i["title"]
+def notices(hub, run, manager="rana"):
+    """The words of each notice of the run, by whom (or which group) it is for: as they read it, and as ``manager`` does what is for a group."""
+    return {i.get("assignee") or i.get("role"): hub.engine.item_told(M(hub, i.get("assignee") or manager), i)["title"]
             for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"})}
 
 

@@ -43,7 +43,7 @@ or presentation's comment that is no one offered, or more than one: no words, no
 
 from __future__ import annotations
 
-from . import acting, agent_reads, filetext, hooks, markup, visibility
+from . import acting, agent_reads, filetext, hooks, markup, notices, visibility
 from . import sources as srcs
 from . import ids as newid
 
@@ -319,29 +319,24 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
         mid = newid.new("mn-")
-        rtype, rid = ref.split("/", 1)
-        rec = hub.records.read(rtype, rid)
         # the words around the name: all of a comment made inside a file (its first 500 characters, the quote), the
         # instructions of a step, the start of a follow-up, else what stands beside the name in the text
         around = (quote[:500] if comment else text.strip()[:2000 if step else 160] if (follow_up or step)
                   else _around(text, m["id"]))
-        with hub.reading_as(m):  # the title names what they may read of other records, and no more
-            title = hub.short_title(rec) if rec else ref
         with self.db:
             seq = hub.track.append(author, "mention.created", ref, cause=cause,
                                    data={"mention": mid, "who": m["id"], "kind": m["kind"], "anchor": anchor,
                                          "field": field, **({"file": file} if file else {}),
                                          **({"follow_up": True} if follow_up else {})})
-            run_id = home_run(hub, MENTION_WORKFLOW, title=f"You were mentioned: {title}", started_by=author["id"],
+            run_id = home_run(hub, MENTION_WORKFLOW, started_by=author["id"],
                               cause=seq, record=ref, ctx={"mention": mid})
             item_id = _new_id("item")
             what = "asked you" if m["kind"] == "agent" else "mentioned you"
             self.db.items.insert(_item_doc(
                 hub, id=item_id, run_id=run_id, step_id="look", kind="notice", role=None, assignee=m["id"],
                 persons_only=0, status="open", cause=seq,
-                title=(f"{author['name']} replied in a thread you are in on “{title}”" if follow_up
-                       else f"{author['name']} {what} on “{title}”"),
-                output={"about": ref, "mention": mid}))
+                output={"about": ref, "mention": mid},
+                **notices.kept([notices.who(author), f" {'replied in a thread you are in' if follow_up else what} on “", notices.named(ref), "”"])))
             doc = {"_id": mid, "id": mid, "ref": ref, "who": member_ref(m["id"]), "member": m["id"],
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
                    "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"passage": passage[:MAX_PASSAGE]} if passage else {}), **({"source": source} if source else {}),

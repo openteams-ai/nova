@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova.hub import Denied, Hub, Invalid
 from nova.live import live_of
 from nova.module_records import MODULE_TYPE, brings
@@ -110,7 +110,7 @@ def test_a_newer_version_that_comes_with_nova_waits_on_the_record_from_that_star
     _pump(mods, "2")
     hub = Hub(state)
     assert says(hub) == ("waiting", "1", "2") and rec(hub)["name"] == "Pump"
-    told = [i for i in hub.db.items.find({"kind": "notice", "assignee": "wren"}) if (i.get("output") or {}).get("follows") == PUMP]
+    told = [i for i in notices_told(hub, {"kind": "notice", "assignee": "wren"}) if (i.get("output") or {}).get("follows") == PUMP]
     assert len(told) == 1 and "Module pump" in told[0]["title"]
 
 

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from conftest import M, item_for, tree_org
+from conftest import M, item_for, notices_told, tree_org
 from dmstree import (decide, doc, folder, office, package, pdf, read, ref, release, release_contents, release_document, space, status,
                      take_off_gate, target, template, tree_of, use)
 from nova import sources
@@ -174,7 +174,7 @@ def test_nobody_is_asked_to_read_a_template_s_document_told_of_it_or_asked_to_re
     for r in (t["letter"], plain):
         h.update_record(M(h, "sam"), r, {"status": "retiring", "obsolete_reason": "Replaced"})
         decide(h, r, "supersede", workflow="dms-document", step="retire")
-    told = [n["title"] for n in h.db.items.find({"kind": "notice", "assignee": "liam"}) if "do not follow it" in (n.get("title") or "")]
+    told = [n["title"] for n in notices_told(h, {"kind": "notice", "assignee": "liam"}) if "do not follow it" in (n.get("title") or "")]
     assert len(told) == 1 and told[0].startswith("“Handbook” was superseded on ")        # it has no number, so none is said
 
 

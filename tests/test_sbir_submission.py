@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 import defs
-from conftest import item_for, prepared, quiet, snapshot_onto, stands
+from conftest import item_for, notices_told, prepared, quiet, snapshot_onto, stands
 from dmslib import filecomments
 from nova import engine as engmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
@@ -519,7 +519,7 @@ def test_a_fill_that_fails_goes_to_the_sme_in_drafting_and_is_not_asked_again(fi
     assert run["steps"]["write-fill"]["state"] == "failed" and run["steps"]["write-fill--failed"]["state"] == "done"
     assert open_item(firm, run, "finish")["assignee"] == "ethan" and not open_item(firm, run, "fill")
     assert left_of(firm, ref)                                           # nothing was written: the SME has it all to fill
-    told = [i for i in firm.db.items.find({"run_id": run["id"], "kind": "notice"}) if "Nothing could be written" in json.dumps(i, default=str)]
+    told = [i for i in notices_told(firm, {"run_id": run["id"], "kind": "notice"}) if "Nothing could be written" in json.dumps(i, default=str)]
     assert told                                                         # in words, on the SME's board
 
 
@@ -1125,7 +1125,7 @@ def test_a_hand_withdrawal_of_a_submission_in_the_middle_of_its_run_is_refused_b
 def notices(h, since=None):
     """Every notice on the board that tells of the process itself, as ``(who it is for, its words)``, oldest first. A follower's "N changes" notice (a person
     who was given work on a record follows it) is another thing, and left out."""
-    rows = sorted((r for r in h.db.items.find({"kind": "notice"}) if not (r.get("output") or {}).get("follows")),   # not "SBIR-1: 5 changes": what a follower is told
+    rows = sorted((r for r in notices_told(h, {"kind": "notice"}) if not (r.get("output") or {}).get("follows")),   # not "SBIR-1: 5 changes": what a follower is told
                   key=lambda r: (str(r.get("created_at")), r["n"]))      # made in one second: in the order they were made
     return [(r.get("assignee") or f"role:{r.get('role')}", r["title"]) for r in rows]
 
@@ -1159,7 +1159,7 @@ def test_the_configured_lead_is_told_which_submission_was_withdrawn_and_why_at_e
     assert sorted(told) == ["daniel", "priya", "sophie"]             # the configured lead and each manager, each told once
     (words,) = told["priya"]
     assert firm.key_of(ref) in words and title in words and "withdrawn" in words and WHY in words
-    row = next(r for r in firm.db.items.find({"kind": "notice", "assignee": "priya"}) if r["title"] == words)
+    row = next(r for r in notices_told(firm, {"kind": "notice", "assignee": "priya"}) if r["title"] == words)
     assert row["status"] == "open" and row["persons_only"]         # on the board still: the submission is final, the notice is not "about" it
 
 

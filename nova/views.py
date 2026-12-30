@@ -1699,7 +1699,8 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
         from .engine import handed_at
         from .visibility import Viewer, kept_by_reach, of_kind_unread
         statuses = w["status"] or ["open", "claimed"]
-        rows, viewer, hidden, reach = [], Viewer(hub, member), 0, hub.reach(member)
+        rows, viewer, hidden = [], Viewer(hub, member), 0
+        reach = viewer.reach()
         # work, not what someone was told about it (a reassignment, an escalation): a notice is listed only by a
         # widget that asks for notices by name (its where reads row.kind)
         kinds = {"kind": {"$ne": "notice"}} if "row.kind" not in (expr.paths(w["where"]) if w["where"] else []) \
@@ -1712,7 +1713,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
         hub.db.records.prefetch(x["record"] for x in (hub.db.runs.get(i) for i in dict.fromkeys(r["run_id"] for r in found))
                                 if x and x.get("record"))
         for r in found:
-            it = hub.engine.wait_given(member, hub.engine.item_told(member, hub.engine.item(r["id"]), reach))
+            it = hub.engine.wait_given(member, hub.engine.item_told(member, hub.engine.item(r["id"]), reach, viewer), viewer)
             run = hub.engine.run(it["run_id"])
             if kept_by_reach(hub, member, run.get("record"), reach):
                 continue  # out of reach: not listed, not counted, whoever it is addressed to
@@ -1732,7 +1733,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
                 wf = viewer.workflow_of_run(run["id"])
                 ok = bool(wf) and (viewer.step_visible(wf, it["step_id"])[0] if it.get("step_id") else True)
             if ok and not (it["kind"] == "notice" and it.get("assignee") == member.get("id")) \
-                    and hub.kept_from(member, run.get("record")):
+                    and hub.kept_from(member, run.get("record"), reach=reach):
                 ok = False
             if not ok:
                 hidden += 1
@@ -1741,7 +1742,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
                     it["title"], it["step_title"] = "A notice for someone else", None
             from .web.holder import holder  # who holds it, as every page says it
             # Created: when the work came to the step it is at, as Your work says it (``handed_at``), not its run's start
-            row = {**it, "workflow": run["workflow_id"], "run_title": hub.run_title(member, run), "record": run["record"],
+            row = {**it, "workflow": run["workflow_id"], "run_title": hub.run_title(member, run, reach), "record": run["record"],
                    "held_by": holder(it)["member"], "work": hub.engine.what(it), "created_at": handed_at(it)}
             if w["where"] and not expr.holds(w["where"], {"row": row, "today": hub.engine.now().date().isoformat(),
                                                           **scope(ctx)}):
@@ -1750,13 +1751,13 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
         if hidden:
             note = f"what {hidden} of these hold is not shown: it needs access you do not have"
         return rows, note
-    statuses = w["status"] or list(RUN_STATUS)
-    runs = [r for r in hub.engine.runs(limit=1000, member=member) if r["status"] in statuses
+    statuses, reach = w["status"] or list(RUN_STATUS), hub.reach(member)
+    runs = [r for r in hub.engine.runs_ahead(hub.engine.runs(limit=1000, member=member)) if r["status"] in statuses
             and (not w["workflow"] or r["workflow_id"] == w["workflow"])
             and (not w["type"] or walks(hub, r["record"], r["workflow_id"], w["type"]))
             and not (acting.is_model(member) and acting.hides_run(hub, member, r))]
     rows = [{**{k: r[k] for k in ("id", "workflow_id", "version", "record", "status", "started_by", "created_at")},
-             "title": hub.run_title(member, r)} for r in runs]
+             "title": hub.run_title(member, r, reach)} for r in runs]
     today = hub.engine.now().date().isoformat()
     rows = [r for r in rows if not w["where"] or expr.holds(w["where"], {"row": r, "today": today, **scope(ctx)})]
     return rows, note

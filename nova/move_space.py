@@ -42,7 +42,7 @@ import json
 import threading
 from dataclasses import dataclass
 
-from . import begins_at, move_words, permission_lines, schema, specifications
+from . import begins_at, move_words, notices, permission_lines, schema, specifications
 from .limited_work import Said
 from .natural import natural_key
 from .owners import MAX_OWNER_DEPTH
@@ -564,7 +564,7 @@ class MoveSpaceMixin:
                     rows.setdefault(who, {}).setdefault("ended", []).append(g)
                 elif who in had.get(g.ref, {}).values() and who not in now.get(g.ref, {}).values():
                     rows.setdefault(who, {}).setdefault("others", []).append(g)
-        by, space = member.get("name") or member.get("id"), f"“{self.title(mv.now)}”" if mv.now else "another place"
+        by, space = notices.who(member), notices.when(["“", notices.named(_ref(mv.now)), "”"], "another place", opens=[_ref(mv.now)]) if mv.now else "another place"
         for who, ways in sorted(rows.items()):
             seen = [g for way in ("goes on", "new", "ended", "others") for g in ways.get(way, [])]
             gone = ways.get("lost", [])
@@ -574,19 +574,18 @@ class MoveSpaceMixin:
                                    ("ended", "The work you had on it has ended", "The work you had on them has ended"),
                                    ("others", "Others do the work on it there", "Others do the work on them there")):
                 if gs := ways.get(way):
-                    says.append(f"{one if len(gs) == 1 else many}: {_and([self._now_called(g) for g in gs])}.")
-            if gone:
-                says.append(f"{_and([g.was_key or schema.mid_sentence(g.base.label) for g in gone])} went where you cannot open "
+                    says += [f"{' ' if says else ''}{one if len(gs) == 1 else many}: ", self._now_called(gs), "."]
+            if gone:   # by the key they knew it by
+                says.append(f"{' ' if says else ''}{notices.listed([g.was_key or schema.mid_sentence(g.base.label) for g in gone])} went where you cannot open "
                             f"{'it: it is' if len(gone) == 1 else 'them: they are'} no longer yours.")
             alone = seen[0] if len(seen) == 1 and not gone else None
-            title = f"{by} moved {self._now_called(alone)} to {space}." if alone else f"{by} moved {len(seen)} records you have to {space}." \
-                if seen else f"{by} moved {gone[0].was_key or 'a record'} you had." if len(gone) == 1 else f"{by} moved {len(gone)} records you had."
-            self.given._tell(member, who, cause, title, {"summary": " ".join(says), **({"about": alone.ref} if alone else {})},
-                             alone.ref if alone else None, self._now_called(alone) if alone else "")
+            title = [by, " moved ", self._now_called([alone]), " to ", space, "."] if alone else [by, f" moved {len(seen)} records you have to ", space, "."] \
+                if seen else [by, f" moved {gone[0].was_key or 'a record'} you had."] if len(gone) == 1 else [by, f" moved {len(gone)} records you had."]
+            self.given._tell(member, who, cause, title, says, alone.ref if alone else None)
 
     @staticmethod
-    def _now_called(g: Going) -> str:
-        return f"{g.key} (it was {g.was_key})" if g.key else g.was_key or schema.mid_sentence(g.base.label)
+    def _now_called(going: list[Going]) -> dict:
+        return notices.records([g.ref for g in going], [f" (it was {g.was_key})" if g.key else "" for g in going])
 
     # ------------------------------------------------------------------ a write that names another place
     def _moved_first(self, member: dict, rt, ref: str, before: dict, data: dict, **how) -> tuple[dict, dict, bool]:
@@ -677,13 +676,13 @@ class MoveSpaceMixin:
             except Exception as exc:  # noqa: BLE001 - said to whoever started it
                 if not begun.is_set():
                     return failed.append(exc)
-                name, why = self.key_of(ref) or ref, schema.sentence(str(exc))
+                why = schema.sentence(str(exc))
 
                 def tell():
                     with self.db:
                         seq = self.track.append(member, "record.not_moved", ref, data={"to": to, "why": why[:500]})
-                        self.given._tell(member, member["id"], seq, f"{name} was not moved.", {"summary": f"{why} Everything is as it was.",
-                                                                                               "about": ref}, ref, name)
+                        self.given._tell(member, member["id"], seq, [notices.key(ref), " was not moved."],
+                                         [notices.when(f"{why} ", opens=[ref]), "Everything is as it was."], ref)
                 outlasted(tell)
             finally:
                 begun.set()

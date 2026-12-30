@@ -364,7 +364,7 @@ def test_a_follow_up_notice_says_who_replied_and_carries_the_follow_up_fields(no
     row = next(r for r in _rows(hub, AGENT, c["id"]) if r.get("follow_up"))
     assert row["follow_up"] is True and row["around"] == "And the weekend rota?"
     assert row["source"] == after["replies"][-1]["id"] and row["by"] == "jo" and row["anchor"] == c["id"]
-    item = hub.db.items.get(row["item"])
+    item = hub.engine.item_told(M(hub, AGENT), hub.db.items.get(row["item"]))
     assert item["title"] == f"{jo['name']} replied in a thread you are in on “{hub.short_title(hub.records.read(*ref.split('/', 1)))}”"
     assert hub.db.events.find_one({"action": "mention.created", "data.mention": row["id"]})["data"]["follow_up"] is True
     first = next(r for r in _rows(hub, AGENT, c["id"]) if not r.get("follow_up"))

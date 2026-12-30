@@ -23,7 +23,7 @@ from . import acting
 from . import agent_screens
 from . import any_record
 from . import definitions, drawings, gates, hooks, ids, pictures, remarks
-from . import defaults, expr, finished, limits, person_paths, places, schema
+from . import defaults, expr, finished, limits, notices, person_paths, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
@@ -434,6 +434,11 @@ class CatalogMixin:
         once.reader, once.titles, once.reach, wrote = before
         if getattr(once, "wrote", None) != wrote:
             once.titles, once.reach = (None if once.titles is None else {}), None
+
+    def reader_now(self) -> dict | None:
+        """Who this thread reads for (``read_as``), or None: no one in particular, or no request is being made."""
+        who = getattr(self.__dict__.get("_once"), "reader", None)
+        return who[0] if who else None
 
     def reader_may_name(self, rec: dict) -> bool:
         """Whether the reader this request is for (``read_as``; else no one in particular, who reaches only what is
@@ -3388,14 +3393,14 @@ class CatalogMixin:
         to, refused, waits_in = self._told_of(kind, row)
         if waits_in:   # nothing is approved from there: whoever moves it on is told that it is there
             self._tell_approvers(actor, self.track.head()["seq"], set(), f"A change to {names} waits in {waits_in}",
-                                 f"{actor.get('name') or actor['id']} sent it there" + (f": {note}" if note else "") + ". It is moved on on its page.",
+                                 [notices.who(actor), " sent it there" + (f": {note}" if note else "") + ". It is moved on on its page."],
                                  f"/define/together/{tid}", waits=self._waits(kind, row), to=to)
             return
         self._tell_approvers(actor, self.track.head()["seq"], {author.get("sponsor") or ""} | refused,
                              f"A change to {names} waits for your approval",
-                             f"{actor.get('name') or actor['id']} proposed a change to {names}, to come into force together"
-                             + (f": {note}" if note else "") + ". A policy owner who did not write it approves it once, or "
-                             "declines it, on its page.", f"/define/together/{tid}", waits=self._waits(kind, row))
+                             [notices.who(actor), f" proposed a change to {names}, to come into force together"
+                              + (f": {note}" if note else "") + ". A policy owner who did not write it approves it once, or "
+                              "declines it, on its page."], f"/define/together/{tid}", waits=self._waits(kind, row))
 
     def approve_together(self, actor: dict, tid: str, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         """Put everything proposed together under this id in force, or none of it. One approval signs an event for each

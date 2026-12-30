@@ -11,7 +11,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import item_for, set_access
+from conftest import item_for, notices_told, set_access
 from nova.following import following_of
 from nova.hub import Denied, Invalid
 from nova.web.server import App
@@ -35,7 +35,7 @@ def post(app, path, who="una", **form):
 
 
 def notices(hub, who):
-    return [n for n in hub.db.items.find({"kind": "notice", "assignee": who}, sort="n")]
+    return notices_told(hub, {"kind": "notice", "assignee": who}, who=who, sort="n")
 
 
 def queued(hub, ids):

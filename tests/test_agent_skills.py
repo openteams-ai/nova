@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, set_access, snapshot_hub
+from conftest import M, notices_told, set_access, snapshot_hub
 from nova.hub import Denied
 from nova.web.server import App
 
@@ -306,6 +306,6 @@ def test_when_not_by_leaves_nobody_the_owners_are_told_the_work_has_no_one(yard)
         yard.db.members.set(who, {"status": "disabled"})
     yard.engine.claim(agent, iid)
     yard.engine.release(agent, iid, "unsure", escalate=True)
-    told = [i for i in yard.db.items.find({"run_id": run["id"], "kind": "notice"}) if "Nobody is left" in i["title"]]
+    told = [i for i in notices_told(yard, {"run_id": run["id"], "kind": "notice"}) if "Nobody is left" in i["title"]]
     assert told and "Estimate it" in told[0]["title"]
     assert any(i["assignee"] == "una" for i in told)                  # the policy owner on duty is told by name

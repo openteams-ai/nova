@@ -40,6 +40,7 @@ from datetime import datetime, timedelta
 
 from . import acting
 from . import clock
+from . import notices
 from . import schema
 from .authz import SCHEME_RELATIONS
 from .permissions import EVERYWHERE
@@ -53,6 +54,7 @@ OVERRIDE_SOURCE = acts_only_source(
     "Someone opened information a subject asked to have withheld, giving a reason. The privacy officer reviews it.",
     "review", "Review the emergency access")
 MIN_REASON = 8
+NOT_SHOWN = ("not shown to you: the file's directive keeps what it withholds from you too. Ask them, or the server holder can read it on the track")   # why it was opened
 _TTL = 2.0  # seconds a process keeps the restrictions it read (a change in this process clears it at once)
 
 
@@ -425,27 +427,6 @@ class Restrictions:
         if not ds:
             raise Invalid("nothing in this file is withheld from you: there is nothing to open with emergency access")
         from .engine import _item_doc, _new_id, home_run
-        # a short title (a name, never a card number): it travels in notice titles and lists
-        subject_rec = hub.records.read(*subject.split("/", 1)) or {}
-
-        def told(o: dict) -> tuple[str, str, dict]:
-            """How a notice to this reviewer names the file and the record, and the addresses it carries: a reviewer
-            has no reach of their own to a scope or past a limit (a policy owner has none implicitly), so one they may not
-            open is named neutrally and by no ref or title. What a title names of other records is what this reviewer
-            may read of them, not the one who opened it."""
-            reach = hub.reach(o)
-            with hub.reading_as(o):
-                t, w = hub.short_title(subject_rec) or "a file", hub.short_title(rec) or "a record"
-            at = {"about": subject, "subject_ref": subject}
-            if reach.keeps_from(subject):
-                t, at = "a file you may not open", {}
-            if reach.keeps_from(ref):
-                w = "a record you may not open"
-            else:
-                at = {**at, "record": ref}
-            return t, w, at
-        with hub.reading_as(None):  # the run's stored title is for no reader in particular
-            title = hub.short_title(subject_rec) or "a file"
         start, until = _now(), _now() + OVERRIDE_WINDOW
         try:
             from . import clock
@@ -458,8 +439,7 @@ class Restrictions:
             seq = hub.track.append(member, "record.viewed", ref,
                                    data={"how": "override", "reason": reason, "subject": subject,
                                          "restrictions": [d["ref"] for d in ds]})
-            run_id = home_run(hub, OVERRIDE_WORKFLOW, title=f"Emergency access: {title}", started_by=member["id"],
-                              cause=seq, record=subject, ctx={"override": seq})
+            run_id = home_run(hub, OVERRIDE_WORKFLOW, started_by=member["id"], cause=seq, record=subject, ctx={"override": seq})
             owners = self._reviewers(member, ds, rtype)
             blind = [] if owners else self._blind_reviewers(member)
             if not owners:
@@ -467,31 +447,20 @@ class Restrictions:
                                  data={"subject": subject, "told": [o["id"] for o in blind],
                                        "why": "nobody in the organization may see why without seeing what the subject "
                                               "withheld from them: who opened which file and when is reviewed"})
-            for o in blind:
-                # the directive keeps the file from them too: they review who opened it and when, not why
-                t, _, at = told(o)
-                at.pop("record", None)  # not which record: they review who opened which file and when
+            # the notice names the file, never why it was opened (that can be the very thing withheld): the reason is on the item's page,
+            # for a reviewer it isn't kept from. One the directive keeps the file from too reviews who opened it and when: not why, nor which record
+            by, file = notices.who(member), notices.named(subject)
+            for o in (*owners, *blind):
+                sees = o not in blind
                 hub.db.items.insert(_item_doc(
                     hub, id=_new_id("item"), run_id=run_id, step_id="review", kind="notice", role=None,
                     assignee=o["id"], persons_only=1, status="open", cause=seq, priority="urgent",
-                    title=f"Review: {who} used emergency access to {t}'s withheld information",
-                    output={"summary": f"{who} used emergency access to {t}'s file, open from {window}.",
-                            **at, "member": member["id"],
-                            "from": _iso(start), "until": _iso(until), "opened by": who,
-                            "why": "not shown to you: the file's directive keeps what it withholds from you too. "
-                                   "Ask them, or the server holder can read it on the track"}))
-            for o in owners:
-                # the notice names the file, never why it was opened (that can be the very thing withheld): the
-                # reason is on the item's page, which only the reviewer it is for may open
-                t, w, at = told(o)
-                hub.db.items.insert(_item_doc(
-                    hub, id=_new_id("item"), run_id=run_id, step_id="review", kind="notice", role=None,
-                    assignee=o["id"], persons_only=1, status="open", cause=seq, priority="urgent",
-                    title=f"Review: {who} used emergency access to {t}'s withheld information",
-                    output={"summary": f"{who} opened {w} in {t}'s file with emergency access, open from "
-                                       f"{window}.",
-                            **at, "member": member["id"],
-                            "from": _iso(start), "until": _iso(until), "reason": reason}))
+                    output={"about": subject, "subject_ref": subject, **({"record": ref} if sees else {}), "member": member["id"],
+                            "from": _iso(start), "until": _iso(until), **({} if sees else {"opened by": who, "why": NOT_SHOWN})},
+                    **notices.kept(["Review: ", by, " used emergency access to what is withheld in ", file],
+                                   summary=[by, " opened ", notices.named(ref), " with emergency access, in ", file, f", open from {window}."] if sees else
+                                   [by, " used emergency access to ", file, f", open from {window}."],
+                                   **({"reason": notices.when(reason, NOT_SHOWN, reviews=[subject])} if sees else {}))))
         self._over.pop((member["id"], subject), None)
         return {"seq": seq, "subject": subject, "run": run_id, "until": _iso(until),
                 "told": [o["id"] for o in owners + blind]}

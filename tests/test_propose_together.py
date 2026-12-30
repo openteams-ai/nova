@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova.hub import Denied, Invalid
 from test_check_together import FLOW, LOAN, in_force, item, loans, pair, with_field
 
@@ -33,7 +33,7 @@ def events(hub, tid, what):
 
 
 def notices(hub, tid):
-    return hub.db.items.find({"kind": "notice", "output.waits": f"together:{tid}"}, sort=[("n", 1)])
+    return notices_told(hub, {"kind": "notice", "output.waits": f"together:{tid}"}, sort=[("n", 1)])
 
 
 def nothing_in_force(hub):

@@ -25,7 +25,7 @@ record goes to someone else, is finished or is deleted, or when the person ackno
 
 from __future__ import annotations
 
-from . import clock, schema
+from . import clock, notices, schema
 from . import views_query as vq
 from .definition_records import is_definition_type
 from .module_records import is_module_type
@@ -134,16 +134,15 @@ class Given:
         package = self._within_theirs(hub.member(now), [rec]).get(ref)
         if package and was is None and self._made_with(package, cause):
             return []   # it came with the package, which they are told of
-        name = hub.following._named(ref)
-        where = f"{name} is in {hub.following._named(package)}, which you have." if package else \
-            f"{name} is in Your work until it is finished or given to someone else."
-        self._tell(actor, now, cause, f"{giver['name']} gave you {name}." if giver else f"{name} is yours.",
-                   {"summary": where, "about": ref}, ref, name)
+        name = notices.key(ref)
+        where = [name, " is in ", notices.key(package), ", which you have."] if package else \
+            [name, " is in Your work until it is finished or given to someone else."]
+        self._tell(actor, now, cause, [notices.who(giver), " gave you ", name, "."] if giver else [name, " is yours."], where, ref)
         hub.track.append(actor, "given.told", ref, cause=cause, data={"told": [now]})
         return [now]
 
-    def passed_on(self, actor: dict, name: str, went: dict[str, str], cause: int | None, *, limited: bool = False) -> None:
-        """``name`` was switched off (``limited``: may not open them any more), and the records ``went`` ({ref: who has it now}) with whoever
+    def passed_on(self, actor: dict, name: str | dict, went: dict[str, str], cause: int | None, *, limited: bool = False) -> None:
+        """``name`` (their name, or ``notices.who``) was switched off (``limited``: may not open them any more), and the records ``went`` ({ref: who has it now}) with whoever
         has what is above each: those people are told how many are theirs now, once each, whoever did it aside."""
         hub, theirs = self.hub, {}
         for rec in hub.records.read_many(went).values():
@@ -154,9 +153,9 @@ class Given:
             n = len(recs) - len(hub.finished(recs))
             if n and mid != actor.get("id"):
                 it, them, they = ("record", "it", "it is") if n == 1 else ("records", "them", "they are")
-                why = f"{name} may not open {them} any more, so {they} in Your work." if limited else \
-                    f"{name} was switched off. You have what is above {them}, so {they} in Your work."
-                self._tell(actor, mid, cause, f"{n} open {it} of {name}'s {'is' if n == 1 else 'are'} yours now.", {"summary": why})
+                why = [name, f" may not open {them} any more, so {they} in Your work."] if limited else \
+                    [name, f" was switched off. You have what is above {them}, so {they} in Your work."]
+                self._tell(actor, mid, cause, [f"{n} open {it} of ", name, f"'s {'is' if n == 1 else 'are'} yours now."], why)
 
     def _giver(self, actor: dict, cause: int | None) -> dict | None:
         """Who gave the record: whoever wrote it, or, when an automation did, the member whose act set it going; None when none
@@ -173,13 +172,12 @@ class Given:
             {"run_id": {"$in": runs}, "kind": {"$in": ["task", "gate"]}, "status": {"$in": ["open", "claimed", "held"]},
              "$or": [{"assignee": mid}, {"claimed_by": mid}]}, fields=["_id"]) is not None
 
-    def _tell(self, actor: dict, mid: str, cause: int | None, words: str, output: dict, ref: str | None = None, name: str = "") -> None:
+    def _tell(self, actor: dict, mid: str, cause: int | None, words: list, summary: list, ref: str | None = None) -> None:
         from .engine import _item_doc, _new_id, home_run
-        run_id = home_run(self.hub, GIVEN_WORKFLOW, title="A record given to you" + (f": {name}" if name else ""),
-                          started_by=actor.get("id") or "hub", cause=cause, record=ref, ctx={"given": ref} if ref else {})
+        run_id = home_run(self.hub, GIVEN_WORKFLOW, started_by=actor.get("id") or "hub", cause=cause, record=ref, ctx={"given": ref} if ref else {})
         self.db.items.insert(_item_doc(
             self.hub, id=_new_id("item"), run_id=run_id, step_id="look", kind="notice", role=None, assignee=mid, persons_only=1,
-            status="open", cause=cause, title=words, output=output, **({"given": ref} if ref else {})))
+            status="open", cause=cause, output={"about": ref} if ref else None, **notices.kept(words, summary=summary), **({"given": ref} if ref else {})))
 
     def close(self, ref: str, actor: dict, cause: int | None, why: str, member: str | None = None) -> list[str]:
         """The open notices that gave the record to someone (to ``member`` alone, when named) are done. Each closing is on

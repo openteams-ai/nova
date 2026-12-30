@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_rules import _ellen_and_her_result, _lockbox
@@ -282,7 +282,7 @@ def test_an_event_a_workflow_refuses_to_start_on_reaches_the_escalation_role(hub
     assert ev["data"]["type"] == "meter.reading"
     assert ev["data"]["refused"][0]["workflow"] == "workshop-reading-review"
     assert ev["data"]["refused"][0]["problems"] == refusal.value.problems
-    (notice,) = [i for i in hub.db.items.find({"kind": "notice"}) if i["id"] not in before]
+    (notice,) = [i for i in notices_told(hub, {"kind": "notice"}) if i["id"] not in before]
     assert notice["role"] == hub.organization.get("escalation_role") and notice["priority"] == "urgent"
     assert "did not start" in notice["title"] and "9.1" not in notice["title"]
     # the billing clerk reads no service information: not what was wrong with a reading either

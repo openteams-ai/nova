@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from conftest import M, a_document_space, item_for, run_on
+from conftest import M, a_document_space, item_for, notices_told, run_on
 from nova.following import following_of
 from nova.web.server import App
 from test_work_handoff import as_
@@ -109,7 +109,7 @@ def office(dms):
 
 def _told(hub, who, *refs):
     """What the open notices tell a person of ``refs``: ``(words, summary)`` each."""
-    return [(i["title"], i["output"]["summary"]) for i in hub.db.items.find(
+    return [(i["title"], i["output"]["summary"]) for i in notices_told(hub,
         {"kind": "notice", "status": "open", "assignee": who, "given": {"$in": list(refs)}}, sort="n")]
 
 
@@ -120,7 +120,7 @@ def _made(hub, rtype, title, keeper, owner, run=None, by="sam"):
 
 def test_a_package_made_for_a_person_is_told_once_and_what_is_given_to_them_or_to_others_in_it_is_told(office):
     hub = office
-    sam, name = M(hub, "sam")["name"], hub.following._named
+    sam, name = M(hub, "sam")["name"], hub.following.named
     pkg = _made(hub, "DocumentPackage", "Quarterly pack", "rana", a_document_space(hub), run="run-1")
     theirs = [_made(hub, "Document", f"Part {n}", "rana", pkg, run="run-1") for n in range(3)]
     other = _made(hub, "Document", "Part for Amara", "amara", pkg, run="run-1")        # the same run, someone else's
@@ -132,7 +132,7 @@ def test_a_package_made_for_a_person_is_told_once_and_what_is_given_to_them_or_t
     assert _told(hub, "rana", later, other) == [(f"{sam} gave you {name(later)}.", f"{name(later)} is in {name(pkg)}, which you have.")]
     # a document is worked on by itself while its package is made (#76): its own workflow gives them its step, and that is what they are told
     (run,) = [r for r in hub.engine.runs(record=other) if r["workflow_id"] == "dms-document"]
-    assert [i["title"] for i in hub.db.items.find({"kind": "notice", "status": "open", "assignee": "rana", "run_id": run["id"]})] == [
+    assert [i["title"] for i in notices_told(hub, {"kind": "notice", "status": "open", "assignee": "rana", "run_id": run["id"]})] == [
         "“Write the revision and send it for review” is yours to do."]
     (row,) = [g for g in hub.given.of(M(hub, "rana"), hub.engine.inbox(M(hub, "rana"))) if g["ref"] == pkg]
     assert {ref for ref, _ in row["parts"]} == {*theirs, later}                        # its step is a line of its own

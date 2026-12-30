@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from conftest import M, snapshot_hub
+from conftest import M, notices_told, snapshot_hub
 from nova import acting, cli
 from nova.groups import SPONSORS
 from nova.hub import Denied, Hub, Invalid
@@ -157,7 +157,7 @@ def test_a_sign_in_that_no_longer_gives_it_leaves_them_in_it_while_they_sponsor_
     for _ in range(2):   # the second visit says nothing again
         sarah = hub.follow_sign_in_groups(M(hub, "sarah"), [])
         assert sarah["roles"] == [SPONSORS]
-    told = hub.db.items.find({"kind": "notice", "output.where": "/team/sarah"})
+    told = notices_told(hub, {"kind": "notice", "output.where": "/team/sarah"})
     assert {t["assignee"] for t in told} == {m["id"] for m in hub.member_admins()} and len(told) == len(hub.member_admins())
     assert "Helper" in told[0]["output"]["summary"] and M(hub, "helper")["status"] == "active"
     hub.set_sponsor(M(hub, "una"), "helper", "finn")

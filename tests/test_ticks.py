@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import pack as packmod
 
 MODULE = '''[module]
@@ -64,7 +64,7 @@ def _failed(hub):
 
 
 def _notices(hub):
-    return [i for i in hub.db.items.find({"kind": "notice"}) if "pollers.flaky" in (i.get("title") or "")]
+    return [i for i in notices_told(hub, {"kind": "notice"}) if "pollers.flaky" in (i.get("title") or "")]
 
 
 # ---------------------------------------------------------------------------------------------------- the table

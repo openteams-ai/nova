@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from gates_yard import a_yard, job_type
 from nova import screens, shown, workflows
 from nova.hub import Denied, Invalid
@@ -71,7 +71,7 @@ def asked(hub, ref=None) -> list[dict]:
 def notices(hub, who) -> list[str]:
     """What they were told of a screen that waits for them."""
     runs = [r["id"] for r in hub.db.runs.find({"workflow_id": shown.SCREEN_WORKFLOW})]
-    return [i["title"] for i in hub.db.items.find({"run_id": {"$in": runs}, "kind": "notice", "assignee": who})]
+    return [i["title"] for i in notices_told(hub, {"run_id": {"$in": runs}, "kind": "notice", "assignee": who})]
 
 
 def told(hub, ref) -> list[tuple]:
@@ -240,7 +240,7 @@ def test_a_screen_the_record_lost_holds_nothing_up(hub):
     hub.screen_for = lambda rt, name, rec=None: None if name == "lessons" else kept(rt, name, rec)
     finish(hub, "bo", ref)
     assert stored(hub, ref)["stage"] == "done" and told(hub, ref) == []
-    assert any("was not shown: the record has no screen 'lessons'" in str(n) for n in hub.db.items.find({"kind": "notice"}))
+    assert any("was not shown: the record has no screen 'lessons'" in str(n) for n in notices_told(hub, {"kind": "notice"}))
 
 
 def test_it_ends_with_a_record_nobody_edits_any_more_and_does_not_keep_one_from_being_deleted(hub):

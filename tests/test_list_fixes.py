@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from conftest import notices_told
 from nova import engine as engmod
 from nova import views as viewmod
 from nova import views_query
@@ -38,7 +39,7 @@ def _a_crew_chore(hub, ids):
 
 
 def _told(hub, run, title):
-    return sorted(r["assignee"] or f"role:{r['role']}" for r in hub.db.items.find(
+    return sorted(r["assignee"] or f"role:{r['role']}" for r in notices_told(hub,
         {"run_id": run["id"], "kind": "notice", "title": title}))
 
 

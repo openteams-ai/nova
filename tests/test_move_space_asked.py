@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import acting, importer, mcp
 from nova import store as st
 from nova.hub import Denied, Hub, Invalid, MoveAsks
@@ -220,7 +220,7 @@ def test_it_moves_with_everyone_locked_out_whole_or_not_at_all(yard, monkeypatch
     through()   # it fails: everything is as it was, and whoever started it is told why
     assert hub.key_of(sign) == "WEB-1" and moves(hub) == 0
     assert any("WEB-1 was not moved." in i["title"] and "The tide is out." in i["output"]["summary"]
-               for i in hub.db.items.find({"kind": "notice", "assignee": "una"}))
+               for i in notices_told(hub, {"kind": "notice", "assignee": "una"}, who="una"))
     through()
     assert [hub.key_of(r) for r in (sign, *under)] == ["WS-1", "WS-2", "WS-3"] and moves(hub) == 1 and hub.track.verify()["ok"]
     assert seen == [(503, True)] * 2

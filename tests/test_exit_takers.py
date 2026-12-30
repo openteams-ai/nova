@@ -12,7 +12,7 @@ import pytest
 import shutil
 
 
-from conftest import M, quiet
+from conftest import M, notices_told, quiet
 from nova import pack as packmod
 from nova.hub import Denied, Hub
 from nova.web.server import App
@@ -309,7 +309,7 @@ def test_work_everyone_takes_is_raised_when_every_person_is_kept_out_of_it(tmp_p
     item = hub.db.items.find_one({"run_id": run["id"], "kind": "gate", "status": "open"})
     assert item["step_id"] == "agree" and not item["role"] and not item["assignee"]
     assert {m["id"] for m, _ in hub.engine.blocked_holders(hub.engine.item(item["id"]))} == set(people)
-    told = [i for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"}) if i["title"].startswith("Nobody may take")]
+    told = [i for i in notices_told(hub, {"run_id": run["id"], "kind": "notice"}) if i["title"].startswith("Nobody may take")]
     assert {i["assignee"] for i in told} == {"una", "finn"}   # the policy owners
     assert "every person is kept out: " in told[0]["title"] and "None" not in told[0]["title"]
     page = App(hub, dev=False)._blocked_html(hub.engine.item(item["id"]))

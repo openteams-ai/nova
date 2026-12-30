@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from live_page import graphs_in
-from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space
+from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space, notices_told
 from nova import clock
 from nova.agents.runner import AgentRunner, HttpClient, Refused
 from nova import decimals, remarks, schema, screens
@@ -1149,8 +1149,8 @@ def test_the_outbox_page_shows_status_and_a_reader_marks_a_message_delivered_by_
     assert "Waiting for the connector" in page and f'/outbox/{msg["id"]}/delivered' not in page
     assert call(server, "POST", f"/outbox/{msg['id']}/delivered", jo, form={"note": "called"})[0] == 403
     # the assistant's work: phone the technician; the notice shows the message and the way to mark it delivered
-    phone = hub.db.items.find_one({"kind": "notice", "role": "workshop-assistant",
-                                   "title": {"$regex": "^Phone the"}}, sort="n")["id"]
+    phone = next(iter(notices_told(hub, {"kind": "notice", "role": "workshop-assistant",
+                                   "title": {"$regex": "^Phone the"}}, sort="n")), None)["id"]
     page = call(server, "GET", f"/items/{phone}", noor)[1]
     assert msg["body"] in html.unescape(page) and "Mark delivered by hand" in page
     assert call(server, "POST", f"/outbox/{msg['id']}/delivered", noor, form={"note": ""})[0] == 422
@@ -2033,7 +2033,7 @@ def test_a_slot_proposed_later_is_told_to_whoever_took_the_request(hub):
     hub.engine.complete(M(hub, "scheduling-agent"), iid, {"slot": slot, "why": "the first free slot"})
     run = hub.engine.run(run["id"])
     assert run["steps"]["tell-booked"]["state"] == "done"
-    (n,) = hub.db.items.find({"run_id": run["id"], "kind": "notice", "step_id": "tell-booked"})
+    (n,) = notices_told(hub, {"run_id": run["id"], "kind": "notice", "step_id": "tell-booked"})
     book = run["ctx"]["book"]
     assert n["assignee"] == "jo" and n["title"] == f"Booked for {book['when']} with {book['member_name']}"
     assert n["output"]["visit"] == book["reference"] and "form" not in n["title"]

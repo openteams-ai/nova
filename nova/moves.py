@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 
 from . import acting
-from . import expr, gates, permission_lines, schema, visibility
+from . import expr, gates, notices, permission_lines, schema, visibility
 from . import fields as fieldmod
 from .elsewhere import Elsewhere, why_of
 from .journey import _Journey
@@ -618,9 +618,9 @@ class MovesMixin:
         if moved[1] and self.power_moves(rt, moved[1]):
             label = schema.mid_sentence(rt.label)
             did = "sent" if moved[0] else "restored"
-            self._tell_approvers(member, cause, self.revision_authors(ref), f"{rt.label} to approve: {self.title(rec)}",
-                                 f"{member['name']} {did} {schema.with_article(label)} {'for approval' if moved[0] else 'that waits for approval'}."
-                                 " Read it, then approve it or send it back.", f"/records/{ref}", waits=f"record:{ref}")
+            self._tell_approvers(member, cause, self.revision_authors(ref), notices.when([f"{rt.label} to approve: ", notices.named(ref)], f"Something to approve: {notices.RECORD}", opens=[ref]),
+                                 [notices.who(member), f" {did} ", notices.when(schema.with_article(label), notices.RECORD, opens=[ref]),
+                                  f" {'for approval' if moved[0] else 'that waits for approval'}. Read it, then approve it or send it back."], f"/records/{ref}", waits=f"record:{ref}")
 
     def _records_waiting(self, actor: dict, skip) -> list[dict]:
         """For ``waiting_approvals``: the records a policy owner's signature is waited for, as definitions are."""

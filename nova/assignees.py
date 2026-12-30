@@ -25,7 +25,7 @@ A record of a store other than Nova's own has none.
 """
 from __future__ import annotations
 
-from . import schema
+from . import notices, schema
 from .authz import SCHEME_RELATIONS
 from .definition_records import is_definition_type
 from .module_records import is_module_type
@@ -295,7 +295,7 @@ class AssigneesMixin:
                 self._give(actor, row["_id"], rec, to, cause=cause, tell=False)
                 went[row["_id"]] = to
         if went:
-            self.given.passed_on(actor, self.db.members.get(mid)["name"], went, cause)
+            self.given.passed_on(actor, notices.who(self.member(mid)), went, cause)
         return len(rows)
 
     # ------------------------------------------------------------------ records from before

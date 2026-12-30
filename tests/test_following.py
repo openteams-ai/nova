@@ -3,7 +3,7 @@
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import schema
 from nova.hub import Denied, NotFound
 from nova.live import Live
@@ -171,7 +171,7 @@ def test_a_notice_names_the_record_by_its_key_and_never_shows_what_changed(desk)
     hub.update_record(amara, ref, {"summary": SECRET})
     hub.move_record(amara, ref, "review", comment="Moved because of " + SECRET)
     hub._live.comment(amara, ref, SECRET)
-    notice = hub.db.items.find_one({"assignee": "liam", "output.follows": ref})
+    (notice,) = notices_told(hub, {"assignee": "liam", "output.follows": ref}, who="liam")
     said = f"{notice['title']} {notice['output']} {hub.db.runs.get(notice['run_id'])['title']}"
     assert hub.key_of(ref) in notice["title"]
     for value in (SECRET, "boiler", "Old words", "review", "Order gloves"):
@@ -261,8 +261,7 @@ def test_a_records_work_tab_leaves_out_the_notices_that_tell_its_followers_of_a_
     hub, ref = desk, _request(desk, owner="liam")
     hub.update_record(M(hub, "amara"), ref, {"summary": "Order masks"})
     assert len(_told(hub, "liam", ref)) == 1   # the notice, on its run
-    key = hub.key_of(ref)
-    assert any(r["title"] == f"A record you follow: {key}" for r in hub.engine.runs(mentions=ref))
+    assert any(r["title"] == "A record you follow" for r in hub.engine.runs(mentions=ref))
     app, rtype, rid = App(hub, dev=False), *ref.split("/", 1)
     for who in ("amara", "liam"):
         page = str(app.page_record({"me": M(hub, who), "query": {"tab": "work"}, "path": "/records/" + ref}, rtype, rid))

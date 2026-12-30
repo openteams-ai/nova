@@ -992,8 +992,9 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
                 raise Invalid("the arguments have problems", problems)
             out = mcp_several.run(hub, member, args["changes"], list(mine.values()), one)
         else:
-            # one that only reads asks who may do what once, as a page does; one that writes asks the database each time
-            once = hub.db.reads_once(cached_only=True) if tool["annotations"]["readOnlyHint"] else contextlib.nullcontext()
+            # one that only reads asks who may do what once, as a page does, and a list of work each thing its rows name; one that writes asks
+            # the database each time
+            once = hub.db.reads_once(cached_only=tool["_call"][0] not in ("inbox", "view")) if tool["annotations"]["readOnlyHint"] else contextlib.nullcontext()
             with once:
                 out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
         failed = bool(out.pop("_error", False))  # a call the hub answered in words that it could not do
@@ -1082,7 +1083,7 @@ def _conn_data(conn: dict | None) -> dict:
 def _item(hub, member: dict, item: dict) -> dict:
     """An item in a tool's answer: whole, but to a model only what it is (``acting.brief_item``), and to an agent
     without what another's step left on it (``Engine.item_given``)."""
-    return acting.brief_item(hub, member, item) if acting.is_model(member) else hub.engine.item_given(member, item)
+    return acting.brief_item(hub, member, hub.engine.item_told(member, item)) if acting.is_model(member) else hub.engine.item_given(member, item)
 
 
 def _mark_run(hub, member: dict, run: dict) -> None:
@@ -1141,8 +1142,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return mcp_setup.run(hub, member, what, a, seq)
     eng = hub.engine
     if what == "inbox":
-        work = eng.inbox(member)
-        items = [{"key": hub.item_key(i["id"]),
+        work, reach = eng.inbox(member), hub.reach(member)
+        items = [{"key": hub.item_key(i["id"], member, reach),
                   **{k: i.get(k) for k in ("id", "title", "kind", "status", "role", "run_title", "record", "eligible")}}
                  for i in work]
         given = hub.given.of(member, work) if member["kind"] == "person" else []   # they have it, with no work on it

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import pack as packmod
 from nova.hub import Denied, Invalid, NotFound
 from nova.owners import MAX_OWNER_DEPTH
@@ -37,7 +37,7 @@ def quick(hub, who, ref) -> dict:
 
 
 def notices(hub, who, words) -> list:
-    return [i for i in hub.db.items.find({"kind": "notice", "assignee": who}) if words in i["title"]]
+    return [i for i in notices_told(hub, {"kind": "notice", "assignee": who}) if words in i["title"]]
 
 
 # ------------------------------------------------------------------------------------------ where a task is, and its number

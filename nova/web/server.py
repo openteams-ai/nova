@@ -47,6 +47,7 @@ from .. import views_query as vq
 from .. import export as exportmod
 from .. import fields as fieldmod
 from .. import module_package
+from .. import notices as noticesmod
 from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
@@ -1020,16 +1021,17 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def api_runs(self, req):
         q = req["query"]
-        runs = self.hub.engine.runs(record=q.get("record"), status=q.get("status"), member=req["me"])
-        return {"runs": [self._run_view(req["me"], r) for r in runs]}
+        runs, viewer = self.hub.engine.runs(record=q.get("record"), status=q.get("status"), member=req["me"]), Viewer(self.hub, req["me"])
+        return {"runs": [self._run_view(req["me"], r, viewer) for r in self.hub.engine.runs_ahead(runs)]}
 
-    def _run_view(self, me, run):
-        """A run as the member may see it: step outputs only for steps whose data the member may read."""
-        viewer = Viewer(self.hub, me)
+    def _run_view(self, me, run, viewer=None):
+        """A run as the member may see it: step outputs only for steps whose data the member may read, and its record only where it may be
+        told them (``Hub.ref_told``). ``viewer``: theirs, for a list of runs."""
+        viewer, reach = viewer or Viewer(self.hub, me), self.reach_of(me)
         wf = viewer.workflow_of_run(run["id"])
         steps = viewer.run_steps(wf, run)  # a step they may not see: not even which ran
-        return {**{k: run[k] for k in ("id", "workflow_id", "version", "record", "status", "started_by",
-                                       "created_at", "updated_at")}, "steps": steps, "title": self.hub.run_title(me, run),
+        return {**{k: run[k] for k in ("id", "workflow_id", "version", "status", "started_by", "created_at", "updated_at")},
+                "record": self.hub.ref_told(me, run["record"], reach), "steps": steps, "title": self.hub.run_title(me, run, reach),
                 "href": self.run_href(run)}  # where it is worked on: its record's page, else its own
 
     def _note_run_view(self, me, run) -> None:
@@ -1863,8 +1865,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 f'{e(self._initials(m["name"])[:2])}</span>')
 
     def _key(self, iid: str) -> str:
-        """A work item's key: its record's (ENG-12), or the organization's code and its number (``Hub.item_key``)."""
-        return self.hub.item_key(iid)
+        """A work item's key for the member reading now: its record's (ENG-12), or the organization's code and its number (``Hub.item_key``)."""
+        me = self.reader()
+        return self.hub.item_key(iid, me, self.reach_of(me) if me else None)
 
     ITEM_STATUS = {"open": ("To do", ""), "claimed": ("In progress", "prog"), "held": ("Waiting for the owner", "wait"),
                    "done": ("Done", "done"), "cancelled": ("Cancelled", ""), "waiting": ("Waiting", "wait")}
@@ -2377,7 +2380,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         named = ([run["record"]] if own and run.get("record") and run["record"] != subject else []) + [
             v for v in vals.values() if isinstance(v, str) and v not in (subject, run.get("record"))]
         reach = self.reach_of(me)
-        refs = [self._ref_html(me, v) for v in named if not reach.keeps_from(v)]  # one out of reach is not named
+        refs = [self._ref_html(me, v) for v in named if self.hub.ref_told(me, v, reach)]  # one that is not theirs is not named, nor its kind
         return " · ".join(r for r in refs if r)
 
     def _urgent_band(self, me, groups: list[dict], *, here: str = "/", records=(), given=(), about: str | None = None) -> str:
@@ -2488,6 +2491,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         notices = [i for i in mine if i["kind"] == "notice"]
         holds = [i for i in mine if i["kind"] == "hold"]
         reach = self.hub.reach(me)
+        self.hub.prefetch_run_versions(self.hub.records.read_many([i["record"] for i in items if i.get("record")]).values())   # for each row's status
         doing = [i for i in mine if self._under_way_with(me, i, reach)]
         ready = [i for i in mine if i["kind"] not in ("notice", "hold") and i["id"] not in {d["id"] for d in doing}]
         other = [i for i in items if not i["eligible"]]
@@ -2746,7 +2750,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         automation has work on them (``page_board_now``)."""
         me, eng, q = req["me"], self.hub.engine, req["query"]
         who, group = q.get("who", ""), q.get("group", "")
-        reach = self.hub.reach(me)  # one for the board: each scope is read once, not once per card
+        viewer = Viewer(self.hub, me)
+        reach = viewer.reach()  # one for the board: each scope is read once, not once per card
         items = [i for i in eng.queue(req["me"]) if i["kind"] != "notice"]
         wid = q.get("workflow", "") if group == "step" else ""
         flt = {"run_id": {"$in": [r["_id"] for r in self.hub.db.runs.find({"workflow_id": wid}, fields=["_id"],
@@ -2769,11 +2774,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
         eng.notes_ahead([x for x in self.hub.db.items.prefetch(r["id"] for r in done_rows) or () if x])
         for r in done_rows:
-            it = eng.item_given(me, eng.item(r["id"]), reach)
+            it = eng.item_given(me, eng.item(r["id"]), reach, viewer)
             run = run_of(it["run_id"])
             if reach.keeps_from(run.get("record")) or of_kind_unread(self.hub, me, it, run, reach):
                 continue  # work about a record out of reach is not here, and not in the count of what is kept back
-            it.update(run_title=self.hub.run_title(req["me"], run, reach), record=run["record"])
+            it.update(run_title=self.hub.run_title(req["me"], run, reach), record=self.hub.ref_told(me, run["record"], reach))
             items.append(it)
         # a card links to its item: show only those this member may open, and say how many others there are
         shown = [i for i in items if self.may_see_item(me, i, run_of(i["run_id"]), reach)]
@@ -3001,7 +3006,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         except (Denied, Invalid) as exc:
             if isinstance(exc, Denied):
                 exc = Denied(self.holder_refusal(me, eng.item(iid), str(exc)))
-            raise self.refused_move(req, item["title"], exc, back) from None
+            raise self.refused_move(req, eng.item_told(me, item)["title"], exc, back) from None
         raise Redirect(back)
 
     # ------------------------------------------------------------------------------------------ all work (runs)
@@ -3013,14 +3018,14 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if status not in ("running", "completed", "cancelled", "any"):
             status = "running"
         # "any" is a value of its own: an empty one is dropped from the query and would read as the default
-        runs = self.hub.engine.runs(status=None if status == "any" else status, limit=300, member=req["me"])
+        runs = self.hub.engine.runs_ahead(self.hub.engine.runs(status=None if status == "any" else status, limit=300, member=req["me"]))
         if wid:
             runs = [r for r in runs if r["workflow_id"] == wid]
         if text:
             runs = [r for r in runs if text in self.hub.run_title(req["me"], r).lower()]
         wfs = {w["workflow"].id: w["workflow"] for w in self.hub.workflows()}
         rows = []
-        viewer = Viewer(self.hub, req["me"])
+        viewer = Viewer(self.hub, req["me"], self.reach_of(req["me"]))
         # where each run's record is, as its page and the strip say it (``Hub.stage_of``): the one reading
         held = self.hub.records.read_many([r["record"] for r in runs if r.get("record") and "/" in str(r["record"])])
         stage = self.hub.stage_of(req["me"], list(held.values()))
@@ -3034,7 +3039,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 now = ["a step you may not see"]
             if not now and r.get("record") in stage:
                 now = [stage[r["record"]]]  # a record's own workflow is at a stage, not at a step
-            elif not now and wf and r.get("at"):
+            elif not now and wf and r.get("at") and self.hub.ref_told(req["me"], r.get("record"), viewer.reach()) == r.get("record"):
                 here = next((x for x in (wf.shape or {}).get("states") or [] if x["id"] == r["at"]), None)
                 now = [(here or {}).get("label") or r["at"]] if here else now
             item = items.get(r.get("item"))
@@ -3043,7 +3048,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             walks = comment_workflow().title if self._is_mention(r) else wf.title if wf else r["workflow_id"]
             # Work is done on its record's page (as in Jira): a row opens the record, not the run's steps
             href = self.run_href(r)
-            rows.append(f'<tr><td><a href="{e(href)}">{e(self.hub.run_title(req["me"], r))}</a></td>'
+            rows.append(f'<tr><td><a href="{e(href)}">{e(self.hub.run_title(req["me"], r, viewer.reach()))}</a></td>'
                         f'<td>{e(walks)}</td>'
                         f'<td>{e(", ".join(now))}{mark and f"<div>{mark}</div>"}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
                         f'<td>{self.who(r["started_by"])}</td><td class="muted" style="white-space:nowrap">'
@@ -3357,9 +3362,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         dl = [("Status", self.item_now_html(item)), ("Assignee", self.holder_html(item)),
               ("Group", e(self._role_words(item["role"]) or "—")),
               ("Type", f'{self._ki(item["kind"])} {e({"gate": "decision", "hold": "approval"}.get(item["kind"], item["kind"]))}')]
-        if step and item["kind"] in ("task", "gate"):
+        if step and item["kind"] in ("task", "gate"):   # (``step_title``: as they may be told it)
             risk = f'<span class="badge risk-{e(step.risk)}">{e(step.risk)}</span>'
-            dl += [("Step", e(step.title)), ("Agent risk", risk),
+            dl += [("Step", e(item.get("step_title") or step.title)), ("Agent risk", risk),
                    ("Agents", "an agent here may do this" if self.hub.engine.agents_could(step)
                     and not item["persons_only"] else "a person must do this")]
             if step.kind == "gate":
@@ -3369,7 +3374,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                     dl.append(("Not signed", e(", ".join(self.outcome_word(step, o) for o in step.unsigned))))
         rec = ""
         sc = self.subject_cfg(run["record"])
-        if sc:
+        if run["record"] and self.hub.ref_told(me, run["record"], self.reach_of(me)) is None:   # not even what kind of record
+            dl.append(("Record", f'<span class="muted">{e(noticesmod.RECORD)}</span>'))
+        elif sc:
             subj = self._may_read(me, run["record"].split("/", 1)[0]) and self.hub.records.read(*run["record"].split("/", 1))
             if subj:  # who it is and how to reach them, not an id
                 self.hub.note_view(me, run["record"], how=f"work item {iid}")
@@ -3957,7 +3964,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         refused = eng.ask_again_refusal(me, item)
         if refused and error is None:
             raise refused[0](refused[1])
-        said = eng.what(item)
+        said = eng.what(eng.item_told(me, item))
         before = eng._agent_escalation(item)
         told = str(((before or {}).get("data") or {}).get("note") or "")
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}</div>'
@@ -4220,8 +4227,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if kind == "item":
             row = self.hub.db.items.get(rest)
             if row and row.get("title"):
-                named = (viewer or Viewer(self.hub, me)).names_kept_in(row.get("run_id"))   # (its title may be made of what the run was given)
-                return f'<a href="/items/{e(rest)}">{"a work item" if named else e(row["title"])}</a>'
+                viewer = viewer or Viewer(self.hub, me)
+                named = viewer.names_kept_in(row.get("run_id"))   # (its title may be made of what the run was given)
+                title = "a work item" if named else self.hub.engine.item_told(me, self.hub.engine._item_row(row), viewer=viewer)["title"]
+                return f'<a href="/items/{e(rest)}">{e(title)}</a>'
         ref = self._ref_html(me, subject)
         if ref:
             return ref
@@ -4655,7 +4664,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             state = rt.state_label(r.get(field)) if r and field and self._may_read(me, rtype) else ""
             words = e(rt.label) if rt else e(rtype)
             lines.append(("About", f'<a href="{e(self.record_href(run["record"]))}">{words}</a>'
-                          + (f' <span class="loz">{e(state)}</span>' if state else "")))
+                          + (f' <span class="loz">{e(state)}</span>' if state else "") if hub.ref_told(me, run["record"], viewer.reach()) else
+                          f'<span class="muted">{e(noticesmod.RECORD)}</span>'))
         if run["status"] != "running":
             lines.append(("Status", self._loz(self.RUN_STATUS, run["status"]) + self._pass_outcome_words(me, run)))
         item = eng.wait_given(me, eng.item(run["item"])) if run.get("item") and hub.db.items.get(run["item"]) else None
@@ -5922,7 +5932,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             return None
         who = holder(item)["member"] or next((h["by"] for h in reversed(item.get("history") or [])
                                                  if h.get("by") and ":" not in h["by"]), None)
-        word, what, when = "cancelled" if item["status"] == "cancelled" else "done", self.hub.engine.what(item), item["updated_at"]
+        word, what, when = "cancelled" if item["status"] == "cancelled" else "done", self.hub.engine.what(self.hub.engine.item_told(req["me"], item)), item["updated_at"]
         if what.endswith("."):   # a title that is a sentence of its own ("... is yours to do.")
             what = "This notice" if item["kind"] == "notice" else "This work"
         if over is not None:   # told as the item's own list of its steps has it: a step they may not see by nothing but that it is over
@@ -6875,7 +6885,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         skips the form leaves one to the queue."""
         got = {k[5:]: v for k, v in f.items() if k.startswith("work:") and isinstance(v, str) and v}
         if mid and self.hub.member(mid)["kind"] == "person":
-            left = [self.hub.engine.what(i) for i in self.hub.engine.work_of(mid)
+            left = [self.hub.engine.what(self.hub.engine.item_told(self.reader(), i)) for i in self.hub.engine.work_of(mid)
                     if i.get("role") and i["id"] not in got]
             if left:
                 raise Invalid("choose who takes " + ", ".join(f"“{t}”" for t in left) + ", or send it back to the queue")

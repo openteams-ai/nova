@@ -4,7 +4,7 @@ what somebody can't open any more to somebody who can, as in a move. In the boat
 Finn lead it and are its policy owners, Bo is a shipwright, Mel works in the dock office (all invented)."""
 import pytest
 
-from conftest import M, private
+from conftest import M, notices_told, private
 from nova import approved, specifications
 from nova import permission_lines as lines
 from nova.hub import Denied
@@ -70,7 +70,7 @@ def key(h, r: str) -> str:
 def told(h, who: str) -> list[tuple[str, str]]:
     """The open notices a person, or a group (``@group``), has of it: the title, and the words."""
     to = {"role": who[1:]} if who[0] == "@" else {"assignee": who}
-    return [(i["title"], (i["output"] or {}).get("summary", "")) for i in h.db.items.find({"kind": "notice", "status": "open", **to}, sort="n")
+    return [(i["title"], (i["output"] or {}).get("summary", "")) for i in notices_told(h, {"kind": "notice", "status": "open", **to}, sort="n")
             if not i["title"].startswith("A change to who may do what") and "since you last looked" not in (i["output"] or {}).get("summary", "")]
 
 

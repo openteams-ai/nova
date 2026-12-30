@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import approved, definition_records, remarks, setup_flow, specifications
 from nova.hub import Denied, Invalid
 from nova.setup_flow import DRAFT, FLOW, IN_FORCE, KIND, RETIRED, REVIEW, SHIPPED, changed, parse
@@ -65,7 +65,7 @@ def change(hub, who: str = "liam", title: str = "Lend it by post", note: str = "
 
 
 def told(hub, who: str) -> list[str]:
-    return [t["title"] for t in hub.db.items.find({"kind": "notice", "status": "open", "assignee": who}) if t["title"].startswith("A change to")]
+    return [t["title"] for t in notices_told(hub, {"kind": "notice", "status": "open", "assignee": who}) if t["title"].startswith("A change to")]
 
 
 def standing_of(hub, ref: str) -> str:

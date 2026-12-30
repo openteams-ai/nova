@@ -3,7 +3,7 @@ whose only work was to make the record."""
 from datetime import datetime
 
 import pytest
-from conftest import M, give_workflow_to
+from conftest import M, give_workflow_to, notices_told
 from test_subtasks import TYPE, answer, edge, open_work, state, status, task
 from test_web import token
 
@@ -90,7 +90,7 @@ def test_one_that_cannot_make_it_waits_and_is_tried_again(day, how, says):
     (run,) = runs(day)
     assert run["steps"]["open"]["state"] == "failed" and says in run["steps"]["open"]["error"]
     assert run["status"] == "running" and not run["record"] and writeups(day) == [] and TOLD == [] and open_work(day, run) == []
-    assert day.db.items.find_one({"title": {"$regex": "Open the day's writeup failed"}})           # told, as any script that fails
+    assert notices_told(day, {"title": {"$regex": "Open the day's writeup failed"}})           # told, as any script that fails
     HOW.clear()
     day.engine.retry(M(day, "amara"), run["id"], "open")
     (ref,) = writeups(day)
@@ -106,7 +106,7 @@ def test_the_notice_of_a_first_act_that_failed_names_a_few_of_what_waits_and_spe
     HOW["fails"] = True
     day.engine.tick(DAY)
     (run,) = runs(day)
-    (notice,) = day.db.items.find({"run_id": run["id"], "kind": "notice"})
+    (notice,) = notices_told(day, {"run_id": run["id"], "kind": "notice"})
     assert notice["title"] == (
         "Open the day's writeup failed: nobody keeps the writeups. Waiting on it: Do piece; Do more; Say so and 3 more. Other steps go on. "
         "Fix the cause, then try it again from the work's page, where it shows as Stopped.")

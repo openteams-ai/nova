@@ -10,7 +10,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import prepared, quiet, stands
+from conftest import notices_told, prepared, quiet, stands
 from nova import filetext, internet, mcp_client, web_access
 from nova.agents.runner import run_all_local
 from nova.fields import ONCE
@@ -340,7 +340,7 @@ def test_an_sme_takes_over_late_research_and_goes_on_with_what_was_kept_or_with_
         team.engine.take_over(sme, item, "I go on.")
     team.engine._now = NOON + timedelta(hours=30)
     team.engine.tick(team.engine._now)
-    notice = team.db.items.find_one({"kind": "notice", "escalates": item, "assignee": {"$in": ["ethan", None]}})   # one to each SME, or to their group while the agent has it
+    notice = next(iter(notices_told(team, {"kind": "notice", "escalates": item, "assignee": {"$in": ["ethan", None]}})), None)   # one to each SME, or to their group while the agent has it
     assert team.engine.take_over(sme, notice["_id"], "I go on.")["claimed_by"] == "ethan"
     by_hand(team, ref)
     pkg = read(team, ref)

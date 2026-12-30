@@ -6,7 +6,7 @@ import re
 import pytest
 
 from nova import schema
-from tests.conftest import M, item_for, quiet, run_all_local
+from tests.conftest import M, item_for, notices_told, quiet, run_all_local
 from panel_yard import marked
 
 
@@ -744,7 +744,7 @@ def test_a_discarded_note_leaves_the_visit_completed_without_a_note_flagged_for_
     assert not [k for k in hub.engine.children_of(ref) if k["ref"].startswith("ChargeItem/")]  # nothing billed
     assert not [c for c in hub.records.search("Composition", limit=None)
                 if (c.get("encounter") or {}).get("reference") == ref]
-    told = hub.db.items.find({"run_id": run["id"], "kind": "notice", "assignee": "amara"})
+    told = notices_told(hub, {"run_id": run["id"], "kind": "notice", "assignee": "amara"})
     assert any("has no note" in n["title"] for n in told)
     task = hub.engine.item(item_for(hub, run, "write-note"))
     assert task["assignee"] == "amara" and task.get("due_at")

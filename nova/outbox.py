@@ -39,6 +39,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import clock
 from . import limits
+from . import notices
 from . import schema
 from . import views_access
 from . import visibility
@@ -583,19 +584,17 @@ class OutboxMixin:
         return row
 
     # ------------------------------------------------------------------ escalation
-    def _to_words(self, recipient: str) -> str:
+    def _to_words(self, recipient: str) -> str | dict:
+        """Whom a message is for, as a notice of it says (a piece of its words: ``nova/notices.py``)."""
         r = str(recipient or "")
         if r.startswith("role:"):
             rid = r.split(":", 1)[1]
             row = self.db.roles.get(rid)
             return "the " + (row["name"] if row else rid).lower()
         if r.startswith("member:"):
-            try:
-                return self.member(r.split(":", 1)[1])["name"]
-            except Exception:  # noqa: BLE001
-                return r
+            return notices.who({"id": r.split(":", 1)[1]})
         if "/" in r:  # a record (a client): not named in a work title
-            return f"the {r.split('/', 1)[0].lower()}"
+            return notices.when(f"the {r.split('/', 1)[0].lower()}", "somebody", opens=[r])
         return r[:120]
 
     def _escalate_message(self, row: dict, cause: int, why: str) -> list[str]:
@@ -609,15 +608,13 @@ class OutboxMixin:
         urgent = conf["urgent"] or failed
         prio = "urgent" if conf["urgent"] else "normal"
         to = self._to_words(row["recipient"])
-        out = self.engine.alert(run, None, f"{'Urgent: ' if conf['urgent'] else ''}{row['channel']} message "
-                                           f"#{row['id']} to {to} was not delivered: {why}.",
+        out = self.engine.alert(run, None, [f"{'Urgent: ' if conf['urgent'] else ''}{row['channel']} message #{row['id']} to ", to, f" was not delivered: {why}."],
                                 role=conf.get("escalate_to") or self.organization.get("escalation_role"), cause=cause,
                                 priority=prio, about=f"outbox:{row['id']}")
         if urgent:
             task = str(conf.get("task") or DEFAULTS["default"]["task"])
-            title = task.replace("{to}", to).replace("{channel}", row["channel"])
-            out += self.engine.alert(run, None, f"{title}: {row['channel']} message #{row['id']} ({why}). "
-                                                f"Deliver it, then mark it delivered.",
+            title = [x for part in task.replace("{channel}", row["channel"]).split("{to}") for x in (to, part)][1:]
+            out += self.engine.alert(run, None, [*title, f": {row['channel']} message #{row['id']} ({why}). Deliver it, then mark it delivered."],
                                      role=conf.get("deliver_role") or self.organization.get("escalation_role"),
                                      cause=cause, priority="urgent", about=f"outbox:{row['id']}")
         return out

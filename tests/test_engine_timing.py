@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import M, give_workflow_to, item_for
+from conftest import M, give_workflow_to, item_for, notices_told
 from nova.engine import _slot
 from nova.workflows import DefinitionError, parse
 
@@ -245,7 +245,7 @@ def test_a_run_past_its_deadline_is_flagged_once_and_counted(hub):
     assert run["id"] in hub.engine.tick(_utc(2026, 11, 24, 12, 1))["deadlines_missed"]
     assert hub.db.runs.get(run["id"])["deadline_missed_at"] == "2026-11-24T12:01:00Z"
     assert hub.db.events.count({"action": "run.deadline_missed", "run_id": run["id"]}) == 1
-    notes = list(hub.db.items.find({"run_id": run["id"], "kind": "notice", "role": "workshop-manager"}))
+    notes = list(notices_told(hub, {"run_id": run["id"], "kind": "notice", "role": "workshop-manager"}))
     assert len(notes) == 1 and notes[0]["title"].startswith("Not done in time: Timing check")
     assert run["id"] not in hub.engine.tick(_utc(2026, 11, 25, 12, 0))["deadlines_missed"]  # once
     assert hub.db.events.count({"action": "run.deadline_missed", "run_id": run["id"]}) == 1

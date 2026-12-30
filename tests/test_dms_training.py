@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from conftest import M, item_for, dms_org, make_doc
+from conftest import M, item_for, dms_org, make_doc, notices_told
 from dmstree import MIME, office
 from nova.hub import Denied, Invalid
 from test_module_workflows import install, items_of, open_run, runs, step_state
@@ -70,7 +70,7 @@ def _one(hub, ref, who, **where):
 
 
 def _notices(hub, to, words):
-    return [r for r in hub.db.items.find({"kind": "notice", "assignee": to}) if words in (r.get("title") or "")]
+    return [r for r in notices_told(hub, {"kind": "notice", "assignee": to}) if words in (r.get("title") or "")]
 
 
 # -------------------------------------------------------------------------------------------------- asked to read it
@@ -369,7 +369,7 @@ def test_a_reader_who_may_not_change_it_any_more_is_told_so_by_their_work_as_by_
     assert hub.engine.eligibility(M(hub, "noor"), item) == (False, "you may not change what it is about: who may is limited to some people")
     with pytest.raises(Denied, match="who may change it is limited"):
         hub.move_record(M(hub, "noor"), rec["ref"], "completed", signature=READ)
-    assert item["assignee"] == "noor" and any("who cannot do it now" in r["title"] for r in hub.db.items.find({"kind": "notice", "status": "open"}))
+    assert item["assignee"] == "noor" and any("who cannot do it now" in r["title"] for r in notices_told(hub, {"kind": "notice", "status": "open"}))
 
 
 def test_an_overdue_readings_notices_are_done_once_it_is_read_or_withdrawn(dms):

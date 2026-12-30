@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import words_file, M, tree_org
+from conftest import words_file, M, tree_org, notices_told
 from dmstree import (NOVA, decide, doc, folder, from_folder, link, office, read, ref, release, space, status)
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run
@@ -189,7 +189,7 @@ def test_a_return_needs_its_reason_stays_unsigned_and_tells_its_author(dms):
     assert status(h, d) == "draft" and read(h, d)["returned_because"] == "Say which bin"
     gate = [e for e in h.db.events.find({"action": "gate.decided", "subject": f"item:{item['id']}"})]
     assert gate and not gate[0].get("signature")   # a return is not signed
-    told = [n for n in h.db.items.find({"kind": "notice", "assignee": "sam"}) if "returned" in n["title"]]
+    told = [n for n in notices_told(h, {"kind": "notice", "assignee": "sam"}) if "returned" in n["title"]]
     assert told and "Say which bin" in told[0]["title"] and "Sharps" in told[0]["title"]   # sam is told, with the reason
 
 
@@ -312,10 +312,10 @@ def test_the_readers_of_a_document_are_told_when_it_is_superseded(dms):
     h = dms
     sp = space(h, "Policies")
     d = released(h, "Eye wash", sp, trainees=["noor"])   # noor must read it
-    before = len(list(h.db.items.find({"kind": "notice", "assignee": "noor"})))
+    before = len(list(notices_told(h, {"kind": "notice", "assignee": "noor"})))
     h.move_record(M(h, "amara"), d, "retiring", {"obsolete_reason": "Not used any more"})
     decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
-    told = [n for n in h.db.items.find({"kind": "notice", "assignee": "noor"}) if "superseded" in (n.get("title") or "")]
+    told = [n for n in notices_told(h, {"kind": "notice", "assignee": "noor"}) if "superseded" in (n.get("title") or "")]
     assert len(told) == 1 and "Eye wash" in told[0]["title"] and "do not follow it" in told[0]["title"]
     assert len(list(h.db.items.find({"kind": "notice", "assignee": "noor"}))) > before
 
@@ -474,13 +474,13 @@ def test_a_returned_document_names_who_returned_it_and_a_superseded_one_tells_it
     item = approval(h, d)
     h.engine.claim(M(h, "amara"), item["id"])
     h.engine.decide(M(h, "amara"), item["id"], "return", "Say which bin")
-    told = [n["title"] for n in h.db.items.find({"kind": "notice", "assignee": "sam"}) if "returned" in n["title"]]
+    told = [n["title"] for n in notices_told(h, {"kind": "notice", "assignee": "sam"}) if "returned" in n["title"]]
     assert told and told[0].startswith(M(h, "amara")["name"] + " returned") and "amara returned" not in told[0]
     old = released(h, "Eye wash", sp, trainees=["noor"])
     h.move_record(M(h, "amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
     decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
     for who in ("noor", "sam"):   # a reader, and the keeper
-        assert [n for n in h.db.items.find({"kind": "notice", "assignee": who})
+        assert [n for n in notices_told(h, {"kind": "notice", "assignee": who})
                 if "do not follow it" in (n.get("title") or "") and "Eye wash" in n["title"]], who
 
 
@@ -550,7 +550,7 @@ def test_dms_notify_tells_only_people_who_may_read_the_document_and_falls_back_w
     old = released(h, "Eye wash", sp, trainees=["noor"])   # noor must read it; sam keeps it
     h.move_record(M(h, "amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
     decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
-    told = lambda who, doc_title: [n for n in h.db.items.find({"kind": "notice", "assignee": who})  # noqa: E731
+    told = lambda who, doc_title: [n for n in notices_told(h, {"kind": "notice", "assignee": who})  # noqa: E731
                                    if "do not follow it" in (n.get("title") or "") and doc_title in n["title"]]
     assert not told("noor", "Eye wash") and len(told("sam", "Eye wash")) == 1
     run = h.db.runs.find_one({"workflow_id": "dms-document", "record": old, "status": "completed"},

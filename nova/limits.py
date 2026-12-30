@@ -35,7 +35,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from . import acting, clock, schema
+from . import acting, clock, notices, schema
 from .records import stamped
 from .setup_space import SETUP_TYPE, kept_in
 
@@ -569,7 +569,7 @@ class LimitsMixin:
         summary = (f"It came in at {clock.shown(stamped(), self.engine.zone())}. What it was sent about is limited, and nobody who can sign in is on every "
                    f"limit that holds for it. {do} For what comes in next, one person has to be on all of these limits.")
         others = [m for m in self.policy_owners() if m["id"] not in {o["id"] for o in owners}]
-        told = {i["assignee"] for i in self.db.items.find({"kind": "notice", "assignee": {"$in": [m["id"] for m in (*owners, *others)]}, "output.summary": summary},
+        told = {i["assignee"] for i in self.db.items.find({"kind": "notice", "assignee": {"$in": [m["id"] for m in (*owners, *others)]}, "says.summary": [summary]},
                                                           fields=["assignee"])}
         for to, where in ((owners, "/settings/limits" if own else "/team"), (others, f"/team/{owners[0]['id']}" if owners else "/team")):
             self._tell_approvers(NOVA, None, told, "Something came in through the portal that nobody may open", summary, where, to=to)   # (no cause: it would name the record)
@@ -782,7 +782,7 @@ class LimitsMixin:
     def open_limit(self, member: dict, ref: str, kind: str, person: str, why: str) -> Limit:
         """The owner puts one ``person`` who can sign in (themselves, or anyone) on a limit in :meth:`stuck_limits`, beside those on it.
         ``Denied`` for anyone but the owner at a page, and as long as somebody on it can sign in; ``Invalid`` without a reason. It is in the
-        record's History, and the policy owners get a notice, which names the type and the key, not the record. Where the record's own fields say who
+        record's History, and the policy owners get a notice, which names the type and the key to those who may open it. Where the record's own fields say who
         may see it, they are on it until these name somebody who can sign in (:meth:`_as_fields_say`)."""
         from .hub import Denied, Invalid
         if not self._may_open_limits(member):
@@ -803,9 +803,9 @@ class LimitsMixin:
                    **({"opened": [*now.get("opened", ()), person]} if kind == SEE and self.fields_say_who(row["_id"]) else {})}
             self.db.records.update({"_id": row["_id"]}, {"$set": {f"limits.{kind}": new}})
             seq = self.track.append(member, "limit.opened", row["_id"], data={"kind": kind, "person": person, "why": new["why"]})
-            what = f"{self._label_of(row['type'])}{' ' + row['key'] if row.get('key') else ''}"
-            self._tell_approvers(member, seq, set(), f"{who['name']} was put on a limit that nobody could open any more",
-                                 f"{member['name']} did it as the organization's owner, on the {what}: {new['why']}",
+            on = [" on the ", *([f"{self._label_of(row['type'])} "] if row.get("key") else []), notices.key(row["_id"]), f": {new['why']}"]
+            self._tell_approvers(member, seq, set(), [notices.who({**who, "id": person}), " was put on a limit that nobody could open any more"],
+                                 [notices.who(member), " did it as the organization's owner,", notices.when(on, f" on {notices.RECORD}.", opens=[row["_id"]])],
                                  f"/track?actor={member['id']}")   # (what they did, as far as the reader may read it: the page of these limits is the owner's alone)
         return _limit(row["_id"], kind, new)
 

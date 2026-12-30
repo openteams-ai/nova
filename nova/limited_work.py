@@ -41,8 +41,9 @@ import contextlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from . import approved, limits, permission_lines, schema
+from . import approved, limits, notices, permission_lines, schema
 from . import shown as shownmod
+from . import visibility
 from . import workflows as wfmod
 from .given import GIVEN_WORKFLOW
 from .reach import Reach
@@ -51,11 +52,10 @@ from .store import utcnow
 NO_LONGER = {limits.SEE: "may not open it any more", limits.CHANGE: "may not change it any more"}   # "(Emily Clark: may not ...)"
 OTHERS = "others do this work now"
 WORK = ["task", "gate"]
-NAMES = 8   # as many records as a notice names
 CHANGED = "Who may do what was changed."
 SAID = (("new", "It is yours now", "They are yours now"), ("others", "Others do the work on it now", "Others do the work on them now"),
         ("stays", "Nobody may do the work on it now, so it waits", "Nobody may do the work on them now, so it waits"))
-TITLES = {"new": "{} is yours now.", "others": "Others do the work on {} now.", "stays": "Nobody may do the work on {} now.", "lost": "{} is no longer yours."}
+TITLES = {"new": "{} is yours now.", "others": "Others do the work on {} now.", "stays": "Nobody may do the work on {} now."}   # {}: the record
 
 
 @dataclass(frozen=True)
@@ -97,11 +97,6 @@ class Handed:
 
 def _ref(rec: dict) -> str:
     return f"{rec['resourceType']}/{rec['id']}"
-
-
-def _and(words: list[str]) -> str:
-    words = words if len(words) <= NAMES + 1 else [*words[:NAMES], f"{len(words) - NAMES} others"]
-    return f"{', '.join(words[:-1])} and {words[-1]}" if len(words) > 1 else words[0]
 
 
 class AsIf(Reach):
@@ -193,7 +188,7 @@ class LimitedWorkMixin:
                 for some, told in ((with_it, True), (ids - with_it, False)):
                     if some:
                         with engine.telling_once() if told and was is None else contextlib.nullcontext():
-                            engine.release_claims_of(mid, actor, why, only=lambda row, some=some: row["id"] in some, notices=False, give=give)
+                            engine.release_claims_of(mid, actor, why, only=lambda row, some=some: row["id"] in some, tell=False, give=give)
                 for iid in sorted(ids):
                     engine.close_hand_notices(actor, cause, item_id=iid)
         for row, _ in about if was is None else ():
@@ -282,7 +277,7 @@ class LimitedWorkMixin:
                 self._give(actor, ref, rec, to, cause=cause, tell=False)
                 went.setdefault(theirs[ref], {})[ref] = to
         for mid, now in sorted(went.items()) if tell else ():
-            self.given.passed_on(actor, self.db.members.get(mid)["name"], now, cause, limited=True)
+            self.given.passed_on(actor, notices.who(self.member(mid)), now, cause, limited=True)
         return went
 
     def _lists_differ(self, covers: dict, was: list[dict], now: list[dict], exits: Iterable[str]) -> tuple[dict | WorkOf | None, set[str]]:
@@ -316,18 +311,19 @@ class LimitedWorkMixin:
                 continue
             for who, way in ((h.had, "lost" if h.lost else "stays" if h.stays else "others"), (h.to, "new")):
                 if who and (self.db.members.get(who) or {}).get("kind") == "person":
-                    rows.setdefault(who, {}).setdefault(way, {})[h.ref] = (recs[h.ref].get("meta") or {}).get("key") or schema.mid_sentence(
-                        self.record_type_for_reading(recs[h.ref]["resourceType"]).label)
+                    rows.setdefault(who, {}).setdefault(way, {})[h.ref] = None
         for who, ways in sorted(rows.items()):
-            says = [f"{one if len(ways[way]) == 1 else many}: {_and(list(ways[way].values()))}." for way, one, many in SAID if way in ways]
-            if lost := list(ways.get("lost", {}).values()):
-                says.append(f"You cannot open {_and(lost)} any more: {'it is' if len(lost) == 1 else 'they are'} no longer yours.")
-            every = {ref: (way, name) for way, refs in ways.items() for ref, name in refs.items()}
-            alone, (way, name) = next(iter(every.items()))
-            title = schema.sentence(TITLES[way].format(name)) if len(every) == 1 else f"{len(every)} records are yours now." if set(ways) == {"new"} else \
-                "Nobody may do work that you have." if set(ways) == {"stays"} else "Others go on with work that you had."
-            about = alone if len(every) == 1 and way != "lost" else None
-            self.given._tell(approved.HUB, who, cause, title, {"summary": " ".join([CHANGED, *says]), **({"about": about} if about else {})}, about, name if about else "")
+            says = [CHANGED]
+            for way, one, many in SAID:
+                says += [f" {one if len(ways[way]) == 1 else many}: ", notices.records(ways[way]), "."] if way in ways else []
+            if lost := [self.following.named(ref, recs[ref]) for ref in ways.get("lost", ())]:   # by the key they knew it by, as it is now: it isn't looked up again
+                says.append(f" You cannot open {notices.listed(lost)} any more: {'it is' if len(lost) == 1 else 'they are'} no longer yours.")
+            every = {ref: way for way, refs in ways.items() for ref in refs}
+            alone, way = next(iter(every.items()))
+            title = [f"{len(every)} records are yours now."] if len(every) > 1 and set(ways) == {"new"} else ["Nobody may do work that you have."] if len(every) > 1 \
+                and set(ways) == {"stays"} else ["Others go on with work that you had."] if len(every) > 1 else [f"{lost[0]} is no longer yours."] if lost else \
+                [TITLES[way].partition("{}")[0], notices.key(alone), TITLES[way].partition("{}")[2]]
+            self.given._tell(approved.HUB, who, cause, title, says, alone if len(every) == 1 and not lost else None)
 
     def nobody_does(self, covers: set[str] | dict | WorkOf, by: Said, was: Said) -> set[str]:
         """The open work about these records, by id, that nobody could do if the lists were ``by``: no active member is in a group that does it
@@ -380,16 +376,13 @@ class LimitedWorkMixin:
         for role, rows in sorted(back.items()):
             if len(rows) == 1:
                 (row, h), = rows
-                engine.back_in_the_queue({**row, "role": role}, f"{self.db.members.get(h.had)['name']}: {NO_LONGER[limits.SEE] if h.lost else OTHERS}", cause)
+                engine.back_in_the_queue({**row, "role": role}, [notices.who(self.member(h.had)), f": {NO_LONGER[limits.SEE] if h.lost else OTHERS}"], cause)
             else:
                 run = engine.run(home_run(self, GIVEN_WORKFLOW, title="Work that is back in the queue", started_by=actor.get("id") or "hub", cause=cause))
-                engine.alert(run, None, f"{len(rows)} pieces of work are back in the queue. {why}", role=role, cause=cause)
+                engine.alert(run, None, [f"{len(rows)} pieces of work are back in the queue. {why}"], role=role, cause=cause)
         for m in self.policy_owners() if nobody else ():
-            seen = [self.following._named(ref) for ref in dict.fromkeys(nobody) if self.following.may_read(m, ref)]
-            rest = len(set(nobody)) - len(seen)
-            named = [*seen[:NAMES], *([f"{len(seen) - NAMES} more"] if len(seen) > NAMES else []), *([f"{rest} that you cannot open"] if rest else [])]
-            self.given._tell(actor, m["id"], cause, f"Nobody may do {schema.counted(len(nobody), 'piece')} of open work now.",
-                             {"summary": f"{why} Put somebody who can open {'it' if len(set(nobody)) == 1 else 'them'} on the lists that hold: {_and(named)}."})
+            self.given._tell(actor, m["id"], cause, [f"Nobody may do {schema.counted(len(nobody), 'piece')} of open work now."],
+                             [f"{why} Put somebody who can open {'it' if len(set(nobody)) == 1 else 'them'} on the lists that hold: ", notices.records(dict.fromkeys(nobody)), "."])
 
     def left_groups(self, actor: dict, mid: str, groups: Iterable[str], cause: int | None = None) -> None:
         """A member is in these groups no more: what a limit names one of them for, they may be kept out of now."""
@@ -441,6 +434,7 @@ class LimitedWorkMixin:
         if to is None:
             return out
         engine, may, now, then, theirs = self.engine, self.reach(member), {}, {}, set()
+        viewer = visibility.Viewer(self, member, may)
         under = limits.kept_within(self, ref) if kind == limits.SEE else ref.__eq__
 
         def would(m: dict) -> AsIf:
@@ -456,7 +450,7 @@ class LimitedWorkMixin:
             on = _ref(rec)
             if row["kind"] == "hold" or may.keeps_from(rec) or kind == limits.CHANGE and not self.work_changes(rec, *engine.step_of(row)[1:]):
                 continue
-            title = engine.what(row) + (f" ({self.following._named(on)})" if on != ref else "")
+            title = engine.what(engine.item_told(member, row, may, viewer)) + (f" ({self.following.named(on, rec)})" if on != ref else "")
             mid = row.get("claimed_by") or row.get("assignee")
             if mid and loses(mid, on):
                 out["work"].append(title)
@@ -468,6 +462,6 @@ class LimitedWorkMixin:
             held = [r for r in self.db.records.find({"assignee": {"$in": people}, "type": {"$nin": self.types_no_work()}}, fields=["type", "assignee", "data"])
                     if (r["assignee"], r["_id"]) not in theirs and under(r["_id"])]
             done = self.finished([r["data"] for r in held])
-            out["records"] = [self.following._named(r["_id"]) for r in held if r["_id"] not in done and not may.keeps_from(r["_id"])
+            out["records"] = [self.following.named(r["_id"], r["data"]) for r in held if r["_id"] not in done and not may.keeps_from(r["_id"])
                               and self.given.has_work(self.record_type_for_reading(r["type"])) and loses(r["assignee"], r["_id"])]
         return {k: sorted(v) for k, v in out.items()}

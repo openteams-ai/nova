@@ -1147,15 +1147,15 @@ def set_access(hub, wid, *, start=None, exits=None, by="rana", approved_by="amar
     return hub.approve_policy(M(hub, approved_by), "access", f"workflow:{wid}", row["version"])
 
 
-def off_the_list(hub, monkeypatch, types, *who: str, act: str = "view") -> None:
+def off_the_list(hub, monkeypatch, types, *who: str, act: str = "view", on: bool = False) -> None:
     """From now on ``who`` (everyone, when nobody is named) may not ``act`` on a record of ``types``, as if their groups were not on that
-    list. What else they may do stays as it is."""
+    list (``on``: may, as if they were). What else they may do stays as it is."""
     from nova import permissions
     by_list = hub._by_list   # (what ``Hub.may``, ``listed`` and ``those`` all ask)
 
     def asked(member, action, rtype, *more):
         if action == act and rtype in types and (not who or (member or {}).get("id") in who):
-            yield permissions.Step(permissions.LIST, False)
+            yield permissions.Step(permissions.LIST, on)
         else:
             yield from by_list(member, action, rtype, *more)
     monkeypatch.setattr(hub, "_by_list", asked)
@@ -1234,6 +1234,19 @@ def claim_run(hub, run):
     kids = [k for k in hub.engine.children_of(ref) if k["ref"].startswith("ChargeItem/")]
     assert kids and kids[-1]["run"], f"no charge for {ref}"
     return kids[-1]["run"]
+
+
+def notices_told(hub, query, *, who=None, **kw) -> list[dict]:
+    """The notices that fit ``query``, each in the words ``who`` (a member's id; ``each``: whoever it is for; else the hub itself) reads it in
+    (``nova/notices.py``). A ``title`` in it is asked of those words."""
+    from nova.visibility import Viewer
+    asked = {k: v for k, v in query.items() if k != "title"}
+    found = hub.db.items.find({**asked, "kind": "notice"}, **kw)
+    readers = [row["assignee"] if who == "each" else who for row in found]
+    viewers = {mid: Viewer(hub, M(hub, mid) if mid else None) for mid in set(readers)}
+    rows = [hub.engine.item_told(viewers[mid].me, row, viewer=viewers[mid]) for mid, row in zip(readers, found)]
+    title = query.get("title", {"$regex": ""})
+    return [r for r in rows if (r["title"] == title if isinstance(title, str) else re.search(title["$regex"], r["title"]))]
 
 
 def item_for(hub, run, step_id, status=("open", "claimed")):

@@ -1006,8 +1006,7 @@ when the item reached the current work.
 While an automation runs or a wait waits, the item says so ("waiting: Send the reminder", "waiting until 9 Mar
 09:00", "stopped: Send the reminder failed") and is in nobody's to-do list. That line names each step only to
 whoever may see it, wherever it is told (a page, the board, a view, the API, a tool, a refusal); to anybody else it
-says "waiting: a step you may not see". A notice that a step failed is written the same way for whom it is for, and
-one for a group names the step only where everyone in it may see it. Work that runs side by side (several pieces on one state whose `when` all
+says "waiting: a step you may not see". A notice names a step the same way ("What a notice says", below). Work that runs side by side (several pieces on one state whose `when` all
 hold), a task done once per person (`"for_each": "{{input.reviewers}}"`), and each sub-task (`subtasks`), are **child items**: each has its own
 key, is listed on the run's item, and closes back into it (its work joins the history). The run's item says
 "waiting on 1 of 2" until they are done. Notices are separate items, as before.
@@ -1810,6 +1809,25 @@ workflow's notice may disclose a field to whoever it tells, as `message.send` do
 `text` is the notice's title (200 characters at most). `link` is the record the notice opens, and `about` a record:
 the notice closes once the work on it is finished (it reaches a state marked `terminal`). It writes none of the record's fields.
 
+#### What a notice says
+
+A notice is put into words when it is read, for whoever reads it. It keeps what it is about: the record, the step, who did it and when. So it
+follows access as it is then, and uses the names of then:
+
+- a step is named to whoever may see it on the page of its work, or has that work, else it is "a step you may not see"; the reason why a step
+  failed or stopped is told to whoever may see that step and open every record its work names;
+- a record is named to whoever may open it, else it is "a record you may not open", and the notice has no link to it;
+- a record that was renamed, or a person who was, has the new name in the notices from before too.
+
+The same holds for every list of work, every list of runs, the board and a view over work, on a page, over the API and over MCP: a
+row about a record its reader may not open is named for its workflow, and doesn't say what kind of record it is about.
+
+Words that somebody wrote (the `text` of `notice.send`, the title an action of a module gives as one sentence, a notice from before contract
+1.263) stay as they are. They are told to whoever may open every record and see every step they are about or name; to anybody else the notice
+says no more than "Something about a record you may not open." The one exception is `notice.send`, which an approved workflow may use to tell
+somebody of a record they never could open. An action of a module's own gives `Engine.alert` pieces instead of a sentence
+(`nova/notices.py`: `step`, `key`, `named`, `who`, `when`).
+
 #### screen.show: ask someone to fill in a screen
 
 `screen.show` asks for one of the record's screens after something happened (docs/overlays.md, "Screens"): what was learned, once a job is finished.
@@ -2558,7 +2576,7 @@ how to read goes to the reading model only; one it does not goes to the model fo
 changing `reading_model` is approved by a second policy owner too.
 
 Work about a record that somebody is on no View list for is in no list of work of theirs (Your work, the board, a view, the API, MCP),
-unless it is assigned to them, they have taken it, or they may take it. Its row then says what kind of record it is about, and not which.
+unless it is assigned to them, they have taken it, or they may take it. Its row then says which workflow it is of, and not what it is about.
 
 **Schemes travel with data.** A member may take work only if their groups are on the View list of every scheme it reads:
 

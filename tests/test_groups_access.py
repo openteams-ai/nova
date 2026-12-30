@@ -481,7 +481,7 @@ def test_an_exit_is_taken_by_its_groups_and_the_work_by_the_groups_of_all_its_ex
     finn = M(hub, "finn")
     assert hub.engine.eligibility(una, item)[0] and hub.engine.eligibility(finn, item)[0] and hub.engine.eligibility(mel, item)[0]
     assert hub.engine.eligibility(bo, item)[1] == "it needs the Dock office, Yard lead or Can all groups"   # all of them, as one sentence
-    assert hub.engine.eligibility(ann, item)[1].startswith("it reads 'Estimate the job'")   # a taker, but the work reads what ann may not
+    assert hub.engine.eligibility(ann, item)[1].startswith("it reads 'a step you may not see'")   # a taker, but the work reads what ann may not
     assert item["id"] in {i["id"] for i in hub.engine.inbox(finn)} and item["id"] not in {i["id"] for i in hub.engine.inbox(bo)}
     # choosing the exit that lists others is refused to a member the work is theirs by another exit: mel may not drop it
     with pytest.raises(Denied, match="may not take 'Drop the job'"):

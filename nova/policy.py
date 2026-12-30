@@ -81,7 +81,7 @@ class PolicyMixin:
             raise Denied("a change to the organization's settings is proposed by a person")
         self.require(actor, "policy_owner", "organization:main", f"propose a change to the {KINDS[kind]}")
 
-    def _policy_propose(self, actor: dict, kind: str, key: str, payload: dict, note: str, title: str, summary: str,
+    def _policy_propose(self, actor: dict, kind: str, key: str, payload: dict, note: str, title, summary,
                         href: str, exclude=()) -> dict:
         if kind != CODE:   # (a member admin asks for one: ``setup_code_refusal`` has said that they may)
             self._may_propose(actor, kind)

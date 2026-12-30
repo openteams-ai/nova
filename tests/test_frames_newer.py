@@ -4,7 +4,7 @@ tells each policy owner once, shows what changed, and gives nobody another versi
 import re
 from datetime import datetime, timedelta, timezone
 
-from conftest import M
+from conftest import M, notices_told
 from nova import frames
 from test_agent_frames import AGENT, _get, _post, app, everyone, given, hub, own, registry  # noqa: F401
 from test_core_is_neutral import yard  # noqa: F401
@@ -19,7 +19,7 @@ def _page(app, mid, path) -> str:  # noqa: F811
 
 
 def told(hub, mid="finn") -> list[str]:  # noqa: F811
-    return [i["title"] for i in hub.db.items.find({"kind": "notice", "assignee": mid, "status": "open"}, sort="n")
+    return [i["title"] for i in notices_told(hub, {"kind": "notice", "assignee": mid, "status": "open"}, sort="n")
             if str((i.get("output") or {}).get("waits") or "").startswith("frame:")]
 
 

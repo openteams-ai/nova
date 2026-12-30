@@ -11,7 +11,7 @@ from nova import acting, limits, visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.limits import SEE
 from nova.mentions import mentions_of
-from tests.conftest import M, may_sponsor, item_for, give_workflow_to, set_access
+from tests.conftest import M, may_sponsor, item_for, give_workflow_to, off_the_list, set_access, notices_told
 from test_limits import may_limit
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -610,10 +610,10 @@ def test_a_list_of_work_reads_the_limits_once_not_once_per_item(hub, monkeypatch
     assert len(reads) >= len(items), reads
 
 
-def test_emergency_access_to_a_record_out_of_reach_is_refused_and_its_notice_names_it_only_to_a_reviewer_in_reach(hub):
+def test_emergency_access_to_a_record_out_of_reach_is_refused_and_its_notice_names_it_only_to_a_reviewer_who_may_open_it(hub, monkeypatch):
     """Opening a record with emergency access is not a way past a scope (it opens a directive, never reach): a
     technician who is not on the team is refused. The notice a reviewer gets names the record, by title and address,
-    only when the reviewer reaches it: the privacy officer is on no team and has no implicit reach, so for a job on a
+    only while the reviewer may open it: the privacy officer is on no team and has no implicit reach, so for a job on a
     team she is not on she is told only that a record she may not open was opened, and by whom."""
     w = _world(hub)
     amara, noor, rana, liam = M(hub, "amara"), M(hub, "noor"), M(hub, "rana"), M(hub, "liam")
@@ -626,18 +626,23 @@ def test_emergency_access_to_a_record_out_of_reach_is_refused_and_its_notice_nam
     ref = f"Job/{job['id']}"
     with pytest.raises(Denied):  # a technician (who may break the glass) on the other team: not past a scope
         hub.break_glass(liam, ref, "Collapsed in the waiting room; need the file now")
-    assert not [i for i in hub.db.items.find({"kind": "notice"}) if "used emergency access" in i["title"]]  # nothing was opened
+    assert not [i for i in notices_told(hub, {"kind": "notice"}) if "used emergency access" in i["title"]]  # nothing was opened
     got = hub.break_glass(noor, ref, "Collapsed in the waiting room; need the file now")  # the assistant holds override
     assert hub.reach(rana).keeps_from(ref) and "rana" in got["told"]
-    mine = hub.db.items.find_one({"run_id": got["run"], "assignee": "rana", "kind": "notice"})
+    mine = next(iter(notices_told(hub, {"run_id": got["run"], "assignee": "rana", "kind": "notice"}, who="rana")), None)
     assert "secretly" not in str(mine) and ref not in str(mine) and "Job/" not in str(mine)
     assert "a record you may not open" in mine["output"]["summary"] and "record" not in mine["output"]
     assert mine["output"]["reason"].startswith("Collapsed")  # the review itself is whole
-    # a reviewer who reaches it is told as before (the assistant is not a reviewer here: the privacy officer joins the team)
+    # she joins the team, and is on no list of who sees jobs; once she is on one she may open it
     hub.update_record(amara, w["beta"], {"members": ["kim", "rana"]})
     got = hub.break_glass(noor, ref, "Collapsed in the waiting room; need the file now again")
-    seen = hub.db.items.find_one({"run_id": got["run"], "assignee": "rana", "kind": "notice"})
-    assert "a record you may not open" not in seen["output"]["summary"] and seen["output"]["record"] == ref
+
+    def seen() -> dict:
+        return next(iter(notices_told(hub, {"run_id": got["run"], "assignee": "rana", "kind": "notice"}, who="rana")))["output"]
+    assert not hub.reach(M(hub, "rana")).keeps_from(ref) and "a record you may not open" in seen()["summary"] and "record" not in seen()
+    off_the_list(hub, monkeypatch, ("Job",), "rana", on=True)
+    assert "Job, restricted at the customer's request" in seen()["summary"] and seen()["record"] == ref   # the customer's directive holds for her too
+    assert "secretly" not in str(seen())
 
 
 # ------------------------------------------------------------------------------- G7 (c): writes that must check reach

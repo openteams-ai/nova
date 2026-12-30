@@ -324,6 +324,9 @@ CORE_CONTRACT = "1.272"  # 1.1: a decimal field (exact text) and a table field (
 # 1.260: what the track tells of a limited record (#757): to a policy owner whom a limit leaves out, ``GET /api/events`` and an event's chain say of an event about it when
 #        it was and by whom, with ``"action": "limited"`` and ``"subject": "a limited record"``. To anybody else they give the events that something they may open shows them
 #        (what they did or was done to their account, a run, a record), and "there is no event N" for any other. A page asks ``Viewer.found`` before it links to ``/track/<n>``.
+# 1.263: a notice is put into words as it is read, for whoever reads it (#760, ``nova/notices.py``): ``Engine.alert`` and ``Engine.told_of_work`` take pieces (``notices.step``, ``key``, ``named``,
+#        ``who``, ``when``) where they took a sentence. A sentence is still taken, and told only to who may open every record and see every step that it names. An item's ``title`` and ``output`` are
+#        as somebody may read them from ``Engine.item_told`` only (``viewer``: theirs, for a list). A list of work, of runs, and a view over either names a record's type only to who may open it (``Hub.ref_told``).
 # 1.265: an export of a list, of a file or of the whole organization, and the access report, say one line about limits (#762, ``export.limits_line(hub, member)``), once anybody has set one: the last row of a CSV or a
 #        spreadsheet, ``note`` in JSON and in the manifest, a note in a document. It goes by who asks and never by what is asked for. An import leaves that row out. A module that hands out a file of records says the same line in it.
 # 1.267: a message to somebody outside the organization about a limited record is held (#764): ``message.send`` is done, and the message has the status ``held`` in the outbox until a person who may open that

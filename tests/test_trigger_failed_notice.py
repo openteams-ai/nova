@@ -4,7 +4,7 @@ workflow took."""
 import json
 
 import pytest
-from conftest import M
+from conftest import M, notices_told
 from test_own_action_withheld import get, post
 from test_own_actions import in_force
 from test_start_form_withheld import NEEDS, with_fault
@@ -38,7 +38,7 @@ def failed(hub, ref):
 
 
 def told(hub, ref, status=OPEN):
-    return hub.db.items.find({"kind": "notice", "output.about": ref, "status": status}, sort="n")
+    return notices_told(hub, {"kind": "notice", "output.about": ref, "status": status}, sort="n")
 
 
 @pytest.fixture

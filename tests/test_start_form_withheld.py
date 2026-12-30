@@ -5,7 +5,7 @@ given it, or in what is said of either. On a visit, as in ``test_own_action_with
 import json
 
 import pytest
-from conftest import M, set_access
+from conftest import M, notices_told, set_access
 from test_own_action_withheld import ASKS, SECRET, TELLS, a_visit, flow, get, look_action, notices, page_of, post, \
     ran_of, unreadable_workflow
 from test_own_actions import approved, in_force
@@ -303,7 +303,7 @@ def test_work_that_takes_the_whole_answer_of_work_given_the_input_is_kept_so_too
     hub.engine.complete(M(hub, "amara"), item, {"found": f"{SECRET} seen"})
     item = hub.db.items.find_one({"run_id": run["id"], "step_id": "read", "kind": "task"})["_id"]
     ok, why = hub.engine.eligibility(M(hub, "jo"), hub.engine.item(item))
-    assert not ok and why == "it reads 'Look', which holds workshop-service data"
+    assert not ok and why == "it reads 'a step you may not see', which holds workshop-service data"
     assert SECRET in json.dumps(hub.engine.context(M(hub, "amara"), item)["context"])
     # a notice about it, to someone who may read neither
     iid = hub.engine._notice(hub.engine.run(run["id"]), hub.workflow("own-weigh")[0].step("read"), "It is late", assignee="rana")
@@ -354,7 +354,7 @@ def test_a_notice_about_work_given_the_input_is_its_own_words_to_who_may_not_rea
     """Nobody of the group it goes to may read the reason, so each policy owner is told: rana, and amara, who may."""
     put_in_force(hub, reading())
     run = begun(hub)
-    sent = {i["assignee"]: i["_id"] for i in hub.db.items.find({"run_id": run["id"], "step_id": "read", "kind": "notice"})}
+    sent = {i["assignee"]: i["_id"] for i in notices_told(hub, {"run_id": run["id"], "step_id": "read", "kind": "notice"})}
     assert set(sent) == {"rana", "amara"}
     ctx = hub.engine.context(M(hub, "rana"), sent["rana"])
     assert ctx["context"] == {} and ctx["fields"] == [] and ctx["step"]["title"] == ctx["item"]["title"] and SECRET not in json.dumps(ctx, default=str)
@@ -375,7 +375,7 @@ def test_an_agent_that_may_not_read_the_field_is_not_given_work_that_is_given_th
 
 def test_a_notice_a_workflow_sends_quotes_the_input_only_to_who_may_read_the_field(hub):
     run = go(hub, form({"to": ["jo", "amara"], "text": "Look at: {{input.why}}", "link": "{{run.record}}"}, action="notice.send"))
-    words = {i["assignee"]: (i["title"], i["output"]) for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"})}
+    words = {i["assignee"]: (i["title"], i["output"]) for i in notices_told(hub, {"run_id": run["id"], "kind": "notice"}, who="each")}
     assert words["jo"] == ("Weigh: content needs access to: workshop-service", None)
     assert SECRET in words["amara"][0] and words["amara"][1]["visit"] == run["record"]
 
@@ -384,7 +384,7 @@ def test_a_notice_for_a_group_does_not_quote_the_input(hub, monkeypatch):
     monkeypatch.setattr(hub.engine, "may_be_given", lambda *_a: False)          # nobody named may see the record
     monkeypatch.setattr(hub, "is_policy_owner", lambda *_a: False)
     run = go(hub, form({"to": "jo", "text": "Look at: {{input.why}}"}, action="notice.send"))
-    words = [i["title"] for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"})]
+    words = [i["title"] for i in notices_told(hub, {"run_id": run["id"], "kind": "notice"}, who="rana")]
     assert words and all(t == "Weigh: content needs access to: workshop-service" for t in words)
 
 

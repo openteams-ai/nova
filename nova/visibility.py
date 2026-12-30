@@ -474,6 +474,11 @@ def _as_key(said: str) -> str:
 _REF_IN_WORDS = re.compile(r"\b([A-Z][A-Za-z0-9]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)")
 
 
+def refs_in(words: str) -> set[str]:
+    """What stands in a sentence as a reference does (``Type/id``), whether or not there is such a type."""
+    return {m.group(0).rstrip("._-") for m in _REF_IN_WORDS.finditer(words)}
+
+
 def only_names(value) -> bool:
     """Whether a value is a reference and no more (``Type/id``, or ``{"reference": ...}``), or a list of them, or nothing: it names records, and
     says nothing of what is in them."""
@@ -948,7 +953,7 @@ class Viewer:
     """One member's view; caches workflow lookups, and what the member may read, for a page's worth of events (a
     Viewer lives for one page or call, so a grant changed meanwhile applies from the next)."""
 
-    def __init__(self, hub, member: dict):
+    def __init__(self, hub, member: dict | None, reach=None):
         self.hub, self.me = hub, member
         self._wf: dict = {}
         self._runs: dict = {}
@@ -973,7 +978,7 @@ class Viewer:
         self._own: dict[tuple, list[str] | None] = {}
         self._keyed: dict[str, list[str]] = {}   # a key or a number in an event's words -> the records that have or had it
         self._actors: dict[str, bool] = {}
-        self._reach = None  # one Reach for this page's worth of events, remembering what it was asked
+        self._reach = _memo(hub, member, reach) if reach else None  # one Reach for this page's worth of events, remembering what it was asked
 
     def reach(self):
         if self._reach is None:

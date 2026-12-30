@@ -45,13 +45,15 @@ class RecordWork:
         """Where a piece of work is worked on: its record's page, on its Work tab, at that work expanded
         (``#work-<the work's item>``), else, for work about no record, the run's own page. A notice of a mention or of a
         change to a record someone follows is no work about the record, so that tab does not list it (``NOTICES``): it leads
-        to the comment it was made in, else to the record. ``run``: a run, or its id."""
+        to the comment it was made in, else to the record. Where whoever reads now may not open the record, the run's own page. ``run``: a run, or
+        its id."""
         if isinstance(run, str):
             row = self.hub.db.runs.get(run) if run else None
             if not row:
                 return f"/runs/{run}"
             run = {**row, "id": row.get("id") or row.get("_id") or run}
-        ref = run.get("record")
+        me = self.reader()
+        ref = self.hub.ref_told(me, run.get("record"), self.reach_of(me) if me else None)
         if ref and "/" in str(ref):
             if run.get("version") == 0 and run.get("workflow_id") in self.NOTICES:
                 row = self.hub.db.mentions.get((run.get("ctx") or {}).get("mention") or "") or {}
