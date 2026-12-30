@@ -2364,10 +2364,9 @@ class CatalogMixin:
         return list(dict.fromkeys(out))
 
     def _part_problems(self, rt: schema.RecordType, known: set) -> list[str]:
-        """What ``covers`` and ``[period]`` name must be so: a covered type is part of this one (its ``part_of``
+        """What ``covers`` names must be so: a covered type is part of this one (its ``part_of``
         points here), a move's check reads parts that are part of it and records whose reference field points at it
-        (``linked.<type>.<field>``), and a period is closed by a type that closes one (``[closing]``) over the same
-        scope. A type named but not readable yet (a pack installing its types one by one) is checked when it is."""
+        (``linked.<type>.<field>``). A type named but not readable yet (a pack installing its types one by one) is checked when it is."""
         out = []
         if rt.part_of and rt.slug in hooks.segments(self.pack):
             out.append(f"slug: {rt.slug!r} already follows a record's address here (pages a module answers): give this part "
@@ -2425,20 +2424,6 @@ class CatalogMixin:
                                 bits = path.split(".")
                                 if bits[:3] == ["linked", tid, fname] and len(bits) > 5 and lrt.field(bits[5]) is None:
                                     out.append(f"{where}: {schema.a_an(schema.mid_sentence(lrt.label))} has no field {bits[5]!r}")
-        p = rt.period
-        if p:
-            crt = self.record_type(p["closed_by"])
-            if p["closed_by"] not in known:
-                out.append(f"period.closed_by: there is no record type {p['closed_by']!r}")
-            elif crt is not None and not crt.closing:
-                out.append(f"period.closed_by: {schema.a_an(schema.mid_sentence(crt.label))} closes nothing (it has no [closing])")
-            elif crt is not None and bool(p["scope"]) != bool(crt.closing["scope"]):
-                out.append(f"period.scope: {schema.a_an(schema.mid_sentence(crt.label))} closes "
-                           + (f"one {crt.closing['scope']} at a time; say which field of it is that (scope = ...)"
-                              if crt.closing["scope"] else "every record at once; leave scope out"))
-            elif crt is not None and p["scope"] and not set(p["scope_target"]) & set(crt.closing["scope_target"]):
-                out.append(f"period.scope: {p['scope']} refers to {' or '.join(p['scope_target'])}, and a "
-                           f"{schema.mid_sentence(crt.label)} closes {schema.a_an(' or '.join(crt.closing['scope_target']))}")
         return out
 
     # ------------------------------------------------------------------ screens

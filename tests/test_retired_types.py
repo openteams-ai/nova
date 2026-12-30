@@ -53,9 +53,6 @@ KINDS = [
     kind("Hush", "HSH", extends="Restriction", title="Hush") | {"field": []},
     kind("Job", "JOB", status("open", "filed"), covers=["Line"], lifecycle=states("open", "filed", locked=["filed"])),
     kind("Line", "LNE", about("job", "Job", required=True), part_of="job"),
-    kind("MonthEnd", "MTE", {"name": "through", "type": "date", "required": True}, status("open", "closed"), closing={"through": "through", "states": ["closed"]},
-         lifecycle=states("open", "closed") | {"terminal": ["closed"], "transition": [{"from": ["open"], "to": "closed"}]}),
-    kind("Entry", "ENT", {"name": "on", "type": "date", "required": True}, period={"closed_by": "MonthEnd", "date": "on"}),
 ]
 AUTO = {"id": "workflow:rounds", "kind": "automation", "name": "Rounds"}
 
@@ -94,8 +91,6 @@ def kept(hub, frozen_clock):
     make("hush", "Hush", subject=link(made["boat"]), types=["BoatNote"], members=["rana"])
     make("line", "Line", job=link(make("job", "Job")))
     hub.move_record(rana, made["job"], "filed")
-    make("entry", "Entry", on="2026-03-10")
-    hub.move_record(rana, make("month", "MonthEnd", through="2026-03-31"), "closed")
     private(hub, made["yard"], ["rana"])   # (who is in the space: Rana alone)
     return hub, made
 
@@ -110,7 +105,6 @@ def answers(hub, made: dict) -> dict:
     out["", "old rule", "its file"] = hub.mark_obsolete(made["old rule"], b"issued", {"name": "issued.txt"})[1]["name"]
     out["", "rule", "counted as"] = (hub.in_force_states([hub.records.read(*made["rule"].split("/", 1))]), hub.in_force_refs("HouseRule"))
     out["", "slip", "work"] = hub.engine.held_refusal(made["slip"])
-    out["", "entry", "closed through"] = hub.closed_through(hub.record_type_for_reading("Entry"), hub.records.read(*made["entry"].split("/", 1)))
     return out
 
 
@@ -177,10 +171,9 @@ def test_every_limit_there_is_is_met_by_somebody(kept):
     assert all("its slips are not changed while it is" in x for x in of("slip", "changed")) and all("is filed" in x for x in of("line", "changed"))
     assert of("round", "approved by")[1].startswith("you wrote or changed") and of("round", "approved by")[2] is None
     assert got["", "old rule", "its file"] == "OBSOLETE - issued.txt" and "no work is started on it" in got["", "slip", "work"]
-    assert got["", "entry", "closed through"] == "2026-03-31"
 
 
-HOLDERS = {"Crate", "Boat", "HouseRule", "MonthEnd", "Hush"}   # what holds a record of another type, or says something of it
+HOLDERS = {"Crate", "Boat", "HouseRule", "Hush"}   # what holds a record of another type, or says something of it
 
 
 @pytest.mark.parametrize("gone", [HOLDERS, {x["id"] for x in KINDS} - HOLDERS, {x["id"] for x in KINDS}], ids=["what holds", "what is held", "all"])

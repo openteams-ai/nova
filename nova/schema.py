@@ -78,12 +78,6 @@ answer that becomes a record, an engine calling the API.
     [access]                      # optional, on a type that is not a scope: the required reference (one value, not a list)
     scope = "client"              #   that names the scope record its records fall under (one hop: a scope is never itself
                                   #   under [access], and a part takes its owner's scope with no [access] of its own)
-    [period]                      # optional: its records are dated in periods a record of another type closes
-    closed_by = "PeriodClose"     #   that type (it has [closing]). Once a period is closed, nothing dated on or before
-                                  #   its last day is written, moved into it or out of it, by anyone
-    date = "posted_on"            #   a required date (or datetime) field (default: the type's date)
-    scope = "book"                #   optional: a reference field; a close then reaches only records with its own
-                                  #   (the close's scope names the same type). None: one close covers every record
     [closing]                     # optional: its records close a period of the types that name it in [period]
     through = "through"           #   a required date field: the last day it closes
     states = ["closed"]           #   lifecycle states it closes in: locked, nothing changes it, and only a signed move
@@ -455,7 +449,7 @@ definition is its parent's as in force, with what it says itself merged in.
     name = "email"
     required = true
 
-- Fixed, the parent's: [base], lifecycle, [number], covers, [package], [period], [closing],
+- Fixed, the parent's: [base], lifecycle, [number], covers, [package], [closing],
   part_of, hidden, parent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
@@ -713,7 +707,6 @@ class RecordType:
     #   scope_path}: _check_number
     covers: list[str] = field(default_factory=list)  # part types a signature on it covers, and its lock reaches
     package: dict | None = None  # [package]: {contents, editable, locked, frozen, let_go, own_workflows, signed, sign_before, hold}: _check_package
-    period: dict | None = None  # [period]: {closed_by, date, path, scope, scope_path}: _check_period
     closing: dict | None = None  # [closing]: {through, path, states, scope, scope_path}: what closes a period
     members: Members | None = None  # [members]: it is a scope: its records list who is in them (_check_members)
     access: str | None = None  # [access] scope: the reference field naming the scope record its records fall under
@@ -986,7 +979,7 @@ KEYS = {
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
          "navigator", "layout", "booking", "workflow", "unique", "number", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
+         "package", "closing", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "format", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -1008,7 +1001,6 @@ KEYS = {
     "key": {"from"},
     "members": {"field", "override", "restricted", "roles"},
     "access": {"scope"},
-    "period": {"closed_by", "date", "scope"},
     "package": {"contents", "editable", "locked", "frozen", "let_go", "own_workflows", "signed", "sign_before", "pattern"},
     "closing": {"through", "states", "scope"},
     "keep": {"text", "title", "by"},
@@ -2260,8 +2252,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_covers(rt, doc["covers"])
     if doc.get("package") is not None:
         problems += _check_package(rt, doc["package"])
-    if doc.get("period") is not None:
-        problems += _check_period(rt, doc["period"])
     if doc.get("closing") is not None:
         problems += _check_closing(rt, doc["closing"])
     if doc.get("check") is not None:
@@ -2935,20 +2925,6 @@ def _check_package(rt: RecordType, raw) -> list[str]:
     return []
 
 
-def _date_of_period(rt: RecordType, raw: dict, key: str) -> tuple[dict | None, list[str]]:
-    if raw.get("date") is not None:
-        f, why = _one_field(rt, raw["date"], "a date", ("date", "datetime"), f"{key}.date")
-    else:
-        f = next((x for x in rt.fields if rt.date and x["path"] == rt.date and x["type"] in ("date", "datetime")
-                  and not x.get("list")), None)
-        why = None if f else f"{key}.date: name the date field that puts a record in a period"
-    if why:
-        return None, [why]
-    if not f.get("required"):
-        return None, [f"{key}.date: {f['name']} is required: a record with no date would be in no period"]
-    return f, []
-
-
 def _scope_of(rt: RecordType, raw: dict, key: str) -> tuple[dict | None, list[str]]:
     if raw.get("scope") is None:
         return None, []
@@ -2956,41 +2932,15 @@ def _scope_of(rt: RecordType, raw: dict, key: str) -> tuple[dict | None, list[st
     return (None, [why]) if why else (f, [])
 
 
-def _check_period(rt: RecordType, raw) -> list[str]:
-    """``[period]``: records of the type are dated in periods that a record of another type closes (its
-    ``[closing]``). Nothing dated on or before the latest date closed is written, by anyone: not a person, a
-    workflow, a signature or an upgrade (``Hub._check_period``), until a signed move reopens it.
-
-        [period]
-        closed_by = "PeriodClose"   # the type whose records close it
-        date = "issued_on"          # optional (default: the type's date); a required date field
-        scope = "account"           # optional: a reference; a close reaches only records with the same one"""
-    if not isinstance(raw, dict):
-        return ['period: a table, e.g. [period] closed_by = "Closing"']
-    out = _unknown("period", raw, "period")
-    if not isinstance(raw.get("closed_by"), str) or not TYPE_ID.fullmatch(raw["closed_by"]):
-        out.append("period.closed_by: the record type whose records close a period")
-    elif raw["closed_by"] == rt.id:
-        out.append("period.closed_by: a record does not close its own period; name the type that does")
-    df, more = _date_of_period(rt, raw, "period")
-    sf, more2 = _scope_of(rt, raw, "period")
-    out += more + more2
-    if not out:
-        rt.period = {"closed_by": raw["closed_by"], "date": df["name"], "path": df["path"],
-                     "scope": sf["name"] if sf else None, "scope_path": sf["path"] if sf else None,
-                     "scope_target": list(sf["target"]) if sf else []}
-    return out
-
-
 def _check_closing(rt: RecordType, raw) -> list[str]:
-    """``[closing]``: a record of the type closes a period of the types whose ``[period]`` names it, through its
+    """``[closing]``: a record of the type closes a period, through its
     ``through`` date, while it is in one of ``states``. Nothing changes it while it is, and it leaves them only by a
     move its mover signs (``sign``): reopening a period is a signed decision.
 
         [closing]
         through = "through"     # its required date field: the last day closed
         states = ["closed"]     # it closes while in these
-        scope = "account"       # as the [period] says: both have one, or neither"""
+        scope = "account"       # optional: a reference naming what it closes"""
     if not isinstance(raw, dict):
         return ['closing: an object, e.g. {"through": "through", "states": ["closed"]}']
     out = _unknown("closing", raw, "closing")
@@ -4075,7 +4025,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()
 
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
-FIXED_KEYS = ("base", "lifecycle", "number", "covers", "package", "period", "closing",
+FIXED_KEYS = ("base", "lifecycle", "number", "covers", "package", "closing",
               "part_of", "hidden", "parent", "booking", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
               "version", "members", "access", "dropped_notes")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")

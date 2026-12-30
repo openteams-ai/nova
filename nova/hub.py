@@ -10877,7 +10877,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if rt.owner and not rt.part_of and (deep := self.too_deep(rt, {"resourceType": rtype, **data})):
                 raise Invalid(deep)
             self._check_package_lock(rt, None, data, member, run_id)
-            self._check_period(rt, None, {"resourceType": rtype, **data})
             self._check_unique(rt, {"resourceType": rtype, **data}, None, member)
             data = self._with_code(rt, data)
             if rt.code_field and not data.get("id") and schema.first(data, rt.code_field["path"]):
@@ -11483,7 +11482,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_package_lock(rt, before, after, member, run_id)
             governed_by = self.package_of(before, rt) if self.package_types() and not rt.package else None
             self._check_owner_kept(rt, ref, before, after)
-            self._check_period(rt, before, after)
             self._check_unique(rt, after, before, member)
             after = self._with_code(rt, after, before)
             self._check_key_code(rt, after, before, member)
@@ -11714,7 +11712,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_owner_kept(rt, ref, before, after)
         self._check_package_lock(rt, before, after, member, None)
         self._check_record(rt, after, before, member)
-        self._check_period(rt, before, after)
         going = self._leaving(member, rt, ref, before, after)   # what goes to another space with it, as it is before it goes
         rank = self._rank_between(member, ref, target, above, below)[0] if above or below else self.last_under(rt, after)
         rec = self.records.place(rtype, rid, after, rank=rank)
@@ -12415,7 +12412,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def edit_refusal(self, member: dict, rt, ref: str, rec: dict, *, given: bool = False, closed: bool = False) -> str | None:
         """Why ``member`` may not edit the record ``rec`` by hand as it stands, in words, or None: the questions a save asks of
         the record as a whole (``update_record``), asked before anyone types. The type's Edit list, a record deleted, locked
-        or held by its package, a draft that is only some people's (``edit_by``) and a closed period. ``field_refusal`` asks
+        or held by its package, a draft that is only some people's (``edit_by``). ``field_refusal`` asks
         about one of its fields. A save still asks all of them itself. ``given``: it is done through work they were given, which an
         agent does without direct writes. ``closed``: a state closed to editing doesn't stop it."""
         if is_member_type(rt):   # by whom each field is for, not by the type's Edit list (``people.py``)
@@ -12428,10 +12425,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         why = self.edit_lock_refusal(member, rt, rec, closed=closed) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
         if why:
             return why
-        try:
-            self._check_period(rt, rec, {**rec, "\x00edit": True})  # any change at all
-        except Invalid as ex:
-            return str(ex)
         return None
 
     def asked_refusal(self, member: dict, rt, ref: str, rec: dict, *, given: bool = False):
@@ -12775,44 +12768,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         was_in, now_in = was and was.governs, now and now.governs
         if was_in and not now_in:
             self._package_picks_up(member, ref, cause)
-
-    def closed_through(self, rt, rec: dict) -> str | None:
-        """The last date closed for ``rec`` (``[period]``): the latest ``through`` of the records that close its
-        period, while they are in a state that closes it, within its scope. None: no period of it is closed."""
-        p = rt.period
-        crt = self.record_type_for_reading(p["closed_by"]) if p else None
-        if not crt or not crt.closing:
-            return None
-        c = crt.closing
-        if p["scope"]:
-            scope = schema.ref_of(schema.first(rec, p["scope_path"]))
-            if not scope:
-                return None
-            f = crt.field(c["scope"])
-            rows = self.db.links.find({"to_ref": scope, "rel": f["rel"], "from_ref": self.family_rx(crt.id)})
-            closes = [r for r in (self.records.read(*x["from_ref"].split("/", 1)) for x in rows)
-                      if r and schema.ref_of(schema.first(r, c["scope_path"])) == scope]
-        else:
-            closes = self.records.search(self.family(crt.id), limit=None)
-        dates = [str(schema.first(r, c["path"]))[:10] for r in closes
-                 if schema.first(r, crt.lifecycle["path"]) in c["states"] and schema.first(r, c["path"])]
-        return max(dates) if dates else None
-
-    def _check_period(self, rt, before: dict | None, after: dict) -> None:
-        """Nothing dated on or before the last date closed (``[period]``) is written, moved out of it or into it, by
-        anyone: a person, a workflow, a signature, an upgrade. A write that changes nothing writes nothing new."""
-        p = rt.period
-        if not p:
-            return
-        if before is not None and {k: v for k, v in before.items() if k != "meta"} == \
-                {k: v for k, v in after.items() if k != "meta"}:
-            return
-        for r in (after, before):
-            d = schema.first(r, p["path"]) if r else None
-            through = self.closed_through(rt, r) if d else None
-            if through and str(d)[:10] <= through:
-                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} dated {str(d)[:10]} is in a closed period (closed through "
-                              f"{through}): nothing in it is written until the period is reopened")
 
     def record_version(self, ref: str) -> int:
         rtype, rid = ref.split("/", 1)

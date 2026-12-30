@@ -2003,7 +2003,7 @@ nova import --as rana --mapping entries.toml --file january.csv
 What holds, whichever way you import:
 
 - Each record is written as a person's change through a form is, by the person or service importing: the type's
-  checks, unique keys, closed periods, starting states and numbers all apply, and a new record starts its type's
+  checks, unique keys, starting states and numbers all apply, and a new record starts its type's
   workflow. An agent does not import.
 - A row that makes a record needs the type's Create list, and a row that changes one its Edit list. If you are on one of the two,
   the rows that need the other are listed as problems.

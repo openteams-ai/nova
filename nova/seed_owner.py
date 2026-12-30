@@ -249,7 +249,6 @@ def _hand_records(hub, mid: str, people: set[str], cause: int) -> dict:
                     out["kept_as_signed"].append(ref)
                 continue
             with hub.db:
-                hub._check_period(own, rec, new)
                 new = hub.records.update(rt.id, rec["id"], new)
                 hub._write_version(own, new, INSTALLER, None, comment=NOTE, limits=False)
                 hub.limit_as_said(INSTALLER, new, cause=cause, back=False)   # (their open work is handed over next)

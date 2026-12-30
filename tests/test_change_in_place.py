@@ -11,7 +11,6 @@ from conftest import M
 from nova import views as viewmod
 from nova.web.server import App
 from test_manual_order import _types, _versions, _writes
-from test_rules import _books
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 CHORE = '''id = "Chore"
@@ -190,18 +189,6 @@ def test_a_record_its_state_locks_has_no_editor_and_the_server_refuses_it(chores
     assert _offered(page, ref) == [] and "due" in _offered(page, free)
     code, page = _save(server, hub, "amara", ref, "due", "2026-04-01")
     assert code == 403 and _read(hub, ref)["due"] == "2026-03-02"
-
-
-def test_a_record_dated_in_a_closed_period_has_no_editor_and_the_server_refuses_it(hub, server):
-    amara, book, _ = _books(hub)
-    shut, free = (f"Txn/{hub.create_record(amara, 'Txn', {'on': on, 'book': book, 'amount': 5})['id']}"
-                  for on in ("2026-01-15", "2026-02-03"))
-    close = f"Close/{hub.create_record(amara, 'Close', {'through': '2026-01-31', 'book': book})['id']}"
-    hub.update_record(amara, close, {"status": "closed"})
-    page = _drawn(hub, "amara", type="Txn", columns=["on", "amount"])
-    assert _offered(page, shut) == [] and _offered(page, free) == ["on", "amount"]
-    code, page = _save(server, hub, "amara", shut, "amount", "6")
-    assert code == 403 and "in a closed period" in html.unescape(page) and _read(hub, shut)["amount"] == 5
 
 
 def test_a_status_is_changed_by_a_move_and_never_here(chores, server):

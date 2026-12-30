@@ -16,7 +16,7 @@ false, and says what was asked to reach it, in order (``Answer.steps``). An acti
 
 Which lists hold for a record is said in one place, :meth:`PermissionsMixin.lists_for`.
 
-It says who may, and nothing of whether it can be done now: a locked state, a closed period, a package that holds the record and the
+It says who may, and nothing of whether it can be done now: a locked state, a package that holds the record and the
 rest are asked where the record is written. Nor does it say what a person asked to have withheld of their file
 (``nova/restrictions.py``): that hides what a record says from someone who may open it, and ``Hub.kept_from`` asks both.
 """

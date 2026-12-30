@@ -216,7 +216,7 @@ class DeletionMixin:
 
     def _check_deletable(self, member: dict, rt, ref: str, rec: dict) -> None:
         """Refuses, in words, to put aside a record its type has no state for: one that is released (now, or once), final or
-        locked, one that closes a period, one below a package or a record that holds it as it is, one in a closed period, one that was signed, a limit on a file that is in
+        locked, one that closes a period, one below a package or a record that holds it as it is, one that was signed, a limit on a file that is in
         force, one that still holds records, and one with work open on it."""
         from .hub import Denied, Invalid
         if why := self.kept_record_refusal(rt, "deleted") or self.automation_refusal(rt, member, None):   # whichever way it is asked: the Delete list does not matter
@@ -238,9 +238,8 @@ class DeletionMixin:
             raise Invalid(self.package_lock_words(pkg, member) if pkg.governs else
                           f"{name} is {state}: what it holds is deleted only while it is a draft." if self.package_told(pkg, member) else
                           f"What {name} holds is deleted only while that is a draft.")
-        changed = {**rec, "\x00edit": True}   # any change at all: a part of a locked record, a date in a closed period
+        changed = {**rec, "\x00edit": True}   # any change at all: a part of a locked record
         self._check_part_lock(rt, rec, changed, member, None)
-        self._check_period(rt, rec, changed)
         if rt.is_a("Restriction") and self.project(rec).get("active") is not False:
             raise Invalid("It limits who sees a file, and it is in force: end it first.")
         signed = next((s for s in self._signatures_of(ref, rec) if s["valid"] and s["current"]), None)   # it covers what it says now

@@ -2785,7 +2785,7 @@ in, in the same dialog, and what they type goes into the record itself:
   (`"by": "move"`), for the fields of that screen and no others. Before the way out's conditions, gates and automations read the
   record, it is there.
 - **It gives no access.** Whoever fills it in needs what a change of the record by hand needs: the type's Edit list, that they reach
-  the record, and that it is open to them (`edit_by`, its package, a closed period). A state closed to editing and a field only
+  the record, and that it is open to them (`edit_by`, its package). A state closed to editing and a field only
   a move gives are the only two exceptions. A field the person may not read or change is not on it, so somebody who may take the way out and not
   edit the record is asked what the work itself asks and nothing else. A required one they may not fill in is said, and the move
   refused until somebody who may has filled it in.

@@ -28,7 +28,7 @@ cell leaves its field as it is: an import fills fields and changes them, and cle
 What holds:
 
 * Every write is the hub's own ``create_record`` or ``update_record``, made as the person or service importing: the
-  type's checks, its unique keys, its closed periods, its lifecycle's starting states and its numbers all hold, and
+  type's checks, its unique keys, its lifecycle's starting states and its numbers all hold, and
   the workflow a new record starts is started. A row that makes a record asks the type's Create list, and one that changes a
   record its Edit list: whoever is on one of the two imports what that one allows, and is told of every other row. An agent
   does not import.

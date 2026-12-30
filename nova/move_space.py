@@ -142,7 +142,6 @@ class MoveSpaceMixin:
     def _leaving(self, member: dict, rt, ref: str, before: dict, after: dict) -> Moving | None:
         """What a move of ``ref`` from where ``before`` has it to where ``after`` has it takes along, or None: it changes the place
         alone, and nobody is asked."""
-        from .hub import Invalid
         was, now = specifications.space_of(self, before), specifications.space_of(self, after)
         if (was is None or same(was, now)) and not self._other_scope(rt, before, after):
             return None
@@ -170,12 +169,6 @@ class MoveSpaceMixin:
                 r, rec, base, own, gave[at], stop=(stops.get(r) or {}).get("at"), aside=r in aside or self.is_gone(rec, own),
                 settled=r in done or r in aside or bool(own.lifecycle) and self._kept_state(own, own.state_of(rec)),
                 seen=bool(self.may(member, "view", rec, reach=reach)) and not self.kept_from(member, r, reach=reach)))
-        for g in going[1:]:   # (the record itself is asked of as any write of it is)
-            try:
-                self._check_period(g.rt, g.rec, {**g.rec, "\x00moved": True})
-            except Invalid as exc:
-                raise Invalid(f"{self._called(member, g)} goes with it: {exc}" if g.seen else
-                              "Something under it that you cannot open goes with it, and is in a closed period.") from None
         who = [m for m in self.members() if m["status"] == "active" and m["kind"] in ("person", "agent")]
         limits = {r["_id"]: r.get("limit") for r in self.db.records.find({"_id": {"$in": list(recs)}}, fields=["limit"])}
         kinds = {(g.base.id, limits.get(g.ref)): g.ref for g in reversed(going[1:]) if g.seen and not g.aside}   # (one stands for those alike)

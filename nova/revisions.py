@@ -85,7 +85,6 @@ class DropRevisionMixin:
             raise Denied(f"only the {who} may drop a revision of it")
         after = self._as_in_use(rt, rec, row["data"])
         self._check_package_lock(rt, rec, after, member, None)
-        self._check_period(rt, rec, after)
         self._check_unique(rt, after, rec, member)   # a number or a title the draft had let go of may be another's by now
         self._check_record(rt, after, after, member)
         return after, row

@@ -465,49 +465,6 @@ def test_it_leaves_its_section_and_the_old_space_lists_it_only_when_somebody_ask
 
 
 # ------------------------------------------------------------------------------------------------ what is refused before anything is asked
-def seasons(hub) -> None:
-    """Outings, which may be under one another, and the seasons that close: nothing dated in one that is closed changes. A quiet outing is one
-    that only the leads may open."""
-    may = {"owner": ["Space"], "scheme": "tasks", "title": "{name}", "field": [{"name": "name", "required": True}, {"name": "on", "type": "date", "required": True}]}
-    in_force(hub, "type", {**may, "id": "Season", "label": "Season", "plural": "Seasons", "closing": {"through": "on", "states": ["closed"]}, "lifecycle": {
-        "field": "status", "states": ["open", "closed"], "initial": "open", "transition": [{"from": ["open"], "to": "closed"}, {
-            "from": ["closed"], "to": "open", "sign": "I open this season again"}]}, "field": [*may["field"], {"name": "status"}]})
-    in_force(hub, "type", {**may, "id": "Outing", "label": "Outing", "plural": "Outings", "owner": ["Space", "Outing"], "parent": "owned_by",
-                           "period": {"closed_by": "Season", "date": "on"}})
-
-
-def dated(hub, who, rtype, place, on) -> str:
-    return f"{rtype}/{hub.create_record(M(hub, who), rtype, {'name': f'Of {on}', 'on': on, 'owned_by': {'reference': place}})['id']}"
-
-
-def test_a_date_in_a_closed_season_keeps_a_record_where_it_is_and_what_it_is_under_too(two):
-    hub, home, other = two
-    seasons(hub)
-    mel = M(hub, "mel")
-    late, season = dated(hub, "mel", "Outing", home, "2026-08-01"), dated(hub, "mel", "Season", home, "2026-06-30")
-    early = dated(hub, "mel", "Outing", late, "2026-05-01")
-    asked(hub, "mel", late, other)
-    hub.move_record(mel, season, "closed")
-    for ref, said_ in ((early, "^an outing dated 2026-05-01 is in"), (late, "^OUT-2, “Of 2026-05-01”, goes with it: an outing dated 2026-05-01 is in")):
-        with pytest.raises(Invalid, match=said_) as no:   # itself, and the one above it that was after the season
-            hub.place(mel, ref, other)
-        assert not isinstance(no.value, MoveAsks)
-
-
-def test_one_that_is_hidden_and_in_a_closed_season_keeps_it_there_too_and_its_date_is_not_said(tmp_path_factory, monkeypatch):
-    hub = quiet(tmp_path_factory, monkeypatch)
-    seasons(hub)
-    in_force(hub, "type", {"id": "QuietOuting", "extends": "Outing", "scheme": "quiet", "label": "Quiet outing", "plural": "Quiet outings"})
-    home, other = space(hub, "Website"), space(hub, "Winter storage")
-    late, season = dated(hub, "bo", "Outing", home, "2026-08-01"), dated(hub, "una", "Season", home, "2026-06-30")
-    dated(hub, "una", "QuietOuting", late, "2026-05-01")
-    hub.move_record(M(hub, "una"), season, "closed")
-    with pytest.raises(Invalid, match="^Something under it that you cannot open goes with it, and is in a closed period.$"):
-        hub.place(M(hub, "bo"), late, other)
-    with pytest.raises(Invalid, match="dated 2026-05-01"):
-        hub.place(M(hub, "una"), late, other)
-
-
 def test_what_the_space_does_not_take_is_refused_and_not_asked(two):
     hub, home, _ = two
     in_force(hub, "type", {"id": "Buoy", "label": "Buoy", "plural": "Buoys", "owner": ["Space"], "scheme": "tasks", "title": "{name}", "field": [{"name": "name"}]})
