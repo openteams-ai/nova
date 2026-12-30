@@ -17,7 +17,7 @@ The rules are the hub's, whatever the format:
 - Every record that goes into an export is a read on the track (``record.viewed``, ``how = "export"``, the format),
   each time: an export is never folded into an earlier view.
 - What the member may not read is left out, never named, and it is said that something was, not how much (the track has how much). Of what a
-  limit keeps from them (``nova/limits.py``) nothing is said: a file they are given is that of an organization without it. Only the manifest
+  limit keeps from them (``nova/limits.py``) nothing says that there is any: a file they are given is that of an organization without it. Only the manifest
   of a whole organization, a policy owner's, has numbers.
 - A list, a file and the whole organization say one line about limits (``limits_line``), which goes by who asks and never by what is
   asked for: that records may be missing, or, to whoever is on every limit, that none is. In a list it is the last row.
