@@ -539,6 +539,19 @@ class LimitsMixin:
                 self.work_goes_back(actor, covered(self, [ref]) if kind == SEE else {ref}, kind=kind, only=lost, cause=seq)
         return _limit(ref, kind, now)
 
+    def limit_as(self, ref: str, of: Iterable[str], *, cause: int | None = None) -> None:
+        """What somebody outside sends about records that are limited starts with the same limit (``nova/portal.py``): Nova writes on ``ref`` each
+        limit on seeing that holds for one of ``of`` and does not hold for it by where it is kept. Of one limit it takes the people and the
+        groups; of several, the people who are on every one of them, who may be none."""
+        over = missing(self, holding(self, *of), on=ref)
+        if not over:
+            return
+        with self.db:
+            of_each = [r["limits"][SEE] for r in self.db.records.get_many(sorted(over)) if r]
+            people, groups = (of_each[0]["people"], of_each[0]["groups"]) if len(of_each) == 1 else \
+                (sorted(set.intersection(*map(self._can_sign_in, of_each))), [])
+            self.write_limit(NOVA, ref, SEE, people, groups, "It was sent about a record that has this limit.", cause=cause)
+
     def limited_as_made(self, rt) -> bool:
         """Whether a record of the type may be limited as it is made: a space, which holds nothing yet that somebody could be kept from."""
         return bool(rt.space) and not self.fields_say_who(rt.id) and not self.never_limited(rt)

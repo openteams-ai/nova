@@ -225,7 +225,8 @@ def test_a_paper_that_is_not_kept_in_their_record_is_taken_in_though_that_is_lim
     in_force(school, loose)
     p, ref, _ = signed_in(school)
     limit(school, ref)
-    assert p.upload(ref, "certificates", [("waiver.pdf", PDF)], noticed=True)["names"] == ["waiver.pdf"]
+    got = p.upload(ref, "certificates", [("waiver.pdf", PDF)], noticed=True)
+    assert (got["count"], got["names"]) == (1, []) and len(certificates(school, ref)) == 1   # it came; it is limited as their record is
 
 
 # ------------------------------------------------------------------------------------ who sees a record there
@@ -284,3 +285,89 @@ def test_a_visit_and_what_a_form_may_be_about_are_seen_by_whom_they_are_about(hu
     fault, visit = shop._condition(hub, ref, "Rattle"), shop._booked_forms(hub, p, ref)[0]["ref"]
     names = shows(hub, visit, M(hub, "jo")).names
     assert names == shows(hub, fault, M(hub, "jo")).names == (hub.short_title(hub.records.read(*ref.split("/"))),)
+
+
+# ------------------------------------------------------------------------------------ what they send about a limited record (#764)
+def on(h, ref: str):
+    """The people and groups of the limit on a record itself, or None."""
+    see = ((h.db.records.get(ref) or {}).get("limits") or {}).get("see")
+    return see and (see["people"], see["groups"])
+
+
+def loose_papers(h) -> None:
+    """Papers that are not kept in the record of whom they are about."""
+    paper = school_type("Certificate")
+    paper.pop("part_of")
+    in_force(h, paper)
+
+
+def sends(h, p, ref, name="waiver.pdf") -> tuple[str, dict]:
+    got = p.upload(ref, "certificates", [(name, PDF)], noticed=True)
+    return next(f"Certificate/{i}" for i, c in certificates(h, ref).items() if c["file"]["name"] == name), got
+
+
+def test_a_paper_starts_with_the_limit_on_the_record_of_whoever_sent_it(school):  # noqa: F811
+    loose_papers(school)
+    p, ref, _ = signed_in(school)
+    one, got = sends(school, p, ref)
+    assert on(school, one) is None and got["names"] == ["waiver.pdf"]
+    limit(school, ref, ["ruth"], ["sail-lead"])
+    two, got = sends(school, p, ref, "badge.pdf")
+    assert on(school, two) == (["ruth"], ["sail-lead"]) and on(school, one) is None
+    assert (got["count"], got["names"]) == (1, [])   # it came in; what is limited is not named here
+    assert not school.may(school.member("gus"), "view", two) and school.may(school.member("ruth"), "view", two)
+    ev = school.db.events.find_one({"action": "limit.set", "subject": two})
+    assert ev["actor"] == "hub" and school.db.events.get(ev["cause"])["action"] == "record.created"
+
+
+def test_a_paper_starts_with_the_limit_of_what_still_asks_for_one(school):  # noqa: F811
+    """An enrolment that still needs a waiver, and is limited: the portal doesn't tell of it, and what is sent may be for it."""
+    p, ref, _ = signed_in(school)
+    asks = enrolled(school, ref)
+    enrolled(school, ref, "2028")
+    limit(school, asks)
+    one, got = sends(school, p, ref)
+    assert on(school, one) == (["ruth"], []) and got["names"] == []
+    school.update_record(school.member("ruth"), asks, {"still_needed": []})   # it asks for nothing more
+    assert on(school, sends(school, p, ref, "badge.pdf")[0]) is None
+
+
+def test_what_is_sent_about_two_limited_records_is_for_who_is_on_both(school):  # noqa: F811
+    p, ref, _ = signed_in(school)
+    for season, people in (("2027", ["ruth", "gus"]), ("2028", ["gus", "nell"])):
+        limit(school, enrolled(school, ref, season), people)
+    assert on(school, sends(school, p, ref)[0]) == (["gus"], [])
+    limit(school, enrolled(school, ref, "2029"), ["ruth"])
+    assert on(school, sends(school, p, ref, "badge.pdf")[0]) == ([], [])   # nobody: the organization's owner opens it
+
+
+def test_a_paper_kept_in_a_limited_record_needs_no_limit_of_its_own(school):  # noqa: F811
+    p, ref, _ = signed_in(school)
+    limit(school, ref, ["ruth"], ["sail-online"])
+    one, _ = sends(school, p, ref)
+    assert on(school, one) is None and limits.limited(school, [one]) == {one}
+
+
+def test_what_a_form_s_work_makes_starts_with_the_limit_on_whoever_sent_it(school):  # noqa: F811
+    """Only a form of the portal's: the same work started by staff makes what it makes as it did."""
+    lesson = school_type("Lesson")
+    lesson.pop("part_of")
+    in_force(school, lesson)
+    p, ref, _ = signed_in(school)
+    limit(school, ref, ["ruth"], ["sail-online"])
+    p.book(ref, "book-lesson", None, {"crew": "2"})
+    made = [f"Lesson/{r['id']}" for r in school.records.search("Lesson", limit=None)]
+    assert [on(school, x) for x in made] == [(["ruth"], ["sail-online"])]
+    school.engine.start(school.member("ruth"), "sail-lesson", record=ref, inputs={"crew": "3"})
+    assert [on(school, f"Lesson/{r['id']}") for r in school.records.search("Lesson", limit=None) if f"Lesson/{r['id']}" not in made] == [None]
+
+
+def test_what_a_step_of_a_form_s_work_makes_starts_with_it_too(school):  # noqa: F811
+    from nova.engine import act_record_create
+    p, ref, _ = signed_in(school)
+    asked = enrolled(school, ref)
+    limit(school, asked)
+    run = {"id": None, "record": asked, "subject": ref, "started_by": p.member["id"], "ctx": {}}
+    step = type("Step", (), {"id": "make"})()
+    make = lambda **more: act_record_create(school.engine, {**run, **more}, step, {"type": "Sailor", "data": {"name": "Bo Hart"}}, school.member("ruth"))["reference"]   # noqa: E731
+    assert on(school, make()) == (["ruth"], []) and on(school, make(started_by="gus")) is None

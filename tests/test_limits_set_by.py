@@ -446,6 +446,7 @@ MAY_WRITE = {
     ("nova/view_records.py", "ViewRecordsMixin._rename_views"): "an upgrade's: a view under another id keeps the limit it had",
     ("nova/view_records.py", "ViewRecordsMixin._view_goes_by_limit"): "an upgrade's: the groups that a view's record named are its limit",
     ("nova/hub.py", "Hub.create_record"): "a space that a person at a page makes private: asked before it is made (_limit_as_made)",
+    ("nova/limits.py", "LimitsMixin.limit_as"): "what a customer sends about a limited record starts with the same limit, before anybody here has read it",
     ("nova/limits.py", "LimitsMixin.limit_as_said"): "the record's type says that its own fields name who may see it, so whoever may write these says it, a workflow and an agent "
                                                      "as well: the limit is what they come to, and nobody sets another one there (OWN_FIELDS)",
     ("nova/seed_owner.py", "_hand_limits"): "a seed is loaded, before anybody can sign in: its new owner takes the place of people who are switched off",

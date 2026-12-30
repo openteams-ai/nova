@@ -46,6 +46,7 @@ from . import person_paths
 from . import hooks
 from . import limits
 from . import outbox
+from . import portal
 from . import schema
 from . import agent_screens
 from . import screens as screensmod
@@ -268,7 +269,7 @@ def act_record_create(engine, run, step, params, actor):
     data = params.get("data") or {}
     if not rtype:
         raise ValueError("record.create: no type")
-    rec = engine.hub.create_record(actor, rtype, data, run_id=run["id"], origin=_origin(step))
+    rec = engine.hub.create_record(actor, rtype, data, run_id=run["id"], origin=_origin(step), sent_about=portal.sent_about(engine.hub, run))
     ref = f"{rtype}/{rec['id']}"
     if params.get("attest"):  # filed under a signature given earlier in this run (a note signed as a draft)
         engine.hub.attest(actor, ref, run, str(params["attest"]))
@@ -1044,7 +1045,7 @@ def act_booking_book(engine, run, step, params, actor):
         "with": [member],
         **{k: str(params[k]) for k in ("kind", "priority") if params.get(k) and k in hub.record_type(rtype).base_map}},
         hub.ref_to_member, dict(params.get("defaults") or {}))
-    made = hub.create_record(actor, rtype, rec, run_id=run["id"], origin=_origin(step))
+    made = hub.create_record(actor, rtype, rec, run_id=run["id"], origin=_origin(step), sent_about=portal.sent_about(hub, run))
     return {"reference": f"{rtype}/{made['id']}", "when": start.strftime("%A %B %d at %H:%M"),
             "member": member, "member_name": who["name"]}
 
@@ -2281,7 +2282,8 @@ class Engine:
             from .hub import Invalid
             what = schema.a_an(schema.mid_sentence(rt.label))
             raise Invalid(f"{what[:1].upper()}{what[1:]} there follows {hub.workflow(given)[0].title}, not {wf.title}: start that one instead")
-        made = hub.create_record(actor, wf.record, rec, cause=cause, run_id=run_id, start_workflow=False)
+        made = hub.create_record(actor, wf.record, rec, cause=cause, run_id=run_id, start_workflow=False,
+                                 sent_about=portal.sent_about(hub, {"started_by": ctx["run"]["started_by"], "subject": subject}))
         return f"{wf.record}/{made['id']}"
 
     def _by_field_names(self, rt, pairs, what: str) -> dict:
@@ -2340,7 +2342,7 @@ class Engine:
         pairs = [(sub_f["name"], subject), (link_f["name"], parent)]
         rec = self._by_field_names(rt, pairs + [(k, v) for k, v in data.items()
                                                 if k not in (sub_f["name"], link_f["name"])], "record.child")
-        made = hub.create_record(actor, rt.id, rec, run_id=run["id"], start_workflow=False)
+        made = hub.create_record(actor, rt.id, rec, run_id=run["id"], start_workflow=False, sent_about=portal.sent_about(hub, run))
         ref = f"{rt.id}/{made['id']}"
         ev = hub.db.events.find_one({"action": "record.created", "subject": ref}, sort="seq")
         # the parent's own history says what was made from it (with or without a workflow of its own)

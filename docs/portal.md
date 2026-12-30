@@ -137,8 +137,13 @@ send there is made as the portal's member, who may not open their record then, s
 organization."). The reason is on the track. To let them go on, put a group of the portal's member on the limit as well: what they send is
 taken in, and they are told only that it came.
 
-What they send once a record about them is limited (a paper from a checklist that is no longer shown, say) is taken in as before, as a record of
-its own. It is not kept in the limited one, so it is not limited: whoever files it puts it where it belongs.
+**What they send about a limited record starts with the same limit.** A paper they send, and whatever the work that a form of theirs starts makes,
+is limited as their own record is; and a paper also as each limited record of theirs whose checklist still asks for something, for
+it may be meant for that one, though the list is not shown here any more. Of several limits, only who is on every one of them sees it, and where
+that is nobody the organization's owner puts somebody on it (**Limits nobody can open**, in Setup under Audit). Whoever may limit the paper
+lifts that where it was about something else.
+
+What the organization sends *them* about a limited record is held in the outbox ([Workflows](workflows.md#messagesend-to-someone-outside-the-organization)).
 
 Before a limit is set, `portal.shows(hub, record, asker)` says who sees the record, or anything kept in it, here now.
 

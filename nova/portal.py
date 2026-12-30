@@ -32,7 +32,8 @@ is waiting on that move (``Hub.state_move_refusal``). The core names no pack, ty
 A record that is limited to some people (``nova/limits.py``), by its own limit or by one above it, is not there for the people who sign in
 here: it is in no list, no form and no answer, and nobody chooses or cancels it. Who among the staff may open a person's own record says
 nothing of the person, so neither a limit on that nor a private space it is in stops them from signing in. What they ask for is made as the
-portal's member, so it is refused until that member may open their record too (``Portal._takes``). ``shows`` says who sees a record here.
+portal's member, so it is refused until that member may open their record too (``Portal._takes``). What is made of it starts with the limits
+that hold for what they sent it about (``sent_about``). ``shows`` says who sees a record here.
 """
 
 from __future__ import annotations
@@ -914,6 +915,15 @@ def shows(hub, rec: dict | str, asker: dict | None = None) -> Shown:
     return Shown(bool(seen), names, len(seen) - len(open_), any(portal.signs_in(x) and not hub.kept_from(portal.member, x) for x in own))
 
 
+def sent_about(hub, run: dict) -> list[str]:
+    """The records that what a run makes was sent about, for one that somebody's form here started: their own, and the one the run is about.
+    [] for any other run."""
+    cfg = config(hub.pack) if hub.pack else {}
+    if not cfg or run.get("started_by") != cfg.get("member"):
+        return []
+    return [ref for ref in dict.fromkeys((run.get("record"), run.get("subject"))) if ref and "/" in str(ref)]
+
+
 class Portal:
     """The portal's work, as its service member, on the hub: identity, slots, bookings through workflows, the
     person's own view. ``web/portal_api.py`` puts it on the hub's ``/api/portal/``."""
@@ -1534,8 +1544,9 @@ class Portal:
         takes each in as it does any record made. A file is what the upload accepts by its own first bytes (never
         its name, or what the browser called it), at most ``UPLOAD_FILE``; at most ``max_files`` at once and
         ``per_day`` a day. Every file is checked before any is kept: what is refused is said file by file, and then
-        nothing is kept. ``{upload, count, names}``: the person's own names for what was kept (not of what is limited from the start,
-        as their record is)."""
+        nothing is kept. Each starts with the limits of what it is about (``sent_about``): the person's own record, and those of theirs that are
+        limited and ask for something still (:meth:`_limited_asks`). ``{upload, count, names}``: the person's own names for what was kept (not of
+        what is limited from the start)."""
         from .hub import Invalid
         u = self.upload_kind(uid)
         rt = self.hub.record_type(u["type"])
@@ -1575,10 +1586,10 @@ class Portal:
         if notice:
             self.hub.track.append(member, "portal.notice_read", person,
                                   data={"upload": uid, "notice": self._notice_digest(notice)})
-        made = []
+        made, about = [], [person, *self._limited_asks(person)]
         for name, data, ctype in kept:
             att = self.hub.add_file(member, rt.id, data, name, ctype)
-            made.append((name, f"{rt.id}/{self.hub.create_record(member, rt.id, self._sent(rt, u, person, att))['id']}"))
+            made.append((name, f"{rt.id}/{self.hub.create_record(member, rt.id, self._sent(rt, u, person, att), sent_about=about)['id']}"))
         hidden = limits.limited(self.hub, [ref for _, ref in made])
         told = [(name, ref) for name, ref in made if ref not in hidden]
         return {"upload": uid, "count": len(kept), "names": [name for name, _ in told], TOLD: [ref for _, ref in told]}
@@ -1814,15 +1825,28 @@ class Portal:
         ``{id, label, title, intro, items, done}``, ``items`` the record's list as the hub keeps it."""
         return [c for _, c in self._checklists(person)]
 
-    def _checklists(self, person: str) -> list[tuple[str, dict]]:
-        """:meth:`checklists`, each with the record it is of."""
+    def _limited_asks(self, person: str) -> list[str]:
+        """The limited records of theirs that a checklist still asks for something for. Nothing here tells them of one, but they may have been asked
+        before it was limited, or some other way, so what they send may be for it."""
+        if not limits.in_use(self.hub):
+            return []
+
+        def limited(person, rt):
+            mine = {f"{r['resourceType']}/{r['id']}": r for r in self.hub.without_gone(
+                self.hub.records.search(self.hub.family(rt.id), subject=person, limit=None))}
+            return [mine[ref] for ref in sorted(limits.limited(self.hub, mine))]
+        return [ref for ref, c in self._checklists(person, limited) if c["items"]]
+
+    def _checklists(self, person: str, theirs=None) -> list[tuple[str, dict]]:
+        """:meth:`checklists`, each with the record it is of. ``theirs``: which of the person's records of a type to ask, those they are told of
+        when not given."""
         today = self.hub.engine.now().date().isoformat()
         out = []
         for cid, c in (self.cfg.get("checklists") or {}).items():
             rt = self.hub.record_type(c.get("type") or "")
             if rt is None:
                 continue
-            for rec in self._theirs(person, rt):
+            for rec in (theirs or self._theirs)(person, rt):
                 own = self.hub.record_type(rec.get("resourceType") or rt.id) or rt
                 if c.get("when") and not expr.holds(c["when"], schema.check_context(own, rec, today)):
                     continue

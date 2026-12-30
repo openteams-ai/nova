@@ -10473,7 +10473,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def create_record(self, member: dict, rtype: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
-                      authors: list[str] | None = None, as_it_was: bool = False, limit: list[str] | None = None) -> dict:
+                      authors: list[str] | None = None, as_it_was: bool = False, limit: list[str] | None = None,
+                      sent_about: list[str] | None = None) -> dict:
         """A new record, by whoever is on the type's Create list, with or without Edit; what is given with it (its files, links, rows and
         owner) is part of making it.
 
@@ -10495,7 +10496,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         import made it, from that row of its file (``importer``); its event says so.
 
         ``limit``: a space that a person makes on its page is private from the start: who may see it, each ``member:<id>`` or ``group:<id>``
-        (``_limit_as_made``)."""
+        (``_limit_as_made``). ``sent_about``: the records that somebody outside sent this about (``portal.sent_about``): it starts with their
+        limits (``limit_as``)."""
         rt = self._creatable(rtype)
         if why := self.automation_refusal(rt, member, run_id):
             raise Denied(why)
@@ -10580,6 +10582,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.limit_as_said(member, rec, cause=ev)
             if private:
                 self.write_limit(member, f"{rtype}/{rec['id']}", limitsmod.SEE, *private, cause=ev)
+            if sent_about:
+                self.limit_as(f"{rtype}/{rec['id']}", sent_about, cause=ev)
             if made:   # asked of the record as it is kept, its writer with it, before anything follows from it: refused, none of it was
                 its = self.type_for(rt, rec)
                 self._ask_move(member, its, f"{rtype}/{rec['id']}", made, schema.put(dict(rec), lc["path"], lc["initial"]), rec, dict, run_id=run_id)
