@@ -209,7 +209,8 @@ class DashboardPages:
         if additions:
             body += self._module_aside(additions)
         crumbs = [("/define/views", "Views")] + ([(f"/define/views/{did}", did)] if did else [])
-        return self.layout(req, f"Design: {did}" if did else "New view", body, crumbs=crumbs, actions="" if did else self.view_file_form(space or ""))
+        return self.layout(req, f"Design: {did}" if did else "New view", body, crumbs=crumbs, room="closed",
+                           actions="" if did else self.view_file_form(space or ""))
 
     def post_dashboard_save(self, req):
         self.save_view_from(req, self.page_dashboard_edit)

@@ -7678,9 +7678,11 @@ padding:6px;background:var(--sunken);border-radius:var(--radius-md)}
 .dz-check{margin-top:12px}
 .dz-code textarea{min-height:28em}
 .dz-foot{margin-top:16px}
-@media (max-width:1100px){.dz-main{grid-template-columns:minmax(0,1fr) 300px}
-  .dz-palette{grid-column:1/-1;position:static;max-height:none}.dz-kinds{flex-direction:row;flex-wrap:wrap}
-  button.dz-kind{flex:1 1 150px}}
+.dz{container:dzpage/inline-size}
+@container dzpage (max-width:1099px){.dz-main{grid-template-columns:minmax(0,1fr) 300px}
+  .dz-palette{grid-column:1/-1;position:static;max-height:none;min-width:0}.dz-kinds{flex-direction:row;overflow-x:auto;padding:2px}
+  button.dz-kind{flex:0 0 auto}}
+.spec-acts{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px}
 @media (max-width:760px){.dz-main{grid-template-columns:minmax(0,1fr)}.dz-panel{position:static;max-height:none}
   .dz-kl small{display:none}button.dz-kind{flex:1 1 96px;padding:6px}.dz-glyph{flex-basis:24px;height:24px}
   .dz-kinds{gap:4px}}
@@ -8388,7 +8390,7 @@ function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
 function wide(){return root.clientWidth||innerWidth}
 /* the navigator starts folded below @TREE@ px (the content gets the room); a person's own choice, kept, wins */
-function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=(HAS_NAV?@RAIL@:@ALONE@):c==="nav"&&(w<@TREE@||"room"in root.dataset&&w<@ROOM@)}
+function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=(HAS_NAV?@RAIL@:@ALONE@):c==="nav"&&(root.dataset.room==="closed"||w<@TREE@||"room"in root.dataset&&w<@ROOM@)}
 function saved(c){try{var v=localStorage.getItem(key(c)+".hidden");if(v==="1")return true;if(v==="0")return false}catch(e){}return null}
 function got(c){var v=saved(c);return v===null?dflt(c):v}
 /* the sidebar's own look follows its own state: collapsed it is a rail of icons, R wide; wider it is full (words). A person's

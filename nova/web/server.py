@@ -1287,12 +1287,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
                heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
-               wide: bool = False, room: bool = False, scripts: tuple = (), frame: str = "") -> str:
+               wide: bool = False, room: bool | str = False, scripts: tuple = (), frame: str = "") -> str:
         """A page. ``frame``: a record's page has a top of its own (``record_frame``), in place of the crumbs, ``above`` and the
         heading, and its styles (``main.record``). ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
-        body; ``wide``: a wider card. ``room``: the page draws in the room it has (the second column starts folded on more windows).
+        body; ``wide``: a wider card. ``room``: the page draws in the room it has (the second column starts folded on more windows); "closed": on every one, for an editor on the canvas.
         ``scripts``: vendored scripts (``assets.VENDOR_SCRIPTS``) this page loads after Nova's own: a page that doesn't ask loads none."""
         me = req.get("me")
         p = self.hub.organization
@@ -1303,7 +1303,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         # what is in Setup is beside the work, and has the others of its kind in the second column
         listed, noun = self.setup_column(req, me) if me and not subnav else ("", "")
         place = ' data-cols="settings"' if listed else ""   # these columns keep widths of their own
-        head = (f'<!doctype html><html lang="en"{theme}{mode}{place}{" data-room" if room else ""}><head><meta charset="utf-8">'
+        head = (f'<!doctype html><html lang="en"{theme}{mode}{place}{f' data-room="{room}"' if isinstance(room, str) else " data-room" if room else ""}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
                 f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
