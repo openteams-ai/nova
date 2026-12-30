@@ -69,9 +69,10 @@ def test_nobody_outside_the_group_is_a_sponsor_however_they_are_named(hub, serve
     elif way == "handed over":
         put(hub, "sarah")
         hub.add_member(una, agent("sarah"))
-        with pytest.raises(Invalid) as no:
-            hub.set_status(una, "sarah", "disabled", "left", hand_over={"helper": "david"})
-        assert any("David Wilson is not in Agent sponsors" in p for p in no.value.problems)
+        for ask in (hub.set_status, lambda who, mid, _, why, **k: hub.request_switch_off(who, mid, why, **k)):   # by one, and as one asks another
+            with pytest.raises(Invalid) as no:
+                ask(una, "sarah", "disabled", "left", hand_over={"helper": "david"})
+            assert any("David Wilson is not in Agent sponsors" in p for p in no.value.problems)
         assert M(hub, "sarah")["status"] == "active"
         assert hub.set_status(una, "sarah", "disabled", "left", hand_over={"helper": "una"})["handed_over"] == {"helper": "una"}   # the one who does it too
         return
@@ -114,7 +115,8 @@ def test_the_forms_offer_the_people_in_it_and_say_where_to_put_somebody(hub):
     offers = lambda page: page.split('<select name="sponsor"', 1)[1].split("</select>", 1)[0]   # noqa: E731
     new = una("GET", "/team/new")[1]
     assert 'value="una"' in offers(new) and 'value="finn"' in offers(new) and "sarah" not in offers(new) and GROUP in new
-    change = una("GET", "/team/yard-agent")[1]
+    hub.add_member(M(hub, "una"), agent("una"))   # in no group: anybody reaches what it does
+    change = una("GET", "/team/helper")[1]
     assert 'value="una" selected' in offers(change) and 'value="finn"' in offers(change) and "sarah" not in offers(change) and GROUP in change
     hub.authz.delete(hub.authz.read(obj=f"group:{SPONSORS}", relation="member"))
     empty = una("GET", "/team/new")[1]

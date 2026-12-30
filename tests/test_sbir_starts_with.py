@@ -17,8 +17,8 @@ from test_module_starts_with import INSTALLER, _install, _lists, hub  # noqa: F4
 def test_one_person_alone_gets_document_control_and_sbir_as_an_overlay_would_give_them(hub):  # noqa: F811
     owner = _install(hub, "dms", "sbir")
     groups = {r["id"]: r for r in hub.roles()}
-    assert set(groups) == {"document-author", "document-controller", "sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst", "sbir-researcher", "sbir-reviewer"}
-    assert sorted(owner["roles"]) == ["document-author", "document-controller", "sbir-lead", "sbir-manager", "sbir-sme"]   # not the agents' groups
+    assert set(groups) == {"agent-sponsor", "document-author", "document-controller", "sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst", "sbir-researcher", "sbir-reviewer"}
+    assert sorted(owner["roles"]) == ["agent-sponsor", "document-author", "document-controller", "sbir-lead", "sbir-manager", "sbir-sme"]   # not the agents' groups
     said = json.loads((Path(__file__).parent / "packs/dunmarrow/pack.json").read_text())["access"]
     for wid in ("sbir-batch", "sbir-solicitation", "sbir-submission", "sbir-page-changed"):
         assert _lists(hub, wid) == {k: sorted(v) for k, v in said["workflows"][wid]["exits"].items()}, wid

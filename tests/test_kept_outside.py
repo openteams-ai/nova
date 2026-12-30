@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from conftest import dms_org
+from conftest import dms_org, may_sponsor
 from nova import keep, mcp
 from nova.hub import member_ref
 from nova.live import Live
@@ -72,6 +72,7 @@ def test_nothing_a_person_a_tool_or_an_agent_writes_sets_or_clears_the_mark_and_
     rid = ref.split("/")[1]
     ethan = h.member(ETHAN)
     # an agent that edits notes and writes directly, the test's own (the researcher reads the web, so writes nothing)
+    may_sponsor(h, SOPHIE)
     h._create_member(h.member(SOPHIE), {"id": "page-writer", "kind": "agent", "name": "Page writer", "sponsor": SOPHIE,
                                         "roles": ["document-author"],
                                         "profile": {"model": "standin", "direct_writes": True}})
