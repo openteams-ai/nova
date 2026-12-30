@@ -422,7 +422,7 @@
         "<label>How did it go?<span class=\"req\" aria-hidden=\"true\"> *</span>",
         "<textarea name=\"how\" id=\"f-how-1\" rows=\"5\" required></textarea></label>",
         "<div class=\"field\">",
-        "<label>Who does “Check the job” *<select name=\"assign:job/look\" required aria-describedby=\"assign-help-run-06a5e45ca5da6c676bc5-do--job-look\">",
+        "<label>Who does “Check the job” *<select name=\"assign:job/look\" aria-describedby=\"assign-help-run-06a5e45ca5da6c676bc5-do--job-look\" required>",
         "<option value=\"\">Choose a person…</option>",
         "<option value=\"david\">David Wilson</option></select></label><small class=\"help\" id=\"assign-help-run-06a5e45ca5da6c676bc5-do--job-look\">It goes to this person, not to everyone in Coordinator.</small></div>",
         "<div class=\"filters\">",
