@@ -268,6 +268,67 @@ def test_a_list_of_them_asks_no_more_for_more_than_one_of_the_shipped_workflow(y
     assert grows(there) <= shipped
 
 
+# ------------------------------------------------------------------------------------------------ a version without a state
+def without(doc: dict, was: str, now: str) -> dict:
+    """The workflow with the state ``was`` under another id: records in it are in a state this version has not."""
+    return json.loads(json.dumps(doc).replace(f'"{was}"', f'"{now}"'))
+
+
+def closed(hub, there) -> str:
+    one = made(hub, there)
+    hub.engine.complete(M(hub, "sam"), item_for(hub, open_run(hub, "yard-flow", one), "write"), {})
+    hub.engine.decide(M(hub, "amara"), item_for(hub, open_run(hub, "yard-flow", one), "check"), "approve", "")
+    return one
+
+
+def as_it_was(hub, one: str, label: str) -> bool:
+    """In ``closed`` still, in force and locked, under the words it had there."""
+    rec = held(hub, one)
+    with pytest.raises((Invalid, Denied)):
+        hub.update_record(M(hub, "sam"), one, {"title": "Another"})
+    return rec["status"] == "closed" and hub.marked(rec, "in_force") and hub.marked(rec, "locked") and hub.marked(rec, "finished") \
+        and hub.type_for(hub.record_type(one.split("/")[0]), rec).state_label("closed") == label
+
+
+def test_a_record_in_a_state_its_workflow_drops_keeps_it_with_its_lock(yard):
+    hub, there, _ = yard
+    before, during = closed(hub, there), made(hub, there, "Crane rota")
+    in_force(hub, ("workflow", without(OWN, "closed", "shut")))
+    assert as_it_was(hub, before, "Closed") and "Closed" in page(hub, f"/records/{before}")
+    hub.engine.complete(M(hub, "sam"), item_for(hub, open_run(hub, "yard-flow", during), "write"), {})   # on the version it began on
+    hub.engine.decide(M(hub, "amara"), item_for(hub, open_run(hub, "yard-flow", during), "check"), "approve", "")
+    assert as_it_was(hub, during, "Closed")
+    in_force(hub, ("workflow", {**without(OWN, "closed", "shut"), "title": "Keep a yard note, again"}))   # a version later still
+    assert as_it_was(hub, before, "Closed")
+    rt = hub.type_for(hub.record_type("Document"), held(hub, made(hub, there, "Gate rota, new")))
+    assert rt.states() == ["being-done", "waiting", "shut"]
+
+
+def test_so_does_one_of_a_type_that_has_no_states_of_its_own(yard):
+    hub, there, _ = yard
+    flow = {**PLAIN, "id": "gadget-flow", "record": "Gadget"}
+    flow["state"] = [flow["state"][0], {"id": "closed", "label": "Closed", "terminal": True, "in_force": True}]
+    flow["edge"] = [{**flow["edge"][0], "to": "closed"}]
+    in_force(hub, ("type", GADGET), ("workflow", flow), ("type", {**GADGET, "workflow": {"id": "gadget-flow"}}))
+    set_access(hub, "gadget-flow", exits={"shut": ["document-controller"]})
+    one = ref(hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}}))
+    hub.engine.complete(M(hub, "amara"), item_for(hub, open_run(hub, "gadget-flow", one), "write"), {})
+    in_force(hub, ("workflow", without(flow, "closed", "away")))
+    with pytest.raises((Invalid, Denied)):
+        hub.update_record(M(hub, "rana"), one, {"title": "Another"})
+    assert hub.marked(held(hub, one), "in_force") and hub.record_type("Gadget").states() == ["open", "away"]
+
+
+def test_one_in_a_state_only_its_type_has_is_held_by_the_type(yard):
+    hub, _, office = yard
+    rec = held(hub, made(hub, office))   # as released under the workflow its type names
+    first = {**without(without(PLAIN, "open", "draft"), "shut", "review"), "id": "yard-short"}
+    assert {"draft", "review", "released"} <= set(hub.record_type("Document").states())
+    in_force(hub, ("workflow", first), ("workflow", without(first, "review", "looked-at")))
+    there = {**rec, "status": "released", "meta": {**rec["meta"], "workflow": "yard-short"}}
+    assert hub.marked(there, "in_force") and hub.marked(there, "locked")
+
+
 # ------------------------------------------------------------------------------------------------ a workflow the type named before
 THREE, TWO = ["written", "looked-at", "agreed"], ["written", "agreed"]
 

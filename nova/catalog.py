@@ -841,15 +841,20 @@ class CatalogMixin:
         return self._asking(rt, rec) if rec and (self._asks_by_condition(rt) or self._asks_by_space(rt)) else rt
 
     def _as_followed(self, rt, rec: dict | None):
-        """``rt`` with the workflow ``rec`` follows in place of the one it names; ``rt`` where that is the same."""
+        """``rt`` with the workflow ``rec`` follows in place of the one it names; ``rt`` where that is the same. A record in a state that
+        the version in force no longer has is read by the last version that had it (``_state_left``)."""
         if not rec:
             return rt
         rt = rt.as_named or rt
         w, wid = rt.workflow or {}, (rec.get("meta") or {}).get("workflow")
         if not wid or wid == w.get("id"):
-            return rt
+            if not rt.states_by:
+                return rt
+            wid = w["id"]
         now = self._active_workflow(wid)
-        kept = None   # the last version of one that was taken away, where the record has its states
+        kept = self._state_left(rt, wid, now, rec)   # else the last version of one that was taken away, where the record has its states
+        if kept is None and wid == w.get("id") or kept == 0:
+            return rt
         if now is None and not w.get("from") and not self._walked_by(wid, rt, rec):
             kept = self._states_kept(rt, wid, rec)
             if kept is None:
@@ -869,6 +874,28 @@ class CatalogMixin:
             return rt, self._with_workflow_moves(base, None)
         # anew for a new version of the workflow
         return self._asking(self._worked_out(("type for", id(rt), wid, self._sha(now.source) if now else None, kept), work)[1])
+
+    def _state_left(self, rt, wid: str, now, rec: dict) -> int | None:
+        """For a record under a workflow with states of its own (``takes_states``) whose version in force, ``now``, has not the state the
+        record is in: the newest version before it by which the record is in that state, so that it keeps the state and what was said of it,
+        a lock included, until somebody moves it or says where such records go. 0 where only the type itself has the state. None where
+        the state is one of ``now``'s, or the record is not kept yet, or a run of the workflow is under way on it (which has its version)."""
+        st = schema.first(rec, (rt.lifecycle or {}).get("path", schema.STATE_KEY))
+        if st is None or now is None or not (rec.get("meta") or {}).get("versionId") or any(x["id"] == st for x in now.shape.get("states") or []):
+            return None
+        base = _as_written(rt)
+        base.workflow = {"when": None, "id": wid, "default": None if wid == (rt.workflow or {}).get("id") else (rt.workflow or {}).get("id")}
+        if not takes_states(base, now) or self._held_before(base, now) or self._walked_by(wid, rt, rec):
+            return None
+        listed = st in ((base.lifecycle or {}).get("states") or ())
+
+        def newest():
+            for row in self.db.workflow_versions.find({"workflow_id": wid, "status": "retired"}, sort=[("version", DESC)], fields=["version"]):
+                wf = self._active_workflow(wid, row["version"])
+                if wf is not None and (any(x["id"] == st for x in (wf.shape or {}).get("states") or []) or listed and not takes_states(base, wf)):
+                    return row["version"]
+            return 0 if listed else None
+        return self._worked_out(("state left", id(rt), wid, st), newest)
 
     def _held_before(self, rt, wf) -> bool:
         """Whether the type's own states go on holding the records of ``wf``, a workflow with others: the type, or one above it, named it in
