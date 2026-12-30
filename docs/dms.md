@@ -769,7 +769,8 @@ A template's workflow does not name the gate. The code is `lib/openchanges.py`.
 ## The office editor is a connector (version 119)
 
 Document control holds no editor and names none. A file is edited by whichever **editor is installed**: Collabora is a
-connector Nova comes with (`connectors/collabora/`). A policy owner adds it in Setup, Connectors: one reviews it, another
+connector Nova comes with (`connectors/collabora/`), and installing document control installs it too (below). One
+removed on its own is added again in Setup, Connectors: one policy owner reviews it, another
 installs it. It connects to a Collabora Online server; it brings none. Its page says whether it found one, where, and what
 is missing if not. Without it a Word or Excel file shows its name and a download, and every move, comment on the record,
 version, template fill and approval works as before (a template still needs the converter, below).
@@ -786,10 +787,14 @@ version, template fill and approval works as before (a template still needs the 
 - **Removing it** makes a version of every open copy (one that cannot be is set aside and said on its record), ends the
   sessions and leaves the documents as they are. What somebody typed and Collabora had not yet saved to Nova is not in it.
 
-**An organization from before** that has `NOVA_COLLABORA_URL` set gets the connector with this version of the module: the
-module's page says so, with what the connector reaches and adds, and the one approval (review by one policy owner, upgrade
-by another, or the organization's owner alone with a reason) puts both into force, or neither. Open copies are made
-versions in the same step, and a page left open goes on. With no Collabora set, no connector is installed.
+**It is installed with this module** (version 120, `"connectors": ["collabora"]`), whether or not a server is set: by an
+install, by an upgrade from a version that did not name it, and in a new organization whose overlay requires document
+control. The module's page says so before anybody signs, with what the connector reaches and its settings, and the one
+approval (review by one policy owner, install or upgrade by another, or the organization's owner alone with a reason) puts
+both into force, or neither. On an upgrade, open copies are made versions in the same step, and a page left open goes on.
+It is not installed where it is here already, where another part edits office files, or where the organization removed it.
+With no server set, its page says "No server found" and what to do, and a file shows its name and a download. Removing
+document control leaves the connector installed.
 
 The connector's `lib/`: `editor.py` registers it (`ROUTES`, `VIEWERS`, `EDITING`, `SELFCHECKS`, `ENV`, see
 [overlays.md](overlays.md)), `wopi.py` serves files to Collabora and keeps what it saves, `coedit.py` and `coolws.py` are an

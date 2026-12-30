@@ -260,10 +260,12 @@ addresses it says it reaches, what it adds and the groups it brings. `connector.
   sets, and the page says whether it is set. Once installed, a new address in a setting `reaches` names waits for a second
   policy owner. An address (type `url`) may name `env` too: that variable, when the server sets it, is the address,
   whatever is given in the browser.
-- `editor`: `{"extensions": [...], "in_use_env": "NOVA_<ID>_URL"}` of a connector that edits files: the endings, and the
-  variable whose being set says this server has its service in use. A module whose next version declares
-  `"editor_for": [endings]` instead of editing itself brings such a connector with its upgrade where the variable is set.
-  Nova comes with one, `collabora` ([dms.md](dms.md)).
+- `editor`: `{"extensions": [...]}` of a connector that edits files: the endings it edits. Nova comes with one, `collabora`
+  ([dms.md](dms.md)).
+- A module's `module` table may say `"connectors": ["<id>"]`: connectors that come with Nova and are installed with it, by
+  the same review and approval, on an install, an upgrade or in a new organization. A name that does not come with Nova is
+  refused. One that is here already, that the organization removed, that the version in force named already, or that edits
+  files another part already edits is left out. Removing the module leaves it installed.
 - A panel (`PANELS`) may return `"frame": {"src", "title"}` and `"image": {"src", "alt"}` at an address it declares. The
   record page's content security policy then lets in exactly those addresses; other pages are unchanged.
 

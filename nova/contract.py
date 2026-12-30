@@ -33,7 +33,7 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.294"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.296"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -404,6 +404,9 @@ CORE_CONTRACT = "1.294"  # 1.1: a decimal field (exact text) and a table field (
 # 1.294: a record type has no ``reverses``, ``consent``, ``period``, ``closing``, ``covers`` or ``booking`` (#783). A new or changed type, module or
 #        overlay that says one is refused; an organization that has such a type in force is not opened, and a seed that holds one is not loaded
 #        (``type_keys.GONE``). A commercial message is refused, since no record holds consent; a booking is never made over another one.
+# 1.296: a module's ``[module]`` may say ``connectors``: connectors that come with Nova and are installed with it, by the same
+#        review and approval, on an install, an upgrade or a new organization; one the organization removed is not brought back
+#        (#771). It takes the place of 1.288's ``editor_for``, and a connector's ``editor`` no longer names ``in_use_env``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

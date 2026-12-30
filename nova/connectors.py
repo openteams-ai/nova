@@ -174,8 +174,7 @@ def check_adds_to(pack: packmod.Pack, c: packmod.Pack, who: str, also: list = ()
 # string, number, boolean, choice or url; a secret also says ``"secret": true`` and ``env``, the variable of Nova's
 # environment that holds it: nothing of its value is ever kept or shown. An address (type url) may name ``env`` too: that
 # variable, when the server sets it, is the address, whatever was given in the browser.
-# ``editor``: what a connector that edits files says before its code runs: {"extensions": [...], "in_use_env": name}, the
-# endings it edits and the variable whose being set says this server has its service in use.
+# ``editor``: what a connector that edits files says before its code runs: {"extensions": [...]}, the endings it edits.
 _HOST = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::[0-9]{1,5})?"
 _SETTING_KEYS = {"name", "type", "label", "help", "required", "choices", "secret", "env"}
 _TYPES = ("string", "number", "boolean", "choice", "url")
@@ -220,11 +219,9 @@ def declared(table: dict, cid: str) -> tuple[list, list]:
         raise ValueError(f"{at}: reaches: {r!r} is not a host (lower-case, no scheme and no wildcard), nor "
                          f"{{\"setting\": name}} of a setting of type url that is required or names env")
     if (editor := table.get("editor")) is not None:
-        exts, used = (editor.get("extensions"), editor.get("in_use_env")) if isinstance(editor, dict) else (None, None)
-        if not (isinstance(exts, list) and exts and all(isinstance(x, str) and re.fullmatch(r"[a-z0-9]{1,10}", x) for x in exts)
-                and (used is None or isinstance(used, str) and re.fullmatch(prefix + r"[A-Z0-9_]+", used))):
-            raise ValueError(f"{at}: editor is {{\"extensions\": [the endings it edits], \"in_use_env\": a variable whose "
-                             f"name begins {prefix}}}")
+        exts = editor.get("extensions") if isinstance(editor, dict) else None
+        if not (isinstance(exts, list) and exts and all(isinstance(x, str) and re.fullmatch(r"[a-z0-9]{1,10}", x) for x in exts)):
+            raise ValueError(f"{at}: editor is {{\"extensions\": [the endings it edits]}}")
     return reaches, asked
 
 

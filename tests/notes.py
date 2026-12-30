@@ -101,9 +101,7 @@ def build(hub) -> None:
     """Document control installed (the scheme and the groups notes use), the two types in force, every person a writer, and a few
     notes: two notebooks, Workshop and IT. For ``snapshot_onto(hub, key, build, modules=["dms"])``."""
     hub.approve_module_code(M(hub, "amara"), "dms")
-    hub.install_module(M(hub, "rana"), "dms")
-    hub.approve_module_code(M(hub, "amara"), "collabora")   # the office editor, which the document tests edit with
-    hub.install_module(M(hub, "rana"), "collabora")
+    hub.install_module(M(hub, "rana"), "dms")   # (the office editor, which the document tests edit with, comes with it)
     for tid, src in (("Notebook", NOTEBOOK), ("Note", NOTE)):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
     dms_data.build(hub)

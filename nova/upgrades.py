@@ -75,8 +75,7 @@ class UpgradesMixin:
                   "digest": m.digest, "reviewed_by": self.module_code_reviewers(mid, m)} for mid, m in ((x, modules[x]) for x in order)]
         also = []   # what an upgrade installs with it (``Hub.brought_with``): reviewed and signed with it
         for x in parts:
-            if brought := self.brought_with(modules[x["id"]]):
-                c = brought[1]
+            for _, c in self.brought_with(modules[x["id"]]):
                 also.append(f"connector {c.id} {c.digest}")
                 x["what"] += f", with the {c.id} connector it installs"
                 x["reviewed_by"] = [r for r in x["reviewed_by"] if r in self.module_code_reviewers(c.id, c)]

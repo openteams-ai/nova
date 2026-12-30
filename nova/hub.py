@@ -3146,6 +3146,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"this Nova does not come with the module{'s' if len(strange) > 1 else ''} {', '.join(strange)}")
         if old := packmod.too_old(self.pack, {m.id: m.version for m in self.pack.modules}):
             raise Invalid(f"the organization pack {self.pack.id} builds on {', '.join(old)}")
+        for m in self.pack.modules:
+            self._check_brings(m)
         self._defs_reset()
         self._subjects()
         p = self.pack
@@ -3222,6 +3224,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._defs_reset()
             self._check_codes([*ordered, *p.connectors, p])
             self._modules_changed()
+            for m in ordered:   # the connectors its modules are installed with, as ``install_module`` puts them in
+                for offered, c, extra in self._ready_with(installer, m, fresh=True):
+                    self._put_module_in(installer, c, offered, extra)
             if self._view_type_ready():
                 self.db.set_setting(self.VIEWS_CARRIED, {"at": utcnow(), "views": 0, "waiting": {}})   # none from before
             self.keep_groups()   # one record for each group the organization and its modules define, and what else Nova keeps itself
@@ -3246,28 +3251,51 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(str(exc)) from None
         return out
 
-    def brought_with(self, m: packmod.Pack) -> tuple[OfferedModule, packmod.Pack] | None:
-        """The connector an upgrade to ``m`` installs with it, so that nobody loses editing, as ``(what is offered of it, it)``,
-        read and not run: ``m`` needs an editor (``editor_for``) and the version in force said no such thing (it edited by
-        itself), nothing else installed edits, and a connector that comes with Nova edits those files and names a variable of
-        the server, set here, as the sign that its service is in use (``editor.in_use_env``). None otherwise."""
-        need = set(m.organization.get("editor_for") or [])
-        old = next((x for x in self.pack.modules if x.id == m.id), None)
-        if m.kind != "module" or not need or old is None or old.organization.get("editor_for"):
-            return None
-        if any(hooks.part_of(key) != m.id for key, _ in hooks.editors(self.pack)):
-            return None
+    def _check_brings(self, m: packmod.Pack) -> None:
+        """``[module] connectors``: ids of connectors that come with this Nova; anything else is refused in words."""
+        named = m.organization.get("connectors", [])
+        if not isinstance(named, list) or not all(isinstance(x, str) for x in named):
+            raise Invalid(f"the {m.id} {m.kind}: connectors is a list of the ids of connectors that come with Nova")
+        if strange := [x for x in named if x not in connectors.shipped()]:
+            raise Invalid(f"the {m.id} {m.kind} is installed with {', '.join(strange)}, which "
+                          f"{'is' if len(strange) == 1 else 'are'} no connector this Nova comes with")
+
+    def brought_with(self, m: packmod.Pack, fresh: bool = False) -> list[tuple[OfferedModule, packmod.Pack]]:
+        """The connectors installed with ``m`` (``[module] connectors``), by an install or an upgrade, each as ``(what is offered
+        of it, it)``, read and not run. Left out: one that is installed or attached, one the organization has removed itself,
+        one the version of the module in force names already (``fresh``: a new organization, where none is in force yet), and
+        one that edits files (``editor``) where another part already does."""
+        named = m.organization.get("connectors")
+        if m.kind != "module" or not isinstance(named, list):
+            return []
+        old = None
+        if not fresh and m.id in self.installed_modules():
+            old = next((x for x in self.pack.modules if x.id == m.id), None) or self.module_as_in_force(m.id)
+        told = old.organization.get("connectors") or [] if old else []
+        edited = any(hooks.part_of(key) != m.id for key, _ in hooks.editors(self.pack))
+        out = []
         for cid in connectors.shipped():
-            if cid in self.installed_modules() or self._module_id_taken(cid):
+            if cid not in named or cid in told or cid in self.installed_modules() or self._module_id_taken(cid) \
+                    or self.track.trusted({"action": "module.removed", "subject": f"module:{cid}"}, limit=1):
                 continue
             try:
                 offered, c = self._module_target(cid)
-            except (FileNotFoundError, ValueError):
-                continue
-            editor = c.organization.get("editor") or {}
-            if need & set(editor.get("extensions") or []) and os.environ.get(editor.get("in_use_env") or "", "").strip():
-                return offered, c
-        return None
+            except (FileNotFoundError, ValueError) as exc:
+                raise Invalid(str(exc)) from None
+            if not (c.organization.get("editor") and edited):
+                out.append((offered, c))
+        return out
+
+    def _ready_with(self, actor: dict, m: packmod.Pack, alone: str = "", fresh: bool = False) -> list[tuple]:
+        """What is installed with ``m`` (``brought_with``), each checked, its review and all, and its code run as when it is
+        installed by itself, before anything changes: ``(what is offered of it, it, what its event says of the review)``."""
+        out = []
+        for offered, c in self.brought_with(m, fresh):
+            self._module_ready(c)
+            self._settings_ready(c)
+            extra = self._require_code_review(actor, c, None, alone)
+            out.append((offered, self._load_reviewed(c, self.pack.left_out), extra))
+        return out
 
     def approve_module_code(self, actor: dict, name: str, seen: str = "") -> dict:
         """A policy owner signs that they reviewed the version of a module there is to put in force (``offered_module``; else the
@@ -3285,10 +3313,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         self._check_seen(m, seen)
         self._check_shipped(m, self.module_plan(name, m)["records_refused"])
+        self._check_brings(m)
         brought = self.brought_with(m)
         with self.db:
-            if brought:   # one review covers what one approval puts into force
-                c = brought[1]
+            for _, c in brought:   # one review covers what one approval puts into force
                 also = {"module": c.id, "version": c.version, "digest": c.digest, "pack_py_sha256": c.module_sha256}
                 self.track.append(actor, "module.code_approved", f"module:{c.id}", data={**also, "with": m.id},
                                   signed={**also, "meaning": f"I have reviewed the {c.organization.get('name', c.id)} "
@@ -3596,12 +3624,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._module_ready(m)
         self._settings_ready(m)
         extra = self._require_code_review(actor, m, None, alone)
+        self._check_brings(m)
+        brought = self._ready_with(actor, m, alone)
         m = self._load_reviewed(m, self.pack.left_out)
         with self._definitions_change():
-            self._check_settings_seen(m, settings_seen)
+            self._check_settings_seen(m, settings_seen, [c for _, c, _ in brought])
             root, reach = self._put_module_in(actor, m, offered, extra)
             self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
             self._modules_noted(m.id)
+            for with_it, c, its_extra in brought:   # in this same change: all are in force or none
+                self._put_module_in(actor, c, with_it, its_extra)
+                self._modules_noted(c.id)
             self.keep_groups()   # the groups it brings
             self.keep_shipped(strict=m.id, cause=root)
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
@@ -3831,14 +3864,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What stands for settings as a page showed them."""
         return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
-    def settings_digest(self, m: packmod.Pack) -> str:
-        """What stands for the settings that are signed for when ``m`` is put into force; "" where it signs none."""
+    def settings_digest(self, m: packmod.Pack, also: list = ()) -> str:
+        """What stands for the settings that are signed for when ``m`` is put into force, with ``also`` what is installed with
+        it; "" where none are signed."""
         signed = self._settings_signed(m)
-        return self.values_digest(signed["settings"]) if signed else ""
+        own = self.values_digest(signed["settings"]) if signed else ""
+        rest = [d for c in also if (d := self.settings_digest(c))]
+        return self.values_digest([own, *rest]) if rest else own
 
-    def _check_settings_seen(self, m: packmod.Pack, seen: str | None) -> None:
+    def _check_settings_seen(self, m: packmod.Pack, seen: str | None, also: list = ()) -> None:
         """``seen``: what the page showed (``settings_digest``), "" where it said nothing; None where no page asked."""
-        if seen is not None and (now := self.settings_digest(m)) and seen != now:
+        if seen is not None and (now := self.settings_digest(m, also)) and seen != now:
             raise Invalid(self.SETTINGS_CHANGED)
 
     def set_connector_settings(self, actor: dict, name: str, raw: dict) -> dict:
@@ -4214,15 +4250,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._settings_ready(new)
         extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
         given = self._types_ready(actor, new, alone)   # record types another module has now (nova/type_handover.py)
-        if brought := self.brought_with(new):   # reviewed and checked as when it is installed by itself, before anything changes
-            with_it, connector = brought
-            self._module_ready(connector)
-            self._settings_ready(connector)
-            its_extra = self._require_code_review(actor, connector, None, alone)
-            connector = self._load_reviewed(connector)
+        self._check_brings(new)
+        brought = self._ready_with(actor, new, alone)
         new = self._load_reviewed(new, self.pack.left_out)
         with self._definitions_change():
-            self._check_settings_seen(new, settings_seen)
+            self._check_settings_seen(new, settings_seen, [c for _, c, _ in brought])
             if old is not None:
                 packmod.remove_module(self.pack, old)
             self._module_goes_in(new)
@@ -4242,9 +4274,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._prune_module(new.id)
             self._modules_in_order(new)
             self.keep_asked(actor, root)
-            if brought:   # in this same change: both are in force or neither
+            for with_it, connector, its_extra in brought:   # in this same change: all are in force or none
                 self._put_module_in(actor, connector, with_it, its_extra)
                 self._modules_noted(connector.id)
+            if brought:
                 hooks.save_open(self)   # what people have open is a version before it goes on under the connector
             handed: dict = {}
             if given:   # first: what is compared, proposed and checked below says the new names

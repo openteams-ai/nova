@@ -27,7 +27,7 @@
             }
           ]
         },
-        "editor_for": {
+        "connectors": {
           "type": "array",
           "items": {
             "type": "string"

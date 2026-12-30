@@ -42,6 +42,12 @@ def _install(hub, name):
         everyone_writes(hub)
 
 
+def _without_it(hub):
+    """Document control installed, and the connector that came with it removed again."""
+    _install(hub, "dms")
+    _remove(hub, "collabora")
+
+
 def _remove(hub, name):
     hub.uninstall_module(M(hub, "rana"), name, "done with it")
     hub.approve_module_removal(M(hub, "amara"), name)
@@ -70,7 +76,7 @@ def _served(app, method, path) -> int:
 
 # ------------------------------------------------------------------------------------------ installed, and not
 def test_without_it_a_file_is_a_name_and_a_download_and_no_address_of_the_editors_answers(hub, server):
-    _install(hub, "dms")
+    _without_it(hub)
     hub.approve_module_code(M(hub, "amara"), "collabora")   # reviewed is not installed
     hooks.open_editor(hub)
     ref, blob = _document(hub)
@@ -94,7 +100,7 @@ def test_without_it_a_file_is_a_name_and_a_download_and_no_address_of_the_editor
 @pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width", [1440, 390])
 def test_without_it_the_page_of_a_document_shows_the_file_and_its_download_in_a_browser(hub, server, width):
-    _install(hub, "dms")
+    _without_it(hub)
     hooks.open_editor(hub)
     ref, _ = _document(hub)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
@@ -114,7 +120,6 @@ def test_what_a_module_written_for_an_earlier_document_control_asks_it_for_is_st
     """Document control 119 may be in force before the next version of a module that builds on it: what is typed is saved, and
     comments are read, as the one before asks for it."""
     _install(hub, "dms")
-    _install(hub, "collabora")
     hooks.open_editor(hub)
     ref, blob = _document(hub)
     fid, _ = _open(hub.editor, hub, ref, blob, "rana")
@@ -130,7 +135,6 @@ def test_what_a_module_written_for_an_earlier_document_control_asks_it_for_is_st
 
 def test_removing_it_with_a_file_open_saves_what_was_typed_and_ends_the_session(hub, server):
     _install(hub, "dms")
-    _install(hub, "collabora")
     hooks.open_editor(hub)
     ref, blob = _document(hub)
     fid, _ = _open(hub.editor, hub, ref, blob, "rana")
@@ -151,7 +155,6 @@ def _words_file(words: str) -> bytes:
 
 def test_a_pass_for_one_record_opens_no_other_also_after_the_record_changed(hub, server):
     _install(hub, "dms")
-    _install(hub, "collabora")
     hooks.open_editor(hub)
     (one, first), (two, second) = _document(hub, "Visitors"), _document(hub, "Keys")
     fid, token = _open(hub.editor, hub, one, first, "rana")
@@ -229,7 +232,6 @@ def test_a_file_on_a_record_of_another_modules_type_is_opened_by_its_field(hub, 
 def test_of_two_that_edit_an_ending_the_first_installed_does_until_the_setting_says_otherwise(hub, server, own_modules):
     _quill(own_modules)
     _install(hub, "dms")
-    _install(hub, "collabora")
     _install(hub, "quill")
     hooks.open_editor(hub)
     ref, blob = _document(hub)
@@ -248,7 +250,7 @@ def test_of_two_that_edit_an_ending_the_first_installed_does_until_the_setting_s
 # ------------------------------------------------------------------------------------------ an organization from before
 def _document_control_before(d: Path) -> None:
     """Document control as it was when the editor was its own: today's files with the editor's beside them, registered under
-    its ids, and no ``editor_for``."""
+    its ids, and naming no connector."""
     shutil.rmtree(d, ignore_errors=True)
     shutil.copytree(SHIPPED / "dms", d, ignore=shutil.ignore_patterns("__pycache__"))
     for f in (connectors.SHIPPED_DIR / "collabora" / "lib").glob("*.py"):
@@ -262,14 +264,34 @@ def _document_control_before(d: Path) -> None:
         out.write("\nROUTES, VIEWERS, EDITING = lib.editor.ROUTES, lib.editor.VIEWERS, lib.editor.EDITING\n")
     def older(m):
         m["module"].update(version="118")
-        del m["module"]["editor_for"]
+        del m["module"]["connectors"]
     defs.edit(d / "module", older)
+
+
+def _from_119(d: Path) -> None:
+    """Document control 119: the editor is the connector's, and it names none."""
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(SHIPPED / "dms", d, ignore=shutil.ignore_patterns("__pycache__"))
+
+    def older(m):
+        m["module"].update(version="119")
+        del m["module"]["connectors"]
+    defs.edit(d / "module", older)
+
+
+def _update_nova(own_modules: Path, at: Path) -> Hub:
+    """The newer files of document control are on disk and Nova starts."""
+    shutil.rmtree(own_modules / "dms")
+    shutil.copytree(SHIPPED / "dms", own_modules / "dms", ignore=shutil.ignore_patterns("__pycache__"))
+    h = Hub(at)
+    hooks.open_editor(h)
+    return h
 
 
 @pytest.fixture
 def before(tmp_path, monkeypatch, own_modules):
-    """An organization on the older document control, then Nova updated under it: the newer files are on disk and it starts.
-    Returns a function that opens it, with a draft somebody has typed in and not made a version of."""
+    """An organization on document control 118, then Nova updated under it. Returns a function that opens it, with, where
+    a server is set, a draft somebody has typed in and not made a version of."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://hub.test")
 
@@ -287,11 +309,7 @@ def before(tmp_path, monkeypatch, own_modules):
             fid, _ = _open(hub.editor, hub, ref, blob, "rana")
             typed = _typed(hub)
             hub.db["office_drafts"].update({"_id": fid}, {"$set": {"working": typed, "editors": [M(hub, "rana")["id"]]}})
-        shutil.rmtree(own_modules / "dms")
-        shutil.copytree(SHIPPED / "dms", own_modules / "dms", ignore=shutil.ignore_patterns("__pycache__"))
-        h = Hub(tmp_path / "org")
-        hooks.open_editor(h)
-        return h, ref, blob, fid, typed
+        return _update_nova(own_modules, tmp_path / "org"), ref, blob, fid, typed
     return make
 
 
@@ -306,7 +324,7 @@ def test_the_upgrade_installs_the_connector_with_one_approval_and_saves_what_was
     page = _text(App(h, dev=True), "/modules/dms")
     assert "The Collabora connector is installed with it" in page and server in page
     h.upgrade_module(M(h, "rana"), "dms")
-    assert not h.module_problems and _stands(h)[1:] == ("119", ["collabora"]) and "collabora" in h.installed_modules()
+    assert not h.module_problems and _stands(h)[1:] == ("121", ["collabora"]) and "collabora" in h.installed_modules()
     assert h.read_record(M(h, "rana"), ref)["file"]["blob"] == typed
     assert b"typed before" in _words(h, typed)
     app = App(h, dev=True)
@@ -320,12 +338,131 @@ def test_the_upgrade_installs_the_connector_with_one_approval_and_saves_what_was
     assert [e["action"] for e in h.track.list(subject="module:collabora")].count("module.installed") == 1
 
 
-def test_an_organization_with_no_collabora_set_gets_no_connector_and_is_not_told_of_one(before):
-    h, ref, *_ = before(None)
+def test_with_no_server_set_the_upgrade_installs_it_all_the_same(before):
+    h, ref, blob, *_ = before(None)
     h.approve_module_code(M(h, "amara"), "dms")
-    assert "connector is installed with it" not in _text(App(h, dev=True), "/modules/dms")
+    assert "The Collabora connector is installed with it" in _text(App(h, dev=True), "/modules/dms")
     h.upgrade_module(M(h, "rana"), "dms")
-    assert "collabora" not in h.installed_modules() and h.module_version("dms") == "119"
+    assert not h.module_problems and _stands(h)[1:] == ("121", ["collabora"]) and h.editor is None
+    app = App(h, dev=True)
+    page = _text(app, f"/records/{ref}")
+    assert "<b>Visitors.odt</b>" in page and "download>Download</a>" in page and "<iframe" not in page
+    assert "No server found" in _text(app, "/modules/collabora") and "NOVA_COLLABORA_URL" in _text(app, "/modules/collabora")
+    again = Hub(h.state_dir)   # nothing breaks at a start
+    hooks.open_editor(again)
+    assert not again.module_problems and again.editor is None
+
+
+@pytest.fixture
+def from_119(tmp_path, monkeypatch, own_modules):
+    """An organization on document control 119 with no connector, then Nova updated under it."""
+    _from_119(own_modules / "dms")
+    hub = Hub(tmp_path / "org", pack=workshop_overlay())
+    hub.install(workshop_overlay())
+    _install(hub, "dms")
+    assert "collabora" not in hub.installed_modules()
+
+    def update():
+        return _update_nova(own_modules, tmp_path / "org")
+    return hub, update
+
+
+def test_the_upgrade_from_the_version_that_named_none_installs_it(from_119):
+    h = from_119[1]()
+    h.approve_module_code(M(h, "amara"), "dms")
+    h.upgrade_module(M(h, "rana"), "dms")
+    assert _stands(h)[1:] == ("121", ["collabora"])
+
+
+def test_one_the_organization_removed_is_not_installed_by_an_upgrade(from_119):
+    hub, update = from_119
+    _install(hub, "collabora")
+    _remove(hub, "collabora")
+    h = update()
+    h.approve_module_code(M(h, "amara"), "dms")
+    assert "brings-connector" not in _text(App(h, dev=True), "/modules/dms")
+    h.upgrade_module(M(h, "rana"), "dms")
+    assert h.module_version("dms") == "121" and "collabora" not in h.installed_modules()
+    assert [e["action"] for e in h.track.list(subject="module:collabora")].count("module.installed") == 1
+
+
+def test_one_already_installed_is_not_installed_again(from_119):
+    hub, update = from_119
+    _install(hub, "collabora")
+    h = update()
+    h.approve_module_code(M(h, "amara"), "dms")
+    assert "brings-connector" not in _text(App(h, dev=True), "/modules/dms")
+    h.upgrade_module(M(h, "rana"), "dms")
+    assert [e["action"] for e in h.track.list(subject="module:collabora")].count("module.installed") == 1
+
+
+def test_where_something_else_edits_office_files_the_connector_is_not_installed(hub, own_modules):
+    _quill(own_modules)
+    _install(hub, "quill")
+    _install(hub, "dms")
+    assert "collabora" not in hub.installed_modules()
+
+
+# ------------------------------------------------------------------------------------------ installed with document control
+def test_an_install_brings_it_with_one_approval_and_the_page_says_so_before(hub):
+    hub.approve_module_code(M(hub, "amara"), "dms")
+    page = _text(App(hub, dev=True), "/modules/dms")
+    assert "The Collabora connector is installed with it" in page and "Server address" in page
+    hub.install_module(M(hub, "rana"), "dms")
+    assert {"dms", "collabora"} <= set(hub.installed_modules()) and not hub.module_problems
+    assert hub.module_installed_by("collabora")["by"] == M(hub, "rana")["id"]
+
+
+def test_removing_document_control_leaves_the_connector_and_its_page_says_so(hub):
+    _install(hub, "dms")
+    assert "The Collabora connector stays installed." in _text(App(hub, dev=True), "/modules/dms")
+    _remove(hub, "dms")
+    assert "collabora" in hub.installed_modules() and "dms" not in hub.installed_modules()
+
+
+def test_whoever_reviewed_only_one_of_the_two_is_asked_to_review(hub):
+    """A review of the module's files alone is no review of what is installed with it."""
+    offered, m = hub._module_target("dms")
+    hub.track.append(M(hub, "amara"), "module.code_approved", "module:dms", data={"module": "dms", "digest": m.digest})
+    was = hub.installed_modules()
+    page = _text(App(hub, dev=True), "/modules/dms")
+    assert "Not reviewed yet" in page and "I have reviewed it" in _text(App(hub, dev=True), "/modules/dms")
+    with pytest.raises(Denied, match="collabora"):
+        hub.install_module(M(hub, "rana"), "dms")
+    assert hub.installed_modules() == was
+
+
+def test_an_install_whose_connector_cannot_go_in_installs_neither(hub, monkeypatch):
+    hub.approve_module_code(M(hub, "amara"), "dms")
+    was = hub.installed_modules()
+    put = Hub._put_module_in
+
+    def refused(self, actor, m, *args):
+        if m.id == "collabora":
+            raise Invalid("it does not fit")
+        return put(self, actor, m, *args)
+    monkeypatch.setattr(Hub, "_put_module_in", refused)
+    with pytest.raises(Invalid, match="does not fit"):
+        hub.install_module(M(hub, "rana"), "dms")
+    assert hub.installed_modules() == was
+
+
+def test_a_name_that_does_not_come_with_nova_is_refused_in_words(hub, own_modules):
+    defs.edit(own_modules / "dms" / "module", lambda m: m["module"].update(connectors=["elsewhere"]))
+    with pytest.raises(Invalid, match="no connector this Nova comes with"):
+        hub.approve_module_code(M(hub, "amara"), "dms")
+    with pytest.raises(Invalid, match="no connector this Nova comes with"):
+        hub.install_module(M(hub, "rana"), "dms")
+    assert "dms" not in hub.installed_modules()
+
+
+def test_a_new_organization_whose_overlay_requires_document_control_has_the_connector(tmp_path):
+    pack = workshop_overlay(requires=["spaces", "dms"])
+    hub = Hub(tmp_path / "new", pack=pack)
+    hub.install(pack)
+    assert {"dms", "collabora"} <= set(hub.installed_modules())
+    again = Hub(tmp_path / "new")
+    assert not again.module_problems and "collabora" in [m.id for m in again.pack.modules]
 
 
 def test_an_approval_that_is_refused_changes_nothing(before, server):

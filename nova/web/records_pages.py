@@ -6484,19 +6484,24 @@ class RecordPages:
                        "upgrade." if st["running"] else "Its files are the ones put into force, but this server is not "
                        "running its code.") + f"</p>{drop}")
         else:
+            brought = [c for _, c in hub.brought_with(look)]
+            for c in brought:   # one review covers both, so who reviewed only one of them has not reviewed this
+                reviewers = [r for r in reviewers if r in hub.module_code_reviewers(c.id, c)]
+            if brought:
+                review = ("Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "." if reviewers else
+                          f"Not reviewed yet: a policy owner reviews it, with what is installed with it, before another one "
+                          "puts it into force." + (" As the organization's owner you may do both, with a reason." if hub.may_approve_alone(me, "you reviewed it") else ""))
+            told = "".join(
+                f'<div class="flash info" id="brings-connector"><p><b>The {e(c.organization.get("name", c.id))} connector is '
+                f'installed with it.</b> This one approval puts both into force, or neither.</p></div>'
+                + self.connector_told(c) + self.connector_settings_html(me, c.id, c, asked_with=mid) for c in brought)
             if installed:
-                out.append(self._module_changes_html(plan))
-                if brought := hub.brought_with(look):
-                    c = brought[1]
-                    out.append(f'<div class="flash info" id="brings-connector"><p><b>The {e(c.organization.get("name", c.id))} '
-                               'connector is installed with it.</b> This organization edits office files now, and this version '
-                               'of the module leaves that to a connector. This one approval puts both into force, or neither.</p></div>'
-                               + self.connector_told(c) + self.connector_settings_html(me, c.id, c, asked_with=mid))
+                out.append(self._module_changes_html(plan) + told)
                 out.append(f"<p>Its code (pack.py) is <b>{'changed' if plan['code_changed'] else 'unchanged'}</b>. "
                            f"{review}</p>")
                 shown = rows
             else:  # an install puts all of it in force at once: what arrives, not the changelog of an upgrade
-                out.append(f"<p>Its code (pack.py) runs once it is installed. {review}</p>")
+                out.append(f"<p>Its code (pack.py) runs once it is installed. {review}</p>" + told)
                 arrives = sorted(x for k in ("new", "changed", "kept", "same", "remarked") for x in plan[k])
                 if arrives:
                     out.append("<h3>Arrive in force when you install</h3><ul>" + "".join(
@@ -6517,7 +6522,7 @@ class RecordPages:
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
             buttons = ""
             seen = f'<input type="hidden" name="digest" value="{e(look.digest)}">'   # what is read here is what is signed for
-            if signs := hub.settings_digest(look):
+            if signs := hub.settings_digest(look, brought):
                 seen += f'<input type="hidden" name="settings_digest" value="{signs}">'
                 out.append(self.settings_beside(mid, look))
             if me["id"] not in reviewers and not plan["records_refused"]:
@@ -6596,10 +6601,13 @@ class RecordPages:
                       f'<button class="secondary">Withdraw the ask</button></form></div>')
         if kept := hub.module_kept_by(mid):   # (it would be refused so)
             return f'<div class="section"><h2>Remove</h2><p class="muted">{e(schema.sentence(kept))}.</p></div>'
+        named = next((m.organization.get("connectors") or [] for m in hub.pack.modules if m.id == mid), [])
+        stays = "".join(f" The {e(c.organization.get('name', c.id))} connector stays installed."
+                        for c in hub.pack.modules if c.id in named and c.kind == "connector")
         return (f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
                 f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
                 f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their groups, and '
-                f'have them again if it is installed again. A second policy owner approves the removal.</p>'
+                f'have them again if it is installed again. A second policy owner approves the removal.{stays}</p>'
                 f'<form method="post" action="/modules/{e(mid)}/remove" class="stack"><label>Why *<input name="reason" '
                 f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
                 f'remove the {noun}</button></form></div>')

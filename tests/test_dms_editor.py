@@ -203,8 +203,6 @@ def test_between_novas_update_and_the_review_of_the_connector_nothing_is_edited_
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_module_code(amara, "dms")
     hub.install_module(rana, "dms")
-    hub.approve_module_code(amara, "collabora")
-    hub.install_module(rana, "collabora")
     hooks.open_editor(hub)
     dms_data.build(hub)
     app = App(hub, dev=True)
