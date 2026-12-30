@@ -753,6 +753,18 @@ def _action_sources(d: Path) -> dict[str, str]:
     return out
 
 
+def unnamed_actions(actions, workflows) -> list[str]:
+    """The ids among ``actions`` that no step of these ``workflows`` (texts, a module's own and what it adds to another's) names: nothing runs
+    one of those, whatever it does. An organization's own workflow may name it, so it is pointed out, never refused."""
+    named, todo = set(), [remarks.loads(text) for text in workflows]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict) and isinstance(x.get("action"), str):
+            named.add(x["action"])
+        todo += [v for v in (x.values() if isinstance(x, dict) else x) if isinstance(v, (dict, list))]
+    return sorted(set(actions) - named)
+
+
 class ModuleChanged(ValueError):
     """A module's pack.py is not the code that was installed: it is not run until someone upgrades to it."""
 

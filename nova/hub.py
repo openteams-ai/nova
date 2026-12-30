@@ -3823,6 +3823,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 **self.hand_over_plan(m)}
         plan["unread"] = web_access.unread_declared(m)  # what its code (read, not run) lets send an agent's words unread
         plan["asks"] = web_access.asks_words(m.asks)
+        plan["unnamed"] = packmod.unnamed_actions(m.action_sources, [*m.workflow_sources.values(), *(t for (kind, _), t in m.extensions.items() if kind == "workflow")])
         plan["reviewed_by"] = self.module_code_reviewers(m.id, m)
         plan["records"] = self.shipped_plan(m)
         plan["changes"] = str(m.organization.get("changes") or "").strip()  # its own note of what this version changed
@@ -14167,6 +14168,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         notes = []
         if old is None or old.code != new.code:
             notes.append("This version changes Python code. It will run on this organization's data in the sandbox: read every line.")
+        if old is not None and set(old.reads) != set(new.reads):
+            notes.append(f"What it reads of the record it works on changes. Until now: {', '.join(old.reads) or 'no fields'}.")
         if old is not None and old.declared_writes() != new.declared_writes():
             notes.append(f"What it writes changes. Until now: {old.writes_in_words()}.")
         if old is not None and old.asks != new.asks:

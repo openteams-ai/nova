@@ -6238,12 +6238,14 @@ class RecordPages:
 
     @staticmethod
     def _module_changes_html(plan: dict) -> str:
-        """The module's own note of what this version changed (``changes`` in its module.json), in its words."""
-        note = (plan or {}).get("changes") or ""
+        """The module's own note of what this version changed (``changes`` in its module.json), in its words; and each action none of its
+        workflows names."""
+        note, idle = (plan or {}).get("changes") or "", (plan or {}).get("unnamed") or ()
+        said = f"<div class='warn'>No workflow of this module names {e(', '.join(idle))}, so nothing runs {'it' if len(idle) == 1 else 'them'}.</div>" if idle else ""
         if not note:
-            return ""
+            return said
         paras = "".join(f"<p>{e(p.strip())}</p>" for p in note.split("\n\n") if p.strip())
-        return f"<div class='card module-changes'><h3>What changed in version {e(plan['version'])}</h3>{paras}</div>"
+        return f"{said}<div class='card module-changes'><h3>What changed in version {e(plan['version'])}</h3>{paras}</div>"
 
     def page_module(self, req, mid):
         """The page of a module, for a policy owner: its record's, where it has one (``nova/module_records.py``); a module that came with Nova

@@ -6,7 +6,7 @@ import json
 import pytest
 
 from conftest import M
-from nova import actions, remarks
+from nova import actions, cli, module_package, remarks
 from nova import pack as packmod
 from nova.hub import Invalid
 from nova.module_records import MODULE_TYPE
@@ -139,6 +139,33 @@ def test_a_new_version_of_the_module_brings_its_action_changed_and_one_without_i
         (d / gone).unlink()
     _put_in(hub, "pump")
     assert "pump.hello" not in hub.own_action_keys() and not hub.pack.knows_action("pump.hello")
+
+
+def test_an_action_no_workflow_names_is_pointed_out_when_the_module_is_checked(hub, mods, tmp_path, capsys):  # noqa: F811
+    d = write(_pump(mods, "3"))
+    assert hub.module_plan("pump")["unnamed"] == []
+    write(d, {**HELLO, "id": "pump.wave"}, stem="wave", in_code=True)
+    plan = hub.module_plan("pump")
+    assert plan["unnamed"] == ["pump.wave"]
+    assert "No workflow of this module names pump.wave, so nothing runs it." in App._module_changes_html(plan)
+    _, data = module_package.build(d)
+    file = tmp_path / "pump-3.nova-module"
+    file.write_bytes(data)
+    with pytest.raises(SystemExit):   # (nobody signed it)
+        cli.main(["module", "check", str(file)])
+    out = capsys.readouterr().out
+    assert "no workflow in it names the action pump.wave, so nothing runs it" in out and "pump.hello" not in out
+    also = json.dumps({"edge": [{"edge": "x", "do": [{"id": "w", "action": "pump.wave"}]}]})
+    assert packmod.unnamed_actions(["pump.hello", "pump.wave"], [json.dumps(FLOW), also]) == []   # what it adds to another's workflow counts
+
+
+def test_who_approves_a_version_that_reads_or_changes_more_reads_which_workflows_use_it(hub):
+    v = hub.propose_action(M(hub, "lee"), json.dumps({**HELLO, "reads": [], "code": CODE.replace('input["record"]["fields"]["name"]', '""')}))["version"]
+    code, _, body = App(hub, dev=True).handle("GET", "/actions/pump.hello", {"cookie": "nova_as=kai", "sec-fetch-site": "same-origin"}, b"")
+    page = body.decode()
+    assert code == 200 and "New runs of these workflows will use it: Greet a pump." in page
+    assert "What it reads of the record it works on changes. Until now: name." in page
+    hub.approve_action(M(hub, "kai"), "pump.hello", v)
 
 
 def test_an_id_with_a_dot_is_a_modules_to_bring(hub):

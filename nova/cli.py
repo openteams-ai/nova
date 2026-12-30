@@ -1594,7 +1594,8 @@ def cmd_module_plan(args):
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"), ("records", "a record it ships"),
                       ("records_refused", "refused: nobody signs for this version"), ("records_left_out", "left out: somebody may make it by hand"),
                       ("roles", "new group"), ("data_classes", "new scheme"),
-                      ("grants_added", "grant added"), ("grants_removed", "grant taken back"), ("asks", "asks to reach")):
+                      ("grants_added", "grant added"), ("grants_removed", "grant taken back"), ("asks", "asks to reach"),
+                      ("unnamed", "no workflow of it names this action")):
         if key == "changed":
             _say_impact(f"  {what:40} ", hub.upgrade_impact(hub.module_looked_at(args.name), plan[key]))
             continue
@@ -1723,6 +1724,10 @@ def _say_package(package) -> None:
             "commit": said.get("source", "not said"), "sha256": package.sha256}
     for what, value in rows.items():
         print(f"{what:10} {value}")
+    texts = {where: data.decode() for where, data in package.files if where.endswith(".json")}
+    brought = [str(remarks.loads(text).get("id")) for where, text in texts.items() if where.startswith("actions/")]
+    for aid in packmod.unnamed_actions(brought, [text for where, text in texts.items() if where.startswith(("workflows/", "extends/workflows/"))]):
+        print(f"{'look at':10} no workflow in it names the action {aid}, so nothing runs it")
 
 
 def cmd_tick(args):
