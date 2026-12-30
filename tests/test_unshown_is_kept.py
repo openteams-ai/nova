@@ -3,12 +3,14 @@ item of a list, a reference, a link in a text, whoever saves it and however: on 
 They are told that something was kept, and nothing about it. In a yard where Jo may not open one document (a limit) nor any quote (its type); all invented."""
 import json
 import urllib.parse
+from types import SimpleNamespace
 
 import pytest
 
 from conftest import M, snapshot_onto, tree_org
 from dmstree import doc, in_force, link, ref, space
 from nova import acting, mcp, visibility
+from nova.engine import act_record_update
 from nova.limits import SEE
 from nova.web.server import App
 from test_kept_in_a_place import QUOTE
@@ -21,7 +23,8 @@ SHEET = {"id": "Sheet", "label": "Sheet", "plural": "Sheets", "key": "SHT", "sch
                    {"name": "also", "type": "reference", "target": TO, "list": True, "label": "See also"}, {"name": "words", "type": "markdown", "label": "Words"},
                    {"name": "facts", "type": "object", "label": "Facts"},
                    {"name": "lines", "type": "table", "label": "Lines", "column": [{"name": "item", "type": "reference", "target": TO}, {"name": "said"},
-                                                                                  {"name": "see", "type": "reference", "target": TO, "row_link": True}]}]}
+                                                                                  {"name": "see", "type": "reference", "target": TO, "row_link": True}]}],
+         "link": [{"rel": "beside", "label": "Beside", "to": TO}]}
 SAID_ROW, SAID_ABOUT = "A row you can't see was kept in “Lines”.", "What “About” holds that you can't see was kept."
 
 # ------------------------------------------------------------------------------------------------ the rule itself, on plain values
@@ -185,6 +188,18 @@ def test_the_page_saves_it_beside_the_row_and_says_so_where_it_leads(sheet):
     assert after.count("A row you can&#x27;t see was kept in “Lines”.") == 1 and shut not in after
     assert "was kept in" not in asks(hub, "jo", "GET", f"/records/{made}")[2]
     assert "was kept in" not in asks(hub, "jo", "GET", f"/records/{made}?kept=Quote.title,Nothing.x,Sheet.nothing")[2]   # words somebody else put in an address
+
+
+@pytest.mark.parametrize("shown", [True, False], ids=["a step that shows it", "a step that does not"])
+def test_a_table_that_a_workflow_writes_from_somebodys_answer_keeps_the_row_they_were_not_shown(sheet, monkeypatch, shown):
+    """An agent's answer is written by its workflow (``record.update``). Undo: ``_as_given_back`` out of ``act_record_update``."""
+    hub, ours, shut, made = sheet
+    before, given = held(hub, made), [{"item": link(ours), "said": "Anew"}]
+    asks_ = SimpleNamespace(id="revise", kind="task", context=["record:documents"] if shown else [])
+    monkeypatch.setattr(hub, "workflow_of", lambda run, reach=None: (SimpleNamespace(steps=[asks_]), None))
+    run, step = {"id": "a-run", "record": made, "ctx": {"revise": {"lines": given, "by": "jo"}}}, SimpleNamespace(params={"set": {"lines": "{{revise.lines}}"}})
+    act_record_update(hub.engine, run, step, {"set": {"lines": given}}, NOVA)
+    assert held(hub, made)["lines"] == ([before["lines"][0], {**before["lines"][1], "said": "Anew"}] if shown else given)
 
 
 def test_whoever_was_shown_all_of_it_takes_out_what_they_like(sheet):

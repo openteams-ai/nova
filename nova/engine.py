@@ -353,7 +353,7 @@ def act_record_update(engine, run, step, params, actor):
         for p in parts[:-1]:
             cur = cur.setdefault(p, {})
         cur[parts[-1]] = value
-    engine.hub.update_record(actor, ref, rec, run_id=run["id"], tell=not params.get("_quiet"))
+    engine.hub.update_record(actor, ref, _as_given_back(engine, run, step, ref, rec), run_id=run["id"], tell=not params.get("_quiet"))
     return {"reference": ref}
 
 
@@ -368,6 +368,23 @@ def _tell_whoever_has(engine, run, step, params, actor):
     else:
         text = text.strip()[:200]
     engine.alert(run, step, text, assignee=engine._has_record(run), about=ref, priority="urgent" if params.get("urgent") else None)
+
+
+def _as_given_back(engine, run, step, ref: str, after: dict) -> dict:
+    """The record as ``record.update`` is about to write it. Where a field is set to what somebody answered in a step that showed them this record
+    (``{{revise.lines}}``), it is theirs as a save of their own is: what they were not shown of it stays (``visibility.put_back``)."""
+    hub, whole = engine.hub, {p: m.group(1) for p, raw in (step.params.get("set") or {}).items()
+                              if (m := re.fullmatch(r"\{\{\s*([A-Za-z_][\w-]*)\.[\w.-]+\s*\}\}", str(raw)))}
+    if ref != run.get("record") or not whole:
+        return after
+    steps = {s.id: s for s in hub.workflow_of(run)[0].steps}
+    for path, sid in whole.items():
+        src, said = steps.get(sid), run["ctx"].get(sid)
+        if src is not None and src.kind in ("task", "gate") and any(c.startswith("record:") for c in src.context) and isinstance(said, dict) \
+                and (who := hub.db.members.get(said.get("by") or "")):
+            before = hub.records.read(*ref.split("/", 1))
+            after = visibility.put_back(hub, who, hub.type_for(hub.record_type(before["resourceType"]), before), before, after, only=path.partition(".")[0])
+    return after
 
 
 def act_record_assign(engine, run, step, params, actor):
@@ -7027,13 +7044,15 @@ class Engine:
                     else:
                         data["withheld"] = hub.restrictions.note(run["record"]) + (
                             ": what you were given of this file is incomplete; say so in anything you write from it")
-        if member.get("kind") == "agent":   # what it reads goes on in what it writes (a person's page says of a record that they may not open it)
-            data = {c: visibility.told(hub, member, v) for c, v in data.items()}
+        # what an agent reads goes on in what it writes: it is handed nothing that names a record it may not open (a person's page says that there is one)
+        handed = (lambda v: visibility.told(hub, member, v)) if member.get("kind") == "agent" else (lambda v: v)
+        data = {c: handed(v) for c, v in data.items()}
         ctx_for_choices = {**run["ctx"], **{k.replace(":", "_"): v for k, v in data.items()}}
         fields = self.fields_for(step, run, member, item)
         if step.kind == "task" and acting.reads_as_model(member):   # (a person's dialog draws the screens in their tabs)
             fields = [*fields, *agent_screens.fields(self, member, run, step, self.open_outcomes(run, step, member, item) or [""])]
-        draft = run["ctx"].get(step.review_of) if step.review_of else None
+            fields = [{**f, "now": handed(f["now"])} if "now" in f else f for f in fields]
+        draft = handed(run["ctx"].get(step.review_of)) if step.review_of else None
         skill = self.skill_of(run, step)
         instructions = step.instructions
         block = self.block_of(run, step)
@@ -7049,12 +7068,12 @@ class Engine:
             literal |= {f["name"] for f in block.inputs if f["name"] not in step.params}
             for name, value in inputs.items():
                 if name not in literal:
-                    data[f"block-input.{name}"] = value
+                    data[f"block-input.{name}"] = handed(value)
             if block.protocol and (rt := hub.record_type_for_reading(str(run.get("record") or "").split("/", 1)[0])) is not None:
                 may = visibility.sees(hub, member, rt)   # of the fields it names, those this member may read
                 for name, value in protocols.held(block.protocol, rt, self._live_ctx(run)["record"] or {})[0].items():
                     if may(rt.field(name)):
-                        data[f"block-record.{name}"] = value
+                        data[f"block-record.{name}"] = handed(value)
             instructions = "\n\n".join(p for p in (blockmod.render_prompt(block, inputs, literal), step.instructions) if p)
         if run["workflow_id"] == "mention" and run["version"] == 0 and (item.get("output") or {}).get("mention"):
             from .mentions import mentions_of

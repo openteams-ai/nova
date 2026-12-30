@@ -48,7 +48,6 @@ from . import ot
 from . import schema
 from .actions import PREFIX as OWN
 from .actions import asked_schemes, id_of
-from .actions import id_of
 from .notices import STEP as HIDDEN_STEP   # how a step is named to somebody it is kept from
 from .people import MEMBER_SCHEME
 from .permissions import EVERYWHERE
@@ -307,15 +306,16 @@ def text_told(hub, rt, text: str, shut, as_long: bool = False) -> str:
     return markup.MENTION.sub(one, text)
 
 
-def put_back(hub, member: dict | None, rt, before: dict, after: dict, names=()) -> dict:
+def put_back(hub, member: dict | None, rt, before: dict, after: dict, names=(), only: str | None = None) -> dict:
     """``after``, sent by a member who was handed ``before`` without what names a record they may not open (:func:`told`), with that as it was and in its
     place: they can't take out what they were not shown. A field that holds one value they fill in themselves holds what they chose. ``names``: the
-    top-level keys that they sent; whoever collects it (:func:`saver_told`) is told of each of these that kept something (:func:`_is_said`)."""
+    top-level keys that they sent; whoever collects it (:func:`saver_told`) is told of each of these that kept something (:func:`_is_said`).
+    ``only``: this top-level key, and no other."""
     if _sees_all(member):
         return after
     reach = _memo(hub, member, None)
     shut, held, done = shut_to(hub, member, reach), {}, set()
-    for path, f in _referring(rt):
+    for path, f in _referring(rt) if only is None else [(p, f) for p, f in _referring(rt) if p.partition(".")[0] == only]:
         whole = lambda v: v if (v := _less(f, v, shut)) is _GONE else _told(hub, v, shut, rt)   # noqa: E731, B023 - called at once
         item = lambda x: x if (x := _less_item(f, x, shut)) is _GONE else _told_item(hub, x, shut, rt)   # noqa: E731, B023
         was, sent = schema.first(before, path), schema.first(after, path)
@@ -323,7 +323,7 @@ def put_back(hub, member: dict | None, rt, before: dict, after: dict, names=()) 
             after, held[path.partition(".")[0]] = schema.put(after, path, kept), f
         done.add(path)
     for key, was in before.items():
-        if key in schema.RESERVED or key in done or was in (None, "", [], {}):
+        if key in schema.RESERVED or key in done or only not in (None, key) or was in (None, "", [], {}):
             continue
         sent = after.get(key)
         if (kept := _back(was, sent, lambda v: _told(hub, v, shut, rt), lambda x: _told_item(hub, x, shut, rt))) != sent:
