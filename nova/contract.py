@@ -26,7 +26,9 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.287"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.289: a record type may name no access scheme (#783). It then has one of its own, ``type-<id>``, with nobody on its lists: nobody sees or makes
+#        its records until a permission specification says who. A type under it has the same one.
+CORE_CONTRACT = "1.289"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

@@ -1665,8 +1665,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     if isinstance(order, bool) or not isinstance(order, int):
         problems.append(f"order: a whole number (where it sits on a subject's page), not {order!r}")
         order = 100
-    if not doc.get("scheme") and not base_ok and not unresolved:  # unresolved: its parent's, when it is read
-        problems.append("scheme: say which access scheme the records belong to (who may do what is per scheme)")
     owners = _owner_decl(doc, problems)  # the types that may own a record of it, or None
     fields, names, paths, refused = [], set(), set(), set()
     for i, raw in enumerate(_tables(doc, "field", problems, "field")):
@@ -2057,7 +2055,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                             f"not on the {' or '.join(forms)} form")
     label = str(doc.get("label") or tid)
     rt = RecordType(id=tid, label=label, plural=str(doc.get("plural") or plural_of(label)),
-                    data_class=str(doc.get("scheme") or ""), fields=fields,
+                    data_class=str(doc.get("scheme") or ("" if base_ok or unresolved else
+                                                         parent.data_class if parent is not None else unsaid_scheme(tid))), fields=fields,
                     subject=doc.get("subject") is True, space=doc.get("space") is True,
                     agent_drafts=doc.get("agent_drafts") is True,
                     strict=doc.get("strict", True) is not False, date=doc.get("date"), flag=doc.get("flag"),
@@ -4051,6 +4050,12 @@ FIELD_STAYS = ("type", "path", "list", "data_class",   # (a field's ``scheme``: 
                "by", "pin", "note", "rel", "with", "live", "scale", "unit",
                "required_unless", "columns", "from_file", "graph", "identifier", "people", "key_code", "made_from", "rank", "section", "same", "change_by",
                "office", "self_change")
+
+
+def unsaid_scheme(tid: str) -> str:
+    """The access scheme of a type that names none, and is under no type that does: one of its own, with nobody on any of its lists, so
+    nobody may see or make its records until a permission specification says who (``nova/permission_lines.py`` keeps it)."""
+    return f"type-{tid}"
 
 
 def parse_all(sources: dict[str, str]) -> dict[str, RecordType]:

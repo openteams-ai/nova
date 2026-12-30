@@ -1789,7 +1789,7 @@ class CatalogMixin:
     def check_type(self, rt: schema.RecordType) -> list[str]:
         problems = []
         classes = self.data_class_ids()
-        if rt.data_class and rt.data_class not in classes:
+        if rt.data_class and rt.data_class not in classes | {schema.unsaid_scheme(t) for t in (rt.id, *rt.ancestors)}:
             problems.append(f"scheme: there is no scheme {rt.data_class!r} "
                             f"(schemes: {', '.join(sorted(classes))})")
         for f in rt.fields:
@@ -3122,10 +3122,13 @@ class CatalogMixin:
         notes = []
         if kind == "type":
             if old is None:
-                notes.append(f"A new record type, {new.label}, in the {new.data_class} scheme.")
+                notes.append(f"A new record type, {new.label}: nobody may see or make its records until a permission specification says who."
+                             if new.data_class == schema.unsaid_scheme(new.id) else
+                             f"A new record type, {new.label}, in the {new.data_class} scheme.")
             else:
                 if old.data_class != new.data_class:
-                    notes.append(f"Its records move from the {old.data_class} to the {new.data_class} scheme: "
+                    was, now = (rt.label + "'s own" if rt.data_class == schema.unsaid_scheme(rt.id) else rt.data_class for rt in (old, new))
+                    notes.append(f"Its records move from the {was} to the {now} scheme: "
                                  f"who may do what with them changes.")
                 changes, after = type_changes.compare(old, new, self.screen_for), {f["name"]: f for f in new.fields}
                 for n in sorted(changes.new):

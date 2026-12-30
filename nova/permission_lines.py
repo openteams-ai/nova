@@ -431,6 +431,7 @@ def keep_in_step(hub, exits: dict[str, list[str]] | None = None) -> None:
 def _put_in_step(hub) -> list[dict]:
     """What :func:`keep_in_step` writes. The lines that held until now, where there are others now; else none."""
     from . import specifications
+    _keep_unsaid(hub)
     _keep_lists(hub)
     lines, said = standard(hub), specifications.says(hub, STANDARD)
     if said is not None and said["lines"] == lines:
@@ -448,6 +449,15 @@ def _put_in_step(hub) -> list[dict]:
         return []
     hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": now["meta"]["versionId"]}})   # (another process reads it anew)
     return held
+
+
+def _keep_unsaid(hub) -> None:
+    """The scheme of each type that names none (``schema.unsaid_scheme``), made with nobody on its lists: Standard has its line, the
+    type's Access tab changes it, and an agent is put on it as on any restricted one."""
+    for t, rt in hub.record_types_for_reading().items():
+        if rt.data_class == schema.unsaid_scheme(t) and hub.db.data_classes.get(rt.data_class) is None:
+            hub.db.data_classes.insert({"_id": rt.data_class, "id": rt.data_class, "name": rt.plural,   # (``made_by``: no overlay declares it)
+                                        "description": f"The {rt.label} records.", "module": "", "made_by": ""})
 
 
 def _new_version(hub, ref: str, was: list[dict], exits: dict[str, list[str]] | None = None) -> None:
