@@ -7671,6 +7671,9 @@ padding:6px;background:var(--sunken);border-radius:var(--radius-md)}
 .dz-col input,.dz-link input{margin:0;flex:1;min-width:0}
 .dz-col button,.dz-link button{height:28px;width:28px;padding:0}
 .dz-quad{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.dz-fields{margin:0;min-width:0}.dz-fields ul{list-style:none;margin:0;padding:0;max-height:360px;overflow-y:auto}
+.dz-fields li{display:flex;align-items:center;gap:2px;min-height:28px}.dz-fields li label{flex:1;display:flex;align-items:center;gap:6px;margin:0;min-width:0;font-weight:400;overflow-wrap:anywhere}
+.dz-fields li input{width:auto;margin:0}.dz-fields li button{width:28px;height:28px;padding:0}.dz-fields li button[aria-disabled=true]{opacity:.35}
 .dz-chips label.radio{font-size:13px;margin:2px 12px 2px 0}
 .dz-check{margin-top:12px}
 .dz-code textarea{min-height:28em}
@@ -7995,6 +7998,15 @@ table.rec-details td>.btn.small{display:inline;min-height:0;margin-left:4px;padd
 .scr-cell{min-width:0}.scr-cell>:is(label,.field,fieldset,.picker){margin:0}.scr-cell:has(>[hidden]:only-child){display:none}
 @container (max-width:480px){.scr-grid>.scr-cell{grid-column:1/-1!important;grid-row:auto!important}}
 table.rec-details>tbody>tr.kv-laid>td{width:auto;padding:0}
+/* the Details widget: names and values in short lines, as many columns as its own width has room for */
+.det{container-type:inline-size;min-width:0;width:100%;text-align:left;padding-bottom:8px}
+.det-title{margin:0;padding:8px 0 2px;font-size:14px;line-height:20px;font-weight:600;color:var(--fg)}
+.det-list{display:grid;grid-template-columns:minmax(0,1fr);gap:0 24px;margin:0}
+.det-list>div{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:0 8px;align-content:start;align-items:baseline;min-width:0;padding:3px 0}
+.det-list dt{margin:0;color:var(--subtle);overflow-wrap:anywhere}.det-list dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.det-list>div.det-wide{grid-column:1/-1;grid-template-columns:minmax(0,1fr)}
+@container (min-width:520px){.det-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:840px){.det-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
 table.rec-cell,table.rec-cell tbody,table.rec-cell tr,table.rec-cell th,table.rec-cell td{display:block;width:auto;min-width:0}
 table.kv.rec-cell th{width:auto;white-space:normal;padding:4px 0 0;color:var(--subtle)}table.kv.rec-cell td{padding:0 0 4px;font-weight:400}
 .kv-foot{display:flex;flex-wrap:wrap;gap:0 4px;margin:8px 0;font-size:12px;line-height:16px;color:var(--subtle)}.kv-foot details[open]{flex:1 0 100%}

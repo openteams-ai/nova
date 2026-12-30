@@ -1310,6 +1310,9 @@ An entry of `fields` is a name, or a name with how it is laid out (core 1.287), 
   type under this one adds to a placed tab stands under the placed ones. A long text of the record that is shown above the
   page's tabs stays there.
 - A field its reader may not see is not there: in an ordered tab it leaves no gap, among places the others stay where they are.
+- On a page of its own (not a type's own screen) an entry may be the **Details** widget (core 1.291), many fields in little room:
+  `{"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}` (`title` optional; `at` in place of
+  `width` on a placed tab). `fields` are plain names, each once in the block; one may be elsewhere on the page too.
 
 - `for` is one record type's id: that type and the types under it can be given the screen, no other. A screen written before there
   was the key may be given to any type that has its fields.

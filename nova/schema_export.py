@@ -114,16 +114,20 @@ def _view() -> dict:
     return out
 
 
-def _entry() -> dict:
+def _entry(widgets: bool = False) -> dict:
     """One entry of a screen's ``fields``: a name, or a field with its width or its place."""
     n = {"type": "integer"}
     at = {"type": "object", "properties": {k: n for k in ("x", "y", "w", "h")}, "required": ["x", "y", "w", "h"], "additionalProperties": False}
+    width = {"type": "integer", "minimum": 1, "maximum": schema.SCREEN_COLUMNS}
+    widget = {"type": "object", "required": ["widget", "fields"], "additionalProperties": False, "properties": {
+        "widget": {"enum": list(schema.SCREEN_WIDGETS)}, "title": {"type": "string"}, "fields": _list({"type": "string"}), "width": width,
+        "at": at, "remark": TEXT}}
     return {"anyOf": [{"type": "string"}, {"type": "object", "required": ["field"], "additionalProperties": False, "properties": {
-        "field": {"type": "string"}, "width": {"type": "integer", "minimum": 1, "maximum": schema.SCREEN_COLUMNS}, "at": at, "remark": TEXT}}]}
+        "field": {"type": "string"}, "width": width, "at": at, "remark": TEXT}}, *([widget] if widgets else [])]}
 
 
 def _screen() -> dict:
-    tab = _table(schema.KEYS["tab"], {"fields": _list(_entry())}, closed=True)
+    tab = _table(schema.KEYS["tab"], {"fields": _list(_entry(widgets=True))}, closed=True)
     out = _table(screens.KEYS, {"tab": _list(tab), "id": {"type": "string"}, "title": {"type": "string"}, "summary": TEXT,
                                 "for": {"type": "string"}, "shows": {"type": "boolean"}},
                  closed=True, top=True, title="A Nova screen for the records of a type")

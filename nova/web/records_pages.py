@@ -102,12 +102,30 @@ def side_by_side(tab: dict, items: list[tuple[str, str]]) -> str:
     return f'<div class="scr"><div class="scr-grid">{"".join(out)}</div></div>' if out else ""
 
 
-def laid_rows(tab: dict, fields: list[dict], row) -> str:
-    """A record page's rows for a tab of its view screen (``row``: one field's); laid out as the tab says, when it does."""
-    if not (tab.get("widths") or tab.get("at")):
-        return "".join(row(f) for f in fields)
-    cells = [(f["name"], f'<table class="kv rec-cell">{html}</table>' if (html := row(f)) else "") for f in fields]
-    out = side_by_side(tab, cells)
+def details_widget(widget: dict, cells: list[tuple[str, str, bool]]) -> str:
+    """The Details widget (``schema.SCREEN_WIDGETS``): many fields in little room, ``cells`` each a label, its value's html and
+    whether it is long (it takes the whole line). With none, nothing."""
+    if not cells:
+        return ""
+    title = f'<h3 class="det-title">{e(widget["title"])}</h3>' if widget["title"] else ""
+    items = "".join(f'<div{" class=det-wide" if long else ""}><dt>{e(label)}</dt><dd>{html}</dd></div>' for label, html, long in cells)
+    return f'<div class="det">{title}<dl class="det-list">{items}</dl></div>'
+
+
+def laid_rows(tab: dict, fields: list[dict], row, block=None) -> str:
+    """A record page's rows for a tab of its view screen (``row``: one field's; ``block``: one widget's html, "" for none), in the
+    screen's order; laid out as the tab says, when it does."""
+    by = {f["name"]: f for f in fields}
+    widgets = tab.get("widgets") or {}
+    keys = [k for k in tab.get("order") or [f["name"] for f in fields] if k in widgets or k in by]
+    if not (tab.get("widths") or tab.get("at") or any("at" in w or w.get("width", 12) < 12 for w in widgets.values())):
+        return "".join(f"<tr class='kv-wide kv-laid'><td colspan=2>{html}</td></tr>" if k in widgets and (html := block(widgets[k]))
+                       else "" if k in widgets else row(by[k]) for k in keys)
+    cells = [(k, block(widgets[k]) if k in widgets else f'<table class="kv rec-cell">{html}</table>' if (html := row(by[k])) else "")
+             for k in keys]
+    said = {key: {**(tab.get(key) or {}), **{k: w[one] for k, w in widgets.items() if one in w}}
+            for key, one in (("widths", "width"), ("at", "at"))}
+    out = side_by_side(said, cells)
     return f"<tr class='kv-wide kv-laid'><td colspan=2>{out}</td></tr>" if out else ""
 
 
@@ -821,7 +839,26 @@ class RecordPages:
                     out.append(e(str(item)))
         return "<br>".join(out) if out else "<span class='muted'>—</span>"
 
-    def _screen_tab(self, rt, tab: dict, rec: dict, row, empty: list, *, filled: bool) -> str:
+    def _details_block(self, rt, widget: dict, rec: dict, left_out, empty: list) -> str:
+        """A Details widget of a record's page. ``left_out``: whether the page has no row for a field (kept from the reader, not
+        shown, ...); one with nothing in it is left out unless it says what that means, and a required one is named in ``empty``."""
+        cells = []
+        for f in (rt.field(n) for n in widget["fields"]):
+            if left_out(f):
+                continue
+            if self._has_value(f, rec):
+                html = self._value_html(f, rec)
+                long = html.startswith("<div") or len(re.sub(r"<[^>]+>", "", html)) > 80
+            elif f.get("empty"):
+                html, long = f'<span class="muted">{e(f["empty"])}</span>', False
+            else:
+                if f.get("required") and schema.filled_in_by_hand(rt, f):
+                    empty.append(f["label"])
+                continue
+            cells.append((f["label"], html, long))
+        return details_widget(widget, cells)
+
+    def _screen_tab(self, rt, tab: dict, rec: dict, row, empty: list, *, block, filled: bool) -> str:
         """One tab of a record's view screen (``screens.page_tabs``), read: its long texts, then its fields as Details draws them
         (``row``, which names in ``empty`` a required one with nothing in it: said below, while the record can be ``filled`` in)."""
         fields = [rt.field(n) for n in tab["fields"]]
@@ -829,7 +866,7 @@ class RecordPages:
         if tab.get("widths") or tab.get("at"):   # laid out: a long text stands in its own place among them
             texts = []
         empty.clear()
-        rows = laid_rows(tab, [f for f in fields if f not in texts], row)
+        rows = laid_rows(tab, [f for f in fields if f not in texts], row, block)
         if empty and filled:
             rows += f"<tr><th>Not filled in</th><td class='muted'>{e(', '.join(dict.fromkeys(empty)))}</td></tr>"
         words = "".join(f"<h2 class='prose-label'>{e(f['label'])}</h2>{self._value_html(f, rec)}" for f in texts if self._has_value(f, rec))
@@ -4311,7 +4348,7 @@ class RecordPages:
         # the details: its fields, as a table (the Details tab, at the bottom of the page)
         prose = [f for f in rt.fields if f["type"] == "markdown" and f.get("show", True) is not False
                  and f not in unseen]
-        apart = {n for t in on_screen[1:] for n in t["fields"]}   # what a tab of its own shows is read there
+        apart = {n for t in on_screen[1:] for n in schema.tab_names(t)}   # what a tab of its own shows is read there
         if rt.layout != "page":
             prose = [f for f in prose if f["name"] not in apart]
         empty: list = []  # read, a field with nothing in it is not a row; a required one is named once, below
@@ -4342,14 +4379,17 @@ class RecordPages:
             if f["path"] in above and not twice and not req["query"].get("edit"):
                 return ""  # the header says it; "All values" has it
             return self.wide_row(self._kv_row(f, face))
+        def block(widget):   # a Details widget: its fields, those the header says too
+            return self._details_block(rt, widget, face, lambda f: f in specs or f in unseen or not schema.shows(rt, f, face)
+                                       or (f["type"] == "attachment" and not self._linked_file(rt, f)), empty)
         if view is not None:  # its view screen, in its order: the first tab (the others are tabs of the page: ``_screen_tab``), else all of it
             on = on_screen[:1] or view.tabs
-            groups = [(t["label"], laid_rows(t, [rt.field(n) for n in t["fields"]], row)) for t in on]
+            groups = [(t["label"], laid_rows(t, [rt.field(n) for n in t["fields"]], row, block)) for t in on]
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(label)}</th></tr>"
                               if label and rows and len(on) > 1 else "") + rows for label, rows in groups)
             # a file the page links, and what a copy was made from, are not lost where no tab of its screen has a place for them: last here
             fields += "".join(row(f) for f in rt.fields if (self._linked_file(rt, f) or f["name"] == schema.COPIED_FROM) and f["name"] not in view.fields)
-            plain = [rt.field(n) for t in on for n in t["fields"]]
+            plain = [rt.field(n) for n in dict.fromkeys(n for t in on for n in schema.tab_names(t))]
         else:
             plain = [f for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
                      and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields))]
@@ -4651,7 +4691,7 @@ class RecordPages:
         if tab == "details":
             panel = details + read_only + attach + parts["scratch"]  # an agent's scratchpad last: long, and folded
         elif tab in {t["id"] for t in on_screen}:
-            panel = self._screen_tab(rt, next(t for t in on_screen if t["id"] == tab), face, lambda f: row(f, twice=True), empty, filled=not locked and not rt.is_final(st))
+            panel = self._screen_tab(rt, next(t for t in on_screen if t["id"] == tab), face, lambda f: row(f, twice=True), empty, block=block, filled=not locked and not rt.is_final(st))
         elif tab == "revisions":
             panel = self._revisions_table(rt, ref, html.unescape(url), revs)
         elif tab in of_views:  # a view's tab is the view

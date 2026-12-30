@@ -7,7 +7,8 @@ in the palette; one the screen has is said to be there, without its name (``~0``
 
 The canvas holds it as ``{"screen": the text without its tabs, "tabs": [...], "block": [{"field", "tab", "width" or "grid"}]}``; a
 tab that places its fields is marked ``$placed``, and a block written as more than a name keeps what was written under ``entry``. A
-block or tab with ``locked`` is not to be changed, and one with ``added`` is not the screen's to write. The script is
+block or tab with ``locked`` is not to be changed, and one with ``added`` is not the screen's to write. A widget is a block too,
+``{"widget", "title", "fields": as written, "names": {written: the type's own}, "tab", "width" or "grid"}``. The script is
 ``screen_assets.py``.
 """
 
@@ -21,6 +22,7 @@ from .. import remarks, schema, specifications, visibility
 from .. import screens as screensmod
 from ..workflows import DefinitionError
 from .canvas_pages import CanvasKind, canvas_draft, canvas_html
+from .records_pages import details_widget
 
 GLYPHS = {"string": "Aa", "text": "¶", "markdown": "¶", "number": "12", "decimal": "1.5", "boolean": "✓", "date": "31", "datetime": "31",
           "choice": "☰", "member": "@", "reference": "→", "attachment": "⎙", "table": "▦", "list": "≡"}
@@ -28,8 +30,16 @@ UNSEEN = "A field you can't see"
 ADDRESS = "/define/screens"
 
 
+def _is_widget(x) -> bool:
+    return isinstance(x, dict) and "widget" in x
+
+
 def _entries(v) -> bool:
-    return isinstance(v, list) and all(isinstance(x, str) or isinstance(x, dict) and isinstance(x.get("field"), str) for x in v)
+    def named(x):
+        if _is_widget(x):
+            return isinstance(x["widget"], str) and isinstance(x.get("fields", []), list) and all(isinstance(n, str) for n in x.get("fields", []))
+        return isinstance(x, str) or isinstance(x, dict) and isinstance(x.get("field"), str)
+    return isinstance(v, list) and all(named(x) for x in v)
 
 
 def written(tab: dict) -> list:
@@ -42,7 +52,14 @@ def _entry(block: dict, placed: bool):
     """A block as an entry of its tab's ``fields``: a plain name where it has nothing else to say, else what it was written as,
     with the width or, on a placed tab, the place it has now."""
     was = block.get("entry")
-    out = {**(was or {}), "field": str(block["field"])}
+    if "widget" in block:
+        out = {**(was or {}), "widget": str(block["widget"]), "fields": [str(n) for n in block["fields"]]}
+        if block.get("title"):
+            out["title"] = str(block["title"])
+        elif (was or {}).get("title") != "":
+            out.pop("title", None)
+    else:
+        out = {**(was or {}), "field": str(block["field"])}
     at = block.get("grid") if placed else None
     at = {k: int(at[k]) for k in ("x", "y", "w", "h")} if at else None
     width = None if placed else block.get("width")
@@ -57,8 +74,13 @@ def _entry(block: dict, placed: bool):
 def _blocks(entries: list, tab: int, own_name, more: dict) -> list[dict]:
     out = []
     for x in entries:
-        name = schema.entry_name(x)
-        b = {"field": name, "is": own_name(name), "tab": tab, **more}
+        if _is_widget(x):
+            names = [str(n) for n in x.get("fields") or []]
+            b = {"widget": x["widget"], "title": str(x.get("title") or ""), "fields": names, "names": {n: own_name(n) for n in names},
+                 "tab": tab, **more}
+        else:
+            name = schema.entry_name(x)
+            b = {"field": name, "is": own_name(name), "tab": tab, **more}
         if isinstance(x, dict):
             b["entry"] = x
             if x.get("width") is not None:
@@ -89,6 +111,8 @@ def _place(tabs: list[dict], blocks: list[dict]) -> None:
 def _renamed(sc: dict, names: dict) -> dict:
     """The text's data with the fields of ``names`` called as it says."""
     def entry(x):
+        if _is_widget(x):
+            return {**x, "fields": [names.get(n, n) for n in x["fields"]]} if "fields" in x else x
         if isinstance(x, str):
             return names.get(x, x)
         return {**x, "field": names.get(x["field"], x["field"])}
@@ -132,8 +156,8 @@ class ScreenKind(CanvasKind):
         if not self.unseen or not source:
             return source
         sc = remarks.raw(source)
-        names = {schema.entry_name(x): self.unseen[own] for t in sc.get("tab") or [] for x in t.get("fields") or []
-                 if (own := self.own_name(schema.entry_name(x))) in self.unseen}
+        names = {n: self.unseen[own] for t in sc.get("tab") or [] for n in schema.entry_names(t.get("fields"))
+                 if (own := self.own_name(n)) in self.unseen}
         return remarks.dumps(_renamed(sc, names)) if names else source
 
     def unmask(self, source: str) -> str:
@@ -171,7 +195,7 @@ class ScreenKind(CanvasKind):
         meta, tabs, blocks = dict(sc), [], []
         for t in meta.pop("tab", []):
             for b in _blocks(t.get("fields", []), len(tabs), self.own_name, {}):
-                if b["field"] in self.seen_as:
+                if b.get("field") in self.seen_as:
                     b["locked"] = f"{UNSEEN}: it stays as it is."
                 blocks.append(b)
             tabs.append({**t, **({"fields": []} if "fields" in t else {})})
@@ -222,15 +246,41 @@ class ScreenKind(CanvasKind):
         """``sc`` with every field it had that the person may not read, whatever was sent: each goes back on its tab."""
         if not self.unseen or not self.base:
             return sc
-        there = {self.own_name(schema.entry_name(x)) for t in sc["tab"] for x in t.get("fields") or []}
+        there = {self.own_name(schema.entry_name(x)) for t in sc["tab"] for x in t.get("fields") or [] if not _is_widget(x)}
         for i, t in enumerate(remarks.raw(self.base).get("tab") or []):
             for x in t.get("fields") or []:
-                if (own := self.own_name(schema.entry_name(x))) in self.unseen and own not in there:
+                if _is_widget(x):
+                    self._kept_in_widget(sc, i, t.get("label", ""), x)
+                elif (own := self.own_name(schema.entry_name(x))) in self.unseen and own not in there:
                     if not sc["tab"]:
                         sc["tab"].append({"label": t.get("label", "")})
                     into = sc["tab"][min(i, len(sc["tab"]) - 1)]
                     into["fields"] = [*(into.get("fields") or []), x]
         return sc
+
+    def _kept_in_widget(self, sc: dict, at_tab: int, label: str, was: dict) -> None:
+        """The fields of a widget that the person may not read stay in it: in the one sent that is most like it, else in one of
+        its own on its tab."""
+        hidden = [n for n in was.get("fields") or [] if self.own_name(n) in self.unseen]
+        if not hidden:
+            return
+        mine = {self.own_name(n) for n in was["fields"]} - set(self.unseen)   # alike by what can be seen, or by the title
+        like = lambda w: (len(mine & {self.own_name(n) for n in w.get("fields") or []}), w.get("title") == was.get("title"))  # noqa: E731
+        sent = [x for t in sc["tab"] for x in t.get("fields") or [] if _is_widget(x) and like(x) > (0, False)]
+        if sent:
+            into = max(sent, key=like)
+            has = {self.own_name(n) for n in into.get("fields") or []}
+            into["fields"] = [*(into.get("fields") or []), *(n for n in hidden if self.own_name(n) not in has)]
+            return
+        if not sc["tab"]:
+            sc["tab"].append({"label": label})
+        tab = sc["tab"][min(at_tab, len(sc["tab"]) - 1)]
+        entries = tab.get("fields") or []
+        new = {**{k: v for k, v in was.items() if k != "at"}, "fields": hidden}
+        if places := [x["at"] for x in entries if isinstance(x, dict) and "at" in x]:   # a placed tab: under what is there
+            new.pop("width", None)
+            new["at"] = {"x": 0, "y": max(p["y"] + p["h"] for p in places), "w": schema.SCREEN_COLUMNS, "h": 2}
+        tab["fields"] = [*entries, new]
 
     def _for(self, sc: dict) -> dict:
         if "for" in sc:
@@ -278,7 +328,7 @@ class ScreenKind(CanvasKind):
         blocks = (space or self.read(self.unmask(source)))["block"]
         sc = remarks.raw(source) if source else {}
         page = self.is_page(sc)
-        return [self._block(str(b.get("field") or ""), page) for b in blocks]
+        return [self._widget(b) if "widget" in b else self._block(str(b.get("field") or ""), page) for b in blocks]
 
     def is_page(self, sc: dict) -> bool:
         """Whether the screen is drawn as a record's page: it says it is shown, or, written before it could, is used as one."""
@@ -304,6 +354,24 @@ class ScreenKind(CanvasKind):
         if f["name"] in self.unseen:   # (written into the text by name: said no more of than one that was there)
             return {"html": f'<p class="muted">{e(UNSEEN)}</p>'}
         return {"html": said + (self._on_page(f) if page else self._on_form(f)) + self._said_of(f, page), "bad": bool(notes)}
+
+    def _widget(self, block: dict) -> dict:
+        """A widget as the page draws it, for a record that holds nothing."""
+        names = [str(n) for n in block.get("fields") or []]
+        cells, gone = [], []
+        for n in names:
+            f = None if n in self.seen_as else self.rt.field(self.own_name(n))
+            if n in self.seen_as or f is not None and f["name"] in self.unseen:
+                cells.append((UNSEEN, "", False))
+            elif f is None:
+                gone.append(f"The record type has no field {n}.")
+            else:
+                cells.append((f["label"], f'<span class="muted">{e(f.get("empty") or "—")}</span>', False))
+        about = [p for p in self.said if "widget" in p] + [p for n in names for p in self._about(n)]
+        said = "".join(f"<li>{e(p)}</li>" for p in dict.fromkeys(about or gone))
+        said = f'<ul class="dz-wp">{said}</ul>' if said else ""
+        drawn = details_widget({"title": str(block.get("title") or "")}, cells)
+        return {"html": said + (drawn or '<p class="muted">No field in it yet: tick some in its settings.</p>'), "bad": bool(about or gone)}
 
     def _on_form(self, f: dict) -> str:
         rt, app = self.rt, self.app

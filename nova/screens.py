@@ -10,6 +10,10 @@ A record has any number of screens, each under a name: ``create``, ``edit`` and 
 An entry of ``fields`` is a name, or ``{"field": "client", "width": 6}``: 1 to 12 columns, side by side in the order written. A
 screen that is a page (``"shows": true``) may place them, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab
 at a time.
+
+On a page an entry may also be a widget (``schema.SCREEN_WIDGETS``): ``{"widget": "details", "title": "At a glance",
+"fields": ["client", "due"], "width": 12}`` shows several fields in little room. A field in it may be elsewhere on the page too.
+
 Whatever reads a screen's text reads the names through ``schema.entry_names``; a tab that has been read has names in ``fields``
 and the layout beside them (``schema.tab_of``).
 
@@ -70,13 +74,16 @@ def parse(source: str, catalog=None) -> Screen:
     if not said or not isinstance(said, list) or not all(isinstance(t, dict) for t in said):
         problems.append('tab: a list of the screen\'s tabs, each {"label": "Details", "fields": ["title"]}')
         said = []
-    tabs = schema.screen_tabs(said, "screen", problems, lambda n: n)
-    names = [n for t in tabs for n in t["fields"]]
-    if said and not names:
+    tabs = schema.screen_tabs(said, "screen", problems, lambda n: n, widgets=True)
+    names = [n for t in tabs for n in t["fields"]]   # (a widget may repeat one of them)
+    widgets = any("widgets" in t for t in tabs)
+    if said and not names and not widgets:
         problems.append("tab: a screen shows at least one field")
     problems += [f"tab: {n} is on two tabs: a field is on one" for n in dict.fromkeys(names) if names.count(n) > 1]
     if schema.placed(tabs) and shows is not True:
         problems.append('shows: a screen that places its fields ("at") is a page: give it "shows": true')
+    if widgets and shows is not True:
+        problems.append('shows: a screen with a widget is a record\'s page, which is shown, not filled in: give it "shows": true')
     sc = Screen(id=sid, title=str(doc.get("title") or ""), summary=str(doc.get("summary") or "").strip(), tabs=tabs, source=source,
                 of_type=of_type, shows=shows)
     if catalog is not None and not problems:
@@ -103,7 +110,7 @@ def as_shown(rt, name: str, sc: Screen) -> Screen:
                 seen.add(own)
                 names.append(own)
                 was[own] = n
-        tabs.append(schema.tab_of(t, names, was))
+        tabs.append(schema.tab_of(t, names, was, inside=rt.own_field_name))
     return replace(sc, tabs=tabs)
 
 
@@ -123,8 +130,9 @@ def page_tabs(sc: Screen | None, hidden=()) -> list[dict]:
             n += 1
             tid = f"{base}-{n}"
         taken.add(tid)
-        if names := [n for n in t["fields"] if n not in hidden]:
-            out.append({"id": tid, **schema.tab_of(t, names), "label": label})
+        mine = schema.tab_of(t, [n for n in t["fields"] if n not in hidden], inside=lambda n: None if n in hidden else n)
+        if schema.tab_names(mine):
+            out.append({"id": tid, **mine, "label": label})
     return out
 
 
@@ -133,7 +141,7 @@ def saying(rt, tabs: list[dict], rec: dict, by_hand=()) -> list[dict]:
     something, that says what being empty means (``empty``), or that whoever reads it can fill in now (``by_hand``, by name)."""
     def says(f) -> bool:
         return schema.shows(rt, f, rec) and (bool(f.get("empty")) or f["name"] in by_hand or schema.holds(rec, f))
-    return [t for t in tabs if any(says(rt.field(n)) for n in t["fields"])]
+    return [t for t in tabs if any(says(rt.field(n)) for n in schema.tab_names(t))]
 
 
 def misfits(rt, name: str, sc: Screen) -> list[str]:
@@ -150,6 +158,9 @@ def misfits(rt, name: str, sc: Screen) -> list[str]:
                    f"(\"shows\": true)")
     if name and name != "view" and schema.placed(sc.tabs):
         out.append(f"{rt.label} shows the screen {sc.title} as a form, under {name}, and it places fields (\"at\"), which {schema.FILLED_IN}")
+    if name and name != "view" and any("widgets" in t for t in sc.tabs):
+        out.append(f"{rt.label} shows the screen {sc.title} as a form, under {name}, and it holds a widget, which only a record's page "
+                   f"can: a form asks")
     if name == "create":
         out += [f"{n} is required on {rt.label}, so its create screen, {sc.title}, shows it"
                 for n in schema.left_off_create(rt.fields, rt.lifecycle, set(shown))]

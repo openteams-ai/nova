@@ -1068,6 +1068,18 @@ its `email` field is narrowed here: write only what changes):
   screen reader; in a narrow dialog and on a phone they are one column.
 - **Placed freely.** A tab of a page can be switched from **In order** to **Placed freely**: each field is then moved and sized on
   the grid as on a view, and read top to bottom, then left to right. Going back keeps the fields and their widths and closes the gaps.
+- **Details**, on a page only: many fields in little room, name and value in short lines, several to a row where there is room
+  and one where there is not. Its settings are a title (or none), which fields are in it, ticked from the type's, their order, and
+  its width. A field may be in it and elsewhere on the page too. A reader sees only the fields they may read, with no gap for the
+  others; a field with nothing in it is left out unless the field says what empty means, and a block with nothing left isn't there.
+  It is for reading: a value is changed with **Edit**, as on the rest of the page. In the text it is an entry of a tab's `fields`:
+
+  ```json
+  {"widget": "details", "title": "At a glance", "fields": ["client", "due", "keeper"], "width": 12}
+  ```
+
+  `details` is the one widget there is (core 1.291). On a placed tab it says `at` in place of `width`. A form (create, edit, a
+  move) that holds one is refused.
 - **Keep as a draft** or **Propose** it for approval, as any definition. Nothing takes effect before it is approved.
 
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each

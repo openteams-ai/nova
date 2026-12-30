@@ -646,7 +646,7 @@ class Screen:
     @property
     def fields(self) -> list[str]:
         """The names of the fields on it, in its order."""
-        return [n for t in self.tabs for n in t["fields"]]
+        return list(dict.fromkeys(n for t in self.tabs for n in tab_names(t)))
 
 
 @dataclass
@@ -3557,6 +3557,9 @@ def _own_name(name: str, names, base_map: dict) -> str | None:
 
 SCREEN_COLUMNS, SCREEN_ROWS, SCREEN_HEIGHT = 12, 200, 24   # a screen's grid: the one a view's widgets stand on (``nova/views.py``)
 ENTRY = 'a name, or {"field": "client", "width": 6}'
+# what a page may hold beside single fields: {"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}
+SCREEN_WIDGETS = {"details": "Details"}   # name -> what it is called where it has no title
+WIDGET_KEYS = {"widget", "title", "fields", "width", "at", "remark"}
 
 
 def entry_name(entry) -> str:
@@ -3565,19 +3568,41 @@ def entry_name(entry) -> str:
 
 
 def entry_names(fields) -> list[str]:
-    """The names of the fields a tab holds, as it is written. Whatever reads a screen's text reads them through this."""
-    return [entry_name(x) for x in fields or []]
+    """The names of the fields a tab holds, as it is written, those in a widget too, each once. Whatever reads a screen's text reads
+    them through this."""
+    out = []
+    for x in fields or []:
+        out += x.get("fields") or [] if isinstance(x, dict) and "widget" in x else [entry_name(x)]
+    return list(dict.fromkeys(str(n) for n in out))
 
 
-def tab_of(tab: dict, names: list, was: dict | None = None) -> dict:
+def screen_items(tab: dict) -> list:
+    """What a tab that has been read holds, in its order: a field's name, or a widget's dict."""
+    widgets = tab.get("widgets") or {}
+    return [widgets.get(n, n) for n in tab.get("order") or tab["fields"]]
+
+
+def tab_names(tab: dict) -> list[str]:
+    """Every field a tab that has been read shows, those in a widget too, each once, in its order."""
+    return list(dict.fromkeys(n for x in screen_items(tab) for n in (x["fields"] if isinstance(x, dict) else [x])))
+
+
+def tab_of(tab: dict, names: list, was: dict | None = None, inside=None) -> dict:
     """A tab that has been read, with these of its fields: its label, and how each of them is laid out (``widths``: name to columns,
     ``at``: name to its place). A field left out takes its layout with it, so a tab never names one its reader does not get.
-    ``was``: the name a field has in ``tab``, for one that is renamed."""
+    ``was``: the name a field has in ``tab``, for one that is renamed. ``inside``: a name in a widget to the name it has here, or
+    None to leave it out; a widget with nothing left is not there, and without ``inside`` (a form) none is."""
     out = {"label": tab["label"], "fields": names}
     for key in ("widths", "at"):
         if said := tab.get(key):
             if kept := {n: said[(was or {}).get(n, n)] for n in names if (was or {}).get(n, n) in said}:
                 out[key] = kept
+    if inside is not None and (widgets := tab.get("widgets")):
+        left = {k: {**w, "fields": list(dict.fromkeys(m for n in w["fields"] if (m := inside(n)) is not None))} for k, w in widgets.items()}
+        if left := {k: w for k, w in left.items() if w["fields"]}:
+            now = {(was or {}).get(n, n): n for n in names}
+            out["widgets"] = left
+            out["order"] = [n if n in left else now[n] for n in tab["order"] if n in left or n in now]
     return out
 
 
@@ -3614,11 +3639,41 @@ def _overlaps(a: dict, b: dict) -> bool:
     return a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]
 
 
-def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: list[dict] | None = None) -> list[dict]:
+def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
+    """One widget of a tab's ``fields``, read: ``{"widget", "title", "fields"}`` with ``width`` or ``at``; None when it cannot be."""
+    name = x.get("widget")
+    if not isinstance(name, str) or name not in SCREEN_WIDGETS:
+        problems.append(f"{where}: there is no widget {name!r} (a screen has: {', '.join(SCREEN_WIDGETS)})")
+        return None
+    what = f"{where}: the {name} widget"
+    problems += [f"{what} has no key {k!r} (it has: {', '.join(sorted(WIDGET_KEYS))})" for k in x if k not in WIDGET_KEYS]
+    title, said = x.get("title", ""), x.get("fields")
+    if not isinstance(title, str):
+        problems.append(f"{what}: title is text")
+        title = ""
+    if not said or not isinstance(said, list) or not all(isinstance(n, str) and n for n in said):
+        problems.append(f'{what} shows at least one field: "fields" is a list of field names')
+        return None
+    problems += [f"{what} has {n} twice: a field is in it once" for n in dict.fromkeys(said) if said.count(n) > 1]
+    names = []
+    for n in said:
+        if (r := resolve(n)) is None:
+            problems.append(f"{where}: there is no field {n!r}")
+        elif r not in names:
+            names.append(r)
+    _, width, at = _entry({"field": f"the {name} widget", **{k: x[k] for k in ("width", "at") if k in x}}, where, problems)
+    return {"widget": name, "title": title.strip(), "fields": names, **({"width": width} if width else {}), **({"at": at} if at else {})}
+
+
+def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: list[dict] | None = None,
+                widgets: bool = False) -> list[dict]:
     """The tabs of a screen as written, read: ``[{"label", "fields": [names]}]``, added to ``into``, with ``widths`` and ``at``
     where a tab says how its fields are laid out (:func:`tab_of`). The one reader of a tab, for a type's own screen and for one
     several types share (``nova/screens.py``). Two tabs of the same label are one.
     ``resolve``: the name of the field a tab names, or None when there is none.
+
+    ``widgets``: whether an entry may be a widget, as a screen of its own may; such a tab says ``widgets`` and ``order`` too
+    (:func:`screen_items`).
 
     One writing lays a tab out in order or by position, never both. A field another writing adds to a placed tab (a module's, a
     type under this one) has no place there, or one that is taken: it stands under the placed ones."""
@@ -3627,6 +3682,7 @@ def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: lis
     mine: dict = {}   # label -> the places this writing has given
     for t in said:
         label, names, widths, places = str(t.get("label") or ""), [], {}, {}
+        items: list = []   # the names and widgets, as written
         here = f"{where} tab {label!r}"
         problems += _unknown(here, t, "tab")
         tf = t.get("fields", []) or []
@@ -3634,6 +3690,19 @@ def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: lis
             problems.append(f"{here}: fields is a list of field names, each {ENTRY}")
             tf = []
         for x in tf:
+            if isinstance(x, dict) and "widget" in x:
+                if not widgets:
+                    problems.append(f"{here}: a widget is on a screen of its own that is shown, not on one a record type writes")
+                    continue
+                ways.setdefault(label, set()).add("at" in x)
+                if w := _widget(x, here, problems, resolve):
+                    if at := w.get("at"):
+                        if any(_overlaps(at, other) for other in mine.setdefault(label, [])):
+                            problems.append(f"{here}: the {w['widget']} widget is placed on cells something else has")
+                        else:
+                            mine[label].append(at)
+                    items.append(w)
+                continue
             n, width, at = _entry(x, here, problems)
             if not n:
                 continue
@@ -3643,6 +3712,7 @@ def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: lis
                 problems.append(f"{where}: there is no field {n!r}")
             elif r not in names:
                 names.append(r)
+                items.append(r)
                 if width:
                     widths[r] = width
                 if at:
@@ -3654,10 +3724,19 @@ def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: lis
         tab = next((x for x in tabs if x["label"] == label), None)
         if tab is None:
             tabs.append(tab := {"label": label, "fields": []})
-        for n in names:
+        for n in items:
+            if isinstance(n, dict):
+                if "widgets" not in tab:
+                    tab["widgets"], tab["order"] = {}, list(tab["fields"])
+                key = f"#{len(tab['widgets'])}"
+                tab["widgets"][key] = n
+                tab["order"].append(key)
+                continue
             if n in tab["fields"]:
                 continue
             tab["fields"].append(n)
+            if "order" in tab:
+                tab["order"].append(n)
             if n in widths:
                 tab.setdefault("widths", {})[n] = widths[n]
             if n in places and not any(_overlaps(places[n], other) for other in tab.get("at", {}).values()):
@@ -3665,14 +3744,17 @@ def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: lis
     problems += [f"{where} tab {label!r}: fields are either all placed (\"at\") or all in order, never both on one tab"
                  for label, way in ways.items() if len(way) > 1]
     for tab in tabs:
-        if at := tab.get("at"):   # read top to bottom and then left to right, the unplaced after
-            tab["fields"].sort(key=lambda n: (0, at[n]["y"], at[n]["x"]) if n in at else (1, 0, 0))
+        at = {**tab.get("at", {}), **{k: w["at"] for k, w in tab.get("widgets", {}).items() if "at" in w}}
+        if at:   # read top to bottom and then left to right, the unplaced after
+            for key in ("fields", "order"):
+                if key in tab:
+                    tab[key].sort(key=lambda n: (0, at[n]["y"], at[n]["x"]) if n in at else (1, 0, 0))
     return tabs
 
 
 def placed(tabs: list[dict]) -> bool:
     """Whether a screen places any of its fields, which only a view screen may."""
-    return any(t.get("at") for t in tabs)
+    return any(t.get("at") or any("at" in w for w in t.get("widgets", {}).values()) for t in tabs)
 
 
 FILLED_IN = "only a view screen may say (a form is filled in from top to bottom): give them widths instead"

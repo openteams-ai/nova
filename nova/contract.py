@@ -30,7 +30,7 @@ from . import decimals
 #        its records until a permission specification says who. A type under it has the same one.
 #        A field may say ``unique``: no two records have the same, as the type's ``unique`` list says it of one field; a key of
 #        several fields together is the list's still.
-CORE_CONTRACT = "1.289"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.291"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -389,6 +389,7 @@ CORE_CONTRACT = "1.289"  # 1.1: a decimal field (exact text) and a table field (
 #   closes no period. The type as a record has it says which workflow (``RecordType.states_by``); read a record's states from ``Hub.type_for``,
 #   never from the type alone.
 # 1.287: a screen of its own says what it is for and whether it is a page (#766): ``for``, a record type's id (only that type and those under it are given it), and ``shows``, true for a page and false for a form; only a page is picked for ``view``, and only a page places its fields. Both are optional in a text from before. A screen specification's "New screen" makes one that is picked there once approved (``Hub.screen_to_pick``), and a record type's screens have no address of their own. An entry of a screen's ``fields`` may be ``{"field": "client", "width": 6}``, 1 to 12 columns, beside a plain name; a page may place its fields, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab at a time. A module whose screens say any of these says ``requires_core`` "1.287". What reads a screen's text reads the names through ``schema.entry_names``.
+# 1.291: on a screen that is shown, an entry of a tab's ``fields`` may be a widget (#766): ``{"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}``, or with ``at`` on a placed tab; ``details`` is the one there is (``schema.SCREEN_WIDGETS``). A form that has one is refused. A module whose screens hold one says ``requires_core`` "1.291". ``schema.entry_names`` and ``Screen.fields`` count its fields; a tab that has been read says it in ``widgets`` and ``order`` (``schema.screen_items``, ``schema.tab_names``).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

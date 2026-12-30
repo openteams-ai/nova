@@ -41,19 +41,49 @@ window.PH.canvas(root, (c) => {
     const b = document.getElementById(shown ? "dz-shown" : "dz-filled");
     if (b) b.focus();
   }
+  // a widget's fields, ticked from the type's and put in order; one the person may not read is said to be there and stays
+  function detailsPanel(panel, w) {
+    const own = (n) => (w.names || {})[n] || n;
+    const redraw = () => { c.drawCanvas(); c.drawPanel(); c.changed(true); };
+    panel.append(field("Title", input(w.title || "", (v) => { w.title = v; c.drawCanvas(); c.changed(); }, { id: "dz-w-title" })));
+    const chosen = w.fields.map(own);
+    const move = (i, by) => {
+      const j = i + by;
+      if (j < 0 || j >= w.fields.length) return;
+      [w.fields[i], w.fields[j]] = [w.fields[j], w.fields[i]];
+      redraw();
+    };
+    const tick = (id, words, checked, on) => el("label", {},
+      el("input", { type: "checkbox", id, checked: checked ? "checked" : null, onchange: on }), " ", words);
+    const arrow = (i, by, words, glyph) => el("button", { type: "button", class: "subtle", id: `dz-w-${by < 0 ? "up" : "down"}-${own(w.fields[i])}`,
+      "aria-label": words, title: words, "aria-disabled": String(i + by < 0 || i + by >= w.fields.length), onclick: () => move(i, by) }, glyph);
+    const rows = w.fields.map((n, i) => {
+      if (n.startsWith("~")) return el("li", { class: "muted" }, "A field you can't see");
+      const name = F[own(n)] ? F[own(n)].label : n;
+      return el("li", {}, tick("dz-w-f-" + own(n), name, true, () => { w.fields.splice(i, 1); redraw(); }),
+        arrow(i, -1, `Move ${name} up`, "↑"), arrow(i, 1, `Move ${name} down`, "↓"));
+    });
+    for (const [n, f] of Object.entries(F)) {
+      if (!f.offered || chosen.includes(n)) continue;
+      rows.push(el("li", {}, tick("dz-w-f-" + n, f.label, false, () => { w.fields.push(n); redraw(); })));
+    }
+    panel.append(el("fieldset", { class: "dz-fields" }, el("legend", {}, "Fields"), el("ul", {}, rows)));
+  }
   return {
     blocks: "block", drawn: "widgets", draft: boot.draft, extra: () => boot.extra, grid: null,
     tabs: "tabs", newTab: () => ({ label: "", fields: [] }),
     widths: [[3, "A quarter (3 columns)"], [4, "A third (4 columns)"], [6, "Half (6 columns)"], [8, "Two thirds (8 columns)"], [12, "Whole (12 columns)"]],
-    placed: { columns: 12, maxHeight: 24 }, size: () => [6, 2],
+    placed: { columns: 12, maxHeight: 24 }, size: (id) => (id.startsWith("widget:") ? [12, 6] : [6, 2]),
     mayPlace: page,   // only a page places its fields
     tabName: (t, i) => t.label || (c.doc.tabs.length > 1 ? "Tab " + (i + 1) : "Details"),
-    palette: () => Object.entries(F).filter(([n, f]) => f.offered && !placed().has(n))
-      .map(([n, f]) => ({ id: n, label: f.label, about: f.kind, glyph: f.glyph })),
-    make: (id) => ({ field: id, is: id }),
-    of: (w) => (of(w) ? of(w).type : "unknown"),
-    label: (w) => (of(w) ? of(w).kind : "Field"),
-    title: (w) => (of(w) ? of(w).label : String(w.field).startsWith("~") ? "A field you can't see" : w.field),
+    palette: () => [...(page() ? [{ id: "widget:details", label: "Details", about: "Many fields in little room", glyph: "▤" }] : []),
+      ...Object.entries(F).filter(([n, f]) => f.offered && !placed().has(n))
+        .map(([n, f]) => ({ id: n, label: f.label, about: f.kind, glyph: f.glyph }))],
+    make: (id) => (id === "widget:details" ? { widget: "details", title: "", fields: [], names: {} } : { field: id, is: id }),
+    of: (w) => (w.widget ? "widget" : of(w) ? of(w).type : "unknown"),
+    label: (w) => (w.widget ? "Details" : of(w) ? of(w).kind : "Field"),
+    title: (w) => (w.widget ? w.title || `${w.fields.length} field${w.fields.length === 1 ? "" : "s"}`
+      : of(w) ? of(w).label : String(w.field).startsWith("~") ? "A field you can't see" : w.field),
     panelWhole: (panel) => {
       const sc = c.doc.screen;
       panel.append(el("h2", {}, "Screen"));
@@ -71,6 +101,7 @@ window.PH.canvas(root, (c) => {
       panel.append(note("Choose a field to move it or take it off."));
     },
     panelBlock: (panel, w) => {
+      if (w.widget) { detailsPanel(panel, w); return; }
       const f = of(w);
       if (w.locked) panel.append(note(w.added ? w.locked + ": it is changed there." : w.locked));
       if (String(w.field).startsWith("~")) return;
