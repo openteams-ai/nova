@@ -7631,6 +7631,16 @@ button.dz-x{height:24px;width:24px;padding:0;font-size:16px}
 .dz-body .stat{margin:0;font-size:32px;line-height:40px;font-weight:600}
 .dz-body table{font-size:12px}.dz-body .board .col{min-width:120px}
 .dz-wp{margin:0;padding-left:16px;color:var(--danger-fg);font-size:12px}
+.dz-w[hidden]{display:none}
+.dz-w.locked .dz-head{cursor:default}.dz-w.locked{background:var(--sunken)}
+.dz-mark{height:4px;margin:-8px 0 4px;border-radius:2px;background:var(--brand)}
+.dz-tabs{margin:0 0 8px}
+.dz-tablist{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--border);padding:0 0 4px}
+.dz-tab{background:transparent;box-shadow:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.dz-tab[aria-pressed=true]{background:var(--selected-bg);color:var(--selected-fg)}
+.dz-tab.drop{outline:2px solid var(--focus)}
+.dz-tabset{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:8px 0 0}
+.dz-tabset label{margin:0}.dz-tabset input{width:auto;flex:1 1 120px;max-width:260px;margin:0}
 .dz-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;touch-action:none;
 background:linear-gradient(135deg,transparent 50%,var(--border-bold) 50%,var(--border-bold) 60%,transparent 60%,transparent 70%,var(--border-bold) 70%,var(--border-bold) 80%,transparent 80%)}
 .dz-panel .dz-field{margin:0 0 8px}.dz-panel label{margin-top:8px}

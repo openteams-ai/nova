@@ -22,6 +22,11 @@ if (!el) return;
 //   of(w), label(w)    a block's kind (``data-kind``), and the words for it
 //   duplicate(copy, w) optional: names a copy; without it a block has no "Duplicate"
 //   panelWhole(panel), panelBlock(panel, w)   the side panel, with nothing chosen and with a block
+//   title(w)           optional: what a block is called, when not ``w.title``
+// ``palette`` may be a function, asked again after every change. With an order, the kind may also say:
+//   tabs, tabName(t, i)   the document's list of tabs; a block's ``tab`` is its place in it. One tab's blocks are shown at a time
+//   newTab()              a new tab
+// A block or a tab with ``locked`` (words: where it comes from) is shown and not changed.
 //   problem(text), count(w, drawn)            a problem as shown on its block; the block's badge
 //   reread()           the document was read back from the text
 //   words              {untitled, whole, remove, start, unreachable}
@@ -32,6 +37,7 @@ window.PH.canvas = function (root, make) {
   let sel = null, mode = "canvas", last = null, timer = null, seq = 0, touched = false, kind = null, B = "", grid = null, COLS = 0;
   const keys = new WeakMap(), views = new Map();
   let nextKey = 1;
+  let cur = 0;   // the tab shown, where the kind has tabs
   const keyOf = (w) => { if (!keys.has(w)) keys.set(w, nextKey++); return keys.get(w); };
   const $ = (id) => document.getElementById(id);
   const canvas = $("dz-canvas"), panel = $("dz-panel"), status = $("dz-status"), toml = $("dz-toml");
@@ -57,10 +63,110 @@ window.PH.canvas = function (root, make) {
       above.push(g);
     }
   }
+  // ---- tabs, and the order of blocks
+  const tabs = () => (kind.tabs ? doc[kind.tabs] : null);
+  const onTab = (w) => !kind.tabs || w.tab === cur;
+  const tabName = (i) => kind.tabName(tabs()[i], i);
+  // those a block stands among: all, or those of its tab
+  const peers = (w) => doc[B].filter((x) => !kind.tabs || x.tab === w.tab);
+  // puts a block before ``before``, or last on tab ``tab`` (before what is locked there)
+  function insert(w, tab, before) {
+    const list = doc[B].filter((x) => x !== w);
+    if (kind.tabs) w.tab = tab;
+    const at = before || list.find((x) => x.locked && (!kind.tabs || x.tab === tab));
+    list.splice(at ? list.indexOf(at) : list.length, 0, w);
+    doc[B] = list;
+  }
   // without positions: the block moves ``by`` places in the order
   function shift(w, by) {
-    const list = doc[B], i = list.indexOf(w), j = Math.max(0, Math.min(list.length - 1, i + by));
-    list.splice(j, 0, list.splice(i, 1)[0]);
+    const free = peers(w).filter((x) => !x.locked), i = free.indexOf(w), j = Math.max(0, Math.min(free.length - 1, i + by));
+    if (i === j) return;
+    const other = free[j];
+    doc[B].splice(doc[B].indexOf(w), 1);
+    doc[B].splice(doc[B].indexOf(other) + (by > 0 ? 1 : 0), 0, w);
+  }
+  function showTab(i) {
+    cur = i;
+    if (sel && !onTab(sel)) sel = null;
+    drawTabs(); drawCanvas(); drawPanel();
+  }
+  function toTab(w, i, before) {
+    insert(w, i, before);
+    cur = i;
+    drawTabs(); drawCanvas(); drawPanel(); changed(true);
+    say(describe(w));
+  }
+  // where a block goes that is dropped at height ``y``: before the first one there, from the middle up
+  const before_ = (y, w) => doc[B].find((x) => {
+    const v = views.get(keyOf(x));
+    if (x === w || x.locked || !onTab(x) || !v) return false;
+    const r = v.getBoundingClientRect();
+    return y < r.top + r.height / 2;
+  });
+  const tabBar = el("div", { class: "dz-tabs" });
+  function drawTabs() {
+    if (!kind.tabs) return;
+    const list = tabs();
+    cur = Math.max(0, Math.min(cur, list.length - 1));
+    const focusId = document.activeElement && tabBar.contains(document.activeElement) ? document.activeElement.id : null;
+    tabBar.textContent = "";
+    const row = el("div", { class: "dz-tablist", role: "group", "aria-label": "Tabs" });
+    list.forEach((t, i) => row.append(el("button", { type: "button", class: "dz-tab", id: "dz-tab-" + i, "data-tab": String(i),
+      "aria-pressed": String(i === cur), onclick: () => showTab(i),
+      ondragover: (ev) => { if (!t.locked && ev.dataTransfer.types.includes("text/x-dz-kind")) ev.preventDefault(); },
+      ondrop: (ev) => {
+        const k = ev.dataTransfer.getData("text/x-dz-kind");
+        if (k && !t.locked) { ev.preventDefault(); add(k, { tab: i }); }
+      } }, tabName(i))));
+    row.append(el("button", { type: "button", class: "subtle", id: "dz-tab-add", onclick: addTab }, "Add tab"));
+    tabBar.append(row);
+    const t = list[cur];
+    if (!t) return;
+    if (t.locked) { tabBar.append(el("p", { class: "muted small" }, t.locked)); return; }
+    const free = list.filter((x) => !x.locked).length, held = doc[B].some((x) => x.tab === cur && x.locked);
+    const move = (by) => {
+      const other = cur + by;
+      [list[cur], list[other]] = [list[other], list[cur]];
+      for (const x of doc[B]) { if (x.tab === cur) x.tab = other; else if (x.tab === other) x.tab = cur; }
+      cur = other;
+      drawTabs(); drawCanvas(); changed(true);
+      say(`Tab ${tabName(cur)}, ${cur + 1} of ${list.length}.`);
+    };
+    const nameBox = el("input", { id: "dz-tab-name", value: t.label || "", oninput: (ev) => {
+      t.label = ev.target.value;
+      const b = $("dz-tab-" + cur);
+      if (b) b.textContent = tabName(cur);
+      drawCanvas(); drawPanel(); changed();
+    } });
+    tabBar.append(el("div", { class: "dz-tabset" }, el("label", { for: "dz-tab-name" }, "Tab name"), nameBox,
+      cur > 0 ? el("button", { type: "button", class: "subtle", id: "dz-tab-left", onclick: () => move(-1) }, "Move left") : null,
+      cur < free - 1 ? el("button", { type: "button", class: "subtle", id: "dz-tab-right", onclick: () => move(1) }, "Move right") : null,
+      held ? null : el("button", { type: "button", class: "danger-subtle", id: "dz-tab-remove", onclick: removeTab }, "Remove tab")));
+    if (focusId && $(focusId)) $(focusId).focus();
+  }
+  // a new tab stands after those that can be changed, before those that are locked
+  function newTab() {
+    const list = tabs(), locked = list.findIndex((t) => t.locked), at = locked < 0 ? list.length : locked;
+    for (const x of doc[B]) if (x.tab >= at) x.tab++;
+    list.splice(at, 0, kind.newTab());
+    return at;
+  }
+  function addTab() {
+    showTab(newTab());
+    changed();
+    $("dz-tab-name").focus();
+    say(`Added a tab, ${cur + 1} of ${tabs().length}.`);
+  }
+  function removeTab() {
+    const n = doc[B].filter((x) => x.tab === cur).length, what = tabName(cur);
+    if (n && !window.confirm(`Remove the tab “${what}” and take its ${n} field${n === 1 ? "" : "s"} off the screen?`)) return;
+    doc[B] = doc[B].filter((x) => x.tab !== cur);
+    for (const x of doc[B]) if (x.tab > cur) x.tab--;
+    tabs().splice(cur, 1);
+    sel = null;
+    showTab(Math.max(0, cur - 1));
+    changed();
+    say(`Removed the tab ${what}.`);
   }
   const bottom = () => Math.max(0, ...doc[B].map((w) => w.grid.y + w.grid.h));
   function metrics() {
@@ -69,9 +175,14 @@ window.PH.canvas = function (root, make) {
   }
 
   // ---- the palette
+  let shownPalette = null;
   function palette() {
-    const pal = $("dz-palette");
-    for (const p of kind.palette) {
+    const pal = $("dz-palette"), list = typeof kind.palette === "function" ? kind.palette() : kind.palette;
+    const ids = JSON.stringify(list.map((p) => p.id));
+    if (ids === shownPalette) return;
+    shownPalette = ids;
+    pal.textContent = "";
+    for (const p of list) {
       pal.append(el("button", { type: "button", class: "dz-kind", draggable: "true", "data-kind": p.id,
         "aria-label": `Add ${p.label.toLowerCase()}: ${p.about}`,
         onclick: () => add(p.id),
@@ -87,6 +198,7 @@ window.PH.canvas = function (root, make) {
     canvas.classList.remove("drop");
     if (!k) return;
     ev.preventDefault();
+    if (!grid) { add(k, { before: before_(ev.clientY) }); return; }
     const r = canvas.getBoundingClientRect(), m = metrics();
     add(k, { x: Math.floor((ev.clientX - r.left) / m.colW), y: Math.floor((ev.clientY - r.top) / m.rowH) });
   });
@@ -98,15 +210,24 @@ window.PH.canvas = function (root, make) {
       w.grid = at ? { x: Math.min(Math.max(0, at.x), COLS - gw), y: Math.max(0, at.y), w: gw, h: gh }
         : { x: 0, y: bottom(), w: gw, h: gh };
     }
-    doc[B].push(w);
+    if (grid) doc[B].push(w);
+    else {
+      let tab = at && at.tab !== undefined ? at.tab : cur;
+      if (kind.tabs && (!tabs()[tab] || tabs()[tab].locked)) { tab = tabs().findIndex((t) => !t.locked); if (tab < 0) tab = newTab(); }
+      insert(w, tab, at && at.before);
+      cur = tab;
+      drawTabs();
+    }
     settle(w);
     select(w);
     changed();
     const v = views.get(keyOf(w));
     if (v) v.focus();
   }
-  const name = (w) => w.title || kind.label(w);
+  const titleOf = (w) => (kind.title ? kind.title(w) : w.title);
+  const name = (w) => titleOf(w) || kind.label(w);
   function remove(w) {
+    if (w.locked) return;
     doc[B] = doc[B].filter((x) => x !== w);
     settle(null);
     if (sel === w) select(null);
@@ -123,8 +244,11 @@ window.PH.canvas = function (root, make) {
 
   // ---- the canvas
   function describe(w) {
-    const what = `${kind.label(w)}: ${w.title || "untitled"}.`, g = w.grid;
-    if (!grid) return `${what} ${doc[B].indexOf(w) + 1} of ${doc[B].length}.`;
+    const what = `${kind.label(w)}: ${titleOf(w) || "untitled"}.`, g = w.grid;
+    if (!grid) {
+      const list = peers(w), of = `${what} ${list.indexOf(w) + 1} of ${list.length}`;
+      return (kind.tabs ? `${of} on ${tabName(w.tab)}.` : `${of}.`) + (w.locked ? " Locked." : "");
+    }
     return `${what} Column ${g.x + 1}, row ${g.y + 1}, ${g.w} wide, ${g.h} high.`;
   }
   function place(w) {
@@ -152,14 +276,16 @@ window.PH.canvas = function (root, make) {
       let v = views.get(k);
       if (!v) { v = card(w); views.set(k, v); canvas.append(v); }
       v.classList.toggle("on", w === sel);
-      v.querySelector(".dz-title").textContent = w.title || kind.words.untitled;
+      v.querySelector(".dz-title").textContent = titleOf(w) || kind.words.untitled;
       v.querySelector(".dz-kindl").textContent = kind.label(w);
+      v.hidden = !grid && !onTab(w);
       place(w);
       // without positions the cards stand in the document's order
       if (!grid && canvas.children[i] !== v) canvas.insertBefore(v, canvas.children[i] || null);
     });
     for (const [k, v] of views) if (!seen.has(k)) { v.remove(); views.delete(k); }
-    empty.hidden = doc[B].length > 0;
+    empty.hidden = doc[B].some((w) => grid || onTab(w));
+    if (typeof kind.palette === "function") palette();
     if (!grid && had && had !== document.activeElement && canvas.contains(had)) had.focus({ preventScroll: true });  // moving it took the focus
   }
   function card(w) {
@@ -171,14 +297,16 @@ window.PH.canvas = function (root, make) {
       el("button", { type: "button", class: "dz-x subtle", "aria-label": kind.words.remove, title: "Remove",
         onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); remove(w); } }, "×"));
     const grip = el("span", { class: "dz-resize", "aria-hidden": "true", title: "Drag to resize" });
-    const v = el("div", { class: "dz-w", role: "listitem", tabindex: "0", "data-kind": kind.of(w) }, head, body, grid ? grip : null);
+    const v = el("div", { class: w.locked ? "dz-w locked" : "dz-w", role: "listitem", tabindex: "0", "data-kind": kind.of(w) },
+      head, body, grid ? grip : null);
+    if (w.locked) { head.querySelector(".dz-x").remove(); total.textContent = w.locked; }
     v.addEventListener("click", () => select(w));
     v.addEventListener("focus", () => { if (sel !== w) select(w, true); });
     v.addEventListener("keydown", (ev) => keys_(ev, w));
     if (grid) {
       head.addEventListener("pointerdown", (ev) => drag(ev, w, "move"));
       grip.addEventListener("pointerdown", (ev) => drag(ev, w, "size"));
-    }
+    } else if (!w.locked) head.addEventListener("pointerdown", (ev) => slide(ev, w));
     return v;
   }
   function keys_(ev, w) {
@@ -186,6 +314,7 @@ window.PH.canvas = function (root, make) {
     const g = w.grid, d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
     if (d) {
       ev.preventDefault();
+      if (w.locked) return;
       if (!grid) shift(w, d[0] + d[1]);
       else if (ev.shiftKey) { g.w += d[0]; g.h += d[1]; } else { g.x += d[0]; g.y += d[1]; }
       settle(w); drawCanvas(); drawPanel(); changed(true);
@@ -236,9 +365,56 @@ window.PH.canvas = function (root, make) {
     v.addEventListener("pointercancel", end);
   }
 
+  // without positions, a block is dragged between two others, or onto a tab
+  function slide(ev, w) {
+    if (ev.button !== 0 || ev.target.closest("button")) return;
+    ev.preventDefault();
+    select(w, true);
+    const v = views.get(keyOf(w)), x0 = ev.clientX, y0 = ev.clientY;
+    v.setPointerCapture(ev.pointerId);
+    let to = null, mark = null, over = null;
+    const clear = () => {
+      if (mark) mark.remove();
+      if (over) over.classList.remove("drop");
+      mark = over = null;
+    };
+    const moveTo = (e2) => {
+      if (!v.classList.contains("lifted") && Math.hypot(e2.clientX - x0, e2.clientY - y0) < 4) return;
+      v.classList.add("lifted");
+      clear(); to = null;
+      const at = document.elementFromPoint(e2.clientX, e2.clientY), tab = at && at.closest(".dz-tab");
+      if (tab) {
+        const i = +tab.dataset.tab;
+        if (!tabs()[i].locked && i !== w.tab) { to = { tab: i }; over = tab; over.classList.add("drop"); }
+        return;
+      }
+      const c = canvas.getBoundingClientRect();
+      if (e2.clientX < c.left || e2.clientX > c.right || e2.clientY < c.top || e2.clientY > c.bottom) return;
+      const before = before_(e2.clientY, w);
+      to = { tab: w.tab, before };
+      mark = el("div", { class: "dz-mark", "aria-hidden": "true" });
+      canvas.insertBefore(mark, before ? views.get(keyOf(before)) : null);
+    };
+    const end = (e2) => {
+      v.removeEventListener("pointermove", moveTo); v.removeEventListener("pointerup", end); v.removeEventListener("pointercancel", end);
+      v.classList.remove("lifted");
+      clear();
+      if (!to || e2.type === "pointercancel") return;
+      const was = doc[B].slice(), from = w.tab;
+      if (kind.tabs && to.tab !== from) { toTab(w, to.tab); return; }
+      insert(w, to.tab, to.before);
+      drawCanvas(); drawPanel();
+      if (doc[B].some((x, i) => x !== was[i])) { changed(true); say(describe(w)); }
+    };
+    v.addEventListener("pointermove", moveTo);
+    v.addEventListener("pointerup", end);
+    v.addEventListener("pointercancel", end);
+  }
+
   // ---- the side panel
   function select(w, quiet) {
     sel = w;
+    if (w && !grid && !onTab(w)) { cur = w.tab; drawTabs(); }
     drawCanvas();
     drawPanel();
     if (!quiet && w) { const v = views.get(keyOf(w)); if (v && document.activeElement !== v) v.focus({ preventScroll: true }); }
@@ -291,7 +467,12 @@ window.PH.canvas = function (root, make) {
     panel.append(el("div", { class: "dz-ph" }, el("h2", {}, kind.label(w)),
       el("button", { type: "button", class: "subtle", onclick: () => select(null) }, kind.words.whole),
       kind.duplicate ? el("button", { type: "button", class: "subtle", onclick: () => duplicate(w) }, "Duplicate") : null,
-      el("button", { type: "button", class: "danger-subtle", onclick: () => remove(w) }, "Remove")));
+      w.locked ? null : el("button", { type: "button", class: "danger-subtle", onclick: () => remove(w) }, "Remove")));
+    if (kind.tabs && !w.locked) {
+      const pick = choose(tabs().map((t, i) => [i, tabName(i)]).filter(([i]) => !tabs()[i].locked), w.tab, (i) => toTab(w, +i));
+      pick.id = "dz-to-tab";
+      panel.append(field("Tab", pick));
+    }
     kind.panelBlock(panel, w);
     if (grid) placePanel(w);
   }
@@ -348,7 +529,7 @@ window.PH.canvas = function (root, make) {
       } else {
         body.innerHTML = p.html;  // the server's HTML, escaped there
         total.textContent = kind.count(w, p);
-        v.classList.remove("bad");
+        v.classList.toggle("bad", !!p.bad);
       }
     });
   }
@@ -374,6 +555,7 @@ window.PH.canvas = function (root, make) {
       doc = res.doc; doc[B] = doc[B] || [];
       for (const [, v] of views) v.remove();
       views.clear(); sel = null; kind.reread();
+      drawTabs();
       last = res;
     }
     mode = m;
@@ -388,10 +570,10 @@ window.PH.canvas = function (root, make) {
     timer = setTimeout(async () => { const res = await post({ source: toml.value }); status.textContent = ""; show({ ...res, [kind.drawn]: [] }); }, 500);
   });
 
-  form.addEventListener("submit", async (ev) => {
+  if (form) form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const by = ev.submitter;   // (which button it was is sent by hand too: "for them and me")
-    if (!form.reportValidity()) return;
+    if (!(by && by.formNoValidate) && !form.reportValidity()) return;
     let source = toml.value;
     if (mode === "canvas") { const res = await draft(); if (!res) return; source = res.source; }
     form.elements.source.value = source;
@@ -406,6 +588,7 @@ window.PH.canvas = function (root, make) {
   COLS = grid ? grid.columns : 0;
   doc[B] = doc[B] || [];
   touched = !!doc[B].length;
+  if (kind.tabs) { canvas.before(tabBar); drawTabs(); }
   palette();
   window.addEventListener("resize", () => { if (mode === "canvas") drawCanvas(); });
   drawCanvas();

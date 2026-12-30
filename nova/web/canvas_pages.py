@@ -70,10 +70,22 @@ def canvas_draft(kind: CanvasKind, req, body: dict) -> dict:
     return out
 
 
+def _foot(kind: CanvasKind, text_link: str, hidden: str, note: str, actions: str) -> str:
+    """The form that saves."""
+    required = " required" if kind.words.get("note_required") else ""
+    return (
+        f'<form method="post" action="{kind.save_path}" id="dz-propose" class="dz-foot card">'
+        f'<input type="hidden" name="source">{hidden}'
+        f'<label>What changes and why<input name="note" value="{e(note)}"{required}></label>'
+        f'<div class="actions"><button class="primary">{kind.words.get("save", "Save")}</button>{actions}'
+        f'<a class="btn subtle" href="{text_link}">Edit as text instead</a></div></form>')
+
+
 def canvas_html(kind: CanvasKind, *, boot: dict, text_link: str, hidden: str = "", note: str = "", attrs: str = "",
-                actions: str = "") -> str:
+                actions: str = "", save: bool = True) -> str:
     """The editor: the bar, the palette, the canvas, the side panel, the text, and the form that saves. ``boot``: what the
-    script starts from, with ``doc``. ``text_link``, ``hidden``, ``attrs``, ``actions`` are HTML as they stand."""
+    script starts from, with ``doc``. ``text_link``, ``hidden``, ``attrs``, ``actions`` are HTML as they stand. ``save``: False for a
+    document that is only shown. ``words`` may name the button that saves (``save``) and ask for the note (``note_required``)."""
     w = kind.words
     data = json.dumps(boot, default=str).replace("</", "<\\/")
     return (
@@ -91,10 +103,6 @@ def canvas_html(kind: CanvasKind, *, boot: dict, text_link: str, hidden: str = "
         f'<aside class="dz-panel" id="dz-panel" aria-label="{w["settings"]}"></aside></div>'
         f'<div class="dz-code" id="dz-code" hidden><label for="dz-toml">{w["code"]}</label><textarea id="dz-toml" class="code" '
         'rows="26" spellcheck="false"></textarea></div>'
-        f'<form method="post" action="{kind.save_path}" id="dz-propose" class="dz-foot card">'
-        f'<input type="hidden" name="source">{hidden}'
-        f'<label>What changes and why<input name="note" value="{e(note)}"></label>'
-        f'<div class="actions"><button class="primary">Save</button>{actions}'
-        f'<a class="btn subtle" href="{text_link}">Edit as text instead</a></div></form></div>'
+        + (_foot(kind, text_link, hidden, note, actions) if save else "") + '</div>'
         f'<noscript><p>The canvas needs JavaScript. <a href="{text_link}">{w["noscript"]}</a></p></noscript>'
         f'<script type="application/json" id="dz-boot">{data}</script>')
