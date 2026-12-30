@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import kept_by_schemes, M, say_access
 from dmstree import ref
 from nova import acting
 from nova import permission_lines as lines
@@ -35,7 +35,7 @@ def row(page: str, name: str) -> list[str]:
 
 def may_do(page: str, name: str) -> dict[str, str]:
     """Who a specification's page says may do each thing with ``name``: the line that names it, alone or among others."""
-    for found in re.findall(r'<li class="spec-may"[^>]*>.*?</dl>', page, re.S):   # (the line's own lists: its fields follow)
+    for found in re.findall(r'<li class="spec-may"[^>]*>.*?</dl></li>', page, re.S):
         words = lambda x: " ".join(re.sub(r"<[^>]+>", " ", x).split())   # noqa: E731
         if name in words(re.search(r"<h3>(.*?)</h3>", found, re.S).group(1)).split(", "):
             return {words(k): words(v.partition('<span class="spec-mark"')[0]) for k, v in re.findall(r"<div><dt>(.*?)</dt><dd>(.*?)</dd></div>", found, re.S)}
@@ -47,8 +47,7 @@ def limits_it(h, who: str, r: str) -> bool:
 
 
 def limit_list(h, sid: str, groups: list[str]) -> None:
-    asked = h.propose_access(M(h, "rana"), ("scheme", sid), {"limit": groups})
-    h.approve_policy(M(h, "amara"), "access", asked["key"], asked["version"])
+    say_access(h, sid, {"limit": groups})
 
 
 # ------------------------------------------------------------------------------------------------ the column of a specification
@@ -118,7 +117,8 @@ def test_who_gains_and_loses_the_say_over_limits_is_a_person_who_may_edit(two): 
     assert f"Limit quotes: {M(h, 'sam')['name']} may from then on." in said
 
 
-def test_being_on_the_limit_list_lets_nobody_read(two):  # noqa: F811
+def test_being_on_the_limit_list_lets_nobody_read(two, monkeypatch):  # noqa: F811
+    kept_by_schemes(two[0], monkeypatch)
     h = two[0]
     assert lines.reads({"view": BILLING, "limit": DESK}) == set(BILLING) == lines.on({"view": BILLING, "limit": DESK}, "comment")
     limit_list(h, "workshop-billing", DESK)
@@ -128,7 +128,8 @@ def test_being_on_the_limit_list_lets_nobody_read(two):  # noqa: F811
 
 
 # ------------------------------------------------------------------------------------------------ the Limit list of a scheme
-def test_the_limit_list_starts_empty_is_proposed_on_the_access_tab_and_counts_once_approved(two):  # noqa: F811
+def test_the_limit_list_starts_empty_is_proposed_on_the_access_tab_and_counts_once_approved(two, monkeypatch):  # noqa: F811
+    kept_by_schemes(two[0], monkeypatch)
     h, yard = two[0], two[1]
     tab, there = "/define/types/Quote/access", quote(h, "sam", yard, "In the yard")
     page = _get(h, "rana", tab)
@@ -153,7 +154,8 @@ def test_the_limit_list_starts_empty_is_proposed_on_the_access_tab_and_counts_on
     assert not limits_it(h, "sam", there)
 
 
-def test_a_limit_list_changed_here_is_kept(two):  # noqa: F811
+def test_a_limit_list_changed_here_is_kept(two, monkeypatch):  # noqa: F811
+    kept_by_schemes(two[0], monkeypatch)
     h = two[0]
     limit_list(h, "workshop-billing", BILLING)
     held = ("scheme:workshop-billing", "limiter", f"group:{BILLING[0]}#member")
@@ -164,7 +166,8 @@ def test_a_limit_list_changed_here_is_kept(two):  # noqa: F811
     assert h.keep_access_lists() and h.scheme_lists("workshop-billing")["limit"] == BILLING
 
 
-def test_a_space_has_no_limit_list_and_a_change_beside_it_leaves_the_one_it_shares(two):  # noqa: F811
+def test_a_space_has_no_limit_list_and_a_change_beside_it_leaves_the_one_it_shares(two, monkeypatch):  # noqa: F811
+    kept_by_schemes(two[0], monkeypatch)
     h = two[0]
     assert h.record_type("Space").data_class == h.record_type("SpacePicture").data_class == "spaces"
     limit_list(h, "spaces", CONTROL)   # of the pictures
@@ -180,6 +183,7 @@ def test_a_space_has_no_limit_list_and_a_change_beside_it_leaves_the_one_it_shar
 
 
 def test_a_list_that_would_say_nothing_is_not_proposed(two, monkeypatch):  # noqa: F811
+    kept_by_schemes(two[0], monkeypatch)
     h = two[0]
     of_setup = h.setup_type()
     said = lines.limit_said(h, [of_setup.id])
@@ -197,36 +201,8 @@ def test_a_list_that_would_say_nothing_is_not_proposed(two, monkeypatch):  # noq
     assert h.scheme_lists("spaces")["limit"] == CONTROL
 
 
-def test_standards_own_page_changes_the_limit_list_too(two):  # noqa: F811
-    h = two[0]
-    form = _get(h, "rana", f"{at(lines.STANDARD)}?lists=workshop-billing")
-    assert "<legend>Limit</legend>" in form
-    now = h.scheme_lists("workshop-billing")
-    assert post(h, "rana", at(lines.STANDARD), lists="workshop-billing", **{**now, "limit": BILLING})[0] == 303
-    waits, = h.policy_waiting("access")
-    assert waits["payload"]["lists"] == {"limit": BILLING}
-
-
-def test_an_earlier_version_of_standard_gives_its_limit_list_back_in_one_proposal(two):  # noqa: F811
-    h, back = two[0], at(lines.STANDARD).replace("/line", "/earlier")
-    first = h.record_version(lines.STANDARD)
-    limit_list(h, "spaces", CONTROL)
-    second = h.record_version(lines.STANDARD)
-    assert len([x for x in says(h, lines.STANDARD) if x["lists"] == "spaces"]) == 2   # the spaces', and the pictures'
-    limit_list(h, "spaces", DESK)
-    for version, then in ((second, CONTROL), (first, [])):
-        assert post(h, "rana", back, version=str(version))[0] == 303
-        waits, = h.policy_waiting("access")
-        assert waits["payload"]["lists"] == {"limit": then}
-        h.approve_policy(M(h, "amara"), "access", waits["key"], waits["version"])
-        assert h.scheme_lists("spaces")["limit"] == then
-    before = [{k: v for k, v in x.items() if k != "limit"} for x in says(h, lines.STANDARD)]   # approved before there were limits
-    limit_list(h, "spaces", DESK)
-    asked, = h.propose_lists_back(M(h, "rana"), before, 1)
-    assert asked["payload"]["lists"] == {"limit": []}
-
-
-def test_a_types_own_copy_of_its_lists_has_the_limit_list(two):  # noqa: F811
+def test_a_types_own_copy_of_its_lists_has_the_limit_list(two, monkeypatch):  # noqa: F811
+    kept_by_schemes(two[0], monkeypatch)
     h = two[0]
     limit_list(h, "spaces", CONTROL)
     row_ = h.propose_own_access(M(h, "rana"), "SpacePicture")
@@ -259,7 +235,8 @@ def test_what_a_group_was_given_is_said_in_words(two):  # noqa: F811
     assert line == f"{h.role_name(BILLING[0]).capitalize()} may limit {h._class_label('workshop-billing')} records"
 
 
-def test_a_hub_that_opens_again_has_the_list(two):  # noqa: F811
+def test_a_hub_that_opens_again_has_the_list(two, monkeypatch):  # noqa: F811
+    kept_by_schemes(two[0], monkeypatch)
     h = two[0]
     there = quote(h, "sam", two[1], "In the yard")
     limit_list(h, "workshop-billing", BILLING)

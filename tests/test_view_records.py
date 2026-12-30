@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M, dms_org, make_doc, private, remove_module
+from conftest import dms_org, M, make_doc, private, remove_module, say_access, scheme_delete
 from nova import cli, defaults, mcp, query, remarks, view_records
 from nova import views as viewmod
 from nova.db import utcnow
@@ -78,7 +78,7 @@ def as_before(hub, *waiting: dict) -> None:
     db.shipped_records.delete({"_id": {"$regex": f"^{tid}/"}})
     db.type_versions.delete({"type_id": tid})
     db.data_classes.delete({"_id": "views"})
-    hub.authz.delete([t for t in hub.authz.read() if t[0] == "scheme:views"])
+    scheme_delete(hub, [t for t in hub.authz.read() if t[0] == "scheme:views"])
     for k in (hub.VIEWS_CARRIED, hub.SHIPPED_SEEN):
         db.del_setting(k)
     hub._defs_reset()
@@ -290,10 +290,9 @@ def test_views_are_made_on_their_page_and_not_from_start(hub):
 
 def lists(hub, **those) -> None:
     """Two policy owners change who may do what with the views of the whole organization."""
-    now = hub.scheme_lists("views")
+    now = hub.scheme_lists(hub.lists_or_none("View"))
     if those := {a: gs for a, gs in those.items() if gs != now[a]}:
-        asked = hub.propose_access(M(hub, "lee"), ("scheme", "views"), those)
-        hub.approve_policy(M(hub, "kai"), asked["kind"], asked["key"], asked["version"])
+        say_access(hub, "views", those, by="lee", approver="kai")
 
 
 def may_with_views(hub, who) -> dict:
@@ -337,7 +336,7 @@ def test_the_lists_alone_say_who_changes_the_organization_s_views_once_they_name
         got = may_with_views(hub, who)
         assert got == {way: {who in who_may} for way in got}, who
     lists(hub, edit=["yard-hand", "yard-lead"])   # and the lists themselves stay the policy owners' to change
-    assert hub.scheme_lists("views")["edit"] == ["yard-hand", "yard-lead"]
+    assert hub.scheme_lists(hub.lists_or_none("View"))["edit"] == ["yard-hand", "yard-lead"]
 
 
 def test_an_organization_whose_policy_owners_are_named_by_person_begins_with_the_lists_empty(tmp_path, folder):
@@ -352,7 +351,7 @@ def test_an_organization_whose_policy_owners_are_named_by_person_begins_with_the
 
 
 def test_the_lists_of_views_start_with_the_policy_owners_group_and_an_overlay_s_upgrade_leaves_them(hub, folder):
-    assert hub.scheme_lists("views") == {"view": ["everyone"], **{a: ["yard-lead"] for a in ("create", "edit", "delete", "move")}, "limit": []}
+    assert hub.scheme_lists(hub.lists_or_none("View")) == {"view": ["everyone"], **{a: ["yard-lead"] for a in ("create", "edit", "delete", "move")}, "limit": []}
     with pytest.raises(Denied, match="the Yard lead group changes views for the whole organization: the Edit list of the type View says who"):
         hub.update_record(M(hub, "ada"), f"View/{BOARD}", {"name": "Mine"})
     assert hub.db.events.find_one({"action": "access.denied", "actor": "ada", "data.relation": "editor"})["subject"] == "scheme:views"
@@ -362,7 +361,7 @@ def test_the_lists_of_views_start_with_the_policy_owners_group_and_an_overlay_s_
     write(folder / "pack.json", said)
     hub.review_pack(M(hub, "lee"))
     hub.upgrade_pack(M(hub, "kai"))
-    assert hub.scheme_lists("views") == {"view": ["everyone"], "create": ["yard-hand", "yard-lead"], "edit": ["yard-hand"],
+    assert hub.scheme_lists(hub.lists_or_none("View")) == {"view": ["everyone"], "create": ["yard-hand", "yard-lead"], "edit": ["yard-hand"],
                                          "delete": ["yard-lead"], "move": ["yard-lead"], "limit": []}
 
 
@@ -427,10 +426,9 @@ def test_a_draft_of_a_space_s_view_is_shown_to_whoever_may_edit_the_space_whatev
     h.move_record(rana, "View/plans", "released")
     h.move_record(rana, "View/plans", "draft", comment="To add a column")
     h.save_view(rana, json.dumps({**doc, "title": "Better plans"}))
-    asked = h.propose_access(rana, ("scheme", "views"), {"edit": [M(h, "liam")["roles"][0]]})
-    h.approve_policy(M(h, "amara"), asked["kind"], asked["key"], asked["version"])
+    say_access(h, "views", {"edit": [M(h, "liam")["roles"][0]]})
     liam = M(h, "liam")
-    assert h.can(liam, "editor", "scheme:views") and h.view_change_refusal(liam, manual) and not h.can(rana, "editor", "scheme:views")
+    assert h.can(liam, "editor", h.lists_for("View")) and h.view_change_refusal(liam, manual) and not h.can(rana, "editor", h.lists_for("View"))
     for read in (lambda who: h.read_record(who, "View/plans"), lambda who: next(r for r in h.search_records(who, "View", as_seen=True) if r["id"] == "plans")):
         assert [read(who)["name"] for who in (rana, liam)] == ["Better plans", "Plans"]
     assert [h.revising_refs(who, "View") for who in (rana, liam)] == [["View/plans"], []]

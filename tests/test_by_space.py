@@ -7,7 +7,7 @@ import re
 import pytest
 
 import specs
-from conftest import M
+from conftest import M, say_line
 from dmstree import doc, folder, in_force, link, ref, release_document, revise_document
 from nova import acting, actions, approved, export, importer, mcp, schema, store, views
 from nova import permission_lines as lines
@@ -183,9 +183,7 @@ def test_the_views_of_a_space_are_for_who_sees_the_space_by_its_own_lists(places
     for of in (yard, attic):
         assert h.create_record(rana, "View", {"name": "What there is", "space": link(of), "widgets": [{"title": "Documents", "kind": "table", "type": "Document", "columns": ["title"]}]})
     assert views_of(h, "sam") == views_of(h, "rana") == {yard, attic} and views_of(h, "jo") == {yard}
-    who = f"scheme:{h.lists_or_none('Space')}"
-    with h._definitions_change():   # and the other way round: only the attic's own lets everybody see it
-        h.authz.delete([(who, "viewer", "group:everyone#member")])
+    say_line(h, "Space", view=[g for g in line["view"] if g != "everyone"])   # and the other way round: only one of their own lets everybody see
     specification(h, "Open", Space={**line, "view": ["everyone"]})
     loft = space(h, "The loft", f"{lines.TYPE}/open")
     assert h.create_record(rana, "View", {"name": "What there is", "space": link(loft), "widgets": [{"title": "Documents", "kind": "table", "type": "Document", "columns": ["title"]}]})
@@ -291,7 +289,7 @@ def test_a_record_in_no_space_goes_by_standard(two):
     tally = no_space(h)
     specification(h, "All", Tally=all_of(DESK), Chit=all_of(DESK))
     for t, r in (("Tally", tally), ("Chit", ref(h.create_record(M(h, "sam"), "Chit", {"title": "On the tally", "owned_by": link(tally)})))):
-        assert h.lists_for(t, r) == "scheme:workshop-billing" and h.may(M(h, "rana"), "view", r) and not h.may(M(h, "jo"), "view", r), t
+        assert h.lists_for(t, r).startswith(f"scheme:{lines.TYPE}/standard/") and h.may(M(h, "rana"), "view", r) and not h.may(M(h, "jo"), "view", r), t
     space(h, "The attic", f"{lines.TYPE}/all")
     assert not h.may_read(M(h, "jo"), "Tally") and h.may_read(M(h, "jo"), "Chit")   # what a space follows says nothing of a type that is kept in none
 
@@ -542,6 +540,7 @@ def test_a_space_is_made_and_opened_also_while_standard_cannot_be_made(places, m
     real, now = lines.standard, {(m["id"], a): bool(h.may(m, a, at["space"])) for m in h.members("person") for a in ACTIONS}
     for coll, which in (("records", {"type": lines.TYPE}), ("record_versions", {"type": lines.TYPE}), ("links", {"from_ref": lines.STANDARD})):
         assert h.db[coll].delete(which)
+    h.db.data_classes.update({"_id": lines.SCHEME}, {"$set": {"written": False}})
     h._defs_reset()
     monkeypatch.setattr(lines, "standard", lambda x: [line for line in real(x) if "Quote" not in line["types"]])
     h.keep_groups()

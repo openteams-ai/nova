@@ -15,7 +15,7 @@ import pytest
 
 import station
 from chrome_helper import chrome_tab
-from conftest import private, snapshot_hub
+from conftest import kept_by_schemes, private, say_access, snapshot_hub
 from nova import cli
 from nova.hub import Denied, Hub, member_ref
 from nova.web.server import App, make_handler
@@ -140,8 +140,7 @@ def content(html: str) -> str:
 
 
 def lists(hub, scheme: str, **groups) -> None:
-    row = hub.propose_access(hub.member("maya"), ("scheme", scheme), groups)
-    hub.approve_policy(hub.member("omar"), "access", row["key"], row["version"])
+    say_access(hub, scheme, groups, by="maya", approver="omar")
 
 
 def test_whoever_may_make_a_space_sees_the_button_and_what_one_is_for_in_the_content(org):
@@ -182,7 +181,8 @@ def test_the_only_person_who_manages_members_is_told_how_someone_else_can_put_th
     assert f"{WHO} To be put in the group, ask a member admin.</p>" in content(page(hub, "noor"))
 
 
-def test_a_create_list_that_names_no_group_is_said_with_where_it_is_changed(org):
+def test_a_create_list_that_names_no_group_is_said_with_where_it_is_changed(org, monkeypatch):
+    kept_by_schemes(org, monkeypatch)
     lists(org, "spaces", create=[])
     nobody = "<p>Nobody may make a space yet: no group is on the list of who may. A policy owner changes the access lists in "
     for who in ("noor", "cara"):

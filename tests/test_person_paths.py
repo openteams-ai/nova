@@ -6,7 +6,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from conftest import M, notices_told
+from conftest import M, notices_told, scheme_delete
 from gates_yard import FIELDS, a_task, a_yard, job_flow, job_type
 from test_gates_asked import do, facts, stored, to_checking, use
 
@@ -439,7 +439,7 @@ def a_yard_job(hub):
 @pytest.mark.parametrize("why", ["the reporter has no manager", "the reporter's manager is switched off"])
 def test_a_step_for_nobody_is_not_left_waiting_unseen(hub, why):
     for g in ("yard-lead", "shipwright", "dock-office", "online-desk"):   # no group takes the way out: it is one person's own work
-        hub.authz.delete([("scheme:yardwork", "mover", f"group:{g}#member")])
+        scheme_delete(hub, [("scheme:yardwork", "mover", f"group:{g}#member")])
     use(hub, alone())
     if "no manager" in why:
         reports_to(hub, "mel", None)

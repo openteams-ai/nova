@@ -13,7 +13,7 @@ from bson import json_util
 import defs
 
 import station
-from conftest import M, may_sponsor, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, dms_org, visit_run, a_document_space, remove_module, notices_told
+from conftest import a_document_space, claim_run, dms_org, item_for, M, may_sponsor, notices_told, quiet, remove_module, run_of, run_on, scheme_write, set_access, visit_run, workshop_overlay
 from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -2851,7 +2851,7 @@ def test_work_under_way_follows_a_record_to_its_new_ref_and_finished_work_keeps_
     office = _office_alone(tmp_path)
     firm = Hub(None, pack=str(office))
     firm.install(str(office))
-    firm.authz.write([("scheme:messages", "viewer", member_ref("lee"))])  # the firm names no message class
+    scheme_write(firm, [("scheme:messages", "viewer", member_ref("lee"))])  # the firm names no message class
     lee, kim = M(firm, "lee"), M(firm, "kim")
     old, new = (f"Client/{firm.create_record(kim, 'Client', {'name': [{'text': name}]})['id']}"
                 for name in ("Avery Boudreau", "Avery Boudreau-Roy"))  # one client, filed twice
@@ -3227,7 +3227,7 @@ def test_a_reviewed_pack_change_to_a_screen_is_in_force_with_it(tmp_path, monkey
     Hub(state, pack=str(copy)).install(str(copy))
     pt.write_text(pt.read_text() + '\n[[field]]\nname = "email"\nlabel = "Email"\ntype = "string"\n')
     hub = Hub(state)
-    hub.authz.write([("scheme:workshop-service", "viewer", "group:workshop-scheduler#member")])  # held, granted by nothing
+    scheme_write(hub, [("scheme:workshop-service", "viewer", "group:workshop-scheduler#member")])  # held, granted by nothing
     hub.review_pack(M(hub, "rana"))
     out = hub.upgrade_pack(M(hub, "amara"))
     assert "type Supplier" in out["changed"] and out["proposed"] == []
@@ -4228,7 +4228,7 @@ def _critical_page(hub):
 def _connector(hub, mid="pager", channels=("page",), reads=("workshop-service", "correspondence")):
     rana = M(hub, "rana")
     hub.add_member(rana, {"id": mid, "kind": "service", "name": mid.capitalize(), "sponsor": "amara", "roles": []})
-    hub.authz.write([(f"scheme:{c}", "viewer", f"member:{mid}") for c in reads])
+    scheme_write(hub, [(f"scheme:{c}", "viewer", f"member:{mid}") for c in reads])
     for c in channels:
         hub.grant_channel(rana, mid, c)
     return M(hub, mid)
@@ -5911,7 +5911,7 @@ def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(docs):
     from nova.live import Live
     lv = hub._live = Live(hub)
     rana, agent = M(hub, "rana"), M(hub, "scribe-agent")
-    hub.authz.write([("scheme:documents", "viewer", member_ref("scribe-agent"))])
+    scheme_write(hub, [("scheme:documents", "viewer", member_ref("scribe-agent"))])
     att = hub.add_file(rana, "Document", b"Visitors sign in at the desk.", "Visitors.txt", "text/plain")
     rec = make_doc(hub, rana, {"title": "Visitors", "status": "draft", "file": att})
     ref = f"Document/{rec['id']}"
@@ -6874,7 +6874,7 @@ def test_a_search_finds_only_what_the_member_reads(hub):
 
 def test_the_reach_sweep_names_an_agent_whose_sponsor_no_longer_reaches_it(hub):
     assert not hub.sponsors_out_of_reach()
-    hub.authz.write([("scheme:workshop-service", "viewer", "member:portal")])  # widened past jo, its sponsor
+    scheme_write(hub, [("scheme:workshop-service", "viewer", "member:portal")])  # widened past jo, its sponsor
     got = hub.reach_sweep(None, "a test widened a grant")
     assert [x["id"] for x in got["sponsors_out_of_reach"]] == ["portal"]
     assert hub.db.events.find_one({"action": "access.reach_checked"})
@@ -6979,7 +6979,7 @@ def test_a_message_to_an_outside_party_goes_to_its_address_and_carries_its_files
     with pytest.raises(Denied):
         hub.outbox_file(amara, row["id"], letter["blob"])
     # the connector: the address and files, once it reads the message; their bytes only while it sends it
-    hub.authz.write([("scheme:correspondence", "viewer", "member:portal")])
+    scheme_write(hub, [("scheme:correspondence", "viewer", "member:portal")])
     portal = M(hub, "portal")
     hub.grant_channel(M(hub, "rana"), "portal", "fax")
     seen = next(m for m in hub.outbox_pending(portal) if m["id"] == row["id"])
@@ -10089,7 +10089,7 @@ def test_a_started_record_of_a_type_the_member_may_not_read_is_never_named_or_li
     from tests.test_workshop_records import _flagged_review
     rana = M(hub, "rana")
     hub.add_member(rana, {"id": "locum", "name": "Dr. Locum", "roles": []})
-    hub.authz.write([("scheme:workshop-service", "viewer", "member:locum")])
+    scheme_write(hub, [("scheme:workshop-service", "viewer", "member:locum")])
     locum = M(hub, "locum")
     assert hub.may_read(locum, "Reading") and not hub.may_read(locum, "Visit")
     _, ref = _flagged_review(hub, "book-visit")

@@ -220,6 +220,15 @@ class PermissionsMixin:
         of lists and not of a record; None for a type this organization does not know."""
         return self.lists_for(rtype, where).partition(":")[2] if self.record_type_for_reading(rtype) is not None else None
 
+    def context_class(self, rtype: str) -> str | None:
+        """The access class a record of the type goes by where one is named: in a step's ``record:<class>``, and in a notice of what is
+        withheld. Its scheme, where a line of Standard is what holds for it in no space; else the id of what does (:meth:`lists_or_none`)."""
+        held = self.lists_or_none(rtype)
+        if held is None or held == permission_lines.NOBODY.partition(":")[2] \
+                or permission_lines.usual_for(self, self.record_type_for_reading(rtype).id) != permission_lines.STANDARD:
+            return held
+        return self.class_of(rtype)
+
     # ------------------------------------------------------------------ of an access class: words that were taken from a record
     def reads_class(self, member: dict, cls: str, where=None, reach=None, *, under: str | None = None) -> bool:
         """Whether the member may read words kept in the access class ``cls`` that were taken from the record ``where``, or from what is

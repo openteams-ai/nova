@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from conftest import M, quiet
+from conftest import M, quiet, scheme_write
 from nova import sources, web_access
 from nova.agents.runner import AgentRunner, HttpClient, LocalClient, Reads, fit_reads, given_to_answer
 from nova.models import ModelError, ModelGateway
@@ -32,7 +32,7 @@ def asked(hub, ref, text=f"@{AGENT} where is the gate code kept?"):
 @pytest.fixture
 def ask(doc):
     hub, ref, att = doc
-    hub.authz.write([("scheme:documents", "viewer", f"member:{AGENT}")])
+    scheme_write(hub, [("scheme:documents", "viewer", f"member:{AGENT}")])
     hub.update_record(M(hub, "rana"), ref, {"file": hub.add_file(
         M(hub, "rana"), "Document", _odt(TEXT, LATE), "Visitors.odt", "application/vnd.oasis.opendocument.text")})
     return hub, ref, asked(hub, ref)

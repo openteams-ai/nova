@@ -8,7 +8,7 @@ import zipfile
 
 import pytest
 
-from conftest import M
+from conftest import M, scheme_write
 from dmslib import collabora as cool, opened
 from nova.hub import member_ref
 
@@ -49,7 +49,7 @@ def _reply(words="And the badges?", ids=(), name="b", parent="a", author="Jo", d
 @pytest.fixture
 def wopi_docs(docs):
     hub, ref, blob = docs
-    hub.authz.write([("scheme:documents", "viewer", member_ref(AGENT))])
+    scheme_write(hub, [("scheme:documents", "viewer", member_ref(AGENT))])
     return hub, ref, blob, opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import notices_told
+from conftest import kept_by_schemes, notices_told
 from nova import remarks
 from nova.pack import parse_skill
 from nova.workflows import DefinitionError
@@ -262,9 +262,10 @@ def test_a_declined_change_is_not_built_on(yard):  # noqa: F811
 
 
 # ---------------------------------------------------------------------------------------------- who issued the way in
-def test_whoever_gave_a_policy_owner_a_code_does_not_approve_that_owners_proposals(yard):  # noqa: F811
+def test_whoever_gave_a_policy_owner_a_code_does_not_approve_that_owners_proposals(yard, monkeypatch):  # noqa: F811
     from nova.hub import Denied
     hub, _ = yard
+    kept_by_schemes(hub, monkeypatch)   # (a change of an access list, as a third kind of proposal)
     una, finn = hub.member("una"), hub.member("finn")
     link = hub.propose("type", una, _add_link(_app(hub), "Photo of the hull")[0], "a link")["version"]
     lists = hub.propose_access(una, ("scheme", "yardwork"), {"edit": ["yard-lead"]}, "a tighter edit list")

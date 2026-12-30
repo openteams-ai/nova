@@ -27,7 +27,7 @@ def hub(tmp_path_factory, monkeypatch):
 def specification(h, name: str, **types) -> str:
     """One in force beside Standard that says what Standard does, but for these types: only of what a space keeps, so that a person may write it."""
     may = lines.nameable(h)
-    said = [{**{k: v for k, v in x.items() if k != "lists"}, "types": [t for t in x["types"] if t in may and t not in types]} for x in lines.in_force(h, lines.STANDARD)]
+    said = [{**{k: v for k, v in x.items() if k not in ("lists", "from")}, "types": [t for t in x["types"] if t in may and t not in types]} for x in lines.in_force(h, lines.STANDARD)]
     r, = approved.put(h, [(lines.TYPE, name.lower().replace(" ", "-"), {"name": name, "lines": [x for x in said if x["types"]] + _lines(types)})])
     with h._definitions_change():   # (as an approval of one ends)
         pass
@@ -202,15 +202,11 @@ def test_a_new_version_that_takes_a_group_off_sends_the_work_on_in_the_spaces_th
     go(hub, "una", sign, "finish")
 
 
-def test_a_list_that_is_changed_on_a_type_s_access_tab_is_a_new_version_of_standard(hub):
+def test_a_new_version_of_standard_sends_the_work_on_in_the_spaces_that_follow_it(hub):
     spec, home, other = specification(hub, "Yard work", Task=dict(EVERY)), space(hub, "Website"), space(hub, "Winter storage")
     follow(hub, other, spec)
     sign, there = begun(hub, home, "Paint the sign"), begun(hub, other, "Stack the masts")
-    hub.propose_access(M(hub, "finn"), ("scheme", "tasks"), {"edit": LEAD, "move": LEAD})
-    card = _get(hub, "una", "/records/PermissionSpecification/standard")
-    assert "1 piece of open work goes to others: whoever has it could not finish it, or not open it, any more." in card
-    row, = hub.policy_waiting("access")
-    hub.approve_policy(M(hub, "una"), "access", row["key"], row["version"])
+    again(hub, lines.STANDARD, Task={**EVERY, "edit": LEAD, "move": LEAD})
     assert (holder(hub, sign), work(hub, sign)["role"], holder(hub, there)) == (None, "yard-lead", "bo")
     assert [t for t, _ in told(hub, "bo")] == [f"Others do the work on {key(hub, sign)} now."]
 

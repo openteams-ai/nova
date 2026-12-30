@@ -5,7 +5,7 @@ organization (una and finn own policy; bo and mel do not)."""
 import html
 import re
 
-from conftest import M, dms_org, private
+from conftest import dms_org, M, private, scheme_delete
 from dmstree import doc, folder, ref
 from test_access_tabs import _app, _get
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
@@ -69,7 +69,7 @@ def _none(page: str, typed: str) -> str:
 def test_a_type_a_policy_owner_may_not_view_is_looked_up_as_what_is_not_there(yard):  # noqa: F811
     hub, ids = yard
     app = _app(hub)
-    hub.authz.delete([t for t in hub.authz.read(obj="scheme:yardwork") if "yard-lead" in t[2]])
+    scheme_delete(hub, [t for t in hub.authz.read(obj="scheme:yardwork") if "yard-lead" in t[2]])
     una = M(hub, "una")
     assert not hub.allowed(una, "view", ("type", "Job")) and hub.is_policy_owner(una)
     nothing = _none(_ask(hub, "una", "Polish the binnacle", app)[1], "Polish the binnacle")
@@ -79,7 +79,7 @@ def test_a_type_a_policy_owner_may_not_view_is_looked_up_as_what_is_not_there(ya
     code, page = _ask(hub, "una", f"Job/{ids['Job']}", app)     # by its address the report runs, as it did; it names nothing
     assert code == 200 and "Download CSV" in page and "bilge pump" not in page and ids["key"] not in page
     assert "Ida Rafuse" in _ask(hub, "una", "", app)[1]         # whom the box suggests: a holder they may open
-    hub.authz.delete([t for t in hub.authz.read(obj="scheme:berths") if "yard-lead" in t[2]])
+    scheme_delete(hub, [t for t in hub.authz.read(obj="scheme:berths") if "yard-lead" in t[2]])
     assert "Ida Rafuse" not in _ask(hub, "una", "", app)[1]
 
 

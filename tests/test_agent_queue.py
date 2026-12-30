@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import M, dms_org, item_for, make_doc
+from conftest import dms_org, item_for, M, make_doc, scheme_write
 from nova import clock
 from nova.hub import member_ref
 from nova.live import Live
@@ -82,7 +82,7 @@ def questions(hub):
     dms_org(hub)
     rana = M(hub, "rana")
     at = "Document/" + make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft"})["id"]
-    hub.authz.write([("scheme:documents", "viewer", member_ref("scribe-agent"))])
+    scheme_write(hub, [("scheme:documents", "viewer", member_ref("scribe-agent"))])
     hub._live = Live(hub)
     for said in ("@scribe-agent who signs visitors in?", "@scribe-agent and who signs them out?"):
         hub._live.comment(rana, at, said)

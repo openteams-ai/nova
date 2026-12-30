@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import access_records
-from conftest import M, private
+from conftest import add_to_list, M, private
 from dmstree import doc, folder, link, ref
 from nova import acting
 from nova.hub import Denied, NotFound
@@ -48,10 +48,7 @@ def office(h) -> str:
 
 def limiting(h, rtype: str, groups: list[str]) -> None:
     """Put these groups on the Limit list that Standard has for a type."""
-    lists = h.lists_for(rtype)
-    h.authz.write([(lists, "limiter", f"group:{g}#member") for g in groups])
-    with h._definitions_change():
-        pass
+    add_to_list(h, rtype, "limit", *groups)
 
 
 def questions(h) -> list[dict]:
@@ -148,7 +145,7 @@ def test_a_comment_with_a_list_of_its_own_and_who_makes_a_space(places, server):
 
 
 def test_who_may_say_who_may_do_what_is_no_list_of_groups(places, server):  # noqa: F811
-    """A permission specification itself: policy owners write it, whoever manages members reads it, and Standard is Nova's to write."""
+    """A permission specification itself, Standard as any other: policy owners write it and whoever manages members reads it."""
     h, _ = places
     desk = specification(h, "Desk", Quote=all_of(DESK))
     said, may = asked(h, server, "rana", desk, "liam"), asked(h, server, "rana", desk, "rana")
@@ -158,8 +155,7 @@ def test_who_may_say_who_may_do_what_is_no_list_of_groups(places, server):  # no
     assert row(may, "edit").endswith("and Rana Haddad is one of them.") and "nobody may" not in said and "propose another list" not in said
     assert row(may, "limit") == "no It is part of how the organization works, which nobody limits."
     standard = asked(h, server, "rana", STANDARD, "rana")
-    for act in ("edit", "move", "delete"):
-        assert row(standard, act).startswith("no Nova keeps it in step with the access lists"), row(standard, act)
+    assert row(standard, "edit").startswith("yes Only policy owners may edit") and row(standard, "delete").startswith("no"), row(standard, "delete")
 
 
 def test_a_private_space_an_account_that_is_off_and_a_type_with_nobody_on_its_list(places, server):  # noqa: F811

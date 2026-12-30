@@ -7,7 +7,7 @@ import pathlib
 
 import pytest
 
-from conftest import M
+from conftest import M, scheme_delete, scheme_write
 from dmslib import collabora as cool, filecomments
 from nova import filetext
 from nova.hub import Denied, HubError
@@ -36,7 +36,7 @@ def _agent_comments(hub, ref):
 def ready(wopi_docs):
     hub, ref, blob, w = wopi_docs
     hub.editor = w
-    hub.authz.write([("scheme:documents", "editor", f"member:{AGENT}")])
+    scheme_write(hub, [("scheme:documents", "editor", f"member:{AGENT}")])
     yield hub, ref, blob, w
     del hub.editor
 
@@ -110,7 +110,7 @@ def test_the_agents_answer_is_written_into_the_comment_thread_when_the_file_is_c
 def test_one_agents_written_reply_is_not_sent_to_the_other_agent_in_the_thread_when_the_file_is_saved_again(ready):
     other = "billing-agent"
     hub, ref, blob, w = ready
-    hub.authz.write([("scheme:documents", "viewer", f"member:{other}")])
+    scheme_write(hub, [("scheme:documents", "viewer", f"member:{other}")])
     after = _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT, other)))
     row = hub.db.mentions.find_one({"member": AGENT})
     assert len(_notices(hub, AGENT)) == 1 and len(_notices(hub, other)) == 1       # both are in the thread, each told once
@@ -156,7 +156,7 @@ def test_a_held_answer_is_written_before_a_move_too(ready):
 def test_an_agent_that_may_not_change_the_file_gets_the_answer_on_the_record_page_with_the_reason(ready):
     hub, ref, blob, w = ready
     row, after = _mention(hub, ref, w, blob)
-    hub.authz.delete([("scheme:documents", "editor", f"member:{AGENT}")])  # the agent may read it, not change it
+    scheme_delete(hub, [("scheme:documents", "editor", f"member:{AGENT}")])  # the agent may read it, not change it
     got = mentions_of(hub).reply(M(hub, AGENT), row["id"], REPLY)
     assert "in_file" not in got or got.get("in_file") is not True
     assert [c for c in _agent_comments(hub, ref)[0] if c["text"] == REPLY] == []
@@ -195,7 +195,7 @@ def test_a_locked_record_takes_no_reply_in_its_file(ready):
 def test_an_agent_not_let_edit_the_type_writes_no_reply_in_a_file(ready):
     hub, ref, blob, w = ready
     row, after = _mention(hub, ref, w, blob)
-    hub.authz.delete([("scheme:documents", "editor", f"member:{AGENT}")])
+    scheme_delete(hub, [("scheme:documents", "editor", f"member:{AGENT}")])
     rec = hub.read_record(M(hub, "rana"), ref)
     with pytest.raises(Denied):
         hub.update_record(M(hub, AGENT), ref, {"file": rec["file"]}, _commented="file", _reply=True)
@@ -205,7 +205,7 @@ def test_an_answer_that_can_never_go_into_the_file_is_on_the_record_at_once_thou
     """Held, it would say it goes into the file when the file is closed, which is not so: an agent that may read and not
     change the document, and a workbook or a deck, whose comments hold no reply."""
     hub, ref, blob, w = ready
-    hub.authz.delete([("scheme:documents", "editor", f"member:{AGENT}")])
+    scheme_delete(hub, [("scheme:documents", "editor", f"member:{AGENT}")])
     row, after = _mention(hub, ref, w, blob)
     fid, token = _open(w, hub, ref, after, "rana")
     assert _call(w, "POST", fid, token, b"", override="LOCK", x_wopi_lock="L1")[0] == 200

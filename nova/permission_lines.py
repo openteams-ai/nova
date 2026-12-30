@@ -618,18 +618,21 @@ def new_lines(hub, lines: list[dict], types: dict, lists: dict[str, dict[str, se
     return out
 
 
-def followed_by(lines: list[dict], was: dict, now: dict) -> tuple[list[dict], list[tuple[dict, bool]]]:
+def followed_by(lines: list[dict], was: dict, now: dict, under: dict | None = None) -> tuple[list[dict], list[tuple[dict, bool]]]:
     """``lines`` once the lists of the schemes are ``now`` and no longer ``was``: a line made from a scheme whose lists changed takes them, unless the
-    organization changed the line since, when it stays. Returns the lines, and each line it was about with whether it changed."""
+    organization changed the line since, when it stays. ``under``: what the lists were before under the schemes' names of now, where one was
+    given another's lists with its name (:func:`_keep_written`): a line made from either had not been changed. Returns the lines, and each line
+    it was about with whether it changed."""
     out, about = [], []
     for line in lines:
         sid = line.get("from")
-        a, b = was.get(sid, {}), now.get(sid, {})
-        if not sid or sid == SCHEME or a == b:
+        b = now.get(sid, {})
+        had = [x.get(sid, {}) for x in (was, was if under is None else under)]
+        if not sid or sid == SCHEME or all(a == b for a in had):
             out.append(line)
             continue
         said = [act for act in ACTS if isinstance(line.get(act), list)]
-        takes = all(set(line[act]) == a.get(LINE_RELATIONS[act], set()) for act in said)
+        takes = any(all(set(line[act]) == a.get(LINE_RELATIONS[act], set()) for act in said) for a in had)
         if takes:
             line = {**line, **{act: [*(g for g in line[act] if g in b.get(LINE_RELATIONS[act], set())),
                                      *sorted(b.get(LINE_RELATIONS[act], set()) - set(line[act]))] for act in said}}
@@ -760,7 +763,7 @@ def _keep_written(hub, change: dict | None) -> list[dict]:
         if change is None:
             return lines
         schemes = {**change["schemes"], **{hub.renamed_scheme(sid): got for sid, got in change["schemes"].items()}}
-        lines, found = followed_by(lines, schemes, lists)
+        lines, found = followed_by(lines, schemes, lists, change["schemes"])
         about.extend(found)
         return new_lines(hub, lines, new, lists)
     held = _write(hub, lines_of, CHANGED_IN_PLACE)

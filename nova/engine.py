@@ -7087,13 +7087,13 @@ class Engine:
                 for ref in dict.fromkeys(r for r in (run["record"], about) if r):
                     rtype, rid = ref.split("/", 1)
                     main = hub.records.read(rtype, rid)
-                    if main and hub.lists_or_none(rtype) in given and ref not in seen:
+                    if main and hub.context_class(rtype) in given and ref not in seen:
                         recs.append(main)
                         seen.add(ref)
                 if about and not step.own_record_only:  # the others of that class about them
                     for r in hub.without_gone(hub.records.search(subject=about, limit=None)):
                         ref = f"{r['resourceType']}/{r['id']}"
-                        if hub.lists_or_none(r["resourceType"]) in given and ref not in seen:
+                        if hub.context_class(r["resourceType"]) in given and ref not in seen:
                             recs.append(r)
                             seen.add(ref)
                 from . import keep  # an agent's kept words, written after it read outside ones, are framed for an agent
@@ -7746,7 +7746,7 @@ class Engine:
         rtype = (ref or "").split("/", 1)[0]
         rt = hub.record_type(rtype) if ref else None
         f = rt.field(name) if rt else None
-        if not f or f["type"] != "attachment" or hub.lists_or_none(rtype) not in visibility.step_classes_own(step):
+        if not f or f["type"] != "attachment" or hub.context_class(rtype) not in visibility.step_classes_own(step):
             return None
         rec = hub.face_of(member, hub.records.read(*ref.split("/", 1)) or {})  # a revision in force for one with no part in the draft
         att = schema.first(rec, f["path"])

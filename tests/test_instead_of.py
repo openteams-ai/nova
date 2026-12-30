@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from conftest import M, give_workflow_to, set_access
+from conftest import give_workflow_to, M, say_access, set_access
 from nova import pack as packmod
 from nova import schema
 from nova.hub import Hub, Invalid
@@ -60,9 +60,7 @@ def town(hub, tmp_path, monkeypatch):
     monkeypatch.setattr(packmod, "MODULES_DIR", root)
     write(root, "notice", [NOTICE], [NOTICE_CHANGED, POSTED])
     install(hub, "notice")
-    row = hub.propose_access(M(hub, "rana"), ("scheme", "notices"),
-                             {a: ["everyone"] for a in ("view", "create", "edit", "delete", "move")})
-    hub.approve_policy(M(hub, "amara"), "access", "scheme:notices", row["version"])
+    say_access(hub, "notices", {a: ["everyone"] for a in ("view", "create", "edit", "delete", "move")})
     hub.root = root
     return hub
 

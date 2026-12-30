@@ -10,7 +10,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from chrome_helper import chrome_tab
-from conftest import M, dms_org, item_for, make_doc, quiet, visit_run
+from conftest import dms_org, item_for, M, make_doc, quiet, scheme_write, visit_run
 from nova import clock
 from nova.agents.runner import run_all_local
 from nova.hub import member_ref
@@ -225,7 +225,7 @@ def doc(hub):
     dms_org(hub)
     rana = M(hub, "rana")
     at = "Document/" + make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft"})["id"]
-    hub.authz.write([("scheme:documents", "viewer", member_ref("scribe-agent"))])
+    scheme_write(hub, [("scheme:documents", "viewer", member_ref("scribe-agent"))])
     hub._live = Live(hub)
     hub.note_worker("scribe-agent")
     return hub, at
@@ -317,7 +317,7 @@ def test_a_thread_being_answered_waits_with_its_news_while_a_reply_is_typed_in_i
 @pytest.mark.integration   # a browser
 def test_a_question_asked_in_the_open_file_has_its_mark_once_the_file_is_saved_and_then_follows_the_agent(docs, mock_cool, served, monkeypatch):  # noqa: F811
     hub, at, blob = docs
-    hub.authz.write([("scheme:documents", "viewer", member_ref("scribe-agent"))])
+    scheme_write(hub, [("scheme:documents", "viewer", member_ref("scribe-agent"))])
     hub._live = Live(hub)
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://hub.test")

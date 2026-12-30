@@ -6,7 +6,7 @@ import pytest
 
 import test_by_space as by_space
 from builders.org import build_dms
-from conftest import M, notices_told, snapshot_onto
+from conftest import add_to_list, M, notices_told, snapshot_onto
 from dmstree import doc, folder, in_force, link, ref, release_document, revise_document, space
 from nova import acting, approved, limits, permission_lines, permissions, specifications
 from nova.access_edit import ACTIONS
@@ -27,7 +27,7 @@ BRACT = {**LEAF, "id": "Bract", "label": "Bract", "plural": "Bracts", "key": "BR
 
 def may_limit(h, tid: str, *groups: str) -> None:
     """These groups are on the list of who may limit records of the type."""
-    h.authz.write([(h.lists_for(tid), "limiter", f"group:{g}#member") for g in groups])
+    add_to_list(h, tid, "limit", *groups)
 
 
 def _build(h) -> dict:

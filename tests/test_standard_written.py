@@ -1,6 +1,8 @@
 """Standard is written, not copied (#782, ``nova/permission_lines.py``): its lists are its own, made from the access schemes as they stood, and
 nobody does more, or less, for it. It is changed on its page and approved by a second policy owner; a scheme says nothing of a record type."""
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -281,3 +283,27 @@ def test_an_export_carries_standard_s_lines_and_lists(org, tmp_path, monkeypatch
     path, _ = exported(App(org, dev=True), cookie("rana"), tmp_path)
     other = restore(path, monkeypatch, tmp_path, target())
     assert lines.written(other) and said(other) == held and table(other) == was
+
+
+# ------------------------------------------------------------------------------------------------ every test organization
+def _settled(got: dict) -> dict:
+    """The table, with each sentence of what a group reaches as its parts: in which order they are said follows the names of the lists."""
+    said = r"(?:writes and reads|reads|writes|opens) .*?(?=(?:, | and )(?:writes and reads|reads|writes|opens) |$)"
+    return {k: sorted(re.findall(said, v)) if k[0] == "reach" else v for k, v in got.items()}
+
+ROOT = Path(__file__).parent.parent
+# those that install by themselves: the others are built by their tests on modules those write
+ORGANIZATIONS = [p for p in [*sorted(ROOT.glob("tests/packs/*/pack.json")), *sorted(ROOT.glob("overlays/*/pack.json"))]
+                 if p.parent.name not in ("edit-root", "hook-root", "thin-root")]
+
+
+@pytest.mark.parametrize("pack", [p.parent for p in ORGANIZATIONS], ids=lambda p: p.name)
+def test_each_test_organization_holds_the_same_before_and_after_the_upgrade(tmp_path, monkeypatch, pack):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    h = Hub(tmp_path / "state", pack=str(pack))
+    h.install(str(pack))
+    as_before_782(h)
+    was = table(h)
+    h.keep_groups()
+    assert lines.written(h), h.permissions_not_said()
+    assert _settled(table(h)) == _settled(was)

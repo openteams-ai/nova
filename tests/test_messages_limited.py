@@ -1,6 +1,7 @@
 """Messages to somebody outside the organization follow the limits of the record they are about (#764, ``nova/outbox.py``): one about a limited
 record is held, whether the limit was set before it was written or after, until a person who may open that record sends it, which they can once
 the limit is off, or drops it; and it isn't there for anybody else. The sailing school of tests/packs/sailing-school, invented."""
+from conftest import scheme_write
 import html
 import urllib.parse
 from datetime import timedelta
@@ -27,13 +28,18 @@ class Desk:
     def __init__(self, h):
         self.h, self.ruth, self.ref = h, h.member("ruth"), sailor(h)
         h.add_member(self.ruth, {"id": "post", "kind": "service", "name": "Post", "sponsor": "ruth", "roles": []})
-        h.authz.write([(f"scheme:{c}", "viewer", member_ref(m)) for c in ("sailors", "sail-papers", "sail-requests", h.message_class)
-                       for m in ("ruth", "gus", "nell", "post")])
+        self.reads()
         for c in ("portal", "email", "fax"):
             h.grant_channel(self.ruth, "post", c)
         self.post = h.member("post")
         self.lesson = f"Lesson/{h.create_record(self.ruth, 'Lesson', {'sailor': self.ref, 'stage': 'asked'})['id']}"
         self.run = h.db.runs.find_one({"record": self.lesson})
+
+    def reads(self) -> None:
+        """Each by name, which holds until Standard is next written."""
+        h = self.h
+        scheme_write(h, [(f"scheme:{c}", "viewer", member_ref(m)) for c in ("sailors", "sail-papers", "sail-requests", h.message_class)
+                       for m in ("ruth", "gus", "nell", "post")])
 
     def send(self, to=None, run=None, params=None, each=None, **rendered) -> int:
         """A workflow sends a message: its number. ``params``: what its step says; ``rendered``: what that came to."""
@@ -105,6 +111,7 @@ def quoting_what_its_record_refers_to(d):
     in_force(d.h, school_type("Lesson", {"name": "buddy", "label": "Buddy", "type": "reference", "target": ["Sailor"]}))
     bo = sailor(d.h, "S-200", name="Bo Hart")
     d.h.update_record(d.ruth, d.lesson, {"buddy": bo})
+    d.reads()   # (the type's new version wrote Standard)
     return lambda: d.send(params={"to": "{{run.subject}}", "body": "With {{record.buddy.display}}"}, body="With Bo Hart"), bo
 
 
@@ -261,7 +268,7 @@ def test_no_service_and_nobody_who_does_not_read_its_words_decides(desk):
                 call(h.member(who), n)
     lift(h, desk.lesson)
     h.add_member(desk.ruth, {"id": "scan", "kind": "service", "name": "Scan", "sponsor": "ruth", "roles": []})   # it reads messages, and carries none
-    h.authz.write([(f"scheme:{c}", "viewer", "member:scan") for c in ("sailors", "sail-requests", h.message_class)])
+    scheme_write(h, [(f"scheme:{c}", "viewer", "member:scan") for c in ("sailors", "sail-requests", h.message_class)])
     h.db.outbox.set(n, {"classes": [h.message_class]})
     assert desk.there("scan", n) and h.may_read_message(h.member("scan"), desk.row(n))
     for call in (h.outbox_send_held, h.outbox_drop):

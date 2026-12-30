@@ -6,7 +6,7 @@ key another family has, or a bad one, or a change of the key once records hold t
 import pytest
 
 import defs
-from conftest import M
+from conftest import M, scheme_write
 from nova import pack as packmod, remarks
 from nova.hub import Hub, Invalid
 from test_load_order import installed, make_module, make_root, modules_dir  # noqa: F401  (fixture)
@@ -272,7 +272,7 @@ def test_a_module_s_type_takes_the_next_free_key_where_its_own_is_taken(tmp_path
         h.approve_module_code(kai, "beta")
     beta("1", "Beta")
     h.install_module(lee, "beta")
-    h.authz.write([("scheme:beta-data", rel, "group:alpha-lead#member") for rel in ("viewer", "creator", "editor")])
+    scheme_write(h, [("scheme:beta-data", rel, "group:alpha-lead#member") for rel in ("viewer", "creator", "editor")])
     made = [f"Beta/{h.create_record(lee, 'Beta', {'name': 'First'})['id']}"]
     plan = h.module_plan("beta")
     assert not any(plan[k] for k in ("new", "changed", "kept", "removed")), plan   # what went in is the module's text as it is here

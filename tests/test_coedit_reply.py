@@ -17,7 +17,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import M, make_doc, dms_org
+from conftest import dms_org, M, make_doc, scheme_write
 from dmslib import REPLIED_BY, coedit as ce, collabora as cool, filecomments, opened
 from nova import filetext
 from nova.hub import member_ref
@@ -244,7 +244,7 @@ def ready(docs, mock_cool, monkeypatch):
     """A draft document of rana's, a Wopi with a stand-in socket and its clock, and the agent let change documents (its grant)."""
     monkeypatch.setattr(ce, "time", Clock())
     hub, ref, blob = docs
-    hub.authz.write([("scheme:documents", "editor", member_ref(AGENT))])
+    scheme_write(hub, [("scheme:documents", "editor", member_ref(AGENT))])
     w = opened(hub, cool.Collabora(mock_cool, "http://hub.test"))
     hub.editor = w
     w.reply_transport = Seats(w)

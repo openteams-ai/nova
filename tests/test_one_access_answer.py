@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from conftest import snapshot_hub
+from conftest import own_line, snapshot_hub
 from nova import export, importer, mcp
 from nova import pack as packmod
 from nova import views as viewmod
@@ -56,6 +56,8 @@ def _build(h):
     h.add_member(una, {"id": "kit", "name": "Kit Boudreau", "kind": "person", "roles": ["online-desk"]})
     for doc in (CREW, SPONSOR, QUAY, NAVAL, TASK, SEALED):
         h.approve(finn, "type", doc["id"], h.propose("type", una, json.dumps(doc), "what the quays need")["version"])
+    for kind in ("NavalQuay", "SealedTask"):   # read by whoever reads their scheme, and not by all who read what they are under
+        own_line(h, kind)
 
     def make(t, **data):
         return f"{t}/{h.create_record(una, t, data)['id']}"

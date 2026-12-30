@@ -11,18 +11,25 @@ import shutil
 
 import pytest
 
-from conftest import M, dms_org
+from conftest import dms_org, kept_by_schemes, M
 from nova import pack as packmod
 from nova import remarks
 from nova.access_edit import ACTIONS
 from nova.hub import Denied, Invalid
 from test_access_tabs import _app, _get, _post
-from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
+from test_core_is_neutral import yard as built_yard  # noqa: F401
 from test_pack_policy_edits import _scratch
 from test_rules import _file_of_ellen, _lockbox
 from test_type_hand_over import made, mods, organization, to_two, upgrade  # noqa: F401  (a module that hands its dens over to another)
 
 TYPES = ("Holder", "Vessel", "Survey", "Haulout", "Job")
+
+
+@pytest.fixture
+def yard(built_yard, monkeypatch):  # noqa: F811
+    """The boatyard where a type still goes by its scheme: what is tried here is how a scheme's lists are changed."""
+    kept_by_schemes(built_yard[0], monkeypatch)
+    return built_yard
 
 
 def _propose(hub, who="una", did="Survey"):
@@ -194,7 +201,8 @@ def test_a_kind_goes_along_and_one_whose_work_is_written_about_the_type_above_is
         _propose(hub, did="Refit")
 
 
-def test_what_a_restriction_withholds_it_goes_on_withholding_from_the_copy(hub):
+def test_what_a_restriction_withholds_it_goes_on_withholding_from_the_copy(hub, monkeypatch):
+    kept_by_schemes(hub, monkeypatch)
     ref, liam = _file_of_ellen(hub), M(hub, "liam")
     _lockbox(hub, ref, withhold_classes=["workshop-service"])
     hub.restrictions.reset()
@@ -248,6 +256,7 @@ def test_what_its_approval_would_refuse_is_refused_when_it_is_proposed_and_nothi
 # ------------------------------------------------------------------------------------------ an upgrade
 def test_a_modules_type_is_given_its_own_and_the_modules_next_version_waits_to_be_approved(hub, tmp_path, monkeypatch):
     dms_org(hub)
+    kept_by_schemes(hub, monkeypatch)
     rana, amara = M(hub, "rana"), M(hub, "amara")
     before = _who_may(hub, ("Document", "DocumentFolder"))
     sid = _own(hub, "Document", "rana", "amara")
@@ -276,10 +285,11 @@ def _named(tid, scheme, *fields, **more):
             "field": [{"name": "name", "type": "string", "required": True}, *fields], **more}
 
 
-def test_a_copy_goes_on_following_the_shared_lists_once_a_module_hands_them_over(tmp_path, mods):  # noqa: F811
+def test_a_copy_goes_on_following_the_shared_lists_once_a_module_hands_them_over(tmp_path, mods, monkeypatch):  # noqa: F811
     """The lists ``dens`` are another module's from an upgrade on, as ``rooms``. A locker, a type of the organization's, shared them and
     has a copy: what named ``dens``, before or since, still holds for it."""
     hub, both = organization(tmp_path), ("lee", "kai")
+    kept_by_schemes(hub, monkeypatch)
     of = {"name": "client", "type": "reference", "target": ["Client"], "rel": "subject"}
     for doc in (_named("Client", "papers", extends="Subject"), _named("Locker", "dens", of),
                 {**_named("Dens", "papers"), "key": "DEEP", "label": "Deep place", "plural": "Deep places"},
@@ -316,6 +326,7 @@ def test_a_copy_goes_on_following_the_shared_lists_once_a_module_hands_them_over
 
 def test_an_upgrade_of_the_overlay_leaves_the_copy_and_the_type_that_names_it(tmp_path, monkeypatch):
     hub, edit = _scratch(tmp_path, monkeypatch)
+    kept_by_schemes(hub, monkeypatch)
     sid = _own(hub)
     _lists(hub, sid, view=["dock-office"])
     lists = hub.scheme_lists(sid)

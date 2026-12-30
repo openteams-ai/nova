@@ -5,7 +5,7 @@ nova/access_edit.py). ``/access`` is another page (who looked at a file) and is 
 
 import re
 
-from conftest import M
+from conftest import kept_by_schemes, M
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 
 FORM = {"content-type": "application/x-www-form-urlencoded"}
@@ -91,7 +91,8 @@ def test_by_group_reads_the_lists_and_names_who_is_in_the_group(yard):  # noqa: 
     assert _get(hub, "una", "/settings/access?by=person&id=nobody-here")[0] == 404
 
 
-def test_the_page_follows_a_change_to_the_lists_and_names_everyone_where_the_lists_do(yard):  # noqa: F811
+def test_the_page_follows_a_change_to_the_lists_and_names_everyone_where_the_lists_do(yard, monkeypatch):  # noqa: F811
+    kept_by_schemes(yard[0], monkeypatch)
     hub, _ = yard
     una, finn = M(hub, "una"), M(hub, "finn")
     row = hub.propose_access(una, ("scheme", "berths"), {"view": ["everyone"], "delete": ["yard-lead"]})

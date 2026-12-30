@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from conftest import M, make_doc
+from conftest import M, make_doc, scheme_write
 from dmslib import SCRIPT, collabora as cool, filecomments, opened
 from nova.hub import member_ref
 from nova.web.server import App
@@ -356,7 +356,7 @@ def _threaded(data: bytes, ext: str, who: str) -> bytes:
 @pytest.mark.parametrize("ext", ("ods", "odp"))
 def test_a_reply_in_a_thread_with_an_agent_tells_the_agent_without_an_at(sheets, ext):
     hub, w = sheets
-    hub.authz.write([("scheme:documents", "viewer", member_ref(AGENT))])
+    scheme_write(hub, [("scheme:documents", "viewer", member_ref(AGENT))])
     ref, blob = _record(hub, ext, _fixture(ext))
     data = _threaded(_fixture(ext), ext, "Scribe agent")
     got = filecomments.threads(filecomments.comments_in(data, ext))

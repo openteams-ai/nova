@@ -6,12 +6,19 @@ import urllib.parse
 
 import pytest
 
-from conftest import M
+from conftest import kept_by_schemes, M, say_access
 from nova import pack as packmod
 from nova.hub import Denied, Invalid
-from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
+from test_core_is_neutral import yard as built_yard  # noqa: F401
 
 FORM = {"content-type": "application/x-www-form-urlencoded"}
+
+
+@pytest.fixture
+def yard(built_yard, monkeypatch):  # noqa: F811
+    """The boatyard where a type still goes by its scheme: what is tried here is how a scheme's lists are changed."""
+    kept_by_schemes(built_yard[0], monkeypatch)
+    return built_yard
 
 
 def _as(mid):
@@ -240,8 +247,7 @@ def test_a_workflows_access_tab_lists_start_and_each_exit_and_proposes_a_change(
 def test_a_list_nobody_may_take_is_warned_of_on_the_tab(yard):  # noqa: F811
     hub, _ = yard
     app = _app(hub)
-    row = hub.propose_access(M(hub, "una"), ("scheme", "yardwork"), {"view": ["yard-lead"], "move": [], "delete": []})
-    hub.approve_policy(M(hub, "finn"), "access", "scheme:yardwork", row["version"])
+    say_access(hub, "yardwork", {"view": ["yard-lead"], "move": [], "delete": []}, by="una", approver="finn")
     code, _, page = _get(app, "una", "/define/types/Job/access")
     assert b"Nobody may move Yard job records: its move list names no group." in page.replace(b"&#x27;", b"'")
     assert b"Nobody may delete Yard job records" in page

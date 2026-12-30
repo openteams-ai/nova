@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from live_page import graphs_in
-from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space, notices_told
+from conftest import a_document_space, follow_up_run, item_for, M, make_doc, notices_told, quiet, run_of, scheme_write, visit_run
 from nova import clock
 from nova.agents.runner import AgentRunner, HttpClient, Refused
 from nova import decimals, remarks, schema, screens
@@ -1087,7 +1087,7 @@ def test_a_connector_delivers_the_outbox_over_the_api(hub, server):
     run, msg = _page_message(hub)
     rana = M(hub, "rana")
     hub.add_member(rana, {"id": "pager", "kind": "service", "name": "Pager", "sponsor": "amara", "roles": []})
-    hub.authz.write([("scheme:workshop-service", "viewer", "member:pager"),
+    scheme_write(hub, [("scheme:workshop-service", "viewer", "member:pager"),
                      ("scheme:correspondence", "viewer", "member:pager")])
     pager = token(hub, "pager", by="amara")
     assert call(server, "GET", "/api/outbox", pager)[0] == 403  # no channel yet

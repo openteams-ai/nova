@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 import pytest
 
 from chrome_helper import chrome_tab
-from conftest import M, private
+from conftest import M, private, scheme_write
 from dmstree import ref
 from nova import acting, approved, specifications
 from nova import permission_lines as lines
@@ -78,9 +78,9 @@ def test_policy_owners_write_one_in_person_and_whoever_manages_members_reads_it(
             assert post(h, who, "/settings/permissions", name="Mine", like=lines.STANDARD)[0] == 403 if who in ("sam", "jo") else True
             with pytest.raises(Denied):
                 h.create_record(me, lines.TYPE, {"name": "Mine", "lines": []})
-    h.authz.write([("organization:main", "member_admin", "member:sam"), (f"scheme:{lines.SCHEME}", "editor", "group:workshop-front-desk#member")])
+    scheme_write(h, [("organization:main", "member_admin", "member:sam"), (f"scheme:{lines.SCHEME}", "editor", "group:workshop-front-desk#member")])
     assert h.may(M(h, "sam"), "view", spec) and not h.may(M(h, "sam"), "edit", spec)
-    assert App(h, dev=False).handle("GET", f"{at(lines.STANDARD)}?lists=workshop-billing", _at(h, "sam"), b"")[0] == 403
+    assert App(h, dev=False).handle("GET", f"{at(lines.STANDARD)}?n=0", _at(h, "sam"), b"")[0] == 403
     h.authz.write([("organization:main", "policy_owner", "member:intake-agent")])   # an agent may be given what a policy owner has
     agent = M(h, "intake-agent")
     agent["profile"] = {**(agent.get("profile") or {}), "direct_writes": True}   # and to write by hand
@@ -98,39 +98,6 @@ def test_policy_owners_write_one_in_person_and_whoever_manages_members_reads_it(
         h.create_record({"id": "hub", "kind": "automation", "name": "Nova"}, lines.TYPE, {"name": "By a rule", "lines": []})
     said = {who: specifications.problems(h, h.record_type(lines.TYPE), {"name": "Mine", "lines": []}, member=M(h, who)) for who in ("sam", "rana")}
     assert said["sam"] == ["only a policy owner says who may do what, in person"] != said["rana"]   # and whichever way a write comes, it is looked at once more
-
-
-def test_standard_s_page_and_a_type_s_access_tab_are_two_ways_to_the_same_lists(places):  # noqa: F811
-    h = places[0]
-    page = _get(h, "rana", f"/records/{lines.STANDARD}")
-    said = section(page, "who-may")
-    assert "a change made here is made there too" in said and "Quote" in said and "whoever may view" in said and "Add types" not in said
-    assert "Policy owners and whoever manages members" in said and "is what Create says there, and no other list is asked" in said
-    tab = _get(h, "rana", "/define/types/Quote/access")
-    assert f'href="/records/{lines.STANDARD}"' in tab and "a change made here is made there too" in tab
-    form = _get(h, "rana", f"{at(lines.STANDARD)}?lists=workshop-billing")
-    assert "This list alone says who may" in form and "This list alone says who may" in tab
-    assert "Quote" in form and 'name="edit" value="workshop-billing" checked' in form and 'name="comment"' not in form
-    assert "To say which groups comment, write a permission specification of your own" in said and "that isn't changed here" in form   # the way out
-    assert at(lines.STANDARD) + "?lists=workshop-billing" in page and f"lists={lines.SCHEME}" not in page
-    now, desk = h.scheme_lists("workshop-billing"), ["workshop-billing", *DESK]
-    code, to, _ = post(h, "rana", at(lines.STANDARD), lists="workshop-billing", note="Jo writes them now", **{**now, "edit": desk})
-    assert code == 303 and to.startswith(f"/records/{lines.STANDARD}") and h.scheme_lists("workshop-billing") == now   # it waits
-    for who, where in (("amara", f"/records/{lines.STANDARD}"), ("amara", "/define/types/Quote/access")):   # and is read, and approved, on either
-        assert "Jo writes them now" in (seen := _get(h, who, where)) and "Approve and sign" in seen, where
-    row = h.policy_pending("access", "scheme:workshop-billing")
-    h.approve_policy(M(h, "amara"), "access", "scheme:workshop-billing", row["version"])
-    assert says(h, lines.STANDARD)[line_of(h, lines.STANDARD, "Quote")]["edit"] == sorted(desk) == h.scheme_lists("workshop-billing")["edit"]
-    assert post(h, "amara", at(lines.STANDARD), lists="workshop-billing", **{**now, "edit": desk})[0] == 422   # nothing to propose
-    assert post(h, "sam", at(lines.STANDARD), lists="workshop-billing", **now)[0] == 403
-    with pytest.raises((Denied, Invalid)):
-        h.update_record(M(h, "rana"), lines.STANDARD, {"lines": []})
-    assert says(h, lines.STANDARD) == lines.standard(h)
-    assert not any(h.may(M(h, "rana"), a, x) for a in ("edit", "move", "delete") for x in (lines.STANDARD, h.records.read(*lines.STANDARD.split("/"))))
-    assert not h.those(M(h, "rana"), "move", [h.records.read(*lines.STANDARD.split("/"))]) and h.may(M(h, "rana"), "move", draft(h))
-    moves = lambda p: re.findall(r"<(?:button|a)\b[^>]*>\s*(Change it)\s*<", p)   # noqa: E731
-    assert not moves(page) and "is not edited" not in page   # Nova keeps it: no move leads anywhere
-    assert moves(_get(h, "rana", f"/records/{approve(h, draft(h, name='Our own'))}"))
 
 
 def test_who_writes_them_is_said_as_it_is_and_not_as_a_list_of_groups(places, monkeypatch):  # noqa: F811
@@ -342,7 +309,7 @@ def test_its_pages_fit_a_phone(two):  # noqa: F811
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         for path in (f"/records/{spec}", f"{at(spec)}?n={line_of(h, spec, 'Quote')}", f"/records/{other}", f"/records/{lines.STANDARD}",
-                     f"{at(lines.STANDARD)}?lists=workshop-billing", f"/settings/permissions/of/{yard}"):
+                     f"/settings/permissions/of/{yard}"):
             with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", "rana"), window=(390, 800)) as (_, _, run):
                 assert run("document.querySelector('.who-may, form.stack') !== null && document.documentElement.scrollWidth <= window.innerWidth"), path
     finally:

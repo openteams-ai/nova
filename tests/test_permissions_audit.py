@@ -41,7 +41,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/block_editor.py", "_asked_types"), ("nova/web/block_editor.py", "_asked_type")],
     "the scheme of a field, of a message or of what a step was given, which is no record's: the record is asked about beside it": [
         ("nova/visibility.py", "sees"), ("nova/visibility.py", "hidden_fields"), ("nova/visibility.py", "may_field"),
-        ("nova/web/action_pages.py", "_readable_fields"), ("nova/web/server.py", "_may_open_outbox")],
+        ("nova/web/action_pages.py", "_readable_fields")],
     "who keeps the privacy records, and what a directive withholds from someone: asked of the types it names": [
         ("nova/restrictions.py", "_records_them"), ("nova/restrictions.py", "reaches_withheld")],
     "the access report, and what a hand-over of types holds before and after: what someone may do, type by type": [

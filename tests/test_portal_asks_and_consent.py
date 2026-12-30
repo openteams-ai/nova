@@ -12,7 +12,7 @@ import pytest
 
 import station
 
-from conftest import item_for, snapshot_hub
+from conftest import item_for, scheme_write, snapshot_hub
 from nova import schema
 from nova import visibility
 from nova.hub import Invalid, member_ref
@@ -100,7 +100,7 @@ def test_the_portal_s_ask_files_a_request_with_their_consent_while_its_member_ma
     assert rec["status"] == "new" and school.revision_authors(got["record"]) == {"sail-portal"}
     assert request_run(school, got["record"])["steps"]["read"]["state"] == "active"
     # offered while the portal's member is on its type's Create list, whoever is on Edit
-    lists = lambda relation: [t for t in school.authz.read() if t[:2] == (f"scheme:{school.record_type('LessonRequest').data_class}", relation)]  # noqa: E731
+    lists = lambda relation: [t for t in school.authz.read() if t[:2] == (school.lists_for("LessonRequest"), relation)]  # noqa: E731
     school.authz.delete(lists("editor"))
     assert "lessons" in Portal(school, dev=True).asks()
     school.authz.delete(lists("creator"))
@@ -271,7 +271,7 @@ def test_an_email_refused_at_delivery_shows_on_the_record_linked_to_the_outbox(s
     assert row["status"] == "queued" and school.read_record(gus, ref)["status"] == "contacted"
     school.db.outbox.set(row["id"], {"purpose": "commercial"})   # as one queued before is kept
     # the school names no message class: Gus reads what the message holds, and the outbox
-    school.authz.write([(f"scheme:{c}", "viewer", member_ref("gus")) for c in {*row["classes"], "messages"}])
+    scheme_write(school, [(f"scheme:{c}", "viewer", member_ref("gus")) for c in {*row["classes"], "messages"}])
     gus = school.member("gus")
     app = App(school, dev=False)
     with pytest.raises(Redirect) as went:

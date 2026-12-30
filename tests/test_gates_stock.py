@@ -6,7 +6,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
-from conftest import M
+from conftest import M, scheme_delete
 from gates_yard import FIELDS, a_yard, job_flow, job_type
 from test_gates_asked import KEEPER, by_another, do, facts, other_flow, stored, use
 from test_gates_asked import a_job as job_of
@@ -262,7 +262,7 @@ def test_only_who_may_edit_or_approve_it(hub):
     do(hub, "finn", ref, "finish")
     use(hub, job_flow([{"gate": "may", "may": "edit"}]))
     ref = checking(hub)
-    hub.authz.delete([("scheme:yardwork", "editor", "group:yard-lead#member")])
+    scheme_delete(hub, [("scheme:yardwork", "editor", "group:yard-lead#member")])
     hub._defs_reset()
     assert "only someone who may edit it makes this move" in refused(hub, lambda: do(hub, "una", ref, "pass"), ref, Denied)
 

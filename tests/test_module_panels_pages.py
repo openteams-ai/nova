@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, overlay_on
+from conftest import M, overlay_on, scheme_write
 from nova import connectors as conn
 from nova import definitions
 from nova import pack as packmod
@@ -136,8 +136,8 @@ def test_a_panel_links_to_a_module_page_only_where_the_page_is_there_and_for_who
     assert f'<a href="{PAGE}">Beacon stand-in</a>' in panel
     assert "The beacon is not connected here: its signals come from the Beacon stand-in page." in panel
     marina._create_member(M(marina, "lee"), {"id": "ren", "kind": "person", "name": "Ren Ellis", "roles": []})
-    marina.authz.write([("group:beacon-reader", "member", member_ref("ren")),             # reads beacons and widgets,
-                        ("scheme:widgets", "viewer", member_ref("ren"))])              # changes no widget...
+    scheme_write(marina, [("group:beacon-reader", "member", member_ref("ren")),           # reads beacons and widgets,
+                          ("scheme:widgets", "viewer", member_ref("ren"))])            # changes no widget...
     panel = side_panel(page_of(marina, web, w, "ren"), "Beacon")
     assert panel and PAGE not in panel                                                  # ...so the page is not offered
 

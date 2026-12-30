@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import M, private, tree_org
+from conftest import M, private, scheme_write, tree_org
 from dmstree import doc, folder, in_force, link, package, ref, space
 from nova import acting, mcp
 from nova.hub import Denied
@@ -164,7 +164,7 @@ def test_a_message_to_a_record_does_not_name_it_to_who_may_not_open_it(places, s
     rana = M(hub, "rana")
     for mid, reads in (("faxer", (hub.message_class,)), ("other-faxer", (hub.message_class, "workshop-billing"))):
         hub.add_member(rana, {"id": mid, "kind": "service", "name": mid, "sponsor": "amara", "roles": []})
-        hub.authz.write([(f"scheme:{c}", "viewer", f"member:{mid}") for c in reads])
+        scheme_write(hub, [(f"scheme:{c}", "viewer", f"member:{mid}") for c in reads])
         hub.grant_channel(rana, mid, "fax")
     seen = {mid: next(m for m in hub.outbox_pending(M(hub, mid)) if m["id"] == n) for mid in ("faxer", "other-faxer")}
     assert [(m["recipient"], m["subject"], m["body"]) for m in seen.values()] == [(None, None, None), (kept, f"About {WORDS}", "It is 40 dollars")]

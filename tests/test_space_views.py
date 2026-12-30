@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M, make_doc, off_the_list
+from conftest import kept_by_schemes, M, make_doc, off_the_list, say_access
 from nova import mcp_setup, query, schema
 from nova import views as viewmod
 from nova.hub import Denied, Invalid, NotFound
@@ -103,10 +103,9 @@ def test_a_tab_of_a_space_with_a_limit_is_there_for_whoever_is_on_it_alone(space
 def test_whoever_may_edit_the_space_limits_its_views_whatever_the_lists_say(spaces):  # noqa: F811
     h, manual, _ = spaces
     save(h, "rana", manual)
-    asked = h.propose_access(M(h, "rana"), ("scheme", "views"), {"edit": [M(h, "liam")["roles"][0]]})
-    h.approve_policy(M(h, "amara"), asked["kind"], asked["key"], asked["version"])
+    say_access(h, "views", {"edit": [M(h, "liam")["roles"][0]]})
     rana, liam = M(h, "rana"), M(h, "liam")
-    assert h.can(liam, "editor", "scheme:views") and not h.can(rana, "editor", "scheme:views")
+    assert h.allowed(liam, "edit", ("type", "View")) and not h.allowed(rana, "edit", ("type", "View"))
     assert h.may(rana, "limit", "View/more") and not h.may(liam, "limit", "View/more")
 
 
@@ -188,7 +187,8 @@ def test_two_people_changing_one_at_once_lose_nothing(spaces):  # noqa: F811
     assert code == 409 and "Second" in said and h.view("docs-0").title == "First" and h.view("docs-0").space == manual
 
 
-def test_who_makes_none_for_the_organization_is_asked_for_a_space(spaces):  # noqa: F811
+def test_who_makes_none_for_the_organization_is_asked_for_a_space(spaces, monkeypatch):  # noqa: F811
+    kept_by_schemes(spaces[0], monkeypatch)
     h, manual, hidden = spaces
     h.set_roles(M(h, "rana"), "sam", ["document-controller", "agent-sponsor"])
     app, words = App(h, dev=True), "views for the whole organization: the Create list of the type View says who. You may make one in a space you may edit."

@@ -1109,24 +1109,44 @@ def M(hub, mid):
     return hub.member(mid)
 
 
-def _on_lists(hub, tuples) -> list:
-    """``tuples``, and each of those of a scheme on the lists that hold for the records of its types too (#782: Standard has its own)."""
+def _on_lists(hub, tuples, add: bool) -> None:
+    """``tuples`` put on (``add``) or taken off the lists, and what they say of a scheme said of its types too: a group, in the lines of
+    Standard, which has its own lists (#782); one member by name, on the lists of those lines, until Standard is next written."""
     from nova import permission_lines
-    out = list(tuples)
+    (hub.authz.write if add else hub.authz.delete)(list(tuples))
+    acts = {rel: act for act, rel in permission_lines.LINE_RELATIONS.items() if act != "comment"}
+    said, direct = {}, []
     for obj, rel, sub in tuples:
         kind, _, sid = obj.partition(":")
-        if kind == "scheme":
-            out += [(hub.lists_for(t), rel, sub) for t, rt in hub.record_types().items() if rt.data_class == sid and t != permission_lines.TYPE]
-    return sorted(set(out))
+        if kind != "scheme" or rel not in acts or not permission_lines.written(hub):
+            continue
+        types = [t for t, rt in hub.record_types_for_reading().items() if rt.data_class == sid and t != permission_lines.TYPE]
+        if types and sub.startswith("group:"):
+            said.setdefault((sid, acts[rel]), (types, set()))[1].add(sub[6:].partition("#")[0])
+        else:
+            direct += [(hub.lists_for(t), rel, sub) for t in types]
+    if said:
+        def edit(rows):
+            of = permission_lines.by_type_of(rows)
+            for (sid, act), (types, groups) in said.items():
+                held = [x for t in types if (x := of(hub.record_type_for_reading(t))) is not None]
+                for x in rows:
+                    if x in held or x.get("from") == sid:
+                        had = set(x[act]) if isinstance(x.get(act), list) else set()
+                        x[act] = sorted(had | groups if add else had - groups)
+            return rows
+        _said(hub, lambda rows: edit([dict(x) for x in rows]))
+    if direct:
+        (hub.authz.write if add else hub.authz.delete)(sorted(set(direct)))
 
 
 def scheme_write(hub, tuples) -> None:
     """Who is put on the lists of an access scheme by hand, for its records as for what else is kept in it."""
-    hub.authz.write(_on_lists(hub, tuples))
+    _on_lists(hub, tuples, True)
 
 
 def scheme_delete(hub, tuples) -> None:
-    hub.authz.delete(_on_lists(hub, tuples))
+    _on_lists(hub, tuples, False)
 
 
 def as_before_782(hub) -> None:
@@ -1143,7 +1163,7 @@ def kept_by_schemes(hub, monkeypatch) -> None:
     """The organization as one whose Standard could not be written at the upgrade (#782): a type goes on going by the scheme it names,
     and a scheme's lists are changed as before."""
     from nova import permission_lines
-    monkeypatch.setattr(permission_lines, "_answers_that_differ", lambda h, own: ["Quote"])
+    monkeypatch.setattr(permission_lines, "_answers_that_differ", lambda h, own: ["Quote" if "Quote" in h.record_types() else sorted(h.record_types())[0]])
     as_before_782(hub)
 
 
@@ -1166,6 +1186,17 @@ def say_line(hub, tid: str, **lists) -> None:
         new = {a: v(was.get(a, [])) if callable(v) else v for a, v in lists.items()}
         rest = [{**x, "types": [t for t in x["types"] if t != tid]} for x in rows]
         return [*(x for x in rest if x["types"]), {**was, "types": [tid], **new}]
+    _said(hub, edit)
+
+
+def add_to_list(hub, tid: str, act: str, *groups: str) -> None:
+    """``groups`` are put on ``act`` of the line of Standard that holds for ``tid``, for every type that line names."""
+    from nova import permission_lines
+
+    def edit(rows):
+        was = permission_lines.by_type_of(rows)(hub.record_type_for_reading(tid))
+        had = was.get(act) if isinstance(was.get(act), list) else []
+        return [{**x, act: sorted({*had, *groups})} if x == was else x for x in rows]
     _said(hub, edit)
 
 

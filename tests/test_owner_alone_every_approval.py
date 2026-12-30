@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-from conftest import M, item_for
+from conftest import item_for, kept_by_schemes, M
 from frames_registry import TOKEN, Registry
 from nova import acting, catalog, frames, mcp, policy
 from nova import module_package as mp
@@ -211,12 +211,16 @@ def _story(hub, control, owner="rana", other="amara", waits=True):
 
 
 @pytest.mark.parametrize("control", CONTROLS)
-def test_only_the_owner_approves_alone_what_they_asked_for(hub, control):
+def test_only_the_owner_approves_alone_what_they_asked_for(hub, control, monkeypatch):
+    if control is own_access:
+        kept_by_schemes(hub, monkeypatch)
     _story(hub, control)
 
 
 @pytest.mark.parametrize("control", CONTROLS)
-def test_a_second_policy_owner_never_approves_alone_what_they_asked_for_and_the_owner_does_so_plainly(hub, control):
+def test_a_second_policy_owner_never_approves_alone_what_they_asked_for_and_the_owner_does_so_plainly(hub, control, monkeypatch):
+    if control is own_access:
+        kept_by_schemes(hub, monkeypatch)
     amara, rana = M(hub, "amara"), M(hub, "rana")
     approve, in_force, said = control(hub, "amara")
     for kw in ({}, {"alone": WHY}):

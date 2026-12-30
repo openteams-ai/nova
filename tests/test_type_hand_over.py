@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from conftest import TEST_URI, M, private_to
+from conftest import kept_by_schemes, M, private_to, TEST_URI
 from nova import cli, query, remarks, schema, views
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
@@ -428,9 +428,10 @@ def test_what_the_other_module_brought_beside_it_takes_the_lists_too(tmp_path, m
         h.read_record(M(h, "mia"), kept)
 
 
-def test_a_type_is_left_out_of_the_comparison_only_while_it_is_new_to_everybody(tmp_path, mods):
+def test_a_type_is_left_out_of_the_comparison_only_while_it_is_new_to_everybody(tmp_path, mods, monkeypatch):
     """Not one that is not the module's, one that has a record, or one that somebody may do something with."""
     h = organization(tmp_path)
+    kept_by_schemes(h, monkeypatch)
     fill(h)
     lee, kai = M(h, "lee"), M(h, "kai")
     to_two(mods)
@@ -468,6 +469,7 @@ def test_a_type_is_left_out_of_the_comparison_only_while_it_is_new_to_everybody(
 
 def test_a_type_somebody_could_open_already_is_not_opened_further(tmp_path, mods, monkeypatch):
     h = organization(tmp_path)
+    kept_by_schemes(h, monkeypatch)
     fill(h)
     lee, kai = M(h, "lee"), M(h, "kai")
     to_two(mods)
@@ -494,6 +496,7 @@ def test_a_type_somebody_could_open_already_is_not_opened_further(tmp_path, mods
 
 def test_who_may_limit_goes_along_and_a_change_of_it_stops_the_hand_over(tmp_path, mods, monkeypatch):
     h = organization(tmp_path)
+    kept_by_schemes(h, monkeypatch)
     fill(h)
     lee, kai = M(h, "lee"), M(h, "kai")
     asked = h.propose_access(lee, ("scheme", "dens"), {"limit": ["keepers"]})
@@ -594,10 +597,12 @@ def test_a_failure_part_way_changes_nothing(tmp_path, mods, monkeypatch):
             raise RuntimeError("the machine stopped")
         return real(self, m)
 
-    def lets_in(self, g):
-        moved(self, g)
-        self.authz.write([("scheme:rooms", "editor", "group:staff#member")])
-    for name, broken, says in (("_module_definitions", fails, "the machine stopped"), ("_move_schemes", lets_in, "would change who may do what")):
+    same = Hub._same_as_before
+
+    def lets_in(self, g, before):   # somebody is on a list of the new type by the time who may do what is compared
+        self.authz.write([(self.lists_for("Room"), "editor", "group:staff#member")])
+        return same(self, g, before)
+    for name, broken, says in (("_module_definitions", fails, "the machine stopped"), ("_same_as_before", lets_in, "would change who may do what")):
         held = everything(h)
         assert h.renamed_type("Den") == "Den"
         with monkeypatch.context() as m:
@@ -646,8 +651,9 @@ def test_all_that_waits_is_upgraded_in_the_order_it_builds_on_and_nothing_twice(
     assert [h.module_version(mid) for mid in ("rooms", "files", "tags")] == ["2", "2", "2"] and h.what_waits()["parts"] == []
 
 
-def test_refused_in_words_with_nothing_written(tmp_path, mods):
+def test_refused_in_words_with_nothing_written(tmp_path, mods, monkeypatch):
     h = organization(tmp_path)
+    kept_by_schemes(h, monkeypatch)
     fill(h)
     lee, kai = M(h, "lee"), M(h, "kai")
 
@@ -749,8 +755,9 @@ def test_the_records_the_new_versions_ship_are_made_and_change_nobody_s_reach(tm
         assert h.records.read(*ref.split("/"))["meta"]["versionId"] == "1"
 
 
-def test_one_signed_before_as_the_new_type_stays_signed(tmp_path, mods):
+def test_one_signed_before_as_the_new_type_stays_signed(tmp_path, mods, monkeypatch):
     h = organization(tmp_path)
+    kept_by_schemes(h, monkeypatch)
     refs = fill(h)
     to_two(mods)
     lee, kai = M(h, "lee"), M(h, "kai")

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M
+from conftest import kept_by_schemes, M
 from nova import cli
 from nova.hub import Denied
 from nova.web.server import App
@@ -130,7 +130,8 @@ def test_the_team_page_gives_the_same_reasons_as_the_hub(yard):  # noqa: F811
 
 
 # ---------------------------------------------------------------------------------------------- a refusal names the change
-def test_a_refused_approval_of_an_access_change_names_that_change(yard):  # noqa: F811
+def test_a_refused_approval_of_an_access_change_names_that_change(yard, monkeypatch):  # noqa: F811
+    kept_by_schemes(yard[0], monkeypatch)
     hub, _ = yard
     row = hub.propose_access(M(hub, "una"), ("scheme", "yardwork"), {"delete": ["yard-lead"]})
     with pytest.raises(Denied) as e:
@@ -144,7 +145,8 @@ def test_a_refused_approval_of_an_access_change_names_that_change(yard):  # noqa
 
 
 # ---------------------------------------------------------------------------------------------- approving says so
-def test_approving_a_change_to_who_may_do_what_says_it_is_in_force(yard):  # noqa: F811
+def test_approving_a_change_to_who_may_do_what_says_it_is_in_force(yard, monkeypatch):  # noqa: F811
+    kept_by_schemes(yard[0], monkeypatch)
     hub, _ = yard
     row = hub.propose_access(M(hub, "una"), ("scheme", "yardwork"), {"delete": ["yard-lead"]})
     code, headers, _ = _post(hub, "finn", "/settings/policy/approve",
@@ -155,7 +157,8 @@ def test_approving_a_change_to_who_may_do_what_says_it_is_in_force(yard):  # noq
     assert "Approved and signed" not in _text(_get(hub, "finn", headers["Location"].split("?")[0])[2])   # said once
 
 
-def test_declining_and_withdrawing_say_so_too(yard):  # noqa: F811
+def test_declining_and_withdrawing_say_so_too(yard, monkeypatch):  # noqa: F811
+    kept_by_schemes(yard[0], monkeypatch)
     hub, _ = yard
     row = hub.propose_access(M(hub, "una"), ("scheme", "yardwork"), {"delete": ["yard-lead"]})
     pairs = [("kind", "access"), ("key", "scheme:yardwork"), ("version", str(row["version"]))]

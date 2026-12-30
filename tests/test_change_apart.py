@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from conftest import M
+from conftest import kept_by_schemes, M
 from nova import groups
 from nova.hub import Hub
 from test_check_together import FLOW, LOAN, in_force
@@ -115,6 +115,7 @@ def test_a_list_of_who_may_take_an_exit(hub, other, monkeypatch):
 
 
 def test_a_record_type_s_own_copy_of_the_lists_it_shares(hub, other, monkeypatch):
+    kept_by_schemes(hub, monkeypatch)
     row, lists = hub.propose_own_access(M(hub, "rana"), "Reading"), hub.pack.access
 
     def approve():

@@ -2,7 +2,7 @@
 Amara are policy owners; Sam and Jo are not (all invented)."""
 import pytest
 
-from conftest import M
+from conftest import M, kept_by_schemes, say_access
 from nova import approved, specifications
 from nova import permission_lines as lines
 from nova.access_edit import EVERYONE, LISTS
@@ -16,8 +16,11 @@ from test_permission_pages import approve, at, draft, give, line_of, post, says,
 
 
 def lists_are(h, sid: str, lists: dict) -> None:
-    row = h.propose_access(M(h, "rana"), ("scheme", sid), lists)
-    h.approve_policy(M(h, "amara"), "access", f"scheme:{sid}", row["version"])
+    """``say_access``, refused as the page of Standard refuses it."""
+    said = specifications.says(h, lines.STANDARD)["lines"]
+    if lines.written(h) and (bad := lines.problems(h, {"id": "standard", "lines": [{**x, **lists} if x.get("from") == sid else x for x in said]})):
+        raise Invalid("; ".join(bad), bad)
+    say_access(h, sid, lists)
 
 
 def owners_in(h) -> None:
@@ -38,8 +41,7 @@ def test_whatever_is_taken_from_them_the_policy_owners_are_not_locked_out_of_set
         try:
             lists_are(h, sid, want)
         except Invalid as no:
-            assert "everyone views Setup" in str(no), sid
-            assert sid == h.setup_type().data_class
+            assert "everyone views" in str(no), sid
     owners_in(h)
     spec = draft(h, name="Only spaces")   # and by one that says nothing of what Setup holds, for all that is in no space
     give(h, spec, "Space", view=DESK)   # (one by which nobody opens a space is not taken)
@@ -49,8 +51,12 @@ def test_whatever_is_taken_from_them_the_policy_owners_are_not_locked_out_of_set
     owners_in(h)
 
 
-def test_the_lists_of_setup_keep_everyone_on_view_and_may_have_more(two):  # noqa: F811
+def test_the_lists_of_setup_keep_everyone_on_view_and_may_have_more(two, monkeypatch):  # noqa: F811
     h, scheme = two[0], two[0].setup_type().data_class
+    said = specifications.says(h, lines.STANDARD)["lines"]
+    shut = [{**x, "view": DESK} if x.get("from") == scheme else x for x in said]
+    assert any(why.casefold().startswith("everyone views setup") for why in lines.problems(h, {"id": "standard", "lines": shut}))   # Standard's page
+    kept_by_schemes(h, monkeypatch)   # and the list of the scheme itself, where Standard is not written
     for view in ([], DESK):
         with pytest.raises(Invalid, match="everyone views Setup"):
             h.propose_access(M(h, "rana"), ("scheme", scheme), {"view": view})
@@ -96,17 +102,12 @@ def test_an_earlier_version_is_put_back_into_a_draft_and_counts_once_it_is_appro
     assert specifications.says(h, spec)["lines"] == first
 
 
-def test_of_standard_each_list_that_differs_goes_back_by_a_proposal(two):  # noqa: F811
+def test_an_earlier_version_of_standard_is_put_back_as_any_other_s(two):  # noqa: F811
     h, back = two[0], at(lines.STANDARD).replace("/line", "/earlier")
-    was, n = h.scheme_lists("workshop-billing"), h.record_version(lines.STANDARD)
+    first, n = says(h, lines.STANDARD), h.record_version(lines.STANDARD)
     lists_are(h, "workshop-billing", {"edit": DESK, "view": DESK})
-    now = h.scheme_lists("workshop-billing")
-    assert now != was and f'<option value="{n}">' in _get(h, "rana", f"/records/{lines.STANDARD}")
+    h.move_record(M(h, "rana"), lines.STANDARD, approved.DRAFT)
     assert post(h, "sam", back, version=str(n))[0] == 403
-    assert post(h, "rana", back, version=str(n))[0] == 303
-    waits = h.policy_waiting("access")
-    assert [r["key"] for r in waits] == ["scheme:workshop-billing"] and h.scheme_lists("workshop-billing") == now   # nothing counts yet
-    with pytest.raises(Denied):
-        h.approve_policy(M(h, "rana"), "access", waits[0]["key"], waits[0]["version"])
-    h.approve_policy(M(h, "amara"), "access", waits[0]["key"], waits[0]["version"])
-    assert h.scheme_lists("workshop-billing") == was and says(h, lines.STANDARD)[line_of(h, lines.STANDARD, "Quote")]["edit"] == was["edit"]
+    assert post(h, "rana", back, version=str(n))[0] == 303 and says(h, lines.STANDARD) == first
+    approve(h, lines.STANDARD)
+    assert specifications.says(h, lines.STANDARD)["lines"] == first

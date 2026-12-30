@@ -5,7 +5,7 @@ import re
 import pytest
 
 import specs
-from conftest import M, private
+from conftest import M, private, say_access
 from nova import approved, specifications
 from specs import RECORDS, SCREENS, WORKFLOWS, approve, change, draft, follows, offers, space
 from test_by_space import specification
@@ -60,8 +60,7 @@ def test_what_a_specification_says_is_for_who_may_open_it(yard):
     said = lambda who: section(_get(yard, who, f"/records/{shed}"), "specifications")   # noqa: E731
     assert "Every type on its usual workflow" in said("noor")
     only = {k: ["workshop-manager"] for k in ("view", "create", "edit", "delete", "move")}
-    row = yard.propose_access(M(yard, "rana"), ("scheme", specifications.SCHEME), only)
-    yard.approve_policy(M(yard, "amara"), "access", f"scheme:{specifications.SCHEME}", row["version"])
+    say_access(yard, specifications.SCHEME, only)
     assert "Workflow specification you may not open" in said("noor") and "Every type" not in said("noor")
     assert said("noor").count("Standard") == 1 and "Permission specification:</b> Standard" in said("noor")   # the name of that one alone is for everybody
     assert "Every type on its usual workflow" in said("rana")

@@ -1400,7 +1400,7 @@ class Viewer:
         except Exception:  # noqa: BLE001 - a version that is gone or unreadable: what it said is not shown
             return [""]
         ref = str(ev.get("subject") or "")
-        own = self.hub.lists_or_none(ref.split("/")[0])
+        own = self.hub.context_class(ref.split("/")[0])
         return [*([own] if own and self.hub.closed_type(self.me, ref.split("/")[0]) else ()),
                 *self.missing({c for n, cs in self.held(wf).items() if n[:1] not in ("@", "^") for c in cs}, self.under(ref))]
 
@@ -1715,7 +1715,7 @@ class Viewer:
         elif action in ("record.created", "record.updated"):
             rtype = (ev.get("subject") or "").split("/")[0]
             if rtype and self.hub.closed_type(self.me, rtype):   # (in this one's space: ``_file_withheld``)
-                hidden = [self.hub.lists_or_none(rtype)]
+                hidden = [self.hub.context_class(rtype)]
             elif rtype and data.get("changed"):  # a change to a field they may not read is not theirs to know of
                 gone = self._hidden_keys(rtype)
                 if gone and set(data["changed"]) & gone:
@@ -1725,7 +1725,7 @@ class Viewer:
             # why a call was refused is in words that may name a record: told to whoever made it, and to a policy owner from whom no limit keeps any
             return {**ev, "data": {**{k: data[k] for k in ("how", "server", "tool") if k in data}, "hidden": "why is told to whoever made the call"}}
         elif action == "file.added":  # a file's name is its hash: only those who read what it was added for see it
-            dc = self.hub.lists_or_none(data.get("type") or "")
+            dc = self.hub.context_class(data.get("type") or "")
             if ev.get("actor") != self.me.get("id") and (dc is None or self.hub.closed_type(self.me, data["type"])):
                 return {**ev, "subject": "file", "data": {"hidden": f"content needs access to: {dc or 'its records'}"}}
         elif action == "booking.overbooked" and data.get("classes"):  # why it was booked over another: its field's class

@@ -5,7 +5,7 @@ import json
 import pytest
 
 import specs
-from conftest import M
+from conftest import M, say_access
 from nova import specifications
 from nova.hub import Invalid
 from nova.web.server import App
@@ -26,8 +26,7 @@ TOLD = [("rana", True), ("intake-agent", True), ("amara", False), ("scribe-agent
 def close(hub) -> None:
     """Who may open a specification is kept to its readers."""
     lists = {"view": READERS, **{k: READERS[:1] for k in ("create", "edit", "delete", "move")}}
-    row = hub.propose_access(M(hub, "rana"), ("scheme", specifications.SCHEME), lists)
-    hub.approve_policy(M(hub, "amara"), "access", f"scheme:{specifications.SCHEME}", row["version"])
+    say_access(hub, specifications.SCHEME, lists)
 
 
 @pytest.fixture

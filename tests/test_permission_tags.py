@@ -36,7 +36,7 @@ def version(h, spec: str):
 
 def tags(page: str, t: str, act: str) -> str:
     """What stands beside ``act`` on the line about the type."""
-    line = next(x for x in re.findall(r'<li class="spec-may">.*?</dl>', page, re.S) if t in re.search(r"<h3>(.*?)</h3>", x).group(1))
+    line = next(x for x in re.findall(r'<li class="spec-may"[^>]*>.*?</dl>', page, re.S) if t in re.search(r"<h3>(.*?)</h3>", x).group(1))
     return re.search(rf"<dt>{act}</dt><dd>(.*?)</dd>", line, re.S).group(1)
 
 
@@ -85,31 +85,3 @@ def test_a_group_the_reader_may_not_open_is_counted_not_named_and_stays(h, monke
     assert json.dumps(says(h, spec)) == before
     send(h, "rana", at(spec), {**browser_form(h, "rana", f"{at(spec)}?n=0"), "view": []})
     assert says(h, spec)[0]["view"] == [BILLING]
-
-
-def test_standard_s_own_dialog_keeps_a_group_the_reader_may_not_open(h, monkeypatch):
-    monkeypatch.setattr(App, "_shut_group", lambda self, me, gid: gid == BILLING)
-    now = h.scheme_lists(BILLING)
-    form = browser_form(h, "rana", f"{at(lines.STANDARD)}?lists={BILLING}")
-    assert BILLING in now["edit"] and BILLING not in form.get("edit", [])
-    send(h, "rana", at(lines.STANDARD), {**form, "delete": DESK, "note": "The front desk deletes them"})
-    row = h.policy_pending("access", f"scheme:{BILLING}")
-    h.approve_policy(h.member("amara"), "access", f"scheme:{BILLING}", row["version"])
-    then = h.scheme_lists(BILLING)
-    assert then["edit"] == now["edit"] and set(then["delete"]) == {*DESK, *({BILLING} & set(now["delete"]))}
-
-
-def test_what_differs_from_standard_is_marked_and_what_comes_to_the_same_is_not(h):
-    spec = draft(h)
-    assert "Differs from Standard" not in section(_get(h, "rana", f"/records/{spec}"), "who-may")
-    n = line_of(h, spec, "Quote")
-    send(h, "rana", at(spec), {**browser_form(h, "rana", f"{at(spec)}?n={n}"), "delete": DESK})
-    page = _get(h, "rana", f"/records/{spec}")
-    assert "Differs from Standard" in tags(page, "Quote", "Delete") and "Differs" not in tags(page, "Quote", "Create") + tags(page, "Quote", "Limit")
-    assert "and whoever is on another list Differs from Standard" in words(tags(page, "Quote", "View"))   # (whoever may delete one may view it)
-    assert "Differs" not in section(_get(h, "rana", f"/records/{lines.STANDARD}"), "who-may")
-
-
-def test_who_only_reads_it_sees_the_tags_and_no_way_to_change_them(h):
-    page = _get(h, "rana", f"/records/{approve(h, draft(h, name='In force'))}")
-    assert '<ul class="spec-tags"><li><a class=chip ' in page and "/line?n=" not in page and "Add types" not in section(page, "who-may")

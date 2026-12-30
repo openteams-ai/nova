@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, quiet
+from conftest import M, quiet, scheme_delete
 from nova import authz
 from nova import pack as packmod
 from nova import permission_lines, schema, setup_space, specifications
@@ -408,7 +408,7 @@ def test_a_move_into_a_gone_state_is_for_the_delete_list_alone_and_says_why(tmp_
     hub.move_record(dee, ref, "set-aside", comment="Written twice")
     assert hub.records.read("Logbook", rec["id"])["state"] == "set-aside"
     # a member on the delete list who may not move records may put one aside, and nothing else
-    hub.authz.delete([("scheme:logbooks", "mover", "group:can-delete#member")])
+    scheme_delete(hub, [("scheme:logbooks", "mover", "group:can-delete#member")])
     rec2 = hub.create_record(ann, "Logbook", {"note": "More tides", "state": "open"})
     raw2 = hub.records.read("Logbook", rec2["id"])
     ref2 = f"Logbook/{rec2['id']}"

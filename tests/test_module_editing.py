@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M, give_workflow_to, item_for, overlay_on, quiet, remove_module
+from conftest import give_workflow_to, item_for, M, overlay_on, quiet, remove_module, say_line
 from nova import cli, engine, hooks
 from nova import pack as packmod
 from nova.agents.runner import AgentRunner, LocalClient
@@ -355,9 +355,8 @@ def test_a_record_is_made_from_a_blank_of_the_entrys_and_opens_where_it_says(qua
 
 def test_who_makes_one_from_a_blank_and_may_not_change_it_lands_on_its_page(quay):
     """Making it is the Create list's; the editor is for whoever is on Edit."""
-    editors = [t for t in quay.authz.read() if t[0] == f"scheme:{quay.record_type('Sheet').data_class}" and t[1] == "editor"]
-    assert editors and quay.may_write(M(quay, "lee"), "Sheet")
-    quay.authz.delete(editors)
+    assert quay.may_write(M(quay, "lee"), "Sheet")
+    say_line(quay, "Sheet", edit=[])
     assert quay.may_create(M(quay, "lee"), "Sheet") and not quay.may_write(M(quay, "lee"), "Sheet")
     code, headers, _ = _page(App(quay, dev=True), "/records/Sheet", "lee", "POST", b"name=Rota&status=open&_blank_file=nvy")
     [rec] = quay.records.search("Sheet", limit=None)

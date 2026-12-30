@@ -10,7 +10,7 @@ import zipfile
 
 import pytest
 
-from conftest import M, dms_org, make_doc
+from conftest import M, dms_org, make_doc, scheme_delete, scheme_write
 from dmslib import collabora as cool
 from nova import filetext
 from nova.hub import Denied, Invalid, member_ref
@@ -50,7 +50,7 @@ READ = ("scheme:documents", "viewer", member_ref(AGENT))
 
 
 def _let_read(hub):
-    hub.authz.write([READ])
+    scheme_write(hub, [READ])
 
 
 def _legacy(hub, ref, who, body, file="Visitors.odt", quote=""):
@@ -193,7 +193,7 @@ def test_the_agents_context_asks_again_whether_it_may_read_the_document(doc):
     _let_read(hub)
     _legacy(hub, ref, M(hub, "jo"), f"@{AGENT} please check")
     item = _mention_item(hub, AGENT)
-    hub.authz.delete([READ])  # its grant is taken away after it was asked
+    scheme_delete(hub, [READ])  # its grant is taken away after it was asked
     with pytest.raises(Denied):
         mentions_of(hub).context(M(hub, AGENT), item["output"]["mention"])
     with pytest.raises(Denied):  # and the mention is nobody else's to read

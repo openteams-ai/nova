@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from auth_mongo import auth_mongo
-from conftest import TEST_URI, M, workshop_overlay
+from conftest import TEST_URI, M, kept_by_schemes, workshop_overlay
 from nova import cli, db as dbmod, pack as packmod, seed as seedmod, seed_h5
 from nova.hub import Denied, Hub
 from nova.store import client_for
@@ -112,6 +112,7 @@ def test_the_button_downloads_the_whole_state_and_another_instance_finishes_the_
 
 
 def test_a_group_made_here_and_what_it_may_do_are_exported_with_the_organization(hub, tmp_path, monkeypatch, target):
+    kept_by_schemes(hub, monkeypatch)   # (access lists of the schemes, and a copy of one: Standard's are in test_standard_written)
     rana, amara = M(hub, "rana"), M(hub, "amara")
     group = hub.propose_group(rana, "Night shift", "Works after closing", ["liam"])
     hub.approve_policy(amara, "group", group["key"], group["version"])

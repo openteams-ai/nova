@@ -1,5 +1,7 @@
 """What follows another permission specification is said where people look (#682): on a type's Access tab, and on a space's page to a policy
 owner, when nobody is shown some of what it holds (all invented)."""
+import re
+
 from conftest import M
 from nova import permission_lines as lines
 from test_by_space import NOVA, link, quote, ref, space, specification, two  # noqa: F401 - two is a fixture
@@ -10,15 +12,14 @@ from test_permission_pages import draft, section
 STANDARD = f'href="/records/{lines.STANDARD}"'
 
 
-def test_the_access_tab_says_what_each_other_one_says_of_the_type(two):  # noqa: F811
+def test_the_access_tab_says_what_each_one_that_is_followed_says_of_the_type(two):  # noqa: F811
     h = two[0]
     specification(h, "Narrow", Quote=None)
     unapproved = draft(h, name="Not yet approved")
-    said = section(_get(h, "rana", "/define/types/Quote/access"), "by-the-others")
-    assert "Shed 1 space" in said and "Front desk" in said and "Narrow 0 spaces : closed to everybody" in said
-    assert "Not yet approved" not in said and unapproved
-    assert "Standard" not in said and STANDARD in _get(h, "rana", "/define/types/Quote/access")
-    assert "by-the-others" not in _get(h, "rana", "/define/types/Member/access")   # no space holds one
+    page = _get(h, "rana", "/define/types/Quote/access")
+    said = " ".join(re.sub(r"<[^>]+>", " ", page).split())
+    assert STANDARD in page and "Shed" in said and "1 space" in said and "Front desk" in said
+    assert "Narrow" not in said and "Not yet approved" not in said and unapproved   # no space follows either
 
 
 def test_a_policy_owner_is_told_how_many_records_nobody_is_shown(two):  # noqa: F811

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from conftest import M
+from conftest import M, say_access
 from nova import acting
 from nova.hub import Hub
 from nova.limits import SEE
@@ -57,11 +57,11 @@ def test_an_overlay_names_who_may_limit_a_schemes_records(tmp_path, modules):  #
 def test_one_that_says_nothing_of_it_lets_nobody_and_a_list_changed_here_stays(tmp_path, modules):  # noqa: F811
     h, folder = yard(tmp_path)
     assert on(h) == [] and not any("limit" in w for w in h.access_warnings()) and "limit" not in h.pack.access["schemes"]["yard-data"]
-    asked = h.propose_access(M(h, "lee"), ("scheme", "yard-data"), {"limit": LEADS})
-    h.approve_policy(M(h, "kai"), "access", asked["key"], asked["version"])
+    say_access(h, "yard-data", {"limit": LEADS}, by="lee", approver="kai")
     say(folder, limit=HANDS, view=[*LEADS, *HANDS, "everyone"])
     upgraded(h)
-    assert on(h) == LEADS and "everyone" in h.scheme_lists("yard-data")["view"]
+    held = h.scheme_lists(h.lists_or_none("Checklist"))   # the line was changed here, so it stands whole
+    assert held["limit"] == LEADS and h.scheme_lists("yard-data")["limit"] == sorted(HANDS)
 
 
 def test_a_limit_list_for_spaces_says_nothing_and_nova_says_so(tmp_path, modules, monkeypatch):  # noqa: F811

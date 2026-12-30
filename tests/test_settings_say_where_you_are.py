@@ -3,12 +3,13 @@ first is made, and a workflow says what it is about by that type's name."""
 import dataclasses
 import re
 
-from conftest import M
+from conftest import kept_by_schemes, M
 from test_access_tabs import _app, _get, _post
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 
 
-def test_lists_several_types_share_are_approved_back_onto_the_type_they_were_read_on(yard):  # noqa: F811
+def test_lists_several_types_share_are_approved_back_onto_the_type_they_were_read_on(yard, monkeypatch):  # noqa: F811
+    kept_by_schemes(yard[0], monkeypatch)
     hub, _ = yard
     app, tab = _app(hub), "/define/types/Vessel/access"
     hub.propose_access(M(hub, "una"), ("scheme", "berths"), {"edit": ["yard-lead"]})

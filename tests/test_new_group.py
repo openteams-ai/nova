@@ -4,7 +4,7 @@ names it. The boatyard is the organization (una, its owner, and finn own policy;
 
 import pytest
 
-from conftest import M
+from conftest import M, say_access, scheme_write
 from nova.hub import Denied, Invalid
 from test_access_tabs import _app, _get, _post
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
@@ -40,9 +40,10 @@ def test_a_new_group_waits_for_a_second_policy_owner_and_then_holds_its_people(y
     assert signed["actor"] == "finn" and signed["data"]["asked_by"] == "una" and signed["signature"]
     given = hub.db.events.find_one({"action": "member.roles_changed", "data.added": "riggers"})
     assert given["subject"] == "member:bo" and given["data"]["asked_by"] == "una"
-    lists = hub.propose_access(M(hub, "una"), ("scheme", "berths"), {"view": ["riggers"]})   # a list may name it, a change of its own
-    hub.approve_policy(M(hub, "finn"), "access", "scheme:berths", lists["version"])
-    assert hub.access_of_group("riggers")["types"] and "riggers" in hub.scheme_viewers("berths")
+    say_access(hub, "berths", {"view": ["riggers"]}, by="una", approver="finn")   # a list may name it, a change of its own
+    types = hub.access_of_group("riggers")["types"]
+    berth = next(t for t, rt in hub.record_types().items() if rt.data_class == "berths")
+    assert types and "riggers" in hub.scheme_viewers(hub.lists_or_none(berth))
 
 
 @pytest.mark.parametrize("who", ["bo", "mel", "yard-agent"])
@@ -97,12 +98,12 @@ def test_a_name_taken_a_stranger_and_an_agent_are_refused_and_a_new_id_is_one_no
         with pytest.raises(Invalid, match="is not a person who is switched on"):
             _propose(hub, people=[mid])
     # something here still names a group that is gone: a new one of its name takes nothing over from it
-    hub.authz.write([("scheme:berths", "editor", "group:riggers#member"), ("group:sailmakers", "member", "member:bo")])
+    scheme_write(hub, [("scheme:berths", "editor", "group:riggers#member"), ("group:sailmakers", "member", "member:bo")])
     row = _propose(hub)
     assert row["key"] == "riggers-2" and _propose(hub, name="Sailmakers", people=())["key"] == "sailmakers-2"
     _approve(hub, row)
     assert hub.authz.read(subject="group:riggers-2#member") == []
-    hub.authz.write([("scheme:berths", "editor", "group:sailmakers-2#member")])  # named since it was proposed
+    scheme_write(hub, [("scheme:berths", "editor", "group:sailmakers-2#member")])  # named since it was proposed
     with pytest.raises(Invalid, match="propose this again"):
         hub.approve_policy(M(hub, "finn"), "group", "sailmakers-2", 1)
 
