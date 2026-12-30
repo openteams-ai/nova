@@ -920,6 +920,18 @@ class RecordType:
         Done is never moved there: whoever drops it there says that it is done."""
         return st in ((self.lifecycle or {}).get("gone") or ()) or not self.counts(st)
 
+    def marked(self, mark: str) -> tuple[str, ...]:
+        """The states that carry ``mark``, one of :data:`MARKS`: the one place that says so. A mark says what a state means, whatever
+        it is called. The record's workflow says it on the state (``terminal``, ``in_force``, ``locked``, ``put_aside``), and the
+        type in its lifecycle (``terminal``, ``in_use``, ``locked``, ``gone``); both are in ``lifecycle`` as the record has it
+        (``Hub.type_for``). No state carries one by its name."""
+        got = (self.lifecycle or {}).get(MARKS[mark])
+        return (got,) if isinstance(got, str) else tuple(got or ())
+
+    def is_marked(self, st, mark: str) -> bool:
+        """Whether a record in state ``st`` is what ``mark`` says (``marked``)."""
+        return st is not None and st in self.marked(mark)
+
     def is_final(self, st) -> bool:
         """Whether a record in state ``st`` is final (``lifecycle.final``): nothing changes it or moves it again."""
         return st is not None and st in ((self.lifecycle or {}).get("final") or [])
@@ -951,6 +963,10 @@ class RecordType:
         lc = self.lifecycle or {}
         out = [s for s in lc.get("terminal") or [] if s != lc.get("in_use")] if lc.get("in_use") else []
         return [s for s in out if any(leaves(lc, t, s) and self.pulls_back(s, t["to"]) and not t.get("entry") for t in lc["transition"])]
+
+
+# The marks a state carries, few and fixed (``RecordType.marked``), each by where a lifecycle keeps its states
+MARKS = {"finished": "terminal", "in_force": "in_use", "locked": "locked", "put_aside": "gone"}
 
 
 # A part's address is its owner's, then its slug and its id, to any depth (/clients/7f3a/visits/91c2/notes/44de).

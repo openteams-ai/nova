@@ -36,7 +36,7 @@ from .drawings import DRAWING_TYPE
 from .pack import Pack, forked, parse_skill
 from .module_records import MODULE_TYPE
 from .restrictions import Restrictions
-from .states import no_edge_leaves, terminal_states, ways
+from .states import MARK_KEYS, marked_states, no_edge_leaves, terminal_states, ways
 from .store import ASC, DESC
 from .workflows import DefinitionError, no_comments
 
@@ -63,7 +63,10 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
     - a value that only the workflow moves a record out of, over the type's moves and the workflow's edges
       together, says in ``abandoned`` where the record goes if that work is cancelled (itself, if it stays): the
       check a type makes of its own moves alone (``schema._parse``) cannot see the edges;
-    - a state the type lists in ``lifecycle.terminal`` and the workflow has is one the workflow marks ``terminal`` too."""
+    - a state the type lists in ``lifecycle.terminal`` and the workflow has is one the workflow marks ``terminal`` too;
+    - a state the workflow marks ``in_force``, ``locked`` or ``put_aside`` is a value of the type's state field; where the type
+      names a state in use (``lifecycle.in_use``) that the workflow has too, the workflow marks no other ``in_force``; and no
+      move of the type's leaves a state the workflow marks ``put_aside``."""
     lc, shape = rt.lifecycle, getattr(wf, "shape", None) or {}
     if not lc or not shape.get("states"):
         return []
@@ -90,6 +93,15 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
     problems += [f"lifecycle.terminal: {st!r} is a state of the {wf.id} workflow, which does not say that the work is finished "
                  f"there: mark it in the workflow (\"terminal\": true), or leave it out here"
                  for st in lc["terminal"] if finished and st in has - finished and st not in lc["unmarked"]]
+    own = rt.bare_lifecycle or lc   # as the type wrote it
+    problems += [f"the {wf.id} workflow marks {st!r} {key}, and it is not one of the type's states: a mark is read on the values "
+                 f"of its state field" for key in MARK_KEYS for st in marked_states(shape, key) if st not in lc["states"]]
+    used = own.get("in_use")
+    problems += [f"lifecycle.in_use: {used!r} is in use, and the {wf.id} workflow marks {st!r} in_force: mark the one the type "
+                 f"says, or leave the type's out" for st in marked_states(shape, "in_force") if used in has and st != used]
+    problems += [f"lifecycle.transition from {st!r}: the {wf.id} workflow puts a record aside there (put_aside), and nothing moves "
+                 f"it out" for st in marked_states(shape, "put_aside")
+                 if any(st in t["from"] and t["to"] != st and not t.get("abandon") for t in own.get("transition") or [])]
     final = lc.get("final") or []
     closing = (rt.closing or {}).get("states") or []
     problems += [f"edge {e['id']} of the {wf.id} workflow pulls the record back, from one of its states to another: {st!r} is none of them, "
@@ -1055,6 +1067,13 @@ class CatalogMixin:
             named = {st["id"] for st in wf.shape["states"] if st.get("label")}  # in the kind's workflow's own words
             lc["statuses"] = {s: family.status_label(s) for s in states
                               if s in named and family.status_label(s) != labels.get(s)}
+        # what a state is in force, locked or put aside: the workflow's marks, with the type's. In force is one state, so the
+        # workflow's stands where it marks one; a lock or a putting aside the type says is never taken away by a workflow
+        marks = {k: [s for s in marked_states(wf.shape, k) if s in states] for k in MARK_KEYS}
+        if marks["in_force"]:
+            lc["in_use"] = marks["in_force"][0]
+        lc["gone"] = list(dict.fromkeys([*lc.get("gone", []), *marks["put_aside"]]))
+        lc["locked"] = list(dict.fromkeys([*lc.get("locked", []), *marks["locked"], *marks["put_aside"]]))
         # where the work is finished: its workflow says it of its own states, the type of the values the workflow has no
         # state for. What the type lists counts beside a workflow from before the mark (else ``lifecycle_fit`` has them agree).
         walked = {st["id"]: st for st in wf.shape["states"]}

@@ -12095,7 +12095,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         rec = self.records.read(*owner.split("/", 1))
         st = schema.first(rec, ort.lifecycle["path"]) if rec else None
-        if schema.sealed(ort, st) or (st in ort.lifecycle.get("locked", []) and not self._by_workflow(member, run_id)):
+        if schema.sealed(ort, st) or (self.marked(rec, "locked") and not self._by_workflow(member, run_id)):
             raise Invalid(f"{self.key_of(owner) or owner} is {schema.mid_sentence(ort.state_label(st))}: its {schema.mid_sentence(rt.plural)} "
                           f"are not added or changed while it is")
 

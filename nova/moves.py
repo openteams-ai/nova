@@ -712,6 +712,16 @@ class MovesMixin:
                 del out[ref]
         return out
 
+    def marked(self, rec: dict | None, mark: str) -> bool:
+        """Whether the record is what ``mark`` says (one of ``schema.MARKS``: finished, in_force, locked, put_aside): the state it
+        is in, as the workflow and version it follows marks it, else as its type says (``RecordType.marked``). Whatever asks
+        this of a record asks here, never by the name of a state."""
+        rt = self.record_type(rec.get("resourceType")) if rec else None
+        if rt is None or not rt.lifecycle:
+            return False
+        own = self.type_for(rt, rec)
+        return own.is_marked(own.state_of(rec), mark)
+
     def finished(self, recs) -> set[str]:
         """Which of ``recs`` the work is finished on, by reference: ``RecordType.is_terminal`` asked of each where it is, by the
         workflow and the version it follows. A record at a stop its status has no value for is asked by that stop (``stops_of``): one
