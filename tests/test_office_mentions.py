@@ -173,7 +173,7 @@ def test_the_notice_of_an_at_in_a_files_comment_names_the_file_and_links_only_pa
         assert app.page_workflow({"me": jo, "query": {}, "path": f"/workflows/{wid}"}, wid)
     # the file's name is not said to whom the field it is in is kept from
     from nova import visibility
-    monkeypatch.setattr(visibility, "hidden_fields", lambda hub, me, rt, *a: [f for f in rt.fields if f["name"] == "file"])
+    monkeypatch.setattr(visibility, "hidden_fields", lambda hub, me, rt, *a, **k: [f for f in rt.fields if f["name"] == "file"])
     assert "a comment in its file</a>" in look()
 
 

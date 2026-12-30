@@ -59,6 +59,7 @@ from types import SimpleNamespace
 from typing import NamedTuple
 
 from . import expr
+from . import field_lines
 from . import listing
 from . import owners
 from . import places_told
@@ -1153,7 +1154,7 @@ class Column:
 
 def columns_of(hub, member, rt) -> list[Column]:
     """The columns a list of ``rt``'s records has beside their name and status, those the reader may read."""
-    return [Column(f["name"], f["label"], {rt.id: f}) for f in visibility.shown(hub, member, rt, schema.list_columns(rt))]
+    return [Column(f["name"], f["label"], {rt.id: f}) for f in visibility.shown(hub, member, rt, schema.list_columns(rt), field_lines.SOMEWHERE)]
 
 
 def offered_columns(hub, member, types: list) -> list[Column]:
@@ -1167,7 +1168,7 @@ def offered_columns(hub, member, types: list) -> list[Column]:
             out.append(Column(f["name"], f["label"], {rt.id: g for rt, g in same}))
     if "due" not in {c.name for c in out}:
         kinds = [hub.record_type(t) for rt in types for t in hub.family(rt.id)] or [hub.record_type(t) for t in hub.record_types() if hub.may_read(member, t)]
-        dates = {rt.id: f for rt in kinds for f in visibility.shown(hub, member, rt, [rt.field(rt.due)] if rt.due else [])}
+        dates = {rt.id: f for rt in kinds for f in visibility.shown(hub, member, rt, [rt.field(rt.due)] if rt.due else [], field_lines.SOMEWHERE)}
         if dates:
             out.append(Column("due", OWN_FIRST["due"]["label"], dates))
     return [*out, Column("updated", UPDATED["label"], {"": UPDATED})]

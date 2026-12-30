@@ -36,7 +36,7 @@ def version(h, spec: str):
 
 def tags(page: str, t: str, act: str) -> str:
     """What stands beside ``act`` on the line about the type."""
-    line = next(x for x in re.findall(r'<li class="spec-may">.*?</dl></li>', page, re.S) if t in re.search(r"<h3>(.*?)</h3>", x).group(1))
+    line = next(x for x in re.findall(r'<li class="spec-may">.*?</dl>', page, re.S) if t in re.search(r"<h3>(.*?)</h3>", x).group(1))
     return re.search(rf"<dt>{act}</dt><dd>(.*?)</dd>", line, re.S).group(1)
 
 

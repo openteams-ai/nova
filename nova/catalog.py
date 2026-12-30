@@ -23,7 +23,7 @@ from . import acting
 from . import agent_screens
 from . import any_record
 from . import definitions, drawings, gates, hooks, ids, pictures, remarks
-from . import defaults, expr, finished, limits, notices, person_paths, places, schema
+from . import defaults, expr, field_lines, finished, limits, notices, person_paths, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
@@ -1454,9 +1454,9 @@ class CatalogMixin:
         rt = self.record_type_for_reading(rtype) if rtype else None
         rec = self._called_by(rt, rec)
         values = None
-        if rt is not None and rt.classed_fields:  # a title travels (notices, pickers, the track): never from those
+        if guarded := field_lines.guarded(self, rt):  # a title travels (notices, pickers, the track): never from those
             from .visibility import strip
-            rec = strip(rec, rt.classed_fields)
+            rec = strip(rec, guarded)
 
         def vals(template=""):
             return self._title_values(rt, rec, template)
@@ -1562,9 +1562,9 @@ class CatalogMixin:
         rt = self.record_type_for_reading(rec.get("resourceType") or "")
         rec = self._called_by(rt, rec)
         if rt is not None and rt.short_title:
-            if rt.classed_fields:
+            if guarded := field_lines.guarded(self, rt):
                 from .visibility import strip
-                rec = strip(rec, rt.classed_fields)
+                rec = strip(rec, guarded)
             values = self._title_values(rt, rec, rt.short_title)
             text = schema.render_title(rt.short_title, values)
             if text:
@@ -1606,9 +1606,9 @@ class CatalogMixin:
         """A subject's headline facts: the pack's ``facts``, else its type's ``fact = true`` fields, else the
         identifier and contact its base type has."""
         rt = self.record_type_for_reading(rec.get("resourceType") or "")
-        if rt is not None and rt.classed_fields:
+        if guarded := field_lines.guarded(self, rt):
             from .visibility import strip
-            rec = strip(rec, rt.classed_fields)
+            rec = strip(rec, guarded)
         got = self.pack.facts(rec, today=self.engine.now().date(), is_a=self.is_a) if self.pack else None
         if got is not None:
             return got

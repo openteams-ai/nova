@@ -314,6 +314,9 @@ class Asks(Desk, gates.GatesMixin):
     def named_refs(self, ref, field):
         return []
 
+    def _worked_out(self, key, work):
+        return {}   # no permission specification says anything of a field here
+
     def says(self, x, who, rt=JOB, **data):
         q = gates._Asked(self, someone(who), SimpleNamespace(id="yard-job", steps=[]), "Job/1", rt, job(**data), job(**data), None, frozenset(), People(self))
         return gates._ASKS[gates.stock()[x["gate"]].code](q, x)

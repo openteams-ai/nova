@@ -43,7 +43,7 @@ class ShippedPages:
         crumbs = [*self.location_crumbs(me, rt, ref), (href, name), (None, "Newer text")]
         if offer is None:
             return self.layout(req, f"Newer text for {name}", '<p class="muted">There is no newer text to take.</p>', crumbs=crumbs)
-        unseen = visibility.hidden_keys(hub, me, rtype)
+        unseen = visibility.hidden_keys(hub, me, rtype, where=ref)
         new = {**rec, **{k: v for k, v in offer["data"].items() if k not in unseen}}
         diff = self.fields_diff(me, rt, rec, {k: v for k, v in new.items() if v is not None})
         err = f'<div class="flash error" role="alert">{self.refusal_html(problem)}</div>' if problem else ""

@@ -32,6 +32,7 @@ from . import approved
 from . import blocks as blockmod
 from . import clock
 from . import codes
+from . import field_lines
 from . import filetext
 from . import frames
 from . import handover
@@ -3089,7 +3090,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         if ref is not None and (reach if reach is not None else self.reach(member)).keeps_from(ref):
             return False
-        return not (field or {}).get("data_class") or self.allowed(member, "view", ("scheme", field['data_class']))
+        if not field:
+            return True
+        return visibility.may_field(self, member, self.record_type_for_reading(rtype), field, where=ref)
 
     SEARCH_INDEX = "w1"  # bump when the words a record is found by are built differently: every record is redone
 
@@ -3097,7 +3100,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What a record's search words were built from: the index's version, its type's classed fields and those no search looks in
         (a type with none of the second has the stamp it had before there were any: its records are not redone)."""
         import hashlib
-        classed = sorted((f["path"], f["data_class"]) for f in (rt.classed_fields if rt is not None else []))
+        classed = sorted((f["path"], f["data_class"]) for f in field_lines.guarded(self, rt))
         silent = sorted(f["path"] for f in (rt.unsearched if rt is not None else []))
         of = [classed, silent] if silent else classed
         return self.SEARCH_INDEX + ":" + (hashlib.sha1(json.dumps(of, default=decimals.jsonable).encode()).hexdigest()[:12] if of else "")
@@ -3110,7 +3113,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _search_parts(self, rec: dict):
         """A record as each reader sees it, for its search words (``LocalRecordStore.parts_fn``)."""
         rt = self.record_type_for_reading(rec.get("resourceType") or "")
-        classed = rt.classed_fields if rt is not None else []
+        classed = field_lines.guarded(self, rt)
         if not classed:
             return [], self._search_stamp(rt)
         parts = [("_", visibility.strip(rec, classed))]
@@ -5335,6 +5338,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         anywhere they may (``Hub.may``, which is asked about a record)."""
         if target[0] == "exit":
             return self.may_take_exit(member, target[1], target[2])
+        if target[0] == "scheme" and target[1].startswith(field_lines.PREFIX):   # of no record in particular: every space of theirs
+            return field_lines.reads_class(self, member, target[1], write=action != "view")
         relation, obj = self._tuple_of(action, target)
         return target[0] == "type" and any(self.is_listed(member, relation, x) for x in self.lists_anywhere(target[1])) or self.can(member, relation, obj)
 
@@ -8126,9 +8131,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             guarded = {t for t, rt in types.items() if visibility.hidden_fields(self, member, rt)}
             if guarded:
                 self._search_ready(guarded)
-                classes = {f["data_class"] for rt in types.values() if rt is not None for f in rt.classed_fields}
+                classes = {f["data_class"] for rt in types.values() for f in field_lines.guarded(self, rt)}
                 extra = {"visible": {dc for dc in classes if member and self.allowed(member, "view", ("scheme", dc))},
-                         "plain": [t for t, rt in types.items() if rt is None or not rt.classed_fields]}
+                         "plain": [t for t, rt in types.items() if not field_lines.guarded(self, rt)]}
             extra["text"] = text
         for k, v in (("match", match), ("joins", joins), ("max_ms", max_ms)):
             if v is not None:
@@ -8236,9 +8241,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         guarded = {t for t, rt in types.items() if visibility.hidden_fields(self, member, rt)}
         if guarded and hasattr(self.records, "reindex"):
             self._search_ready(guarded)
-            classes = {f["data_class"] for rt in types.values() if rt is not None for f in rt.classed_fields}
+            classes = {f["data_class"] for rt in types.values() for f in field_lines.guarded(self, rt)}
             visible = {dc for dc in classes if member and self.allowed(member, "view", ("scheme", dc))}
-            plain = [t for t, rt in types.items() if rt is None or not rt.classed_fields]
+            plain = [t for t, rt in types.items() if not field_lines.guarded(self, rt)]
             recs = self.records.search(kin, subject=subject, limit=limit, text=text, field=field, since=since,
                                        until=until, offset=offset, visible=visible, plain=plain, **(listed or {}))
             return self.redact_all(member, recs)
@@ -8383,11 +8388,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         masked = self.restrictions.mask(member, self.records.read(rtype, rid))
         in_force = self.only_in_force_files(member, rtype, rid)  # a record being revised: readers get the released file
         path = self.record_type_for_reading(rtype).lifecycle["path"] if in_force else ""
+        closed = visibility.hidden_fields(self, member, self.record_type_for_reading(rtype), where=ref)
         for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)], fields=["data"]):
             if in_force and schema.first(v["data"], path) != in_force:
                 continue
-            # a file in what a restriction withholds from them is withheld too
+            # a file in a field they may not read, or in what a restriction withholds from them, is withheld too
             seen = self.restrictions.apply(member, v["data"]) if masked else v["data"]
+            seen = visibility.strip(seen, closed)
             named = next((a for a in _files_in(seen) if a["blob"] == blob), None)
             if named:
                 break
@@ -8459,10 +8466,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.as_held(self.record_type_for_reading(rtype), cur)
         lc = (rt.lifecycle if rt else None) or {}
         in_force = lc.get("in_use") if self._in_force_for(member, cur) else None  # a revised record: its released files only
+        closed = visibility.hidden_fields(self, member, rt, where=ref)
         for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)], fields=["data"]):
             if in_force and schema.first(v["data"], lc["path"]) != in_force:
                 continue
             seen = self.restrictions.apply(member, v["data"]) if masked else v["data"]
+            seen = visibility.strip(seen, closed)
             if any(a["blob"] == blob for a in _files_in(seen)):
                 return True
         return False
@@ -8605,7 +8614,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self.db.reads_once(), self.definitions_read_once():  # each version is read through the same definitions and lists: once, not for each
             rt = self.record_type_for_reading(rtype)
             reach = self.reach(member)  # one for the lot, and the type's hidden fields: the same in each version
-            hidden = visibility.hidden_fields(self, member, rt) + visibility.from_files(self, member, rt)
+            hidden = visibility.hidden_fields(self, member, rt, where=ref, reach=reach) + visibility.from_files(self, member, rt)
             seen = [visibility.redact(self, member, r["data"], reach=reach, hidden=hidden) for r in rows]
             told = Elsewhere(self, member, ref, reach)  # a write by work on a record they may not open (its package) says not which
             whole = [bool((visibility.withheld(d) or {}).get("whole")) for d in seen]   # then its note is not told either
@@ -12275,7 +12284,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rtype, rid = ref.split("/", 1)
         rt = self.record_type_for_reading(rtype)
         f = next((x for x in rt.fields if x["path"] == rt.version), None) if rt is not None and rt.version else None
-        if f is not None and member is not None and self.may_read(member, rtype) and visibility.may_field(self, member, f):
+        if f is not None and member is not None and self.may_read(member, rtype) and visibility.may_field(self, member, rt, f, where=ref):
             row = self.db.record_versions.find_one({"type": rtype, "id": rid, "version": n})
             v = schema.first(row["data"], f["path"]) if row else None
             if v in (None, "") and signed and row:   # numbered by the move it was signed for: the next version that holds one
@@ -12412,7 +12421,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         stands (not asked without ``as_it_stands``: what is typed beside it may make it show), or one only some people change
         (``change_by``)."""
         masked = self.restrictions.mask(member, rec)
-        if not (visibility.may_field(self, member, f) and visibility.may_field(self, member, f, write=True)) \
+        if not visibility.may_field(self, member, rt, f, write=True, where=rec) \
+                or not visibility.may_field(self, member, rt, f, where=rec) \
                 or masked and (masked["whole"] or any(g["name"] == f["name"] for g in masked["fields"])):
             return f"{member['name']} may not change {f['label']}"
         if as_it_stands and not schema.shows(rt, f, rec):

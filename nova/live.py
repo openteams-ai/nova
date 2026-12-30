@@ -128,9 +128,9 @@ class Live:
         f = next((f for f in live_fields(rt) if f["name"] == field), None)
         if f is None:
             raise Invalid(f"{rt.label}: {field!r} is not edited live")
-        if member is not None and f in visibility.hidden_fields(self.hub, member, rt):
-            raise Denied(f"{member.get('name', 'they')} may not read {schema.mid_sentence(rt.label)} {f['label']} "
-                         f"(it is {rt.field_class(f)})")
+        if member is not None and f in visibility.hidden_fields(self.hub, member, rt, where=ref):
+            why = f" (it is {rt.field_class(f)})" if f.get("data_class") else ""
+            raise Denied(f"{member.get('name', 'they')} may not read {schema.mid_sentence(rt.label)} {f['label']}{why}")
         if member is not None:
             self._reached(member, ref, f"edit this {schema.mid_sentence(rt.label)}")
         return rt, f
@@ -934,7 +934,7 @@ class Live:
         cur = self._record(ref)
         held = self.hub.own_standing(rt)   # where it stands is not what somebody wrote: its state, its number, its place in an order
         held |= {p.split(".")[0] for p in ((rt.owner or {}).get("path"), rt.parent and rt.field(rt.parent)["path"]) if p}  # nor where it is kept
-        held |= visibility.hidden_keys(self.hub, member, rtype, write=True)  # a field they may not write stays
+        held |= visibility.hidden_keys(self.hub, member, rtype, write=True, where=ref)  # a field they may not write stays
         if rt.strict:  # a key no field declares any more is kept as the record holds it, never restored or cleared (1.46)
             held |= {k for k in {*cur, *row["data"]} if k not in rt.top_keys()}
         old = row["data"]

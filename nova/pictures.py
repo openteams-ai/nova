@@ -120,7 +120,7 @@ def at_version(hub, member: dict, ref: str, version: int | None, space: str | No
     if then is None:
         return None
     now, rt = hub.read_record(member, ref), hub.record_type(ref.partition("/")[0])
-    hidden = {f["path"] for f in visibility.hidden_fields(hub, member, rt)}
+    hidden = {f["path"] for f in visibility.hidden_fields(hub, member, rt, where=ref)}
     kept = {k: then[k] for k in ("title", *DRAWN_FROM) if then.get(k) not in (None, "", []) and k not in hidden}
     if "data" in kept:
         kept["data"] = places_told.told(hub, member, now["id"], kept["data"])

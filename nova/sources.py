@@ -424,7 +424,7 @@ def readable(hub, person: dict, d: dict, memo: dict, reach=None, *, but_model: b
         if not hub.may_read_file(person, ref, d["blob"], but_model=but_model):
             return False
         # a file in a field of a data class they may not read is not theirs either
-        hidden = visibility.hidden_fields(hub, person, hub.record_type(rtype))
+        hidden = visibility.hidden_fields(hub, person, hub.record_type(rtype), where=ref)
         return not hidden or any(a["blob"] == d["blob"] for a in _files_in(visibility.strip(rec, hidden)))
     seen = hub.face_of(person, rec, reach=reach)  # a record being revised, as they may see it: the revision in force, not the draft
     if not seen or visibility.withheld(seen):

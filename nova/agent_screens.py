@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 
+from . import field_lines
 from . import fields as fieldmod
 from . import schema
 from . import visibility
@@ -151,7 +152,8 @@ def say_why(engine, member: dict, run: dict, why: dict[str, str], cause: int) ->
     field only some may read is left out."""
     from .live import live_of
     rt = engine.hub.record_type(run["record"].split("/", 1)[0])
-    lines = [f"{f['label']}: {why[n]}" for n in why if (f := rt.field(n)) and not f.get("data_class")]
+    apart = {f["name"] for f in field_lines.guarded(engine.hub, rt)}
+    lines = [f"{f['label']}: {why[n]}" for n in why if (f := rt.field(n)) and n not in apart]
     if lines:
         body = "Left empty:\n\n" + "\n".join(f"- {x}" for x in lines)
         live_of(engine.hub).comment(member, run["record"], body.replace("@", "(at)")[:5000], run=run["id"], cause=cause)
@@ -163,7 +165,7 @@ def readable(hub, member: dict, record: str | None, answer):
     if not isinstance(answer, dict):
         return answer
     rt = hub.record_type_for_reading(str(record or "").split("/", 1)[0])
-    may = lambda n: rt is None or (f := rt.field(n)) is None or visibility.may_field(hub, member, f)  # noqa: E731
+    may = lambda n: rt is None or (f := rt.field(n)) is None or visibility.may_field(hub, member, rt, f, where=str(record))  # noqa: E731
     nested = answer.get(ANSWER)
     if isinstance(nested, dict) and not all(map(may, nested)):
         answer = {**answer, ANSWER: {n: v for n, v in nested.items() if may(n)}}

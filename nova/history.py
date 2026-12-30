@@ -555,7 +555,7 @@ class _Build:
         self.withheld = visibility.withheld(rows[0]["data"]) if rows else None  # (newest first)
         # the fields of this type its data classes hide from the viewer: a hidden row is said withheld at a request only when
         # a directive withholds every one of them (else it cannot be told which it was, and says only that it was hidden)
-        self.scheme_hides = {f["label"] for f in visibility.hidden_fields(hub, viewer, rt)}
+        self.scheme_hides = {f["label"] for f in visibility.hidden_fields(hub, viewer, rt, where=ref)}
         self.changes = hub._record_changes(viewer, rt, ref)
         self.vias = self.others.acts_behind({self.set_going(self.versions.get(c.get("version")) or {}, c) for c in self.changes} - {None})
         self._activity = None

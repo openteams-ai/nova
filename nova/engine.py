@@ -7134,7 +7134,7 @@ class Engine:
                 if name not in literal:
                     data[f"block-input.{name}"] = handed(_framed_values(value) if self._reads_outside(run, step) else value)
             if block.protocol and (rt := hub.record_type_for_reading(str(run.get("record") or "").split("/", 1)[0])) is not None:
-                may = visibility.sees(hub, member, rt)   # of the fields it names, those this member may read
+                may = visibility.sees(hub, member, rt, run["record"])   # of the fields it names, those this member may read
                 for name, value in protocols.held(block.protocol, rt, self._live_ctx(run)["record"] or {})[0].items():
                     if may(rt.field(name)):
                         data[f"block-record.{name}"] = handed(value)

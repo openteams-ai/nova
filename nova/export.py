@@ -245,7 +245,7 @@ def record_rows(hub, member, rt, rec) -> list[tuple[str, str]]:
         fields = [f for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
                   and not (lc and f["path"] == lc["path"])
                   and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields))]
-    fields = visibility.shown(hub, member, rt, fields)
+    fields = visibility.shown(hub, member, rt, fields, rec)
     reach = hub.reach(member)
     rows = []
     gone = visibility.withheld(rec)

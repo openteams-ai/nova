@@ -40,6 +40,7 @@ import secrets
 import threading
 from collections import OrderedDict
 
+from . import field_lines
 from . import fields as fieldmod
 from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
 from . import views as viewmod
@@ -658,7 +659,8 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
         changes = hub.may_change_members(member) if someone else hub.may_write(member, rt.id)
         if rt.abstract and not someone or not (makes or changes):  # an abstract type's records are its subtypes'
             continue
-        unset = visibility.hidden_fields(hub, member, rt, write=True)  # a field of a class they may not write
+        # a field they may write nowhere is not offered; one that some space keeps is refused where it is written
+        unset = visibility.hidden_fields(hub, member, rt, write=True, where=field_lines.SOMEWHERE)
         kept = hub.member_fields_kept(member, None, rt) if someone else ()
         fs = [f for f in editable(rt) if f not in unset and f["name"] not in kept]
         props, req = _fields_props(hub, fs, view=is_view_type(rt))

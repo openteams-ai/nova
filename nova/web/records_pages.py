@@ -1321,7 +1321,7 @@ class RecordPages:
         rt = self.hub.record_type_for_reading(rec.get("resourceType") or "") if isinstance(rec, dict) else None
         if rt is None:
             return self._plain_html(rec)
-        unseen = visibility.hidden_fields(self.hub, self.reader(), rt)
+        unseen = visibility.hidden_fields(self.hub, self.reader(), rt, where=rec)
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
         lf = rt.field(lc["path"]) if lc else None  # its state, by its field's own name (a lab result's Review)
@@ -1747,11 +1747,12 @@ class RecordPages:
             self._local.in_form = kept = (rec, (me or {}).get("id"), visibility.told(self.hub, me, rec, self.reach_of(me)) if me else rec)
         return kept[2]
 
-    def _input(self, f, rec, me) -> str:
+    def _input(self, f, rec, me, rt=None) -> str:
         """A form control for a field, filled from the record (none for a field of a class they may not write). In a
         type's preview (``_preview``) it is drawn whoever reads it, and offers no person and no record."""
         preview = f.get("_preview")
-        if not preview and not visibility.may_field(self.hub, me, f, write=True):
+        rt = rt or (self.hub.record_type_for_reading(rec.get("resourceType") or "") if rec else None)
+        if not preview and not visibility.may_field(self.hub, me, rt, f, write=True, where=rec if rec and rt else None):
             return ""
         name = f["path"].removesuffix(".*")
         held = lambda r: [v for v in schema.get(r, schema.locate(r, f["path"], f.get("with"))) if v not in (None, "", [], {})]   # noqa: E731
@@ -1865,7 +1866,7 @@ class RecordPages:
         has one (``CatalogMixin.screen_for``; ``rec``: ``_kept_in``)."""
         screen = self.hub.screen_for(rt, "create", rec)
         named = set(screen.fields) if screen is not None else None
-        hidden = set() if preview else {f["name"] for f in visibility.hidden_fields(self.hub, me, rt, write=True)}
+        hidden = set() if preview else {f["name"] for f in visibility.hidden_fields(self.hub, me, rt, write=True, where=rec)}
         return [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
                 and f.get("show", True) is not False and schema.written_by(rt, f) == "anyone" and f["name"] not in hidden
                 and (named is None or f["name"] in named)]
@@ -2162,7 +2163,7 @@ class RecordPages:
             f = {**f, "_place": True}
         elif f["type"] == "reference" and f["path"] not in ((rt.owner or {}).get("path"), rt.parent):
             f = {**f, "_plain": True}   # a link to a folder or template, not where this record is kept: a plain reference
-        return self.specification_input(rt, f, rec, me) or self._input(f, rec, me)
+        return self.specification_input(rt, f, rec, me) or self._input(f, rec, me, rt)
 
     @staticmethod
     def _as_json(f, val) -> bool:
@@ -2846,7 +2847,7 @@ class RecordPages:
         took, theirs = False, self.hub.record_type(got.partition("/")[0])
         for kind, f in specifications.fields_of(rt).items():
             ref = specifications.named(theirs, other, kind)
-            if ref and specifications.says(self.hub, ref) and visibility.may_field(self.hub, me, f, write=True):
+            if ref and specifications.says(self.hub, ref) and visibility.may_field(self.hub, me, rt, f, write=True):
                 seed, took = schema.put({"resourceType": rt.id, **(seed or {})}, f["path"], {"reference": ref}), True
         return seed, self.hub.title(other) if took else ""
 
@@ -2866,13 +2867,13 @@ class RecordPages:
             return seed
         for name, ref in specifications.standards(rt).items():   # a space starts with Nova's own: kept, or another is picked
             if schema.first(seed or {}, path := rt.field(name)["path"]) in (None, "") and not q.get(name) \
-                    and visibility.may_field(self.hub, me, rt.field(name), write=True) and specifications.says(self.hub, ref["reference"]):
+                    and visibility.may_field(self.hub, me, rt, rt.field(name), write=True) and specifications.says(self.hub, ref["reference"]):
                 seed = schema.put({"resourceType": rt.id, **(seed or {})}, path, ref)
         for f in rt.fields:
             want = f.get("form_default")
             path = f["path"]
             if (want is None or not SIMPLE.fullmatch(path) or schema.first(seed or {}, path) not in (None, "")
-                    or q.get(f["name"]) or not visibility.may_field(self.hub, me, f, write=True)):
+                    or q.get(f["name"]) or not visibility.may_field(self.hub, me, rt, f, write=True)):
                 continue
             if want == "today":
                 val = self.hub.engine.now().date().isoformat()
@@ -4186,7 +4187,7 @@ class RecordPages:
         data = got["data"]
         rt = hub.type_for(rt, data)
         hub.note_view(me, ref, how="history")
-        unseen = visibility.hidden_fields(hub, me, rt)
+        unseen = visibility.hidden_fields(hub, me, rt, where=ref)
         word, url = self._revision_word(rt), f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}"
         name = self._revision_name(word, got["number"])
         force = next((x for x in revs if x["state"] == "in_force"), None)
@@ -4307,7 +4308,7 @@ class RecordPages:
         lead = next((t for t, v in of_views.items() if v.lead), None)  # a view that leads: it is the page's content
         # the tabs of its view screen, those with something this person may read: the first is Details, the others beside it
         view = hub.screen_for(rt, "view", rec)
-        unseen = visibility.hidden_fields(hub, me, rt)  # a field of a class they may not read: no row at all
+        unseen = visibility.hidden_fields(hub, me, rt, where=ref)  # a field of a class they may not read: no row at all
         on_screen = [] if gone_whole or req["query"].get("edit") else \
             screensmod.page_tabs(view, {f["name"] for f in [*unseen, *(f for f in rt.fields if f["type"] == "attachment"   # (a file is its content, above)
                                                                         and not self._linked_file(rt, f))]})
@@ -4319,7 +4320,7 @@ class RecordPages:
         locked = bool(lc and st in lc.get("locked", []))
         held = hub.package_lock(rec, rt)   # the package that locks it, while it holds what is below it (its record's own lock aside)
         lock_said = held is not None and (may_write or hub.package_told(held, me))   # said in its place: else only what any record says
-        by_hand = [f["name"] for f in rt.fields if schema.filled_in_by_hand(rt, f) and visibility.may_field(hub, me, f, write=True)] \
+        by_hand = [f["name"] for f in rt.fields if schema.filled_in_by_hand(rt, f) and visibility.may_field(hub, me, rt, f, write=True, where=ref)] \
             if may_write and not locked and held is None and not (lc and rt.is_final(st)) else []
         on_screen = [*on_screen[:1], *screensmod.saying(rt, on_screen[1:], face, by_hand)]
         tab = req["query"].get("tab") or "details"
@@ -4456,7 +4457,7 @@ class RecordPages:
         read_only = "" if may_write or locked or editing or deleted or someone or says or ref == SETUP_REF else (   # (nobody writes Setup itself: things are made in it)
             f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
-        files = [f for f in self._attachable(rt) if visibility.may_field(hub, me, f, write=True)   # a file they can write
+        files = [f for f in self._attachable(rt) if visibility.may_field(hub, me, rt, f, write=True, where=ref)   # a file they can write
                  and not hub.change_by_refusal(me, rt, f, stored)]
         if may_write and not locked and held is None and files and not editing and not someone:
             pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))

@@ -325,13 +325,13 @@ class CalendarPages:
         """Whether the booking form asks this member why: not when the reason is of a class they may not write."""
         held = (rt.base_map.get("reason") or {}).get("fields") or []
         fs = [rt.field(n) for n in held if rt.field(n)]
-        return bool(fs) and all(visibility.may_field(self.hub, me, f, write=True) for f in fs)
+        return bool(fs) and all(visibility.may_field(self.hub, me, rt, f, write=True) for f in fs)
 
     def _base_field(self, me, rt, base: str) -> dict | None:
         """The one field the type keeps a base field in, when this member may write it."""
         held = (rt.base_map.get(base) or {}).get("fields") or []
         f = rt.field(held[0]) if len(held) == 1 else None
-        return f if f and visibility.may_field(self.hub, me, f, write=True) else None
+        return f if f and visibility.may_field(self.hub, me, rt, f, write=True) else None
 
     def _choice_field(self, f: dict, name: str, value) -> str:
         choices = [{"value": c, "label": c} for c in f.get("choices") or []] or None

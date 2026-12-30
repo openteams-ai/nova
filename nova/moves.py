@@ -143,7 +143,7 @@ class MovesMixin:
             no = self.move_gates(actor, rt, ref, self.records.read(*ref.split("/", 1)), rec, given=t["asks"], offer=True)
             if no is not None:
                 return no.words if bare else self.gate_words(rt, to, no)
-        hidden, kept = visibility.hidden_keys(self, actor, rt.id, write=True), self.move_kept(actor, rt, ref, t)
+        hidden, kept = visibility.hidden_keys(self, actor, rt.id, write=True, where=ref), self.move_kept(actor, rt, ref, t)
         locked = [rt.field(n)["label"] for n in t["asks"] if rt.field(n) and n in t["requires"]
                   and (rt.field(n)["path"].split(".")[0] in hidden
                        or kept(n) and self.move_requires_refusal(rt, {**t, "requires": [n]}, rec))]
@@ -412,7 +412,7 @@ class MovesMixin:
 
         def kept(n: str) -> str | None:
             f = rt.field(n)
-            if f is None or not visibility.may_field(self, actor, f, write=True):
+            if f is None or not visibility.may_field(self, actor, rt, f, write=True, where=ref):
                 return f"{actor.get('name') or actor['id']} may not change {f['label'] if f else n}"
             return no(f) if no and n in edits else None
         return kept
@@ -892,7 +892,7 @@ class MovesMixin:
         from .export import _item_words
         self.require_reach(viewer, ref)  # the versions of a record out of their reach are not read
         rtype, _, rid = ref.partition("/")
-        gone = visibility.hidden_keys(self, viewer, rtype)
+        gone = visibility.hidden_keys(self, viewer, rtype, where=ref)
         lc = rt.lifecycle
         top = lambda f: f["path"].split(".")[0]
         fields = [f for f in rt.fields if "*" not in f["path"] and not (lc and f["path"] == lc["path"])]
@@ -1029,7 +1029,7 @@ class MovesMixin:
         if cut and cut[1] is not None:
             events = [e for e in events if e["seq"] < cut[1]]
         rt = self.record_type_for_reading(ref.split("/", 1)[0])
-        gone = visibility.hidden_keys(self, viewer, ref.split("/", 1)[0])
+        gone = visibility.hidden_keys(self, viewer, ref.split("/", 1)[0], where=ref)
         ordered = []
         for e in (e for e in events if e["action"] == "record.placed"):
             put = [(f, *e["data"]["listed"][f["name"]]) for f in (rt.fields if rt else ()) if f.get("section") and f["name"] in (e["data"].get("listed") or {})]

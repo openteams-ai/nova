@@ -846,7 +846,7 @@ class GatesMixin:
             classed = {f["name"] for f in visibility.hidden_fields(self, None, q.rt)}
             left = [n for n in reads if any(f["name"] in classed for f in visibility.fields_at(q.rt, q.rt.field(n)["path"]))]
         else:
-            sees = visibility.sees(self, q.who, q.rt)
+            sees = visibility.sees(self, q.who, q.rt, q.before or q.after)
             shown = [(rec, visibility.redact(self, q.who, rec)) for rec in (q.before, q.after)]
             left = [n for n in reads if not sees(q.rt.field(n))
                     or any(list(schema.get(r, q.rt.field(n)["path"])) != list(schema.get(s, q.rt.field(n)["path"])) for r, s in shown)]
@@ -1207,7 +1207,7 @@ class _Asked:
     def named(self, names: list[str]) -> list[str] | None:
         """The fields in words, for a reader who may see them all; else None. Nobody's own move is read by anyone: it names no
         field that some may not see."""
-        hidden = {f["name"] for f in visibility.hidden_fields(self.hub, self.who, self.rt)}
+        hidden = {f["name"] for f in visibility.hidden_fields(self.hub, self.who, self.rt, where=self.before or self.after)}
         fields = [self.rt.field(n) for n in names]
         return None if None in fields or hidden & set(names) else [f["label"] for f in fields]
 

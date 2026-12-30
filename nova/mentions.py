@@ -593,7 +593,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         """Whether the field a mention was made on is of a data class ``member`` may not read."""
         rt = self.hub.record_type_for_reading(row["ref"].split("/", 1)[0])
         return bool(row.get("field")) and any(f["name"] == row["field"] or f["path"] == row["field"]
-                                              for f in visibility.hidden_fields(self.hub, member, rt))
+                                              for f in visibility.hidden_fields(self.hub, member, rt, where=row["ref"]))
 
     def may_edit_for(self, member: dict, row: dict) -> bool:
         """Whether ``member`` is offered ``edit_file`` for this mention: files are edited here, the mention is open and

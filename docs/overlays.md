@@ -448,7 +448,8 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   own, which it cannot change; those of the people alone, or of the agents, in that of `Person` or `Agent`. None is `required` (Nova makes the record as someone signs in, knowing a name and an email) and none
   is a file. Whoever manages members changes them; with `"self_change": true` the person changes theirs too, but never a field that
   names a member. A field with a `scheme` of its own is seen only by those on that scheme's View list: for the others it is on no
-  page, in no list, search or export, and in no tool. Each reader is asked only for the fields they may change, on the page, in a
+  page, in no list, search or export, and in no tool. A permission specification may narrow a field further, in the spaces that follow it
+  ([spaces.md](spaces.md)); both then have to allow. Each reader is asked only for the fields they may change, on the page, in a
   list and in the chat (the tool `update_member`). People, agents and services each have a list.
 - **Schemes.** A scheme is a name for one set of lists, each a list of group ids: **View, Create, Edit, Delete, Move** and **Limit**.
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View

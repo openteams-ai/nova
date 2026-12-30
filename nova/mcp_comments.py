@@ -79,7 +79,7 @@ def read(hub, member: dict, ref: str) -> dict:
     if gone and gone.get("whole"):
         raise Denied(gone["note"])
     rt = hub.record_type_for_reading(ref.split("/", 1)[0])
-    hidden = {x for f in visibility.hidden_fields(hub, member, rt) for x in (f["name"], f["path"])}
+    hidden = {x for f in visibility.hidden_fields(hub, member, rt, where=ref) for x in (f["name"], f["path"])}
     cs = [c for c in live_of(hub).comments(member, ref) if not (c.get("field") and c["field"] in hidden)]
     out = []
     for c in cs[-MOST:]:

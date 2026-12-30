@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import expr, person_paths, schema, visibility
+from . import expr, field_lines, person_paths, schema, visibility
 
 NOT_SHOWN = visibility.NOT_SHOWN  # what stands for a record the viewer can't open
 
@@ -51,16 +51,22 @@ class _Asks:
     def kind(self, rtype: str) -> str | None:
         return None if self.hub.may_read(self.member, rtype) else f"needs access to {self.hub.class_of(rtype)} records"
 
-    def field(self, kinds, path: str) -> str | None:
-        """Of a field at ``path`` in records of these kinds: its scheme, or the file its words are from."""
+    def field(self, kinds, path: str, where: str | None = None) -> str | None:
+        """Of a field at ``path`` in records of these kinds: its scheme, the permissions of their spaces, or the file its words are
+        from. ``where``: as ``visibility.hidden_fields`` has it; by itself, a field that any space of theirs closes is closed, so
+        that nothing is filtered, sorted, grouped or counted by it."""
         for t in kinds:
-            if t not in self._hidden:
+            if (t, where) not in self._hidden:
                 rt = self.hub.record_type_for_reading(t)
-                self._hidden[t] = visibility.hidden_fields(self.hub, self.member, rt) + visibility.from_files(self.hub, self.member, rt)
-            f = visibility.looks_into(self._hidden[t], path)
+                files = visibility.from_files(self.hub, self.member, rt)
+                self._hidden[t, where] = visibility.hidden_fields(self.hub, self.member, rt, where=where) + files, files
+            hidden, files = self._hidden[t, where]
+            f = visibility.looks_into(hidden, path)
             if f:
-                own = f.get("data_class")
-                return f"needs access to {own} records" if own else "it reads the words of a file, which this model is not given"
+                if own := f.get("data_class"):
+                    return f"needs access to {own} records"
+                return "it reads the words of a file, which this model is not given" if f in files else \
+                    "needs access to a field that not everyone may read"
         return None
 
     def status(self, kinds) -> str | None:
@@ -71,7 +77,7 @@ class _Asks:
                 return what
         return None
 
-    def path(self, kinds, rt, text: str | None, rows: dict | None = None) -> str | None:
+    def path(self, kinds, rt, text: str | None, rows: dict | None = None, where: str | None = None) -> str | None:
         """Of a widget's path (a field by its name or path, one reference followed, a date by month). One that can't be
         followed needs nothing here: whoever works the widget out says what is wrong with it."""
         from .views_query import resolve
@@ -82,7 +88,7 @@ class _Asks:
         except ValueError:
             return None
         if not c.hop:
-            return self.field(kinds, c.path)
+            return self.field(kinds, c.path, where)
         return self.kind(c.target) or self.field(kinds, c.hop["path"]) \
             or self.field(self.kinds(c.target), c.path)
 
@@ -141,7 +147,7 @@ class _Losing(_Asks):
     def kind(self, rtype: str) -> None:
         return None
 
-    def field(self, kinds, path: str) -> str | None:
+    def field(self, kinds, path: str, where: str | None = None) -> str | None:
         return next((f["label"] for t in kinds if (f := visibility.looks_into(self.lost.get(t) or [], path))), None)
 
 
@@ -233,7 +239,9 @@ def _dressed(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> dict:
     """The widget without what only dresses its records and the viewer may not read."""
     hub, out = asks.hub, dict(w)
     if w.get("columns"):
-        out["columns"] = [c for c in w["columns"] if not asks.path(kinds, rt, c["path"])]
+        # a column is there where any space of theirs shows the field: each row is as its record is told to them, empty where it is closed
+        listed = None if w.get("rows_of") else field_lines.SOMEWHERE
+        out["columns"] = [c for c in w["columns"] if not asks.path(kinds, rt, c["path"], where=listed)]
     for k in ("sort", "lanes", "sections", *(("group_by",) if w.get("kind") == "timeline" else ())):
         if w.get(k) and asks.path(kinds, rt, w[k]):
             out[k] = None

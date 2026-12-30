@@ -47,6 +47,7 @@ import difflib
 import re
 
 from . import acting
+from . import field_lines
 from . import markup
 from . import ot
 from . import schema
@@ -64,9 +65,12 @@ def _sees_all(member: dict | None) -> bool:
     return bool(member) and member.get("kind") == "automation"  # the hub itself, a workflow step, an import
 
 
-def hidden_fields(hub, member: dict | None, rt, *, write: bool = False) -> list[dict]:
-    """The fields of ``rt`` whose own data class the member may not read (or, with ``write``, write)."""
-    if rt is None or not rt.classed_fields or _sees_all(member):
+def hidden_fields(hub, member: dict | None, rt, *, write: bool = False, where=None, reach=None) -> list[dict]:
+    """The fields of ``rt`` the member may not read (or, with ``write``, change): by the field's own data class, and by what
+    the permission specification says of it (``nova/field_lines.py``). ``where``: the record, or its ``Type/id``, whose space
+    says which specification holds; None, no record is known, and a field that any space of theirs closes is closed;
+    ``field_lines.SOMEWHERE``, only one that every space of theirs closes."""
+    if rt is None or _sees_all(member):
         return []
     action = "edit" if write else "view"
     ok: dict[str, bool] = {}
@@ -77,25 +81,27 @@ def hidden_fields(hub, member: dict | None, rt, *, write: bool = False) -> list[
             ok[dc] = bool(member) and hub.allowed(member, action, ("scheme", dc))
         if not ok[dc]:
             out.append(f)
-    return out
+    said = field_lines.hidden(hub, member, rt, write=write, where=where, reach=reach)
+    return out + [f for f in said if f not in out] if said else out
 
 
-def may_field(hub, member: dict | None, f: dict, *, write: bool = False) -> bool:
-    """Whether the member may read (``write``: write) this field, by its own data class (a field with none is the
-    record's: that is asked of the record as a whole)."""
-    dc = f.get("data_class")
-    return not dc or _sees_all(member) or (bool(member) and hub.allowed(member, "edit" if write else "view",
-                                                                       ("scheme", dc)))
+def may_field(hub, member: dict | None, rt, f: dict, *, write: bool = False, where=None) -> bool:
+    """Whether the member may read (``write``: change) the field ``f`` of ``rt``, as :func:`hidden_fields` has it. That they
+    may read or edit the record is asked of the record as a whole."""
+    if rt is None:   # no record and no type is at hand: the field's own data class
+        dc = f.get("data_class")
+        return not dc or _sees_all(member) or (bool(member) and hub.allowed(member, "edit" if write else "view", ("scheme", dc)))
+    return all(x["name"] != f["name"] for x in hidden_fields(hub, member, rt, write=write, where=where))
 
 
-def sees(hub, member: dict | None, rt):
+def sees(hub, member: dict | None, rt, where=None):
     """Whether the member may read a field of a record of type ``rt``, as a function of the field: they may read the type's
-    records, and what is kept at the field's place (``fields_at``)."""
+    records, and what is kept at the field's place (``fields_at``). ``where``: as :func:`hidden_fields` has it."""
     if _sees_all(member):
         return lambda f: True
     if not member or not hub.may_read(member, rt.id):
         return lambda f: False
-    gone = {f["name"] for f in hidden_fields(hub, member, rt)}
+    gone = {f["name"] for f in hidden_fields(hub, member, rt, where=where)}
     return lambda f: not any(g["name"] in gone for g in fields_at(rt, f["path"]))
 
 
@@ -169,7 +175,7 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
         return rec
     rt = hub.record_type_for_reading(rec.get("resourceType") or "")
     if hidden is None:
-        hidden = hidden_fields(hub, member, rt) + from_files(hub, member, rt)
+        hidden = hidden_fields(hub, member, rt, where=rec, reach=reach) + from_files(hub, member, rt)
     out = strip(rec, hidden) if hidden else rec
     out = hub.restrictions.apply(member, out) if hasattr(hub, "restrictions") else out
     reach = reach or hub.reach(member)
@@ -838,21 +844,22 @@ def reach_note(hub, member: dict | None, ref: str | None) -> str:
     return "You may not open the record this is about"
 
 
-def shown(hub, member: dict | None, rt, fields: list[dict]) -> list[dict]:
+def shown(hub, member: dict | None, rt, fields: list[dict], where=None) -> list[dict]:
     """Of these fields, those the member may read: a column or a row of a field they may not read is left out, never
     shown empty (an empty cell would say nothing is there, or that something is)."""
-    hidden = hidden_fields(hub, member, rt)
-    return [f for f in fields if f not in hidden] if hidden else list(fields)
+    gone = {f["name"] for f in hidden_fields(hub, member, rt, where=where)}
+    return [f for f in fields if f["name"] not in gone]
 
 
-def hidden_keys(hub, member: dict | None, rtype: str, *, write: bool = False) -> set[str]:
+def hidden_keys(hub, member: dict | None, rtype: str, *, write: bool = False, where=None) -> set[str]:
     """The top-level keys of ``rtype`` the member sees nothing of (each field there is hidden from them); ``write``:
     those they may not write."""
     rt = hub.record_type_for_reading(rtype)
-    hidden = hidden_fields(hub, member, rt, write=write)
+    hidden = hidden_fields(hub, member, rt, write=write, where=where)
     if not hidden:
         return set()
-    seen = {f["path"].split(".")[0] for f in rt.fields if f not in hidden}
+    gone = {f["name"] for f in hidden}
+    seen = {f["path"].split(".")[0] for f in rt.fields if f["name"] not in gone}
     return {f["path"].split(".")[0] for f in hidden} - seen | {
         f["path"] for f in hidden if "." not in f["path"]}
 
@@ -881,7 +888,10 @@ def guard_write(hub, member: dict, rt, before: dict | None, after: dict) -> dict
     """``after`` as it may be written by the member: a field they may not write keeps its stored value when they
     left it out, and is refused (Denied, naming it) when they set or changed it."""
     from .hub import Denied
-    hidden = hidden_fields(hub, member, rt, write=True)
+    hidden = hidden_fields(hub, member, rt, write=True, where=before or after)
+    if before and field_lines.of_type(hub, rt):   # one that goes to another space keeps to what that space says, too
+        there = field_lines.Under(hub.reach(member).follows(after))
+        hidden = hidden + [f for f in hidden_fields(hub, member, rt, write=True, where=there) if f not in hidden]
     # what a restriction withholds from them is not theirs to change (adding to the file is: it is withheld too)
     masked = hub.restrictions.mask(member, before) if before and hasattr(hub, "restrictions") else None
     if masked and masked["whole"]:
@@ -899,8 +909,8 @@ def guard_write(hub, member: dict, rt, before: dict | None, after: dict) -> dict
         if not [v for v in new if v not in (None, "", [], {})]:  # left out (or emptied by a view without it)
             after = _graft(after, before, f["path"].split("."))
             continue
-        raise Denied(f"{member.get('name') or member.get('id')} may not set {schema.mid_sentence(rt.label)} {f['label']} "
-                     f"(it is {f['data_class']})")
+        why = f"it is {f['data_class']}" if f.get("data_class") else "the permissions of its space say who changes it"
+        raise Denied(f"{member.get('name') or member.get('id')} may not set {schema.mid_sentence(rt.label)} {f['label']} ({why})")
     return after
 
 
@@ -990,9 +1000,11 @@ def input_classes(hub, wf: Workflow) -> dict[str, set[str]]:
 
     def tie(names, types, path: str = "", among=None) -> None:
         found = among or [f for rt in types for f in fields_at(rt, path)] or [f for rt in types for f in rt.fields]
-        for f in (f for rt in types for f in rt.classed_fields if f in found):
-            for name in names:
-                out.setdefault(name, set()).add(f["data_class"])
+        for rt in types:
+            for f in field_lines.guarded(hub, rt):
+                if any(f["name"] == g["name"] for g in found):
+                    for name in names:
+                        out.setdefault(name, set()).add(f["data_class"])
     own, (change, _, of) = typed(wf.record), (wf.event or "").partition(":")
     for i in wf.inputs:
         m = TEMPLATE.fullmatch(str(i.get("default") or "").strip())
@@ -1031,7 +1043,7 @@ def fields_at(rt, path: str) -> list[dict]:
             or all(a == b or "*" in (a, b) for a, b in zip(f["path"].split("."), want))]
 
 
-def param_reads(wf: Workflow, step: Step, rt, held=None) -> tuple[list[tuple[str, str, set[str]]], list[str]]:
+def param_reads(wf: Workflow, step: Step, rt, held=None, hub=None) -> tuple[list[tuple[str, str, set[str]]], list[str]]:
     """What a step's parameters read from the run, as ``(parameter, the path in its {{...}}, the schemes that guard it)``, and
     the paths that name nothing of ``rt``, the type of the workflow's record. A field of the record is guarded by its own
     scheme; what an earlier step gave, by what that step reads (and is given: ``held``, ``input_classes``); the run's input,
@@ -1053,7 +1065,7 @@ def param_reads(wf: Workflow, step: Step, rt, held=None) -> tuple[list[tuple[str
                 if not found:
                     unknown.append(path)
                     continue
-                classes = {rt.field_class(f) for f in found}
+                classes = {c for f in found for c in (field_lines.classes(hub, rt, f) if hub else {rt.field_class(f)})}
             elif (s := ids.get(head)) is not None:
                 if s.kind in ("task", "gate") and rest in ANSWERED:
                     continue
@@ -1083,10 +1095,10 @@ def own_action_classes(hub, run: dict, wf: Workflow | None, step: Step | None, v
     if rt is None:
         return None
     fields = [rt.field(n) for n in a.reads]
-    given, unknown = param_reads(wf, step, rt, input_classes(hub, wf))
+    given, unknown = param_reads(wf, step, rt, input_classes(hub, wf), hub)
     if unknown or None in fields:
-        return {rt.scheme, *(f["data_class"] for f in rt.classed_fields), *asked_schemes(hub, a)}
-    return {rt.scheme, *(rt.field_class(f) for f in fields), *(c for _, _, classes in given for c in classes), *asked_schemes(hub, a)}
+        return {rt.scheme, *(f["data_class"] for f in field_lines.guarded(hub, rt)), *asked_schemes(hub, a)}
+    return {rt.scheme, *(c for f in fields for c in field_lines.classes(hub, rt, f)), *(c for _, _, classes in given for c in classes), *asked_schemes(hub, a)}
 
 
 def taken_classes(rt, protocol) -> dict[str, set[str]]:
@@ -1107,10 +1119,11 @@ def block_classes(hub, run: dict | None, step: Step | None) -> set[str] | None:
     try:
         block, _ = hub.block(step.block, pins.get(step.block))
     except Exception:  # noqa: BLE001 - not there, or not as it was approved
-        return {rt.scheme, *(f["data_class"] for f in rt.classed_fields)}
+        return {rt.scheme, *(f["data_class"] for f in field_lines.guarded(hub, rt))}
     if block.protocol is None:
         return None
-    return {rt.scheme, *(c for classes in taken_classes(rt, block.protocol).values() for c in classes)}
+    taken = [g for w in block.protocol.fields if (f := rt.field(w.name)) for g in fields_at(rt, f["path"])]
+    return {rt.scheme, *(c for g in taken for c in field_lines.classes(hub, rt, g))}
 
 
 def own_pins(run: dict | None) -> dict[str, int]:
