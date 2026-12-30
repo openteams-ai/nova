@@ -65,7 +65,7 @@ class RecordHead:
     def record_path(self, me, rt, rec: dict, ref: str) -> list[tuple[str, str, str, bool]]:
         """Where a record is kept, as ``(address, words, tooltip, whether it is this page)``: a part under its owner (its key) and
         the owner's section that lists it, but not whom it is about, whom the line under the title names; a record in a tree
-        under its space and folders; any other under its type's list. Last its own key, the address people quote for it. A
+        under its space and folders; any other under its type's list, after Setup where no space holds it. Last its own key, the address people quote for it. A
         person, a group and a definition are in Setup, under the list of their kind (a person is under the team in an organization with no
         such space), and their name is all a person and a group go by."""
         hub = self.hub
@@ -76,7 +76,7 @@ class RecordHead:
             return [(f"/records/{SETUP_REF}", "Setup", "", False), (f"/records/{rt.id}", rt.plural, "", False)]
         if ref == SETUP_REF:
             return [(f"/records/{rt.id}", rt.plural, "", False)]
-        if (of := hub.definition_of(ref)) or hub.found_in_setup(ref):
+        if (of := hub.definition_of(ref)) or hub.found_in_setup(ref) and rt.id not in hub.types_in_no_space():
             home = [(f"/records/{SETUP_REF}", "Setup", "", False)] if hub.setup_type() is not None else []
             key = None if of or hub.module_at(ref) else hub.key_of(ref)
             return [*home, (f"/records/{rt.id}" if home or not of else self._page_of(of[0], "").rstrip("/"), rt.plural, "", False),
@@ -94,7 +94,10 @@ class RecordHead:
         else:
             ups = hub.ancestors(me, ref)
             in_space = bool(ups) and any(hub.is_a(ups[0]["resourceType"], sp) for sp in hub.space_types())
-            out = [*(() if in_space else ((f"/records/{rt.id}", rt.plural, ""),)),
+            top = ups[0] if ups else rec   # what no space holds is in Setup, and the way back starts there
+            setup = not in_space and hub.found_where(top) == SETUP_REF
+            out = [*(((f"/records/{SETUP_REF}", "Setup", ""),) if setup else ()),
+                   *(() if in_space else ((f"/records/{rt.id}", rt.plural, ""),)),
                    *[(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.short_title(a), hub.key_shown(a)) for a in ups]]
         key = hub.key_of(ref)
         return [*[(*x, False) for x in out], *([(f"/{key}", key, "Its key: this address opens it", True)] if key else [])]
