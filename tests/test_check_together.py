@@ -6,6 +6,7 @@ import json
 import pytest
 
 from conftest import M
+from nova import state_moves
 from nova.hub import Invalid
 from nova.workflows import DefinitionError
 
@@ -45,12 +46,16 @@ def pair(loan=LOAN, flow=FLOW):
 
 
 def in_force(hub, *pairs):
-    """Each approved on its own, in the order given."""
+    """Each approved on its own, in the order given. Records that are there are left on what they follow."""
     for kind, doc in pairs:
         if kind == "type":
             hub.approve(M(hub, "amara"), kind, doc["id"], hub.propose(kind, M(hub, "rana"), json.dumps(doc))["version"])
         else:
-            hub.approve_workflow(M(hub, "amara"), doc["id"], hub.propose_workflow(M(hub, "rana"), json.dumps(doc))["version"])
+            version = hub.propose_workflow(M(hub, "rana"), json.dumps(doc))["version"]
+            row = hub.db.workflow_versions.get(f"{doc['id']}@{version}")
+            if row and row["status"] == "proposed" and state_moves.of_version(hub, doc["id"], hub.workflow_of(row)[0]):
+                state_moves.say_for_version(hub, M(hub, "rana"), doc["id"], version, False, {})
+            hub.approve_workflow(M(hub, "amara"), doc["id"], version)
 
 
 def loans(hub):

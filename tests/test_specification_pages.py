@@ -121,6 +121,7 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
     now = hub.records.read(*flows.split("/"))
     sent(hub, "liam", f"/records/{flows}/edit", _version=str(now["meta"]["versionId"]), name="By hand", **row("equipment-loan"))
     assert [carried(hub, lend(hub, h, "Rope")) for h in homes] == [POST] * 2   # not before it is approved
+    sent(hub, "liam", f"/records/{flows}/records-there", records="leave")   # what becomes of the loans that are there
     moved("liam", approved.REVIEW)
     signed()
     assert [carried(hub, lend(hub, h, "Saw")) for h in homes] == ["equipment-loan"] * 2
