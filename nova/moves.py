@@ -715,8 +715,8 @@ class MovesMixin:
     def marked(self, rec: dict | None, mark: str) -> bool:
         """Whether the record is what ``mark`` says (one of ``schema.MARKS``: finished, in_force, locked, put_aside): the state it
         is in, as the workflow and version it follows marks it, else as its type says (``RecordType.marked``). Whatever asks
-        this of a record asks here, never by the name of a state."""
-        rt = self.record_type(rec.get("resourceType")) if rec else None
+        this of a record asks here, never by the name of a state. A record of a type that was retired is still what it was."""
+        rt = self.record_type_for_reading(rec.get("resourceType")) if rec else None
         if rt is None or not rt.lifecycle:
             return False
         own = self.type_for(rt, rec)
@@ -725,7 +725,7 @@ class MovesMixin:
     def at_start(self, rec: dict | None) -> bool:
         """Whether the record is in the state it is made in (a document being written), as its type and workflow have it. No mark
         says this: it is where the workflow starts."""
-        rt = self.record_type(rec.get("resourceType")) if rec else None
+        rt = self.record_type_for_reading(rec.get("resourceType")) if rec else None
         if rt is None or not rt.lifecycle:
             return False
         own = self.type_for(rt, rec)

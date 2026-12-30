@@ -222,10 +222,19 @@
           "id": {
             "type": "string"
           },
+          "in_force": {
+            "type": "boolean"
+          },
           "in_order": {
             "type": "boolean"
           },
           "label": {},
+          "locked": {
+            "type": "boolean"
+          },
+          "put_aside": {
+            "type": "boolean"
+          },
           "remark": {
             "anyOf": [
               {
