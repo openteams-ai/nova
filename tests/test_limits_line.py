@@ -91,6 +91,30 @@ def test_the_line_is_the_same_whether_or_not_something_that_was_asked_for_is_lim
     assert [SAID.findall(x) for x in got] == [[MAY.format("report")]] * 2 and ["No one has opened or changed this file" in x for x in got] == [True] * 2
 
 
+def test_no_number_beside_a_file_counts_what_a_limit_keeps_from_its_reader(shop):
+    """``X-Left-Out`` counts what the reader may not read for another reason, and it is the same once some of the rest is limited: a customer's
+    file, a list of all there is, and what a kit is made of. So is what the track keeps of the export, and the manifest of all there is."""
+    hub, ellen, _, kit = shop
+    app, jo = App(hub, dev=True), M(hub, "jo")
+    asks = {"file": f"/api/records/{ellen}/$everything", "list": "/records/Kit/export?all=1&format=csv", "trace": f"/records/{kit}/trace?graph=bom.*.part&way=down"}
+
+    def numbers() -> tuple[dict, dict, list]:
+        out, left = {}, {}
+        for what, url in asks.items():
+            code, headers, _ = app.handle("GET", url, {"cookie": "nova_as=jo"}, b"")
+            assert code == 200
+            out[what], left[what] = int(headers["X-Records"]), int(headers["X-Left-Out"])
+            assert hub.db.events.find_one({"action": "records.exported"}, sort=[("seq", -1)])["data"]["left_out"] == left[what]
+        return out, left, export.everything(hub, jo)[1]["left_out"]
+    had, left, manifest = numbers()
+    assert left["file"] > 0 and left["list"] == left["trace"] == 0 and manifest
+    mine = next(ref(x) for x in export.gather(hub, jo, ellen)[0] if ref(x) != ellen)
+    for r in (mine, hub.records.read(*kit.split("/", 1))["bom"][0]["part"]["reference"]):
+        hub.write_limit(NOVA, r, SEE, ["amara"], [])
+    now, still, same = numbers()
+    assert (still, same) == (left, manifest) and all(now[k] < had[k] for k in asks), (had, now, left, still)
+
+
 def test_who_is_on_every_limit_there_is(shop):
     hub, ellen, (one, other), _ = shop
     on = lambda who, **more: hub.reach({**M(hub, who), **more}).on_every_limit()   # noqa: E731
@@ -98,7 +122,8 @@ def test_who_is_on_every_limit_there_is(shop):
     assert on("jo") and export.limits_line(hub, M(hub, "jo")) == ALL.format("export")
     hub.write_limit(NOVA, one, SEE, ["amara"], ["workshop-front-desk"])
     assert on("jo") and on("amara") and not on("rana")   # by a group, by name, by neither
-    assert not on("jo", status="off") and not hub.reach(None).on_every_limit() and hub.reach(NOVA).on_every_limit()
+    assert not on("jo", status="off") and not on("amara", status="off")   # nobody is who can't sign in, by a group or by name
+    assert not hub.reach(None).on_every_limit() and hub.reach(NOVA).on_every_limit()
     hub.write_limit(NOVA, other, SEE, ["amara"], [])
     assert on("amara") and not on("jo")                  # on one of the two
     hub.take_limit_off(NOVA, other, SEE)
