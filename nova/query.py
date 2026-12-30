@@ -898,12 +898,13 @@ class _Compiler:
 
     def kept(self, names):
         """The condition that a record is kept in one of the places ``names`` (None: in none at all), read from its own field for
-        where it is kept, by its type; a person's, an agent's and a group's are found in Setup, which no field says (``Hub.found_where``). One whose
-        field the reader may not read says to them that it is kept nowhere."""
+        where it is kept, by its type; a person's, an agent's and a group's are found in Setup, which no field says (``Hub.found_where``), and so
+        is one that no space holds and that nothing owns. One whose field the reader may not read says to them that it is kept nowhere."""
         if names and SETUP_REF in names:
             self.named.update(t for t in self.hub.types_of_members() if self.hub.found_in_setup(f"{t}/"))   # what is in Setup is asked for, and they are
         if "$place" not in self.exprs:
             said: dict[str, list] = {}   # each way a type says it: most say it in the one field, so the database tries few
+            apart = self.hub.types_in_no_space()
             for t in self.placed():
                 rt = self.hub.record_type(t)
                 f = rt.field(rt.owner["field"]) if rt is not None and rt.owner else None
@@ -911,6 +912,8 @@ class _Compiler:
                     said.setdefault("setup", [{"$literal": SETUP_REF}, []])[1].append(t)
                 elif f is not None and not self.columns(rt).hidden(f):
                     e = self.columns(rt).column(f)(f["path"])
+                    if t in apart and self.hub.found_in_setup(f"{t}/"):
+                        e = {"$ifNull": [e, SETUP_REF]}
                     said.setdefault(repr(e), [e, []])[1].append(t)
             self.exprs["$place"] = {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
                                                 "default": None}} if said else None

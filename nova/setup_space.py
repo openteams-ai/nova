@@ -5,14 +5,18 @@ Nova makes it with the organization, and it is always there: one record (``SETUP
 points at what it uses. The records of who works here, the people, agents and services (``nova/people.py``) and the groups
 (``nova/groups.py``), are found in it too.
 
+A record that no space holds is found in it as well (:meth:`SetupSpaceMixin.types_in_no_space`): an agency, a watched page, a type of the
+organization's own that no space was given.
+
 So there are two questions, and each has a name of its own:
 
 * **Is it found there?** (:meth:`SetupSpaceMixin.types_found_in_setup`, :meth:`SetupSpaceMixin.found_in_setup`): Setup's page lists it, its own page
-  stands in Setup, and a search of what is under Setup finds it. The definitions are, and so is who works here. It says nothing of who may do what.
+  stands in Setup, and a search of what is under Setup finds it. The definitions are, and so are who works here and what no space holds. It says
+  nothing of who may do what.
 * **Does it go by Setup's rules?** (:meth:`SetupSpaceMixin.types_ruled_by_setup`, :meth:`SetupSpaceMixin.ruled_by_setup`): the definitions do, and
-  nothing else. Who works here does not: who may read, make, change, move, limit and delete a person's or a group's record, and what an automation may
-  do with it, is said where it always was (their access lists, ``nova/people.py``, ``nova/groups.py``). Everybody reads Setup, which gives nobody a
-  name they could not read before.
+  nothing else. Who works here does not, and nor does a record that no space holds: who may read, make, change, move, limit and delete it, and what
+  an automation may do with it, is said where its type says it (its access lists and its workflow; of who works here ``nova/people.py`` and
+  ``nova/groups.py``). Everybody reads Setup, which gives nobody a name they could not read before.
 
 What holds for everything that goes by Setup's rules, whatever it is:
 
@@ -32,7 +36,7 @@ from dataclasses import dataclass
 
 from . import remarks, schema
 from .groups import GROUP_BASE, GROUP_TYPE, HUB
-from .people import MEMBER_KINDS, MEMBER_TYPE, kind_of_type
+from .people import MEMBER_KINDS, MEMBER_TYPE, is_member_type, kind_of_type
 
 SETUP_BASE = "SetupSpace"          # the core base type
 SETUP_TYPE = "Setup"
@@ -108,22 +112,33 @@ class SetupSpaceMixin:
         """The types of the members' and the groups' records, where they are Nova's: an organization may have a type of its own by such an id."""
         return [*self.types_of_members(), *([GROUP_TYPE] if (rt := self.record_type(GROUP_TYPE)) is not None and rt.is_a(GROUP_BASE) else [])]
 
+    def types_in_no_space(self) -> frozenset[str]:
+        """The types whose records no space holds, whoever asks: not those that are Nova's own, are a space or a part of another record, or say
+        who works here. A type that is given a space is no longer one."""
+        def work():
+            from .drawings import DRAWING_TYPE
+            apart = {*self.kept_in_any_space(), *self.space_types(), *self.types_ruled_by_setup(), *self.types_of_who_works_here(),
+                     *self.fixed_types(), self.view_type(), DRAWING_TYPE}
+            return frozenset(t for t, rt in self.record_types().items() if t not in apart and not (rt.abstract or rt.part_of or is_member_type(rt)))
+        return self._worked_out(("in no space",), work)
+
     def types_found_in_setup(self) -> dict[str, schema.RecordType]:
-        """The types of what is found in the space, beside its own: the definitions', those of who works here, and the modules'
-        (``nova/module_records.py``). Whether somebody may read a record of one is asked of that type, as anywhere."""
+        """The types of what is found in the space, beside its own: the definitions', those of who works here, the modules'
+        (``nova/module_records.py``), and those no space holds. Whether somebody may read a record of one is asked of that type, as anywhere."""
         if self.setup_type() is None:
             return {}
         return dict(self._worked_out(("found in setup",), lambda: {
             **{t: rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE},
             **{t: self.record_type(t) for t in self.types_of_who_works_here()},
-            **({modules.id: modules} if (modules := self.module_record_type()) is not None else {})}))
+            **({modules.id: modules} if (modules := self.module_record_type()) is not None else {}),
+            **{t: self.record_type(t) for t in sorted(self.types_in_no_space())}}))
 
     def found_in_setup(self, ref: str | None) -> bool:
         """Whether a record is one that is found in the space."""
         return (ref or "").partition("/")[0] in self.types_found_in_setup()
 
     def found_where(self, rec: dict) -> str | None:
-        """Where a reader finds a record: with the one that owns it, or in Setup where that is who works here. It gives no rule: whatever follows
+        """Where a reader finds a record: with the one that owns it, or in Setup where it is one that is found there. It gives no rule: whatever follows
         an owner (a key, a limit, who may open it) asks ``direct_owner``."""
         return self.direct_owner(rec) or (SETUP_REF if self.found_in_setup(f"{(rec or {}).get('resourceType')}/") else None)
 

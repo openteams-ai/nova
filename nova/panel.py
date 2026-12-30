@@ -22,7 +22,6 @@ from . import listing, schema, setup_flow, space_panel, specifications
 from .definition_records import type_of
 from .drawings import DRAWING_TYPE
 from .natural import natural_key
-from .people import is_member_type
 from .setup_space import SETUP_REF, SETUP_TYPE
 
 KEPT = f"data.{schema.OWNER_FIELD}"          # what a record is kept in: a reference, or its text alone, as ``schema.ref_of`` reads either
@@ -190,10 +189,12 @@ class PanelMixin:
 
     def panel_elsewhere(self, member: dict) -> list[str]:
         """The types whose records no space holds, which the member may read, by name: agencies, watched pages, an organization's own types."""
-        kept, spaces = self.kept_in_any_space(), {*self.space_types(), *self.types_found_in_setup(), *self.fixed_types(), self.view_type(), DRAWING_TYPE}
-        types = {t: rt for t, rt in self.record_types().items() if t not in kept and t not in spaces and not (rt.abstract or rt.part_of or is_member_type(rt))
-                 and self.may_read(member, t)}
-        return sorted((t for t, rt in types.items() if not any(a in types for a in rt.ancestors)), key=lambda t: natural_key(types[t].plural))
+        return self.topmost_readable(member, self.types_in_no_space())
+
+    def topmost_readable(self, member: dict, types) -> list[str]:
+        """Those of ``types`` that the member may read, but for one that stands under another of them, by the name of their records."""
+        mine = {t: self.record_type(t) for t in types if self.may_read(member, t)}
+        return sorted((t for t, rt in mine.items() if not any(a in mine for a in rt.ancestors)), key=lambda t: natural_key(mine[t].plural))
 
     def kept_in_any_space(self) -> frozenset[str]:
         return self._worked_out(("kept in any space",), lambda: frozenset(k for s in self.space_types() for k in self.outline_kinds(s)))

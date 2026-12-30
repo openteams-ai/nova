@@ -2298,7 +2298,8 @@ class RecordPages:
         place, kept = self._listed_in(me, rt, req["query"].get("in"))   # ?in=<space>: what is kept there, at any depth (a line of the left panel)
         # what is in Setup is read by its name, and has more beside it than its records (``setup_lists.py``)
         in_setup, beside = hub.found_in_setup(f"{rtype}/"), None if linked or place else self.beside(me, rtype, refused)
-        named_first = listing.parse(hub, me, rt, {"sort": "name"}).order if in_setup and hasattr(hub.records, "reindex") else None
+        by_name = in_setup and rtype not in hub.types_in_no_space() and hasattr(hub.records, "reindex")   # (the rest keep their order)
+        named_first = listing.parse(hub, me, rt, {"sort": "name"}).order if by_name else None
         listed = {"match": {"$and": [lst.match, kept]} if lst.match and kept else kept or lst.match, "order": lst.order or named_first}
         outline = None   # a space type's list is its spaces as a folded tree, unless searched, filtered or asked as a list
         navdata = None   # a tree type's page is its record page's layout: the navigator, and the content pane empty
