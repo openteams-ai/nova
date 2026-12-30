@@ -29,8 +29,8 @@ unique and is used there is still taken: the refusal says that and nothing more,
   No group reaches every private space.
 - **Only a person, on the page.** A space has no field that says who may see it, so a form, the API, a chat or an import that sends one is
   refused. A module's code may make a space that is private from the start, as `sbir` does.
-- **Somebody has to be on it who can sign in.** When everyone on it has left, the organization's owner finds the space under **Settings >
-  Limits nobody can open** and puts one person on it.
+- **Somebody has to be on it who can sign in.** When everyone on it has left, the organization's owner finds the space on **Limits
+  nobody can open**, in Setup under Audit, and puts one person on it.
 - **A single record in a space can be limited too.** Then a person has to be on both limits. A lock
   stands beside it in its type's list, the tree, what holds it, a view's table, list, board, tree or calendar, and what a search finds. Links made
   by hand, the bars of a timeline and the cards of work show none.
@@ -104,14 +104,14 @@ What follows from them:
   what Nova brought for review again. Not the standard permission specification: that one says what the access lists say
   ([customizing.md](customizing.md#1-change-a-running-organization-in-the-browser)), and Nova keeps it so: its page and a type's **Access** tab are
   two ways to the same lists, and a change is proposed on either.
-- **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Settings, and choose **New**. Types,
+- **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Setup, and choose **New**. Types,
   workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
   records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
   fields the type has, and one for a new record asks for every field it needs.
 - **A new space like one there is**: **New space like this one**, in the "…" menu of a space's page, opens the form with the specifications that
   space is set up by. Nothing else of it is taken over: its records, its people and what it lists stay its own. The two then share the
   specifications, so a change of one reaches both; give either another one to part them.
-- **To say otherwise who may do what in some spaces**, a policy owner opens **Permission specifications** in Settings, chooses **New** and gives it a
+- **To say otherwise who may do what in some spaces**, a policy owner opens **Permission specifications** in Setup, chooses **New** and gives it a
   name. It starts as a copy of one in force, as a table: the types of record down, and across who may view, create, edit, move, comment, delete and limit.
   **Change** on a line says it for the types of that line, and types taken from a line get one of their own. A type no line names is closed to
   everybody, and the page says which those are. Who comments is whoever may view, unless a line gives other groups: Standard's lines can't, so an
@@ -286,7 +286,7 @@ In code: `hub.add_to_space(member, ref, space, section=…, needed_by=…)`, `hu
 
 Nova makes one space itself, with the organization: **Setup** (`Setup/setup`, `nova/setup_space.py`). It holds a record of each
 [definition](customizing.md#1-change-a-running-organization-in-the-browser) the organization runs by: its workflows, record types, screens,
-skills, blocks, own actions and gates, and the [specifications](#how-a-space-works-its-specifications) spaces are set up by. The other spaces only use them. It opens from **Settings, Setup**, and its page says how many
+skills, blocks, own actions and gates, and the [specifications](#how-a-space-works-its-specifications) spaces are set up by. The other spaces only use them. It is the first of the spaces on the left, and its page says how many
 definitions of each kind are drafts, wait for approval, are in force or were retired. Below that it lists every space with the
 specifications it is set up by. A space whose lists keep the reader out is counted there, not named, and of a private one nothing is said.
 
@@ -329,7 +329,7 @@ In code these are two questions: `Hub.found_in_setup(ref)` for what a reader fin
 ### Setup's workflow
 
 Everything in Setup goes from a draft into force by one workflow, definitions and specifications alike: draft, in review, in force, retired.
-It has a page of its own, **Settings, Setup's workflow** (`/define/setup/setup`), where **Propose a change** opens its editor. The editor
+It has a page of its own, **How it works** on Setup's page (`/define/setup/setup`), where **Propose a change** opens its editor. The editor
 works on your own draft of it, one button for each thing that can be changed:
 
 - **States**: add one, name it, move it up or down, take it out. A state between *Draft* and *In force* is one in which somebody looks at a
@@ -365,7 +365,7 @@ spaces.
 
 The order, each step approved as any module is (one policy owner reviews, another puts it in force):
 
-1. **Install `spaces`.** Nova says it is missing as soon as it starts on this version (Settings, Modules; `nova module list`).
+1. **Install `spaces`.** Nova says it is missing as soon as it starts on this version (Setup, Modules; `nova module list`).
 2. **Upgrade `dms`.** It hands the type over. An installed `sbir` names the old type, so it is reviewed first too and is upgraded in the
    same go; `nova module plan dms` says so.
 3. **The overlay** needs no change. One that says `document-spaces` or `DocumentSpace` is read by the new names; write `spaces` and

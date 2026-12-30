@@ -240,7 +240,7 @@ keeping it, a decline of the proposal, is not signed).
   a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its owner, get a notice (the action `dms.notify`).
   Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
-  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again but restoring it (an administrator, from Settings, Deleted); it
+  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again but restoring it (an administrator, from Setup, Deleted); it
   leaves the document tree, the navigator, the count on Contents and a package's or template's contents (so it never
   blocks a release), and Use this template and Make a template from this folder do not make it again. It stays on record: its
   link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded:

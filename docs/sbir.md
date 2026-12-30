@@ -9,9 +9,9 @@ answer. Its types, workflows, skills, views, scheme, settings and code are the m
 
 ## What an organization brings
 
-Installed by itself (**Settings > Modules**), the module makes the groups it names and says who may do what
+Installed by itself (**Setup, Modules**), the module makes the groups it names and says who may do what
 ([Overlays and modules](overlays.md), "Who may do what at the start"). The agents, what it looks for and the documents are then still to be
-added, by people, in this order: the three agents on **Team**; what each may read outside, under **Settings > Where data goes** ("Read a page" for all three,
+added, by people, in this order: the three agents, with the **+** beside Setup; what each may read outside, under **Settings > Where data goes** ("Read a page" for all three,
 "Public awards and papers" for the analyst and the researcher); each one's group, then its skills, on its own page (below); the agencies
 (**Agencies**), and what a topic must name (**Settings > SBIR work**). Then **Start work** offers "Review a month's new topics". An overlay that wants the work says `"requires": ["dms", "sbir"]` and gives, in its own `pack.json`:
 

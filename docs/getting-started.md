@@ -74,7 +74,7 @@ Sign in as the owner you named. An organization started from nothing shows Setup
 3. **Make a first space**, once a module has brought one.
 
 Agents are added on **Team** as well, and each gets its group and its skills on its own page. Somebody other than whoever adds an agent answers for it. What
-an agent may read outside is approved under **Settings > Where data goes**. What the SBIR module's agents need is in [SBIR topics](sbir.md).
+an agent may read outside is approved under **Where data goes** in the organization settings, in the menu under your name. What the SBIR module's agents need is in [SBIR topics](sbir.md).
 
 Load the documents and templates the work needs into the spaces (**Documents**), then start work with **Start work** or from a workflow's
 page.

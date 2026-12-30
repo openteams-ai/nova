@@ -104,7 +104,7 @@ editor to check it as it is written. There are four ways to change them, from le
 
 | You want to | Do this |
 |---|---|
-| Change how a running organization works | Use the pages under **Settings**: workflows, record types, views, blocks, skills, the team and its agents. Nothing to write |
+| Change how a running organization works | Use the pages of **Setup**: workflows, record types, views, blocks, skills, modules, the people and the agents; and **Organization settings**, under your name, for the rest. Nothing to write |
 | Run your own organization | Write an **overlay** on the base organization: a `pack.json` with `"base": "base"`, the modules you run (`requires`), your organization's name and people |
 | Add a capability any organization can install | Write a **module** in `modules/<id>/`: types, views, workflows and schemes |
 | Set up a different kind of business | Write a **module** for the trade (its types, workflows, skills and schemes, and a small `pack.py`), and an **overlay** that requires it |
@@ -501,7 +501,7 @@ enters opens what it does in words beside it: who works there (an agent by name,
 each automation in order, how an automatic way out is taken. The proposed version under it works the same
 (`docs/workflows.md`, "Reading a workflow's page").
 
-To see where a workflow loses time, a policy owner opens **Settings → Process analytics** (`/settings/analytics`;
+To see where a workflow loses time, a policy owner opens **Setup → Process analytics** (`/settings/analytics`;
 `/api/analytics?days=30` as JSON; `nova analytics --as <policy owner> --days 30` on the command line). For
 the last 7, 30 or 90 days it shows, per workflow: runs started, finished, cancelled and still open; how long
 finished runs took (median and 90th percentile); per step, the median time waiting to be taken and from taken to
@@ -523,7 +523,7 @@ most 20,000 runs of the period and says so when there were more.
   is refused rather than guessed at: the refusal lists its tasks by lane, to help you write the workflow by hand
   ("States and edges" in `docs/workflows.md`). An import is never installed: you review it and propose it, and a
   policy owner who did not write it approves it. Files with a DOCTYPE or entities, or over 2 MB, are refused.
-- **Blocks**, under Settings, lists the blocks and the engines under Nova; create or change one there.
+- **Blocks**, in Setup, lists the blocks and the engines under Nova; create or change one there.
 - `docs/workflows.md` is the reference.
 - `docs/overlays.md` explains how to set up an organization and a module: the overlay's groups, schemes, access lists, subject (whoever or
   whatever its work is about), skills and workflows, and the language of record types, links and views.

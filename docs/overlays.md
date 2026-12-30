@@ -421,7 +421,7 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   organization's own powers. A module names no groups, because groups are the organization's own choice. Nova's group
   record (`Group`) shows a group's members and its history, and people join a group on the people page. A reader finds the
   groups' records, and those of the people, in [Setup](spaces.md#setup-the-space-that-holds-how-the-organization-works).
-  A group can also be made in the browser (core 1.148): **New group**, on Settings, Who may do what, By group, and on the Team
+  A group can also be made in the browser (core 1.148): **New group**, in Setup, on Groups and on Who may do what, By group, and on the Team
   page, asks for its name, what it is for and its people. One policy owner proposes it and another approves it (or the
   organization's owner alone, with a reason, marked on the track). It may do nothing until a list names it. No upgrade of the
   overlay changes it or takes it away, and an export of the organization carries it. Someone who approves changes is put in it on
@@ -844,7 +844,7 @@ module defines a group under each of these ids, with a name, people and lists of
 ```
 
 `people_only` and `agents_only` are optional. Reading an overlay that requires the module is refused in words that name the group, what
-it is for and which module needs it, until the overlay has it. Installing the module by itself (**Settings > Modules**, or `nova module
+it is for and which module needs it, until the overlay has it. Installing the module by itself (**Setup, Modules**, or `nova module
 install`) makes the groups that are not there. They are the organization's own from then on.
 
 #### Who may do what at the start (`starts_with`)
@@ -1278,7 +1278,7 @@ for an action, its form shows every field.
 
 A type draws a screen for itself alone in `screen`: an `id`, the actions it is shown for (`on`) and its tabs. A lifecycle move
 names one by its id. A screen that several types use is a definition of its own, versioned and approved as a view is, and written
-under **Settings, Screens**:
+in **Setup, Screens**:
 
 ```json
 {
@@ -1559,7 +1559,7 @@ final state, under a signature that covers what it says, or part of a package th
   header, or `_version` in the body).
 - By a tool: `delete_<type>`, offered to who is on the list.
 
-An organization owner or a policy owner restores one from **Settings, Deleted**, from the record's own page, or with
+An organization owner or a policy owner restores one from **Setup, Deleted**, from the record's own page, or with
 `POST /api/records/<Type>/<id>/restore`. It comes back where it was; that place must still be there, and a value that must be unique
 still free. What was deleted and what was restored are on the track (`record.deleted`, `record.restored`). They see only what they
 may read and reach: a scheme whose View list has none of them, or a private place that lists none of them, holds records nobody can

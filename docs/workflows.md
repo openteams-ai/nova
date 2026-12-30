@@ -544,7 +544,7 @@ nor offered it, so nobody holds what they could not finish. Any other gate goes 
 | `only_by` on a move a record type lists: `fields`, `roles` | `named-in` or `in-group` (an `any`), of that move made by hand |
 | `check` on such a move | a condition with a message, as your own gate is, of that move alone |
 
-**Your own gate** is a condition with a message, written in the form under Settings, Gates, and approved by a second policy owner like any
+**Your own gate** is a condition with a message, written in the form in Setup, Gates, and approved by a second policy owner like any
 definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>.json`):
 
 ```json
@@ -605,7 +605,7 @@ hold together. Under them are the gates, each in words: "Only the assignee", "On
 - A piece of work has the same under "Who may do it", with the two gates work may list. The older words are shown as gates, and are
   written as gates once you change one of them.
 
-**The library's page** (Settings, Gates) lists every gate, what it asks and the ways out and work it is used on. **New gate** is a form
+**The library's page** (Setup, Gates) lists every gate, what it asks and the ways out and work it is used on. **New gate** is a form
 for one of your own: what it is for, whether it asks about the person or the record, the condition, and what a refusal says.
 **Edit as text** gives the JSON above. The page of a workflow says the gates of each way out in the same words.
 
@@ -2319,7 +2319,7 @@ run that finishes late before the tick sees it is marked too). Schedules: `hourl
 
 ## Blocks: reusable, parameterised work
 
-A block is work the organization builds once (on **Blocks**, under Settings) and uses in any workflow. Work or an edge
+A block is work the organization builds once (on **Blocks**, in Setup) and uses in any workflow. Work or an edge
 automation names it with `block` and fills its inputs with `params`; the block's outputs become its output, so later
 work reads `<id>.<output>` as usual.
 

@@ -12,7 +12,7 @@ There are four ways to customize, from least effort to most. Start at the top an
 
 | You want to | Do this | You write |
 |---|---|---|
-| Change how a running organization works | [Use the settings pages](#1-change-a-running-organization-in-the-browser) | nothing: it is done in the browser |
+| Change how a running organization works | [Use the pages of Setup and Settings](#1-change-a-running-organization-in-the-browser) | nothing: it is done in the browser |
 | Run your own organization | [Write an overlay](#2-your-own-organization-an-overlay) | one `pack.json`, a few lines |
 | Add a capability any organization can install | [Write a module](#5-a-capability-any-organization-can-install-a-module) | a `module.json`, types, views, workflows |
 | Set up a different kind of business | [Write a module for the trade, and an overlay on it](#6-another-kind-of-business-a-module-and-an-overlay) | a module with the types, workflows and skills, and an overlay that requires it |
@@ -48,37 +48,42 @@ Two things hold at every level:
 
 ## 1. Change a running organization in the browser
 
-Everything an organization manager changes day to day is under **Settings**, and the pages below need no file and no
-restart. What still needs a file, or the command line, is listed after the table. Settings opens from the organization's name,
-top left. Its pages are laid out as the rest of Nova is: the sidebar lists the settings you may open in place of the work, folds
-and is made wider on its own, and *Back to work* is at its top. A setting that holds a list (Workflows, Record types, Screens, Views,
-Blocks, Actions, Gates, Skills, Modules, Team) shows it in a second column beside the page, with a box that filters it by name; what
-waits for approval is marked *waiting*. The workflow editor needs the width, so the list starts folded there. On a phone the list
-is behind a button above the page.
+Everything an organization manager changes day to day is done on a page, with no file and no restart. What still needs a file, or the
+command line, is listed after the table. It is in two places:
 
-**Search settings**, at the top of the sidebar, finds a setting by its name or by what is said of it (*Time zone*, *Exports are
-made as*) and opens its page with the keyboard on that field. It also finds the workflows, record types, views, blocks, actions,
-skills, modules, groups and people by name. It shows only what you may open, says where each result is, and shows no setting's
-value. The box in the top bar searches the records and the work, as before.
+- **Setup** holds whatever is a record: the people, the workflows, the record types, the views, the modules and the rest. It is the first
+  of the spaces on the left ([Spaces](spaces.md#setup-the-space-that-holds-how-the-organization-works)): each kind is a line under it, and a
+  line opens the list, with the way to make one at its top. The **+** beside Setup makes one of any of them. For whoever may read it, what
+  happened is there as well, under *Audit*.
+- **Settings** holds what is true of the whole organization and is no record. It opens from the menu under your name, *Organization
+  settings*, and is one short page, with how each setting stands now. Everyone reads it; a policy owner changes it.
+
+**The search on Setup's page** finds a workflow, a record type, a view, a block, an action, a skill, a module, a group or a person by name,
+and a setting by its name or by what is said of it (*Time zone*, *Exports are made as*), which opens with the keyboard on that field. It
+shows only what you may open, says where each result is, and shows no setting's value. The box in the top bar searches the records and
+the work.
+
+Addresses from before (`/workflows`, `/define/types`, `/modules`, `/settings#setting-timezone`) still open the same thing.
 
 | Page | Path | What you change there |
 |---|---|---|
-| Setup | `/records/Setup/setup` | who works here (people, agents, services and groups) and every definition below, with who looks after it, its comments and where it stands; **Add** makes one of any of them |
-| Organization | `/settings` | the organization's name, contact details and time zone: Settings opens on it. A policy owner changes them; everyone else reads them. It also shows the overlay it runs and why each module is here (the overlay requires it, or another module needs it), and, under "About this organization", what it is built from |
+| Setup | `/records/Setup/setup` | who works here (people, agents, services and groups) , every definition and every module, with who looks after it, its comments and where it stands; its **+** makes one of any of them |
+| Settings | `/settings` | one line for each setting, with how it stands now: Organization, Where data goes, Connections and, where they are used, Frames, Groups from signing in and your overlay's own |
+| Organization | `/settings/organization` | the organization's name, contact details and time zone. A policy owner changes them; everyone else reads them. It also shows the overlay it runs and why each module is here (the overlay requires it, or another module needs it), and, under "About this organization", what it is built from |
 | Team | `/team` | in Setup: people, agents and services, with their groups, owners, and an agent's model, skills, risk limit and how much work it has |
 | An agent's page | `/team/<id>` | whether its worker runs and, when it does not, why and who can put that right; then its work queue, kept current: what it is working on, what waits in the order it is taken, and, of the last two weeks, what it could not do (its model gave no answer) and what it passed to people, each with the reason. Work you may not see is only counted |
-| Modules | `/modules` | which modules are installed, each installed one with why it is here |
-| Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
-| Record types | `/define/types` | what you keep records of: fields, lifecycle states, signature meanings. A type's page opens on a preview of its states and its create form, with what the workflow writes and what a move asks for below it. A proposed version shows the same preview before it is approved: a field that is new, changed or moved says so in its label, removed fields are listed after the form, and the text's changes fold under it. A version that removes a field also names the [views](#a-view) that read it, for each reader those that they may open |
-| Record structure | `/define/structure` | what is part of what, and the links between records. A type with several owners is drawn once, under the first, and names the others; dragging it onto one more adds that one, and its panel is where one is taken away |
-| Screens | `/define/screens` | what the forms and pages of several record types show, in what tabs and order. A screen is changed once, for every type that uses it, and its page says which do |
-| Views | `/define/views` | boards, tables and dashboards |
-| Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
-| Gates | `/define/gates` | what has to hold before a record takes a way out of a state, and where each gate is used. Your own are written in a form ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)) |
-| Setup's workflow | `/define/setup/setup` | the one way a definition goes from a draft into force: its states, its moves, who makes each and what it asks ([Spaces](spaces.md#setups-workflow)) |
-| Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
-| Groups | `/records` (type Group) | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
-| Access | `/settings/access` | who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
+| Modules | `/records/NovaModule` | which modules are installed, why each is here, which version runs and which waits; under them, for a policy owner, those not installed yet and the way to add one. A module is reviewed, installed, upgraded and removed on its own page |
+| Workflows | `/records/WorkflowDefinition` | how work moves: draw it in the diagram editor, or edit its JSON |
+| Record types | `/records/TypeDefinition` | what you keep records of: fields, lifecycle states, signature meanings. A type's page opens on a preview of its states and its create form, with what the workflow writes and what a move asks for below it. A proposed version shows the same preview before it is approved: a field that is new, changed or moved says so in its label, removed fields are listed after the form, and the text's changes fold under it. A version that removes a field also names the [views](#a-view) that read it, for each reader those that they may open |
+| Record structure | `/define/structure` | the second tab of Record types: what is part of what, and the links between records. A type with several owners is drawn once, under the first, and names the others; dragging it onto one more adds that one, and its panel is where one is taken away |
+| Screens | `/records/ScreenDefinition` | what the forms and pages of several record types show, in what tabs and order. A screen is changed once, for every type that uses it, and its page says which do |
+| Views | `/records/View` | boards, tables and dashboards |
+| Blocks | `/records/BlockDefinition` | reusable steps: Python, an agent prompt, or a call to an outside engine |
+| Gates | `/records/GateDefinition` | what has to hold before a record takes a way out of a state, and where each gate is used. Your own are written in a form ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)) |
+| Setup's workflow | `/define/setup/setup` | *How it works* on Setup's page: the one way a definition goes from a draft into force: its states, its moves, who makes each and what it asks ([Spaces](spaces.md#setups-workflow)) |
+| Skills | `/records/SkillDefinition` | what agents know how to do: instructions, and the shape of the answer |
+| Groups | `/records/UserGroup` | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
+| Who may do what | `/settings/access` | in Setup, under Audit: who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
 | Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), the outside servers and the search the modules ask for (approve, end), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
 | Frames | `/settings/frames` | the context every agent is given, from the organization's Frames registry (below). Shown once Nova has one |
 | Your overlay's and its modules' own settings | `/settings/declared/<key>` | the groups of settings they declare (the `sbir` module: SBIR work: the default lead, the space and the names of a month's folders) |
@@ -100,7 +105,7 @@ used at all is the server's own switch, which whoever looks after the server tur
 
 **Every definition is also a record.** Nova keeps one for each workflow, record type, screen, skill, block, action and gate, with the
 definition's id: `/records/WorkflowDefinition` lists the workflows, `/records/TypeDefinition` the record types, and so on. They are kept in the
-space **Setup** ([Spaces](spaces.md#setup-the-space-that-holds-how-the-organization-works)), which opens from Settings. The record
+space **Setup** ([Spaces](spaces.md#setup-the-space-that-holds-how-the-organization-works)), the first of the spaces on the left. The record
 says what the definition is called, what it is for, where it stands (draft, in review, in force, retired), which version is in force
 and which one waits. On it people comment, follow it to be told when it changes, and see who looks after it: whoever wrote it, until
 a policy owner gives it to someone else (it is in nobody's Your work for that). Its history is the definition's: who proposed, approved or retired which version, and why.
@@ -891,8 +896,8 @@ fails and says so. That counts for the record it works on, and for others that a
 Setting a limit makes no new version, and a signature on the record still holds. The record's History says who set it, for whom and why. A
 record that is moved keeps its own limit, leaves the ones above its old place and comes under those above the new one. What was written in
 the old place stays closed to whoever may not open that place: the record's History says when and by whom, and no more. When nobody left
-on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told: **Settings >
-Limits nobody can open** lists them for the owner, by the kind of record and its key and never by its title.
+on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told: **Limits
+nobody can open**, in Setup under Audit, lists them for the owner, by the kind of record and its key and never by its title.
 
 It is set on the record's own page: **Who may see this…** in its "…" menu, which everyone who may open the record can read. It says who
 sees the record now: by name once something limits it, else by the groups that the permission specification lets in. Two questions are
@@ -1105,7 +1110,7 @@ widgets. Its id is its address (`/views/<id>`): one made without an id, by a too
   named too. Whoever may change a view may limit it, themselves, on a page of Nova's; a chat, a tool or an API token can't. A text saved without `roles` leaves the limit as it is, and so does an
   older version that is put back. The limit of a view that a module ships follows the module's file, until somebody here sets another.
 - **Who makes and changes it.** One of a space: whoever may edit the space. One of the whole organization: whoever the lists of the
-  type View name (Settings, Access), and nobody else, a policy owner included. The policy owners' groups are on them at first. A list
+  type View name (Setup, Who may do what), and nobody else, a policy owner included. The policy owners' groups are on them at first. A list
   that names nobody leaves it to the policy owners, as in an organization that names those by person. Anyone else who
   asks for a new view is offered the spaces they may edit. Never an agent.
 - **Saving is all there is to it.** Every save is checked, and each problem is said in words. When somebody saved the view since you
@@ -1135,7 +1140,7 @@ widgets. Its id is its address (`/views/<id>`): one made without an id, by a too
 
 Organizations made before views were records keep theirs: each view in force became a record with its id at the first start, and its
 older versions are read under its History. The groups a view named became its limit in the same way, and the same people open it as before; where
-that would not be so, nothing was changed and Nova's track says which views and who. A change that was waiting for approval was not put in force: the view's page (Settings,
+that would not be so, nothing was changed and Nova's track says which views and who. A change that was waiting for approval was not put in force: the view's page (Setup,
 Views) shows it, and someone who may change the view takes it or drops it.
 
 A number, a table, a list, a board or a calendar may be of any type of record (`"type": "Record"`): what changed lately,
