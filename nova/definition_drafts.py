@@ -123,7 +123,7 @@ class DefinitionDraftsMixin:
             if not self.db[self.KINDS[kind][0]].update(
                     {"_id": row["_id"], "status": "draft", "source": row["source"]},
                     {"$set": {"status": "proposed", "source": self._written(source), "note": note, "created_at": utcnow(), "drafted_at": row["created_at"],
-                              **({"rules": self.approve_rules()} if self._by_setup_flow(kind, row) else {})}}):
+                              **({"rules": self.rules_by_state()} if self._by_setup_flow(kind, row) else {})}}):
                 raise Invalid("it was changed a moment ago: look at it again, then send it")
             unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []   # told to those who approve it
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",

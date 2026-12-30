@@ -6300,9 +6300,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if before is not None and now < before and now < self.MIN_POLICY_OWNERS:
             left = [m for m in self.policy_owners() if m["id"] != without]
             owners = self.organization_owners()
-            if len(left) == 1 and self.is_organization_owner(left[0]):
+            sole = len(left) == 1 and self.is_organization_owner(left[0])
+            if sole and self.owner_may_stand_in():
                 return  # the owner approves everything alone
             named = f" ({' and '.join(m['name'] for m in owners)} is the owner but would not be left)" if owners else ""
+            if sole:
+                raise Invalid(f"that would leave {left[0]['name']} the only policy owner, and Setup's workflow asks for a second person "
+                              f"without letting the organization's owner approve alone. Add \"{setup_flow.ALONE_WORDS}\" to that "
+                              f"workflow, or give another person a policy owner's group first")
             raise Invalid(f"that would leave the organization with {now} active policy owner; changes need a second one "
                           f"to approve them, or the organization's owner{named}. Give another person a policy owner's "
                           f"group first")
@@ -13194,7 +13199,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                    "approved_by": None, "approved_at": None, "module": module or "",
                                    **({"based_on": based_on} if based_on is not None else {}),
                                    **({"together": together} if together else {}),
-                                   **({"rules": self.approve_rules()} if self._by_setup_flow(kind, {"module": module}) else {})})
+                                   **({"rules": self.rules_by_state()} if self._by_setup_flow(kind, {"module": module}) else {})})
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
                                     data={"version": version, "note": note, **(extra or {}),
                                           **({"together": together} if together else {})})

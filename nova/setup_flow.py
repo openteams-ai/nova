@@ -345,6 +345,15 @@ def changes(hub, was: Flow | None, now: Flow) -> list[str]:
             out.append(f"{name} is made {move_words(hub, now, m)}; until now, {move_words(hub, was, old)}.")
         elif old["label"] != m["label"]:
             out.append(f"{old['label']} ({now.label(m['from'])} to {now.label(m['to'])}) is called {m['label']}.")
+        if m["to"] in (IN_FORCE, RETIRED):
+            was_two, was_alone = rule(old) if old else (True, True)
+            two, alone = rule(m)
+            if was_two and not two:
+                out.append(f"{name}: a second person is no longer asked. Whoever asks for it may approve it.")
+            elif two and not was_two:
+                out.append(f"{name}: a second person is asked from now on.")
+            if two and was_alone and not alone:
+                out.append(f"{name}: the organization's owner may no longer approve alone.")
     out += [f"{m['label']} ({was.label(m['from'])} to {was.label(m['to'])}) goes." for m in was.moves if now.move(m["from"], m["to"]) is None]
     return out
 
@@ -501,7 +510,7 @@ class SetupFlowMixin:
         return None
 
     # ------------------------------------------------------------------ whether a second person approves, as the gates say
-    def approve_rules(self) -> dict[str, list[bool]]:
+    def rules_by_state(self) -> dict[str, list[bool]]:
         """For each state a change is approved from: ``[a second person is asked, the owner may approve alone]``."""
         return {m["from"]: list(rule(m)) for m in self.setup_flow().moves if m["to"] == IN_FORCE}
 
@@ -509,9 +518,13 @@ class SetupFlowMixin:
         move = self.setup_flow().move(IN_FORCE, RETIRED)
         return list(rule(move)) if move else [True, True]
 
+    def owner_may_stand_in(self) -> bool:
+        """Whether every move that asks for a second person lets the organization's owner approve alone."""
+        return all(alone for two, alone in (rule(m) for m in self.setup_flow().moves if m["to"] in (IN_FORCE, RETIRED)) if two)
+
     def use_again_rule(self) -> list[bool]:
         """Bringing back into use has no state to wait in: the strictest of the moves that approve."""
-        rules = list(self.approve_rules().values())
+        rules = list(self.rules_by_state().values())
         return [any(two for two, _ in rules), all(alone for two, alone in rules if two)]
 
     def who_approves_words(self) -> str:
@@ -671,11 +684,12 @@ class SetupFlowMixin:
                 out.append(f"{where}: nobody is in {who}, so nobody could make it")
             elif m["to"] in (IN_FORCE, RETIRED):
                 policy = [p for p in able if self.is_listed(p, "policy_owner", "organization:main")]
-                two = rule(m)[0]
-                if len(policy) < (2 if two else 1) and not any(self.is_organization_owner(p) for p in policy):
+                two, alone = rule(m)
+                if len(policy) < (2 if two else 1) and not (alone and any(self.is_organization_owner(p) for p in policy)):
+                    add = f'. Add "{ALONE_WORDS}" to this move, or a second policy owner' if any(map(self.is_organization_owner, policy)) else ""
                     out.append(f"{where}: {'one policy owner is' if policy else 'no policy owner is'} in {who}, and it takes "
                                f"{'a second one than who asks for it' if two else 'one'}: "
-                               f"nobody could {'approve what they write' if m['to'] == IN_FORCE and policy else 'make it'}")
+                               f"nobody could {'approve what they write' if m['to'] == IN_FORCE and policy else 'make it'}{add}")
         return out
 
     def _setup_gate_problems(self, move: dict) -> list[str]:

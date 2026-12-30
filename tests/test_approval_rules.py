@@ -158,6 +158,15 @@ def test_with_it_taken_off_retiring_takes_one_policy_owner(yard):  # noqa: F811
     yard.approve_retirement(M(yard, "amara"), "gate", gid)
 
 
+def test_without_the_owners_gate_the_owner_retires_nothing_alone(yard):  # noqa: F811
+    gid = spare(yard)
+    follow(yard, ask(IN_FORCE, RETIRED, gates=[setup_flow.SECOND]))
+    yard.retire(M(yard, "rana"), "gate", gid, "spare")
+    with pytest.raises(Denied, match="other than the one who proposed it"):
+        yard.approve_retirement(M(yard, "rana"), "gate", gid, alone="nobody else is in today")
+    yard.approve_retirement(M(yard, "amara"), "gate", gid)
+
+
 def test_leaving_one_out_goes_by_the_move_that_retires(yard):  # noqa: F811
     kind, did = next((k, x) for k in ("workflow", "type") for x in sorted(r[yard.KINDS[k][1]] for r in yard.db[yard.KINDS[k][0]].find({"status": "active"}))
                      if yard.module_of(k, x) and not yard.leave_out_refusal([(k, x)], "leave"))
@@ -219,3 +228,39 @@ def test_the_owner_stands_in_only_for_that_gate(to, gates, why):
     with pytest.raises(DefinitionError) as no:
         setup_flow.parse(said(ask(REVIEW, to, gates=gates)))
     assert why in "; ".join(no.value.problems)
+
+
+# ------------------------------------------------------------------------------------------ the one policy owner is the owner
+def alone_in_policy(hub) -> None:
+    hub.db.members.set("amara", {"status": "inactive"})
+    assert [m["id"] for m in hub.policy_owners()] == ["rana"]
+
+
+def problems(hub, *gates) -> str:
+    text = said(ask(REVIEW, IN_FORCE, gates=list(gates)), ask(IN_FORCE, RETIRED, gates=list(gates)))
+    return "; ".join(hub.setup_flow_problems(setup_flow.parse(text)))
+
+
+def test_the_owner_alone_counts_only_where_the_move_says_so(yard):  # noqa: F811
+    alone_in_policy(yard)
+    said_ = problems(yard, setup_flow.SECOND)
+    assert "nobody could approve what they write" in said_ and f'Add "{setup_flow.ALONE_WORDS}" to this move' in said_
+    assert not problems(yard, setup_flow.EXCUSED) and not problems(yard)
+
+
+def test_two_policy_owners_may_ask_for_a_second_person_without_the_owner(yard):  # noqa: F811
+    assert not problems(yard, setup_flow.SECOND)
+
+
+def test_the_second_policy_owner_stays_while_the_owner_may_not_stand_in(yard):  # noqa: F811
+    follow(yard, ask(REVIEW, IN_FORCE, gates=[setup_flow.SECOND]))
+    with pytest.raises(Invalid, match="only policy owner"):
+        yard._keep_a_policy_owner(2, now=1, without="amara")
+    follow(yard, ask(REVIEW, IN_FORCE, gates=[setup_flow.EXCUSED]))
+    yard._keep_a_policy_owner(2, now=1, without="amara")
+
+
+def test_whoever_approves_reads_that_no_second_person_is_asked(yard):  # noqa: F811
+    n = yard.propose(KIND, M(yard, "amara"), said(ask(REVIEW, IN_FORCE, gates=[])), "one is enough")["version"]
+    page = _get(yard, "rana", f"/define/setup/{FLOW}")
+    assert "a second person is no longer asked. Whoever asks for it may approve it." in page and n
