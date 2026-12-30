@@ -26,6 +26,8 @@ if (!el) return;
 // ``palette`` may be a function, asked again after every change. With an order, the kind may also say:
 //   tabs, tabName(t, i)   the document's list of tabs; a block's ``tab`` is its place in it. One tab's blocks are shown at a time
 //   newTab()              a new tab
+//   widths                [[columns of 12, words]]: a block has a ``width`` (none: all 12) and they stand side by side, in order
+//   placed, mayPlace()    a grid as ``grid`` says one, for a tab marked ``$placed``; whether a tab may be switched to it
 // A block or a tab with ``locked`` (words: where it comes from) is shown and not changed.
 //   problem(text), count(w, drawn)            a problem as shown on its block; the block's badge
 //   reread()           the document was read back from the text
@@ -43,11 +45,27 @@ window.PH.canvas = function (root, make) {
   const canvas = $("dz-canvas"), panel = $("dz-panel"), status = $("dz-status"), toml = $("dz-toml");
   const form = $("dz-propose"), main = $("dz-main"), code = $("dz-code"), empty = $("dz-empty");
 
+  // a tab that is placed is a grid of its own; else the blocks have an order
+  function layout() {
+    if (!kind.placed) return;
+    const t = tabs()[cur];
+    grid = t && t.$placed ? kind.placed : null;
+    COLS = grid ? grid.columns : 0;
+    canvas.classList.toggle("ordered", !grid);
+    if (!grid) canvas.style.height = "";
+  }
+  // those of a placed tab are kept in the order they are read: top to bottom, then left to right
+  function inReadOrder() {
+    const at = [], mine = [];
+    doc[B].forEach((w, i) => { if (onTab(w)) { at.push(i); mine.push(w); } });
+    mine.sort((a, b) => a.grid.y - b.grid.y || a.grid.x - b.grid.x);
+    at.forEach((i, n) => { doc[B][i] = mine[n]; });
+  }
   // ---- layout: no two blocks overlap; the moved one keeps its place, the others make room, all float up
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   function settle(moved) {
     if (!grid) return;
-    const ws = doc[B].slice().sort((a, b) => (a === moved ? -1 : b === moved ? 1 : a.grid.y - b.grid.y || a.grid.x - b.grid.x));
+    const ws = doc[B].filter(onTab).sort((a, b) => (a === moved ? -1 : b === moved ? 1 : a.grid.y - b.grid.y || a.grid.x - b.grid.x));
     const done = [];
     for (const w of ws) {
       const g = w.grid;
@@ -56,7 +74,7 @@ window.PH.canvas = function (root, make) {
       while (done.some((d) => overlap(d, g))) g.y++;
       done.push(g);
     }
-    const up = doc[B].slice().sort((a, b) => a.grid.y - b.grid.y || a.grid.x - b.grid.x), above = [];
+    const up = doc[B].filter(onTab).sort((a, b) => a.grid.y - b.grid.y || a.grid.x - b.grid.x), above = [];
     for (const w of up) {
       const g = w.grid;
       while (g.y > 0 && !above.some((d) => overlap(d, { ...g, y: g.y - 1 }))) g.y--;
@@ -87,27 +105,78 @@ window.PH.canvas = function (root, make) {
   }
   function showTab(i) {
     cur = i;
+    layout();
     if (sel && !onTab(sel)) sel = null;
     drawTabs(); drawCanvas(); drawPanel();
   }
   function toTab(w, i, before) {
+    if (kind.placed) {   // it takes the sort of place the tab it goes to gives
+      if (tabs()[i].$placed) {
+        const under = Math.max(0, ...doc[B].filter((x) => x !== w && x.tab === i && x.grid).map((x) => x.grid.y + x.grid.h));
+        w.grid = { x: 0, y: under, w: w.grid ? w.grid.w : w.width || 6, h: w.grid ? w.grid.h : 2 };
+        delete w.width;
+      } else if (w.grid) unplace(w);
+    }
     insert(w, i, before);
     cur = i;
     drawTabs(); drawCanvas(); drawPanel(); changed(true);
     say(describe(w));
   }
-  // where a block goes that is dropped at height ``y``: before the first one there, from the middle up
-  const before_ = (y, w) => doc[B].find((x) => {
-    const v = views.get(keyOf(x));
-    if (x === w || x.locked || !onTab(x) || !v) return false;
+  function unplace(w) {
+    if (w.grid.w < 12) w.width = w.grid.w; else delete w.width;
+    delete w.grid;
+  }
+  // where a block goes that is dropped at ``x``, ``y``: before the first one there, from the middle up, or, among those side
+  // by side, from the middle to the left
+  const beside = (v) => v.getBoundingClientRect().width < canvas.clientWidth * 0.75;
+  const before_ = (x, y, w) => doc[B].find((o) => {
+    const v = views.get(keyOf(o));
+    if (o === w || o.locked || !onTab(o) || !v) return false;
     const r = v.getBoundingClientRect();
-    return y < r.top + r.height / 2;
+    if (!beside(v)) return y < r.top + r.height / 2;
+    return y < r.top || (y <= r.bottom && x < r.left + r.width / 2);
   });
+  // a tab goes from being in order to being placed, or back: the fields stay
+  function switchLayout(free) {
+    const t = tabs()[cur], mine = doc[B].filter((w) => w.tab === cur);
+    if (!!t.$placed === free) return;
+    if (free) {   // each starts where it stands now
+      let x = 0, y = 0;
+      for (const w of mine) {
+        const wide = w.width || 12;
+        if (x + wide > 12) { x = 0; y += 2; }
+        w.grid = { x, y, w: wide, h: 2 };
+        x += wide;
+        delete w.width;
+      }
+      t.$placed = 1;
+    } else {
+      inReadOrder();
+      for (const w of doc[B]) if (w.tab === cur) unplace(w);
+      delete t.$placed;
+    }
+    drawTabs(); drawCanvas(); drawPanel(); changed(true);
+    say(layoutWords(t));
+    const b = $(free ? "dz-lay-free" : "dz-lay-order");
+    if (b) b.focus();
+  }
+  const layoutWords = (t) => (t.$placed
+    ? "Placed freely: move and size each field anywhere on this tab. It is read top to bottom, then left to right. Going back to order closes the gaps and keeps the widths."
+    : "In order: the fields go left to right, then down. Placed freely, each starts where it stands now.");
+  function layoutSwitch(t) {
+    const button = (id, words, free) => el("button", { type: "button", id, "aria-pressed": String(!!t.$placed === free),
+      onclick: () => switchLayout(free) }, words);
+    return el("div", { class: "dz-layout" },
+      el("div", { class: "dz-mode", role: "group", "aria-label": "Layout of this tab" },
+        button("dz-lay-order", "In order", false), button("dz-lay-free", "Placed freely", true)),
+      el("p", { class: "muted small" }, layoutWords(t)));
+  }
   const tabBar = el("div", { class: "dz-tabs" });
   function drawTabs() {
     if (!kind.tabs) return;
     const list = tabs();
     cur = Math.max(0, Math.min(cur, list.length - 1));
+    layout();
     const focusId = document.activeElement && tabBar.contains(document.activeElement) ? document.activeElement.id : null;
     tabBar.textContent = "";
     const row = el("div", { class: "dz-tablist", role: "group", "aria-label": "Tabs" });
@@ -142,6 +211,7 @@ window.PH.canvas = function (root, make) {
       cur > 0 ? el("button", { type: "button", class: "subtle", id: "dz-tab-left", onclick: () => move(-1) }, "Move left") : null,
       cur < free - 1 ? el("button", { type: "button", class: "subtle", id: "dz-tab-right", onclick: () => move(1) }, "Move right") : null,
       held ? null : el("button", { type: "button", class: "danger-subtle", id: "dz-tab-remove", onclick: removeTab }, "Remove tab")));
+    if (kind.mayPlace && (kind.mayPlace() || t.$placed)) tabBar.append(layoutSwitch(t));
     if (focusId && $(focusId)) $(focusId).focus();
   }
   // a new tab stands after those that can be changed, before those that are locked
@@ -168,7 +238,7 @@ window.PH.canvas = function (root, make) {
     changed();
     say(`Removed the tab ${what}.`);
   }
-  const bottom = () => Math.max(0, ...doc[B].map((w) => w.grid.y + w.grid.h));
+  const bottom = () => Math.max(0, ...doc[B].filter((w) => onTab(w) && w.grid).map((w) => w.grid.y + w.grid.h));
   function metrics() {
     const width = canvas.clientWidth;
     return { colW: (width + GAP) / COLS, rowH: ROW + GAP };
@@ -198,27 +268,28 @@ window.PH.canvas = function (root, make) {
     canvas.classList.remove("drop");
     if (!k) return;
     ev.preventDefault();
-    if (!grid) { add(k, { before: before_(ev.clientY) }); return; }
+    if (!grid) { add(k, { before: before_(ev.clientX, ev.clientY) }); return; }
     const r = canvas.getBoundingClientRect(), m = metrics();
     add(k, { x: Math.floor((ev.clientX - r.left) / m.colW), y: Math.floor((ev.clientY - r.top) / m.rowH) });
   });
 
   function add(id, at) {
     const w = kind.make(id);
+    let tab = at && at.tab !== undefined ? at.tab : cur;
+    if (kind.tabs) {
+      if (!tabs()[tab] || tabs()[tab].locked) { tab = tabs().findIndex((t) => !t.locked); if (tab < 0) tab = newTab(); }
+      w.tab = cur = tab;
+      layout();
+    }
     if (grid) {
       const [gw, gh] = kind.size(id);
-      w.grid = at ? { x: Math.min(Math.max(0, at.x), COLS - gw), y: Math.max(0, at.y), w: gw, h: gh }
+      w.grid = at && at.x !== undefined ? { x: Math.min(Math.max(0, at.x), COLS - gw), y: Math.max(0, at.y), w: gw, h: gh }
         : { x: 0, y: bottom(), w: gw, h: gh };
-    }
-    if (grid) doc[B].push(w);
-    else {
-      let tab = at && at.tab !== undefined ? at.tab : cur;
-      if (kind.tabs && (!tabs()[tab] || tabs()[tab].locked)) { tab = tabs().findIndex((t) => !t.locked); if (tab < 0) tab = newTab(); }
-      insert(w, tab, at && at.before);
-      cur = tab;
-      drawTabs();
-    }
+      doc[B].push(w);
+    } else insert(w, tab, at && at.before);
+    drawTabs();
     settle(w);
+    if (grid && kind.tabs) inReadOrder();
     select(w);
     changed();
     const v = views.get(keyOf(w));
@@ -230,6 +301,7 @@ window.PH.canvas = function (root, make) {
     if (w.locked) return;
     doc[B] = doc[B].filter((x) => x !== w);
     settle(null);
+    if (grid && kind.tabs) inReadOrder();
     if (sel === w) select(null);
     changed();
     say(`Removed ${name(w)}.`);
@@ -247,21 +319,28 @@ window.PH.canvas = function (root, make) {
     const what = `${kind.label(w)}: ${titleOf(w) || "untitled"}.`, g = w.grid;
     if (!grid) {
       const list = peers(w), of = `${what} ${list.indexOf(w) + 1} of ${list.length}`;
-      return (kind.tabs ? `${of} on ${tabName(w.tab)}.` : `${of}.`) + (w.locked ? " Locked." : "");
+      const wide = kind.widths ? ` ${w.width || 12} of 12 columns.` : "";
+      return (kind.tabs ? `${of} on ${tabName(w.tab)}.` : `${of}.`) + wide + (w.locked ? " Locked." : "");
     }
     return `${what} Column ${g.x + 1}, row ${g.y + 1}, ${g.w} wide, ${g.h} high.`;
   }
   function place(w) {
     const v = views.get(keyOf(w));
-    if (!v) return;
+    if (!v || !onTab(w)) return;
+    v.style.gridColumn = !grid && kind.widths ? `span ${w.width || 12}` : "";
     if (grid) {
+      v.style.position = ""; v.style.marginBottom = "";
       const m = metrics(), g = w.grid;
       v.style.left = g.x * m.colW + "px"; v.style.top = g.y * m.rowH + "px";
       v.style.width = g.w * m.colW - GAP + "px"; v.style.height = g.h * m.rowH - GAP + "px";
-    } else { v.style.position = "relative"; v.style.marginBottom = GAP + "px"; }  // one under the other, in order
+    } else {   // in order: one under the other, or side by side where the kind has widths
+      v.style.left = v.style.top = v.style.width = v.style.height = "";
+      v.style.position = "relative"; v.style.marginBottom = kind.widths ? "" : GAP + "px";
+    }
     v.setAttribute("aria-label", describe(w));
   }
   function drawCanvas() {
+    layout();
     const seen = new Set();
     if (grid) {
       const m = metrics();
@@ -278,15 +357,15 @@ window.PH.canvas = function (root, make) {
       v.classList.toggle("on", w === sel);
       v.querySelector(".dz-title").textContent = titleOf(w) || kind.words.untitled;
       v.querySelector(".dz-kindl").textContent = kind.label(w);
-      v.hidden = !grid && !onTab(w);
+      v.hidden = !onTab(w);
       place(w);
-      // without positions the cards stand in the document's order
-      if (!grid && canvas.children[i] !== v) canvas.insertBefore(v, canvas.children[i] || null);
+      // the cards stand in the document's order where that is the order they are read in
+      if ((!grid || kind.tabs) && canvas.children[i] !== v) canvas.insertBefore(v, canvas.children[i] || null);
     });
     for (const [k, v] of views) if (!seen.has(k)) { v.remove(); views.delete(k); }
-    empty.hidden = doc[B].some((w) => grid || onTab(w));
+    empty.hidden = doc[B].some(onTab);
     if (typeof kind.palette === "function") palette();
-    if (!grid && had && had !== document.activeElement && canvas.contains(had)) had.focus({ preventScroll: true });  // moving it took the focus
+    if ((!grid || kind.tabs) && had && had !== document.activeElement && canvas.contains(had)) had.focus({ preventScroll: true });  // moving it took the focus
   }
   function card(w) {
     const body = el("div", { class: "dz-body", inert: "" }, el("p", { class: "muted" }, "…"));
@@ -298,15 +377,15 @@ window.PH.canvas = function (root, make) {
         onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); remove(w); } }, "×"));
     const grip = el("span", { class: "dz-resize", "aria-hidden": "true", title: "Drag to resize" });
     const v = el("div", { class: w.locked ? "dz-w locked" : "dz-w", role: "listitem", tabindex: "0", "data-kind": kind.of(w) },
-      head, body, grid ? grip : null);
+      head, body, grid || kind.placed ? grip : null);
     if (w.locked) { head.querySelector(".dz-x").remove(); total.textContent = w.locked; }
     v.addEventListener("click", () => select(w));
     v.addEventListener("focus", () => { if (sel !== w) select(w, true); });
     v.addEventListener("keydown", (ev) => keys_(ev, w));
-    if (grid) {
-      head.addEventListener("pointerdown", (ev) => drag(ev, w, "move"));
-      grip.addEventListener("pointerdown", (ev) => drag(ev, w, "size"));
-    } else if (!w.locked) head.addEventListener("pointerdown", (ev) => slide(ev, w));
+    if (!w.locked || !kind.tabs) {
+      head.addEventListener("pointerdown", (ev) => (grid ? drag(ev, w, "move") : slide(ev, w)));
+      grip.addEventListener("pointerdown", (ev) => { if (grid) drag(ev, w, "size"); });
+    }
     return v;
   }
   function keys_(ev, w) {
@@ -315,9 +394,12 @@ window.PH.canvas = function (root, make) {
     if (d) {
       ev.preventDefault();
       if (w.locked) return;
-      if (!grid) shift(w, d[0] + d[1]);
+      if (!grid && kind.widths && ev.shiftKey) widen(w, d[0] + d[1]);
+      else if (!grid) shift(w, d[0] + d[1]);
       else if (ev.shiftKey) { g.w += d[0]; g.h += d[1]; } else { g.x += d[0]; g.y += d[1]; }
-      settle(w); drawCanvas(); drawPanel(); changed(true);
+      settle(w);
+      if (grid && kind.tabs) inReadOrder();
+      drawCanvas(); drawPanel(); changed(true);
       say(describe(w));
     } else if (ev.key === "Enter" && kind.tabs) {
       // to its settings, past the other blocks: the panel is of whichever has the focus
@@ -325,6 +407,13 @@ window.PH.canvas = function (root, make) {
       if (first) { ev.preventDefault(); first.focus(); }
     } else if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(w); }
     else if (ev.key === "Escape") { select(null); }
+  }
+  const setWidth = (w, n) => { if (n < 12) w.width = n; else delete w.width; };
+  // to the next wider or narrower of the kind's widths
+  function widen(w, by) {
+    const all = kind.widths.map(([n]) => n), now = w.width || 12;
+    const next = by > 0 ? all.find((n) => n > now) : all.filter((n) => n < now).pop();
+    if (next) setWidth(w, next);
   }
   let dragging = null;
   function drag(ev, w, how) {
@@ -357,9 +446,14 @@ window.PH.canvas = function (root, make) {
       else { v.style.width = Math.max(m.colW - GAP, start.w * m.colW - GAP + (e2.clientX - x0)) + "px";
         v.style.height = Math.max(ROW, start.h * m.rowH - GAP + (e2.clientY - y0)) + "px"; }
     };
-    const end = () => {
+    const end = (e2) => {
       v.removeEventListener("pointermove", moveTo); v.removeEventListener("pointerup", end); v.removeEventListener("pointercancel", end);
       v.classList.remove("lifted"); ghost.remove(); dragging = null;
+      // a placed block dropped on another tab goes there
+      const tab = kind.tabs && how === "move" && e2.type !== "pointercancel"
+        && document.elementsFromPoint(e2.clientX, e2.clientY).find((n) => n.classList.contains("dz-tab"));
+      if (tab && !tabs()[+tab.dataset.tab].locked && +tab.dataset.tab !== w.tab) { Object.assign(w.grid, start); toTab(w, +tab.dataset.tab); return; }
+      if (kind.tabs) inReadOrder();
       drawCanvas(); drawPanel();
       if (JSON.stringify(start) !== JSON.stringify(w.grid)) { changed(true); say(describe(w)); }
     };
@@ -377,10 +471,12 @@ window.PH.canvas = function (root, make) {
     const v = views.get(keyOf(w)), x0 = ev.clientX, y0 = ev.clientY;
     v.setPointerCapture(ev.pointerId);
     let to = null, mark = null, over = null;
+    let at_ = null;
     const clear = () => {
       if (mark) mark.remove();
       if (over) over.classList.remove("drop");
-      mark = over = null;
+      if (at_) at_.classList.remove("dz-before");
+      mark = over = at_ = null;
     };
     const moveTo = (e2) => {
       if (!v.classList.contains("lifted") && Math.hypot(e2.clientX - x0, e2.clientY - y0) < 4) return;
@@ -394,10 +490,11 @@ window.PH.canvas = function (root, make) {
       }
       const c = canvas.getBoundingClientRect();
       if (e2.clientX < c.left || e2.clientX > c.right || e2.clientY < c.top || e2.clientY > c.bottom) return;
-      const before = before_(e2.clientY, w);
+      const before = before_(e2.clientX, e2.clientY, w), next = before && views.get(keyOf(before));
       to = { tab: w.tab, before };
+      if (next && beside(next)) { at_ = next; at_.classList.add("dz-before"); return; }   // (a line of its own would move them all)
       mark = el("div", { class: "dz-mark", "aria-hidden": "true" });
-      canvas.insertBefore(mark, before ? views.get(keyOf(before)) : null);
+      canvas.insertBefore(mark, next || null);
     };
     const end = (e2) => {
       v.removeEventListener("pointermove", moveTo); v.removeEventListener("pointerup", end); v.removeEventListener("pointercancel", end);
@@ -418,7 +515,7 @@ window.PH.canvas = function (root, make) {
   // ---- the side panel
   function select(w, quiet) {
     sel = w;
-    if (w && !grid && !onTab(w)) { cur = w.tab; drawTabs(); }
+    if (w && !onTab(w)) { cur = w.tab; drawTabs(); }
     drawCanvas();
     drawPanel();
     if (!quiet && w) { const v = views.get(keyOf(w)); if (v && document.activeElement !== v) v.focus({ preventScroll: true }); }
@@ -477,14 +574,22 @@ window.PH.canvas = function (root, make) {
       pick.id = "dz-to-tab";
       panel.append(field("Tab", pick));
     }
+    if (kind.widths && !grid && !w.locked) {
+      const now = w.width || 12, said = kind.widths.some(([n]) => n === now) ? kind.widths : [...kind.widths, [now, `${now} columns`]];
+      const pick = choose(said, now, (n) => { setWidth(w, +n); drawCanvas(); drawPanel(); changed(true); say(describe(w)); });
+      pick.id = "dz-width";
+      panel.append(field("Width", pick, "Shift with the arrow keys changes it too."));
+    }
     kind.panelBlock(panel, w);
-    if (grid) placePanel(w);
+    if (grid && !(w.locked && kind.tabs)) placePanel(w);
   }
   function placePanel(w) {
     const g = w.grid, num = (k, label, min, max, off) => field(label, input(g[k] + off, (v) => {
       const n = parseInt(v, 10);
       if (Number.isNaN(n)) return;
-      g[k] = n - off; settle(w); drawCanvas(); changed(true);
+      g[k] = n - off; settle(w);
+      if (kind.tabs) inReadOrder();
+      drawCanvas(); changed(true);
     }, { type: "number", min: String(min), max: String(max), id: "dz-g-" + k }));
     panel.append(el("fieldset", { class: "dz-place" }, el("legend", {}, "Place on the grid"),
       el("div", { class: "dz-quad" }, num("x", "Column", 1, COLS, 1), num("y", "Row", 1, 200, 1),
@@ -546,7 +651,7 @@ window.PH.canvas = function (root, make) {
   root.append(el("div", { id: "dz-say", class: "visually-hidden", "aria-live": "polite" }));
 
   // ---- canvas or code
-  const modeBtns = root.querySelectorAll(".dz-mode button");
+  const modeBtns = root.querySelectorAll(".dz-bar .dz-mode button");
   async function setMode(m) {
     if (m === mode) return;
     if (m === "code") {
@@ -585,7 +690,7 @@ window.PH.canvas = function (root, make) {
     HTMLFormElement.prototype.submit.call(form);
   });
 
-  const c = { boot, root, get doc() { return doc; }, field, input, choose, chips, set, changed, drawCanvas, drawPanel, draft };
+  const c = { boot, root, get doc() { return doc; }, field, input, choose, chips, set, changed, drawCanvas, drawPanel, drawTabs, draft };
   kind = make(c);
   B = kind.blocks;
   grid = kind.grid;
@@ -593,6 +698,7 @@ window.PH.canvas = function (root, make) {
   doc[B] = doc[B] || [];
   touched = !!doc[B].length;
   if (!grid) canvas.classList.add("ordered");   // no cells to show: one block under another
+  if (kind.widths) canvas.classList.add("cols");
   if (kind.tabs) { canvas.before(tabBar); drawTabs(); }
   palette();
   window.addEventListener("resize", () => { if (mode === "canvas") drawCanvas(); });

@@ -7638,6 +7638,14 @@ button.dz-x{height:24px;width:24px;padding:0;font-size:16px}
 @media (min-width:761px){.dz-readonly .dz-main{grid-template-columns:minmax(0,1fr) 300px}}
 .dz-w.locked .dz-head{cursor:default}.dz-w.locked{background:var(--sunken)}
 .dz-mark{height:4px;margin:-8px 0 4px;border-radius:2px;background:var(--brand)}
+.dz-stage{container-type:inline-size}
+.dz-canvas.ordered .dz-resize{display:none}
+.dz-canvas.ordered.cols{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-content:start;align-items:start;padding:8px}
+.dz-canvas.ordered.cols>.dz-w{min-width:0;container-type:inline-size}.dz-canvas.ordered.cols>.dz-mark{grid-column:1/-1;margin:0}
+.dz-w.dz-before{box-shadow:-6px 0 0 -2px var(--brand),var(--shadow-raised)}
+@container (max-width:480px){.dz-canvas.ordered.cols>.dz-w{grid-column:1/-1!important}}
+@container (max-width:220px){.dz-kindl,.dz-grip{display:none}}
+.dz-layout{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}.dz-layout p{margin:0;flex:1 1 260px}
 .dz-tabs{margin:0 0 8px}
 .dz-tablist{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--border);padding:0 0 4px}
 .dz-tab{background:transparent;box-shadow:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}

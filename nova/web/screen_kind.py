@@ -5,7 +5,8 @@ The canvas edits the screen as it is written in the type's text, this one entry 
 (``draft_pages.py``), touching nothing else of the type: it takes effect once the type is approved. What a parent type or a module
 gives a screen is shown and locked. Screens several types share (``nova/screens.py``) are edited as text.
 
-The canvas holds it as ``{"screen": the entry, "tabs": [...], "block": [{"field", "tab"}]}``. ``screen`` keeps every key of the
+The canvas holds it as ``{"screen": the entry, "tabs": [...], "block": [{"field", "tab", "width" or "grid"}]}``; a tab that places
+its fields is marked ``$placed``, and a block written as more than a name keeps what was written under ``entry``. ``screen`` keeps every key of the
 entry, with ``fields`` and ``tab`` as places (so what is written keeps the order it had); the first tab of a screen that says
 ``fields`` itself is marked ``$own``. A block or tab with ``locked`` is not the screen's to write. The script is ``screen_assets.py``.
 """
@@ -35,8 +36,62 @@ def new_screen(doc: dict, parent, has_create: bool, asked_of_new) -> dict:
     return {"id": "", "tab": [{"fields": []}]}
 
 
-def _words(v) -> list[str] | None:
-    return v if isinstance(v, list) and all(isinstance(x, str) for x in v) else None
+def _entries(v) -> bool:
+    return isinstance(v, list) and all(isinstance(x, str) or isinstance(x, dict) and isinstance(x.get("field"), str) for x in v)
+
+
+def _written(tab: dict) -> list:
+    """The entries of a tab that has been read (``schema.screen_tabs``), as they are written."""
+    widths, at = tab.get("widths") or {}, tab.get("at") or {}
+    return [{"field": n, "at": at[n]} if n in at else {"field": n, "width": widths[n]} if n in widths else n for n in tab.get("fields") or []]
+
+
+def _entry(block: dict, placed: bool):
+    """A block as an entry of its tab's ``fields``: a plain name where it has nothing else to say, else what it was written as,
+    with the width or, on a placed tab, the place it has now."""
+    was = block.get("entry")
+    out = {**(was or {}), "field": str(block["field"])}
+    at = block.get("grid") if placed else None
+    at = {k: int(at[k]) for k in ("x", "y", "w", "h")} if at else None
+    width = None if placed else block.get("width")
+    for key, value in (("width", width), ("at", at)):
+        if value:
+            out[key] = value
+        else:
+            out.pop(key, None)
+    return out["field"] if set(out) == {"field"} and set(was or ()) != {"field"} else out
+
+
+def _blocks(entries: list, tab: int, own_name, locked: str) -> list[dict]:
+    out = []
+    for x in entries:
+        name = schema.entry_name(x)
+        b = {"field": name, "is": own_name(name), "tab": tab, **({"locked": locked} if locked else {})}
+        if isinstance(x, dict):
+            b["entry"] = x
+            if x.get("width") is not None:
+                b["width"] = x["width"]
+            if isinstance(x.get("at"), dict):
+                b["grid"] = dict(x["at"])
+        out.append(b)
+    return out
+
+
+def _place(tabs: list[dict], blocks: list[dict]) -> None:
+    """A tab with a placed field is a placed one; what has no place there (another's fields) stands under the rest."""
+    for i, t in enumerate(tabs):
+        mine = [b for b in blocks if b["tab"] == i]
+        if not any("grid" in b for b in mine):
+            continue
+        t["$placed"] = 1
+        try:
+            under = max(b["grid"]["y"] + b["grid"]["h"] for b in mine if "grid" in b)
+        except (KeyError, TypeError):   # (a place that is none: the check says so)
+            under = 0
+        for b in mine:
+            if "grid" not in b:
+                b["grid"] = {"x": 0, "y": under, "w": schema.SCREEN_COLUMNS, "h": 2}
+                under += 2
 
 
 class ScreenKind(CanvasKind):
@@ -75,8 +130,8 @@ class ScreenKind(CanvasKind):
         except remarks.TextError as exc:
             raise DefinitionError([f"The screen is {exc}"]) from None
         tabs = sc.get("tab", [])
-        if not isinstance(tabs, list) or not all(isinstance(t, dict) and _words(t.get("fields", [])) is not None for t in tabs) \
-                or _words(sc.get("fields", [])) is None:
+        if not isinstance(tabs, list) or not all(isinstance(t, dict) and _entries(t.get("fields", [])) for t in tabs) \
+                or not _entries(sc.get("fields", [])):
             raise DefinitionError(['the screen: "tab" is a list of tabs, each {"label": "Details", "fields": ["title"]}'])
         return self.doc(sc)
 
@@ -84,8 +139,8 @@ class ScreenKind(CanvasKind):
         """The entry ``sc`` as the canvas holds it, with what is locked."""
         meta, tabs, blocks = dict(sc), [], []
 
-        def add(tab: dict, names: list, locked: str = "") -> None:
-            blocks.extend({"field": n, "is": self.own_name(n), "tab": len(tabs), **({"locked": locked} if locked else {})} for n in names)
+        def add(tab: dict, entries: list, locked: str = "") -> None:
+            blocks.extend(_blocks(entries, len(tabs), self.own_name, locked))
             tabs.append(tab)
         if "fields" in sc:
             meta["fields"] = []
@@ -95,13 +150,14 @@ class ScreenKind(CanvasKind):
             for t in sc["tab"]:
                 add({**t, **({"fields": []} if "fields" in t else {})}, t.get("fields", []))
         for who, t in self.locked:
-            names = list(t.get("fields") or [])
+            entries = _written(t) if "widths" in t or "at" in t else list(t.get("fields") or [])
             label = str(t.get("label") or "")
             same = next((i for i, x in enumerate(tabs) if str(x.get("label") or "") == label), None)
             if same is None:   # (two tabs of one label are one, as the form draws them)
-                add({"label": label, "locked": who}, names, who)
+                add({"label": label, "locked": who}, entries, who)
             else:
-                blocks.extend({"field": n, "is": self.own_name(n), "tab": same, "locked": who} for n in names)
+                blocks.extend(_blocks(entries, same, self.own_name, who))
+        _place(tabs, blocks)
         return {"screen": meta, "tabs": tabs, "block": blocks}
 
     def write(self, doc: dict) -> str:
@@ -112,8 +168,8 @@ class ScreenKind(CanvasKind):
             for i, t in enumerate(doc["tabs"]):
                 if t.get("locked"):
                     continue
-                names = [str(b["field"]) for b in doc["block"] if b["tab"] == i and not b.get("locked")]
-                tab = {k: v for k, v in t.items() if k != "$own"}
+                names = [_entry(b, bool(t.get("$placed"))) for b in doc["block"] if b["tab"] == i and not b.get("locked")]
+                tab = {k: v for k, v in t.items() if k not in ("$own", "$placed")}
                 if names or "fields" in tab:
                     tab["fields"] = names
                 tabs.append((tab, "$own" in t))

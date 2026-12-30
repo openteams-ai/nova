@@ -18,6 +18,14 @@ window.PH.canvas(root, (c) => {
   return {
     blocks: "block", drawn: "widgets", draft: boot.draft, extra: () => boot.extra, grid: null,
     tabs: "tabs", newTab: () => ({ label: "", fields: [] }),
+    widths: [[3, "A quarter (3 columns)"], [4, "A third (4 columns)"], [6, "Half (6 columns)"], [8, "Two thirds (8 columns)"], [12, "Whole (12 columns)"]],
+    placed: { columns: 12, maxHeight: 24 }, size: () => [6, 2],
+    // only a screen shown to view, and nothing else, places its fields
+    mayPlace: () => {
+      const sc = c.doc.screen;
+      const on = sc.on === undefined ? (["create", "edit", "view"].includes(sc.id) ? [sc.id] : []) : [].concat(sc.on);
+      return !boot.whole && on.length === 1 && on[0] === "view";
+    },
     tabName: (t, i) => t.label || (c.doc.tabs.length > 1 ? "Tab " + (i + 1) : "Details"),
     palette: () => boot.whole ? [] : Object.entries(F).filter(([n, f]) => f.offered && !placed().has(n))
       .map(([n, f]) => ({ id: n, label: f.label, about: f.kind, glyph: f.glyph })),
@@ -32,7 +40,7 @@ window.PH.canvas(root, (c) => {
       panel.append(field("Id", input(sc.id, (v) => { sc.id = v; c.changed(); }, { id: "dz-id", disabled: !boot.new, spellcheck: "false" }),
         "create, edit, view, or a move's own, in lower case."));
       const on = sc.on === undefined ? (["create", "edit", "view"].includes(sc.id) ? [sc.id] : []) : [].concat(sc.on);
-      panel.append(chips("Shown to", [["create", "create"], ["edit", "edit"], ["view", "view"]], on, (v) => c.set(sc, "on", v)));
+      panel.append(chips("Shown to", [["create", "create"], ["edit", "edit"], ["view", "view"]], on, (v) => { c.set(sc, "on", v); c.drawTabs(); }));
       panel.append(note("Choose a field to move it or take it off."));
     },
     panelBlock: (panel, w) => {
