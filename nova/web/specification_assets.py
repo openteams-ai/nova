@@ -55,6 +55,8 @@ form label.spec-add{display:block;max-width:480px;margin:12px 0 0}
 .spec-may dt{margin:0;font-size:13px;line-height:24px;font-weight:600;color:var(--subtle)}.spec-may dd{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin:0;min-height:24px;min-width:0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
 ul.spec-tags{display:flex;flex-wrap:wrap;gap:4px;margin:0;padding:0;list-style:none}.spec-tags li{margin:0;padding:0;min-width:0}.spec-tags .chip{height:auto;min-height:24px;max-width:100%;padding:0 8px;font-size:13px;line-height:20px;overflow-wrap:anywhere}
 fieldset.spec-who>p{flex:0 0 100%;margin:0}.spec-who .pick{flex:0 0 100%;min-width:0}.spec-who .pick>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}fieldset.spec-who:has(>.by-word>input:checked) :is(.pick,.pick-from){display:none}
+ul.spec-steps{display:grid;gap:8px;margin:0 0 8px;padding:0;max-width:80ch}.spec-steps li{margin:0;padding:0;overflow-wrap:anywhere}.spec-does>p{margin:0 0 8px}
+.spec-reach{margin:0 0 16px}.spec-reach>p{margin:0 0 4px}
 @media (max-width:640px){
 .spec-line{grid-template-columns:minmax(0,1fr);gap:6px}.spec-line>.spec-follow{padding-left:30px}
 .spec-line>.spec-slots{grid-template-columns:minmax(0,1fr);padding-left:30px}.spec-panel-rows label,.spec-panel-rows label.p-shows{flex:1 1 100%}.spec-slot select,.spec-panel-rows :is(input,select){min-height:44px}

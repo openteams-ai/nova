@@ -159,6 +159,7 @@ from .draw_pages import DrawPages
 from .drawing_pages import DrawingPages
 from .block_editor import BlockEditor
 from .permission_pages import PermissionPages
+from .specification_changes import SpecificationChanges
 from .specification_lines import SpecificationLines
 from .specification_pages import SpecificationPages
 from .specification_screens import SpecificationScreens
@@ -227,7 +228,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
 
 
 class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationPages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc

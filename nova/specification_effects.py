@@ -81,3 +81,26 @@ def unlike_standard(hub, kind: str, said: dict | None) -> set:
     """The things for which something else holds than by Standard. None at all while Standard is not in force."""
     standard = specs.says(hub, f"{kind}/{specs.STANDARD}")
     return unlike(hub, kind, standard, said) if standard is not None else set()
+
+
+# ------------------------------------------------------------------------------------------------ what a change does
+def compared_with(hub, ref: str) -> tuple[dict | None, bool]:
+    """What a change of the specification ``ref`` is held against, and whether that is itself: the version in force, else Standard, by which a
+    space goes until it is given another. None: neither is in force."""
+    now = specs.says(hub, ref)
+    return (now, True) if now is not None else (specs.says(hub, f"{ref.partition('/')[0]}/{specs.STANDARD}"), False)
+
+
+def steps(hub, kind: str, was: dict | None, now: dict | None) -> list[tuple]:
+    """What a space would have otherwise by ``now`` than by ``was``, one part at a time: ``("out", types)`` and ``("in", types)`` it offers no
+    more, and newly; ``("order", types)`` where only their order is another; ``("workflow", type, was, now)``; ``("screen", type, name, was,
+    now)``; ``("panel", was, now)``, the sections of the left panel. Not of a permission specification (``permission_lines.compare``)."""
+    a, b = comes_to(hub, kind, was), comes_to(hub, kind, now)
+    if kind == specs.RECORDS:
+        out, new = [t for t in a if t not in b], [t for t in b if t not in a]
+        stay = [t for t in a if t in b] != [t for t in b if t in a]
+        return [("out", out)] * bool(out) + [("in", new)] * bool(new) + [("order", list(b))] * stay
+    keys = [k for k in dict.fromkeys([*a, *b]) if a.get(k) != b.get(k)]
+    if kind == specs.WORKFLOWS:
+        return [("workflow", t, a.get(t), b.get(t)) for t in keys]
+    return [("panel", a[PANEL], b[PANEL]) if k == PANEL else ("screen", *k, a.get(k), b.get(k)) for k in keys]

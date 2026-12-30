@@ -114,8 +114,11 @@ class SpecificationLines:
 
     def _named_types(self, types, many: bool = False) -> str:
         """Types by their names, in a sentence."""
-        names = [schema.mid_sentence(rt.plural if many else rt.label) if (rt := self.hub.record_type(t)) else t for t in types]
-        return f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else "".join(names)
+        return self._listed_words([schema.mid_sentence(rt.plural if many else rt.label) if (rt := self.hub.record_type(t)) else t for t in types])
+
+    @staticmethod
+    def _listed_words(words: list[str]) -> str:
+        return f"{', '.join(words[:-1])} and {words[-1]}" if len(words) > 1 else "".join(words)
 
     # ------------------------------------------------------------------------------------------ the types a space offers
     def _types_form(self, me: dict, f: dict, rec: dict) -> str:

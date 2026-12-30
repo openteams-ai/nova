@@ -139,12 +139,17 @@ class SpecificationScreens:
         return (f'<h3>{e(f["label"])} {self._unlike_mark(effects.PANEL in unlike, may=False)}</h3>{note}'
                 f'<ul class="spec-panel">{"".join(self._panel_entry(me, x) for x in space_panel.entries(rows or effects.panel_usual(self.hub)))}</ul>')
 
+    def _entry_words(self, me: dict, x) -> str:
+        """What a section of the panel shows, in the middle of a sentence."""
+        view, rt = SHUT_VIEW if self._shut_view(me, x.view) else f"the view “{x.view}”", self.hub.record_type(x.type) if x.type else None
+        if x.shows == space_panel.KIND:
+            return (schema.mid_sentence(rt.plural) if rt is not None else x.type) + (f", as {view}" if x.view else "")
+        return view if x.shows == space_panel.VIEW else schema.mid_sentence(space_panel.SHOWS[x.shows])
+
     def _panel_entry(self, me: dict, x) -> str:
         if x.shows == space_panel.HEADING:
             return f'<li class="spec-panel-head"><b>{e(x.text)}</b><ul>{"".join(self._panel_entry(me, y) for y in x.under)}</ul></li>'
         rt = self.hub.record_type(x.type) if x.type else None
-        view = SHUT_VIEW if self._shut_view(me, x.view) else f"the view “{x.view}”"
-        said = (f"{rt.plural if rt is not None else x.type}" + (f", as {view}" if x.view else "")) if x.shows == space_panel.KIND else \
-            view[:1].upper() + view[1:] if x.shows == space_panel.VIEW else space_panel.SHOWS[x.shows]
+        said = self._entry_words(me, x)
         icon = ICONS[type_icon(self.hub, x.type) if rt is not None else PANEL_ICONS.get(x.shows, "records")]
-        return f'<li><svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg><span>{e(said)}</span></li>'
+        return f'<li><svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg><span>{e(said[:1].upper() + said[1:])}</span></li>'

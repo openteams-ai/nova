@@ -3828,9 +3828,9 @@ class RecordPages:
         """The fields the draft changes from the revision in force, as table rows: the old value, then the new. A
         change whose new value is the one a row above already shows (``values`` of those rows) is not said
         again: the revision's own summary and the reason it was opened often read the same."""
-        lc, rows = rt.lifecycle, ""
+        lc, rows, told = rt.lifecycle, "", self.drawn_here(rt)   # (what a change of a specification does is a section of the page)
         for f in rt.fields:
-            if (f["name"] in ("change_summary", "returned_because", "keeper") or f in unseen or f["type"] == "attachment"
+            if (f["name"] in ("change_summary", "returned_because", "keeper") or f in unseen or f in told or f["type"] == "attachment"
                     or f.get("show", True) is False or f.get("by") == "workflow" or f["path"] == lc["path"]):
                 continue
             had, has = self._has_value(f, used), self._has_value(f, rec)
@@ -4457,7 +4457,7 @@ class RecordPages:
             skip = hub.member_fields_kept(me, ref, rt, rec) if someone else (rt.part_of["field"],) if rt.part_of else ()
             inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=skip), error)
             cancel = self._cancel_to(req, url, kept)
-            body = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit" data-leave-guard>'
+            body = (f'{refused}{self.reached_by_editing(me, rt, ref)}<form method="post" action="{url}/edit" class="card stack editing" id="edit" data-leave-guard>'
                     f'<input type="hidden" name="_version" value="{ver}">'
                     f'<input type="hidden" name="_cancel" value="{e(cancel)}">'
                     f'{self._conflict_html(rt, rec, shown, kept or {})}{self._req_note(inputs)}{inputs}'

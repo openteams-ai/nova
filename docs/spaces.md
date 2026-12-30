@@ -149,8 +149,13 @@ What follows from them:
 - **A specification's page** says which spaces use it, then what it says, line by line as its form does, and marks what differs from **Standard**. While
   a change of one in force is being written, whoever may see the draft reads what the draft says. A workflow or a screen that the reader may not
   open is not named. Fields the organization added to a specification are shown below, as on any record.
+- **What a change does is said before it is sent for approval**, on the draft's own page under the spaces that use it, and to whoever approves it: which types
+  nobody can make there any more and which are new, that the records there stay, which workflow a new record follows instead of which, while those there
+  keep the one they began with, which screens are others, and what the left panel no longer lists or lists anew. It is said by what then holds, so
+  one written in another way that comes to the same changes nothing. Records are counted as far as the reader may open them. One that was never in
+  force is compared with Standard. Its form names the spaces it reaches before the first field.
 - **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it, and is shown the spaces it
-  changes and what it changes in them before they sign. A change is a new version: the
+  changes and what it does in them before they sign. A change is a new version: the
   spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
 - **One that a space uses is not retired or deleted**: give its spaces another one first.
 - **Who chooses a space's specifications** is who may edit the space (the Edit list of `spaces`). Its permission specification is chosen by whoever

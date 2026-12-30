@@ -17,7 +17,7 @@ class SpecificationPages:
         of one in force."""
         if rt.id in specifications.KINDS:
             says = self.permission_section(me, ref, rec) if rt.id == specifications.PERMISSIONS else self.specification_says(me, rt, rec, draft)
-            return self._spaces_set_up(me, ref) + says + self.default_section(me, rt.id, rec["id"])
+            return self._spaces_set_up(me, ref) + self.what_a_change_does(me, rt, ref, rec) + says + self.default_section(me, rt.id, rec["id"])
         rows = "".join(f'<li data-kind="{e(kind)}"><b>{e(f["label"])}:</b> {self._specification(me, specifications.followed(self.hub, kind, rec))}'
                        f'{self._other_permissions(me, ref) if kind == specifications.PERMISSIONS else ""}</li>'
                        for kind, f in specifications.fields_of(rt).items())
@@ -38,6 +38,13 @@ class SpecificationPages:
         return (f'<section class="children spaces-using" aria-labelledby="using-h"><h2 id="using-h">Spaces that use it</h2><p>{e(words)}</p>'
                 + self._spaces_list(seen) + self.in_no_space(me, ref) + "</section>")
 
+    def reached_by_editing(self, me: dict, rt, ref: str) -> str:
+        """Over the form of a specification: the spaces that would go by what is written in it."""
+        if rt.id not in specifications.KINDS:
+            return ""
+        seen, words = self._spaces_of(me, ref)
+        return f'<div class="spaces-using spec-reach"><p>{e(words)} A change counts for them once it is approved.</p>{self._spaces_list(seen)}</div>' if seen or "sets up" in words else ""
+
     def _spaces_list(self, seen: list[str]) -> str:
         """The spaces by name, beside each other; more than a few are folded."""
         links = "".join(f"<li>{self.record_link(s)}</li>" for s in seen)
@@ -55,21 +62,13 @@ class SpecificationPages:
         return seen, specifications.reach_in_words(self.hub, ref, len(seen), hidden)
 
     def specification_over(self, me: dict, rt, ref: str, rec: dict) -> str:
-        """What the approver signs for: the spaces it changes, and what it says that the version in force does not."""
+        """What the approver signs for: the spaces it changes, and what it does there."""
         seen, words = self._spaces_of(me, ref)
         links = "".join(f"<li>{self.record_link(s)}</li>" for s in seen)
-        now = specifications.says(self.hub, ref)
-        lines = lambda what, rows: "".join(f"<li>{what}{e(r)}</li>" for r in rows)   # noqa: E731
         if rt.id == specifications.PERMISSIONS:
             return (f'<div class="signs-over"><h3>Spaces it changes</h3><p>{e(words)}</p>' + (f'<ul class="plain">{links}</ul>' if links else "")
                     + self.gains_and_losses(ref, rec, level=3) + self._closed_types(rec.get("lines") or []) + "</div>")
-        if now is None:
-            head, said = "What it says", lines("", specifications.in_words(self.hub, rt.id, rec))
-        else:
-            gone, new = specifications.changes(self.hub, rt.id, now, rec)
-            head, said = "What it changes", lines("No longer: ", gone) + lines("New: ", new)
         held = self.hub.reach_of([(rt.id, rec["id"])]).records
         words += f" {schema.counted(held, 'record')} {'follows' if held == 1 else 'follow'} it."
         return (f'<div class="signs-over"><h3>Spaces it changes</h3><p>{e(words)}</p>' + (f'<ul class="plain">{links}</ul>' if links else "")
-                + f"<h3>{head}</h3>" + (f'<ul class="plain">{said}</ul>' if said else "<p>Nothing a space follows: its name, or what it is for.</p>")
-                + "</div>")
+                + f"<h3>What it does</h3>{self.changes_said(me, rt, ref, rec)}</div>")

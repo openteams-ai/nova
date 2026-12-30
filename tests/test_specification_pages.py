@@ -71,14 +71,14 @@ def test_who_approves_one_sees_the_spaces_it_changes_and_what_it_changes(yard):
     flows = draft(yard, WORKFLOWS, name="Lending", workflows=follows(EquipmentLoan="equipment-loan"))
     yard.move_record(M(yard, "liam"), flows, approved.REVIEW)
     first = _get(yard, "amara", f"/records/{flows}/move?to={approved.IN_FORCE}")
-    assert "No space uses it yet." in first and "What it says" in first and "Equipment loan: Lend equipment" in first
+    assert "No space uses it yet." in first and "What it does" in first and "In a space the same holds as by Standard." in first
     yard.approve_record(M(yard, "amara"), flows, approved.IN_FORCE)
     shed = space(yard, "Shed", workflow_specification=flows)
     change(yard, flows, workflows=follows(EquipmentLoan=POST))
     yard.move_record(M(yard, "liam"), flows, approved.REVIEW)
     over = _get(yard, "amara", f"/records/{flows}/move?to={approved.IN_FORCE}")
     assert "It sets up 1 space." in over and f'href="/records/{shed}"' in over
-    assert "No longer: Equipment loan: Lend equipment" in over and "New: Equipment loan: Lend by post" in over
+    assert "<b>Equipment loans:</b> a new one follows <b>Lend by post</b> instead of <b>Lend equipment</b>." in over
 
 
 def test_the_settings_lead_to_them_and_the_lines_hold_any_kind(yard):

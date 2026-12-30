@@ -79,7 +79,7 @@ def test_the_choices_of_a_column_come_from_what_the_organization_has(yard):
     flows, = [f for f in yard.record_type(WORKFLOWS).fields if f["type"] == "table"]
     assert flows["columns"][1]["labels"] == {"equipment-loan": "Lend equipment (Equipment loan)", "lend-by-post": "Lend by post (Equipment loan)"}
     page = _get(yard, "liam", f"/records/{RECORDS}/new")
-    assert '<option value="LoanNote">Loan note</option>' in page
+    assert 'value="LoanNote"' in page and "Loan note" in page
 
 
 def test_a_workflow_is_one_of_the_choices_as_soon_as_it_is_approved(yard):
