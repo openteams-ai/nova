@@ -11,7 +11,7 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.277",
+    "requires_core": "1.281",
     "id": "sbir",
     "name": "SBIR proposals",
     "version": "39",
@@ -123,6 +123,7 @@
       }
     },
     "changes": [
+      "39: its workflows mark which state is in force or locked (#768), and its code asks for the mark, whatever the state is called. Nothing it does changes, and no stored data. Needs core 1.281.",
       "38: the code of each of its actions can be read on the page of the action (#769). What an action does is as before, and no stored data changes.",
       "37: a submission, a batch's document and a new template say \"Copied from\", with a link to the template they were made from, for whoever may open that (#758); the batch's history says of which revision, and names no template. No stored data changes. Needs core 1.276.",
       "36: its notices name the submission, the document and the person in words for whoever reads them, as they read them (#760). No stored data changes. Needs core 1.272.",

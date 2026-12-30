@@ -128,7 +128,7 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.277",
+    "requires_core": "1.281",
     "id": "dms",
     "name": "Document control",
     "version": "118",
@@ -234,6 +234,7 @@
       }
     },
     "changes": [
+      "118: its workflows mark which state is in force, locked or puts a document aside (#768), and its code asks for the mark, whatever the state is called. Nothing it does changes, and no stored data. Needs core 1.281.",
       "117: what is made from a template or a folder says \"Copied from\", with a link to the one it was made from, for whoever may open that (#758). The field made_from is the core's now (a Page has it), so no type here says it, and a copy's change summary names no original. What was made before keeps its link. No stored data changes. Needs core 1.276.",
       "116: the card with a package's suggestions says that there are some on documents its reader may not read, and no longer how many (#763). No stored data changes.",
       "115: its notices (overdue training, a form that could not be filled in) say what they are about in words for whoever reads them, as they read them (#760). No stored data changes. Needs core 1.272.",

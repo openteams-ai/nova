@@ -293,7 +293,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   (`do`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as
   well as by hand or the clock: `"trigger": { "event": "record.transitioned:Task" }` with a `trigger.where` over the record starts
   one for each record that move concerns, and it only acts on it (for example a workflow that, when a task is completed, closes the groups above it, moving each by its own workflow's edge).
-- **Marks** say what a state means, whatever it is called (core contract 1.277). They are Nova's, few and fixed: **finished**
+- **Marks** say what a state means, whatever it is called (core contract 1.281). They are Nova's, few and fixed: **finished**
   (`terminal`, below), **in force** (`"in_force": true`: the one people work from, so a revision keeps the last one in force
   shown; one state of a workflow), **locked** (`"locked": true`: people change nothing there but the state) and **put aside**
   (`"put_aside": true`: locked, left out of trees and lists of the work, and no way leads out of it). A state with a mark is
