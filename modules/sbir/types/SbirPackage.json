@@ -45,7 +45,7 @@
     "transition": [
       {
         "label": "Send for review",
-        "drop": true
+        "by": "workflow"
       },
       {
         "label": "Withdraw it",

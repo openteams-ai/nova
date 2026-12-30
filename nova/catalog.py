@@ -146,7 +146,9 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
         for to in e.get("lands") or []:
             if e["from"] and to != e["from"]:
                 made.setdefault((e["from"], to), e["id"])
-    kind = len(rt.chain) > 1   # a type under another of the organization's: such a row is how it takes a parent's move from people
+    # a type under another of the organization's takes a parent's move from people by such a row; and a package's rows are what a
+    # kind of it moves by, whose workflow has stops inside a state
+    kind = len(rt.chain) > 1 or bool(rt.package)
     for t in rows:
         if kind or t["by"] != "workflow" or t["asks"] or t["requires"] or t["sign"] or t["screen"] or t.get("check") \
                 or t.get("stamp") or t.get("writes") or t.get("confirm"):

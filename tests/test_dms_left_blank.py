@@ -86,15 +86,18 @@ def test_what_was_filled_in_before_the_mark_is_not_in_the_digest_and_no_limit_is
     assert "harbour" not in pf.package_digest(h, pkg) and pf.limit_problems(h, read(h, pkg)) == ([], [])
 
 
-def test_its_file_does_not_change_while_the_mark_is_on_and_undoing_it_brings_the_fields_back(dms):
+def test_a_document_written_in_while_the_mark_is_on_is_not_sent_on_and_undoing_it_brings_the_fields_back(dms):
     h = dms
     pkg, cover, costs = parts(h)
     blank(h, cover)
     sam = M(h, "sam")
     other = h.add_file(sam, "Document", file_of(h, costs), "Other.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    was = read(h, cover)["file"]
+    h.update_record(sam, cover, {"file": other})   # saved, and refused when it is sent on
     with pytest.raises(Invalid) as e:
-        h.update_record(sam, cover, {"file": other})
+        h.update_record(sam, cover, {"status": "review"})
     assert "intentionally left blank, so nothing is written in it" in words_of(e)
+    h.update_record(sam, cover, {"file": was})
     h.update_record(sam, cover, {"change_summary": "Looked at."})             # the rest of the record is its own
     with pytest.raises(Invalid) as e:
         h.engine.start(sam, "dms-document-fill", record=cover)

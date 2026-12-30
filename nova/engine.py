@@ -5894,7 +5894,8 @@ class Engine:
         from .hub import Denied, Invalid
         if no.never and who is not None:
             return Denied(f"{who['name']} may not take {edge['label']!r}: {no.words}")
-        refused = Invalid(f"Can't take {edge['label']!r}: {no.words}.")
+        # a whole sentence is said alone, as a move's check said it
+        refused = Invalid(no.words if isinstance(no.words, schema.Sentence) else f"Can't take {edge['label']!r}: {no.words}.")
         refused.gate = no   # with the records it waits for, for the page of whoever was refused (``App.waits_html``)
         return refused
 

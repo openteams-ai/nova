@@ -185,9 +185,9 @@ def test_a_package_that_does_not_say_so_goes_with_fields_unfilled_and_its_approv
     assert h.engine.warnings(M(h, "amara"), h.engine.run(run["id"]), wf.step("approve")) == []
     decide(h, pkg, "approve", workflow="dms-package")
     assert status(h, pkg) == "released"
-    rt = h.record_type("DocumentPackage")
-    for old, new in (("drafting", "review"), ("review", "approved"), ("approved", "released")):   # each move on is checked
-        assert "dms.package-filled" in [c.get("code") for c in rt.transition(old, new).get("check") or []], (old, new)
+    for e in h.workflow("dms-package")[0].shape["edges"]:   # each way on asks it
+        if e["id"] in ("send", "approve", "release"):
+            assert "dms-package-filled" in [x["gate"] for x in e["gates"]], e["id"]
 
 
 def test_the_fields_still_to_fill_are_listed_by_document_and_a_filled_field_is_never_written_over(dms):

@@ -337,6 +337,20 @@
         "label": "Send for review"
       },
       {
+        "remark": "The workflow's approval (dms-package, its edge Approve).",
+        "from": ["review"],
+        "to": "approved",
+        "by": "workflow",
+        "label": "Approve"
+      },
+      {
+        "remark": "The workflow's release (dms-package, its edge Release).",
+        "from": ["approved"],
+        "to": "released",
+        "by": "workflow",
+        "label": "Release"
+      },
+      {
         "remark": "Withdrawing a package puts it out of work: it says why, and nothing below it is changed again.",
         "from": ["drafting", "review", "approved"],
         "to": "withdrawn",

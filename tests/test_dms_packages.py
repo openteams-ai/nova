@@ -179,11 +179,8 @@ def test_a_refusal_names_the_package_to_who_may_open_it_and_to_another_says_a_pa
 def test_a_check_that_is_code_is_given_the_member_its_words_are_for(dms, monkeypatch):
     h = dms
     p, got = a_package(h), []
-    monkeypatch.setitem(h.pack.checks, "dms.folder-tree", lambda record, hub, member=None: got.append(member) or [])
     monkeypatch.setitem(h.pack.checks, "dms.folder-removable", lambda record, hub, member=None: got.append(member) or [])
     empty = ref(folder(h, "sam", "Empty", p["package"]))
-    assert got and {m["id"] for m in got} == {"sam"}
-    got.clear()
     h.move_record(M(h, "sam"), empty, "removed", comment="Not needed")
     assert got and {(m or {}).get("id") for m in got} == {"sam"}
 

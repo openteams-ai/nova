@@ -352,9 +352,9 @@ def test_a_missing_file_an_unreadable_file_and_the_limits_are_gaps_in_words_neve
     assert h.engine.run(run["id"])["status"] == "completed"
     made = tree_of(h, got["package"])
     assert "file" not in made[("Volume 2", "Lost file")]
-    # a damaged template is not made as it is either: the dms.template-file check refuses its file, in words
-    assert ("Volume 2", "Broken template") not in made and "The document Broken template was not made" in said
-    assert got["documents"] == 6
+    # a damaged template is a draft with a mistake: it is made, and refused when it is sent for review
+    assert ("Volume 2", "Broken template") in made
+    assert got["documents"] == 7
     assert read(h, got["package"])["gaps"] == "\n".join(got["gaps"])   # on the package, in words
     # limits: a few documents, one level, a few bytes
     mod = lib(h)

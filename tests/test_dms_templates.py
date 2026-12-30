@@ -493,13 +493,13 @@ def test_every_problem_is_said_at_once_and_a_table_of_contents_is_not_a_field(li
     assert len(got) == 2 and 'The tag "a" is used by 2 fields' in got[1] and 'has no tag' in got[0]
 
 
-def test_the_template_check_refuses_an_upload_in_a_hub_and_leaves_a_kept_file_alone(dms, fake):
+def test_a_template_with_a_mistake_is_saved_and_not_sent_for_review_and_a_kept_file_is_left_alone(dms, fake):
     hub = dms
     rana = M(hub, "rana")
     bad = hub.add_file(rana, "Document", dotx(para(sdt(1, "t", "T"), sdt(2, "t", "T"))), "Brief.dotx", cool.mime_of("dotx"))
-    with pytest.raises(Invalid) as e:
-        make_doc(hub, rana, {"title": "Bad brief", "keeper": "rana", "file": bad})
-    assert 'The tag "t" is used by 2 fields' in " ".join(e.value.problems)
+    broken = make_doc(hub, rana, {"title": "Bad brief", "keeper": "rana", "file": bad})   # a draft with a mistake is saved
+    with pytest.raises(Invalid, match='The tag "t" is used by 2 fields'):
+        hub.update_record(rana, f"Document/{broken['id']}", {"status": "review"})
     good = hub.add_file(rana, "Document", brief(), "Brief.dotx", cool.mime_of("dotx"))
     d = make_doc(hub, rana, {"title": "Good brief", "keeper": "rana", "file": good})
     assert hub.records.read("Document", d["id"])["file"]["blob"] == good["blob"]

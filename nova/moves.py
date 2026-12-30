@@ -200,7 +200,8 @@ class MovesMixin:
         makes the move: said as that form's dialog says it (``Engine.cant``: "Can't send it on: ...")."""
         asked = {f"record.{n}" for n in t["asks"]}
         # a check that is code may read any field: what the screen asks for might make it hold
-        if t.get("check") and not any(c.get("code") and asked for c in t["check"]) \
+        holds = lambda c: expr.holds(c.get("when"), schema.check_context(rt, rec, self.engine.now().date().isoformat()))  # noqa: E731
+        if t.get("check") and not any(c.get("code") and asked and holds(c) for c in t["check"]) \
                 and not any(p.split(".")[0:2] == q.split(".") for c in t["check"]
                             for src in (c.get("must"), c.get("when")) if src for p in expr.paths(src) for q in asked):
             moved = self.stamped(rt, t, schema.put(dict(rec), rt.lifecycle["path"], t["to"]), actor)  # made by them
