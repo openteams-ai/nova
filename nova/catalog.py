@@ -450,26 +450,30 @@ class CatalogMixin:
             once.kept = around
 
     @contextlib.contextmanager
-    def definitions_read_once(self):
+    def definitions_read_once(self, request: bool = False):
         """For the length of one request, in this thread: a definition's row (a type's, a workflow's) is read from the
         database once and kept, not once for every record, notice and menu entry a page names. A page that names
         a hundred records asked the database for the same few rows thousands of times. Only the rows are kept, and
         only in the thread that asked; what is parsed from them is kept as always (``_defs``, by the row's text). Each
         request starts from the database as it is then, so a change made elsewhere is in force for the next one;
         a change made in this request (``_defs_reset``) ends the keeping for the rest of it. What is worked out from the rows
-        goes with them: the request has one set of definitions to its end (``_KeptOfDefinitions``)."""
+        goes with them: the request has one set of definitions to its end (``_KeptOfDefinitions``).
+
+        ``request``: a request of the web server's, which begins for no one in particular (``read_as``). Anything else that reads much at once is
+        a part of what it is done for, and goes on for its reader (``reading_as``: a tool's answer)."""
         once = self.__dict__.setdefault("_once", threading.local())
         if getattr(once, "rows", None) is not None:  # already inside one
             yield
             return
+        reader = None if request else getattr(once, "reader", None)
         once.rows = {}
-        once.reader, once.titles, once.reach, once.running = None, {}, None, {}  # who the page is for (``read_as``), what it named, the runs it asked of
+        once.reader, once.titles, once.reach, once.running = reader, {}, None, {}  # who the page is for (``read_as``), what it named, the runs it asked of
         try:
             with self.definitions_kept():
                 yield
         finally:
             once.rows = None
-            once.reader, once.titles, once.reach, once.running = None, None, None, None
+            once.reader, once.titles, once.reach, once.running = reader, None, None, None
 
     def read_as(self, member: dict | None) -> None:
         """The request in this thread is for ``member``: a title that names another record (a reference in its

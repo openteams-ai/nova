@@ -25,7 +25,7 @@ TYPE_NAMES = {"rtype", "rt", "t", "tid", "kt", "st"}
 # why -> (module, function): what is asked is about the type itself
 AT_LARGE: dict[str, list[tuple[str, str]]] = {
     "which types someone can search, list, filter or name: their records are found by the hub's own search, which asks about each": [
-        ("nova/query.py", "find_type"), ("nova/query.py", "types_of_any"), ("nova/query.py", "_followed"),
+        ("nova/query.py", "find_type"), ("nova/query.py", "types_of_any"), ("nova/query.py", "_followed"), ("nova/state_keys.py", "__init__"),
         ("nova/query.py", "_of_person"), ("nova/query.py", "offered_columns"), ("nova/drawing_agent.py", "offer"),
         ("nova/query_help.py", "readable"), ("nova/query_help.py", "_holders"), ("nova/mcp_names.py", "record"),
         ("nova/sources.py", "own_types"), ("nova/setup_space.py", "setup_counts"), ("nova/setup_space.py", "who_works_here"), ("nova/listing.py", "links"), ("nova/listing.py", "save"), ("nova/hub.py", "_readable_kin"),

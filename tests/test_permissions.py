@@ -113,6 +113,23 @@ def test_what_a_request_keeps_ends_when_who_is_in_a_group_is_written_too(org):
         assert not hub._reach_now(noor).keeps_from(records["private space"]) and hub.may(M(hub, "noor"), "view", shut)
 
 
+def test_what_is_read_at_once_within_somebodys_reading_goes_on_for_them(org):
+    """A tool's answer is no page: what it reads at once is a part of it, and a title said in it, or after it, is still said for its reader. A
+    request of the web server's begins for no one."""
+    hub, records = org
+    noor = M(hub, "noor")
+    with hub.reading_as(noor):
+        with hub.definitions_read_once():
+            assert hub.reader_now() == noor
+        assert hub.reader_now() == noor
+        with hub.definitions_read_once(request=True):
+            assert hub.reader_now() is None
+    assert hub.reader_now() is None
+    with hub.definitions_read_once():
+        hub.read_as(noor)
+    assert hub.reader_now() is None   # what a request was told of its reader ends with it
+
+
 def test_a_write_made_while_reading_as_someone_else_ends_what_was_kept_for_the_reader(org):
     """``reading_as``, and a model acting for a person, give the reader back with what was kept for them: never with a reach from
     before a write."""

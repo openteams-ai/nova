@@ -296,6 +296,7 @@ FUNCTIONS = {
     ("nova/shown.py", "_ask"): "the same ask, as the hub: which screen the record has, for a piece of work of whoever may open the record",
     ("nova/finished.py", "__init__"): "whether the work on each is finished, by its reference: put on records that the reader is already shown, "
                                       "or into a query that their reach is in; no record comes back",
+    ("nova/finished.py", "_asked_alone"): "the same, by the references of the ones in a state their workflow has no longer: no record is read, only which",
     ("nova/pull_back.py", "take_back_offer"): "asked by the record's own page and by its page to take it back, once either has read it as the "
                                               "member; nothing for anyone but who sent it on",
     ("nova/pictures.py", "_version"): "reads the picture only for what it is kept in, once the reader may read its type and it is not closed to them "

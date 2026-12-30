@@ -504,7 +504,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 from . import portal_api
                 with self.hub.definitions_kept():
                     return portal_api.handle(self, method, path, headers, body)
-            with self.hub.definitions_read_once(), (self.hub.db.reads_once() if method in ("GET", "HEAD")
+            with self.hub.definitions_read_once(request=True), (self.hub.db.reads_once() if method in ("GET", "HEAD")
                                                     else contextlib.nullcontext()):
                 # the same few definition rows are read once a request, not once a record; a page that only reads asks the
                 # database once for each run, member, role and record it names, however often it names it
