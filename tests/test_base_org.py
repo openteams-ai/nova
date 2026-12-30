@@ -185,7 +185,7 @@ def test_an_overlay_on_the_base_installs_its_modules_and_runs(tmp_path):
     assert hub.pack.base == "base" and hub.subject_types() == {"Gadget"}
     assert hub.db.get_setting("modules") == ["spaces", "gadgets", "tags"]
     assert {r["id"] for r in hub.roles()} >= {"gadget-keeper"}
-    assert hub.member("ola")["roles"] == ["gadget-keeper"]
+    assert hub.member("ola")["roles"] == ["agent-sponsor", "gadget-keeper"]   # the overlay's owner is in Agent sponsors from the start
     owner = hub.member("ola")
     g = hub.create_record(owner, "Gadget", {"name": "Dial", "serial": "G-1"})
     assert hub.records.read("Gadget", g["id"])["name"] == "Dial"

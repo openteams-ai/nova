@@ -830,7 +830,12 @@
       "id": "jo",
       "name": "Jo Tremblay",
       "title": "Front desk",
-      "groups": ["workshop-front-desk", "workshop-scheduler", "workshop-intake-coordinator", "agent-sponsor"]
+      "groups": [
+        "workshop-front-desk",
+        "workshop-scheduler",
+        "workshop-intake-coordinator",
+        "agent-sponsor"
+      ]
     },
     {
       "id": "sam",

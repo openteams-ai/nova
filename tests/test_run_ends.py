@@ -41,7 +41,7 @@ def _with_a_way_back(hub):
     work["fields"][0]["outcomes"] = ["finished"]
     doc["edge"].append({"id": "rework", "label": "Send back to be agreed again", "from": "working", "to": "agreeing"})
     _approved(hub, "workflow", json.dumps(doc))
-    hub.set_roles(hub.member("finn"), "una", ["yard-lead", "dock-office"])
+    hub.set_roles(hub.member("finn"), "una", ["yard-lead", "dock-office", "agent-sponsor"])
 
 
 def _runs(hub, ref):

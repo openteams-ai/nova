@@ -133,8 +133,8 @@ def test_no_passphrase_reaches_the_state_folder_the_database_the_log_stderr_or_a
 
 GROUP_AFTER = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));"
                "o=h.member('ana-ng');inst={'id':'installer:test','kind':'installer'}\n"
-               # the first owner starts in every group (#561): this one has left all but those that approve changes and manage members
-               "had=set(o['roles']);h._apply_roles(inst,'ana-ng',had,had&h.privileged_roles());o=h.member('ana-ng')\n"
+               # the first owner starts in every group (#561): this one has left all but those that approve changes and manage members, and Agent sponsors
+               "had=set(o['roles']);h._apply_roles(inst,'ana-ng',had,had&(h.privileged_roles()|{'agent-sponsor'}));o=h.member('ana-ng')\n"
                "h.add_member(o,{'id':'lee','kind':'person','name':'Lee Tran','roles':[]})\n"
                "h._apply_roles(inst,'lee',set(),{'station-lead'})\n"
                "print(json.dumps({'roles':h.member('lee')['roles'],'beyond':sorted(h.beyond_roles(o))}))")

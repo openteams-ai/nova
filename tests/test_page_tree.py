@@ -242,7 +242,7 @@ def test_a_link_is_shown_only_to_a_reader_of_its_target_in_the_text_and_the_link
     # and the bulletin is offered, by its title, to a notice's text
     got = app.api_link_suggest({"me": bo, "query": {"type": "Notice", "q": "haul-out"}})["records"]
     assert [(r["target"], r["words"]) for r in got] == [("Haul-out schedule", "Haul-out schedule"),
-                                                        ("GRP-1", "Dock office")]   # and the group whose words say haul-outs
+                                                        (h.key_of("UserGroup/dock-office"), "Dock office")]   # and the group whose words say haul-outs
     got = app.api_link_suggest({"me": portal, "query": {"type": "Notice", "q": "haul-out"}})["records"]
     assert [r["target"] for r in got] == ["Haul-out schedule"]
 

@@ -1024,7 +1024,7 @@ def test_a_second_run_with_nothing_new_closes_by_itself_and_says_so(firm, monkey
 
 def test_two_leads_who_start_a_run_at_the_same_moment_open_two_runs_with_a_number_each(firm):
     firm.engine._now = NOON
-    firm.set_roles(firm.member("daniel"), "sophie", ["sbir-lead"])
+    firm.set_roles(firm.member("daniel"), "sophie", ["sbir-lead", "agent-sponsor"])
     at_once, failed = threading.Barrier(2), []
 
     def start(who):

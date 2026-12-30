@@ -225,7 +225,7 @@ def test_a_draft_offers_the_choices_a_provider_gives(school):  # noqa: F811
         d["field"].append({"name": "desk", "label": "Desk", "type": "choice", "choices_from": "groups"})
     draft = hub.draft_type(remarks.dumps(_with(change)))
     assert "sail-desk" in draft.field("desk")["choices"]
-    assert 'value="sail-desk"> <span>Front desk</span>' in App(hub, dev=False).type_preview(draft)
+    assert '<option value="sail-desk">Front desk</option>' in App(hub, dev=False).type_preview(draft)
 
 
 def test_a_draft_of_the_text_in_force_reads_as_the_type_in_force(firm):  # noqa: F811

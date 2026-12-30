@@ -80,7 +80,7 @@ def test_an_exit_with_no_list_names_its_types_move_list_on_its_tab_and_in_both_v
     firm.authz.write([("organization:main", "member_admin", "group:station-member#member")])
     assert firm.can(M(firm, "chloe"), "member_admin", "organization:main") and not firm.is_policy_owner(M(firm, "chloe"))
     read = _get(firm, "chloe", "/workflows/dms-document/access")[1]
-    assert 'method="post"' not in read
+    assert 'method="post"' not in read[read.index('<main id="main"'):]   # what the page is about: the left panel has a pin of the reader's own
     shown = re.search(r"Exit from In review: Approve.*?</div>", read, re.S).group(0)
     assert "Document controller" in _text(shown) and "Document author" in _text(shown) and "(the type's Move list)" in _text(shown)
     assert "nobody" not in _text(shown)
