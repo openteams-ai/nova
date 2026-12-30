@@ -13460,28 +13460,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         and for the pages and lists that offer it (no one is shown a button that ends in a refusal). A version built on one still waiting (``based_on``) carries that one's text, so whoever
         wrote any version in that chain is no second person for it; and one proposed together with others is approved
         with them, so whoever may not approve one of them may approve none. Where Setup's workflow asked for no second person
-        when it was proposed (``second_person_asked``), nobody is refused here."""
+        when it was proposed (``second_person_asked``), nobody is refused here. Whoever said last what becomes of the records that are
+        there (``moves``, ``nova/state_moves.py``) counts as its author does."""
         own_way = "another policy owner approves a setup code for your own account"
         if not self.second_person_asked(row)[0]:   # (nobody approves a way in to their own account, whatever a workflow says)
             return own_way if row.get("kind") == CODE and row.get("key") == actor["id"] else None
         rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
-        for i, proposal in [(i, p) for r in rows for i, p in enumerate(self._proposal_chain(r))]:
+        for i, proposal, who in [(i, p, who) for r in rows for i, p in enumerate(self._proposal_chain(r))
+                                 for who in dict.fromkeys((p["author"], (p.get(state_moves.MOVES) or {}).get("by"))) if who]:
             mine = "" if i == 0 else " in the change it builds on"
-            if proposal["author"] == actor["id"]:
+            if who == actor["id"]:
                 return ("whoever proposed a change does not approve it" if i == 0 else
                         "you proposed a change this one builds on, so another policy owner approves it")
             # a second person means someone who could not have written it: not the author's sponsor (who answers for
             # the agent and may hold its credential), nor anyone who issued the author a credential still in use
-            author = self.db.members.get(proposal["author"])
+            author = self.db.members.get(who)
             if author and author["sponsor"] == actor["id"]:
                 return (f"the sponsor of whoever proposed a change{mine} does not approve it: another policy owner does")
-            if self.db.tokens.exists({"member": proposal["author"], "issued_by": actor["id"], "revoked": 0}):
+            if self.db.tokens.exists({"member": who, "issued_by": actor["id"], "revoked": 0}):
                 return (f"you issued a credential to whoever proposed this change{mine}, so another policy owner "
                         f"approves it (or revoke that credential first)")
             # a passphrase set with their code, or a setup code not yet used, is a way in as the author too
-            if (self.db.passphrases.exists({"_id": proposal["author"], "issued_by": actor["id"]})
-                    or self.db.setup_codes.exists({"member": proposal["author"], "issued_by": actor["id"],
-                                                   "used_at": None})):
+            if (self.db.passphrases.exists({"_id": who, "issued_by": actor["id"]})
+                    or self.db.setup_codes.exists({"member": who, "issued_by": actor["id"], "used_at": None})):
                 return f"you gave whoever proposed this change{mine} a setup code, so another policy owner approves it"
         if row.get("kind") == CODE and row.get("key") == actor["id"]:
             return own_way
@@ -14141,13 +14142,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_hand_over(wf, self._workflow_in_force(wid))
         with self._definitions_change():
             unread = web_access.unread_in(wf, self.pack)
-            going, said = state_moves.before_version(self, wid, row, wf, records_seen)
+            going, said = state_moves.before_version(self, actor, wid, row, wf, records_seen)
             self._activate("workflow", actor, wid, version, row, meaning,
                            extra={**({"unread": unread} if unread else {}), **state_moves.said_of(said)} or None)
             self._defs_reset()   # it is one of those to choose from now (``kept_workflows``)
             self._sync_starters(wf)
             if going:   # all of them, or the version does not come into force
-                state_moves.move(self, actor, going, said["map"], lambda g: g.state, f"version {version} of the {wf.title} workflow")
+                state_moves.move(self, actor, going, said["map"], lambda g: g.state, {"workflow": wid, "version": version})
         self._upgrades_after(actor)  # records of its type that nothing walks yet are picked up now
         return {"workflow_id": wid, "version": version}
 

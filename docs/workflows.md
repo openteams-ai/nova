@@ -740,7 +740,8 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   (a state a new version dropped is then kept, with what was said of it, and another line reaches only new records).
   Nothing is chosen beforehand and nothing is matched by name; a state of the same name is only offered first. It is
   said on the proposed version's page, or on the specification's draft before it is sent for review, and whoever may
-  approve the change approves that with it. The page shows how many records are in each state (only those the reader
+  approve the change approves that with it. Whoever said it last is no second person for it, as its author is none, and a
+  version that moves records is approved on its page, where that is read first: not by the API or a tool. The page shows how many records are in each state (only those the reader
   may open), how many would come into force and how many would leave a locked state without an approval of their own.
   The records move when the change comes into force, all or none: each gets an entry in its history (from, to, the
   change and who approved), its contents and signatures stay, the work that was open is closed with the reason and the

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from . import acting, approved, schema, specifications
 from .db import utcnow
+from .store import DESC
 
 LEAVE = "leave"   # the ``from`` of the one row of a specification's ``moves`` that says to leave them
 MOVES = "moves"   # the field of a workflow specification, and the key of a proposed workflow version
@@ -145,26 +146,46 @@ def rows_of_choice(groups: list[Group], move: bool, picked: dict) -> list[dict]:
     return [{"type": t, "from": frm, "to": to} for (t, frm), to in sorted(picked.items()) if to]
 
 
-def said_state(hub, g: Group) -> str:
+def shut(hub, member: dict, wid: str) -> bool:
+    """Whether the workflow is not for ``member`` to open, so that nothing told them names it."""
+    ref = hub.definition_ref("workflow", wid)
+    return bool(hub.definition_types()) if ref is None else not hub.may(member, "view", ref, reach=hub.reach(member))
+
+
+def said_state(hub, member: dict, g: Group) -> str:
+    if shut(hub, member, g.wid):
+        return "a state of a workflow you may not open"
     wf = hub._active_workflow(g.wid)
     return f"“{g.was.state_label(g.state)}” ({wf.title if wf is not None else g.wid})"
 
 
-def problems(hub, groups: list[Group], mapping, key) -> list[str]:
-    """What keeps the records of ``groups`` from being moved by ``mapping`` (``key(group)``: where their target is said there)."""
+def state_words(hub, tid: str, wid: str, state: str) -> str:
+    """A state of a workflow in words: by the version in force, or, for one it has no longer, by the last version that had it."""
+    for wf in (hub._active_workflow(wid), *(hub._active_workflow(wid, r["version"]) for r in hub.db.workflow_versions.find(
+            {"workflow_id": wid, "status": "retired"}, sort=[("version", DESC)], fields=["version"]))):
+        for st in (getattr(wf, "shape", None) or {}).get("states") or []:
+            if st["id"] == state and st.get("label"):
+                return st["label"]
+    rt = hub.record_type(tid)
+    return rt.state_label(state) if rt is not None else schema.state_words(state)
+
+
+def problems(hub, member: dict, groups: list[Group], mapping, key) -> list[str]:
+    """What keeps the records of ``groups`` from being moved by ``mapping`` (``key(group)``: where their target is said there), as
+    ``member`` is told it."""
     out = []
     for g in groups:
         to = mapping.get(key(g))
         if not to:
-            out.append(f"say where the {schema.mid_sentence(g.was.plural)} in {said_state(hub, g)} go")
+            out.append(f"say where the {schema.mid_sentence(g.was.plural)} in {said_state(hub, member, g)} go")
         elif to not in g.then.states():
-            out.append(f"{said_state(hub, g)} is mapped to a state the new workflow has not: {to!r}")
+            out.append(f"{said_state(hub, member, g)} is mapped to a state the new workflow has not: {to!r}")
     return out
 
 
-def refuse_unmapped(hub, groups, mapping, key) -> None:
+def refuse_unmapped(hub, member, groups, mapping, key) -> None:
     from .hub import Invalid
-    if wrong := problems(hub, groups, mapping, key):
+    if wrong := problems(hub, member, groups, mapping, key):
         raise Invalid("the records that are there cannot be moved: " + "; ".join(wrong), wrong)
 
 
@@ -183,11 +204,11 @@ def effects(g: Group, to: str) -> tuple[bool, bool]:
 
 
 # ------------------------------------------------------------------------------------------------ moving them
-def move(hub, actor: dict, groups: list[Group], mapping: dict, key, change: str, cause: int | None = None) -> int:
-    """Move the records of ``groups``, in the transaction of the change that comes into force: each record's state and workflow, an
+def move(hub, actor: dict, groups: list[Group], mapping: dict, key, change: dict, cause: int | None = None) -> int:
+    """``change``: what moves them, ``{"workflow" or "specification": which, "version": n}``. Move the records of ``groups``, in the transaction of the change that comes into force: each record's state and workflow, an
     event of its own that says the change, the work that was open closed and the new state's work started. How many were moved."""
     from .hub import Invalid
-    refuse_unmapped(hub, groups, mapping, key)
+    refuse_unmapped(hub, actor, groups, mapping, key)
     # (one that stays in its state under the same workflow is moved only where work of an earlier version is under way on it)
     still = [ref for g in groups if g.new == g.wid and mapping[key(g)] == g.state for ref in g.refs]
     running = {(r["record"], r["workflow_id"]) for r in hub.db.runs.find(
@@ -200,7 +221,7 @@ def move(hub, actor: dict, groups: list[Group], mapping: dict, key, change: str,
     with hub.db:
         for i in range(0, len(refs), CHUNK):
             part = refs[i:i + CHUNK]
-            _stop(hub, actor, part, going, change, cause)
+            _stop(hub, actor, part, going, cause)
             _write(hub, actor, part, going, change, cause)
         hub._request_forgets()
         for ref, g, to in _with_more_to_do(hub, going):
@@ -227,23 +248,18 @@ def _with_more_to_do(hub, going):
             yield ref, g, to
 
 
-def _stop(hub, actor, refs, going, change, cause) -> None:
+def _stop(hub, actor, refs, going, cause) -> None:
     for run in hub.db.runs.find({"record": {"$in": refs}, "status": "running"}, fields=["id", "record", "workflow_id"]):
         g, _ = going[run["record"]]
         if run["workflow_id"] == g.wid:
-            hub.engine.stop(actor, run["id"], f"the workflow of this {schema.mid_sentence(g.was.label)} changed: {change}", cause)
+            hub.engine.stop(actor, run["id"], f"the workflow of this {schema.mid_sentence(g.was.label)} changed", cause)
 
 
 def _write(hub, actor, refs, going, change, cause) -> None:
     rows = hub.db.records.find({"_id": {"$in": refs}})
     at, written, versions, events = utcnow(), [], [], []
-    titles = {}
-
-    def title(wid):
-        if wid not in titles:
-            wf = hub._active_workflow(wid)
-            titles[wid] = wf.title if wf is not None else wid
-        return titles[wid]
+    # (no title is written: the history says who and what in words for whoever reads it, ``StateMovePages.moved_words``)
+    comment = f"Moved as a workflow{' specification' if 'specification' in change else ''} changed (version {change['version']})"
 
     for row in rows:
         g, to = going[row["_id"]]
@@ -255,10 +271,10 @@ def _write(hub, actor, refs, going, change, cause) -> None:
         written.append((row, data, n))
         rtype, rid = row["type"], data["id"]
         versions.append({"_id": f"{row['_id']}@{n}", "type": rtype, "id": rid, "version": n, "data": data,
-                         "refs": _refs(data), "actor": actor["id"], "run_id": None, "at": at, "comment": f"Moved: {change}"[:500]})
+                         "refs": _refs(data), "actor": actor["id"], "run_id": None, "at": at, "comment": comment})
         events.append(("record.workflow_changed", row["_id"], {
-            "change": change, "from_workflow": title(g.wid), "from_state": g.was.state_label(g.state),
-            "to_workflow": title(g.new), "to_state": g.then.state_label(to), "approved_by": actor["id"]}))
+            "change": change, "from_workflow": g.wid, "from_state": g.state, "to_workflow": g.new, "to_state": to,
+            "approved_by": actor["id"]}))
         # each version has the event of its write, and a change of state the event of its move: the history reads both
         events.append(("record.updated", row["_id"], {"changed": [g.path.split(".")[0]] if to != g.state else []}))
         if to != g.state:
@@ -296,13 +312,13 @@ def say_for_version(hub, member: dict, wid: str, version: int, move: bool, picke
         if not may_say(hub, member, row):
             raise Denied("whoever wrote this change, or one who may approve it, says what becomes of the records")
         if move:
-            refuse_unmapped(hub, of_version(hub, wid, hub.workflow_of(row)[0]), picked, lambda g: g.state)
-        said = {"move": move, **({"map": {k: v for k, v in sorted(picked.items()) if v}} if move else {})}
+            refuse_unmapped(hub, member, of_version(hub, wid, hub.workflow_of(row)[0]), picked, lambda g: g.state)
+        said = {"move": move, "by": member["id"], **({"map": {k: v for k, v in sorted(picked.items()) if v}} if move else {})}
         hub.db[table].set(row["_id"], {MOVES: said})
         hub.track.append(member, "workflow.records_said", f"workflow:{wid}", data={"version": version, **said})
 
 
-def before_version(hub, wid: str, row: dict, wf, seen: str | None) -> tuple[list[Group], dict | None]:
+def before_version(hub, actor: dict, wid: str, row: dict, wf, seen: str | None) -> tuple[list[Group], dict | None]:
     """Asked before a version is put in force: the records to move then, and by which choice (None: nothing to move). Refused where
     the version should say what becomes of the records and does not."""
     from .hub import Invalid
@@ -318,7 +334,9 @@ def before_version(hub, wid: str, row: dict, wf, seen: str | None) -> tuple[list
         if row.get("asks_records"):
             raise Invalid("say first what happens to the records that follow this workflow: move them, or leave them as they are")
         return [], None
-    refuse_unmapped(hub, groups, said["map"], lambda g: g.state)
+    if seen is None:
+        raise Invalid("this version moves records that are there: it is approved on its page, where that is read first")
+    refuse_unmapped(hub, actor, groups, said["map"], lambda g: g.state)
     return groups, said
 
 
@@ -329,7 +347,7 @@ def said_of(said: dict | None) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ a line of a specification
-def of_line_change(hub, ref: str, after: dict, old: str, to: str) -> tuple | None:
+def of_line_change(hub, actor: dict, ref: str, after: dict, old: str, to: str) -> tuple | None:
     """A workflow specification that moves from ``old`` to ``to``, as ``after`` would be written: the records to move with their mapping
     when it comes into force so (else None). It is not sent on while nothing says what becomes of them."""
     from .hub import Invalid
@@ -343,5 +361,5 @@ def of_line_change(hub, ref: str, after: dict, old: str, to: str) -> tuple | Non
         if groups and old == approved.DRAFT:
             raise Invalid("say first what happens to the records that are there: move them, or leave them on what they follow")
         return None
-    refuse_unmapped(hub, groups, choice["map"], lambda g: (g.type, g.key))
+    refuse_unmapped(hub, actor, groups, choice["map"], lambda g: (g.type, g.key))
     return (groups, choice["map"]) if to == approved.IN_FORCE and groups else None

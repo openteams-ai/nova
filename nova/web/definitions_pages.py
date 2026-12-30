@@ -546,7 +546,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
     def post_together(self, req, tid, verb):
         hub, me, f = self.hub, req["me"], self.form(req)
         if verb == "approve":
-            hub.approve_together(me, tid, alone=self._alone_reason(req, f), comment=f.get("comment", ""))
+            hub.approve_together(me, tid, alone=self._alone_reason(req, f), comment=f.get("comment", ""),
+                                 records_seen={k.partition(":")[2]: v for k, v in f.items() if k.startswith("_records:")})
         else:
             from ..hub import NotFound
             rows = hub.rows_together(tid)

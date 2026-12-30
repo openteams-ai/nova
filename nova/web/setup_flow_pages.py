@@ -10,7 +10,6 @@ from __future__ import annotations
 from html import escape as e
 
 from .. import gates, remarks, schema, setup_flow
-from .. import state_moves
 from ..setup_flow import ALWAYS, ASKS, DRAFT, FLOW, IN_FORCE, KIND, RETIRED
 from ..workflows import DefinitionError
 
@@ -43,10 +42,8 @@ class SetupFlowPages:
         no, kept = hub.approval_refusal(me, v), hub.approve_refusal(me, kind, v)
         if stopped is None and (newer := hub.stale_by(v)) is not None:
             stopped = self._stale_note(newer)
-        hidden = ""
-        if kind == "workflow":
-            stopped = stopped if stopped is not None else self.records_stop(v) or None
-            hidden = f'<input type="hidden" name="_records" value="{state_moves.seen_of(v)}">'
+        said, hidden = self.records_asked(kind, v)
+        stopped = stopped if stopped is not None else said or None
         if stopped is not None:
             out.append(stopped)
         elif owner and kept:

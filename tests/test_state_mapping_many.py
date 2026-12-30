@@ -8,7 +8,7 @@ from conftest import M
 from nova import state_moves
 from nova.hub import Invalid
 from specs import held
-from test_state_mapping import proposed, renamed
+from test_state_mapping import approve_read, proposed, renamed
 from test_workflow_states import OWN, made, yard  # noqa: F401
 
 
@@ -31,7 +31,7 @@ def moved_in(hub, n: int, doc: dict, to: dict) -> float:
     n_ = proposed(hub, doc)
     state_moves.say_for_version(hub, M(hub, "rana"), "yard-flow", n_, True, to)
     began = time.perf_counter()
-    hub.approve_workflow(M(hub, "amara"), "yard-flow", n_)
+    approve_read(hub, "amara", n_)
     return time.perf_counter() - began
 
 

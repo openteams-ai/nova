@@ -4076,6 +4076,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         data = {k: v for k, v in (ev.get("data") or {}).items() if k not in ("signed", "attested")}
         if not data:
             return ""
+        if ev["action"] == "record.workflow_changed" and "change" in data:
+            return self.moved_words(me, ev)
         wf = self._event_workflow(ev, me, memo)
         rt = self._event_type(ev, memo)  # the record type it is about: its states, fields and choices in words
         try:

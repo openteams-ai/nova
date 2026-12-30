@@ -41,7 +41,38 @@ class StateMovePages:
         return self._records_there(me, groups, None if said is None else said["move"], mapping, lambda g: g.state, lambda g: g.state,
                                    f"/workflows/{e(row['workflow_id'])}/{row['version']}/records" if state_moves.may_say(self.hub, me, row) else "")
 
-    def records_stop(self, row: dict) -> str:
+    def records_asked(self, kind: str, row: dict) -> tuple[str, str]:
+        """For the form that approves ``row``, with what is approved together with it: why it cannot be approved yet ("" where
+        it can), and what the form carries of what was read."""
+        rows = self.hub.rows_together(row["together"]) if row.get("together") else [(kind, row)]
+        flows = [r for k, r in rows if k == "workflow"]
+        name = (lambda r: f"_records:{r['workflow_id']}") if row.get("together") else (lambda r: "_records")
+        hidden = "".join(f'<input type="hidden" name="{e(name(r))}" value="{state_moves.seen_of(r)}">' for r in flows)
+        return next((why for r in flows if (why := self._records_stop(r))), ""), hidden
+
+    def moved_words(self, me: dict, ev: dict) -> str:
+        """The event of a record moved as a workflow changed, in words for ``me``."""
+        hub, data = self.hub, ev["data"]
+        tid, change = str(ev.get("subject") or "").partition("/")[0], data.get("change") or {}
+
+        def flow(wid):
+            if self._shut_definition(me, "workflow", wid):
+                return "a workflow you may not open"
+            wf = hub._active_workflow(wid)
+            return e(wf.title if wf is not None else wid)
+
+        def at(wid, state):
+            said = "a state of it" if self._shut_definition(me, "workflow", wid) else e(state_moves.state_words(hub, tid, wid, state))
+            return f"{said}, in {flow(wid)}"
+        ref = change.get("specification")
+        of = flow(change.get("workflow")) if not ref else \
+            "a workflow specification" if self._record_closed(me, ref) else self.record_link(ref)
+        lines = [("Change", f"version {e(str(change.get('version')))} of {of}"),
+                 ("From", at(data.get("from_workflow"), data.get("from_state"))),
+                 ("To", at(data.get("to_workflow"), data.get("to_state"))), ("Approved by", self.who(data.get("approved_by")))]
+        return f'<ul class="plain ev-lines">{"".join(f"<li><span class=muted>{k}:</span> {v}</li>" for k, v in lines)}</ul>'
+
+    def _records_stop(self, row: dict) -> str:
         """Why the version cannot be approved yet for what it does not say of the records, or ""."""
         if not row.get("asks_records") or row.get(state_moves.MOVES) is not None:
             return ""
@@ -82,7 +113,7 @@ class StateMovePages:
         picked = {tuple(k[3:].split("|", 1)): v for k, v in f.items() if k.startswith("to:") and "|" in k and v}
         groups = state_moves.of_specification(hub, ref, rec)
         if move:
-            state_moves.refuse_unmapped(hub, groups, picked, lambda g: (g.type, g.key))
+            state_moves.refuse_unmapped(hub, me, groups, picked, lambda g: (g.type, g.key))
         hub.update_record(me, ref, {state_moves.MOVES: state_moves.rows_of_choice(groups, move, picked)})
         raise self._redirect(f"/records/{ref}#records-there")
 

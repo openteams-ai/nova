@@ -526,15 +526,15 @@ class MovesMixin:
                 raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} is not signed")
             going = None
             if rtype == specifications.WORKFLOWS:
-                going = state_moves.of_line_change(self, ref, after, old, to)
+                going = state_moves.of_line_change(self, actor, ref, after, old, to)
             out = self.update_record(actor, ref, after, _signature=seq, comment=comment, cause=cause,
                                      expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
             if rtype == specifications.WORKFLOWS and to == approved.DRAFT and out.get(state_moves.MOVES):
                 out = self.update_record(actor, ref, {state_moves.MOVES: None}, comment="What was said of the records was said of the change before")
             if going:   # in the transaction that puts it in force: all of them, or it is not
                 self._request_forgets()
-                state_moves.move(self, actor, *going, lambda g: (g.type, g.key),
-                                 f"the workflow specification {after.get('name')}, version {self.record_version(ref)}", cause=seq)
+                state_moves.move(self, actor, *going, lambda g: (g.type, g.key), {"specification": ref, "version": self.record_version(ref)},
+                                 cause=seq)
             return out
 
     def _step_by_move(self, rt, ref: str, rec: dict, member: dict, t: dict, cause: int) -> bool:

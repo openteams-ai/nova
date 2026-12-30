@@ -3649,7 +3649,8 @@ class CatalogMixin:
                               + (f": {note}" if note else "") + f". {schema.sentence(self.who_approves_words())} approves it once, or "
                               "declines it, on its page."], f"/define/together/{tid}", waits=self._waits(kind, row))
 
-    def approve_together(self, actor: dict, tid: str, meaning: str = "", alone: str = "", comment: str = "") -> dict:
+    def approve_together(self, actor: dict, tid: str, meaning: str = "", alone: str = "", comment: str = "",
+                         records_seen: dict[str, str] | None = None) -> dict:
         """Put everything proposed together under this id in force, or none of it. One approval signs an event for each
         definition, and each names them all. Who may approve is as for one (``approval_refusal`` answers for the whole set),
         and the owner's reason for approving alone is kept on each event."""
@@ -3678,7 +3679,8 @@ class CatalogMixin:
             for kind, did, row in rows:
                 said, extra = self._signs(kind, row, self._read_to_sign(kind, row["source"]), meaning, self._others_together(kind, row))
                 if kind == "workflow":
-                    going, chose = state_moves.before_version(self, did, row, self._read_to_sign(kind, row["source"]), None)
+                    going, chose = state_moves.before_version(self, actor, did, row, self._read_to_sign(kind, row["source"]),
+                                                              (records_seen or {}).get(did))
                     extra = {**(extra or {}), **state_moves.said_of(chose)}
                     moving += [(did, row["version"], going, chose)] if going else []
                 self._activate(kind, actor, did, row["version"], row, said, extra=extra or None, together=whole)
@@ -3690,7 +3692,7 @@ class CatalogMixin:
             for did in types:
                 self._scopes_given(before[did], did)
             for wid, n, going, chose in moving:
-                state_moves.move(self, actor, going, chose["map"], lambda g: g.state, f"version {n} of the {self.workflow(wid)[0].title} workflow")
+                state_moves.move(self, actor, going, chose["map"], lambda g: g.state, {"workflow": wid, "version": n})
         if types:
             self.keep_own_types()
         for kind, did, row in rows:
