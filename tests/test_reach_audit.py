@@ -361,7 +361,7 @@ def _functions(tree):
 
 
 EDITOR = [ROOT.parent / "modules" / "dms" / "lib" / f"{name}.py" for name in (
-    "coedit", "collabora", "coolpass", "coolws", "editor", "filecomments", "office_pages", "pptx_blank", "wopi")]
+    "coedit", "collabora", "coolpass", "coolws", "doorkeeper", "editor", "filecomments", "office_pages", "pptx_blank", "wopi")]
 
 
 def _modules():

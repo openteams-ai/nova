@@ -19,7 +19,7 @@ def _kept(lib):
 
 lib = _kept(packmod.load_module("dms").module.lib)
 wopi, coedit, coolws, collabora = lib.wopi, lib.coedit, lib.coolws, lib.collabora
-coolpass, office_pages, pptx_blank, filecomments = lib.coolpass, lib.office_pages, lib.pptx_blank, lib.filecomments
+doorkeeper, coolpass, office_pages, pptx_blank, filecomments = lib.doorkeeper, lib.coolpass, lib.office_pages, lib.pptx_blank, lib.filecomments
 Wopi, OfficePages = wopi.Wopi, office_pages.OfficePages
 EDITED_BY, COMMENTED_BY, REPLIED_BY = wopi.EDITED_BY, wopi.COMMENTED_BY, wopi.REPLIED_BY
 COMMENTS_ONLY, OUTSIDE_NOTE = wopi.COMMENTS_ONLY, wopi.OUTSIDE_NOTE

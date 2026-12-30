@@ -406,6 +406,12 @@ def report_words(steps: list[dict], result: dict) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ the transport (b)
+def place(wopi, fid: str, token: str, ttl: int) -> tuple[str, str]:
+    """Where a view of Nova's own joins: Collabora's address as Nova reaches it, and the file's as Collabora does, with the view's token."""
+    return (wopi.cool.discovery_url.rsplit("/hosting/discovery", 1)[0],
+            f"{wopi.cool.wopi_base}/wopi/files/{fid}?access_token={urllib.parse.quote(token)}&access_token_ttl={ttl}")
+
+
 class CoolSocket:
     """One view of a document on Collabora's own websocket: ``join``, ``send_uno``, ``save`` and ``leave``. What Collabora
     says is kept in ``log`` (text frames only; the tiles it draws are dropped) and looked for with :meth:`wait`. A
@@ -443,7 +449,12 @@ class CoolSocket:
                       required=False)
 
     def _load(self, docurl: str) -> str:
-        """Connect and ask for the document: its first ``status``, or Collabora's word that it is closing the file."""
+        """Ask for the document: its first ``status``, or Collabora's word that it is closing the file."""
+        return self.wait(lambda m: m.startswith("status:") or (m.startswith("error:") and "kind=docunloading" in m), JOIN_SECONDS,
+                         "the document to load", since=self.ask(docurl))
+
+    def ask(self, docurl: str) -> int:
+        """Connect and ask for the document; the position in ``log`` to read the answer from."""
         src = urllib.parse.quote(docurl.split("?", 1)[0], safe="")
         scheme = "wss" if self.base.startswith("https") else "ws"
         host = self.base.split("://", 1)[1]
@@ -455,8 +466,7 @@ class CoolSocket:
             self.sock.send(f"load url={docurl} accessibilitystate=false lang=en timezone=UTC deviceFormFactor=desktop")
         except (OSError, lib.coolws.Closed) as exc:
             raise Stopped("socket", f"Collabora could not be joined: {exc}") from exc
-        return self.wait(lambda m: m.startswith("status:") or (m.startswith("error:") and "kind=docunloading" in m), JOIN_SECONDS,
-                         "the document to load", since=at)
+        return at
 
     def mark(self) -> int:
         return len(self.log)
@@ -651,9 +661,8 @@ class Coedit:
                     {"$set": {f"coedit.{ed.id}": {"mention": ed.mention["id"], "by": ed.agent["id"], **marks}}})
         ed.token, ed.ttl = w.issue(ed.agent, ed.sess["_id"], write=True, origin=w.cool.origin,
                                    ttl=int(self.edit_seconds) + 120, mention=ed.mention["id"], edit=ed.id)
-        docurl = (f"{w.cool.wopi_base}/wopi/files/{ed.sess['_id']}?access_token={urllib.parse.quote(ed.token)}"
-                  f"&access_token_ttl={ed.ttl}")
-        return self.transport(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=ed.deadline), docurl
+        base, docurl = place(w, ed.sess["_id"], ed.token, ed.ttl)
+        return self.transport(base, w.cool.origin, deadline=ed.deadline), docurl
 
     def _leave(self, ed: Edit, sock, *, wrote: bool = False) -> None:
         """The seat's token ends, and then its place in the session. A person who typed and left before it did has saved nothing,

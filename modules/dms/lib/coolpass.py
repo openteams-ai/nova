@@ -29,8 +29,8 @@ Nothing of Nova's own is sent on: no cookie, no ``Authorization``, no ``X-Tapas-
 header, and no forwarding header that says who the client is (coolwsd trusts the peer, which is Nova).
 
 A websocket stays open as long as the document does, so whoever has one is asked about again while it lasts (``still``, every
-``ASK_EVERY`` seconds): once the record is kept from them, both sockets are closed, or the document would go on being sent to them
-as others write it. Collabora then asks Nova for the file again, which refuses it.
+``ASK_EVERY`` seconds): once they may not have it open any more, or not change what they opened to change, both sockets are closed.
+Collabora then asks Nova for the file again, which refuses it, or gives it to read.
 
 Every wait has a time limit, and both sockets are closed whatever happens. The one change made to Collabora's answers:
 ``Referrer-Policy: no-referrer`` becomes ``same-origin``. In path mode the gateway lets a frame or a subresource of an

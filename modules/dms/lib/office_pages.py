@@ -28,6 +28,7 @@ from nova.web.assets import on_tokens
 e = html.escape
 _FIELD = r"(?P<field>[A-Za-z_][A-Za-z0-9_]*)"
 SCRIPT = "/dms/office.js"   # where the editor page's script is served: an address of this module's own (``editor.py``)
+ASK = "/dms/open"           # ... and where that script asks whether whoever has the file open may go on (``Wopi.ask``)
 
 EDITOR_JS = r"""(() => {
   const form = document.getElementById('office-form'), frame = document.getElementById('office-frame');
@@ -99,6 +100,7 @@ EDITOR_JS = r"""(() => {
     // every view of theirs reads
     const who = new Map();
     views.forEach(v => {
+      if (v.UserId === 'nova itself') return;   // (Nova, there for a moment to take somebody out: ``doorkeeper.py``)
       const k = v.UserId || v.UserName, reads = [true, 'true', '1', 1].includes(v.ReadOnly), was = who.get(k);
       who.set(k, {name: v.UserName, reads: was ? was.reads && reads : reads});
     });

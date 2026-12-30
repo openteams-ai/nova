@@ -148,6 +148,7 @@ class Wopi:
     def __init__(self, hub, collabora: lib.collabora.Collabora):
         self.hub, self.cool = hub, collabora
         self.key = hmac.new(hub.track.secret.encode(), b"nova wopi v1", hashlib.sha256).digest()
+        self.door = lib.doorkeeper.Doorkeeper(self)
 
     @property
     def db(self):
@@ -163,19 +164,21 @@ class Wopi:
                         hashlib.sha256).hexdigest()[:40]
 
     def issue(self, member: dict, file_id: str, *, write: bool, origin: str, ttl: int = TOKEN_TTL,
-              mention: str = "", edit: str = "") -> tuple[str, int]:
+              mention: str = "", edit: str = "", door: bool = False) -> tuple[str, int]:
         """An access token and its ``access_token_ttl``: its expiry, in milliseconds since the epoch. ``mention`` and
         ``edit``: the token of an agent asked, in a comment that mentions it, to edit this file (``coedit.py``): the
-        mention it is given by and the one edit (``sess["coedit"]``) it is for. See :meth:`_acting`."""
+        mention it is given by and the one edit (``sess["coedit"]``) it is for. See :meth:`_acting`. ``door``: Nova's own, to take
+        somebody out of the document (``doorkeeper.py``)."""
         exp = int((time.time() + ttl) * 1000)
         body = _b64(json.dumps({"m": member["id"], "f": file_id, "w": int(bool(write)), "o": origin, "exp": exp,
-                                **({"a": mention, "e": edit} if mention else {})},
+                                **({"a": mention, "e": edit} if mention else {}), **({"k": 1} if door else {})},
                                separators=(",", ":"), sort_keys=True, default=decimals.jsonable).encode())
         mac = _b64(hmac.new(self.key, f"token|{body}".encode(), hashlib.sha256).digest())
         return f"{body}.{mac}", exp
 
-    def _claims(self, token: str, file_id: str) -> dict | None:
-        """What a token says, if it is ours, unexpired, and for this file; else None. Whether it still holds: :meth:`verify`."""
+    def _claims(self, token: str, file_id: str | None = None) -> dict | None:
+        """What a token says, if it is ours, unexpired, and for this file (``file_id``; None: whichever it is for); else None.
+        Whether it still holds: :meth:`verify`."""
         body, _, mac = (token or "").partition(".")
         want = _b64(hmac.new(self.key, f"token|{body}".encode(), hashlib.sha256).digest())
         if not body or not hmac.compare_digest(mac.encode(), want.encode()):
@@ -184,7 +187,7 @@ class Wopi:
             claims = json.loads(_unb64(body))
         except ValueError:
             return None
-        if not isinstance(claims, dict) or claims.get("f") != file_id or claims.get("exp", 0) <= time.time() * 1000:
+        if not isinstance(claims, dict) or claims.get("f") != (file_id or claims.get("f")) or claims.get("exp", 0) <= time.time() * 1000:
             return None
         return claims
 
@@ -350,9 +353,49 @@ class Wopi:
         file's ``name`` and ``ctype`` say whether its kind can be compared): what they save is kept as comments only."""
         if self.may_comment(member, rec, field, name=name, ctype=ctype):
             return True
+        return self._writes(member, rec, field) and not self.locked(rec)
+
+    def _writes(self, member: dict, rec: dict, field: str) -> bool:
+        """Whether the member may change the file, but for a lock on the record, which holds for everybody alike."""
         return (member.get("status") == "active" and bool(self.hub.may(member, "edit", rec))
-                and bool(self._field(rec["resourceType"], field).get("office")) and not self.locked(rec)
-                and not self.edit_by_refusal(member, rec))
+                and bool(self._field(rec["resourceType"], field).get("office")) and not self.edit_by_refusal(member, rec))
+
+    def standing(self, mid: str, sess: dict) -> str:
+        """What the member ``mid`` may do in this open file now: "edit" (or comment, in a review), "read", or "" when it is not theirs to
+        have open any more. The same questions as each call of Collabora's is asked, for whoever holds the file open between two
+        of them: the page (``ask``), the connection (``still_shown``) and the look at every open file (``doorkeeper.py``). A record that is
+        locked for now takes nothing from anybody: who was writing goes on as before, and is told when they save."""
+        ref, field = sess["ref"], sess["field"]
+        rtype, _, rid = ref.partition("/")
+        try:
+            member = self.hub.member(mid)
+        except HubError:   # (no such member any more)
+            return ""
+        if member.get("status") != "active" or not self.hub.listed(member, "view", ref) or self.hub.kept_from(member, ref):
+            return ""
+        rec = self.hub.records.read(rtype, rid)
+        if not rec:
+            return ""
+        try:
+            self.refuse_draft(member, sess)
+        except HubError:
+            return ""
+        writes = not sess.get("in_force") and (
+            self._writes(member, rec, field)
+            or self.may_comment(member, rec, field, name=sess["name"], ctype=sess.get("contentType") or ""))
+        return "edit" if writes else "read"
+
+    def ask(self, token: str) -> dict | None:
+        """What a page that has a file open asks every few seconds, with the token its editor was opened with: ``may``
+        (:meth:`standing`), and ``saved``, how many seconds ago the file was last made a version of the record, or None. It says no more than
+        that, also to somebody who can't sign in any more: their page has to tell them. None: no such token."""
+        claims = self._claims(token)
+        sess = self.db.get(claims["f"]) if claims and not claims.get("a") and not claims.get("k") else None
+        if not sess:
+            return None
+        may, at = self.standing(claims["m"], sess), sess.get("saved_at")
+        ago = max(0, (_now() - datetime.fromisoformat(at.replace("Z", "+00:00"))).total_seconds()) if at else None
+        return {"may": may if claims.get("w") or not may else "read", "saved": ago}
 
     def edit_by_refusal(self, member: dict, rec: dict) -> str | None:
         """Why the member may not edit the record while it is as it is (a draft only its keeper, authors and a document
@@ -476,7 +519,7 @@ class Wopi:
             rec = hub.update_record(member, ref, {path: value}, comment=EDITED_BY + ", ".join(names), authors=authors,
                                     _files=(work,), expected_version=expected, run_id=run_id)
         self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [], "refused": None,
-                                                        "updated_at": _iso(_now())},
+                                                        "saved_at": _iso(_now()), "updated_at": _iso(_now())},
                                               "$addToSet": {"was": sess["base"]}})  # an address naming it still finds the file
         return rec
 
@@ -678,25 +721,14 @@ class Wopi:
 
     def still_shown(self, mid: str, fid: str):
         """What to ask, time and again, of an editor somebody has open (``coolpass.py``, which carries its connection): a function
-        that says whether it may stay open. It may not once they are no longer a member, or the record is kept from them; nor, once a
-        limit keeps them from changing it, where they could change it as they opened it: others would save what they type."""
-        def shown() -> bool:
+        that says whether it may stay open (:meth:`standing`). It may not once the file is not theirs to have open; nor, once they
+        may not change it, where they could as they opened it: others would save what they type. (Collabora then connects again, and
+        is told that they read.)"""
+        def now() -> str:
             sess = self.db.get(fid)
-            if not sess:
-                return True   # (a file nobody has opened here: Collabora is given nothing of it)
-            ref = sess["ref"]
-            try:
-                m = self.hub.member(mid)
-            except HubError:
-                return False
-            return (m.get("status") == "active" and self.hub.listed(m, "view", ref) and not self.hub.kept_from(m, ref)
-                    and (reading or not self.hub.reach(m).change_kept_from(ref)))
-        sess = self.db.get(fid)
-        try:
-            reading = not sess or self.hub.reach(self.hub.member(mid)).change_kept_from(sess["ref"])
-        except HubError:
-            reading = True
-        return shown
+            return self.standing(mid, sess) if sess else "read"   # (a file nobody has opened here: Collabora is given nothing of it)
+        first = now()
+        return lambda: now() in ("edit", first or "edit")
 
     def _join(self, sess: dict, mid: str) -> None:
         """This member has the document open to edit. A sitting that ended without saying so (its lock ran out, and
@@ -990,6 +1022,8 @@ class Wopi:
         sess = self.db.get(fid)
         if not sess:
             return self._json(404, {"error": "no such file"})
+        if claims.get("k"):
+            return self.door.answer(sess, claims, method, contents)
         try:
             member = self.hub.member(claims["m"])
         except HubError:
@@ -1033,30 +1067,39 @@ class Wopi:
         acting = acting or member  # whom the access checks are for (an agent asked in a comment: its writer)
         rec = self.hub.read_record(acting, sess["ref"])
         self.refuse_draft(acting, sess)
-        blob = self.current_blob(sess)
-        meta = self.hub.db.file_meta(blob) or {}
         replying = self._reply_seat(claims, sess)
         write = bool(claims.get("w")) and not sess.get("in_force") and (
             self.may_reply(acting, rec, sess["field"], name=sess["name"], ctype=sess.get("contentType") or "") if replying
             else self.may_edit(acting, rec, sess["field"], name=sess["name"], ctype=sess.get("contentType") or "")
             and not (acting is not member and self.comment_state(rec)))  # an agent asked in a comment writes no review's
-        rtype, rid = sess["ref"].split("/", 1)
-        first = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", 1)])
+        rtype = sess["ref"].split("/", 1)[0]
         self.hub.note_view(member, sess["ref"], how="office")
+        if not claims.get("a"):
+            self.door.opened(member, sess, write)
         rt = self.hub.record_type(rtype)
         out_of_use = bool(rt) and self.hub.obsolete_state(self.hub.type_for(rt, rec), rec)
         past = sess.get("past")
         old = past is not None and (self.past_revision(member, sess["ref"], sess["field"], sess["base"], past) or {}
                                     ).get("state") == "superseded"
         mark = "OBSOLETE" if out_of_use else "SUPERSEDED" if old else ""
+        return {**self.file_info(sess, member, write, claims.get("o") or ""),
+                **({"WatermarkText": mark} if mark else {})}  # on the view, print and export of what is no longer in force
+
+    def file_info(self, sess: dict, member: dict, write: bool, origin: str) -> dict:
+        """What Collabora is told of the file and of whose view it is. The document's owner is who made the record, or Nova itself
+        where that is how it takes somebody out (``doorkeeper.py``)."""
+        blob = self.current_blob(sess)
+        meta = self.hub.db.file_meta(blob) or {}
+        rtype, rid = sess["ref"].split("/", 1)
+        first = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", 1)])
+        owner = lib.doorkeeper.KEEPER if self.door.needed() else (first or {}).get("actor") or "organization"
         return {
-            **({"WatermarkText": mark} if mark else {}),  # on the view, print and export of what is no longer in force
             "BaseFileName": sess["name"], "Size": int(meta.get("size") or 0), "Version": blob,
-            "OwnerId": (first or {}).get("actor") or "organization", "UserId": member["id"],
+            "OwnerId": owner, "UserId": member["id"],
             "UserFriendlyName": member["name"], "UserCanWrite": write, "ReadOnly": not write,
             "UserCanNotWriteRelative": True, "UserCanRename": False, "SupportsRename": False,
             "SupportsLocks": True, "SupportsUpdate": True, "SupportsGetLock": True,
-            "PostMessageOrigin": claims.get("o") or "", "LastModifiedTime": sess["modified"],
+            "PostMessageOrigin": origin, "LastModifiedTime": sess["modified"],
             "DisablePrint": False, "DisableExport": False, "DisableCopy": False, "HidePrintOption": False,
             "HideExportOption": False, "HideSaveOption": False, "EnableShare": False, "IsAdminUser": False,
             "UserExtraInfo": {},

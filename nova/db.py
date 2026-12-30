@@ -203,7 +203,7 @@ SHAPES = {
     # what each person has open in the left panel and pinned to its top (nova/panel.py), theirs alone
     "panels": ("the member's id", "open shut pins"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
-                                                        "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit left"),
+                                                        "editors lock joined was refused updated_at saved_at opened_at open_edit open_read in_force past saves save_result conflict words coedit left"),
     # a comment written inside an office file that Nova has sent on (by what edits files here, ``EDITING``): one
     # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
     # (the first comment's ``key``) are the editor's names for them, ``sent_to`` the members it was sent to
@@ -291,7 +291,7 @@ INDEXES = {
                  "partial": {"data.meta.rank.in": {"$exists": True}}},
                 {"fields": ["key"], "unique": True, "partial": {"key": {"$type": "string"}}},
                 {"fields": ["number", "number_of"], "unique": True, "partial": {"number_of": {"$type": "string"}}}],
-    "office_drafts": [("ref", "field", "base"), ("ref", "working")],
+    "office_drafts": [("ref", "field", "base"), ("ref", "working"), ("opened_at",)],
     "file_comments": [("ref", "field", "thread")],
     "office_replies": [("ref", "applied")],
     "workflow_versions": [("workflow_id", "status"), "status"],

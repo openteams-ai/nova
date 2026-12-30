@@ -3,7 +3,8 @@ file with Collabora (issue #30: this was the core's own until dms 91).
 
 What does the work is beside this file: ``collabora.py`` (what is known of Collabora, blank files, a template's fields),
 ``wopi.py`` (Nova as the host Collabora reads from and saves to), ``office_pages.py`` (the buttons, the editor page and its
-script), ``coolpass.py`` (Collabora under Nova's own address), ``coedit.py`` and ``coolws.py`` (an agent's edit in the open
+script), ``coolpass.py`` (Collabora under Nova's own address), ``doorkeeper.py`` (who
+has to leave a document where it is not), ``coedit.py`` and ``coolws.py`` (an agent's edit in the open
 document) and ``filecomments.py`` (the comments inside a file). ``pack.py`` puts the tables below in place.
 
 **What edits here** is asked each time: ``hub.editor`` is what :func:`host` built when Nova started or this module was installed
@@ -11,7 +12,8 @@ or upgraded, None where Collabora is not set up. It keeps nothing of its own but
 open is a row of ``office_drafts``, so another one built in its place goes on with it.
 
 **Addresses.** ``/wopi/`` (Collabora calls it: a token in the address, never a sign-in), ``/cool/`` (Collabora's own pages,
-passed on), ``/records/<type>/<id>/office/...`` (the editor page) and ``/dms/office.js`` (its script)."""
+passed on), ``/records/<type>/<id>/office/...`` (the editor page), ``/dms/office.js`` (its script) and ``/dms/open`` (what the
+page asks while it is open: may this person go on?)."""
 
 # ruff: noqa: F821 - ``lib`` is this module's own code, put here when it is loaded
 import ipaddress
@@ -43,11 +45,17 @@ def cool(handler):
     lib.coolpass.pass_through(handler, watch)
 
 
-def script(app, method: str, raw_path: str, headers: dict, body: bytes):
-    """The editor page's script; nothing else is under ``/dms/``."""
-    if method != "GET" or raw_path.partition("?")[0] != lib.office_pages.SCRIPT:
-        return 404, {"Content-Type": "application/json"}, json.dumps({"error": "there is no such page"}).encode()
-    return 200, {"Content-Type": "text/javascript; charset=utf-8"}, lib.office_pages.EDITOR_JS.encode()
+def page(app, method: str, raw_path: str, headers: dict, body: bytes):
+    """What the editor page asks for: its script, and whether whoever has it open may go on (``Wopi.ask``: with the token of
+    its editor and no sign-in, as they may be able to sign in no more). Nothing else is under ``/dms/``."""
+    path, got = raw_path.partition("?")[0], None
+    if (method, path) == ("GET", lib.office_pages.SCRIPT):
+        return 200, {"Content-Type": "text/javascript; charset=utf-8"}, lib.office_pages.EDITOR_JS.encode()
+    if (method, path) == ("POST", lib.office_pages.ASK) and app.hub.editor is not None:
+        app.hub.editor.door.wake()   # (a page left open while Nova started again)
+        got = app.hub.editor.ask(body[:8192].decode("ascii", "replace"))
+    return (200 if got else 404), {"Content-Type": "application/json", "Cache-Control": "no-store"}, \
+        json.dumps(got or {"error": "there is no such page"}).encode()
 
 
 ROUTES = {
@@ -55,7 +63,7 @@ ROUTES = {
                  "handle": lambda app, method, raw_path, headers, body: _pages(app).handle_wopi(method, raw_path, headers, body)},
     "dms.cool": {"kind": "pass", "prefix": "/cool/", "wants": lambda path: lib.coolpass.wants(path),
                  "handle": lambda handler: cool(handler)},
-    "dms.script": {"kind": "own", "prefix": "/dms/", "handle": script},
+    "dms.script": {"kind": "own", "prefix": "/dms/", "handle": page},
     "dms.office": {"kind": "record", "segment": "office", "methods": ["GET", "POST"],
                    "handle": lambda app, req, rtype, rid, rest: _pages(app).office_record(req, rtype, rid, rest)},
 }
