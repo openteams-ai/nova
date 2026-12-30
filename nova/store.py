@@ -1310,6 +1310,10 @@ class Store:
         doc = self.db["files.files"].find_one({"_id": file_id})
         return dict(doc.get("metadata") or {}) if doc else None
 
+    def file_metas(self, ids: list[str]) -> dict[str, dict]:
+        """What is kept beside each of these files (:meth:`file_meta`), of those there are, in one query."""
+        return {d["_id"]: dict(d.get("metadata") or {}) for d in self.db["files.files"].find({"_id": {"$in": ids}}, {"metadata": 1})} if ids else {}
+
     def delete_file(self, file_id: str) -> None:
         """Take a file out (its bytes and its metadata). Only for a file that is named by its own id, never a
         content-addressed attachment (those may be named by a record): the organization's logo."""

@@ -222,7 +222,7 @@ def test_no_other_way_to_the_work_tells_what_was_asked_or_where(box):
                 refused(chat("read_item", item=item), "not_found", "denied")
                 nowhere((*secrets, item), json.dumps(ok(chat("list_inbox"))), who)
         [asked] = json.loads(box.request("rana", "GET", f"/api/events/{seq}/chain")[2])["chain"]
-        assert (asked["action"], asked["actor"], asked["data"]) == ("picture.asked", "amara", {"agent": AGENT})
+        assert (asked["action"], asked["actor"], asked["data"]) == ("picture.asked", "amara", {"hidden": "content kept from you"})
         files, _ = export.everything(hub, M(hub, "rana"))
         nowhere(told, b"".join(files.values()).decode(), "everything")
 

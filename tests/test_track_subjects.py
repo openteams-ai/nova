@@ -1,6 +1,7 @@
 """What an event was about, for whoever may not open it: an event on a work item names the item only for those the item is open to
 (``Viewer.event`` asks ``Engine.open_to``); for anyone else, whoever audits the track too, it is "a piece of work you may not see", with no
-link, on the track, a member's page, an event's causes, the access report and the API. In a yard whose documents everybody reads
+link, on the track, a member's page, an event's causes, the access report and the API; and where a limit keeps the record that the work is about
+from them, a policy owner too, all that is said is "a limited record" (tests/test_track_limited.py). In a yard whose documents everybody reads
 (tests/test_limits.py)."""
 import json
 import re
@@ -18,7 +19,7 @@ from nova.web.server import App
 from test_limits import yard  # noqa: F401 - yard is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
-HIDDEN = "a piece of work you may not see"
+HIDDEN, LIMITED = "a piece of work you may not see", "a limited record"
 TITLE = "Zephyr at the top"
 
 
@@ -54,9 +55,9 @@ def test_an_event_on_work_says_what_it_was_on_to_whoever_may_open_the_work_and_t
     for path in places:
         page = call(server, "GET", path, rana)[1]
         row = _row(page, took)   # (a member's page has a form to give their work to somebody too: its events are the last table)
-        assert HIDDEN in row and TITLE not in page and item not in page[page.rindex("<table"):], path
-        assert "<a" not in row.split(HIDDEN)[0].rsplit("<td", 1)[1], path
-    assert events(rana)[took]["subject"] == "item" and item not in json.dumps(events(rana)[gave])
+        assert LIMITED in row and TITLE not in page and item not in page[page.rindex("<table"):], path
+        assert "<a" not in row.split(LIMITED)[0].rsplit("<td", 1)[1], path
+    assert events(rana)[took]["subject"] == LIMITED and item not in json.dumps(events(rana)[gave])
     assert named in _row(call(server, "GET", "/team/sam", sam)[1], took) and events(sam)[took]["subject"] == f"item:{item}"
 
 

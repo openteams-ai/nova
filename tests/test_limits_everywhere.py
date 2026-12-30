@@ -341,16 +341,11 @@ def test_who_is_on_the_limit_is_told_all_of_it(yard, part):
     assert len(told) > 10, sorted(told)
 
 
-AUDITED = {"/track", "/api/events"}   # what every event is listed at
-
-
 @pytest.mark.parametrize("part", PARTS, ids=lambda part: str(part) or "tools")
-def test_a_policy_owner_who_is_kept_out_is_told_of_it_only_where_the_organization_is_audited(yard, part):
+def test_a_policy_owner_who_is_kept_out_is_told_of_it_nowhere(yard, part):
+    """On the track they read that something happened to a limited record, not what or which (tests/test_track_limited.py)."""
     limited(yard, "sam", "rana")
-    got = walk(yard, "amara", part)
-    at = lambda some: {what.partition("?")[0] for what in some}   # noqa: E731
-    told = tells(yard, got)
-    assert at(told) == AUDITED & at(got), json.dumps(told, indent=1)
+    assert tells(yard, walk(yard, "amara", part)) == {}
 
 
 # ------------------------------------------------------------------------------------------------ its own address, and what is done to it

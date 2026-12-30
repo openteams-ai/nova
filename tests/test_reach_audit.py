@@ -65,6 +65,8 @@ MODULES = {
 FUNCTIONS = {
     ("nova/places_told.py", "_called"): "which records are called by a name that a picture's or a view's text says: only whether they are shut "
                                         "to somebody is asked of them (``views_access.rows_shut``), and nothing of them is told",
+    ("nova/visibility.py", "_find_keys"): "which records the keys in an event's words name: only whether a limit keeps them from the reader is asked of them, "
+                                          "and nothing of them is told",
     ("nova/web/server.py", "_has_own"): "whether there is any record at all that is not Nova's own: one id, and none of it is shown",
     ("nova/web/server.py", "next_steps"): "whether there is any space yet, asked for whoever sets the organization up: one id, and none of it is shown",
     ("nova/history.py", "ref_text"): "a reference is told only past ``may_read_ref`` (the type's scheme and ``keeps_from``): "

@@ -454,6 +454,12 @@ class Reach:
             return self._limits_here()
         return self.hub._row_once(("limits", "but on views"), lambda: limits.but_on_views(self.hub))
 
+    def shuts_any(self) -> bool:
+        """Whether a limit keeps the member from any record that is no view."""
+        opens = self._opens()
+        return opens is not None and self.hub._row_once(("limits", "shut", *self._marks_key()[1:]), lambda: self.hub.db.records.find_one(
+            {"limit": {"$gt": "", "$nin": sorted(opens)}, "type": {"$ne": self.hub.view_type()}}, fields=["_id"]) is not None)
+
     def hides(self, t: str) -> bool:
         """Whether there may be a record of the type that the member is kept from, so that one that isn't there is refused as those are."""
         return self.limited_somewhere(t) or not self._unscoped and (

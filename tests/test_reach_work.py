@@ -813,8 +813,8 @@ def _auditor(hub) -> dict:
 
 def test_the_events_and_a_chain_leave_out_what_is_about_a_record_out_of_reach(hub, server):
     """The events a member lists (``/api/events``) and a cause's chain hold none about a record out of their reach
-    (its subject, who, when and workflow are the record's): left out, not stubbed. The policy owner audits the whole
-    track, as on the track page, with the content withheld all the same."""
+    (its subject, who, when and workflow are the record's): left out, not stubbed. The policy owner is told of every event on the
+    track, as on the track page: of one about it, that something happened to a limited record, when and by whom."""
     w = _runs_world(hub)
     jb, ja = w["b"], w["a"]
     liam, auditor = token(hub, "liam"), token(hub, _auditor(hub)["id"])
@@ -826,14 +826,14 @@ def test_the_events_and_a_chain_leave_out_what_is_about_a_record_out_of_reach(hu
     code, body = call(server, "GET", f"/api/events?run={w['run_b']['id']}", liam)
     assert code == 200 and json.loads(body)["events"] == []
     code, body = call(server, "GET", "/api/events?limit=2000", auditor)
-    seen = json.loads(body)["events"]
-    assert any(e["subject"] == jb for e in seen)  # the auditor's track is whole
-    assert "Paint the shed" not in json.dumps([e for e in seen if e["subject"] == jb], default=str)
-    made = next(e for e in seen if e["subject"] == jb and e["action"] == "record.created")
+    seen, made = json.loads(body)["events"], hub.db.events.find_one({"subject": jb, "action": "record.created"})
+    assert {e["seq"] for e in seen} >= {e["seq"] for e in hub.db.events.find({"subject": jb})}  # the auditor's track is whole
+    assert jb not in json.dumps(seen, default=str) and "Paint the shed" not in json.dumps(seen, default=str)
+    assert next(e["subject"] for e in seen if e["seq"] == made["seq"]) == "a limited record"
     code, body = call(server, "GET", f"/api/events/{made['seq']}/chain", liam)
     assert code == 404 and jb not in body
     code, body = call(server, "GET", f"/api/events/{made['seq']}/chain", auditor)
-    assert code == 200 and json.loads(body)["chain"]
+    assert code == 200 and json.loads(body)["chain"] and jb not in body
     started = next(e for e in mine if e.get("run_id") == w["run_a"]["id"])
     code, body = call(server, "GET", f"/api/events/{started['seq']}/chain", liam)
     assert code == 200 and json.loads(body)["chain"]

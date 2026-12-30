@@ -454,6 +454,23 @@ def kept_by_reach(hub, member: dict | None, ref: str | None, reach=None) -> bool
     return bool(ref) and "/" in str(ref) and bool((reach or hub.reach(member)).keeps_from(ref))
 
 
+_KEY_IN_WORDS = re.compile(r"(?<![\w-])[A-Za-z][A-Za-z0-9]{0,7}(?:-[0-9]{1,9})+(?![\w-])")   # a record's key, or its number
+
+
+def _keys_in(value) -> list[str]:
+    """What may be a record's key or number in ``value``: a text, or lists and objects of them."""
+    if isinstance(value, str):
+        return list(dict.fromkeys(_KEY_IN_WORDS.findall(value))) if "-" in value else []
+    some = value.values() if isinstance(value, dict) else value if isinstance(value, (list, tuple)) else ()
+    return list(dict.fromkeys(k for v in some for k in _keys_in(v)))
+
+
+def _as_key(said: str) -> str:
+    """A key as a record's row has it, whatever way it is written: ``doc-012`` is DOC-12."""
+    code, _, n = said.partition("-")
+    return f"{code.upper()}-{int(n)}" if n.isdigit() else said.upper()
+
+
 _REF_IN_WORDS = re.compile(r"\b([A-Z][A-Za-z0-9]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)")
 
 
@@ -936,6 +953,7 @@ class Viewer:
         self._wf: dict = {}
         self._runs: dict = {}
         self._owner: bool | None = None
+        self._admin: bool | None = None
         self._reads: dict[tuple, bool] = {}
         self._gone: dict[str, set] = {}
         self._by_event: dict[str, tuple[set, dict]] = {}
@@ -944,8 +962,16 @@ class Viewer:
         self._withheld_ref: str | None = None
         self._run_rows: dict[str, dict | None] = {}
         self._run_tainted: dict[str, bool] = {}
+        self._run_limited: dict[str, bool] = {}
+        self._limited: dict[int | None, bool] = {}
+        self._files: dict[str, list[str]] = {}
+        self._messages: dict[int, dict | None] = {}
+        self._tells: dict[int | None, bool] = {}
+        self._works: dict[str, bool] = {}
         self._items: dict[str, bool] = {}
         self._own: dict[tuple, list[str] | None] = {}
+        self._keyed: dict[str, list[str]] = {}   # a key or a number in an event's words -> the records that have or had it
+        self._actors: dict[str, bool] = {}
         self._reach = None  # one Reach for this page's worth of events, remembering what it was asked
 
     def reach(self):
@@ -975,6 +1001,28 @@ class Viewer:
         if rid not in self._run_tainted:
             self._run_tainted[rid] = names_kept(self.hub, self.me, [row.get("ctx"), row.get("input")], self.reach())
         return self._run_tainted[rid]
+
+    def _stopped_from_elsewhere(self, ev: dict) -> bool:
+        """Whether what stopped a run was done to a record that the member may not open; for a policy owner, one that a limit keeps from them."""
+        if self._is_owner():
+            cause = self.hub.db.events.get(ev["cause"]) if ev.get("cause") and self.reach().limited_somewhere() else None
+            return cause is not None and self.limited(cause)
+        from .elsewhere import Elsewhere   # (it reads this module)
+        return bool(Elsewhere(self.hub, self.me, str((self.run(ev["run_id"]) or {}).get("record") or ""), self.reach()).set_apart([ev]))
+
+    def names_kept_in(self, run_id: str | None) -> bool:
+        """Whether what an event of a run says of it is told without the run's free words (:meth:`run_names_kept`): to a policy owner, who audits
+        the track, only where it names a record that a limit keeps from them."""
+        if not run_id or self.reach().sees_all:
+            return False
+        if not self._is_owner():
+            return self.run_names_kept(run_id)
+        if not self.reach().limited_somewhere():
+            return False
+        if run_id not in self._run_limited:
+            row = self.run(run_id)
+            self._run_limited[run_id] = row is not None and self._shut(refs_named(self.hub, [row.get("ctx"), row.get("input")], True))
+        return self._run_limited[run_id]
 
     def _is_owner(self) -> bool:
         if self._owner is None:
@@ -1266,11 +1314,28 @@ class Viewer:
         runs = db.runs.prefetch(sorted(of - self._run_rows.keys())) if of else []
         if refs := {r["record"] for r in runs or () if r and "/" in str(r.get("record") or "")}:
             db.records.prefetch(sorted(refs))
+        if self.reach().limited_somewhere():
+            self._limits_ahead(evs, [r for r in runs or () if r])
+
+    def _limits_ahead(self, evs: list[dict], runs: list[dict]) -> None:
+        """Before a page of events is told, where anything is limited: whether a limit keeps from the member any record that they, or the runs they
+        are of, are about or name, read for all of them at once."""
+        said = [[e.get("subject"), e.get("data")] for e in evs]
+        self._find_keys(_keys_in([e.get("data") for e in evs]))
+        subjects = [str(e.get("subject") or "") for e in evs]
+        held = self._files_held([s[5:] for s in subjects if s.startswith("file:")])
+        self._messages_ahead({int(s[7:]) for s in subjects if s.startswith("outbox:") and s[7:].isdigit()})
+        refs = refs_named(self.hub, [said, [[r.get("record"), r.get("ctx"), r.get("input")] for r in runs]], True)
+        refs = dict.fromkeys([*refs, *(ref for found in (*self._keyed.values(), *held.values()) for ref in found)])
+        self.reach().ahead([dict(zip(("resourceType", "id"), ref.split("/", 1))) for ref in refs])
 
     def event(self, ev: dict) -> dict:
         """The event with record content replaced by a note when the member may not read it, and a work item it is about that is
-        not theirs to open by no more than that it is one (``item_open``)."""
-        subject = str(ev.get("subject") or "")
+        not theirs to open by no more than that it is one (``item_open``). Of one about a record that a limit keeps from them (:meth:`limited`) there is
+        left that something happened, when and by whom, with what the chain of events is checked by."""
+        if self.limited(ev):
+            return {**ev, "action": self.HAPPENED, "subject": self.LIMITED, "run_id": None, "cause": None, "data": {"hidden": self.LIMITED_WORDS}}
+        subject, run_id = str(ev.get("subject") or ""), self._run_of(ev) if self._is_owner() else ev.get("run_id")
         if subject.startswith("item:") and not self.item_open(subject[5:]):
             ev = {**ev, "subject": "item"}
         data, action = ev.get("data") or {}, ev["action"]
@@ -1283,7 +1348,7 @@ class Viewer:
             if masked:
                 missing = missing or self.missing(workflow_classes(wf), wf.under) or [self.NOT_ITS_WORK]
                 return {**ev, "subject": "step", "data": {"hidden": f"{self.HIDDEN_STEP}: {', '.join(missing)}"}}
-        if data and self._names_kept(ev, data):
+        if data and self._names_kept(run_id, data):
             # the event, or the run it belongs to, names a record out of the member's reach somewhere in its data (an
             # input, a step's params or result, a title made from one): what is left is only that the step happened
             keep = {k: data[k] for k in self.STRUCTURE if k in data and not isinstance(data[k], (dict, list))}
@@ -1326,8 +1391,8 @@ class Viewer:
                 if gone and set(data["changed"]) & gone:
                     data = {**data, "changed": [k for k in data["changed"] if k not in gone]}
                     ev = {**ev, "data": data}
-        elif action in ("mcp.refused", "mcp.failed") and ev.get("actor") != self.me.get("id") and not self._is_owner():
-            # why a call was refused is in words that may name a record: told to whoever made it
+        elif action in ("mcp.refused", "mcp.failed") and ev.get("actor") != self.me.get("id") and (not self._is_owner() or self.reach().shuts_any()):
+            # why a call was refused is in words that may name a record: told to whoever made it, and to a policy owner from whom no limit keeps any
             return {**ev, "data": {**{k: data[k] for k in ("how", "server", "tool") if k in data}, "hidden": "why is told to whoever made the call"}}
         elif action == "file.added":  # a file's name is its hash: only those who read what it was added for see it
             dc = self.hub.lists_or_none(data.get("type") or "")
@@ -1337,10 +1402,8 @@ class Viewer:
             classes, at = set(data["classes"]), self.under(ev.get("subject"))
             if not self.may_read_classes(classes, at) and "reason" in data:
                 hidden = self.missing(classes, at)
-        elif action == "run.stopped" and data.get("reason") and not self._is_owner():
-            from .elsewhere import Elsewhere   # (it reads this module)
-            if Elsewhere(self.hub, self.me, str((self.run(ev["run_id"]) or {}).get("record") or ""), self.reach()).set_apart([ev]):
-                ev = {**ev, "data": {k: v for k, v in data.items() if k != "reason"}}   # it tells of another record (its package)
+        elif action == "run.stopped" and data.get("reason") and self._stopped_from_elsewhere(ev):   # it tells of another record (its package)
+            ev = {**ev, "data": {k: v for k, v in data.items() if k != "reason"}}
         elif action.startswith("outbox.") and data.get("classes"):  # a connector's reason, a by-hand note
             classes, at = set(data["classes"]), self.under((self.run(ev["run_id"]) or {}).get("record")) if ev.get("run_id") else None
             if not self.may_read_classes(classes, at) and any(k in data for k in ("note", "reason", "reference")):
@@ -1368,13 +1431,95 @@ class Viewer:
     # what an event of a run that touches a record out of reach still says of itself: which step, doing what
     STRUCTURE = ("step", "action", "workflow", "version", "how", "status", "signed")
 
-    def _names_kept(self, ev: dict, data: dict) -> bool:
-        """Whether an event's data, or the run it is of, names a record out of the member's reach (not its subject or
-        the keys ``in_reach`` asks of: such an event is left out whole)."""
-        if self.reach().sees_all or self._is_owner():
+    def _names_kept(self, run_id: str | None, data: dict) -> bool:
+        """Whether an event's data, or the run ``run_id`` that it is of, names a record out of the member's reach (not its subject or
+        the keys ``in_reach`` asks of: such an event is left out whole); for a policy owner, who audits the track, one that a limit keeps from them."""
+        if self.reach().sees_all:
             return False
-        return names_kept(self.hub, self.me, data, self.reach()) or bool(ev.get("run_id")
-                                                                         and self.run_names_kept(ev["run_id"]))
+        if self.reach().limited_somewhere() and self._shut([*refs_named(self.hub, data, True), *self._refs_keyed(data)]):
+            return True
+        return self.names_kept_in(run_id) or not self._is_owner() and names_kept(self.hub, self.me, data, self.reach())
+
+    # ------------------------------------------------------------------ an event about a record that a limit keeps from the reader
+    HAPPENED = "limited"            # what stands for what happened,
+    LIMITED = "a limited record"    # for what it happened to,
+    LIMITED_WORDS = "only whoever may see the record is told what happened"   # and for what the event says
+
+    def limited(self, ev: dict) -> bool:
+        """Whether the event is about a record that a limit on seeing keeps from the member (``nova/limits.py``), a policy owner too: what it is on, what
+        its data names as such, and what the run, the work item, the message or the file it is on is about. The one question for each place that
+        writes an event out: the track's pages, a member's, a run's, and the API."""
+        if not self.me or _sees_all(self.me) or not self.reach().limited_somewhere():
+            return False
+        if (seq := ev.get("seq")) is None or seq not in self._limited:
+            self._limited[seq] = self._about_limited(ev)
+        return self._limited[seq]
+
+    def _about_limited(self, ev: dict) -> bool:
+        subject, data = str(ev.get("subject") or ""), ev.get("data") or {}
+        kind, _, rest = subject.partition(":")
+        if kind == "file" and rest:   # it names the file alone: kept from them where each record that has it is
+            held = self._files_held([rest])[rest]
+            if held and all(self._shut([ref]) for ref in held):
+                return True
+        run_id = self._run_of(ev)
+        named = [subject, self._row_on(subject).get("recipient"), (self.run(run_id) or {}).get("record") if run_id else None,
+                 *(v for k, v in data.items() if k in self.EVENT_REF_KEYS or self._a_ref(v) and schema.REF_TEXT.fullmatch(v)),
+                 *(d.get("record") for d in (data.get("signed"), data.get("attested")) if isinstance(d, dict))]
+        return self._shut(refs_named(self.hub, named, True))
+
+    def _row_on(self, subject: str) -> dict:
+        """The work item or the message that an event is on, or {}."""
+        kind, _, rest = subject.partition(":")
+        return (self._messages_ahead({int(rest)})[int(rest)] if kind == "outbox" and rest.isdigit() else
+                self.hub.db.items.get(rest) if kind == "item" and rest else None) or {}
+
+    def _run_of(self, ev: dict) -> str | None:
+        """The run that an event is of, or, where it says none, the one it is on, or that of the work item or the message it is on."""
+        subject = str(ev.get("subject") or "")
+        return ev.get("run_id") or (subject.removeprefix("run:") if subject.startswith(("run:", "run-")) else self._row_on(subject).get("run_id"))
+
+    def _messages_ahead(self, ids: set[int]) -> dict[int, dict | None]:
+        """The messages with these numbers, or None for one that is not there."""
+        if new := ids - self._messages.keys():
+            self._messages.update(dict.fromkeys(new))
+            self._messages.update({r["_id"]: r for r in self.hub.db.outbox.find({"_id": {"$in": sorted(new)}}, fields=["recipient", "run_id"])})
+        return self._messages
+
+    def _files_held(self, shas: list[str]) -> dict[str, list[str]]:
+        """The records that have each of these files."""
+        if new := [x for x in shas if x not in self._files]:
+            self._files.update({x: list(meta.get("records") or []) for x, meta in self.hub.db.file_metas(new).items()})
+            self._files.update({x: [] for x in new if x not in self._files})
+        return self._files
+
+    def _shut(self, refs) -> bool:
+        """Whether a limit on seeing keeps one of these records from the member."""
+        return any(self.reach().limit_kept_from(ref) for ref in refs)
+
+    def _refs_keyed(self, value) -> list[str]:
+        """The records that the words in ``value`` name by a key or a number (DOC-12), also one that a record had before it was moved."""
+        keys = _keys_in(value)
+        self._find_keys(keys)
+        return [ref for k in keys for ref in self._keyed[k]]
+
+    def _find_keys(self, keys: list[str]) -> None:
+        from .move_space import KEYED_BY
+        if not (new := [k for k in keys if k not in self._keyed]):
+            return
+        self._keyed.update({k: [] for k in new})
+        as_kept: dict[str, list[str]] = {}
+        for k in new:
+            as_kept.setdefault(_as_key(k), []).append(k)
+        for r in self.hub.db.records.find({"$or": [{"key": {"$in": sorted(as_kept)}}, {"number": {"$in": sorted({x for k in new for x in (k, k.upper())})}}]},
+                                          fields=["key", "number"]):
+            for k in new:
+                if _as_key(k) == r.get("key") or k.upper() == str(r.get("number") or "").upper():
+                    self._keyed[k].append(r["_id"])
+        had = sorted(key for key, some in as_kept.items() if not any(self._keyed[k] for k in some))
+        for e in self.hub.db.events.find({"action": {"$in": list(KEYED_BY)}, "data.from_key": {"$in": had}}, fields=["subject", "data.from_key"]) if had else ():
+            for k in as_kept[e["data"]["from_key"]]:
+                self._keyed[k].append(e["subject"])
 
     def _file_withheld(self, ev: dict, data: dict) -> bool:
         """Whether the event is about a file a directive withholds from the member: then what it says of it (a
@@ -1461,7 +1606,7 @@ class Viewer:
         if reach.sees_all:
             return True
         if ev.get("action") == "file.added" and ev.get("actor") != self.me.get("id"):   # it names the file alone: told with a record that has it
-            held = (self.hub.db.file_meta(str(ev.get("subject") or "").removeprefix("file:")) or {}).get("records") or []
+            held = self._files_held([sha := str(ev.get("subject") or "").removeprefix("file:")])[sha]
             return any(not reach.keeps_from(ref) for ref in held)
         if any(reach.keeps_from(ref) for ref in self.event_refs(ev)):
             return False
@@ -1477,25 +1622,85 @@ class Viewer:
         """What the member may see of these events. Who opened which file is itself personal health information:
         only a policy owner (the privacy officer) sees views and access reports, wherever events are listed. An
         event about a record the member may not open (a scope they are not in, a type they do not read) is left out, not
-        stubbed; the policy owner, who audits the whole track, is shown them all, with their content (what the data classes, and a
-        subject's directive, keep from them is kept all the same)."""
+        stubbed, and so is one that nothing they may open shows them (:meth:`_shown_to_them`). The policy owner, who audits the whole track, is
+        told of them all: of one about a record that a limit keeps from them, that there was one (:meth:`limited`), and of any other what
+        it says (what the data classes, and a subject's directive, keep from them is kept all the same)."""
         self.work_ahead(evs)
         return [self.event(e) for e in evs if self._told(e)]
 
+    def found(self, evs: list[dict]) -> list[dict]:
+        """Those of ``evs``, which were looked for by what they say (the run they are of, what they are on), that the member is told of, as they are kept
+        (:meth:`events` tells them): not one that tells them neither, or how many there are would."""
+        self.work_ahead(evs)
+        return [e for e in evs if self._told(e) and not self.limited(e)]
+
     def _told(self, ev: dict) -> bool:
-        return self._is_owner() or (ev["action"] not in self.ACCESS_EVENTS and self.in_reach(ev))
+        if self._is_owner():
+            return True
+        if (seq := ev.get("seq")) is None or seq not in self._tells:
+            self._tells[seq] = ev["action"] not in self.ACCESS_EVENTS and self.in_reach(ev) and self._shown_to_them(ev)
+        return self._tells[seq]
+
+    def _shown_to_them(self, ev: dict) -> bool:
+        """Whether something that a member who does not audit the track may open shows them the event: their own page, what they did and what was
+        done to their account; anybody's page, for who administers the members; a piece of work, its own; and a record, its History."""
+        me, actor, subject = self.me or {}, str(ev.get("actor") or ""), str(ev.get("subject") or "")
+        if _sees_all(self.me) or not me.get("id"):
+            return _sees_all(self.me)
+        if me["id"] in (actor, subject.removeprefix("member:")):
+            return True
+        if (subject.startswith("member:") or self._a_member(actor)) and self._administers():
+            return True
+        if (rid := ev.get("run_id")) and (run := self.run(rid)) is not None:
+            if rid not in self._works:
+                self._works[rid] = may_see_run(self.hub, me, run, self.reach())
+            return self._works[rid]
+        if subject.startswith("item:"):
+            return self.item_open(subject[5:])
+        refs = self._files_held([subject[5:]])[subject[5:]] if subject.startswith("file:") else self.event_refs(ev, of_run=False)
+        return any(self.hub.record_type_for_reading(t) is not None and self.hub.may_read(me, t) and not self.reach().keeps_from(ref)
+                   for ref in refs for t in [ref.partition("/")[0]])
+
+    def _a_member(self, mid: str) -> bool:
+        if mid not in self._actors:
+            self._actors[mid] = self.hub.db.members.get(mid) is not None
+        return self._actors[mid]
+
+    def _administers(self) -> bool:
+        if self._admin is None:
+            self._admin = self.hub.can(self.me, "member_admin", "organization:main")
+        return self._admin
 
     def latest(self, limit: int, **which) -> list[dict]:
         """The newest ``limit`` events of those the member is told of (``which``: as ``Track.list`` is asked), as they are kept: they are read on
-        past what is left out, so that how many there are says nothing of that (as far back as :data:`LOOKED` times as many)."""
-        out, before = [], None
+        past what is left out, so that how many there are says nothing of that (as far back as :data:`LOOKED` times as many). Asked for by a run or by
+        what they are on, those that the member is told so of (:meth:`found`)."""
+        out, before, by_content = [], None, bool(which.get("run_id") or which.get("subject"))
         for _ in range(self.LOOKED):
             evs = self.hub.track.list(limit=limit, before=before, **which)
-            self.work_ahead(evs)
-            out += [e for e in evs if self._told(e)]
+            if by_content:
+                out += self.found(evs)
+            else:
+                self.work_ahead(evs)
+                out += [e for e in evs if self._told(e)]
             if len(out) >= limit or len(evs) < limit:
                 break
             before = evs[-1]["seq"]
         return out[:limit]
 
     LOOKED = 50
+
+    def chain(self, seq: int) -> list[dict]:
+        """An event and what caused it, first cause first, those the member is told of, as they are kept; [] where the event itself is not. What caused one
+        on a limited record that is kept from them is not said."""
+        out: list[dict] = []
+        chain = self.hub.track.chain(seq)[::-1]
+        self.work_ahead(chain)
+        for ev in chain:
+            if self._told(ev):
+                out.append(ev)
+            elif not out:
+                return []
+            if self.limited(ev):
+                break
+        return out[::-1]

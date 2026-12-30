@@ -1042,7 +1042,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if run.get("record"):
             self.hub.require_reach(req["me"], run["record"])  # refused as opening the record is (no view is noted)
         self._note_run_view(req["me"], run)
-        return {**self._run_view(req["me"], run), "events": Viewer(self.hub, req["me"]).events(self.hub.track.list(run_id=rid, limit=500))}
+        viewer = Viewer(self.hub, req["me"])
+        return {**self._run_view(req["me"], run), "events": viewer.events(viewer.found(self.hub.track.list(run_id=rid, limit=500)))}
 
     def api_start(self, req):
         b = self.body_json(req)
@@ -1068,13 +1069,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return {"chain": Viewer(self.hub, req["me"]).events(self._chain_of(req["me"], seq))}
 
     def _chain_of(self, me, seq) -> list[dict]:
-        """An event and its causes, first cause first; there is no such event (NotFound) to a member who may not see
-        it: an access event is a policy owner's, and one about a record out of reach is not theirs (only the
-        policy owner audits the whole track)."""
-        chain = self.hub.track.chain(int(seq))
-        if chain and not self.hub.is_policy_owner(me) \
-                and (chain[-1]["action"] in Viewer.ACCESS_EVENTS or not Viewer(self.hub, me).in_reach(chain[-1])):
-            chain = []
+        """An event and its causes, first cause first, as they are kept (``Viewer.chain``): for whoever may read the track (a policy owner), and for
+        anybody else only one that something they may open shows them, with the causes that such a thing shows them. There is no such event
+        (NotFound) otherwise."""
+        chain = Viewer(self.hub, me).chain(int(seq))
         if not chain:
             raise NotFound(f"there is no event {seq}")
         return chain
@@ -2208,9 +2206,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if hub.is_policy_owner(me) and me.get("kind") == "person":
             done = hub.approved_alone()
             if done:
-                rows_ = "".join(f'<tr><td><a href="/track/{d["seq"]}">{e(self._action_name(d["action"]))}</a></td>'
-                                f'<td>{e(self._subject_words(d["subject"], d["version"]))}</td><td>{e(d["reason"])}</td>'
-                                f'<td class="muted" style="white-space:nowrap">{self._at(d["at"])}</td></tr>' for d in done)
+                viewer = Viewer(hub, me)
+                said = [(d, (Viewer.HAPPENED, Viewer.LIMITED, "") if viewer.limited(d) else   # (as the track tells it: a record may be signed into force so)
+                         (d["action"], self._subject_words(d["subject"], d["version"]), d["reason"])) for d in done]
+                rows_ = "".join(f'<tr><td><a href="/track/{d["seq"]}">{e(self._action_name(action))}</a></td>'
+                                f'<td>{e(what)}</td><td>{e(why)}</td>'
+                                f'<td class="muted" style="white-space:nowrap">{self._at(d["at"])}</td></tr>' for d, (action, what, why) in said)
                 parts.append(f'<section class="approved-alone"><h2>Approved alone by the owner</h2>'
                              f'<table class="list"><tr><th>Approval</th><th>What</th><th>Reason</th><th>When</th></tr>{rows_}'
                              f'</table></section>')
@@ -4191,7 +4192,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 memo[key] = '<span class="muted">something you may not see</span>' if row else ""
             else:
                 cev = seen[0]
-                on = self._event_on(me, cev["subject"], self._event_workflow(cev, me, memo))
+                on = self._event_on(me, cev["subject"], self._event_workflow(cev, me, memo), memo["viewer"])
                 memo[key] = (f'<a href="/track/{cev["seq"]}">{e(self._action_name(cev["action"]))}</a>'
                              + (f' · {on}' if on else ""))
         return memo[key]
@@ -4200,11 +4201,13 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     NOT_THEIRS = "a piece of work you may not see"
 
-    def _event_on(self, me, subject: str, wf=None) -> str:
+    def _event_on(self, me, subject: str, wf=None, viewer=None) -> str:
         """What an event was about, in words: a record by its title (or its kind), a workflow by its title, a step of
-        ``wf`` (the event's run's workflow) by its title, a work item by its title."""
+        ``wf`` (the event's run's workflow) by its title, a work item by its title. ``viewer``: the reader's, of the page."""
         if not subject:
             return ""
+        if subject == Viewer.LIMITED:
+            return f'<span class="muted">{subject}</span>'
         kind, _, rest = subject.partition(":")
         if kind == "step" and wf is not None:
             try:
@@ -4216,7 +4219,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if kind == "item":
             row = self.hub.db.items.get(rest)
             if row and row.get("title"):
-                return f'<a href="/items/{e(rest)}">{e(row["title"])}</a>'
+                named = (viewer or Viewer(self.hub, me)).names_kept_in(row.get("run_id"))   # (its title may be made of what the run was given)
+                return f'<a href="/items/{e(rest)}">{"a work item" if named else e(row["title"])}</a>'
         ref = self._ref_html(me, subject)
         if ref:
             return ref
@@ -4285,7 +4289,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 rows.append(f'<li class="muted"><span class="av empty" aria-hidden="true">·</span><div class="body">'
                             f'{hidden} thing{"s" if hidden != 1 else ""} happened in steps you may not see.</div></li>')
 
-        for ev in Viewer(self.hub, me).events(events):
+        viewer = Viewer(self.hub, me)
+        for ev in viewer.events(viewer.found(events)):
             data = {k: v for k, v in ev["data"].items() if k not in ("signed", "attested")}
             if data and set(data) <= {"hidden"}:  # all it would say is that it is hidden
                 hidden += 1
@@ -6245,7 +6250,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 or self.human(action.replace(".", " ")))
 
     # events whose stored name keeps an older word (history is never rewritten): said with the word on screen today
-    EVENT_NAMES = {"member.roles_changed": "Member groups changed", "member.roles_requested": "Member groups requested",
+    EVENT_NAMES = {Viewer.HAPPENED: "Something happened", "member.roles_changed": "Member groups changed", "member.roles_requested": "Member groups requested",
                    "member.roles_withdrawn": "Member groups withdrawn",
                    "member.owner_at_seed": "Made the owner as this Nova was loaded",
                    "member.linked_at_seed": "Linked to the owner's sign-in as this Nova was loaded",
@@ -6270,7 +6275,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             rows.append(f'<tr><td><a href="/track/{ev["seq"]}">#{ev["seq"]}</a></td>'
                         f'<td class="muted">{self._at(ev["at"])}</td><td>{who[ev["actor"]]}</td>'
                         f'<td>{e(self._action_name(ev["action"]))}{signed}</td>'
-                        f'<td>{self._event_on(me, ev["subject"], self._event_workflow(ev, me, memo))}</td>'
+                        f'<td>{self._event_on(me, ev["subject"], self._event_workflow(ev, me, memo), viewer)}</td>'
                         f'<td class="muted">{self._cause_words(me, ev["cause"], memo)}</td>'
                         f'<td>{self._event_words(ev, me, memo, raw=raw) if data else ""}</td></tr>')
         return ('<table><tr><th>#</th><th>at</th><th>who</th><th>what</th><th>on</th><th>because</th><th></th></tr>'
@@ -6775,7 +6780,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         # for those who administer members or policy
         may_see_actions = mid == me["id"] or can_admin or hub.is_policy_owner(me)
         events = Viewer(hub, me).latest(50, actor=mid) if may_see_actions else []
-        about = Viewer(hub, me).events(hub.track.list(subject=member_ref(mid), limit=50)) if may_see_actions else []
+        about = Viewer(hub, me).found(hub.track.list(subject=member_ref(mid), limit=50)) if may_see_actions else []
         own = ""
         if mid == me["id"] and m["kind"] == "person" and not self.signed_in_by:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
@@ -7458,13 +7463,15 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                                       limit=50)
         if not evs:
             return ""
-        rows = []
+        rows, me = [], self.reader()
+        viewer = Viewer(self.hub, me)
+        viewer.work_ahead(evs)
         for ev in evs:
             data = ev.get("data") or {}
             told = [t for t in data.get("told") or [] if t]
             subj = data.get("subject") or ""
             rows.append(f'<tr><td class="muted">{self._at(ev["at"])}</td><td>{self.who(ev["actor"])}</td>'
-                        f'<td>{self.record_link(subj) if subj else ""}</td>'
+                        f'<td>{self._event_on(me, Viewer.LIMITED) if viewer.limited(ev) else self.record_link(subj) if subj else ""}</td>'
                         f'<td>{", ".join(self.who(t) for t in told) + " (without the reason)" if told else "Nobody"}'
                         f'</td><td><a href="/track/{ev["seq"]}">#{ev["seq"]}</a></td></tr>')
         return (f'<div class="warn" role="status"><p><b>Emergency access nobody could review in full '
@@ -7522,7 +7529,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def page_chain(self, req, seq):
         chain = self._chain_of(req["me"], seq)
-        last = chain[-1]
+        last = Viewer(self.hub, req["me"]).event(chain[-1])   # (its words as they are told; whether its signature is good is asked of the event itself)
         sig = ""
         att = (last.get("data") or {}).get("attested")
         if att and not last.get("signature"):
@@ -7530,10 +7537,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                    f'{e(last["at"])}: “{e(str(att.get("meaning", "")))}”. This is the agent\'s attested decision, '
                    f'not a signature: agents never sign.</div>')
         if last.get("signature"):
-            okay = self.hub.track.verify_signature(last)
-            signed = last["data"].get("signed", {})
-            sig = (f'<div class="{"ok" if okay else "error"}">Signed by {self.who(last["actor"])} at {e(last["at"])}: '
-                   f'“{e(str(signed.get("meaning", "")))}” — signature {"valid" if okay else "INVALID"}</div>')
+            okay = self.hub.track.verify_signature(chain[-1])
+            meaning = (last["data"].get("signed") or {}).get("meaning")
+            sig = (f'<div class="{"ok" if okay else "error"}">Signed by {self.who(last["actor"])} at {e(last["at"])}'
+                   + (f': “{e(str(meaning))}”' if meaning else "") + f' — signature {"valid" if okay else "INVALID"}</div>')
         return self.layout(req, f"Event #{seq} and what caused it", crumbs=[("/settings", "Settings"), ("/track" if "track" in self.setup_pages(req["me"]) else None, "Track"), (None, f"#{seq}")], body=
                            sig + "<p class='muted'>From the first cause down to this event.</p>" + self._events(chain, req["me"]))
 

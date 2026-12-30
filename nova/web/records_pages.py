@@ -4854,6 +4854,7 @@ class RecordPages:
         kept = kept or {}
         hub = self.hub
         sigs = hub.signatures(me, ref)
+        told = {ev["seq"] for ev in visibility.Viewer(hub, me).found(hub.db.events.find({"_id": {"$in": [s["seq"] for s in sigs]}}))} if sigs else set()
 
         def row(s):
             # the decision signed, in its own words as the work says it ("decided <b>Approve</b>"), never a tag
@@ -4864,10 +4865,11 @@ class RecordPages:
             covers = e(hub.signed_covers(me, ref, s))
             if not s["valid"]:
                 covers += ' <span class="loz removed">does not verify</span>'
+            at = f'<a href="/track/{s["seq"]}">#{s["seq"]}</a>' if s["seq"] in told else f'#{s["seq"]}'
             return (f'<tr><td>{self.who(s["by"])}</td><td>“{e(s["meaning"] or "")}”{decided}</td>'
                     f'<td>{e(hub.version_words(me, ref, s["version"], signed=True)[1])}</td><td>{covers}</td>'
                     f'<td class="muted">{self._at(s["at"])}</td><td>{e(s["comment"])}</td>'
-                    f'<td><a href="/track/{s["seq"]}">#{s["seq"]}</a></td></tr>')
+                    f'<td>{at}</td></tr>')
         rows = "".join(row(s) for s in sigs)
         word = hub.version_words(me, ref)[0]   # "revision" where the type numbers its revisions, else "version"
         out = [(f"<div class='tablewrap'><table><tr><th>Who</th><th>Meaning</th><th>{word.capitalize()}</th><th>Covers</th><th>When</th>"
