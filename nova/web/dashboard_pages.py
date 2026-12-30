@@ -4,12 +4,12 @@ data of the member who is editing (as ``views.compute`` shows it to them, no mor
 The editor works on the document ``views.doc_of`` reads from a view's text and writes it back with
 ``views.to_text``; what it offers (kinds of widget, sources, filter operators) is ``views.editor_spec``, and the record
 types, workflows and roles come from the hub. Saving puts the text in force at once, as the text editor does
-(``view_pages``, ``Hub.save_view``). The script is ``DASH_JS`` in ``assets.py``; it builds a document, never code, and the server checks every draft.
+(``view_pages``, ``Hub.save_view``). The canvas itself is shared (``canvas_pages.py``): here is what is about views,
+:class:`ViewKind` and the script ``DASH_JS`` in ``assets.py``, which builds a document, never code; the server checks every draft.
 """
 
 from __future__ import annotations
 
-import json
 import urllib.parse
 from html import escape as e
 
@@ -21,6 +21,7 @@ from .. import views as viewmod
 from .. import views_access
 from ..people import names_all
 from ..workflows import DefinitionError
+from .canvas_pages import CanvasKind, canvas_draft, canvas_html
 
 
 class DashboardPages:
@@ -183,15 +184,14 @@ class DashboardPages:
         additions = schema.module_additions(in_force or "")
         if source is None:
             source = schema.own_text(in_force) if in_force else ""
+        kind = ViewKind(self)
         try:
-            doc = viewmod.doc_of(source) if source.strip() else {"id": "", "title": "", "widget": []}
+            doc = kind.read(source) if source.strip() else {"id": "", "title": "", "widget": []}
         except DefinitionError as exc:  # text the canvas cannot read: the text editor, with why
             return self.page_definition_edit(req, "views", did, source=source, note=note,
                                              problems=list(problems or []) + exc.problems)
-        for w, g in zip(doc["widget"], viewmod.placed(doc["widget"])):
-            w["grid"] = g
-        boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(req["me"], space),
-                           "locked_id": bool(did), "asks_groups": now is None or not now.ref or bool(now.roles), "problems": problems or []}, default=str).replace("</", "<\\/")
+        boot = {"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(req["me"], space),
+                "locked_id": bool(did), "asks_groups": now is None or not now.ref or bool(now.roles), "problems": problems or []}
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         asked = f"&amp;space={e(urllib.parse.quote(space, safe=''))}" if space and not did else ""
@@ -201,31 +201,11 @@ class DashboardPages:
         body = (
             f'<p class="muted">Place widgets on the grid and set each one up on the right. The preview uses the '
             f'records and work you can see. Everyone who sees the view sees the change once it is saved.</p>{where}{self.view_for(req["me"], now)}{probs}'
-            + f'<div id="dash-editor" class="dz" data-text="{text_link}"{f' data-space="{e(space)}"' if space else ""}>'
-            '<div class="dz-bar">'
-            '<div class="seg dz-mode" role="group" aria-label="Show"><button type="button" data-mode="canvas" '
-            'aria-pressed="true">Canvas</button><button type="button" data-mode="code" aria-pressed="false">Code'
-            '</button></div><span class="dz-grow"></span><div class="status" id="dz-status" aria-live="polite"></div>'
-            '</div>'
-            '<div class="dz-main" id="dz-main">'
-            '<aside class="dz-palette" aria-labelledby="dz-pal-h"><h2 id="dz-pal-h">Add a widget</h2>'
-            '<div id="dz-palette" class="dz-kinds"></div><p class="muted small">Click one to add it, or drag it '
-            'onto the grid.</p></aside>'
-            '<div class="dz-stage"><div id="dz-canvas" class="dz-canvas" role="list" aria-label="Widgets on the '
-            'grid"></div><p class="dz-empty" id="dz-empty">An empty grid. Add a widget from the palette: a number, '
-            'a table of records, a board, a chart or links.</p></div>'
-            '<aside class="dz-panel" id="dz-panel" aria-label="Settings"></aside></div>'
-            '<div class="dz-code" id="dz-code" hidden><label for="dz-toml">The view as JSON: what is saved. '
-            'Change it here and go back to the canvas to see it.</label><textarea id="dz-toml" class="code" '
-            'rows="26" spellcheck="false"></textarea></div>'
-            '<form method="post" action="/define/views/design" id="dz-propose" class="dz-foot card">'
-            '<input type="hidden" name="source">' + self.view_version_field(did)
-            + (f'<input type="hidden" name="did" value="{e(did)}">' if did else f'<input type="hidden" name="space" value="{e(space)}">' if space else "")
-            + f'<label>What changes and why<input name="note" value="{e(note)}"></label>'
-            f'<div class="actions"><button class="primary">Save</button>{self.view_and_me(problems)}'
-            f'<a class="btn subtle" href="{text_link}">Edit as text instead</a></div></form></div>'
-            f'<noscript><p>The canvas needs JavaScript. <a href="{text_link}">Edit the view as text.</a></p></noscript>'
-            f'<script type="application/json" id="dz-boot">{boot}</script>')
+            + canvas_html(kind, boot=boot, text_link=text_link, note=note, actions=self.view_and_me(problems),
+                          attrs=f' data-space="{e(space)}"' if space else "",
+                          hidden=self.view_version_field(did)
+                          + (f'<input type="hidden" name="did" value="{e(did)}">' if did else
+                             f'<input type="hidden" name="space" value="{e(space)}">' if space else "")))
         if additions:
             body += self._module_aside(additions)
         crumbs = [("/define/views", "Views")] + ([(f"/define/views/{did}", did)] if did else [])
@@ -243,41 +223,8 @@ class DashboardPages:
 
     # ------------------------------------------------------------------------------------------ a draft
     def api_view_draft(self, req):
-        """A draft from the editor: its text (from the document, or the document from the text), whether the hub
-        accepts it, and each widget as the member sees it now."""
-        from ..hub import Invalid
-        body = self.body_json(req)
-        out: dict = {"problems": []}
-        space = body.get("space") if isinstance(body.get("space"), str) else None
-        if space and self.hub.view_change_refusal(req["me"], space, "create"):
-            space = None
-        if isinstance(body.get("source"), str):
-            source = body["source"]
-            try:
-                doc = viewmod.doc_of(source)
-            except DefinitionError as exc:
-                return {"source": source, "problems": exc.problems, "widgets": []}
-            for w, g in zip(doc["widget"], viewmod.placed(doc["widget"])):
-                w["grid"] = g
-            out["doc"] = doc
-        else:
-            doc = body.get("doc")
-            if not isinstance(doc, dict) or not isinstance(doc.get("widget", []), list):
-                raise Invalid("send the view as {doc: {...}} or {source: '...'}")
-            try:
-                source = viewmod.to_text(doc)
-            except DefinitionError as exc:
-                return {"source": "", "problems": exc.problems, "widgets": []}
-        out["source"] = source
-        try:
-            self.hub.check_view_text(self.hub.with_module_additions("view", source), space)
-        except Exception as exc:  # noqa: BLE001 - every problem, in plain words
-            out["problems"] = list(getattr(exc, "problems", None) or [str(exc)])
-        if space and not out["problems"]:
-            from ..view_records import data_of
-            out["problems"] = self.hub.view_problems({**data_of(source), "sidebar": None, "id": remarks.loads(source).get("id"), "space": {"reference": space}})
-        out["widgets"] = [self._draft_widget(req, raw, i, space) for i, raw in enumerate(_widgets_of(source))]
-        return out
+        """A draft from the editor (``canvas_pages.canvas_draft``), each widget as the member sees it now."""
+        return canvas_draft(ViewKind(self), req, self.body_json(req))
 
     def _draft_widget(self, req, raw, i: int, space: str | None = None) -> dict:
         me, hub = req["me"], self.hub
@@ -301,6 +248,47 @@ class DashboardPages:
         self.widget_locks(me, [w], space or "")
         return {"total": w["total"], "note": w["note"], "where": where,
                 "html": self.view_widget(req, me, w, live=False)}
+
+
+class ViewKind(CanvasKind):
+    """A view on the canvas: widgets placed on a grid."""
+
+    root, blocks, drawn, save_path = "dash-editor", "widget", "widgets", "/define/views/design"
+    not_a_document = "send the view as {doc: {...}} or {source: '...'}"
+    words = {"palette": "Add a widget", "palette_help": "Click one to add it, or drag it onto the grid.",
+             "canvas": "Widgets on the grid", "settings": "Settings",
+             "empty": "An empty grid. Add a widget from the palette: a number, a table of records, a board, a chart or links.",
+             "code": "The view as JSON: what is saved. Change it here and go back to the canvas to see it.",
+             "noscript": "Edit the view as text."}
+
+    def __init__(self, app):
+        self.app, self.hub = app, app.hub
+
+    def read(self, source):
+        doc = viewmod.doc_of(source)
+        for w, g in zip(doc["widget"], viewmod.placed(doc["widget"])):
+            w["grid"] = g
+        return doc
+
+    def write(self, doc):
+        return viewmod.to_text(doc)
+
+    def space(self, req, body):
+        space = body.get("space") if isinstance(body.get("space"), str) else None
+        return None if space and self.hub.view_change_refusal(req["me"], space, "create") else space
+
+    def check(self, req, source, space):
+        try:
+            self.hub.check_view_text(self.hub.with_module_additions("view", source), space)
+        except Exception as exc:  # noqa: BLE001 - every problem, in plain words
+            return list(getattr(exc, "problems", None) or [str(exc)])
+        if not space:
+            return []
+        from ..view_records import data_of
+        return self.hub.view_problems({**data_of(source), "sidebar": None, "id": remarks.loads(source).get("id"), "space": {"reference": space}})
+
+    def draw(self, req, source, space):
+        return [self.app._draft_widget(req, raw, i, space) for i, raw in enumerate(_widgets_of(source))]
 
 
 def _widgets_of(source: str) -> list:

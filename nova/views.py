@@ -245,7 +245,7 @@ Every widget is computed for the member looking at it: records only from data cl
 runs only with what visibility allows. What a widget of records reads, and what its viewer may see of it, is one answer for
 every kind of widget (``nova/views_access.py``).
 
-The graphical editor (``nova/web/dashboard_pages.py``) works on the document ``doc_of`` reads from the text
+The graphical editor (``nova/web/dashboard_pages.py``, on the canvas of ``canvas_pages.py``) works on the document ``doc_of`` reads from the text
 and writes it back with ``to_text``; what it offers (kinds, sources, operators) is ``editor_spec``, from the lists
 below, so the editor and the checks never disagree. A filter it builds with pickers is ``{"match": "all"|"any",
 "rules": [{"path", "op", "value"|"today"}]}``, written as a ``where`` condition by ``where_of`` and read back by
