@@ -930,10 +930,6 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             result = {**result, "meta": {**(result.get("meta") or {}), "kept_unseen": said}}
         return result
 
-    def _work_told(self, me, items: list[dict]) -> list[dict]:
-        """Work that is theirs to do, whether or not they may open what it is about: that is then not named."""
-        return [{**i, "record": visibility.told(self.hub, me, i["record"])} if i.get("record") else i for i in items]
-
     def api_selfcheck(self, req):
         """What the self-check, a separate process on this machine, cannot see for itself: the prefix the gateway has sent,
         what is not running (modules and connectors whose files differ from what was
@@ -971,11 +967,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return {"ok": True}
 
     def api_inbox(self, req):
-        return {"items": self._work_told(req["me"], self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1"))}
+        return {"items": self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1")}
 
     def api_queue(self, req):
         """The open work that is the caller's to open or to take: what no address would open for them is not listed."""
-        return {"items": self._work_told(req["me"], self.hub.engine.queue(req["me"], theirs=True))}
+        return {"items": self.hub.engine.queue(req["me"], theirs=True)}
 
     def api_context(self, req, iid):
         """What the item shows, and ``seen``: the hash a decision on it signs (send it back with the decision)."""
@@ -1316,9 +1312,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if crumbs:
             crumb = ('<div class="crumbs">' + '<span class="sep">/</span>'.join(
                 f'<a href="{e(h)}">{e(t)}</a>' if h else e(t) for h, t in crumbs) + "</div>")
+        body = self._kept_note(req) + body
         page = body if bleed else frame + body if frame else (f'{crumb}{above}<div class="pagehead"><h1{"" if heading else " class=visually-hidden"}>{keep_dates(title)}</h1>'
                 f'{status}{f"<div class=actions>{actions}</div>" if actions else ""}</div>{body}')
-        page = self._kept_note(req) + page
         mark = self._mark()
         if not me:
             return (head.replace("<body>", '<body class="auth">') +
@@ -3341,7 +3337,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 if it.get("kind") == "task" and eng.holder(it) == me["id"] and eng.eligibility(me, it)[0]]
         if len(mine) != 1:
             return None
-        back = self.record_href(run["record"]) if run.get("record") else f"/runs/{run['id']}"
+        back = self.about_href(run)
         return f"/items/{mine[0]['id']}/answer?_back={urllib.parse.quote(back, safe='')}"
 
     def _start_from(self, req, f: dict):
@@ -3731,7 +3727,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         (up if outside_in else parts).append(callout)
         parts = tail
         if st.get("needs") or st.get("needs_for"):  # requires_links: what to link first, on the record's page
-            rec_url = self.record_href(run["record"]) + "#links"
+            rec_url = self.about_href(run) + "#links"
             said = [f'Before this is done, the record needs: {e("; ".join(st["needs"]))}.'] if st.get("needs") else []
             only: dict[tuple, list[str]] = {}  # what only some decisions need, said once for the decisions it is for
             for o, want in (st.get("needs_for") or {}).items():
@@ -5939,8 +5935,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
                '<p>Nothing was saved. What you typed is kept below.</p></div>') if error is not None else ""
         say = str(shownmod.said(run).get("say") or "")
-        cancel = back or self.record_href(run["record"])
-        body = (f'<div data-modal-body>{err}<p><a href="{e(self.record_href(run["record"]))}">{e(self.hub.run_title(me, run))}</a></p>'
+        cancel = back or self.about_href(run)
+        body = (f'<div data-modal-body>{err}<p><a href="{e(self.about_href(run))}">{e(self.hub.run_title(me, run))}</a></p>'
                 + (f'<p class="step-say">{e(say)}</p>' if say else "") +
                 f'<form method="post" action="/items/{e(iid)}/complete" class="card stack" data-keep="/items/{e(iid)}/keep">'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") +

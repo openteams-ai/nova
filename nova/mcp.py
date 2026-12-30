@@ -978,7 +978,7 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
     try:
         if tool is None:
             raise Refused(f"{name} is not one of the tools {member['name']} may use on the {sid} server")
-        with visibility.saver_told() as kept:
+        with hub.reading_as(member), visibility.saver_told() as kept:   # (what its answer calls a record is said for them)
             if tool["_call"][0] == "several":
                 def one(t, its_args, batch):  # a call of its own, on the track of its own server
                     its, its_name = t.get("_server", sid), t.get("_tool", t["name"])

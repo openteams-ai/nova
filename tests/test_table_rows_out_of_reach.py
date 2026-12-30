@@ -38,12 +38,12 @@ NOTED = WORK.replace('type = "table"\n', 'type = "table"\nby = "workflow"\n', 1)
 @pytest.fixture
 def closed(monkeypatch) -> list[str]:
     """The records finn may not open: add to it."""
-    hidden, real = [], reachmod.Reach.keeps_from
+    hidden, real = [], reachmod.Reach.kept_by
 
-    def keeps(self, rec):
+    def kept_by(self, rec):
         named = rec if isinstance(rec, str) else f"{(rec or {}).get('resourceType')}/{(rec or {}).get('id')}"
-        return ((self.member or {}).get("id") == "finn" and named in hidden) or real(self, rec)
-    monkeypatch.setattr(reachmod.Reach, "keeps_from", keeps)
+        return "unlisted" if (self.member or {}).get("id") == "finn" and named in hidden else real(self, rec)
+    monkeypatch.setattr(reachmod.Reach, "kept_by", kept_by)
     return hidden
 
 

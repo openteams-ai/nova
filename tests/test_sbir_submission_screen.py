@@ -470,12 +470,12 @@ def test_the_score_is_document_controls_total_with_how_many_suggestions_are_open
 # ================================================================================================== who sees what, and what never happens
 def kept_from(monkeypatch, who, *refs):
     """The hub keeps these records out of ``who``'s reach, and of nobody else's."""
-    real = reachmod.Reach.keeps_from
+    real = reachmod.Reach.kept_by
 
-    def keeps(self, rec):
+    def kept_by(self, rec):
         ref = rec if isinstance(rec, str) else f"{(rec or {}).get('resourceType')}/{(rec or {}).get('id')}"
-        return ((self.member or {}).get("id") == who and ref in refs) or real(self, rec)
-    monkeypatch.setattr(reachmod.Reach, "keeps_from", keeps)
+        return "unlisted" if (self.member or {}).get("id") == who and ref in refs else real(self, rec)
+    monkeypatch.setattr(reachmod.Reach, "kept_by", kept_by)
 
 
 def test_a_document_the_reader_may_not_open_leaves_no_trace_neither_its_title_nor_a_count(drafting, monkeypatch):

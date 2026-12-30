@@ -183,9 +183,9 @@ def test_what_was_not_read_of_a_document_is_said_without_its_name_to_who_may_not
     save(h, pkg, 3, passages=[f"{k} | The Approach {RAIL}"], cut=[f"Only the first 10 of the 900 characters of {k} (Zephyr plan) were read."])
     S.no_score(h, NOVA, pkg, f"The scoring stopped ({k} (Zephyr plan): it is not a file; see PKG-9 ({at})).")
     assert read(h, pkg)["assessment"]["note"] == "The scoring stopped (a document: it is not a file; see PKG-9 (a document))."
-    real = reachmod.Reach.keeps_from
+    real = reachmod.Reach.kept_by
     named = lambda rec: rec if isinstance(rec, str) else f"{(rec or {}).get('resourceType')}/{(rec or {}).get('id')}"   # noqa: E731
-    monkeypatch.setattr(reachmod.Reach, "keeps_from", lambda self, rec: ((self.member or {}).get("id") == "sam" and named(rec) == at) or real(self, rec))
+    monkeypatch.setattr(reachmod.Reach, "kept_by", lambda self, rec: "unlisted" if (self.member or {}).get("id") == "sam" and named(rec) == at else real(self, rec))
     seen = h.read_record(M(h, "sam"), pkg)
     html = call(server, "GET", f"/records/{pkg}", token(h, "sam"))[1]
     history = str([(r["before"], r["after"], r.get("full_after"), r.get("note")) for r in h.history_rows(M(h, "sam"), pkg)])
@@ -491,14 +491,14 @@ def test_a_document_the_reader_may_not_open_has_no_row_on_the_page(dms, pkg, ser
     save(h, pkg, 3, passages=[f"{k} | The Approach {RAIL}"], suggestions=[idea(k, change="SECRET words"), idea(key(h, pkg, "Costs"), "client", change="Name the client.")])
     save(h, pkg)
     close(h, pkg)
-    at, real = docs_of(h, pkg)["Proposal"][0], reachmod.Reach.keeps_from
+    at, real = docs_of(h, pkg)["Proposal"][0], reachmod.Reach.kept_by
 
-    def keeps(self, rec):
+    def kept_by(self, rec):
         named = rec if isinstance(rec, str) else f"{(rec or {}).get('resourceType')}/{(rec or {}).get('id')}"
-        return ((self.member or {}).get("id") == "sam" and named == at) or real(self, rec)
+        return "unlisted" if (self.member or {}).get("id") == "sam" and named == at else real(self, rec)
     html = lambda: call(server, "GET", f"/records/{pkg}", token(h, "sam"))[1]   # noqa: E731
     assert "SECRET words" in html() and "so no truck" in html()
-    monkeypatch.setattr(reachmod.Reach, "keeps_from", keeps)
+    monkeypatch.setattr(reachmod.Reach, "kept_by", kept_by)
     page = html()
     assert "SECRET" not in page and "so no truck" not in page and k not in page and "Name the client." in page
     assert page.count("Rows about records you may not open are not shown.") == 2                 # of the suggestions, and of the passages

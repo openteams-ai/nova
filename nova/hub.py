@@ -2929,7 +2929,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What a key names, for a member who may see it: ``{"key", "ref"}`` for a record (ENG-12, in any case, with
         or without spaces around it; the key a record had before it was converted into another type, or moved to
         another scope that keys it otherwise, finds the record it became), ``{"key", "ref", "number"}`` for a record by its own number (``[number]``: INV-2026-0012),
-        ``{"key", "item"}`` for work on no record by the organization's code and its number (HFM-40). None: the text names
+        ``{"key", "item"}`` for work on no record, or on one the member may not open, by the organization's code and its number (HFM-40). None: the text names
         nothing, or the member may not see what it names (told no more than that nothing has it: a record out of their
         reach under scopes is answered exactly as a key nothing has). ``member`` None: the hub's own lookup, unchecked.
         ``reach``: the member's reach, when the caller looks up several."""

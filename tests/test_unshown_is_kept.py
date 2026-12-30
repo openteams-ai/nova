@@ -55,6 +55,7 @@ def back(was, sent):
     ([S, A, T, B], [C, A, B], [S, C, A, T, B]),
     ([S, A, T, B], [B], [S, T, B]),                                           # one they took out
     ([S, A, T, B], [{**B, "said": "Anew"}], [S, T, {**B, "said": "Anew"}]),     # and changed the other
+    ([A, B, S], [{**B, "said": "Anew"}], [{**B, "said": "Anew"}, S]),
     ([S, A, T, B], [B, A], [S, B, A, T]),                                     # each after the one it stood after
     ([S, A, T, B], [], [S, T]),
     ([S, A, T, B], None, [S, T]),
@@ -177,8 +178,8 @@ def test_the_page_saves_it_beside_the_row_and_says_so_where_it_leads(sheet):
     """Undo: ``kept`` in the address a save leads to."""
     hub, ours, shut, made = sheet
     before, version = held(hub, made), hub.records.read(*made.split("/", 1))["meta"]["versionId"]
-    page = asks(hub, "jo", "GET", f"/records/{made}/edit")[2]
-    assert shut not in page and shut.partition("/")[2] not in page
+    page = asks(hub, "jo", "GET", f"/records/{made}?edit=1")[2]
+    assert 'name="lines.0.said"' in page and shut not in page and shut.partition("/")[2] not in page
     form = {"_version": version, "name": "By Jo", "lines": "rows", "lines.0.item": ours, "lines.0.said": "Anew", "about": "", "words": "As [[Not shown]] has it."}
     code, sent, got = asks(hub, "jo", "POST", f"/records/{made}/edit", urllib.parse.urlencode(form).encode(), **{"content-type": "application/x-www-form-urlencoded"})
     assert code == 303, got[:400]
@@ -187,7 +188,7 @@ def test_the_page_saves_it_beside_the_row_and_says_so_where_it_leads(sheet):
     after = asks(hub, "jo", "GET", sent["Location"])[2]
     assert after.count("A row you can&#x27;t see was kept in “Lines”.") == 1 and shut not in after
     assert "was kept in" not in asks(hub, "jo", "GET", f"/records/{made}")[2]
-    assert "was kept in" not in asks(hub, "jo", "GET", f"/records/{made}?kept=Quote.title,Nothing.x,Sheet.nothing")[2]   # words somebody else put in an address
+    assert "was kept" not in asks(hub, "jo", "GET", f"/records/{made}?kept=Quote.title,Nothing.x,Sheet.nothing")[2]   # words somebody else put in an address
 
 
 @pytest.mark.parametrize("shown", [True, False], ids=["a step that shows it", "a step that does not"])

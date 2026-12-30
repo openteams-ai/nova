@@ -802,10 +802,11 @@ column can say it. Another column that refers to a record they may not open stil
 **A link follows the access of the record it goes to**, wherever it is written (core 1.266). The API, an export, a chat's tool, what an
 agent is given to work from and the portal hand a record out without what names one that its reader may not open: a field that refers to
 it is not there, a list is without that item, and a `[[link]]` in a text reads *Not shown*. A person's page does the same, and says
-beside a field that it refers to something they may not open, unless a limit keeps it from them. Whoever saves such a record loses
+beside a field that it refers to something they may not open, unless a limit keeps it from them. Its Linked tab neither lists nor counts one. Whoever saves such a record loses
 nothing of it: a row they were not shown stays in its place among the others, and so does an item of a list, a reference and a link in
 a text. A field that holds one reference takes another that they choose. They are told that a row was kept, and nothing of what it is:
-on the page, in the API's `meta.kept_unseen` and in the `kept` of a tool's answer. In code there is one question for all of these,
+on the page, in the API's `meta.kept_unseen` and in the `kept` of a tool's answer. A `record.update` that sets a field to what somebody
+answered in a step that showed them the record (`"lines": "{{revise.lines}}"`) keeps it too. In code there is one question for all of these,
 `visibility.told(hub, member, value)`, and one that puts it back, `visibility.put_back`.
 
 A type can extend one of the core's base types

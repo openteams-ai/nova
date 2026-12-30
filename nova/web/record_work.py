@@ -41,6 +41,12 @@ class RecordWork:
     NOTICES = tuple(notice_workflows())
 
     # ------------------------------------------------------------------------------------------ where work lives
+    def about_href(self, run) -> str:
+        """The page of the record a piece of work is about, else, where there is none or whoever reads now may not open it, the run's own."""
+        me = self.reader()
+        ref = self.hub.ref_told(me, run.get("record"), self.reach_of(me) if me else None)
+        return self.record_href(ref) if ref else f"/runs/{run['id']}"
+
     def run_href(self, run) -> str:
         """Where a piece of work is worked on: its record's page, on its Work tab, at that work expanded
         (``#work-<the work's item>``), else, for work about no record, the run's own page. A notice of a mention or of a

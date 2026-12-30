@@ -353,20 +353,20 @@ def test_a_stricter_kind_is_not_read_by_the_kind_above_it(harbour):
     refused(call(hub, "una", "read_note", {"id": bare(ids["sealed"])}))
 
 
-def test_a_reference_to_a_record_it_may_not_read_is_only_an_address(harbour):
+def test_a_reference_to_a_record_it_may_not_read_is_not_given_to_it(harbour):
     hub, ids = harbour
     assert SECRET in hub.title(hub.records.read(*ids["dispute"].split("/")))
     got = ok(call(hub, "una", "read_note", {"id": bare(ids["note"])}))
-    assert got["record"]["about"] == {"reference": ids["dispute"]} and SECRET not in json.dumps(got)
+    assert "about" not in got["record"] and SECRET not in json.dumps(got) and ids["dispute"] not in json.dumps(got)
     assert SECRET not in json.dumps(ok(call(hub, "una", "search_note", {})))
     # words kept beside the address (a pin's) go too, on the record and in what a step reads
     stored = hub.records.read(*ids["note"].split("/"))
     hub.records.update("Note", bare(ids["note"]), {**stored, "about": {"reference": ids["dispute"], "display": SECRET}})
     got = ok(call(hub, "una", "read_note", {"id": bare(ids["note"])}))
-    assert got["record"]["about"] == {"reference": ids["dispute"]} and SECRET not in json.dumps(got)
+    assert "about" not in got["record"] and SECRET not in json.dumps(got)
     run = hub.engine.start(M(hub, "bo"), "errand", record=ids["note"])
     step = ok(call(hub, "bo", "read_item", {"item": item_of(hub, run["id"])["id"]}))
-    assert ids["dispute"] in json.dumps(step["context"]) and SECRET not in json.dumps(step)
+    assert ids["note"].partition("/")[2] in json.dumps(step["context"]) and ids["dispute"] not in json.dumps(step) and SECRET not in json.dumps(step)
     hidden = hub.records.read(*ids["dispute"].split("/"))
     with acting.acting_for(hub, M(hub, "una"), CLIENT):  # whatever names it for this reader names nothing of it
         assert SECRET not in hub.title(hidden) + hub.short_title(hidden) + hub.labelled(hidden)

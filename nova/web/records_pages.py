@@ -5136,7 +5136,9 @@ class RecordPages:
             name(src, (link.get("back") or self.human(x["rel"])).lower())
             if x.get("hand") and srt:   # an Unlink is offered only where the hub would do it (``may_unlink``, asked when drawn)
                 row(src)["hand"].append((x["rel"], src, ref, link.get("label") or (link.get("back") or x["rel"]).lower()))
-        return contains, rows
+        shut = visibility.shut_to(hub, me, self.reach_of(me))   # one they may not open is not named here, nor counted
+        shut.ahead(rows)
+        return contains, {to: r for to, r in rows.items() if not shut(to)}
 
     def _links_count(self, me, rt, rec, ref, beneath=frozenset()) -> int:
         """How many records the Linked tab lists, as ``_links`` counts them, for a tab that is not open: no record

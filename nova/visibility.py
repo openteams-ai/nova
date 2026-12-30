@@ -21,6 +21,10 @@ read is left out, never blanked, so nothing says it holds a value. ``guard_write
 changes a field they may not write, and keeps its stored value when their write leaves it out. A record's title and
 facts never use such a field, for anyone (titles travel: notices, pickers, the track).
 
+A link follows the access of the record it goes to (#763). Whatever hands out a value that may name a record, in whatever form and however
+deep, hands out ``told(hub, member, value)``: without what names one that its reader may not open. What they save of it is put back beside
+that (``put_back``, in ``Hub.update_record``).
+
 An input of a run's start form may hold the value of such a field: its default reads it, a change of the record fills it, or the
 workflow writes it there (``input_classes``, worked out from the workflow version when it is shown). It is kept as the field is:
 the input itself (whoever typed it still sees it), a task, gate or wait that is given it, and what an automation given it says.
@@ -190,7 +194,7 @@ def references_ahead(hub, recs: list[dict], reach) -> None:
 def without_limited(hub, rt, rec: dict, reach) -> dict:
     """``rec`` without what refers to a record that a limit keeps from the reader: a field that does reads as one nobody filled in, a list is
     without that item and a table without that row. Nothing says so, since that record is not there for them, and what they save is put back
-    beside it (:func:`limited_put_back`)."""
+    beside it (:func:`put_back`)."""
     if rt is None or not reach.limited_somewhere():
         return rec
     references_ahead(hub, [rec], reach)
@@ -243,15 +247,34 @@ def _less_item(f: dict, x, shut):
 NOT_SHOWN = "Not shown"   # what stands for a record its reader may not open, where something has to: a cell of a view, a link in a sentence
 
 
-def shut_to(hub, member: dict | None, reach=None):
-    """``shut(ref)``: whether ``ref`` is a record that the member may not open, whatever keeps it from them (:func:`_closed`). Each is asked once."""
-    reach, known = _memo(hub, member, reach), {}
+class Shut:
+    """``shut(ref)``: whether ``ref`` is a record that the member may not open, whatever keeps it from them. ``shut.about(ref)``: whether words about it are
+    kept from them: that, or a directive of its subject withholds some of its file from them, which they open without that. Each is asked once."""
 
-    def shut(ref: str) -> bool:
-        if ref not in known:
-            known[ref] = _closed(hub, member, ref, reach)
-        return known[ref]
-    return shut
+    def __init__(self, hub, member: dict | None, reach=None):
+        self.hub, self.member, self.reach, self._shut, self._about = hub, member, _memo(hub, member, reach), {}, {}
+
+    def ahead(self, refs) -> None:
+        """Reads what will be asked of all these together (``Reach.ahead``)."""
+        self.reach.ahead([{"resourceType": t, "id": i} for t, _, i in (r.partition("/") for r in dict.fromkeys(refs))])
+
+    def __call__(self, ref: str) -> bool:
+        if ref not in self._shut:
+            from .views_access import may_open
+            kind = ref.partition("/")[0]
+            self._shut[ref] = kind not in self.hub.member_types() and self.hub.record_type_for_reading(kind) is not None if self.member is None else \
+                not may_open(self.hub, self.member, ref, self.reach)
+        return self._shut[ref]
+
+    def about(self, ref: str) -> bool:
+        if ref not in self._about:
+            self._about[ref] = self(ref) or _closed(self.hub, self.member, ref, self.reach)
+        return self._about[ref]
+
+
+def shut_to(hub, member: dict | None, reach=None) -> Shut:
+    """What is closed to the member (:class:`Shut`)."""
+    return Shut(hub, member, reach)
 
 
 def told(hub, member: dict | None, value, reach=None, *, shut=None):
@@ -263,7 +286,10 @@ def told(hub, member: dict | None, value, reach=None, *, shut=None):
     whom the organization serves (``Portal._not_theirs``)."""
     if shut is None and _sees_all(member) or value in (None, "", [], {}):
         return value
-    out = _told(hub, value, shut or shut_to(hub, member, reach))
+    if shut is None:
+        shut = shut_to(hub, member, reach)
+        shut.ahead(_refs_deep(value))
+    out = _told(hub, value, shut)
     return None if out is _GONE else out
 
 
@@ -277,8 +303,11 @@ def _told(hub, v, shut, rt=None):
         return v
     if (own := hub.record_type_for_reading(str(v.get("resourceType") or ""))) is not None:
         v, rt = _less_referring(own, v, shut), own
-    elif (ref := _named(v)) and shut(ref):
-        return _GONE
+    elif ref := _named(v):
+        if shut(ref):
+            return _GONE
+        if set(v) > {"reference"} and getattr(shut, "about", shut)(ref):   # (words kept beside it are about it: a pin's)
+            return {"reference": ref}
     return {k: y for k, x in v.items() if not (_named(k) and shut(k)) and (y := _told(hub, x, shut, rt)) is not _GONE}
 
 
@@ -453,9 +482,10 @@ def row_shown(cols: list[dict], row: dict, shut) -> dict | None:
     """A table's row as it is shown to someone who may not open the records for which ``shut(ref)`` is true. None where the row is about one
     of these (:func:`row_refs`), since its words are about that record; else the row, without the cell of a column that only links to one
     (``row_link``), and with nothing that says there is one. The one question for every place that shows a table's rows."""
-    if any(shut(ref) for ref in row_refs(cols, row)):
+    about = getattr(shut, "about", shut)
+    if any(about(ref) for ref in row_refs(cols, row)):
         return None
-    gone = {c["path"] for c in cols if c.get("row_link") and (ref := _named(schema.first(row, c["path"]))) and shut(ref)}
+    gone = {c["path"] for c in cols if c.get("row_link") and (ref := _named(schema.first(row, c["path"]))) and about(ref)}
     return {k: v for k, v in row.items() if k not in gone} if gone else row
 
 
@@ -476,7 +506,7 @@ def rows_shown(hub, member: dict | None, cols: list[dict], rows: list, reach=Non
     for row in (r for r in rows if isinstance(r, dict)):
         if (shown := row_shown(cols, row, shut)) is not None:
             out.append(_told(hub, shown, shut))   # (nor a link to one in its words)
-        elif not any(shut(ref) and not_there(reach, ref) for ref in row_refs(cols, row)):
+        elif not any(shut.about(ref) and not_there(reach, ref) for ref in row_refs(cols, row)):
             told = True
     return out, told
 

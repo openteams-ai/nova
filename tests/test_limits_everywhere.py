@@ -455,7 +455,7 @@ def test_a_field_that_names_it_reads_as_an_empty_one_and_a_save_keeps_it(yard):
     assert held() == before and hub.records.read(*slip.split("/", 1))["found"] == found
     more = {"item": other, "said": "And last"}
     yard.by("jo", "update_record", slip, {"also": [], "lines": [{"item": other, "said": "The plan, then"}, more]})
-    assert held() == {"about": one, "also": [one], "lines": [before["lines"][0], {"item": other, "said": "The plan, then"}, more]}
+    assert held() == {"about": one, "also": [one], "lines": [before["lines"][0], {**before["lines"][1], "said": "The plan, then"}, more]}   # (with the link in it that they weren't shown)
     yard.by("jo", "update_record", slip, {"about": other, "lines": [{"item": other, "said": "The plan alone"}, more]})
     assert held()["about"] == other and [x["said"] for x in held()["lines"]] == [f"The {WORD} first", "The plan alone", "And last"]
 

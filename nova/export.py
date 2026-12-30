@@ -198,7 +198,7 @@ def _item_words(hub, member, f, item, reach=None) -> str:
         kind, words = hub.named_by(item)
         return f"{words} (group)" if kind == "role" else words
     ref = schema.ref_of(item)
-    if ref and (not isinstance(item, dict) or set(item) <= {"reference", "display", "type"}):
+    if ref and (not isinstance(item, dict) or set(item) <= {"reference", "display", "type"} or not views_access.may_open(hub, member, ref, reach)):
         return ref_words(hub, member, ref, reach)
     if isinstance(item, bool):
         return "yes" if item else "no"
