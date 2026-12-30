@@ -33,7 +33,7 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.293"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.294"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -401,6 +401,9 @@ CORE_CONTRACT = "1.293"  # 1.1: a decimal field (exact text) and a table field (
 #        the core (``nova/filecomments.py``).
 # 1.291: on a screen that is shown, an entry of a tab's ``fields`` may be a widget (#766): ``{"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}``, or with ``at`` on a placed tab; ``details`` is the one there is (``schema.SCREEN_WIDGETS``). A form that has one is refused. A module whose screens hold one says ``requires_core`` "1.291". ``schema.entry_names`` and ``Screen.fields`` count its fields; a tab that has been read says it in ``widgets`` and ``order`` (``schema.screen_items``, ``schema.tab_names``).
 # 1.293: the shipped record types' checks are gates of their workflows (#768): a check is asked when a record moves, not at each save. A string field may say ``"format": "web-address"``. Where a record that is kept in folders may be kept is the core's own rule (``Hub.place_problems``). A check that became a gate is still asked where a move's way out lists no such gate (``Hub.former_checks``). An organization's own types' checks are written as gates at the upgrade.
+# 1.294: a record type has no ``reverses``, ``consent``, ``period``, ``closing``, ``covers`` or ``booking`` (#783). A new or changed type, module or
+#        overlay that says one is refused; an organization that has such a type in force is not opened, and a seed that holds one is not loaded
+#        (``type_keys.GONE``). A commercial message is refused, since no record holds consent; a booking is never made over another one.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
