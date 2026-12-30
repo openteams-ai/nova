@@ -104,13 +104,12 @@ def test_a_line_says_the_workflow_with_its_states_and_offers_the_others_about_th
 
 
 def test_a_workflow_about_the_type_that_cannot_be_chosen_is_named_with_the_reason(yard, monkeypatch):
-    in_force(yard, ("workflow", {**specs.POSTED, "id": "lend-abroad", "title": "Lend abroad", "state": [
-        *specs.POSTED["state"], {"id": "customs", "label": "At customs", "tone": "active", "work": [task("clear", "Have it cleared")]}],
-        "edge": [*specs.POSTED["edge"], {"id": "held", "from": "posted", "to": "customs"}, {"id": "freed", "from": "customs", "to": "back"}]}))
+    in_force(yard, ("workflow", {**specs.POSTED, "id": "lend-abroad", "title": "Lend abroad", "start": {"to": "posted"},
+                              "edge": [*specs.POSTED["edge"], {"id": "again", "from": "posted", "to": "asked"}]}))
     at = f"/records/{WORKFLOWS}/new"
     said = line(_get(yard, "liam", at), "Equipment loan")
     nots = said.partition("Not offered here")[2]
-    assert 'value="lend-abroad"' not in said and "<b>Lend abroad</b>: " in nots and "customs" in nots and "the workflow Lend abroad" not in nots
+    assert 'value="lend-abroad"' not in said and "<b>Lend abroad</b>: " in nots and "starts a record in" in nots and "the workflow Lend abroad" not in nots
     shut = App._shut_definition
     monkeypatch.setattr(App, "_shut_definition", lambda self, me, kind, did: did == "lend-abroad" or shut(self, me, kind, did))
     assert "abroad" not in _get(yard, "liam", at).replace("lend-abroad (", "")

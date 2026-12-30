@@ -48,7 +48,7 @@ def test_a_space_is_not_made_without_its_specifications(yard):
     (RECORDS, {"types": offers("LoanNote", "Sketch")}, "Loan note is kept in an equipment loan, which it does not list"),
     (RECORDS, {"types": offers("Space")}, "'Space' is not one of"),
     (WORKFLOWS, {"workflows": follows(EquipmentLoan="equipment-loan") * 2}, "Equipment loan is listed twice"),
-    (WORKFLOWS, {"workflows": follows(Sketch="equipment-loan")}, "Sketch: its records have no states"),
+    (WORKFLOWS, {"workflows": follows(Sketch="equipment-loan")}, "Sketch: the workflow Lend equipment is about EquipmentLoan, not Sketch"),
     (WORKFLOWS, {"workflows": follows(EquipmentLoan="no-such")}, "'no-such' is not one of"),
 ])
 def test_what_it_says_is_checked_when_it_is_saved(yard, kind, rows, why):

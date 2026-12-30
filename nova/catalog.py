@@ -1086,7 +1086,7 @@ class CatalogMixin:
         own_states = takes_states(rt, wf)
         if not own_states and not rt.lifecycle:
             return rt
-        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), own_states)
+        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), own_states, repr(rt.workflow))
         defs = self._defs
         if key in defs:
             return defs[key]
@@ -2019,7 +2019,7 @@ class CatalogMixin:
         if not shape.get("states"):
             return ["is not written as states and edges"]
         asked = _as_written(rt)
-        asked.workflow = {"when": None, "id": wf.id, "default": (rt.workflow or {}).get("id")}
+        asked.workflow = {**(rt.workflow or {"when": None}), "id": wf.id, "default": (rt.workflow or {}).get("id")}
         if takes_states(asked, wf):
             by = "its package holds what is below it" if rt.package else "it closes a period" if rt.closing else None
             return [] if by is None else [f"has states of its own, and {schema.a_an(schema.mid_sentence(rt.label))} cannot follow "

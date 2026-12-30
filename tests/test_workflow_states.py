@@ -5,11 +5,14 @@ import json
 import pytest
 
 from conftest import M, item_for, set_access, tree_org
-from dmstree import doc, pdf, ref
+from dmstree import NOVA, doc, pdf, ref
+from nova import restrictions, store
 from nova.hub import Denied, Invalid
 from nova.specification_effects import followers, lost
+from nova.web.server import App
 from specs import WORKFLOWS, approve, draft, follows, held, space
 from test_check_together import in_force
+from test_module_added_pages import _at
 from test_module_workflows import open_run
 
 OWN = {"id": "yard-flow", "title": "Keep a yard note", "record": "Document", "summary": "A yard note, written and approved.",
@@ -24,6 +27,12 @@ OWN = {"id": "yard-flow", "title": "Keep a yard note", "record": "Document", "su
        "edge": [{"id": "send", "from": "being-done", "to": "waiting", "label": "Send for approval"},
                 {"id": "approve", "from": "waiting", "to": "closed", "label": "Approve"},
                 {"id": "return", "from": "waiting", "to": "being-done", "label": "Return"}]}
+
+PLAIN = {"id": "yard-list", "title": "Keep a list", "record": "Document", "summary": "A list, open and then shut.", "start": {"to": "open"},
+         "state": [{"id": "open", "label": "Open", "work": [OWN["state"][0]["work"][0]]}, {"id": "shut", "label": "Shut", "terminal": True}],
+         "edge": [{"id": "shut", "from": "open", "to": "shut", "label": "Shut it"}]}
+GADGET = {"id": "Gadget", "extends": "Page", "owner": ["Space", "Gadget"], "key": "GDG", "label": "Gadget", "plural": "Gadgets",
+          "scheme": "documents", "field": [{"name": "parent", "type": "reference", "target": ["Gadget"], "rel": "parent"}]}
 
 
 @pytest.fixture
@@ -96,10 +105,7 @@ def test_a_locked_state_is_edited_by_nobody(yard):
 
 def test_a_workflow_specification_offers_it_and_says_what_records_would_no_longer_have(yard):
     hub, _, _ = yard
-    bare = {**OWN, "id": "yard-list", "title": "Keep a list", "state": [{"id": "open", "label": "Open", "work": [OWN["state"][0]["work"][0]]},
-                                                                      {"id": "shut", "label": "Shut", "terminal": True}],
-            "start": {"to": "open"}, "edge": [{"id": "shut", "from": "open", "to": "shut", "label": "Shut it"}]}
-    in_force(hub, ("workflow", bare))
+    in_force(hub, ("workflow", PLAIN))
     assert hub.other_workflow_problems("Document", "yard-list") == []
     assert lost(hub, "Document", "dms-document", "yard-list")[:4] == [
         "Nothing in this workflow is marked in force, so no controlled document is ever in force here.",
@@ -114,3 +120,149 @@ def test_a_workflow_specification_offers_it_and_says_what_records_would_no_longe
 def packaged(hub) -> list[str]:
     in_force(hub, ("workflow", {**OWN, "id": "yard-pack", "record": "DocumentPackage"}))
     return hub.other_workflow_problems("DocumentPackage", "yard-pack")
+
+
+def page(hub, path: str, who: str = "sam") -> str:
+    code, _, said = App(hub, dev=False).handle("GET", path, _at(hub, who), b"")
+    assert code == 200, (path, code)
+    return said.decode()
+
+
+def test_its_pages_say_the_workflow_s_words_and_a_list_of_both_breaks_nothing(yard):
+    hub, there, office = yard
+    one = made(hub, there)
+    made(hub, office, "Office rota")
+    hub.engine.complete(M(hub, "sam"), item_for(hub, open_run(hub, "yard-flow", one), "write"), {})
+    shown = page(hub, f"/records/{one}", "amara")
+    assert "Waiting for approval" in shown and "Closed" in shown
+    listed = page(hub, "/records/Document", "amara")
+    assert "Gate rota" in listed and "Office rota" in listed
+    released = page(hub, "/records/Document?f.status=released", "amara")
+    rows = released[released.find("<tbody"):released.find("</tbody>")] if "<tbody" in released else ""
+    assert "Gate rota" not in rows
+
+
+def test_a_type_with_no_states_has_those_of_its_workflow(yard):
+    hub, there, _ = yard
+    in_force(hub, ("type", GADGET), ("workflow", {**PLAIN, "id": "gadget-flow", "record": "Gadget"}),
+             ("type", {**GADGET, "workflow": {"id": "gadget-flow"}}))
+    set_access(hub, "gadget-flow", exits={"shut": ["document-controller"]})
+    rec = hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}})
+    one = ref(rec)
+    rt = hub.type_for(hub.record_type("Gadget"), held(hub, one))
+    assert held(hub, one)["status"] == "open" and rt.states() == ["open", "shut"] and rt.field("status") is None
+    assert hub.at_start(held(hub, one))
+    with pytest.raises(Invalid):
+        hub.update_record(M(hub, "rana"), one, {"status": "released"})
+    assert "Open" in page(hub, f"/records/{one}", "rana")
+    hub.engine.complete(M(hub, "amara"), item_for(hub, open_run(hub, "gadget-flow", one), "write"), {})
+    assert held(hub, one)["status"] == "shut" and hub.marked(held(hub, one), "finished")
+
+
+def test_two_states_of_one_name_in_two_workflows_are_two_states(yard):
+    hub, there, _ = yard
+    other = {**OWN, "id": "dock-flow", "state": [OWN["state"][0], {"id": "waiting", "label": "Waiting for parts", "work": OWN["state"][1]["work"]},
+                                                  OWN["state"][2]]}
+    in_force(hub, ("workflow", other))
+    spec = approve(hub, draft(hub, WORKFLOWS, workflows=follows(Document="dock-flow")))
+    dock = space(hub, "Dock", workflow_specification=spec)
+    set_access(hub, "dock-flow", exits={"send": ["document-author"], "approve": ["document-controller"], "return": ["document-controller"]})
+    mine, theirs = made(hub, there), made(hub, dock, "Dock rota")
+    for wid, one in (("yard-flow", mine), ("dock-flow", theirs)):
+        hub.engine.complete(M(hub, "sam"), item_for(hub, open_run(hub, wid, one), "write"), {})
+    said = {one: hub.type_for(hub.record_type("Document"), held(hub, one)) for one in (mine, theirs)}
+    assert [said[x].state_label("waiting") for x in (mine, theirs)] == ["Waiting for approval", "Waiting for parts"]
+    assert said[mine].is_marked("waiting", "locked") and not said[theirs].is_marked("waiting", "locked")
+    with pytest.raises((Invalid, Denied)):
+        hub.update_record(M(hub, "sam"), mine, {"title": "Another"})
+    hub.update_record(M(hub, "rana"), theirs, {"title": "Another"})
+
+
+def test_a_run_under_way_finishes_on_the_version_it_began_on(yard):
+    hub, there, _ = yard
+    one = made(hub, there)
+    renamed = json.loads(json.dumps(OWN).replace('"waiting"', '"checking"'))
+    in_force(hub, ("workflow", renamed))
+    hub.engine.complete(M(hub, "sam"), item_for(hub, open_run(hub, "yard-flow", one), "write"), {})
+    assert held(hub, one)["status"] == "waiting"
+    hub.engine.decide(M(hub, "amara"), item_for(hub, open_run(hub, "yard-flow", one), "check"), "approve", "")
+    assert held(hub, one)["status"] == "closed"
+    assert held(hub, made(hub, there, "Later rota"))["status"] == "being-done"
+
+
+def agent(hub) -> None:
+    hub._create_member(M(hub, "rana"), {"id": "quill", "kind": "agent", "name": "Quill agent", "sponsor": "sam",
+                                        "roles": ["document-author"],
+                                        "profile": {"model": "standin", "max_risk": "low", "skills": ["yard-writing"]}})
+
+
+def test_made_by_a_person_written_by_an_agent_signed_and_closed_by_an_automation(yard):
+    hub, _, _ = yard
+    write = {"id": "write", "title": "Write it", "kind": "task", "skill": "yard-writing", "fields": [{"name": "said", "type": "text"}]}
+    filed = {**OWN, "id": "filed-flow", "state": [
+        {**OWN["state"][0], "work": [write]}, OWN["state"][1],
+        {"id": "filing", "label": "Being filed", "locked": True,
+         "work": [{"id": "file", "title": "File it", "kind": "wait", "until": "record.title != ''"}]},
+        OWN["state"][2]],
+        "edge": [OWN["edge"][0], {**OWN["edge"][1], "to": "filing"}, OWN["edge"][2],
+                 {"id": "filed", "from": "filing", "to": "closed", "label": "Filed"}]}
+    skill = "---\nid: yard-writing\ntitle: Write a yard note\norganization_rules: false\n---\n\nSay what was written.\n"
+    hub.approve(M(hub, "amara"), "skill", "yard-writing", hub.propose("skill", M(hub, "rana"), skill)["version"])
+    in_force(hub, ("workflow", filed))
+    set_access(hub, "filed-flow", exits={"send": ["document-author"], "approve": ["document-controller"],
+                                         "return": ["document-controller"]})
+    spec = approve(hub, draft(hub, WORKFLOWS, workflows=follows(Document="filed-flow")))
+    where = space(hub, "Filing", workflow_specification=spec)
+    agent(hub)
+    one = made(hub, where)
+    hub.engine.complete(M(hub, "quill"), item_for(hub, open_run(hub, "filed-flow", one), "write"), {"said": "written"})
+    assert held(hub, one)["status"] == "waiting"
+    with pytest.raises((Invalid, Denied)):   # signed by a person, never an agent
+        hub.engine.decide(M(hub, "quill"), item_for(hub, open_run(hub, "filed-flow", one), "check"), "approve", "")
+    hub.engine.decide(M(hub, "amara"), item_for(hub, open_run(hub, "filed-flow", one), "check"), "approve", "")
+    hub.engine.tick()
+    assert held(hub, one)["status"] == "closed"
+    assert [s["meaning"] for s in hub._signatures_of(one, held(hub, one))] == ["I approve this"]
+    with pytest.raises((Invalid, Denied)):
+        hub.update_record(NOVA, one, {"status": "released"})
+
+
+def test_an_agent_does_its_work_and_changes_nothing_where_it_is_locked(yard):
+    hub, there, _ = yard
+    agent(hub)
+    one = made(hub, there)
+    open_work = item_for(hub, open_run(hub, "yard-flow", one), "write")
+    with pytest.raises((Invalid, Denied)):   # "a-person" on the work: no agent's
+        hub.engine.complete(M(hub, "quill"), open_work, {})
+    hub.engine.complete(M(hub, "sam"), open_work, {})
+    with pytest.raises((Invalid, Denied)):
+        hub.update_record(M(hub, "quill"), one, {"title": "Another"})
+    with pytest.raises((Invalid, Denied)):
+        hub.engine.decide(M(hub, "quill"), item_for(hub, open_run(hub, "yard-flow", one), "check"), "approve", "")
+    assert held(hub, one)["status"] == "waiting"
+
+
+def test_a_list_of_them_asks_no_more_for_more_than_one_of_the_shipped_workflow(yard, monkeypatch):
+    hub, there, office = yard
+    monkeypatch.setattr(restrictions, "_TTL", float("inf"))
+
+    def reads() -> int:
+        asked = []
+        page(hub, "/records/Document", "amara")   # what is read once is read
+        with monkeypatch.context() as m:
+            for name in ("find", "find_one", "get", "count"):
+                real = getattr(store.Collection, name)
+                m.setattr(store.Collection, name, (lambda real, name: lambda self, *a, **k: (asked.append((self.name, name)),
+                                                                                             real(self, *a, **k))[1])(real, name))
+            page(hub, "/records/Document", "amara")
+        return len(asked)
+
+    def grows(where) -> int:
+        made(hub, where, f"One {where}")
+        few = reads()
+        for n in range(4):
+            made(hub, where, f"Rota {n} {where}")
+        return reads() - few
+
+    shipped = grows(office)
+    assert grows(there) <= shipped

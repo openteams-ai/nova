@@ -7574,12 +7574,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         is not shown (``sees_draft``). The one place that says so: a record's page, a list, a count and a chart all ask here."""
         if member is None or member.get("kind") == "automation":
             return {}
+        recs = list(recs)
         types: dict[str, schema.RecordType | None] = {}
+        for t in {(rec or {}).get("resourceType") or "" for rec in recs}:
+            types[t] = self.record_type_for_reading(t) if t else None
+        others = [rec for rec in recs if rec and (rt := types[rec.get("resourceType") or ""]) and self._as_followed(rt, rec).states_by]
+        if others:
+            self.prefetch_run_versions(others)   # one question for them all, however many they are
         held = []
         for rec in recs:
             t = (rec or {}).get("resourceType") or ""
-            if t not in types:
-                types[t] = self.record_type_for_reading(t) if t else None
             own = self.as_held(types[t], rec)   # (a record with another workflow's states is being revised by that one's)
             lc = own.lifecycle if own else None
             if lc and lc.get("in_use") and lc.get("revising") and schema.first(rec, lc["path"]) in lc["revising"]:
@@ -13934,10 +13938,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type(wf.record) if wf.record else None
         if rt is None:
             return []
-        if (wf.shape or {}).get("states") and (own := self.type_following(rt, wf)).states_by:
-            rt = own   # its conditions read the states its records would have
+        # where the workflow's states are its own records' (``takes_states``), its conditions read those too; one that runs beside the
+        # record's workflow reads the type's, as ever
+        own = self.type_following(rt, wf) if (wf.shape or {}).get("states") else rt
+        rt, theirs = (own, rt.states()) if own.states_by else (rt, [])
         have = {f["name"] for f in rt.fields} | rt.top_keys()
-        states, sfield = rt.states(), (rt.lifecycle or {}).get("field")
+        states, sfield = list(dict.fromkeys([*rt.states(), *theirs])), (rt.lifecycle or {}).get("field")
         listed = ", ".join(f["name"] for f in rt.fields)
         problems = []
 

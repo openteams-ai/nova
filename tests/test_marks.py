@@ -87,7 +87,9 @@ def test_a_mark_agrees_with_the_type():
     said = " | ".join(lifecycle_fit(_type(transition=[{"from": ["binned"], "to": "new", "label": "Back"}]), wf))
     assert "puts a record aside there" in said
     stop = workflows.parse(_flow(lambda s: s.update(waiting={"id": "waiting", "locked": True, "terminal": True})))
-    assert "'waiting' locked, and it is not one of the type's states" in " | ".join(lifecycle_fit(_type(), stop))
+    own = parse(json.dumps({**WRITTEN, "workflow": {"id": "vendor-flow"}}))   # the one the type names keeps to its states
+    assert "'waiting' locked, and it is not one of the type's states" in " | ".join(lifecycle_fit(own, stop))
+    assert lifecycle_fit(_type(), stop) == []   # another one has its own states, all of them
 
 
 def test_the_shipped_document_workflow_says_what_the_document_s_states_mean(dms):

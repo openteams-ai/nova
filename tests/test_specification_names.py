@@ -46,10 +46,9 @@ def lent(opened):
 
 
 def unposted(hub) -> dict:
-    """The loan with no state for the post, which the workflow the specification gives it needs."""
+    """The loan naming the state for the post itself, which the workflow the specification gives it says."""
     loan = json.loads(hub.record_type("EquipmentLoan").source)
-    loan["field"][2]["choices"].remove("posted")
-    loan["lifecycle"]["abandoned"].pop("posted")
+    loan["lifecycle"]["labels"] = {"posted": "In the post"}
     return loan
 
 
@@ -100,7 +99,8 @@ def test_the_pages_name_it_and_lead_to_it_only_for_who_may_open_it(lent, who, to
 @pytest.mark.parametrize("who, told", [("rana", True), ("amara", False)])
 def test_the_editor_of_a_workflow_names_it_only_for_who_may_open_it(lent, who, told):
     hub, flows = lent
-    stray, app = json.dumps(POSTED).replace('"posted"', '"lent-out"'), App(hub, dev=False)
+    unfit = {**POSTED, "start": {"to": "posted"}, "edge": [*POSTED["edge"], {"id": "again", "from": "posted", "to": "asked"}]}
+    stray, app = json.dumps(unfit), App(hub, dev=False)
     _, _, checked = app.handle("POST", "/api/workflows/check", _at(hub, who, **{"content-type": "application/json"}), json.dumps({"source": stray}).encode())
     app._local.me = M(hub, who)   # with the type it is for, whose problems are listed after its own
     both = app._own_problems([specifications.reason(f"workflow {POST}: ", specifications.Of(flows), " gives it to Equipment loan: no")],

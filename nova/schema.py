@@ -2479,8 +2479,9 @@ def _check_workflow(rt: RecordType, w) -> list[str]:
         except expr.ExprError as exc:
             return [f"workflow.{key}: {exc}"]
         conds[key] = cond
-    if not rt.lifecycle:
-        return ["workflow: a record moved by a workflow has a lifecycle: its state is where the work is"]
+    if not rt.lifecycle and (scope is not None or any(f["path"].split(".")[0] == STATE_KEY for f in rt.fields)):
+        return [f"workflow: a type with no lifecycle has the states of the one workflow it names, kept under {STATE_KEY!r}: give it "
+                f"a lifecycle, or leave out from and a field of that name"]
     rt.workflow = {"id": w["id"], "when": conds.get("when"), **({"again": conds["again"]} if "again" in conds else {}),
                    **({"from": scope} if scope is not None else {}), **({"owner": True} if w.get("owner") else {})}
     return []
