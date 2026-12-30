@@ -184,6 +184,11 @@ class PanelMixin:
         return self.topmost_readable(member, [t for t, rt in {**self.types_found_in_setup(), **({views: self.record_type(views)} if views else {})}.items()
                                               if not rt.abstract and t != type_of(setup_flow.KIND)])   # (its own workflow is one, linked on its page)
 
+    def topmost_readable(self, member: dict, types) -> list[str]:
+        """Those of ``types`` that the member may read, but for one that stands under another of them, by the name of their records."""
+        mine = {t: self.record_type(t) for t in types if self.may_read(member, t)}
+        return sorted((t for t, rt in mine.items() if not any(a in mine for a in rt.ancestors)), key=lambda t: natural_key(mine[t].plural))
+
     def kept_in_any_space(self) -> frozenset[str]:
         return self._worked_out(("kept in any space",), lambda: frozenset(k for s in self.space_types() for k in self.outline_kinds(s)))
 
