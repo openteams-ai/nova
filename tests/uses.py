@@ -18,12 +18,13 @@ history, with those the record was made from), by what they say and not how they
 
 A changed file no test read is said by name to some tests: those run. One that nobody reads or names runs every test, unless it is
 only words or pictures (``QUIET``). It can miss something (what a process of its own did, what a cache outside a test kept), so it
-is for trying a change, and never decides a merge: the full run does."""
+is for trying a change, and never decides a merge: ``--critical`` does."""
 
 from __future__ import annotations
 
 import ast
 import contextlib
+import fnmatch
 import functools
 import gzip
 import hashlib
@@ -513,6 +514,25 @@ def base_of(ref: str | None) -> str | None:
         if got := _git("merge-base", "HEAD", r):
             return got.strip()
     return None
+
+
+def critical(ref: str | None) -> tuple[set[str], str]:
+    """The test files ``pytest --critical`` runs, and the line that says how many of each: those tests/critical.txt names (one a
+    line, ``#`` headings between), and those this branch added or changed since ``base_of(ref)``. ValueError names a line with no
+    such file, or a file named twice."""
+    lines = (ROOT / "tests" / "critical.txt").read_text(encoding="utf-8").splitlines()
+    named = [x.strip() for x in lines if x.strip() and not x.startswith("#")]
+    if missing := [f for f in named if not (ROOT / f).is_file()]:
+        raise ValueError(f"tests/critical.txt names files that are not there: {', '.join(missing)}")
+    if twice := sorted({f for f in named if named.count(f) > 1}):
+        raise ValueError(f"tests/critical.txt names a file twice: {', '.join(twice)}")
+    said = f"--critical: {len(named)} test files of tests/critical.txt"
+    if (base := base_of(ref)) is None:
+        return set(named), f"{said}, alone: with no git history, what the branch changed isn't known"
+    names = (_git("diff", "--name-only", "--no-renames", base, "--", "tests") or "").splitlines()
+    names += (_git("ls-files", "-o", "--exclude-standard", "--", "tests") or "").splitlines()
+    new = {f for f in names if fnmatch.fnmatch(Path(f).name, "test_*.py") and (ROOT / f).is_file()} - set(named)
+    return set(named) | new, f"{said} and {len(new)} more that the branch added or changed"
 
 
 def changes(base: str | None, recorded: dict) -> dict:

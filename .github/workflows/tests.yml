@@ -1,10 +1,12 @@
-# Nova's tests. A pull request runs the unit tests, which need no server: they run on a stand-in for MongoDB in memory
-# (tests/standin). A push to main runs every test, the unit tests too, on a real MongoDB, with the browser, Collabora, helm
-# and docker that the integration tests need. A manual run is every test as well, so a branch can have them before it is merged:
+# Nova's tests. A pull request and a push to main run `pytest --critical --integration`: the files of tests/critical.txt and
+# the test files the change added or changed (on a push, since the commit before it). Every night, and on a manual run,
+# every test runs. Both kinds each time, the unit tests too, on a real MongoDB, with the browser, Collabora, helm and docker
+# that the integration tests need. So a branch can have every test before it is merged:
 #   gh workflow run tests.yml --repo openteams-ai/nova --ref <branch>
+# A night that does not pass opens an issue labelled "nightly", or comments on the open one; a night that passes closes it.
 # MongoDB must be a replica set (transactions, GridFS), which a service container cannot be (it takes no --replSet), so each
 # job starts one with scripts/test-mongo.sh.
-# The suite is cut into SHARDS_PER_JOB * the matrix's jobs shards (tests/conftest.py, NOVA_SHARD=i/n); a job runs its
+# The tests are cut into SHARDS_PER_JOB * the matrix's jobs shards (tests/conftest.py, NOVA_SHARD=i/n); a job runs its
 # shards at once against its own MongoDB. No secrets are used: agents in the tests run on a scripted stand-in model.
 name: tests
 
@@ -14,6 +16,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 5 * * *"   # every night, UTC: every test
   # A manual run can also measure which lines the suite reaches:
   #   gh workflow run tests.yml --repo openteams-ai/nova --ref <branch> -f coverage=true
   # Each job then keeps its shards' data files as the artifact coverage-<job>; download them all into one folder and
@@ -32,11 +36,11 @@ on:
         type: boolean
         default: false
 
-# A newer push to the same pull request makes a run still going on it pointless. On main a run goes to its end: only there
-# does every test run, and pushes that come faster than a run ends would leave main without one.
+# A newer push to the same pull request makes a run still going on it pointless. Every other run has a group of its own: each
+# push to main runs the tests it changed, and a push must not cancel the night.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -52,13 +56,17 @@ jobs:
       # the shards run pytest -x and the first failing shard stops its siblings); coverage=true always runs everything.
       fail-fast: ${{ inputs.fast == true && !inputs.coverage }}
       matrix:
-        job: [0, 1, 2, 3, 4, 5, 6, 7]
+        job: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[0, 1, 2, 3, 4, 5, 6, 7]' || '[0, 1, 2, 3]') }}
     env:
-      JOBS: 8              # the matrix's size
+      JOBS: ${{ strategy.job-total }}
       SHARDS_PER_JOB: 4    # a runner has 4 cores
-      EVERY: ${{ github.event_name != 'pull_request' }}   # every test, or on a pull request the unit tests
+      EVERY: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}   # every test, or the critical ones
+      BEFORE: ${{ github.event.before }}   # on a push to main, the commit before it
     steps:
+      # --critical compares with where the branch left main, which needs the history
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -77,7 +85,6 @@ jobs:
 
       # scripts/test-mongo.sh uses .venv/bin/python (pymongo) to see the replica set is primary
       - name: Start MongoDB
-        if: env.EVERY == 'true'
         env:
           NOVA_TEST_MONGO_TMPFS: "1"          # the data is thrown away: keep it in memory
           NOVA_TEST_MONGO_CACHE_GB: "1"
@@ -95,7 +102,6 @@ jobs:
       # Playwright is pinned, and with it the headless-shell build it installs (1.66.0 -> Chrome Headless Shell
       # 160.0.8195.19, chromium-headless-shell revision 1259): a new Chrome is taken by changing the two lines here.
       - name: Headless Chrome
-        if: env.EVERY == 'true'
         run: |
           npx --yes playwright@1.66.0 install chromium-headless-shell
           exe="$HOME/.cache/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-linux64/chrome-headless-shell"
@@ -106,7 +112,6 @@ jobs:
       # makes. It reaches the runner on docker's bridge, where the test's WOPI endpoint is served. With NOVA_TEST_COLLABORA
       # set, a Collabora that does not answer fails those tests instead of skipping them.
       - name: Collabora
-        if: env.EVERY == 'true'
         env:
           # Google's mirror of Docker Hub, as for MongoDB above: an anonymous pull from Docker Hub is rate limited
           NOVA_TEST_COLLABORA_IMAGE: mirror.gcr.io/collabora/code:26.04.7.1.1
@@ -115,11 +120,11 @@ jobs:
           echo "NOVA_TEST_COLLABORA=http://127.0.0.1:19981" >> "$GITHUB_ENV"
           echo "NOVA_TEST_BRIDGE=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')" >> "$GITHUB_ENV"
 
-      - name: Run every test
+      - name: Run to the end
         if: ${{ !(inputs.fast == true) || inputs.coverage }}
         run: echo "NOVA_TEST_ALL=1" >> "$GITHUB_ENV"
 
-      # Only a manual run with coverage=true comes here: on a pull request or a push inputs.coverage is empty and
+      # Only a manual run with coverage=true comes here: on any other run inputs.coverage is empty and
       # NOVA_CI_COVERAGE is never set, so scripts/ci-shards.sh runs pytest as it always did.
       - name: Coverage
         if: inputs.coverage
@@ -130,8 +135,15 @@ jobs:
       - name: Test
         run: |
           . .venv/bin/activate
-          both=""; [ "$EVERY" = true ] && both=--integration
-          scripts/ci-shards.sh "${{ matrix.job }}" "$JOBS" "$SHARDS_PER_JOB" "$RUNNER_TEMP/logs" $both
+          chosen=""
+          if [ "$EVERY" != true ]; then
+            chosen=--critical
+            # a push to main: "changed" is since the commit before it. All zeros, or a commit this clone lacks: the critical ones alone
+            if [ "$GITHUB_EVENT_NAME" = push ] && git rev-parse --verify --quiet "$BEFORE^{commit}" >/dev/null; then
+              chosen="--critical --since $BEFORE"
+            fi
+          fi
+          scripts/ci-shards.sh "${{ matrix.job }}" "$JOBS" "$SHARDS_PER_JOB" "$RUNNER_TEMP/logs" --integration $chosen
 
       - name: Summary
         if: always()
@@ -154,3 +166,48 @@ jobs:
           name: coverage-${{ matrix.job }}
           path: ${{ runner.temp }}/logs/coverage/cov.*
           retention-days: 5
+
+  # What the night found is told in one issue: opened, or commented on while it is open, and closed by the next night that passes.
+  # It names the failed tests, from the logs the jobs kept, and nothing else of what they printed.
+  nightly:
+    needs: tests
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v4
+        if: needs.tests.result != 'success'
+        continue-on-error: true   # a job that died before it kept a log is still reported
+        with:
+          pattern: logs-*
+          path: logs
+          merge-multiple: true
+
+      - name: Tell it in an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.tests.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --label nightly --state open --json number,title --jq '[.[] | select(.title == "Nightly tests failed")][0].number // empty')
+          if [ "$RESULT" = success ]; then
+            [ -z "$open" ] || gh issue close "$open" --comment "The nightly run passes again at $GITHUB_SHA: $RUN"
+            exit 0
+          fi
+          {
+            echo "The nightly run did not pass at $GITHUB_SHA: $RUN"
+            echo
+            echo '```'
+            # the test's name alone: what follows it on the line is log text
+            cat logs/shard-*.log 2>/dev/null | sed -nE 's/^((FAILED|ERROR) [^ []+).*/\1/p' | sort -u | head -n 100
+            echo '```'
+          } > body.md
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file body.md
+          else
+            gh label create nightly --description "The nightly test run" --force
+            gh issue create --title "Nightly tests failed" --label nightly --body-file body.md
+          fi

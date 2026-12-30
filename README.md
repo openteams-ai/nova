@@ -89,8 +89,8 @@ still undelivered past its channel's deadline (`outbox.<channel>` under `"organi
 
 Tests: `pip install -e '.[dev]' && python -m pytest -q tests/test_web.py` runs the unit tests of a file, which need no server;
 `scripts/test-parallel.sh` runs them all. The integration tests also need MongoDB (`scripts/test-mongo.sh` starts it in
-Docker) and run with `--integration`. GitHub Actions runs the unit tests on every pull request and every test on every push to
-main.
+Docker) and run with `--integration`. GitHub Actions runs the critical tests and those a change added or
+changed (`--critical --integration`) on every pull request and push to main, and every test each night.
 
 ## Customizing
 

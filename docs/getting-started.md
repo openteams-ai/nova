@@ -191,8 +191,9 @@ python -m pytest -q --integration tests/test_web.py   # the file's integration t
 ```
 
 The unit tests run on a stand-in for MongoDB in memory. The integration tests need more: a real MongoDB, a browser, Collabora,
-docker or helm. GitHub Actions (`.github/workflows/tests.yml`) runs the unit tests on every pull request and every test on
-every push to main, so locally you run only the tests a change touches, its integration tests among them.
+docker or helm. Before a merge, `pytest --critical
+--integration` runs the files of `tests/critical.txt` and the test files your branch added or changed, as GitHub Actions
+(`.github/workflows/tests.yml`) does on every pull request and push to main; every test runs there each night.
 `scripts/test-parallel.sh` runs the tests in shards and keeps the hubs it builds in `~/.cache/nova/test-hubs`, so the next run
 starts from them; a change to the code, a pack or the test that builds a hub (or a new day) builds that hub again, and
 `NOVA_SNAPSHOTS_FRESH=1` builds every hub anew.

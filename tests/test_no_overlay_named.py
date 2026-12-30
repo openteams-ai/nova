@@ -17,8 +17,9 @@ OF_THE_MODULE = ("test_sbir*.py", "sbir_people.py", "builders/sbir*.py", "packs/
 # marketing material that a test of the video pipeline loads (marketing/videos/fixtures/).
 ALLOWED_TEXT = ("openteams-ai/nova", "invented-sbir-template")
 
-# Allowed files: the two that list the words no core or module file may say (this one and the guard of nova/ and modules/).
-ALLOWED_FILES = ("test_no_overlay_named.py", "test_core_is_generic.py")
+# Allowed files: the two that list the words no core or module file may say (this one and the guard of nova/ and modules/),
+# and the list of the tests that run before a merge, which names test files by their own names.
+ALLOWED_FILES = ("test_no_overlay_named.py", "test_core_is_generic.py", "critical.txt")
 
 
 def _files(patterns) -> set:

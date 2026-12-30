@@ -106,6 +106,7 @@ def _script(tmp_path, script, *args) -> list[str]:
     (["1", "--integration"], True, "-m pytest -q -p no:cacheprovider --integration"),   # every test: to the end, too
     (["1", "tests/test_a.py"], False, "-m pytest -q -p no:cacheprovider -x tests/test_a.py"),
     (["--integration", "tests/test_a.py"], True, "-m pytest -q -p no:cacheprovider -x --integration tests/test_a.py"),
+    (["1", "--critical", "--integration"], True, "-m pytest -q -p no:cacheprovider --critical --integration"),   # before a merge: to the end
 ])
 def test_the_script_that_runs_them_in_parts_starts_mongodb_only_for_integration_tests(tmp_path, given, mongo, pytest_is_given):
     said = _script(tmp_path, "scripts/test-parallel.sh", *given)
@@ -114,13 +115,14 @@ def test_the_script_that_runs_them_in_parts_starts_mongodb_only_for_integration_
     assert {line for line in said if line != "MongoDB"} == {f"{where}|{pytest_is_given}"}
 
 
-@pytest.mark.parametrize("given", [[], ["--integration"]])
+@pytest.mark.parametrize("given", [[], ["--integration"], ["--integration", "--critical", "--since", "HEAD"]])
 def test_a_job_on_github_runs_the_kind_it_is_told_to(tmp_path, given):
     said = _script(tmp_path, "scripts/ci-shards.sh", "0", "1", "2", str(tmp_path / "logs"), *given)
     assert said == [f"none|{' '.join(['-m pytest -q -rfE -p no:cacheprovider -x', *given, 'tests'])}"] * 2
 
 
-def test_github_runs_every_test_but_on_a_pull_request():
+def test_github_runs_the_critical_tests_of_a_change_and_every_test_each_night():
     said = (conftest._ROOT / ".github/workflows/tests.yml").read_text()
-    assert "EVERY: ${{ github.event_name != 'pull_request' }}" in said
-    assert 'both=""; [ "$EVERY" = true ] && both=--integration\n' in said and said.count('"$RUNNER_TEMP/logs" $both\n') == 1
+    assert "EVERY: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}" in said
+    assert 'cron: "17 5 * * *"' in said and 'chosen="--critical --since $BEFORE"' in said and "fetch-depth: 0" in said
+    assert said.count('"$RUNNER_TEMP/logs" --integration $chosen\n') == 1

@@ -1277,18 +1277,28 @@ def follow_up_run(hub, run):
 _LEFT_OUT = pytest.StashKey()   # how many integration tests this run left out
 _CHOICE = pytest.StashKey()     # the tests --changed chooses (uses.Choice)
 _SAID = pytest.StashKey()       # what it says of them
+_CRITICAL = pytest.StashKey()   # the test files --critical runs
 
 
 def pytest_configure(config):
     if not config.getoption("--integration", True):
         _stand_in()
-    if USES and (config.getoption("-k") or config.getoption("-m") or any("::" in a or a.endswith(".py") for a in config.args)):
+    if USES and (config.getoption("-k") or config.getoption("-m") or config.getoption("--critical", False)
+                 or any("::" in a or a.endswith(".py") for a in config.args)):
         raise pytest.UsageError("a record is of every test there is: --record goes without the names of files or tests, -k and -m")
     if config.getoption("--changed", False):
         try:
             config.stash[_CHOICE] = uses.choice(config.getoption("--since"))
         except ValueError as exc:
             raise pytest.UsageError(str(exc)) from None
+    if config.getoption("--critical", False):
+        if config.getoption("--changed", False):
+            raise pytest.UsageError("--critical and --changed each choose what runs: give one of them")
+        try:
+            config.stash[_CRITICAL], said = uses.critical(config.getoption("--since"))
+        except ValueError as exc:
+            raise pytest.UsageError(str(exc)) from None
+        config.stash[_SAID] = [said]
 
 
 @pytest.hookimpl(wrapper=True)
@@ -1334,7 +1344,9 @@ def pytest_addoption(parser):
                      help="run the integration tests too (marked `integration`); without it only the unit tests run")
     parser.addoption("--changed", action="store_true",
                      help="run only the tests that use what this branch changed since it left main (tests/uses.py); never decides a merge")
-    parser.addoption("--since", metavar="COMMIT", help="with --changed: what differs from COMMIT instead")
+    parser.addoption("--critical", action="store_true",
+                     help="run the files of tests/critical.txt and those this branch added or changed: what runs before a merge")
+    parser.addoption("--since", metavar="COMMIT", help="with --changed or --critical: what differs from COMMIT instead")
     parser.addoption("--record", action="store_true", help="record which test uses which code, for --changed (or NOVA_TEST_RECORD=1)")
 
 
@@ -1405,8 +1417,8 @@ def _shard() -> tuple[int, int] | None:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection(session):
-    shard, choice = _shard(), session.config.stash.get(_CHOICE, None)
-    if not (shard or choice):
+    shard, choice, critical = _shard(), session.config.stash.get(_CHOICE, None), session.config.stash.get(_CRITICAL, None)
+    if not (shard or choice or critical):
         return
     with USES.aside() if USES else contextlib.nullcontext():
         files = _files_asked(session.config.args)
@@ -1415,6 +1427,8 @@ def pytest_collection(session):
     a_file = next(iter(files))
     if choice:   # only the files with a test to run are loaded, and divided
         files = {str(uses.ROOT / f): n for f, n in choice.of_files({os.path.relpath(f, uses.ROOT): n for f, n in files.items()}).items()}
+    if critical:
+        files = {f: n for f, n in files.items() if os.path.relpath(f, uses.ROOT) in critical}
     if shard:
         kind = "integration" if session.config.option.markexpr == "integration" else "unit"
         weights = files if choice else _times(files, kind, _measured())   # (of a choice only some tests of a file run: they are counted)
@@ -1436,6 +1450,10 @@ def pytest_collection_modifyitems(config, items):
         config.stash[_SAID] = choice.said(len(chosen), max(len(items), len(choice.record.tests)))
         config.hook.pytest_deselected(items=[t for t in items if not choice.takes(t.nodeid)])
         items[:] = chosen
+    if (critical := config.stash.get(_CRITICAL, None)) is not None:
+        other = [t for t in items if os.path.relpath(t.path, uses.ROOT) not in critical]
+        config.hook.pytest_deselected(items=other)
+        items[:] = [t for t in items if os.path.relpath(t.path, uses.ROOT) in critical]
     if not (shard := _shard()):
         return
     if _PIECES:

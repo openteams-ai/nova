@@ -404,8 +404,13 @@ If you change one of these, add or update a test in `tests/test_rules.py` that s
 
 There are two kinds of test. **Unit tests** are what plain `pytest` runs: they need no server, for they run on a stand-in for
 MongoDB in memory (`tests/standin`). **Integration tests** are marked `@pytest.mark.integration`; `pytest --integration` runs
-both kinds, all on a real MongoDB. GitHub Actions (`.github/workflows/tests.yml`) runs the unit tests on every pull request and
-every test on every push to main.
+both kinds, all on a real MongoDB.
+
+Which run when: while building, your own tests. Before a merge, `pytest --critical --integration`: the files of
+`tests/critical.txt` (who may see or do what; approvals, signatures and the track; stored data, upgrades and modules) and
+the test files your branch added or changed. GitHub Actions (`.github/workflows/tests.yml`) runs that on every pull
+request and push to main, and every test every night. A failure of the night is mended first the next morning, before
+anything new is merged; the run puts it in an issue labelled `nightly`.
 
 A new test is a unit test unless what it does needs a real server's own behaviour (locks between processes, index builds, a
 subprocess that opens the database), a browser, Collabora, docker or helm. Then mark it, with what it needs in a comment beside the
@@ -413,9 +418,8 @@ mark. An unmarked test that starts a browser, docker or helm is refused, and the
 for something it doesn't know is refused too, for it answers as MongoDB does or not at all: teach it that, and add the case to
 `tests/test_standin_same_answers.py`, which compares both. A mark is never the answer to a test that merely fails.
 
-While building you run only the tests your change touches (`-k`, or the one file). A pull request doesn't run integration tests,
-so run those your change touches yourself, with `--integration`, before you ask for the merge. All of them at once, before a
-merge: `gh workflow run tests.yml --ref <branch>`.
+While building you run only the tests your change touches (`-k`, or the one file). For every test before a merge:
+`gh workflow run tests.yml --ref <branch>`.
 `scripts/test-parallel.sh` takes the same arguments as pytest and runs the tests in shards. It keeps the hubs the tests start
 from in `${XDG_CACHE_HOME:-$HOME/.cache}/nova/test-hubs` between runs (files older than two days are removed; a file's name carries a fingerprint of the code, packs, helpers and defining test
 file, and of today's date, so a changed hub is built again); `NOVA_SNAPSHOTS_FRESH=1` builds them all anew for that run.
@@ -423,14 +427,14 @@ CI always builds fresh.
 While building or fixing, run targeted tests: the files or `-k` your change touches, plus the tests that list the
 overlay's or a module's parts exactly (expected actions and skills, sidebar views, the access table, the definitions
 layout). A targeted run (`scripts/test-parallel.sh tests/test_x.py`) stops at the first failure: pytest `-x`, and the
-first failing shard stops the others. A full run (the local suite with no files named, or CI) runs to the end and lists every failure, so all of them get fixed in one pass. `NOVA_TEST_ALL=1` makes a targeted run go to
+first failing shard stops the others. A full run (no files named, with or without `--critical`, or CI) runs to the end and lists every failure, so all of them get fixed in one pass. `NOVA_TEST_ALL=1` makes a targeted run go to
 the end too; `NOVA_TEST_FAST=1` (locally) or `gh workflow run tests.yml --ref <branch> -f fast=true` (CI) makes a full
 run stop at the first failure. `-f coverage=true` always runs everything.
 
 `.venv/bin/python -m pytest --changed` runs the tests that use what your branch changed since it left main, and no others: by
 function, as the last recorded full run saw them (`pytest --integration --record`, kept in `~/.cache/nova/test-uses` for every
 worktree; `tests/uses.py`). It says which changed file chose how many. `--since <commit>` compares with another commit. It is
-for trying a change while you build. It can miss a test, so it never decides a merge: the unit tests on the pull request do.
+for trying a change while you build. It can miss a test, so it never decides a merge: `--critical --integration` does.
 
 Before committing, `pre-commit run` (or `pre-commit install` once, so every commit runs it): the checks in
 `.pre-commit-config.yaml` (file hygiene, JSON/YAML/TOML that parses, no private keys, ruff for syntax errors). CI runs
@@ -442,6 +446,7 @@ scripts/test-parallel.sh     # every unit test, in one shard per core; runs queu
 scripts/test-mongo.sh        # for integration tests: a one-node MongoDB replica set on 127.0.0.1:27118; every test gets its own database
 .venv/bin/python -m pytest -q --integration tests/test_x.py   # both kinds, on that MongoDB
 scripts/test-parallel.sh --integration   # every test, in shards, on a shared test MongoDB it starts itself (nova-test-mongo-shared, kept running)
+scripts/test-parallel.sh --critical --integration   # what runs before a merge
 python3 -m nova.cli --state /tmp/ph init --overlay openteams --owner Check --force && \
   python3 -m nova.cli --state /tmp/ph agents run --once && \
   python3 -m nova.cli --state /tmp/ph verify

@@ -18,7 +18,7 @@
 # hub built from other code or on another day is not used: it is built again beside the old one. Runs at the same time
 # may share the directory (each file is behind a lock).
 # NOVA_SNAPSHOTS_FRESH=1: build every hub anew in a directory of this run's own, deleted when it ends (as CI does).
-# A full run (no pytest arguments, or only --integration) goes to the end: no -x, every shard finishes, every FAILED/ERROR
+# A full run (no pytest arguments, or only --integration and --critical, the run before a merge) goes to the end: no -x, every shard finishes, every FAILED/ERROR
 # line is listed, and the exit code is 1 if any shard failed.
 # A targeted run (pytest arguments, e.g. a test file or -k) stops at the first failure: each shard runs pytest with -x, and as
 # soon as any shard fails (an exit code other than 0 or 5) the other shards of this run, and their child processes, are
@@ -27,9 +27,9 @@
 # NOVA_TEST_ALL=1 (or true): a targeted run also goes to the end, without -x.
 # NOVA_TEST_FAST=1 (or true): a full run stops at the first failure, as a targeted run does.
 set -u
-# both kinds of test, and a full run: nothing is given but a shard count and --integration
+# both kinds of test, and a full run: nothing is given but a shard count, --integration and --critical
 both=""; full=1
-for a in "$@"; do case $a in --integration) both=1 ;; auto|[0-9]|[0-9][0-9]) ;; *) full="" ;; esac; done
+for a in "$@"; do case $a in --integration) both=1 ;; --critical) ;; auto|[0-9]|[0-9][0-9]) ;; *) full="" ;; esac; done
 # run to the end: a full run unless NOVA_TEST_FAST=1 (or true); a targeted run only with NOVA_TEST_ALL=1 (or true). 0,
 # empty or anything else changes nothing.
 all=""; [ -n "$full" ] && all=1
