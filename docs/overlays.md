@@ -464,15 +464,11 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   may name a scheme too, and then only that scheme's View and Edit lists apply to the field. A step's `context` of
   `record:<scheme>` and a restriction's classes name schemes the same way. A module declares the schemes its types need and
   leaves their lists to the overlay.
-- **A type's own lists.** A type that shares a scheme with others can be given a copy of it in the browser: **Give this type its
-  own access**, on its Access tab (core 1.150). One policy owner proposes it and another approves it. The copy starts as the lists
-  stand, so nobody gains or loses anything; after that a change to either changes only its own. The type's kinds go with it unless
-  they name a scheme themselves. A step of a workflow about the type that names the shared scheme goes on reading the type's
-  records, and whoever does it needs View on both until the step names the new one. A step of any other workflow is no longer given
-  them, and the proposal names those workflows. A restriction that names the shared scheme goes on withholding the type's records.
-  A change that would break a workflow is refused when it is proposed. A type a module or the overlay brought can have its own
-  lists too. An upgrade that says something else of the type leaves them in force and proposes its own text, which names the
-  shared scheme: approving that puts the type back under the shared lists, and the proposal says so.
+- **Standard holds what the lists say of record types** (core 1.286). When the organization begins, Nova writes the permission specification
+  Standard ([spaces.md](spaces.md)) with a line for each scheme's lists and the types that name it, and from then on the lines have lists of
+  their own, which policy owners change on its page. `access.schemes` still counts: a type that is new gets a line with its scheme's groups;
+  an upgrade that changes a scheme's lists changes the lines made from it that the organization has not changed, and says which it left; and
+  a field with a scheme of its own goes by the scheme's lists. Changing a type's `scheme` changes no access to its records.
 - **Workflows.** A workflow's **Start** list says who may start it by hand, and each **exit** (an edge out of a state) may have
   a list of its own: `access.workflows.<workflow id>.start` and `.exits.<edge id>`. An exit with no list of its own uses the
   Move list of the type the workflow is about. The lists are kept in the overlay's `access`, not on the edge, so an overlay can
@@ -490,12 +486,12 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   drafts only; a `people_only` group is never an agent's, and an `agents_only` group is never a person's). A list can give an action to a group; these can take it away from
   one person. Wherever one of them says `roles` (`only_by`, `change_by`, `edit_by`, `change_kind_by`, a signature, a view,
   a scope's `override` and `roles`), it names groups, by the group's id.
-- **Changing it.** A change to a scheme's lists, a workflow's lists or the organization's lists is proposed and approved
+- **Changing it.** A change to Standard, to the lists of a scheme that fields are kept in, to a workflow's lists or the organization's lists is proposed and approved
   by a second policy owner (or the organization's owner alone, with a reason, marked on the track), as every change to how the organization works is. A change to who is in a group is made by a
   member admin; putting someone into a group on the policy owner or member admin list still waits for a second
-  policy owner, and so does putting an agent or a service into a group on a restricted scheme's lists. Types' and workflows' own Access tabs, and the groups, propose these; they do not
+  policy owner, and so does putting an agent or a service into a group on a restricted scheme's lists. Standard's page, workflows' Access tabs and the groups propose these; they do not
   change them on the spot.
-- **Reading it.** Each type's page has an Access tab (its scheme's lists), each workflow's page has one (Start and each
+- **Reading it.** Each type's page has an Access tab (what each permission specification says of it), each workflow's page has one (Start and each
   exit), the people page shows each person's groups, and `/settings/access` shows who may do what, by person and by group.
 - **Warnings.** An action nobody may take (a Delete list that names no group, a workflow nobody may start, an exit nobody
   may take) is warned about in plain words (`warning: access: ...` when Nova starts, and with a workflow's change when it is proposed), and so is a Limit
@@ -863,7 +859,8 @@ itself (core 1.243):
 ```
 
 - It counts only when the module is installed by itself. The module's page lists the groups and the lists before the install, and what is
-  installed is the organization's own: it changes on the Access tabs, and no later version of the module changes it.
+  installed is the organization's own: record types' access changes in Standard and workflows' on their Access tabs, and no later version of
+  the module changes it.
 - A scheme or a workflow the organization has lists for keeps them. A group that is made with the module is added to those of them that
   name somebody already.
 - A module that is installed to take a record type over from another one ([below](#a-module-gives-one-of-its-types-to-another-module-hand_over-in-modulejson))

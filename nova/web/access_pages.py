@@ -248,39 +248,46 @@ class AccessPages:
         hub, me = self.hub, req["me"]
         self._require_review(me)
         rt = hub.record_types().get(did)
-        if rt is None or not rt.data_class:
+        written = permission_lines.written(hub)
+        if rt is None or not (rt.data_class or written):
             raise NotFound(f"there is no record type {did!r}")
         sid = rt.data_class
-        name = hub._class_label(sid)
+        crumbs = [("/define/types", "Record types"), (f"/define/types/{did}", rt.label), (None, "Access")]
+        tabs = self.access_tabs(req, f"/define/types/{did}", "access", "Definition")
         if sid == permission_lines.SCHEME:
-            return self.layout(req, f"{rt.label}: access", self.access_tabs(req, f"/define/types/{did}", "access", "Definition")
-                               + f"<p>{e(permission_lines.WHO_WRITES)}. That is not changed here.</p>",
-                               crumbs=[("/define/types", "Record types"), (f"/define/types/{did}", rt.label), (None, "Access")])
-        lists = {**hub.scheme_lists(sid), **{a: _many(kept.get(a)) for a in LISTS if a in (kept or {})}}
-        owner = self._owner(me)
-        sharing = [hub.record_types()[t].label for t in hub.types_of_scheme(sid) if t != did]
-        intro = [f'<p>Who may do what with <b>{e(rt.label)}</b> records. The lists are groups of people, and they belong to '
-                 f'the scheme <b>{e(name)}</b>.']
-        if sharing:
-            intro.append(f" The same lists decide the records of {e(', '.join(sharing))}, so a change here changes them too.")
-        intro.append(f' They are what the permission specification <a href="/records/{permission_lines.STANDARD}">Standard</a> says: '
-                     f'a change made here is made there too. They hold {self._where_standard_holds()}.</p>')
-        blocks = [self._list_block(a, ACTION_LABELS[a], HELP[a], lists[a], owner,
-                                   warn=hub.list_warning(rt.label, a, lists[a])) for a in ACTIONS] + [self._limit_block([did], lists["limit"], owner)]
-        if owner:
-            body = (f'<form method="post" action="/define/types/{e(did)}/access" class="card stack access-form">'
-                    f'{"".join(blocks)}{NOTE}<div class="filters"><button class="primary">Propose this change</button></div>'
-                    f'<p class="muted">A change is proposed by one policy owner and put in force when {another(self.hub.ask_rule(RULES)[0])} approves it.</p>'
-                    f'</form>')
+            return self.layout(req, f"{rt.label}: access", tabs + f"<p>{e(permission_lines.WHO_WRITES)}. That is not changed here.</p>", crumbs=crumbs)
+        waiting = self._waiting(req, "own_access", did) + self._waiting(req, "access", f"scheme:{sid}") if sid else ""
+        fields = hub.fields_of_scheme(sid) if written and sid else []
+        if written:
+            said = (f'<p>Who may do what with <b>{e(rt.label)}</b> records is said in permission specifications, one for each space. '
+                    f'It is changed there.</p>') + self._by_specification(rt)
+            about = (f'<h2>Fields with fewer readers</h2><p>These lists are about these fields only: {e(", ".join(fields))}. '
+                     f'They change nothing about who may do what with records.</p>') if fields else ""
         else:
-            body = (f'<div class="card stack">{"".join(blocks)}</div>'
-                    f'<p class="muted">A policy owner proposes changes here; {another(self.hub.ask_rule(RULES)[0])} approves them. You may read what is in force.</p>')
-        page = (self._flash(error, done, req) + self.access_tabs(req, f"/define/types/{did}", "access", "Definition") + "".join(intro)
-                + (self._own_access_card(did) if sharing and owner else "")
-                + self._waiting(req, "own_access", did) + self._waiting(req, "access", f"scheme:{sid}") + body
-                + self._last_change(f"scheme:{sid}") + self._by_the_others(me, rt))
-        return self.layout(req, f"{rt.label}: access", page, crumbs=[("/define/types", "Record types"), (f"/define/types/{did}", rt.label),
-                                                                     (None, "Access")])
+            sharing = [hub.record_types()[t].label for t in hub.types_of_scheme(sid) if t != did]
+            said = (f'<p>Who may do what with <b>{e(rt.label)}</b> records. The lists are groups of people, and they belong to '
+                    f'the scheme <b>{e(hub._class_label(sid))}</b>.'
+                    + (f" The same lists decide the records of {e(', '.join(sharing))}, so a change here changes them too." if sharing else "")
+                    + f' They are what the permission specification <a href="/records/{permission_lines.STANDARD}">Standard</a> says: '
+                      f'a change made here is made there too. They hold {self._where_standard_holds()}.</p>'
+                    + (self._own_access_card(did) if sharing and self._owner(me) else ""))
+            about = ""
+        form = ""
+        if not written or fields:
+            lists = {**hub.scheme_lists(sid), **{a: _many(kept.get(a)) for a in LISTS if a in (kept or {})}}
+            owner = self._owner(me)
+            blocks = [self._list_block(a, ACTION_LABELS[a], HELP[a], lists[a], owner,
+                                       warn=hub.list_warning(rt.label, a, lists[a])) for a in ACTIONS] + [self._limit_block([did], lists["limit"], owner)]
+            if owner:
+                form = (f'<form method="post" action="/define/types/{e(did)}/access" class="card stack access-form">'
+                        f'{"".join(blocks)}{NOTE}<div class="filters"><button class="primary">Propose this change</button></div>'
+                        f'<p class="muted">A change is proposed by one policy owner and put in force when {another(self.hub.ask_rule(RULES)[0])} approves it.</p>'
+                        f'</form>')
+            else:
+                form = (f'<div class="card stack">{"".join(blocks)}</div>'
+                        f'<p class="muted">A policy owner proposes changes here; {another(self.hub.ask_rule(RULES)[0])} approves them. You may read what is in force.</p>')
+        page = (self._flash(error, done, req) + tabs + said + waiting + about + form + (self._last_change(f"scheme:{sid}") if form else ""))
+        return self.layout(req, f"{rt.label}: access", page, crumbs=crumbs)
 
     def post_type_access(self, req, did):
         f, hub = self.form(req), self.hub

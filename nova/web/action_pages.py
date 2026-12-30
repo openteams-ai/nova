@@ -16,6 +16,7 @@ import textwrap
 from .. import actions as actionsmod
 from .. import remarks
 from .. import schema
+from .. import visibility
 from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
 from ..people import names_all
@@ -122,8 +123,8 @@ class ActionPages:
         """The record type's field names an action may read, and the person may: not the lifecycle, a stamp, the number or
         a file, and none kept in a scheme the person may not view."""
         banned = actionsmod.unsettable(rt)
-        return [f["name"] for f in rt.fields if f["name"] not in banned
-                and self.hub.allowed(me, "view", ("scheme", rt.field_class(f)))]
+        hidden = {f["name"] for f in visibility.hidden_fields(self.hub, me, rt)}
+        return [f["name"] for f in rt.fields if f["name"] not in banned | hidden] if self.hub.may_read(me, rt.id) else []
 
     def _type_for(self, me, name: str):
         rt = self.hub.record_type(name) if name else None

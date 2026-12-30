@@ -151,7 +151,8 @@ class PermissionsMixin:
                 yield Step(OWN_RULE, self.may_change_view(member, act, where))
             else:
                 yield from self.on_lists(member, act, rtype, every, by_hand)
-                if act in ("edit", "move", "delete") and permission_lines.is_standard(where):   # (what its type says of it is asked above)
+                if act in ("edit", "move", "delete") and permission_lines.is_standard(where) \
+                        and (act == "delete" or not permission_lines.written(self)):   # (what its type says of it is asked above)
                     yield Step(KEPT, False)
 
     def _lists_of_one(self, member: dict, action: str, rtype: str) -> list[str]:
@@ -211,8 +212,8 @@ class PermissionsMixin:
 
     def _permission_lines(self) -> dict[str, str] | None:
         """``permission_lines.named``, worked out once until a definition or a list changes. None: a type goes by the scheme it names, before there
-        is a specification, and while a definition or a list is being changed, whose end puts the specification in step."""
-        return None if self.changing_definitions() else self._worked_out(("permission lines",), lambda: permission_lines.named(self))
+        is a specification, and, while Nova keeps it in step, during a change to a definition or a list, whose end puts it in step."""
+        return None if self.changing_definitions() and not permission_lines.written(self) else self._worked_out(("permission lines",), lambda: permission_lines.named(self))
 
     def lists_or_none(self, rtype: str, where=None) -> str | None:
         """The id of the lists that hold for the records of a type (:meth:`lists_for`; those of one in no space when not told ``where``), for what is asked
@@ -233,27 +234,37 @@ class PermissionsMixin:
         return self.reads_class(member, cls, under=of.under or EVERYWHERE)
 
     def class_lists(self, cls: str, where=None, reach=None, *, under: str | None = None) -> list[str]:
-        """The lists that hold for such words, each of which has to let their reader. By Standard, the class's own. Where another specification
-        holds, those of every type whose records are of the class, as it is not known which of them they came from; and the
-        class's own too, where a field is kept in it (a specification names types, no fields) or no type is. ``where`` None: from no record;
-        ``under``: the specification itself, or, for :data:`EVERYWHERE`, each in use: it is not known from which record."""
+        """The lists that hold for such words, each of which has to let their reader: those of every type whose records are of the class (or
+        had it when Standard was made from it), as it is not known which of them the words came from; and the class's own, where a field
+        is kept in it (a specification names types, no fields) or no type is. While Nova keeps Standard in step with the schemes, by Standard
+        that is the class's own. ``where`` None: from no record; ``under``: the specification itself, or, for :data:`EVERYWHERE`, each in
+        use: it is not known from which record."""
         usual, standard = permission_lines.usual(self), permission_lines.STANDARD
         under = under or (usual if where is None else (reach or reachmod.Reach(self, None)).follows(where))
         refs = {usual, *permission_lines.elsewhere(self).values()} if under == EVERYWHERE else {under}
-        own = f"scheme:{self.renamed_scheme(cls)}"
-        if refs == {standard}:
+        own, written = f"scheme:{self.renamed_scheme(cls)}", permission_lines.written(self)
+        if refs == {standard} and not written:
             return [own]
-        types, fields = self._worked_out(("classes in use",), self._classes_in_use)
-        mine, spaced = types.get(cls, []), permission_lines.held(self)
+        types, fields, made = self._worked_out(("classes in use",), self._classes_in_use)
+        mine = list({rt.id: rt for rt in (*types.get(cls, []), *made.get(self.renamed_scheme(cls), []))}.values())
+        spaced = permission_lines.held(self)
         out = [self.lists_in(rt, ref if rt.id in spaced else standard) for ref in sorted(refs) for rt in mine]
-        return list(dict.fromkeys([*out, *([own] if cls in fields or not mine or standard in refs else [])]))
+        return list(dict.fromkeys([*out, *([own] if cls in fields or not mine or standard in refs and not written else [])]))
 
-    def _classes_in_use(self) -> tuple[dict, set]:
+    def _classes_in_use(self) -> tuple[dict, set, dict]:
+        """The types of each class, the classes that fields are kept in, and the types that each version of Standard had in the lines made from one."""
+        known = self.record_types_for_reading()
         types: dict[str, list] = {}
-        for rt in self.record_types_for_reading().values():
+        for rt in known.values():
             if rt.data_class and not rt.abstract:
                 types.setdefault(rt.data_class, []).append(rt)
-        return types, {f["data_class"] for rt in self.record_types_for_reading().values() for f in rt.classed_fields}
+        made: dict[str, list] = {}
+        tid, _, rid = permission_lines.STANDARD.partition("/")
+        for row in self.db.record_versions.find({"type": tid, "id": rid}, fields=["data"]):
+            for line in row["data"].get("lines") or []:
+                if line.get("from"):
+                    made.setdefault(line["from"], []).extend(known[t] for t in line["types"] if t in known)
+        return types, {f["data_class"] for rt in known.values() for f in rt.classed_fields}, made
 
     def closed_type(self, member: dict, rtype: str) -> bool:
         """Whether the member may read records of the type nowhere. False for a type this organization does not know."""

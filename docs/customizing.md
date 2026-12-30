@@ -983,8 +983,8 @@ Words that were written before the limit was set stay as they were: a key in a c
 
 Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces and views: whoever
 may edit one may limit it, and whoever makes a space may make it private at once ([Private spaces](spaces.md#private-spaces)). A policy owner
-fills the list in on the type's Access tab, and another policy owner approves that, as for the other lists; a permission specification says
-it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a person
+fills the list in, in the Limit column of the permission specification (Standard, or the one a space follows), and another policy owner
+approves that, as for the other lists. A person on the list also has to be able to open and change the record. Only a person
 sets, changes or lifts a limit, and they do it themselves, signed in on a page of Nova's: no agent, chat, tool, own action, workflow or
 import does, and no API token, also not their own. (Only where a type's own fields say who is in each of its records, as above, does whoever
 writes these write the limit.) A limit has to name somebody who can sign in, and whoever sets it stays on it. No definition can be

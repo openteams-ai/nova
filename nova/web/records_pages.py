@@ -4456,7 +4456,7 @@ class RecordPages:
             notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
                          f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is '
                          + 'final: nothing changes it.</p></div>')
-        elif locked and not editing and not lock_said and not permission_lines.is_standard(rec):  # what really changes it: a move that reopens it, not one that only moves it on
+        elif locked and not editing and not lock_said and not (permission_lines.is_standard(rec) and not permission_lines.written(hub)):  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
             not_edited = f'{e(self._a_label(rt))} that is <b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}'  # the status's words
         stopped = hub.modules_not_running()
@@ -6495,7 +6495,8 @@ class RecordPages:
                 ("records_refused", "Refused: these records cannot begin as their files say, so nobody signs for this version"),
                 ("records_left_out", "Left out: what the organization changed itself asks for more before these may be as their files say. Somebody may make them by hand"),
                 ("roles", "New groups"), ("data_classes", "New access classes"),
-                ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back")]
+                ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back"),
+                ("standard", "What Standard says then")]
         reviewers = [r for r in plan["reviewed_by"]]
         review = ("Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "." if reviewers else
                   f"Not reviewed yet: a policy owner reviews the {noun} (its code and definitions) before another one "
@@ -6556,7 +6557,7 @@ class RecordPages:
                            "installing it is signed by you." if [r for r in reviewers if r != me["id"]] else
                            "The review is the approval of all this: once it is installed, nothing of it waits for another.") + (" Records it left when it was removed open again, and "
                            "people who were in its groups are in them again." if again else "") + "</p>")
-                shown = [r for r in rows if r[0] in ("unread", "asks", "clashes", "records", "records_refused", "roles", "data_classes", "grants_added")]
+                shown = [r for r in rows if r[0] in ("unread", "asks", "clashes", "records", "records_refused", "roles", "data_classes", "grants_added", "standard")]
             for key, label in shown:
                 if plan[key]:
                     lines = [self._grant_line(x) if key.startswith('grants_') else ' '.join(x) if isinstance(x, list) else x

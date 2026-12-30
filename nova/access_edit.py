@@ -186,7 +186,7 @@ class AccessEditMixin:
         named = "; ".join(f"{label}: {', '.join('everyone' if g == EVERYONE else self.group_words(g) for g in groups)}" for label, groups in found)
         said = (f"The Create list of a record type now says by itself who makes its records; being on its Edit list is no longer enough. "
                 f"These groups are on Edit and not on Create, so their people can no longer make one: {named}. Nothing was changed: "
-                f"put a group on the Create list, on the Access tab of the type, if its people are to make them.") if found else None
+                f"put a group on the Create list, in the permission specification Standard, if its people are to make them.") if found else None
 
         def tell():
             if self.db.get_setting(self.MAKING_TOLD) is not None:   # another process opened it at the same moment
@@ -376,11 +376,14 @@ class AccessEditMixin:
                 raise Invalid(f"there is no access scheme {sid}")
             if sid == permission_lines.SCHEME:
                 raise Invalid(f"{permission_lines.WHO_WRITES}: that is not changed here")
+            fields = self._field_schemes()
+            if sid in permission_lines.moot(self):
+                raise Invalid(permission_lines.CHANGE_THERE)
             now = self.scheme_lists(sid)
             changed = {a: self._clean_groups(lists[a]) for a in LISTS if a in lists and self._clean_groups(lists[a]) != now[a]}
             if why := self.setup_lists_refusal(sid, changed) or self._limit_list_refusal(sid, changed):
                 raise Invalid(why)
-            payload.update(id=sid, lists=changed)
+            payload.update(id=sid, lists=changed, **({"fields": True} if sid in fields else {}))
             key, name = f"scheme:{sid}", self._class_label(sid)
             what = f"the access to {name} records"
         elif kind == "workflow":
@@ -418,30 +421,31 @@ class AccessEditMixin:
                                     f"{actor.get('name') or actor['id']} proposed a change to {what}. {self.approver_of(RULES, True)} "
                                     f"approves it, on its Access tab.", self.access_href(key))
 
+    def _field_schemes(self) -> set[str]:
+        """The schemes that fields are kept in, apart from their record's."""
+        return {f["data_class"] for rt in self.record_types_for_reading().values() for f in rt.classed_fields}
+
+    def fields_of_scheme(self, sid: str) -> list[str]:
+        """The fields kept in the scheme ``sid`` apart from their record, each with its type, in words."""
+        return sorted((f"{f['label']} of {schema.mid_sentence(rt.plural)}" for rt in self.record_types().values()
+                       for f in rt.classed_fields if f["data_class"] == sid), key=str.casefold)
+
+    def records_too(self, row: dict) -> bool:
+        """Whether a waiting change was proposed to say who may do what with records, which Standard says now: approving it is refused."""
+        if not permission_lines.written(self):
+            return False
+        if row["kind"] == "own_access":
+            return True
+        p = row["payload"]
+        if p.get("target") != "scheme" or p.get("fields"):
+            return False
+        types, _, made = self._worked_out(("classes in use",), self._classes_in_use)
+        return p["id"] in types or p["id"] in made
+
     def _limit_list_refusal(self, sid: str, lists: dict) -> str | None:
         """Why the scheme's Limit list is not changed to what ``lists`` say, or None: it says nothing of the types that name the scheme."""
         said = permission_lines.limit_said(self, self.types_of_scheme(sid)) if lists.get("limit") else ""
         return f"who may limit {self._class_label(sid)} records is not a list. {said}" if said else None
-
-    def propose_lists_back(self, actor: dict, lines: list[dict], version: int) -> list[dict]:
-        """Propose, for each access scheme, the lists that ``lines`` of an earlier version of Standard give it, where they differ from now. A
-        scheme, or a group, that is gone since is left out: it comes back with what brought it."""
-        from .hub import Invalid
-        known, then, out = set(self.group_names()), {}, []
-        for line in lines:   # (a scheme that a space and another type name has a line for each)
-            sid, limit = line["lists"], line.get("limit", [])   # (approved before there were limits: nobody could)
-            if sid == permission_lines.SCHEME or sid not in self.data_class_ids():
-                continue
-            says = {**{a: line[a] for a in ACTIONS}, **({"limit": limit} if isinstance(limit, list) else {})}
-            then.setdefault(sid, {}).update({a: [g for g in groups if g in known] for a, groups in says.items()})
-        with self.db:
-            for sid, lists in then.items():
-                now = self.scheme_lists(sid)
-                if any(groups != now[a] for a, groups in lists.items()):
-                    out.append(self.propose_access(actor, ("scheme", sid), lists, f"Back to version {version} of Standard"))
-        if not out:
-            raise Invalid("that version says what the lists say now")
-        return out
 
     def access_href(self, key: str) -> str:
         """The page a change to these lists is read and approved on."""
@@ -473,6 +477,8 @@ class AccessEditMixin:
                 if w:
                     lines.append(f"Take care: {w}")
             title = f"Change who may do what with {name} records"
+            if self.records_too(row):
+                lines.append(f"Approving this is refused. {permission_lines.CHANGE_THERE}")
         elif p["target"] == "workflow":
             wid = p["id"]
             try:
@@ -508,6 +514,8 @@ class AccessEditMixin:
         """Approving a change to the lists: the tuples are written as the proposal says (what was proposed is checked again
         against what is in force now), kept in ``access_local``, and everything that read the old lists reads the new."""
         from .hub import Invalid
+        if self.records_too(row):
+            raise Invalid(permission_lines.CHANGE_THERE)
         p = row["payload"]
         local = copy.deepcopy(self.access_local())
         want: dict[tuple[str, str], list[str]] = {}
@@ -550,6 +558,8 @@ class AccessEditMixin:
             if new:
                 self.authz.write([(obj, rel, _set(g)) for g in sorted(new)])
         self.db.set_setting("access_local", local)
+        if p["target"] == "scheme":
+            permission_lines.changed_by_hand(self, p["id"])
         self._defs.pop(("exit takers",), None)
         self._defs_reset()
         if self.pack is not None:
@@ -624,6 +634,8 @@ class AccessEditMixin:
         (the organization's owner may alone, with a reason)."""
         from .hub import Invalid
         self._may_propose(actor, "own_access")
+        if permission_lines.written(self):
+            raise Invalid(permission_lines.CHANGE_THERE)
         why = self.own_access_refusal(did)
         if why:
             raise Invalid(why)
@@ -697,12 +709,16 @@ class AccessEditMixin:
         if rest:
             lines.append(f"Take care: {', '.join(rest)}: steps that name {old} are no longer given {label} records. A step that needs "
                          f"them names {p['name']} too.")
+        if self.records_too(row):
+            lines.append(f"Approving this is refused. {permission_lines.CHANGE_THERE}")
         return {"title": f"Give {label} records their own access", "lines": lines}
 
     def _apply_own_access(self, actor: dict, row: dict) -> None:
         """The approved copy: the scheme, its lists as the shared ones stand now, and a version of the type that names it."""
         from .hub import Invalid
         did, p = row["key"], row["payload"]
+        if self.records_too(row):
+            raise Invalid(permission_lines.CHANGE_THERE)
         rt = self.record_types().get(did)
         if rt is None or rt.data_class != p["from"] or not self._scheme_id_free(p["scheme"]):
             raise Invalid("the type's access changed since: propose this again")

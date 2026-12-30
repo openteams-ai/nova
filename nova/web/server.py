@@ -48,6 +48,7 @@ from .. import export as exportmod
 from .. import fields as fieldmod
 from .. import module_package
 from .. import notices as noticesmod
+from .. import permission_lines
 from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
@@ -7642,7 +7643,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return next((d.get("name") or cid for d in dcs if d["id"] == cid), cid)
 
     def _may_open_outbox(self, me) -> bool:
-        return self.hub.is_policy_owner(me) or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))
+        return self.hub.is_policy_owner(me) or self.hub.reads_class(me, self.hub.message_class, under=permission_lines.STANDARD)
 
     def _message_about(self, r) -> str | None:
         """Whose message it is (a client's record), for the record of who saw their information."""

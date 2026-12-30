@@ -374,6 +374,11 @@ CORE_CONTRACT = "1.302"  # 1.1: a decimal field (exact text) and a table field (
 # 1.280: a record that no space holds is in Setup (#775): ``Hub.types_found_in_setup`` has the types of ``Hub.types_in_no_space``, so ``under "Setup"``
 #        finds their records and Setup's page and panel list them under Records. Who may do what with them is as their types say: no rule
 #        of a definition's holds for them (``Hub.ruled_by_setup``).
+# 1.286: Standard, the first permission specification, is written and not copied (#782): its lists are its own, it is changed on its page and
+#   approved like any other, and it may name types that are kept in no space. The upgrade writes it from the schemes as they stand, and only
+#   when nobody would do more, or less. After that a scheme's lists (``access.schemes``) decide: the line of Standard that is made for a new
+#   type, the lines that were made from the scheme and that the organization has not changed since (an overlay or a module that changes the
+#   lists), and the fields that name a scheme of their own. Changing a record type's ``scheme`` changes no access to its records.
 # 1.281: marks (#768, ``nova/states.py``): a workflow's state may say ``in_force``, ``locked`` or ``put_aside`` (true or false), beside
 # ``terminal``; ``RecordType.marked``, ``RecordType.is_marked`` and ``Hub.marked(record, mark)`` answer for the marks ``finished``,
 # ``in_force``, ``locked`` and ``put_aside``. What a type's lifecycle says (``in_use``, ``locked``, ``gone``) still counts.

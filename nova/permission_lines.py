@@ -10,10 +10,19 @@ is approved.
 * **The lists themselves** are entries of the authorizer (``nova/authz.py``), as every list of groups is; a line says under which id
   (``lists``). They are asked there: ``PermissionsMixin.lists_for`` is where a type's line becomes the lists that hold.
 
-**Standard** is Nova's own first one, for every space and for the records in none. It has a line for each access scheme, with the types that
-name it, so it says what the record types and the access lists say, and Nova keeps it in step (:func:`keep_in_step`, at the end of every
-change to a definition or a list, in its transaction): who may do what is changed as it was, on a type's Access tab, by a proposal that
-a second policy owner approves. Nobody writes it by hand (:func:`problems`).
+**Standard** is Nova's own first one, for every space and for the records in none. It is written as any other is: on its page, by a policy
+owner, and counts once a second one approves it. Its lists are its own. Nova makes the first one from the access schemes the types name (a
+line for each, with the lists as they are then), and from then on a scheme says nothing of a record type: changing a type's scheme, or a
+scheme's lists, changes no access to records. What Nova still writes into it, at the end of the change that brings it
+(:func:`keep_in_step`):
+
+* **a type that is new** and that no line covers gets a line, with the groups on its scheme's lists at that moment, else closed;
+* **an overlay or a module that changes a scheme's lists** changes the lines made from that scheme (``from``) that the organization has not
+  changed since (:func:`followed_by`);
+* **a type that was renamed** goes on in its line under the new name.
+
+Each line says from which scheme it was made (``from``, "" for none). Only Standard names types that are kept in no space, and it alone holds
+the line of the permission specifications themselves, which nobody changes (``lists``: who writes them is no list of groups).
 
 Records in no space, and whoever makes a space, go by the one the organization chose for them (:func:`usual`), Standard unless it did; a type
 that is kept in no space goes by Standard always, as no other one may name it (:func:`held`).
@@ -22,15 +31,17 @@ that is kept in no space goes by Standard always, as no other one may name it (:
 specification does. It is about what a space holds (:func:`in_spaces`). Only policy owners write one, themselves and never a model for them,
 and they and the people who manage members read it (:func:`holds`); its name is told to whoever may see a space that follows it, or makes one.
 
-An organization from before it had one goes by its types' schemes until Standard is there. It is made whole or not at all, and only when
-it gives the same lists for every type (:func:`_others_than_now`); until then everybody may do what they could, and policy owners are told
-(``Hub.permissions_not_said``)."""
+An organization from before goes by its types' schemes until Standard is written: a first one (:func:`_others_than_now`), or one that Nova
+kept in step with the schemes until now (a line of it says under which scheme its lists are, ``lists``). It is written whole or not at all,
+and only when nobody may do more, or less, with any type than before (:func:`_answers_that_differ`); until then access goes on as it did,
+and policy owners are told (``Hub.permissions_not_said``)."""
 from __future__ import annotations
 
 import functools
 import logging
+import threading
 
-from . import acting, approved, field_lines, schema
+from . import acting, approved, field_lines, remarks, schema
 from .authz import LINE_RELATIONS, SCHEME_RELATIONS
 
 log = logging.getLogger(__name__)
@@ -38,6 +49,7 @@ log = logging.getLogger(__name__)
 TYPE = "PermissionSpecification"
 SCHEME = "permission-specifications"   # who may read and write one is no list of groups: :func:`holds`
 OWNERS = f"scheme:{SCHEME}"
+EVERYONE = "everyone"
 WHO_WRITES = "Policy owners write permission specifications, in person, and whoever manages members may read them"
 STANDARD = f"{TYPE}/standard"
 ACTS = ("view", "create", "edit", "move", "comment", "delete", "limit")
@@ -47,6 +59,10 @@ AS_VIEW = "view"    # said of comments: whoever may view
 SPACES_LIMIT = "edit"   # who may limit a space or a view, by Standard: whoever may edit it. Any other type's list has nobody on it until somebody is put there
 NOBODY = "scheme:no lists"   # what holds for a type that is not named: no id of a scheme has a space in it, so nobody is ever on it
 MADE = "What the organization's record types and access lists say: nobody may do more, or less, than before"
+WRITTEN = "Who may do what in the spaces that follow it, and with records in no space"
+WROTE = "Its lists are its own from now on: nobody may do more, or less, than before"
+CHANGED_IN_PLACE = "A type is new, or has a new name, or what it was made from changed"
+CHANGE_THERE = f"Who may do what with records is changed in the permission specification Standard now: /records/{STANDARD}"
 KEPT = "Kept in step with the organization's record types and access lists"
 
 FIELDS = ({"name": "lines", "type": "json", "label": "Who may do what", "show": False, "help": "a line for the types that share their lists; "
@@ -71,7 +87,7 @@ def of_group(powers: dict[str, list[str]], gid: str, agents: bool) -> dict[str, 
 
 
 def is_standard(where) -> bool:
-    """Whether ``where`` (a record or its ``Type/id``) is Standard itself, which nobody edits, moves or deletes: Nova keeps it in step."""
+    """Whether ``where`` (a record or its ``Type/id``) is Standard itself, which nobody deletes; nor edits or moves it while Nova keeps it in step."""
     return STANDARD == (where if isinstance(where, str) else f"{where.get('resourceType')}/{where.get('id')}" if isinstance(where, dict) else None)
 
 
@@ -81,10 +97,20 @@ def in_spaces(hub) -> list:
     return sorted((types[t] for t in held(hub) if t in types and not types[t].abstract), key=lambda rt: (rt.label.casefold(), rt.id))
 
 
-def nameable(hub) -> dict:
-    """The types a line may name: those (:func:`in_spaces`), and the ones above them, which stand for every kind of theirs."""
+def nameable(hub, ref: str | None = None) -> dict:
+    """The types a line may name: those (:func:`in_spaces`), and the ones above them, which stand for every kind of theirs. Of Standard, every
+    type, the retired ones too: the records that are kept in no space go by it."""
+    if ref == STANDARD:
+        return {t: rt for t, rt in hub.record_types_for_reading().items() if t != TYPE}
     types = hub.record_types()
     return {t: types[t] for rt in in_spaces(hub) for t in (rt.id, *rt.ancestors) if t in types}
+
+
+def scope(hub, ref: str | None = None) -> list:
+    """The types whose records a specification is about, by label: what a space holds, and for Standard every type."""
+    if ref != STANDARD:
+        return in_spaces(hub)
+    return sorted((rt for t, rt in nameable(hub, ref).items() if not rt.abstract), key=lambda rt: (rt.label.casefold(), rt.id))
 
 
 def copy_of(hub, ref: str) -> list[dict]:
@@ -109,21 +135,34 @@ def earlier(hub, ref: str, now: list[dict]) -> dict[int, dict]:
 
 
 def problems(hub, rec: dict) -> list[str]:
-    """What is wrong with one that somebody writes, in words. ``standard`` is Nova's to write. What each line says is checked whole, however
-    it came here: it may have been sent and not filled in on the page."""
-    if f"{TYPE}/{rec.get('id')}" == STANDARD:
+    """What is wrong with one that somebody writes, in words. What each line says is checked whole, however it came here: it may have been
+    sent and not filled in on the page."""
+    ref = f"{TYPE}/{rec.get('id')}"
+    standard_ = ref == STANDARD
+    if standard_ and not written(hub):
         return ["Nova keeps it in step with the access lists: who may do what is changed on the Access tab of a record type"]
     lines = rec.get("lines") or []
     if not isinstance(lines, list) or any(not isinstance(x, dict) or not isinstance(x.get("types"), list) or not x["types"] for x in lines):
         return ["each line names the types it is about"]
-    may, groups, out = nameable(hub), set(hub.group_names()), []
-    label = lambda t: hub.record_type(t).label if hub.record_type(t) is not None else str(t)   # noqa: E731
+    may, groups, out = nameable(hub, ref), set(hub.group_names()), []
+    held_ = in_force(hub, ref) if standard_ else []
+    if standard_:   # what it names already stays sayable: a type or a group that is gone since
+        groups |= {g for line in held_ for a in ACTS if isinstance(line.get(a), list) for g in line[a]}
+        may |= {t: None for line in held_ for t in line["types"] if t != TYPE}
+    types = hub.record_types_for_reading()
+    label = lambda t: types[t].label if t in types else str(t)   # noqa: E731
+    fixed = [line for line in held_ if line.get("lists") == SCHEME]
+    if standard_ and [line for line in lines if "lists" in line or TYPE in line["types"]] != fixed:
+        return ["who may read and write permission specifications is not changed"]
+    lines = [line for line in lines if line not in fixed]
     named_ = [t for line in lines for t in line["types"]]
     out += [f"{label(t)} is not a type of record that is kept in a space" for t in dict.fromkeys(map(str, named_)) if t not in may]
     out += [f"{label(t)} is named twice" for t in dict.fromkeys(map(str, named_)) if named_.count(t) > 1]
     for line in lines:
         what = " and ".join(label(t) for t in line["types"][:2])
-        out += [f"{what}: {k!r} is nothing a line says" for k in line if k not in ("types", "fields", *ACTS)]
+        out += [f"{what}: {k!r} is nothing a line says" for k in line if k not in ("types", "fields", *ACTS, *(("from",) if standard_ else ()))]
+        if standard_ and line.get("from", "") not in {"", *(x.get("from", "") for x in held_)}:
+            out.append(f"{what}: what a line was made from is not written by hand")
         for a in ACTS:
             said = line.get(a, [])
             if a == "comment" and said == AS_VIEW or a == "limit" and said == "edit":
@@ -133,12 +172,26 @@ def problems(hub, rec: dict) -> list[str]:
             else:
                 out += [f"{what}: there is no group {g}" for g in said if g not in groups]
     out += field_lines.problems(hub, lines)
+    if not out and standard_:
+        out += _closed_to_everyone(hub, held_, rec.get("lines") or [])
     if not out and rec.get(approved.STATUS) not in (None, approved.DRAFT, approved.RETIRED):   # (whoever looks at it, in whatever state)
-        named_by = by_type_of(lines)
-        if not any(reads(line) for t in hub.space_types() if (line := named_by(hub.record_type(t))) is not None):
+        named_by = by_type_of(rec.get("lines") or [])
+        opens = lambda said: any(reads(line) for t in hub.space_types() if (line := said(hub.record_type(t))) is not None)   # noqa: E731
+        if not opens(named_by) and (not standard_ or opens(by_type_of(held_))):   # (Standard may have been written with nobody on it)
             spaces = " or ".join(schema.a_an(schema.mid_sentence(label(t))) for t in hub.space_types())
             out.append(f"say who may view {spaces}: nobody could open one that follows it")
     return out
+
+
+def _closed_to_everyone(hub, was: list[dict], now: list[dict]) -> list[str]:
+    """What Nova itself keeps for everyone to view (the groups, the members, Setup) stays so: without it, those who change how the
+    organization works could lock themselves out of it."""
+    from .groups import GROUP_BASE
+    before, after = by_type_of(was), by_type_of(now)
+    setup = hub.setup_type()
+    kept = [rt for t, rt in hub.record_types().items() if rt.is_a(GROUP_BASE) or rt.is_a(schema.MEMBER_BASE) or setup is not None and t == setup.id]
+    return [f"everyone views {schema.mid_sentence(rt.plural)}: that is not changed"
+            for rt in kept if EVERYONE in on(before(rt), "view") and EVERYONE not in on(after(rt), "view")][:FEW]
 
 
 def with_line(lines: list[dict], n: int | None, line: dict | None) -> list[dict]:
@@ -203,9 +256,9 @@ def opens(hub, ref: str, rt) -> bool:
 
 def in_words(hub, rec: dict) -> list[str]:
     """What one says, in a line: how much of what a space holds it is about."""
-    lines = rec.get("lines") or []
-    closed = [schema.mid_sentence(rt.plural) for rt in unnamed(hub, lines)]
-    said = schema.counted(len(in_spaces(hub)) - len(closed), "type") + " of record"
+    lines, ref = rec.get("lines") or [], f"{TYPE}/{rec.get('id')}"
+    closed = [schema.mid_sentence(rt.plural) for rt in unnamed(hub, lines, ref)]
+    said = schema.counted(len(scope(hub, ref)) - len(closed), "type") + " of record"
     return [f"It says who may do what with {said}", *([f"closed to everybody: {', '.join(closed[:FEW])}" + (f" and {len(closed) - FEW} more" if len(closed) > FEW else "")]
                                                      if closed else [])]
 
@@ -213,7 +266,7 @@ def in_words(hub, rec: dict) -> list[str]:
 FEW = 6   # the types a line of words names
 
 # ------------------------------------------------------------------------------------------------ comparing two
-def compare(hub, was: list[dict], now: list[dict]) -> list[tuple[str, tuple, tuple, list]]:
+def compare(hub, was: list[dict], now: list[dict], ref: str | None = None) -> list[tuple[str, tuple, tuple, list]]:
     """Who may do more, and who less, by the lines ``now`` than by ``was``: ``(act, who gains, who loses, the types it is so for)``, members by
     id. Of each active member, as the lists let them (``Hub.can``). Who may limit a record is a person who may edit it too (``Hub.may``)."""
     before, after, out = by_type_of(was), by_type_of(now), {}
@@ -231,7 +284,7 @@ def compare(hub, was: list[dict], now: list[dict]) -> list[tuple[str, tuple, tup
         if act == "limit":
             return {m for m in found if members[m]["kind"] == "person"}
         return found if act in ("view", "comment") else {m for m in found if not hub.is_answer_only(members[m])}
-    for rt in in_spaces(hub):
+    for rt in scope(hub, ref):
         for act in ACTS:
             old, new = asked(before(rt), act, rt), asked(after(rt), act, rt)
             if old != new and (a := who(old, act)) != (b := who(new, act)):
@@ -265,10 +318,10 @@ def in_force(hub, ref: str) -> list[dict]:
     return (specifications.says(hub, ref) or {}).get("lines") or []
 
 
-def unnamed(hub, lines: list[dict]) -> list:
-    """The types of what a space holds that no line is about: closed to everybody."""
+def unnamed(hub, lines: list[dict], ref: str | None = None) -> list:
+    """The types (:func:`scope`) that no line is about: closed to everybody."""
     of = by_type_of(lines)
-    return [rt for rt in in_spaces(hub) if of(rt) is None]
+    return [rt for rt in scope(hub, ref) if of(rt) is None]
 
 
 # ------------------------------------------------------------------------------------------------ what holds
@@ -279,7 +332,22 @@ def named(hub) -> dict[str, str] | None:
     said = specifications.says(hub, STANDARD)
     if said is None:
         return None if hub.records.read(*STANDARD.split("/")) is None else {}
-    return by_type(said["lines"])
+    return by_type(said["lines"]) if in_step(said["lines"]) else _own(STANDARD, said["lines"])
+
+
+def in_step(lines: list[dict]) -> bool:
+    """Whether these lines of Standard are as Nova kept them in step with the schemes: they say under which scheme their lists are."""
+    return any(line.get("lists") not in (None, SCHEME) for line in lines)
+
+
+def written(hub) -> bool:
+    """Whether Standard has lists of its own. Not before there is one, nor where it could not be written yet: a type goes by its scheme then.
+    One that is not in force is as it was last written: nothing opens by it, and Nova writes nothing over it."""
+    def work():
+        if got := approved.in_force(hub, STANDARD):
+            return not in_step(got[0]["data"]["lines"])
+        return bool((hub.db.data_classes.get(SCHEME) or {}).get("written"))
+    return hub.record_type_for_reading(TYPE) is not None and hub._worked_out(("standard written",), work)
 
 
 def by_type(lines: list[dict]) -> dict[str, str]:
@@ -315,7 +383,8 @@ def relation_in(hub, act: str, lists: str, rtype: str) -> str:
 
 
 def _own(ref: str, lines: list[dict]) -> dict[str, str]:
-    return {t: f"scheme:{lists_id(ref, n)}" for n, line in enumerate(lines) for t in line["types"]}
+    fixed = lambda line: ref == STANDARD and line.get("lists") == SCHEME   # noqa: E731
+    return {t: f"scheme:{SCHEME if fixed(line) else lists_id(ref, n)}" for n, line in enumerate(lines) for t in line["types"]}
 
 
 def lists_id(ref: str, n: int) -> str:
@@ -365,10 +434,27 @@ def held(hub) -> frozenset[str]:
 
 
 def named_lists(hub) -> dict[str, tuple[str, dict]]:
-    """The lists of every specification but Standard, by their id: which specification each is of, and its line."""
+    """The lists of every specification, by their id: which specification each is of, and its line. None of Standard while Nova keeps it in
+    step: its lists are the schemes' then."""
     from . import specifications
-    return {lists_id(ref, n): (ref, line) for ref in others(hub)
-            for n, line in enumerate((specifications.says(hub, ref) or {}).get("lines") or [])}
+    return {lists_id(ref, n): (ref, line) for ref in (*others(hub), STANDARD)
+            for n, line in enumerate((specifications.says(hub, ref) or {}).get("lines") or []) if "lists" not in line}
+
+
+def moot(hub) -> set[str]:
+    """The schemes whose lists decide nothing: those of record types, which Standard says by its own lists. Not one that a field names."""
+    if not written(hub):
+        return set()
+    types, fields, made = hub._worked_out(("classes in use",), hub._classes_in_use)
+    return (set(types) | set(made)) - fields - {SCHEME}
+
+
+def open_lines(hub, open_: set[str]) -> set[str]:
+    """The lists of Standard that are as little restricted as the scheme they were made from: one that is open, and every type they are about
+    still says it."""
+    types = hub.record_types_for_reading()
+    return {sid for sid, (ref, line) in named_lists(hub).items() if ref == STANDARD and line.get("from") in open_
+            and all(t in types and types[t].data_class == line["from"] for t in line["types"])}
 
 
 def line_for(named_: dict[str, str], rt) -> str:
@@ -419,11 +505,46 @@ def _others_than_now(hub, lines: list[dict]) -> list[str]:
     return sorted(t for t, rt in hub.record_types_for_reading().items() if line_for(named_, rt) != (f"scheme:{rt.data_class}" if rt.data_class else NOBODY))
 
 
+def of_their_own(hub, lines: list[dict]) -> list[dict]:
+    """The lines of :func:`standard` with lists of their own, saying the same groups: each says from which scheme it was made, and keeps the order
+    in which the organization wrote its Move list, by which work is taken. The line of the specifications themselves stays as it is."""
+    movers = hub._taker_lists()[1]
+    return [{**line, "from": SCHEME} if line["lists"] == SCHEME else
+            {**{k: v for k, v in line.items() if k != "lists"}, "move": list(movers.get(line["lists"], [])), "from": line["lists"]} for line in lines]
+
+
+def _answers_that_differ(hub, lines: list[dict]) -> list[str]:
+    """The types with which somebody could do more, or less, by ``lines`` than by their schemes: for each type and each thing done with a record,
+    who is on the list that holds now and who would be on the one that would hold. Everybody who is on one counts, however they were put there."""
+    on_now: dict[tuple[str, str], set[str]] = {}
+    for obj, rel, sub in hub.authz.read():
+        if obj.startswith("scheme:"):
+            on_now.setdefault((obj, rel), set()).add(sub)
+    of, out = by_type_of(lines), []
+    for t, rt in hub.record_types_for_reading().items():
+        line, editors = of(rt), limited_by_editors(hub, t)
+        for act in ACTS:
+            word = AS_VIEW if act == "comment" else SPACES_LIMIT if act == "limit" and editors else act
+            now = on_now.get((f"scheme:{rt.data_class}", LINE_RELATIONS[word]), set()) if rt.data_class else set()
+            if line is None:
+                then = set()
+            elif line.get("lists") == SCHEME:
+                then = on_now.get((OWNERS, LINE_RELATIONS[word]), set()) if rt.data_class == SCHEME else {""}
+            else:
+                said = line.get(act, AS_VIEW if act == "comment" else [])
+                then = {f"group:{g}#member" for g in (line.get(said) if isinstance(said, str) else said) or []}
+            if now != then:
+                out.append(t)
+                break
+    return sorted(out)
+
+
 def not_said(hub) -> list[str]:
-    """The types for which Standard can't be made here, by their labels (:func:`keep_in_step`): none, once it is there."""
-    if not hub.pack or hub.record_type(TYPE) is None or hub.records.read(*STANDARD.split("/")) is not None:
+    """The types for which Standard can't be written here, by their labels (:func:`keep_in_step`): none, once it is."""
+    if not hub.pack or hub.record_type(TYPE) is None or written(hub):
         return []
-    return sorted(hub.record_types_for_reading()[t].label for t in _others_than_now(hub, standard(hub)))
+    types, lines = hub.record_types_for_reading(), standard(hub)
+    return sorted(types[t].label for t in {*_others_than_now(hub, lines), *_answers_that_differ(hub, of_their_own(hub, lines))})
 
 
 def keep(hub, actor: dict | None = None) -> None:
@@ -433,7 +554,7 @@ def keep(hub, actor: dict | None = None) -> None:
     if not hub.pack:
         return
     kind, actor = specifications.KINDS[TYPE], approved.by_nova(actor)
-    with hub._definitions_change():   # which ends by putting Standard in step
+    with hub._definitions_change():   # which ends by writing what is Nova's to write in Standard
         if hub.setup_type() is None:
             hub._setup_space_ready(actor)
         approved.keep_types(hub, actor, [(TYPE, specifications.source_here(hub, kind, specifications.free_key(hub, kind)), {
@@ -441,38 +562,178 @@ def keep(hub, actor: dict | None = None) -> None:
             lists=lambda scheme: ())
 
 
-def keep_in_step(hub, exits: dict[str, list[str]] | None = None) -> None:
-    """Standard says what the types and the lists say, at the end of a change to them and in its transaction. Nova writes it: what it says
-    was approved where it was changed. A first one that would say anything else is not made, and that stops neither the change nor the start of
-    Nova: a type goes on by its scheme, and it is tried again at the next change and the next start.
+# ------------------------------------------------------------------------------------------------ what Nova writes in it, at the end of a change
+_local = threading.local()   # what there was when this thread's change to the definitions began
+
+
+def _scheme_subjects(hub) -> dict[str, dict[str, set[str]]]:
+    """Every access scheme's lists, as the authorizer has them: the groups on each."""
+    out: dict[str, dict[str, set[str]]] = {}
+    for obj, rel, sub in hub.authz.read():
+        if obj.startswith("scheme:") and not obj.startswith(f"scheme:{TYPE}/") and sub.startswith("group:"):
+            out.setdefault(obj[7:], {}).setdefault(rel, set()).add(sub[6:].partition("#")[0])
+    return out
+
+
+def before_change(hub) -> None:
+    """Notes the types there are and what the schemes' lists say, as a change to the definitions begins."""
+    _local.was = {"types": set(hub.record_types_for_reading()), "schemes": _scheme_subjects(hub)} if written(hub) else None
+
+
+def changed_by_hand(hub, sid: str) -> None:
+    """A person's own change to the lists of a scheme, which are about fields: no line of Standard follows it."""
+    if was := getattr(_local, "was", None):
+        was["schemes"][sid] = _scheme_subjects(hub).get(sid, {})
+
+
+def _list_of(lists: dict[str, set[str]], act: str, editors: bool):
+    if act == "comment":
+        return AS_VIEW
+    if act == "limit" and editors:
+        return SPACES_LIMIT
+    return sorted(lists.get(LINE_RELATIONS[act], ()))
+
+
+def line_from(hub, types: list[str], sid: str, lists: dict[str, set[str]]) -> dict:
+    """A line for ``types``, with the groups that ``lists`` (by relation) have: closed where the scheme names nobody, or there is none."""
+    editors = limited_by_editors(hub, types[0])
+    return {"types": sorted(types), **{a: _list_of(lists, a, editors and bool(sid)) for a in ACTS}, "from": sid}
+
+
+def new_lines(hub, lines: list[dict], types: dict, lists: dict[str, dict[str, set[str]]]) -> list[dict]:
+    """The lines that the new types ``types`` (by id) need: for each that no line covers, its own, or that of the type above it, by the lists of
+    its scheme. Types that share a scheme share the line that is made for them."""
+    out, made = [*lines], {}
+    for t, rt in sorted(types.items(), key=lambda kv: (len(kv[1].ancestors), kv[0])):
+        above = next((made[a] for a in (t, *rt.ancestors) if a in made), None)
+        if by_type_of(out)(rt) is not None or above is not None or rt.abstract and not rt.data_class:
+            continue
+        at = (rt.data_class or "", limited_by_editors(hub, t))
+        if at not in made.values():
+            out.append(line_from(hub, [t], at[0], lists.get(at[0], {})))
+        else:
+            n = next(i for i, line in enumerate(out[len(lines):], len(lines)) if (line["from"], limited_by_editors(hub, line["types"][0])) == at)
+            out[n] = {**out[n], "types": sorted([*out[n]["types"], t])}
+        made[t] = at
+    return out
+
+
+def followed_by(lines: list[dict], was: dict, now: dict) -> tuple[list[dict], list[tuple[dict, bool]]]:
+    """``lines`` once the lists of the schemes are ``now`` and no longer ``was``: a line made from a scheme whose lists changed takes them, unless the
+    organization changed the line since, when it stays. Returns the lines, and each line it was about with whether it changed."""
+    out, about = [], []
+    for line in lines:
+        sid = line.get("from")
+        a, b = was.get(sid, {}), now.get(sid, {})
+        if not sid or sid == SCHEME or a == b:
+            out.append(line)
+            continue
+        said = [act for act in ACTS if isinstance(line.get(act), list)]
+        takes = all(set(line[act]) == a.get(LINE_RELATIONS[act], set()) for act in said)
+        if takes:
+            line = {**line, **{act: [*(g for g in line[act] if g in b.get(LINE_RELATIONS[act], set())),
+                                     *sorted(b.get(LINE_RELATIONS[act], set()) - set(line[act]))] for act in said}}
+        out.append(line)
+        about.append((line, takes))
+    return out, about
+
+
+def _renamed(hub, lines: list[dict]) -> list[dict]:
+    """A type that has another name now is named by it, beside the old one while there is still a type by that. The line that named it by the old
+    name is the one that holds: one that the new name got in the meantime names it no more."""
+    types = hub.record_types_for_reading()
+    come = {now for line in lines for t in line["types"] if (now := hub.renamed_type(t)) != t}
+
+    def names(line):
+        out, carried = [], {hub.renamed_type(t) for t in line["types"] if hub.renamed_type(t) != t}
+        for t in line["types"]:
+            now = hub.renamed_type(t)
+            if now == t and t in come - carried:
+                continue
+            out += [x for x in ((t, now) if now != t and t in types else (now,)) if x not in out]
+        return out
+    out = [{**line, "types": names(line), **({"from": hub.renamed_scheme(line["from"])} if line.get("from") else {})} for line in lines]
+    return [line for line in out if line["types"]]
+
+
+def _write(hub, lines_of, why: str) -> list[dict]:
+    """Standard's lines in force are ``lines_of`` them from now on, and so are those of a next version that somebody is writing, which stays as
+    far from approval as it was. The lines that held until now, where there are others; else none."""
+    got = approved.in_force(hub, STANDARD)
+    if got is None or (lines := lines_of(got[0]["data"]["lines"])) == got[0]["data"]["lines"]:
+        return []
+    tid, _, rid = STANDARD.partition("/")
+    draft = hub.records.read(tid, rid)
+    draft = None if draft.get(approved.STATUS) == approved.IN_FORCE else draft
+    said = {k: v for k, v in got[0]["data"].items() if k not in ("resourceType", "id", "meta", approved.STATUS)} if draft else {}
+    approved.put_again(hub, STANDARD, {**said, "lines": lines}, why)
+    if draft:
+        with hub.db:
+            rec = hub.records.update(tid, rid, {**hub.records.read(tid, rid), **draft, "lines": lines_of(draft.get("lines") or [])})
+            hub._write_version(hub.record_type(tid), rec, approved.HUB, None, comment=why)
+            hub.track.append(approved.HUB, "record.updated", STANDARD, data={"changed": ["lines"]})
+    return got[0]["data"]["lines"]
+
+
+def keep_in_step(hub, exits: dict[str, list[str]] | None = None, ended: bool = False) -> None:
+    """What Nova writes in Standard, at the end of a change and in its transaction (the module says what). One that is not written yet is kept in
+    step with the types and the lists, and written as soon as nobody would do more, or less, by it; what stops that stops neither the change
+    nor the start of Nova.
 
     ``exits``: the own lists of the exits as they were before the change (``Hub.exit_lists``), at the change's end. The open work goes by them as by
-    Standard's lines, and whoever has some of both is told once."""
-    was = _put_in_step(hub) if hub.pack and hub.record_type(TYPE) is not None else []
+    Standard's lines, and whoever has some of both is told once. ``ended``: this is the end of the change that :func:`before_change` noted."""
+    was = []
+    if hub.pack and hub.record_type(TYPE) is not None:
+        was = _put_in_step(hub, getattr(_local, "was", None) if ended else None)
+    if ended:
+        _local.was = None
     _new_version(hub, STANDARD, was, hub.exits_changed(exits) if exits is not None else {})
 
 
-def _put_in_step(hub) -> list[dict]:
+def _forget(hub) -> None:
+    for kept in ("permission lines", "standard written", "permission specifications", "lists said in a word", "classes in use", "exit takers"):
+        hub._defs.pop((kept,), None)
+
+
+def _noted(hub) -> None:
+    """Another process reads Standard anew."""
+    _forget(hub)
+    if now := hub.records.read(*STANDARD.split("/")):
+        hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": now["meta"]["versionId"], "written": written(hub)}})
+
+
+def _put_in_step(hub, change: dict | None) -> list[dict]:
     """What :func:`keep_in_step` writes. The lines that held until now, where there are others now; else none."""
     from . import specifications
     _keep_unsaid(hub)
-    before = specifications.says(hub, STANDARD)
-    _keep_lists(hub, before)
+    _forget(hub)
+    if written(hub):
+        return _keep_written(hub, change)
+    _keep_lists(hub)
     lines = standard(hub)
-    if before is not None and before["lines"] == lines:
+    record = hub.records.read(*STANDARD.split("/"))
+    other = _others_than_now(hub, lines)
+    own = of_their_own(hub, lines)
+    if not other and not (other := _answers_that_differ(hub, own)):
+        if record is None:
+            approved.put(hub, [(TYPE, STANDARD.split("/")[1], {"name": "Standard", "about": WRITTEN, "lines": own})])
+        else:
+            approved.put_again(hub, STANDARD, {"about": WRITTEN, "lines": own}, WROTE)
+        _noted(hub)
+        _keep_lists(hub)
+        _forget(hub)
+        return []   # nobody may do more, or less: no work changes hands
+    log.error("the permission specification %s was not written: it would not say who may do what as it is now, for %s", STANDARD, ", ".join(other))
+    if record is None:
+        return []
+    said = approved.in_force(hub, STANDARD)
+    if said is not None and said[0]["data"]["lines"] == lines:
         return []
     held = in_force(hub, STANDARD)
-    if hub.records.read(*STANDARD.split("/")) is None:
-        if other := _others_than_now(hub, lines):
-            log.error("the permission specification %s was not made: it would not say who may do what as it is now, for %s", STANDARD, ", ".join(other))
-            return []
-        approved.put(hub, [(TYPE, STANDARD.split("/")[1], {"name": "Standard", "about": MADE, "lines": lines})])
-    else:
-        approved.put_again(hub, STANDARD, {"lines": lines}, KEPT)
-    hub._defs.pop(("permission lines",), None)
-    if (now := hub.records.read(*STANDARD.split("/"))) is None:   # (gone where another process has ended the upgrade this is part of: its end says so)
+    approved.put_again(hub, STANDARD, {"lines": lines}, KEPT)
+    _noted(hub)
+    if hub.records.read(*STANDARD.split("/")) is None:   # (gone where another process has ended the upgrade this is part of: its end says so)
         return []
-    hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": now["meta"]["versionId"]}})   # (another process reads it anew)
     return held
 
 
@@ -483,6 +744,84 @@ def _keep_unsaid(hub) -> None:
         if rt.data_class == schema.unsaid_scheme(t) and hub.db.data_classes.get(rt.data_class) is None:
             hub.db.data_classes.insert({"_id": rt.data_class, "id": rt.data_class, "name": rt.plural,   # (``made_by``: no overlay declares it)
                                         "description": f"The {rt.label} records.", "module": "", "made_by": ""})
+
+
+def _keep_written(hub, change: dict | None) -> list[dict]:
+    """:func:`_put_in_step`, of a Standard with lists of its own."""
+    types = hub.record_types_for_reading()
+    new, lists, about = {}, {}, []
+    if change is not None:
+        lists = _scheme_subjects(hub)
+        had = change["types"] | {hub.renamed_type(t) for t in change["types"]}
+        new = {t: rt for t, rt in types.items() if t not in had}
+
+    def lines_of(lines):
+        lines = _renamed(hub, lines)
+        if change is None:
+            return lines
+        schemes = {**change["schemes"], **{hub.renamed_scheme(sid): got for sid, got in change["schemes"].items()}}
+        lines, found = followed_by(lines, schemes, lists)
+        about.extend(found)
+        return new_lines(hub, lines, new, lists)
+    held = _write(hub, lines_of, CHANGED_IN_PLACE)
+    if stands := sorted({t for line, takes in about if not takes for t in line["types"]}):
+        hub.track.append(approved.HUB, "access.warned", STANDARD, data={"warnings": [_stands(hub, stands)]})
+    if held:
+        _noted(hub)
+    _keep_lists(hub)
+    _forget(hub)
+    return held
+
+
+def _stands(hub, types: list[str]) -> str:
+    names = hub._review_labels()
+    said = ", ".join(sorted((names.get(t, t) for t in types), key=str.casefold))
+    return f"Standard's line for {said} was changed here, so it stays as it is"
+
+
+def line_words(hub, line: dict) -> str:
+    """What a line says, in a sentence."""
+    groups = hub.group_names()
+    said = [f"{a} {', '.join(groups.get(g, g) for g in line[a])}" for a in ACTS if a != "comment" and isinstance(line.get(a), list) and line[a]]
+    return "; ".join(said) or "closed to everybody"
+
+
+def would(hub, sources: list[str], added=(), removed=()) -> list[str]:
+    """What Standard would say once the record types of ``sources`` (their texts) are in force and the schemes' lists have the entries ``added`` and
+    no longer ``removed``, in sentences for whoever approves that. Nothing while Nova keeps it in step."""
+    if not written(hub):
+        return []
+    was = _scheme_subjects(hub)
+    now = {sid: {rel: set(groups) for rel, groups in by.items()} for sid, by in was.items()}
+    for entries, put in ((added, True), (removed, False)):
+        for obj, rel, sub in entries:
+            if obj.startswith("scheme:") and sub.startswith("group:"):
+                groups = now.setdefault(obj[7:], {}).setdefault(rel, set())
+                (groups.add if put else groups.discard)(sub[6:].partition("#")[0])
+    lines = in_force(hub, STANDARD)
+    types, names = hub.record_types_for_reading(), hub._review_labels()
+    out = []
+    for line, takes in followed_by(lines, was, now)[1]:
+        of = ", ".join(sorted((names.get(t, t) for t in line["types"]), key=str.casefold))
+        out.append(f"Standard's line for {of} takes the change: {line_words(hub, line)}" if takes else _stands(hub, line["types"]))
+    new = {raw["id"]: raw for raw in (remarks.raw(s) for s in sources) if raw.get("id") not in types}
+    for tid, raw in sorted(new.items()):
+        sid, above, at = raw.get("scheme"), None, raw
+        while at.get("extends"):
+            parent = at["extends"]
+            if parent in new:
+                at = new[parent]
+                sid = sid or at.get("scheme")
+                continue
+            if parent in types:
+                sid, above = sid or types[parent].data_class, by_type_of(lines)(types[parent])
+            break
+        label = raw.get("label") or tid
+        if above is not None:
+            out.append(f"{label} goes by Standard's line for {', '.join(sorted((names.get(t, t) for t in above['types']), key=str.casefold))}")
+        elif not raw.get("abstract"):
+            out.append(f"Standard gets a line for {label}: {line_words(hub, line_from(hub, [tid], sid or '', now.get(sid, {})))}")
+    return out
 
 
 def _new_version(hub, ref: str, was: list[dict], exits: dict[str, list[str]] | None = None) -> None:
@@ -515,20 +854,19 @@ def counts_whole(move):
     return made
 
 
-def _keep_lists(hub, standard_says: dict | None) -> None:
-    """The lists of every other specification are, with the authorizer, what its lines say now: where who is on one is asked. Those of a line
+def _keep_lists(hub) -> None:
+    """The lists of every specification are, with the authorizer, what its lines say now: where who is on one is asked. Those of a line
     that is no longer there are taken away."""
+    from . import specifications
     for kept in ("specification lines", "permission specifications", "lists said in a word", "field lines"):
         hub._defs.pop((kept,), None)
     for write in (False, True):
         hub._defs.pop(("fields limited", write), None)
-    found = field_lines.naming_fields({STANDARD: standard_says, **{ref: {"lines": x} for ref, x in said(hub).items()}})
+    found = field_lines.naming_fields({STANDARD: specifications.says(hub, STANDARD), **{ref: {"lines": x} for ref, x in said(hub).items()}})
     hub._defs[("field lines",)], hub._defs[("fields somewhere",)] = found, bool(found)
     row = hub.db.data_classes.get(SCHEME)
     if row is not None and bool(row.get("has_fields")) != bool(found):
         hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"has_fields": bool(found)}})
-    if not found and not others(hub):
-        return
     want = {(f"scheme:{sid}", rel, f"group:{g}#member") for sid, (_, line) in named_lists(hub).items()
             for a, rel in LINE_RELATIONS.items() if isinstance(line.get(a), list) for g in line[a]}
     want |= field_lines.lists(hub)

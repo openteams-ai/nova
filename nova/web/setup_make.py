@@ -18,7 +18,7 @@ import html
 import re
 from dataclasses import dataclass
 
-from .. import query, schema, setup_flow, space_panel
+from .. import permission_lines, query, schema, setup_flow, space_panel
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
 from ..module_records import CONNECTOR_TYPE, module_types
@@ -156,7 +156,7 @@ class SetupMake:
                  ("analytics", "/settings/analytics", "Process analytics", "where time goes in each workflow", owner),
                  ("deleted", "/settings/deleted", "Deleted", "what was deleted, by whom and why, to restore it", hub.may_restore(me)),
                  ("limits", "/settings/limits", STUCK, "limited records that nobody who can sign in is let into", hub.is_organization_owner(me)),
-                 ("outbox", "/outbox", "Outbox", "messages waiting to go and those sent", owner or hub.allowed(me, "view", ("scheme", hub.message_class))))
+                 ("outbox", "/outbox", "Outbox", "messages waiting to go and those sent", owner or hub.reads_class(me, hub.message_class, under=permission_lines.STANDARD)))
         icons = {"analytics": "chart", "limits": "locked"}
         return {key: {"label": label, "href": href, "icon": icons.get(key, key), "about": about} for key, href, label, about, may in pages if may}
 

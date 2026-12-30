@@ -127,9 +127,21 @@ What follows from them:
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no
   types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
   specifications was given it, so it works as it did. The organization may change it like any other; **Back to the default**, on its page, sends
-  what Nova brought for review again. Not the standard permission specification: that one says what the access lists say
-  ([customizing.md](customizing.md#1-change-a-running-organization-in-the-browser)), and Nova keeps it so: its page and a type's **Access** tab are
-  two ways to the same lists, and a change is proposed on either.
+  what Nova brought for review again. Not the standard permission specification: that one holds the organization's own lists
+  (below), and there is no default to go back to.
+- **The standard permission specification is written, not copied** (core contract 1.286). It is changed on its own page as any other is: a
+  policy owner writes a next version, a second one approves it, and both see who gains, who loses and how much open work goes to others. Its
+  lists are its own. It alone names types that are kept in no space, which go by it; a type that no line covers is closed, and its page says
+  which those are. Who may view the groups, the people and Setup can't be taken from everyone. It is never deleted or retired.
+  - **From an earlier Nova,** the first start takes the lists as they stand and gives Standard lists of its own. It compares every type, group and
+    act first; if anybody would do more, or less, nothing is changed, the policy owners are told, and access goes on as before.
+  - **What Nova still writes in it:** a line for a type that is new and that no line covers (with the groups of its scheme at that moment,
+    else closed; a type under another goes by its line), and the change of an overlay or a module to a scheme's lists, in the lines made from
+    that scheme which the organization has not changed. Whoever approves either is told first.
+  - **A record type's scheme decides nothing else.** Fields that name a scheme of their own still go by that scheme's lists, on the **Access**
+    tab of the type whose scheme it is.
+  - **Going back to the Nova before** shows access as it was on the day of the upgrade: the schemes' own lists are left as they were, and
+    what was changed in Standard since is lost there.
 - **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Setup, and choose **New**. Types,
   workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. A **record specification** is a list of types: **Add a
   type** searches those there are, the arrows put them in order, and the cross takes one out. A **workflow specification** has a line for each type
@@ -145,14 +157,12 @@ What follows from them:
   name. It starts as a copy of one in force: a line for the types that share their lists, and in it one for each thing somebody may do (view, create, edit,
   move, comment, delete and limit) with the groups that may. **Change** on a line opens those lists: a cross takes a group off, and **Add a group** searches the
   others. Types taken from a line get one of their own. A group that the reader may not open is counted, not named, and stays when the line is saved. A type no line names is closed to
-  everybody, and the page says which those are. Who comments is whoever may view, unless a line gives other groups: Standard's lines can't, so an
-  organization that wants that writes one of its own. Who limits a space is whoever may edit it, unless its line says otherwise; of anything else, the groups
+  everybody, and the page says which those are. Who comments is whoever may view, unless a line gives other groups. Who limits a space is whoever may edit it, unless its line says otherwise; of anything else, the groups
   on Limit do, where they may edit the record too. Before it is approved, its page says
   who would gain and who would lose what, by name, and the approver is shown it again. A draft gives nobody anything. Policy owners write one, themselves: no
   agent, chat or automation does. Whoever manages members reads it too.
 - **To put back what one said before**, a policy owner opens **Put an earlier version back** on its page and picks one of the versions that were
-  approved. Of one the organization wrote, that is there while it is a draft: the draft then says what that version said, and counts once it is
-  approved. Of Standard, each access list that differs is proposed, and another policy owner approves it.
+  approved. That is there while it is a draft: the draft then says what that version said, and counts once it is approved.
 - **To give a space another permission specification**, a policy owner chooses **Change it** beside it on the space's page, and is shown for each of
   them who would gain and who would lose. Another policy owner approves it, on the page of the one it is given. An approver who may not open the space is told what changes, and
   not which space it is. It holds at once for all that the space has.
@@ -167,11 +177,12 @@ What follows from them:
     moves open work [in the same way](workflows.md).
 - **Records in no space, and who makes spaces**, go by one specification that the organization chooses: Standard at first. A policy owner chooses
   **Choose another for records in no space** on the page of the one in use, and another policy owner approves it, as for a space. A type that is never
-  kept in a space stays with its own **Access** tab.
+  kept in a space goes by Standard.
 - **The space's page says how it works**: each of its specifications by name, with what it says in the version the space follows. A
   specification's page lists the spaces that use it; one whose lists keep the reader out is counted, not named, and of a private one nothing is said. The name of the permission specification is
   told to whoever may open the space, what it says to who may open it. A policy owner is told, too, how many of the space's records nobody is shown. A
-  type's **Access** tab says what each other specification in force says of it.
+  type's **Access** tab says, for each permission specification that is followed, who may do what with its records, and links to the
+  line there. It changes nothing.
 - **A specification's page** says which spaces use it, then what it says, line by line as its form does, and marks what differs from **Standard**. While
   a change of one in force is being written, whoever may see the draft reads what the draft says. A workflow or a screen that the reader may not
   open is not named. Fields the organization added to a specification are shown below, as on any record.

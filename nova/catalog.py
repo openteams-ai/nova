@@ -3141,14 +3141,20 @@ class CatalogMixin:
         notes = []
         if kind == "type":
             if old is None:
-                notes.append(f"A new record type, {new.label}: nobody may see or make its records until a permission specification says who."
-                             if new.data_class == schema.unsaid_scheme(new.id) else
-                             f"A new record type, {new.label}, in the {new.data_class} scheme.")
+                if new.data_class == schema.unsaid_scheme(new.id):
+                    notes.append(f"A new record type, {new.label}: nobody may see or make its records until a permission specification says who.")
+                elif permission_lines.written(self):
+                    notes.append(f"A new record type, {new.label}.")
+                else:
+                    notes.append(f"A new record type, {new.label}, in the {new.data_class} scheme.")
+                notes += permission_lines.would(self, [new.source])
             else:
                 if old.data_class != new.data_class:
-                    was, now = (rt.label + "'s own" if rt.data_class == schema.unsaid_scheme(rt.id) else rt.data_class for rt in (old, new))
-                    notes.append(f"Its records move from the {was} to the {now} scheme: "
-                                 f"who may do what with them changes.")
+                    if permission_lines.written(self):
+                        notes.append("Who may do what with its records is said by Standard, and stays as it is.")
+                    else:
+                        was, now = (rt.label + "'s own" if rt.data_class == schema.unsaid_scheme(rt.id) else rt.data_class for rt in (old, new))
+                        notes.append(f"Its records move from the {was} to the {now} scheme: who may do what with them changes.")
                 changes, after = type_changes.compare(old, new, self.screen_for), {f["name"]: f for f in new.fields}
                 for n in sorted(changes.new):
                     apart = after[n].get("data_class") if after[n].get("data_class") != new.data_class else None
@@ -3341,9 +3347,11 @@ class CatalogMixin:
             try:
                 with self._definitions_apart() as own, self.db:
                     exits = self.exit_lists() if outermost and hasattr(self, "engine") else None
+                    if outermost:
+                        permission_lines.before_change(self)
                     yield
                     if outermost:
-                        permission_lines.keep_in_step(self, exits)
+                        permission_lines.keep_in_step(self, exits, ended=True)
                         self._told_what_runs()
                     whole = True
             except BaseException:

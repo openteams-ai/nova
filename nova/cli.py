@@ -1460,6 +1460,8 @@ def cmd_pack_status(args):
         for r in hub.leave_out_plan(p):  # what the upgrade would retire: left out of the modules, still in force here
             print(f"  would {r['words']}")
         plan = hub.overlay_plan(p)
+        for line in hub.standard_would(p):
+            print(f"  {line}")
         _say_impact("  would put into force, changed: ", hub.upgrade_impact(p, plan.get("changed", [])))
         for line in hub.shipped_plan(p, ""):
             print(f"  would change a record it ships: {line}")
@@ -1546,6 +1548,8 @@ def _say_pack_upgraded(hub, out: dict) -> None:
     if hub.overlay_state()["differs"]:
         print("  the folder it came from has changed since the review: what was reviewed is in force; review again for "
               "the newer files")
+    for line in out.get("standard") or []:
+        print(f"  {line}")
     _say_unread(out.get("unread"))
     given = out.get("handed_over") or {}
     for mid, got in (given.get("modules") or {}).items():
@@ -1597,7 +1601,7 @@ def cmd_module_plan(args):
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"), ("records", "a record it ships"),
                       ("records_refused", "refused: nobody signs for this version"), ("records_left_out", "left out: somebody may make it by hand"),
                       ("roles", "new group"), ("data_classes", "new scheme"),
-                      ("grants_added", "grant added"), ("grants_removed", "grant taken back"), ("asks", "asks to reach"),
+                      ("grants_added", "grant added"), ("grants_removed", "grant taken back"), ("standard", "who may do what"), ("asks", "asks to reach"),
                       ("unnamed", "no workflow of it names this action")):
         if key == "changed":
             _say_impact(f"  {what:40} ", hub.upgrade_impact(hub.module_looked_at(args.name), plan[key]))

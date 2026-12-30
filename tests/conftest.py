@@ -1109,6 +1109,90 @@ def M(hub, mid):
     return hub.member(mid)
 
 
+def _on_lists(hub, tuples) -> list:
+    """``tuples``, and each of those of a scheme on the lists that hold for the records of its types too (#782: Standard has its own)."""
+    from nova import permission_lines
+    out = list(tuples)
+    for obj, rel, sub in tuples:
+        kind, _, sid = obj.partition(":")
+        if kind == "scheme":
+            out += [(hub.lists_for(t), rel, sub) for t, rt in hub.record_types().items() if rt.data_class == sid and t != permission_lines.TYPE]
+    return sorted(set(out))
+
+
+def scheme_write(hub, tuples) -> None:
+    """Who is put on the lists of an access scheme by hand, for its records as for what else is kept in it."""
+    hub.authz.write(_on_lists(hub, tuples))
+
+
+def scheme_delete(hub, tuples) -> None:
+    hub.authz.delete(_on_lists(hub, tuples))
+
+
+def as_before_782(hub) -> None:
+    """Standard as a Nova that kept it in step with the access schemes had it, with no lists of its own."""
+    from nova import approved, permission_lines
+    held = permission_lines.standard(hub)
+    approved.put_again(hub, permission_lines.STANDARD, {"lines": held}, "as it was")
+    hub.authz.delete([t for t in hub.authz.read() if t[0].startswith(f"scheme:{permission_lines.TYPE}/standard/")])
+    hub.db.data_classes.update({"_id": permission_lines.SCHEME}, {"$set": {"written": False}})
+    hub._defs_reset()
+
+
+def kept_by_schemes(hub, monkeypatch) -> None:
+    """The organization as one whose Standard could not be written at the upgrade (#782): a type goes on going by the scheme it names,
+    and a scheme's lists are changed as before."""
+    from nova import permission_lines
+    monkeypatch.setattr(permission_lines, "_answers_that_differ", lambda h, own: ["Quote"])
+    as_before_782(hub)
+
+
+def _said(hub, edit) -> None:
+    """The lines of Standard are ``edit`` of what they are, without the pages (#782)."""
+    from nova import approved, permission_lines, specifications
+    said = specifications.says(hub, permission_lines.STANDARD)["lines"]
+    approved.put_again(hub, permission_lines.STANDARD, {"lines": edit(said)}, "said")
+    with hub._definitions_change():
+        pass
+
+
+def say_line(hub, tid: str, **lists) -> None:
+    """The organization says ``lists`` of the records of ``tid``: in a line of its own in Standard, which starts as the line that held for it.
+    A list given as a function is what it makes of the one there was."""
+    from nova import permission_lines
+
+    def edit(rows):
+        was = permission_lines.by_type_of(rows)(hub.record_type_for_reading(tid))
+        new = {a: v(was.get(a, [])) if callable(v) else v for a, v in lists.items()}
+        rest = [{**x, "types": [t for t in x["types"] if t != tid]} for x in rows]
+        return [*(x for x in rest if x["types"]), {**was, "types": [tid], **new}]
+    _said(hub, edit)
+
+
+def own_line(hub, tid: str) -> None:
+    """The organization gives the records of ``tid`` a line of their own, with the lists of the type's access scheme: a type under another
+    goes by that one's line until it does (#782)."""
+    from nova import permission_lines
+    scheme = hub.record_type(tid).data_class
+    line = permission_lines.line_from(hub, [tid], scheme, permission_lines._scheme_subjects(hub).get(scheme, {}))
+    _said(hub, lambda rows: [*(x for x in ({**x, "types": [t for t in x["types"] if t != tid]} for x in rows) if x["types"]), line])
+
+
+def say_access(hub, sid: str, lists: dict, by: str = "rana", approver: str = "amara") -> None:
+    """The organization says ``lists`` of the records that the access scheme ``sid`` was for: in the lines of the permission specification
+    Standard made from it (``by`` writes them and ``approver`` approves, without the pages), and, where a field is kept in the scheme, or
+    Standard is not written, on the scheme itself (#782)."""
+    from nova import permission_lines, specifications
+    written = permission_lines.written(hub)
+    if not written or sid in hub._field_schemes():
+        row = hub.propose_access(M(hub, by), ("scheme", sid), lists)
+        hub.approve_policy(M(hub, approver), row["kind"], row["key"], row["version"])
+    if written:
+        said = specifications.says(hub, permission_lines.STANDARD)["lines"]
+        assert any(x.get("from") == sid for x in said), f"Standard has no line made from {sid}"
+        _said(hub, lambda rows: [{**x, **lists} if x.get("from") == sid else x for x in rows])
+
+
 class _Whoever:
     def __contains__(self, mid):
         return True
@@ -1539,10 +1623,8 @@ def kit_module(hub, monkeypatch, tmp_path):
     hub.approve_module_code(M(hub, "amara"), "kits")
     hub.install_module(M(hub, "rana"), "kits")
     # a module names no groups: the organization says who may do what with kits (managers work on them, assistants read)
-    row = hub.propose_access(M(hub, "rana"), ("scheme", "kits"),
-                             {"view": ["workshop-manager", "workshop-assistant"], "create": ["workshop-manager"],
-                              "edit": ["workshop-manager"], "delete": ["workshop-manager"], "move": ["workshop-manager"]})
-    hub.approve_policy(M(hub, "amara"), "access", "scheme:kits", row["version"])
+    say_access(hub, "kits", {"view": ["workshop-manager", "workshop-assistant"], "create": ["workshop-manager"],
+                             "edit": ["workshop-manager"], "delete": ["workshop-manager"], "move": ["workshop-manager"]})
     return hub.record_type("Kit")
 
 

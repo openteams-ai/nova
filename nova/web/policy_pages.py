@@ -10,7 +10,7 @@ import html
 import re
 
 from . import settings_fields
-from .. import frames as framesmod
+from .. import permission_lines, frames as framesmod
 from .. import web_access
 from ..hub import Invalid, NotFound
 from ..schema import sentence
@@ -66,6 +66,7 @@ class PolicyPages:
             barred = two and mine   # theirs, and a second person is asked
             groups = hub.policy_ask_refusal(me, r["kind"])
             refused = "" if barred else hub.approval_refusal(me, r) or groups   # the same check as the approval itself
+            old = kind in ("access", "own_access") and hub.records_too(r)   # proposed before Standard had lists of its own
             buttons, texts = "", ""
             if kind == "frames":
                 texts, read = self._frames_to_read(me, hub.frame_changes(r["payload"].get("was") or [], r["payload"]["frames"]))
@@ -76,7 +77,9 @@ class PolicyPages:
                           f'value="{e(r["key"])}"><input type="hidden" name="version" value="{r["version"]}">')
                 if kind == "frames":
                     hidden += read
-                if not refused and not barred:
+                if old:
+                    pass
+                elif not refused and not barred:
                     buttons += (f'<form method="post" action="/settings/policy/approve" class="inline">{hidden}'
                                 f'<button class="primary">Approve and sign</button></form> ')
                 elif may and not groups and hub.may_approve_alone(me, refused or ("you proposed it" if barred else "")):
@@ -88,7 +91,8 @@ class PolicyPages:
             elif kind == "access" and r["payload"]["target"] in ("scheme", "workflow"):
                 texts = self._work_of_the_list(r["payload"])
             note = f'<p class="muted">{e(r["note"])}</p>' if r.get("note") else ""
-            who = ("You proposed it: another policy owner approves it"
+            who = (f'It is not approved: who may do what with records is changed in <a href="/records/{permission_lines.STANDARD}">Standard</a> now.'
+                   if old else "You proposed it: another policy owner approves it"
                    + (", or you alone, as the organization's owner, with a reason." if may and hub.may_approve_alone(me, "you proposed it")
                       else ".") if barred else
                    f"{refused[:1].upper()}{refused[1:]}." if refused and self._owner(me) else

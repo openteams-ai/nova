@@ -114,8 +114,9 @@ SHAPES = {
     "roles": ("id", "id name description module people_only agents_only made_by changed_by pack_text"),
     # copy_of: the scheme whose lists a record type's own one was copied from (``Hub.propose_own_access``); restricted: as the overlay says it;
     # in_step: the version of the standard permission specification kept with the lists (``nova/permission_lines.py``), on its own scheme only,
-    # where ``usual`` is the one chosen for records in no space, and ``has_fields`` says that some specification limits a field
-    "data_classes": ("id", "id name description module made_by changed_by pack_text copy_of restricted in_step usual has_fields"),
+    # where ``usual`` is the one chosen for records in no space, ``written`` says that Standard has lists of its own, and ``has_fields`` that
+    # some specification limits a field
+    "data_classes": ("id", "id name description module made_by changed_by pack_text copy_of restricted in_step usual written has_fields"),
     # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
     # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted, internet, frames or code; key says which
     # (the class or role id, the setting's key, "agent|model", "allow_domains", "everyone", the member's id); payload is what it would put in force.

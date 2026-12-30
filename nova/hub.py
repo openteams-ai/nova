@@ -1651,7 +1651,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {' and '.join(behind)} module{'s hand' if len(behind) > 1 else ' hands'} a record type over to another module "
                           f"and {'are' if len(behind) > 1 else 'is'} not in force here as Nova has it: upgrade that first, then the organization pack")
         handed = self._hand_over_ready(actor, p, alone)   # definitions of its own that a module has now (nova/handover.py)
-        return self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, extra, handed)
+        standard = self.standard_would(p)
+        return {**self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, extra, handed),
+                "standard": standard}
 
     @upgrades.one_step
     def upgrade_overlay(self, actor: dict, alone: str = "") -> dict:
@@ -1817,6 +1819,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row = self._active_row(kind, did)
             says[kind, did] = "same" if row is not None and self._nothing_new(kind, row, src) else self._upgrade_says(kind, did, src, "", was)
         return says, over
+
+    def standard_would(self, p: packmod.Pack) -> list[str]:
+        """What Standard will say once the overlay ``p`` is in force, in sentences for whoever approves it (``permission_lines.would``)."""
+        def lists(pack, access):
+            return set(self._grant_tuples(dataclasses.replace(pack, access=access)))
+        now = lists(self.pack, self.access_in_force(self.pack.access))
+        then = lists(p, self.access_in_force(p.access))
+        return permission_lines.would(self, list(p.type_sources.values()), then - now, now - then)
 
     def overlay_plan(self, p: packmod.Pack) -> dict[str, list[str]]:
         """What putting the overlay ``p`` into force does to its definitions, ``"kind id"`` each by what becomes of it (``_upgrade_says``)."""
@@ -4070,6 +4080,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             plan["roles"] += [f"{g['name']}: {g['description']}" for g in made]
             plan["grants_added"] += [[obj, rel, f"group:{g}#member"] for (obj, rel), groups in lists.items() for g in groups]
         plan["data_classes"] = [d["id"] for d in m.data_classes if d["id"] not in have_dcs]
+        plan["standard"] = permission_lines.would(self, list(m.type_sources.values()), plan["grants_added"], plan["grants_removed"])
         ships = set()
         overrides = self.db.get_setting(self.OVERRIDES, {}) or {}
         for kind, did, src in self._module_definitions(m):
@@ -4287,6 +4298,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if given:   # first: what is compared, proposed and checked below says the new names
                 before = self._who_may_now(given)
                 handed = self._hand_types_over(actor, given, root)
+                permission_lines.keep_in_step(self)   # Standard says the new names before anybody is asked about them
                 self._same_as_before(given, before)   # what the version changes besides is its reviewer's to approve
                 plan = {**self.module_plan(name, new), **{k: plan[k] for k in ("handed_over", "along", "code_names")}}
             part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] in plan["roles"]],
@@ -5357,6 +5369,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if obj.startswith("exit:") and _group_of(sub):
                     exits.setdefault(obj[5:], []).append(_group_of(sub))
             movers: dict[str, list[str]] = {}
+            lines = {sid: line.get("move") for sid, (ref, line) in permission_lines.named_lists(self).items() if ref == permission_lines.STANDARD}
             for obj, _, sub in self.authz.read(relation=SCHEME_RELATIONS["move"]):
                 if obj.startswith("scheme:") and _group_of(sub):
                     movers.setdefault(obj[7:], []).append(_group_of(sub))
@@ -5370,7 +5383,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return (
                 {k: in_order(v, ((flows.get(k.split("/", 1)[0]) or {}).get("exits") or {}).get(k.split("/", 1)[1]))
                  for k, v in exits.items()},
-                {k: in_order(v, (schemes.get(k) or {}).get("move")) for k, v in movers.items()})
+                {k: in_order(v, lines[k] if k in lines else (schemes.get(k) or {}).get("move")) for k, v in movers.items()})
         return self._worked_out(("exit takers",), work)
 
     def exit_groups(self, wid: str, edge: str) -> list[str]:
@@ -5411,10 +5424,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out.append(f"The access lists name the scheme {sid}, which no module installed here has.")
                 continue
             name = self._class_label(sid)
+            lines = [x for x, (ref, line) in permission_lines.named_lists(self).items() if ref == permission_lines.STANDARD and line.get("from") == sid]
             for action, relation in SCHEME_RELATIONS.items():
                 # viewing is implied by every other list: a scheme only some create, edit, delete or move is viewed by them
                 relations = list(SCHEME_RELATIONS.values()) if action == "view" else [relation]
-                groups = [_group_of(t[2]) for rel in relations for t in self.authz.read(obj=f"scheme:{sid}", relation=rel)
+                groups = [_group_of(t[2]) for rel in relations for x in lines or [sid] for t in self.authz.read(obj=f"scheme:{x}", relation=rel)
                           if _group_of(t[2])]
                 if not groups:
                     out.append(f"Nobody may {self.ACCESS_VERBS[action]} {name} records: its {action} list names no group.")
@@ -6148,9 +6162,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def restricted_classes(self) -> set[str]:
         """Data classes an agent or service is given access to only with a second policy owner's approval: every
         class, unless the pack marks it ``restricted = false`` (an organization's opening hours, say), and the lists of every
-        permission specification but Standard, whose lists are the classes'."""
+        permission specification. Not a class whose lists decide nothing any more (``permission_lines.moot``), and Standard's lists of a class
+        that is open are as open."""
         open_ = {d["id"] for d in (self.pack.all_data_classes() if self.pack else []) if d.get("restricted") is False}
-        return (set(self.db.data_classes.distinct("_id")) - open_) | set(permission_lines.named_lists(self))
+        return (set(self.db.data_classes.distinct("_id")) - open_ - permission_lines.moot(self)) \
+            | (set(permission_lines.named_lists(self)) - permission_lines.open_lines(self, open_))
 
     def data_roles(self) -> set[str]:
         """Roles that read or write a restricted data class. Giving one to an agent or a service is approved by a

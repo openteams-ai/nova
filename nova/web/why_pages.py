@@ -151,7 +151,9 @@ class WhyPages:
             return self._why_limit(q, step)
         rt = hub.record_type_for_reading(q.ref.partition("/")[0])
         if step.rule == KEPT:
-            kept = permission_lines.problems(hub, q.rec)[0] if permission_lines.is_standard(q.ref) and act != "limit" else hub.kept_record_refusal(rt, DONE[act])
+            standard = permission_lines.is_standard(q.ref) and act != "limit"
+            kept = ("every organization has it: it is not deleted" if permission_lines.written(hub) else permission_lines.problems(hub, q.rec)[0]) \
+                if standard else hub.kept_record_refusal(rt, DONE[act])
             return e(schema.sentence(kept or "it is part of how the organization works, which nobody limits")) + ".", []
         if step.rule == MADE_BY_HAND:
             return e(schema.sentence(schema.made_only_by_workflow(rt) or "only its workflow makes one").rstrip(".")) + ".", []

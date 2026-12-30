@@ -295,7 +295,11 @@ class PolicyMixin:
         if cid.startswith(field_lines.PREFIX):
             return field_lines.label(self, cid)
         if (of := permission_lines.named_lists(self).get(cid)) is not None:
-            return ", ".join(self.records_words(t) for t in of[1]["types"])
+            types, made = self.record_types_for_reading(), of[1].get("from")
+            if made and all(t in types and types[t].data_class == made for t in of[1]["types"]):
+                cid = made   # (a line of Standard that is about what it was made from: said as that was)
+            else:
+                return ", ".join(self.records_words(t) for t in of[1]["types"])
         row = self.db.data_classes.get(cid)
         return (row or {}).get("name") or next((d.get("name") for d in self.pack.all_data_classes() if d["id"] == cid), cid)
 
