@@ -110,6 +110,24 @@ def test_without_it_the_page_of_a_document_shows_the_file_and_its_download_in_a_
         httpd.server_close()
 
 
+def test_what_a_module_written_for_an_earlier_document_control_asks_it_for_is_still_there(hub, server):
+    """Document control 119 may be in force before the next version of a module that builds on it: what is typed is saved, and
+    comments are read, as the one before asks for it."""
+    _install(hub, "dms")
+    _install(hub, "collabora")
+    hooks.open_editor(hub)
+    ref, blob = _document(hub)
+    fid, _ = _open(hub.editor, hub, ref, blob, "rana")
+    typed = _typed(hub)
+    hub.db[of(hub).wopi.DRAFTS].update({"_id": fid}, {"$set": {"working": typed, "editors": [M(hub, "rana")["id"]]}})
+    old = next(m.module for m in hub.pack.modules if m.id == "dms").lib
+
+    for sess in list(hub.db[old.wopi.DRAFTS].find({"ref": ref, "working": {"$ne": None}})):
+        old.wopi.Wopi(hub, None).commit(M(hub, "rana"), sess, reason="before the workflow's write")
+    assert hub.read_record(M(hub, "rana"), ref)["file"]["blob"] == typed
+    assert old.filecomments.threads(old.filecomments.comments_in(_words_file("nobody said a thing"), "odt")) == []
+
+
 def test_removing_it_with_a_file_open_saves_what_was_typed_and_ends_the_session(hub, server):
     _install(hub, "dms")
     _install(hub, "collabora")
