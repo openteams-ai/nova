@@ -11,13 +11,14 @@ space that uses it. A list of sections, top to bottom, each a row of the specifi
   those of a type that has a line of its own.
 * ``heading``: the words ``text`` over the sections that come after it, down to the next heading. With nothing under it, it is not drawn.
 * ``page``: a page of Nova's own by its name (``page``). Only a structure that Nova gives has one.
+* ``records``: a line for each type whose records no space holds (``Hub.types_in_no_space``). Only Setup's structure has it.
 
 What a reader may not open is in no section, and nothing says that something was left out: that is for whoever draws it (``nova/panel.py``).
 
 **Where a structure comes from** (:func:`structure`): the approved version of the space's screen specification. One that says nothing of the
 panel leaves it as Standard has it, and :data:`STANDARD` is what Nova's own Standard says: so a space from before there was a structure has
 that one, with no step for anybody. **Setup** follows no specification: its structure is :data:`SETUP`, which Nova gives and nobody edits. It
-is written in the same rows, may name a ``page``, and a ``type`` there may be one of the core's bases, for the type the organization has
+is written in the same rows, may name a ``page`` or the ``records``, and a ``type`` there may be one of the core's bases, for the type the organization has
 under it."""
 from __future__ import annotations
 
@@ -26,8 +27,9 @@ from dataclasses import dataclass, replace
 from . import approved
 
 VIEWS, VIEW, KIND, KINDS, OUTLINE, HEADING, PAGE = "views", "view", "kind", "kinds", "outline", "heading", "page"
+RECORDS = "records"
 SHOWS = {VIEWS: "Its views", OUTLINE: "Its outline", KINDS: "Every other type of record", KIND: "One type of record", VIEW: "One view",
-         HEADING: "A heading"}   # what a specification may say, in the words of its form (a page is Nova's to give)
+         HEADING: "A heading"}   # what a specification may say, in the words of its form (a page and the records are Nova's to give)
 ONCE = (VIEWS, KINDS, OUTLINE)
 MAX_ROWS = 60
 FIELD = {
@@ -52,6 +54,8 @@ SETUP = (
     {"shows": KIND, "type": "SavedView"}, {"shows": KIND, "type": "ScreenDefinition"},
     {"shows": HEADING, "text": "What spaces use"},
     *({"shows": KIND, "type": f"{k}Specification"} for k in ("Record", "Workflow", "Screen", "Permission")), {"shows": KINDS},
+    {"shows": HEADING, "text": "Records"},
+    {"shows": RECORDS},
     {"shows": HEADING, "text": "Installed"},
     {"shows": KIND, "type": "InstalledModule"},
     {"shows": HEADING, "text": "Audit"},

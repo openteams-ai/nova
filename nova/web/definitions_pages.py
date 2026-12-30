@@ -176,7 +176,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
 
     def setup_contents(self, me) -> str:
         """What Setup holds, as its page's content: who works here, then each kind of definition under its heading, with how many are in each state
-        and the way to them; the modules; and what was done here, for whoever may read it."""
+        and the way to them; the records no space holds; the modules; and what was done here, for whoever may read it."""
         kinds = {rt.id: (rt, n) for rt, n in self.hub.setup_counts(me)}
         flow = kinds.pop(type_of(setup_flow.KIND), None)   # (there is one, and what it says is how the others come into force)
         states = dict.fromkeys(s for rt, _ in kinds.values() for s in rt.lifecycle["states"])
@@ -205,7 +205,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 + f'<th scope="col"><span class="visually-hidden">Make one</span></th></tr></thead>{body}</table></div>'
                 '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '
                 f'Nothing the organization automates runs on one or changes one. <a href="{setup_flow_pages.PAGE}">How it works</a>'
-                f'{" (a change of it waits)" if waits else ""}.</p></section>' + self.modules_section(me)
+                f'{" (a change of it waits)" if waits else ""}.</p></section>' + self.setup_records(me) + self.modules_section(me)
                 + (f'<section class="children contents" id="audit" aria-labelledby="audit-h"><h2 id="audit-h">Audit</h2><ul class="plain">{audit}</ul></section>' if audit else "")
                 + self.spaces_overview(me))
 

@@ -30,8 +30,7 @@ SPACES = 25          # the spaces listed by name, beside those a person pinned, 
 ROWS = 50            # the records listed under one place, or under the line of one type
 OPEN_SPACES, OPEN, SHUT = 8, 60, 20   # how much of what a person opened is kept: the last ones
 PINS = 20            # how much a person may pin
-ELSEWHERE = "-"      # the line over the types whose records no space holds
-NODE = re.compile(rf"(?:{schema.REF_TEXT.pattern}(?:#[A-Za-z]\w*)?|{ELSEWHERE})")   # a line that opens, by its id
+NODE = re.compile(rf"(?:{schema.REF_TEXT.pattern}(?:#[A-Za-z]\w*)?)")   # a line that opens, by its id
 PIN = re.compile(rf"({schema.REF_TEXT.pattern})(?:#view:([a-z][a-z0-9-]*))?")   # what is pinned, by its id: a space, or a view where it is found
 
 
@@ -47,7 +46,7 @@ def asked(query: str) -> tuple:
 
 @dataclass
 class Node:
-    """A line of the panel. ``what``: space, record, kind, view, filter, page or elsewhere. ``id``: what it is told apart by, and folded by: a record's
+    """A line of the panel. ``what``: space, record, kind, view, filter or page. ``id``: what it is told apart by, and folded by: a record's
     reference, a type's line as ``<space>#<Type>``. ``holds``: it opens. ``parts``: what is under it, by heading, or None while that is not
     read. ``more``: there is more under it than is listed. ``pin``: it stands at the top because the member pinned it, and is in its own place
     too: a view, ``home`` being the space it is of (None: the whole organization's)."""
@@ -82,7 +81,6 @@ class Here:
 class Panel:
     spaces: list[Node] = field(default_factory=list)   # but for those that are pinned
     more: bool = False              # there are more spaces than are listed
-    elsewhere: Node | None = None   # the line over the types whose records no space holds, where there are some
     current: str = ""               # the line the page is on, by its id
     pins: list[Node] = field(default_factory=list)   # what the member pinned, in the order they did: a space as any other, a view as a line to it
     at_pin: bool = False            # ``current`` is the pinned line: the view is not listed in its own place
@@ -181,20 +179,10 @@ class PanelMixin:
         return self._worked_out(("panel kinds", space_type), work)
 
     def _panel_setup_kinds(self, member: dict) -> list[str]:
-        """The types of what Setup holds that the member may read, by name."""
+        """The types of what Setup holds that the member may read, by name: those no space holds among them."""
         views = self.view_type()   # (the views of the whole organization are how it works too)
-        kept = {t: rt for t, rt in {**self.types_found_in_setup(), **({views: self.record_type(views)} if views else {})}.items()
-                if not rt.abstract and t != type_of(setup_flow.KIND) and self.may_read(member, t)}   # (its own workflow is one, linked on its page)
-        return sorted((t for t, rt in kept.items() if not any(a in kept for a in rt.ancestors)), key=lambda t: natural_key(kept[t].plural))
-
-    def panel_elsewhere(self, member: dict) -> list[str]:
-        """The types whose records no space holds, which the member may read, by name: agencies, watched pages, an organization's own types."""
-        return self.topmost_readable(member, self.types_in_no_space())
-
-    def topmost_readable(self, member: dict, types) -> list[str]:
-        """Those of ``types`` that the member may read, but for one that stands under another of them, by the name of their records."""
-        mine = {t: self.record_type(t) for t in types if self.may_read(member, t)}
-        return sorted((t for t, rt in mine.items() if not any(a in mine for a in rt.ancestors)), key=lambda t: natural_key(mine[t].plural))
+        return self.topmost_readable(member, [t for t, rt in {**self.types_found_in_setup(), **({views: self.record_type(views)} if views else {})}.items()
+                                              if not rt.abstract and t != type_of(setup_flow.KIND)])   # (its own workflow is one, linked on its page)
 
     def kept_in_any_space(self) -> frozenset[str]:
         return self._worked_out(("kept in any space",), lambda: frozenset(k for s in self.space_types() for k in self.outline_kinds(s)))
@@ -217,11 +205,7 @@ class PanelMixin:
         self._panel_fill(member, nodes, set(opened), trail, pages, views)
         top = self._panel_pins(member, pins, {n.id: n for n in nodes}, homes, views)
         out = Panel([n for n in nodes if n.id not in {x.id for x in top}], more, pins=top)
-        if types := self.panel_elsewhere(member):
-            out.elsewhere = Node("elsewhere", ELSEWHERE, holds=True, parts=[("", [Node("kind", f"{ELSEWHERE}#{t}", type=t) for t in types])]
-                                 if ELSEWHERE in opened else None)
-        drawn = {n.id for n in self._panel_every([*nodes, *([out.elsewhere] if out.elsewhere else [])])}
-        up = {n.id for n in top if n.pin}
+        drawn = {n.id for n in self._panel_every(nodes)}
         out.current = next((n for n in trail if n in drawn or n in up), "")
         out.at_pin = out.current not in drawn and out.current in up
         return out
@@ -230,9 +214,6 @@ class PanelMixin:
         """One line of the panel with what is under it, for whoever opens it: a space, a record, or the line of a type in a space. None: there is
         no such line for them."""
         ref, _, tid = node.partition("#")
-        if node == ELSEWHERE:
-            types = self.panel_elsewhere(member)
-            return Node("elsewhere", ELSEWHERE, holds=True, parts=[("", [Node("kind", f"{ELSEWHERE}#{t}", type=t) for t in types])]) if types else None
         got, rec = self.resolve_record(ref) if NODE.fullmatch(node) else (None, None)
         if rec is None or not self._panel_reads(member, [rec]):
             return None
@@ -273,7 +254,8 @@ class PanelMixin:
             up = SETUP_REF if here.type in (*self.types_found_in_setup(), self.view_type()) else here.space
             if not up and here.type in (*self.kept_in_any_space(), *self.space_types()):
                 return []   # all there are, wherever they are kept: that is no one line of the panel
-            up = up or ELSEWHERE
+            if not up:
+                return []
             saved = [f"{up}#filter:{s['id']}" for s in listing.links(self, member, here.type) if s["in"] == here.space and asked(s["query"]) == here.asked] if here.space else []
             return [*saved, *(f"{up}#{t}" for t in self._panel_names(here.type)), up]
         ref, rec = self.resolve_record(here.ref)
@@ -287,7 +269,10 @@ class PanelMixin:
         spaces = {*self.space_types(), SETUP_TYPE}
         top = next((i for i, (r, _) in enumerate(path) if r.partition("/")[0] in spaces), None)
         if top is None:
-            return [*(f"{ELSEWHERE}#{t}" for t in self._panel_names(rec["resourceType"])), ELSEWHERE]
+            root_ref, root = path[-1]   # a part of a record that no space holds is on that one's line in Setup
+            if not self.found_in_setup(root_ref):
+                return []
+            return [*(f"{SETUP_REF}#{t}" for r in (path[0][1], root) for t in self._panel_names(r["resourceType"])), SETUP_REF]
         out = path[:top + 1]
         space, first = out[-1][0], out[-2][1] if len(out) > 1 else None
         lines = [f"{space}#{t}" for r in dict.fromkeys([out[0][1]["resourceType"], *([first["resourceType"]] if first else [])]) for t in self._panel_names(r)] \
@@ -442,12 +427,18 @@ class PanelMixin:
     def _panel_setup(self, member: dict, pages: frozenset[str]) -> list[tuple[str, list[Node]]]:
         """What Setup holds, as Nova's own structure has it: each type of record kept there, also one there is nothing of yet, and pages."""
         structure, kinds = space_panel.entries(space_panel.SETUP), self._panel_setup_kinds(member)
+        apart = self.types_in_no_space()
         named = {t for s in space_panel.every(structure) if s.shows == space_panel.KIND for t in kinds if self.is_a(t, s.type)}
 
         def rows_of(s) -> list[Node]:
             if s.shows == space_panel.PAGE:
                 return [Node("page", f"{SETUP_REF}#page:{s.page}", page=s.page)] if s.page in pages else []
-            of = [t for t in kinds if self.is_a(t, s.type)] if s.shows == space_panel.KIND else [t for t in kinds if t not in named] if s.shows == space_panel.KINDS else []
+            if s.shows == space_panel.KIND:
+                of = [t for t in kinds if self.is_a(t, s.type)]
+            elif s.shows == space_panel.RECORDS:
+                of = [t for t in kinds if t in apart and t not in named]
+            else:
+                of = [t for t in kinds if t not in named and t not in apart] if s.shows == space_panel.KINDS else []
             return [Node("kind", f"{SETUP_REF}#{t}", type=t) for t in of]
         return self._panel_parts(structure, rows_of)
 

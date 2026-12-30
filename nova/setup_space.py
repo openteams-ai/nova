@@ -171,6 +171,10 @@ class SetupSpaceMixin:
         """How many records of a type the member's lists have."""
         return sum(row["n"] for row in self._setup_tally(member, [rtype], {}))
 
+    def how_many_of(self, member: dict, types: list[str]) -> dict[str, int]:
+        """:meth:`how_many` of each of several types, in one read."""
+        return {row["_id"]["t"]: row["n"] for row in self._setup_tally(member, types, {})} if types else {}
+
     def _setup_tally(self, member: dict, types: list[str], by: dict) -> list[dict]:
         """How many records of the types the member's lists have, by type (``t``) and what else is asked."""
         here = {"$and": [{"type": {"$in": types}, "data.meta.deleted": None}, self._listed_where(member, types, None, False) or {}]}

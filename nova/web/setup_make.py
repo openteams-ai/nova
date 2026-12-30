@@ -103,6 +103,24 @@ class SetupMake:
                 f'<tbody>{rows}</tbody></table></div><p class="muted">Who is in which group, and who answers for each agent and service, is on the page of the '
                 'whole <a href="/team">team</a>.</p></section>') if rows else ""
 
+    def setup_records(self, me) -> str:
+        """The records that no space holds, as Setup's page has them: each type ``me`` may read, with how many of its records their lists have and,
+        for whoever may make one, the way to."""
+        hub = self.hub
+        lines = next((lines for heading, lines in self.setup_sections(me) if heading == "Records"), [])
+        under = {x.type: [t for t in hub.family(x.type) if t == x.type or self._may_read(me, t)] for x in lines}
+        n = hub.how_many_of(me, sorted({t for ts in under.values() for t in ts}))
+        rows = ""
+        for x in lines:
+            rt = hub.record_type(x.type)
+            may = not rt.part_of and not self.is_subject_type(x.type) and self._may_create(me, x.type)
+            new = f'<a href="/records/{e(x.type)}/new" data-modal aria-label="New {e(self._lower(rt.label))}">New</a>' if may else ""
+            rows += (f'<tr><th scope="row"><a href="{e(x.href)}">{e(x.label)}</a></th><td class="num">{sum(n.get(t, 0) for t in under[x.type])}</td>'
+                     f'<td>{new}</td></tr>')
+        return ('<section class="children contents setup-records" id="records" aria-labelledby="records-h"><h2 id="records-h">Records</h2>'
+                '<div class="tablewrap"><table><thead><tr><th scope="col">Kind</th><th scope="col" class="num">How many</th>'
+                f'<th scope="col"><span class="visually-hidden">Add one</span></th></tr></thead><tbody>{rows}</tbody></table></div></section>') if rows else ""
+
     def setup_pick(self, me, *, spaces: bool) -> str:
         """What there is to make in Setup, to choose from in a dialog, with or without ``spaces``: Start work offers those among the records."""
         rows = [x for x in self.setup_makes(me) if spaces or x["of"] not in self.hub.space_types()]
@@ -142,14 +160,17 @@ class SetupMake:
         """What Setup lists for ``me``, under its headings and in the order ``space_panel.SETUP`` gives: each kind they may read, and each page
         that is theirs. A heading with nothing under it isn't there."""
         hub, pages, out = self.hub, self.setup_pages(me), []
+        apart = hub.types_in_no_space() & hub.types_found_in_setup().keys()
         named = {t for x in space_panel.every(space_panel.entries(space_panel.SETUP)) if x.shows == space_panel.KIND for t in self._types_named(x.type)}
-        rest = sorted((t for t, rt in hub.types_found_in_setup().items() if t not in named and not rt.abstract and hub.definition_types().get(t) != setup_flow.KIND),
+        rest = sorted((t for t, rt in hub.types_found_in_setup().items() if t not in named and t not in apart and not rt.abstract and hub.definition_types().get(t) != setup_flow.KIND),
                       key=lambda t: hub.record_type(t).plural.lower())   # (Setup's own workflow is how it works, not one of a kind)
         for heading in space_panel.entries(space_panel.SETUP):
             lines: list[Line] = []
             for x in heading.under:
                 if x.shows == space_panel.PAGE:
                     lines += [Line(p["label"], p["href"], p["about"], icon=p["icon"]) for p in [pages.get(x.page)] if p]
+                elif x.shows == space_panel.RECORDS:
+                    lines += [Line(rt.plural, f"/records/{t}", rt.summary, type=t) for t in hub.topmost_readable(me, apart) for rt in [hub.record_type(t)]]
                 elif x.type == MEMBER_BASE:
                     lines += [Line(w.words, f"/records/{w.type}", type=w.type) for w in hub.who_works_here(me) if w.kind]
                 else:

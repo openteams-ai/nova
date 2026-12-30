@@ -22,7 +22,7 @@ from ..definition_records import type_of
 from ..groups import GROUP_TYPE
 from ..hub import Invalid, NotFound
 from ..module_records import MODULE_TYPE
-from ..panel import ELSEWHERE, Here, Node, asked
+from ..panel import Here, Node, asked
 from ..people import MEMBER_TYPE
 from ..places import moves_by_place, not_a_place
 from ..setup_space import SETUP_REF, SETUP_TYPE
@@ -159,8 +159,6 @@ class PanelTree(Tree):
         if n.what == "page":
             page = self.links[n.page]
             return page["label"], page["icon"], ""
-        if n.what == "elsewhere":
-            return "Not in a space", "records", "Records that no space holds"
         if n.what == "filter":
             return n.saved["name"], "filter", f"{n.saved['name']}: {self.hub.record_type(n.saved['type']).plural}, as you filtered them"
         if n.what == "view":
@@ -177,11 +175,9 @@ class PanelTree(Tree):
             return self.links[n.page]["href"]
         if n.what == "filter":
             return n.saved["href"]
-        if n.what == "elsewhere":
-            return "/records"
         if n.view is not None:
             return self.pages.space_tab_href(up, n.view.id) if up != SETUP_REF else f"/views/{n.view.id}"
-        if up in (SETUP_REF, ELSEWHERE):
+        if up == SETUP_REF:
             sc = self.pages.subject_cfg(n.type)
             return f'/{sc["path"]}' if sc else f"/records/{n.type}"
         return f"/records/{n.type}?in={urllib.parse.quote(up, safe='')}"
@@ -244,7 +240,7 @@ class PanelPages:
         """The spaces, as the tree of the panel."""
         hub, links = self.hub, self.setup_pages(me)
         got = hub.panel(me, self.panel_here(req, me), frozenset(links))
-        tops = [*got.pins, *got.spaces, *([got.elsewhere] if got.elsewhere else [])]
+        tops = [*got.pins, *got.spaces]
         types = [t for t in hub.space_types() if t != SETUP_TYPE and self._may_read(me, t)]
         if not tops and not types:
             return ""
@@ -258,12 +254,11 @@ class PanelPages:
         lines = [tree.line(n) for n in got.spaces]
         fold = ('<button type="button" class="ot-headplus" data-ot="collapse" title="Fold everything" aria-label="Fold everything">'
                 '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l5 5 5-5M7 20l5-5 5 5"/></svg></button>')
-        last = tree.line(got.elsewhere) if got.elsewhere else ""
         pins = (f'<div class="sec ot-bar"><span class="ot-sum">Pinned</span></div>'
                 f'<ul class="ot-list ot-top ot-pins" aria-label="Pinned">{"".join(tree.line(n) for n in got.pins)}</ul>') if got.pins else ""
         return (f'<div class="otree ot-nav ot-panel ot-still" data-tree="panel" data-kept{tree.attrs()}>{pins}'
                 f'<div class="sec ot-bar"><span class="ot-sum">{head}</span>{fold}{plus}</div>'
-                f'<ul class="ot-list ot-top" aria-label="Spaces">{"".join(lines)}{rest}{last}</ul></div>')
+                f'<ul class="ot-list ot-top" aria-label="Spaces">{"".join(lines)}{rest}</ul></div>')
 
     def page_panel_part(self, req) -> str:
         """What is under one line of the panel, as it is opened."""
