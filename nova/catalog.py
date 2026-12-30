@@ -877,17 +877,25 @@ class CatalogMixin:
         return takes_states(rt, wf) and bool(rt.lifecycle and unsaid_marks(rt, wf)) and self._named_before(rt, wf.id)
 
     def _named_before(self, rt, wid: str) -> bool:
-        """Whether a version of the type, or of one above it, that was in force named the workflow ``wid`` as its own."""
-        for tid in (rt.id, *rt.ancestors):
-            for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}}):
+        """Whether a version of the type, or of one above it, that was in force named the workflow ``wid`` as its own. One whose text
+        can't be read may have: the stricter answer."""
+        return bool({wid, None} & self._workflows_named((rt.id, *rt.ancestors)))
+
+    def _workflows_named(self, tids) -> set:
+        """The workflows that any version in force so far of these types named (None: one that can't be read), kept with the definitions
+        in force until one changes. Those not known yet are read together."""
+        defs, key = self._defs, "workflows named"
+        if left := [t for t in dict.fromkeys(tids) if (key, t) not in defs]:
+            named = {t: set() for t in left}
+            for row in self.db.type_versions.find({"type_id": {"$in": left}, "status": {"$in": ["active", "retired"]}}):
                 try:
                     self._require_sealed("type", row)
                     said = remarks.loads(row["source"]).get("workflow")
+                    named[row["type_id"]].add(said.get("id") if isinstance(said, dict) else said or "")
                 except (DefinitionError, remarks.TextError):
-                    return True   # (what it said can't be read: the stricter answer)
-                if (said.get("id") if isinstance(said, dict) else said) == wid:
-                    return True
-        return False
+                    named[row["type_id"]].add(None)
+            defs.update({(key, t): got for t, got in named.items()})
+        return set().union(*(defs[key, t] for t in tids))
 
     def _states_kept(self, rt, wid: str, rec: dict) -> int | None:
         """For a record whose workflow is no longer in force: the last version of it that was, where the record is in a state that
@@ -2086,6 +2094,7 @@ class CatalogMixin:
         could name as its own, said with the type it is about."""
         def work():
             out = []
+            self._workflows_named([x for t in self.kept_in_spaces() if (rt := self.record_type(t)) for x in (t, *rt.ancestors)])   # (in one read)
             for wid in sorted(self.db.workflow_versions.distinct("workflow_id", {"status": "active"})):
                 wf = self._active_workflow(wid)
                 if wf is not None and wf.record and any(self.is_a(t, wf.record) and not self.other_workflow_problems(t, wid)

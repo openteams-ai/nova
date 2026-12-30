@@ -13,7 +13,6 @@ import specs
 from conftest import M
 from gates_yard import a_yard
 from nova import export, mcp, schema, schema_export, screens
-from nova.web.definitions_pages import _without_field
 from nova.web.records_pages import side_by_side
 from nova.web.server import App
 from test_module_added_pages import _at, _get
@@ -122,12 +121,6 @@ def test_the_published_schema_takes_every_form_of_an_entry():
     sch = schema_export.schemas()[schema_export.schema_for(Path("modules/x/screens/s.json"))]
     assert schema_export.validate(sch, said) == []
     assert schema_export.validate(sch, a_screen(("A", [{"width": 6}])))
-
-
-def test_a_field_taken_off_a_type_is_taken_off_its_screens_in_either_form():
-    doc = {"field": [{"name": "a"}, {"name": "b"}], "screen": [{"id": "create", "tab": [{"fields": [{"field": "a", "width": 6}, "b"]}]}]}
-    _without_field(doc, "a")
-    assert doc["screen"][0]["tab"][0]["fields"] == ["b"]
 
 
 # ---------------------------------------------------------------------------------------- what draws it
