@@ -40,8 +40,8 @@ holds once the work is done (an edge with no ``when``, the last, is the way out 
 by a step of its own (``<state>--route``, its output ``{"edge": "<id>"}``) before any edge moves the record; the
 edges' steps read it, never the conditions, so an edge that changes what they read cannot route twice. A wait (``kind =
 "wait"``: until a condition holds, for a while, or at a moment) is automated work too. There, an edge's ``when``
-routes the record; on a person's state it says whether the edge is offered. A record type with no state field of its
-own may still be walked: the run keeps where it is (``run["at"]``). A state with no work and no edge out is where the record ends.
+routes the record; on a person's state it says whether the edge is offered. A record type with no lifecycle of
+its own has the states of the workflow it follows (``catalog.takes_states``). A state with no work and no edge out is where the record ends.
 ``terminal = true`` says that the work on the record is finished in the state (``terminal_states``), whatever its tone and whether or
 not an edge leaves it; it holds no work for anyone, though a wait may stand in it. An edge out of one with no wait, to a state that is not
 terminal, **pulls the record back** (``shape["pull_backs"]``): no work takes it and no run makes it. Whoever may move the record does, by
@@ -52,8 +52,8 @@ the state) and ``put_aside`` (left out of what lists the work; locked, and no wa
 several pieces of work, each with its own ``when`` (a critical result's review is urgent): the one that holds is
 done. With ``in_order`` they are done one after the other, people's work and scripts mixed; a task's ``save`` is the script that keeps its
 answer in the state, and with ``subtasks`` the task is done piece by piece there. So a state says where the record is, and never stands for
-a script to run or a round to go. The record's type says which values its state field takes (every state here is one of them, where the type
-has a state field), the moves people make by hand, and where a record goes when its work is cancelled
+a script to run or a round to go. The record's type says which values its state field takes (every state here is one of them, where the
+states are the type's: ``catalog.takes_states``), the moves people make by hand, and where a record goes when its work is cancelled
 (``abandoned``). The moves the workflow makes are its edges, and its states' words and tones are said here: the type
 repeats neither (``catalog.lifecycle_fit``).
 

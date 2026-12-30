@@ -2470,16 +2470,18 @@ class RecordPages:
         # a type with kinds under it lists theirs too: a Type column says which
         kinds = rt is None or len(hub.family(rtype)) > 1 or any(r.get("resourceType") not in (None, rtype) for r in recs)
 
-        def own(r):  # a kind of the tree is read by its own type: its states, its fields
-            return hub.record_type(r.get("resourceType") or rtype) or rt
+        def own(r):  # a kind of the tree is read by its own type: its states, its fields; the states are those the record has
+            said = hub.record_type(r.get("resourceType") or rtype) or rt
+            return hub.as_held(said, r if r.get("resourceType") else {**r, "resourceType": rtype}) if said is not None else None
 
         staged = rt.stages if rt is not None else any(own(r) is not None and own(r).stages for r in recs)
         stops = self.stop_lozenges(me, recs) if staged else {}  # a stop only a record's own run keeps, as its page says it
 
         def status(r):
-            lc = (own(r) or rt).stages if rt is None else rt.stages
+            mine = own(r) or rt
+            lc = mine.stages if rt is None or mine.states_by else rt.stages
             return stops.get(f"{r.get('resourceType') or rtype}/{r['id']}") or (
-                self._state_loz(schema.first(r, lc["path"]), own(r)) if lc else "")
+                self._state_loz(schema.first(r, lc["path"]), mine) if lc else "")
 
         ref_of = lambda r: f"{r.get('resourceType') or rtype}/{r['id']}"  # noqa: E731
         on = self.limits_on(me, [r if r.get("resourceType") else {**r, "resourceType": rtype} for r in recs])
@@ -3325,6 +3327,7 @@ class RecordPages:
     # ------------------------------------------------------------------------------------------ parts and links
     def _status_of(self, rt, r) -> str:
         """A record's state in a list: its lifecycle state, else active or inactive when its type says which."""
+        rt = self.hub.as_held(rt, r)
         if rt.lifecycle:
             return self._state_loz(schema.first(r, rt.lifecycle["path"]), rt)
         if rt.active:
@@ -3419,7 +3422,7 @@ class RecordPages:
             stops = self.stop_lozenges(me, list(seen.values()))  # an outcome its work wrote down, as its page says it
             on = self.limits_on(me, [ref, *seen.values()])
             for r, rec in seen.items():
-                rt = hub.record_type(r.split("/", 1)[0])
+                rt = hub.as_held(hub.record_type(r.split("/", 1)[0]), rec)
                 up = schema.ref_of(schema.first(rec, rt.field(rt.parent)["path"])) if rt.parent else None
                 if up in seen:
                     continue  # counted under the record it sits under
@@ -5024,7 +5027,10 @@ class RecordPages:
         if not rt or not rt.lifecycle or not self._may_read(me, t):
             return ""
         rec = self._seen(me, ref, read)
-        return self._state_loz(schema.first(rec, rt.lifecycle["path"]), rt) if rec else ""
+        if not rec:
+            return ""
+        rt = self.hub.as_held(rt, rec)
+        return self._state_loz(schema.first(rec, rt.lifecycle["path"]), rt)
 
     def _unlink_form(self, me, action: str, rel: str, frm: str, to: str, label: str, back: str = "", read=None) -> str:
         """Unlink, asking first (``data-confirm``): the link of ``rel`` from ``frm`` to ``to``, posted to the page
@@ -5859,6 +5865,8 @@ class RecordPages:
     def _tree_cell(self, w, r, c) -> str:
         """One of a tree row's columns: a state as its lozenge, anything else in words."""
         rt = self.hub.record_type(r.get("resourceType") or "") or self.hub.record_type(w["type"] or "")
+        if rt is not None and w["source"] == "records":
+            rt = self.hub.as_held(rt, r if r.get("resourceType") else {**r, "resourceType": w["type"]})
         lc = getattr(rt, "lifecycle", None) if w["source"] == "records" else None
         if lc and c["path"] in (lc["path"], lc.get("field")):  # a record being revised: the state in use, as its page says
             held = (w.get("in_force") or {}).get(f"{r.get('resourceType') or w['type']}/{r.get('id')}")

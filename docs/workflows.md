@@ -715,11 +715,20 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   (`nova/catalog.py`, `_with_workflow_moves`), each from the state it leaves to every state it can land in,
   so nobody makes those moves by hand while the workflow walks the record. The workflow's state labels and tones
   are the type's. See "What the type says, and what its workflow says" below.
+- **Which states a record has** is said by the workflow it follows (`catalog.takes_states`). For the workflow its type
+  names, and for another one that uses only states the type lists, they are the type's, as above and below. For
+  another workflow with a state the type does not list (a space's workflow specification gives it), they are that
+  workflow's, all of them and only them: its labels, tones, marks, edges, gates and start. Nothing the type says of
+  a state applies (moves by hand, locked, final, gone, in use, abandoned, who edits or comments), a state in force
+  with the work finished is locked, and a state the workflow has not is refused. A signature the type gives only
+  while its record is in use is given where the workflow marks `in_force`. A package and a type that closes a period
+  keep to their own states. Only new records follow a newly chosen workflow; a record moved to a space whose
+  workflow has other states is finished where it is.
 - **Where the state field is a fixed standard vocabulary** (a standard's status) that cannot say every stop, the type
   gets a separate stage field as its lifecycle field (Observation's `review`, Task's `stage`), and edge automations
   set the standard status with `record.update`.
-- **A type with no lifecycle** (no `lifecycle`, a client, say) may still be walked: the run keeps where the
-  record is (`run["at"]`) instead of moving it. So does a state the record's field has no value for (a stop only the
+- **A type with no lifecycle** (no `lifecycle`, a client, say) that names a workflow has that workflow's states:
+  the record is in them, kept under `status`. A state the record's field has no value for (a stop only the
   run knows, such as a final sign-off that moves nothing): the field stays where it was. Prefer a value: then the
   record itself says where it is. Every module Nova ships lists each of its workflows' states on the
   type.

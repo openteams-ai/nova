@@ -137,9 +137,9 @@ def test_its_pages_say_the_workflow_s_words_and_a_list_of_both_breaks_nothing(ya
     assert "Waiting for approval" in shown and "Closed" in shown
     listed = page(hub, "/records/Document", "amara")
     assert "Gate rota" in listed and "Office rota" in listed
-    released = page(hub, "/records/Document?f.status=released", "amara")
-    rows = released[released.find("<tbody"):released.find("</tbody>")] if "<tbody" in released else ""
-    assert "Gate rota" not in rows
+    rows = listed[listed.find("<table><tr><th>Key"):]
+    assert rows.count("Waiting for approval") == 1
+    assert "Waiting for approval" in page(hub, f"/records/{one}?tab=history", "amara")
 
 
 def test_a_type_with_no_states_has_those_of_its_workflow(yard):

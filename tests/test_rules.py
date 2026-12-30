@@ -7436,7 +7436,7 @@ def test_a_field_with_roles_names_only_a_member_holding_one(hub):
 # --------------------------------------------------------------------------------------- a record's own workflow
 def test_a_record_type_names_its_workflow_and_a_step_names_the_state_it_puts_the_record_in(hub):
     """A type's ``workflow`` is started about each new record of it (only where its ``when`` holds); a moved record
-    has a lifecycle. A step's ``state`` is a state of the record's lifecycle, and needs a record to move. A workflow
+    has a lifecycle, or none and no field ``status``. A step's ``state`` is a state of the record's lifecycle, and needs a record to move. A workflow
     that makes its record (``[new_record]``) says which type; ``one_open_while`` goes with ``one_open_per``.
     ``required_unless`` lets a required field be empty while a condition over the record holds."""
     from nova import schema
@@ -7447,7 +7447,7 @@ def test_a_record_type_names_its_workflow_and_a_step_names_the_state_it_puts_the
                 'choices = ["asked", "done"]\n' + fields
                 + ('[lifecycle]\ninitial = "asked"\nabandoned = { asked = "asked" }\n'
                    '[[lifecycle.transition]]\nfrom = ["asked"]\nto = "done"\nby = "workflow"\n' if life else ""))
-    for bad, says in ((job('workflow = "job-flow"\n', life=False), "has a lifecycle"),
+    for bad, says in ((job('workflow = "job-flow"\n', life=False), "type with no lifecycle"),
                       (job('workflow = { id = "job-flow", when = "record.status ==" }\n'), "workflow.when"),
                       (job('workflow = 3\n'), "the id of a workflow"),
                       (job(fields='[[field]]\nname = "due"\nrequired_unless = "record.status == \'asked\'"\n'),

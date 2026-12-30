@@ -378,6 +378,12 @@ CORE_CONTRACT = "1.287"  # 1.1: a decimal field (exact text) and a table field (
 #        added, reviewed, installed, upgraded and removed as a module is, with a record of its own type ``NovaConnector``. Its ``[connector]`` table may
 #        say ``reaches`` (hosts, or ``{"setting": name}``; one with code says some) and ``settings`` (parameters; a secret names ``env``). A panel of an
 #        installed connector may show ``frame`` and ``image`` at those addresses, and the page's content security policy lets in those and no others.
+# 1.285: a record's states come from its workflow (#768, ``catalog.takes_states``). A type that lists no lifecycle may name a workflow (one, no
+#   ``from``), and its records have that workflow's states, kept under ``status``. A workflow other than the one a type names that has a state the
+#   type does not list gives its records its states, all and only them: nothing the type says of a state applies to them (moves, locks, marks,
+#   ``edit_by``, ``comment_by``, labels, tones, ``when``). A workflow specification may give such a workflow to a type that is no package and
+#   closes no period. The type as a record has it says which workflow (``RecordType.states_by``); read a record's states from ``Hub.type_for``,
+#   never from the type alone.
 # 1.287: a screen of its own says what it is for and whether it is a page (#766): ``for``, a record type's id (only that type and those under it are given it), and ``shows``, true for a page and false for a form; only a page is picked for ``view``, and only a page places its fields. Both are optional in a text from before. A screen specification's "New screen" makes one that is picked there once approved (``Hub.screen_to_pick``), and a record type's screens have no address of their own. An entry of a screen's ``fields`` may be ``{"field": "client", "width": 6}``, 1 to 12 columns, beside a plain name; a page may place its fields, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab at a time. A module whose screens say any of these says ``requires_core`` "1.287". What reads a screen's text reads the names through ``schema.entry_names``.
 NAMESPACE = "ca.nova.core"
 
