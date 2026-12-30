@@ -14,7 +14,7 @@ import re
 import urllib.parse
 from html import escape as e
 
-from .. import actions, blocks, remarks
+from .. import actions, approval_rules, blocks, remarks
 from .. import schema
 from .. import decimals
 from .. import gates
@@ -205,9 +205,17 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 + f'<th scope="col"><span class="visually-hidden">Make one</span></th></tr></thead>{body}</table></div>'
                 '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '
                 f'Nothing the organization automates runs on one or changes one. <a href="{setup_flow_pages.PAGE}">How it works</a>'
-                f'{" (a change of it waits)" if waits else ""}.</p></section>' + self.setup_records(me) + self.modules_section(me)
+                f'{" (a change of it waits)" if waits else ""}.</p></section>' + self.approval_rules_section() + self.setup_records(me) + self.modules_section(me)
                 + (f'<section class="children contents" id="audit" aria-labelledby="audit-h"><h2 id="audit-h">Audit</h2><ul class="plain">{audit}</ul></section>' if audit else "")
                 + self.spaces_overview(me))
+
+    def approval_rules_section(self) -> str:
+        """Who approves what, and which workflow says it (``nova/approval_rules.py``)."""
+        said = lambda flow: f'<a href="{setup_flow_pages.PAGE}">{e(flow)}</a>' if flow else "Nova"   # noqa: E731
+        rows = "".join(f'<tr><th scope="row">{e(what)}</th><td>{e(rule)}</td><td>{said(flow)}</td></tr>' for what, rule, flow in approval_rules.listed())
+        return ('<section class="children contents" id="approvals" aria-labelledby="approvals-h"><h2 id="approvals-h">Who approves</h2>'
+                '<div class="tablewrap"><table class="approval-rules"><thead><tr><th scope="col">What</th><th scope="col">The rule</th>'
+                f'<th scope="col">Said by</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
 
     def page_setup_alone(self, req):
         """What Setup's page says, in an organization that has a type of its own by the name of the space: its records and definitions are there without it."""
