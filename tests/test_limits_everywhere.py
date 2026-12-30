@@ -12,7 +12,7 @@ import urllib.parse
 import pytest
 
 import conftest
-from conftest import M, private, snapshot_onto, tree_org
+from conftest import M, failure_told, private, snapshot_onto, tree_org
 from dmstree import MIME, doc, folder, in_force, link, office, package, ref, release_document, space
 from nova import acting, mcp
 from nova.engine import NEUTRAL_WORDS_BODY, act_message_send
@@ -576,12 +576,13 @@ def test_a_message_tells_nobody_kept_out_of_it(yard):
 
 
 def test_a_notice_of_a_failed_step_quotes_no_error_of_work_that_names_it(yard):
-    """It goes to whoever is on duty, and an error quotes what it was working on: quoted only for work on the record itself, or on one under the same limit."""
-    y, hub = yard, yard.hub
+    """An error quotes what it was working on: it is quoted to whoever may open every record that the work names. Sam is on the limit, Jo is not."""
+    y = yard
     limited(y)
-    said_ = lambda record, named: hub.engine._why_failed({"record": record, "ctx": {"like": named}, "input": {}}, ValueError("no such page"))   # noqa: E731
-    assert said_(y.at["doc"], y.kept["draft"]) == ""
-    assert said_(y.at["doc"], y.at["slip"]) == said_(y.kept["doc 1"], y.kept["draft"]) == ": no such page"
+    told = lambda who, record, named: "no such page" in failure_told(y.hub, who, record, named, "no such page")   # noqa: E731
+    draft, plan = y.kept["draft"], y.at["doc"]
+    for record, named, jo in ((plan, draft, False), (y.kept["doc 1"], draft, False), (draft, plan, False), (plan, y.at["slip"], True)):
+        assert (told("sam", record, named), told("jo", record, named)) == (True, jo), (record, named)
 
 
 def test_a_message_about_it_is_in_no_list_and_answers_as_one_that_never_was(yard):

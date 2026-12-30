@@ -94,7 +94,7 @@ def test_a_reply_without_an_at_is_given_as_a_follow_up_and_a_comment_with_one_as
     assert first["around"] == f"@{AGENT} {ask}".strip() and "follow_up" not in first      # not 80 characters of it
     assert plain["follow_up"] is True and plain["around"] == "And the badges?"            # no @ that nobody wrote
     assert "follow_up" not in named and named["around"] == f"@{AGENT} This too"
-    said = [hub.db.items.get(r["item"])["title"] for r in _notices(hub, AGENT)]
+    said = [hub.engine.item_told(M(hub, AGENT), hub.db.items.get(r["item"]))["title"] for r in _notices(hub, AGENT)]
     assert ["replied in a thread you are in" in t for t in said] == [False, True, False]
 
 

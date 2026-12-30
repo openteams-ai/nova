@@ -357,7 +357,7 @@ def test_a_reader_who_may_not_open_it_any_more_is_not_reminded_and_nobody_is_in_
     hub.write_limit({"id": "hub", "kind": "automation", "name": "Nova"}, rec["ref"], "see", ["rana"], [])   # (nova/limits.py)
     hub.engine.tick(_morning(hub, 6))
     assert hub.records.read(*rec["ref"].split("/", 1))["status"] == "overdue" and _notices(hub, "rana", "Training overdue")
-    assert not hub.db.items.exists({"kind": "notice", "title": {"$regex": "^Overdue: read"}})
+    assert not notices_told(hub, {"title": {"$regex": "^Overdue: read"}})
 
 
 def test_a_reader_who_may_not_change_it_any_more_is_told_so_by_their_work_as_by_its_page(dms):

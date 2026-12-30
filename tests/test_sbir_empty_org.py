@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from builders.sbir import ORG, sbir_code, use_standin
-from conftest import private_to, quiet, snapshot_hub
+from conftest import notices_told, private_to, quiet, snapshot_hub
 from nova import web_access
 from nova.agents.runner import run_all_local
 from nova.hub import Hub
@@ -48,11 +48,11 @@ def batches(h):
     return h.records.search("SbirBatch", limit=None)
 
 
-def stuck_notice(h):
-    """What the owners were told of the monthly run that could not open the batch."""
-    rows = [i for i in h.db.items.find({}) if "Open this month's batch failed" in str(i.get("title") or "")]
-    assert len(rows) == 1, rows
-    return rows[0]
+def stuck_notice(h, who):
+    """What the owners were told of the monthly run that could not open the batch, as ``who`` of them reads it on their work."""
+    assert [i for i in h.engine.inbox(h.member(who)) if "Open this month's batch failed" in i["title"]]
+    (row,) = notices_told(h, {"title": {"$regex": "Open this month's batch failed"}}, who=who)
+    return row
 
 
 def test_installing_the_organization_makes_no_people_and_no_sbir_records(empty):
@@ -94,7 +94,7 @@ def test_several_leads_and_none_named_by_the_setting_stops_the_clock_s_run_and_t
     person(empty, "mark")
     empty.engine.tick(NOON)
     assert batches(empty) == []
-    notice = stuck_notice(empty)
+    notice = stuck_notice(empty, "olivia-owner")
     assert "more than one person is in the SBIR lead group" in str(notice) and "Default owner" in str(notice)
     # told to the escalation role, which the first owner holds
     assert notice["role"] == "director" and "director" in empty.member("olivia-owner")["roles"] and notice["status"] == "open"
@@ -120,7 +120,7 @@ def test_no_one_in_the_lead_group_stops_the_run_and_a_lead_added_later_opens_the
     person(empty, "olivia", ["director"])   # who is told, and leads nothing
     empty.engine.tick(NOON)
     assert batches(empty) == []
-    assert "nobody is in the SBIR lead group" in str(stuck_notice(empty))
+    assert "nobody is in the SBIR lead group" in str(stuck_notice(empty, "olivia"))
     person(empty, "lena")
     empty.engine.start(empty.member("lena"), "sbir-batch")   # the person who mends it tries the month again
     assert [b["keeper"] for b in batches(empty)] == ["lena"]

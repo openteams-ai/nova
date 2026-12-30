@@ -9,7 +9,7 @@ import types
 
 import pytest
 
-from conftest import M, may_sponsor
+from conftest import M, failure_told, may_sponsor
 from nova import portal, schema
 from nova.hub import Denied, Invalid
 from nova.reach import Reach, plan_of
@@ -914,14 +914,13 @@ def test_what_sits_under_a_limited_record_is_limited_with_it_wherever_it_is_file
 
 
 def test_the_notice_of_a_failed_step_quotes_no_error_about_a_record_of_another_limited_scope(hub):
-    """The notice goes to whoever is on duty, whom that limit may keep out, and an error quotes what it was working
-    on: said only for a run about a record under the same limit."""
+    """An error quotes what it was working on, so it is said to whoever may open every record that the run names: Amara is among Acme's
+    people, Liam is not."""
     refs = _world(hub)
-    said = lambda record, named: hub.engine._why_failed({"record": record, "ctx": {"step": {"reference": named}}, "input": {}},
-                                                        ValueError("no price for Acme"))
-    assert said(refs["plain"], refs["audit_acme"]) == ""
-    assert said(refs["audit_acme"], refs["audit_acme"]) == ": no price for Acme"
-    assert said(refs["plain"], refs["audit_cove"]) == ": no price for Acme"    # an open client keeps nobody out
+    told = lambda who, record, named: "no price for Acme" in failure_told(hub, who, refs[record], refs[named], "no price for Acme")  # noqa: E731
+    for record, named, liam in (("plain", "audit_acme", False), ("audit_acme", "audit_acme", False), ("audit_acme", "plain", False),
+                                ("plain", "audit_cove", True)):   # an open client keeps nobody out
+        assert (told("amara", record, named), told("liam", record, named)) == (True, liam), (record, named)
 
 
 def test_what_remembers_a_reach_stands_in_for_one_wherever_one_is_given():

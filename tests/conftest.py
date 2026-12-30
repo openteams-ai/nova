@@ -1249,6 +1249,15 @@ def notices_told(hub, query, *, who=None, **kw) -> list[dict]:
     return [r for r in rows if (r["title"] == title if isinstance(title, str) else re.search(title["$regex"], r["title"]))]
 
 
+def failure_told(hub, who: str, record: str, named: str, words: str) -> str:
+    """The notice of a step that failed for ``words``, as ``who`` reads it: of work on ``record`` that names the record ``named``."""
+    from nova.engine import UNHANDLED_WORKFLOW, home_run
+    run = hub.engine.run(home_run(hub, UNHANDLED_WORKFLOW, started_by="hub", cause=None, record=record, ctx={"made": {"reference": named}}))
+    hub.engine._failed(run, hub.workflow_of(run)[0].step("look"), ValueError(words), 1)
+    (title,) = {n["title"] for n in notices_told(hub, {"run_id": run["id"]}, who=who)}
+    return title
+
+
 def item_for(hub, run, step_id, status=("open", "claimed")):
     row = hub.db.items.find_one({"run_id": run["id"], "step_id": step_id, "kind": {"$ne": "notice"},
                                  "status": {"$in": list(status)}}, sort="n")

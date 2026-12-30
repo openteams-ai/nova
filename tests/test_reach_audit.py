@@ -162,8 +162,6 @@ FUNCTIONS = {
                                         "Hub.record_history already gave the member, after its reach and redact",
     ("nova/views_history.py", "_reached"): "the query carries the member's own reach condition (Hub.reach_filter); "
                                            "only ids come back, to limit the versions read to the records they reach",
-    ("nova/mentions.py", "_send"): "the mentioned member was checked for reach by resolve/check before this; the "
-                                   "title is of a record they reach",
     ("nova/live.py", "_record"): "its callers check the data class and, through _field and _reached, the "
                                  "member's reach first (join, watch, poll, comment); the text is theirs to edit",
     ("nova/owners.py", "package_contents"): "lists the refs a package governs, for its hold, its manifest and its "

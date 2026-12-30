@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import M
+from conftest import M, notices_told
 from gates_yard import a_yard
 from test_core_is_neutral import NEUTRAL
 from test_gates_asked import a_job, api, form, ok, other_flow, stored
@@ -272,7 +272,7 @@ def test_an_organization_in_use_is_told_once_who_edits_and_makes_none_and_no_lis
     assert "Haul ticket: Shipwright" in note and "Rush ticket: Shipwright" in note and "Berth holder: Shipwright" in note
     assert not [x for x in ("Yard job", "Stub", "Post", "Dock office") if x in note]   # both lists are the same, name nobody, or everyone makes one
     assert said(hub) == [[note]] and {s: hub.scheme_lists(s) for s in was} == was
-    told = hub.db.items.find({"title": "Some groups can no longer make records"})
+    told = notices_told(hub, {"title": "Some groups can no longer make records"}, who="each")
     assert sorted(i["assignee"] for i in told) == ["finn", "una"] and all(i["output"]["summary"] == note for i in told)
     assert hub.tell_of_making() is None and len(said(hub)) == 1 and hub.verify()["ok"]
 
