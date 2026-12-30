@@ -2813,7 +2813,6 @@ class RecordPages:
                    f'<p class="part-of">Part of <a href="{e(href)}">{e(self.hub.short_title(o))}</a></p>')
             cancel, back = e(href), ""
             crumbs = [(href, self.hub.short_title(o)), (f"{href}#part-{rtype}", rt.plural), (None, "Add")]
-        seed = self._reversal_seed(me, rt, q, seed, kept)
         seed = self._seed_from_links(me, rt, seed, kept)
         seed, like = self._seed_like(me, rt, seed, kept, q)
         seed = self._seed_defaults(me, rt, seed, kept, q)
@@ -2831,32 +2830,6 @@ class RecordPages:
                 f'<div class="filters"><button class="primary">{verb}</button>'
                 f'<a class="btn secondary" href="{cancel}" data-modal-close>Cancel</a>{back}</div></form></div>')
         return self.layout(req, f"{verb} {a_an(self._lower(rt.label))}", body, crumbs=crumbs)
-
-    def _reversal_seed(self, me, rt, q, seed: dict | None, kept: dict | None) -> dict | None:
-        """"Reverse it": the new record's form holds what the record it reverses says (as the member may read it),
-        to change as the pack's organization is (amounts the other way, say): the core copies, never negates. Not its
-        state, number or what only a workflow writes; nor a unique key's fields that are not required, since a copy
-        of the whole key would be refused as the record it reverses (a key for a record from elsewhere, say)."""
-        rv = rt.reverses
-        got = q.get(rv["field"]) if rv else None
-        if not rv or kept or not isinstance(got, str) or not got.startswith(rt.id + "/"):
-            return seed
-        try:
-            src = self.hub.read_record(me, got)
-        except (Invalid, Denied, HubError):
-            return seed
-        copy = {k: v for k, v in src.items() if k not in ("id", "meta")}
-        for f in rt.fields:
-            if schema.written_by(rt, f) != "anyone" or (rt.lifecycle and f["path"] == rt.lifecycle["path"]) \
-                    or f["type"] == "attachment":
-                copy = schema.put(copy, f["path"], None)
-        for key in rt.unique:
-            fs = [rt.field(n) for n in key]
-            if all(f and schema.first(copy, f["path"]) not in (None, "") for f in fs):
-                for f in fs:
-                    if not f.get("required"):
-                        copy = schema.put(copy, f["path"], None)
-        return {**{k: v for k, v in copy.items() if v is not None}, **(seed or {}), "resourceType": rt.id}
 
     def _seed_like(self, me, rt, seed: dict | None, kept: dict | None, q: dict) -> tuple[dict | None, str]:
         """A space made like another one (``?like=<its reference>``, from that one's menu): the form starts with the specifications that one is
@@ -4442,15 +4415,10 @@ class RecordPages:
         graphs = self._graph_panels(me, rt, rec, ref) if rt.graphs and not (gone and gone.get("whole")) else ""
         final = locked and schema.sealed(rt, st)
         if final and not editing:
-            reverse = (f' <a class="btn secondary" href="/records/{e(rtype)}/new?{e(rt.reverses["field"])}='
-                       f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
-                       if rt.reverses and rt.is_final(st) and self._may_create(me, rtype, rec) else "")
             notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
                          f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is '
-                         + ("final: nothing changes it." + (" A record that reverses it corrects it." if rt.reverses
-                                                            else "")
-                            if rt.is_final(st) else "closing a period: a signed move reopens it.")
-                         + f'{reverse}</p></div>')
+                         + ("final: nothing changes it." if rt.is_final(st) else "closing a period: a signed move reopens it.")
+                         + '</p></div>')
         elif locked and not editing and not lock_said and not permission_lines.is_standard(rec):  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
             not_edited = f'{e(self._a_label(rt))} that is <b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}'  # the status's words

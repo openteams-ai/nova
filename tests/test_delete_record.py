@@ -84,16 +84,9 @@ label = "Stocktake"
 plural = "Stocktakes"
 scheme = "workshop-service"
 title = "{name}"
-reverses = "reversal_of"
 [[field]]
 name = "name"
 required = true
-[[field]]
-name = "reversal_of"
-label = "Reverses"
-type = "reference"
-target = ["Stocktake"]
-rel = "reverses"
 [[field]]
 name = "status"
 type = "choice"
@@ -450,22 +443,6 @@ def test_a_link_a_step_wants_is_not_met_by_a_deleted_record(h):
     assert h.missing_links(wants(**{"from": None, "min": 1}), b) == []
     delete(h, near)                                               # the crate still names it, and it is not there
     assert h.missing_links(wants(**{"from": None, "min": 1}), b)
-
-
-def test_a_reversal_that_was_deleted_is_not_restored_once_another_took_its_place(h):
-    liam, amara = M(h, "liam"), M(h, "amara")
-    done = ref(h.create_record(liam, "Stocktake", {"name": "Spring count"}))
-    for state in ("agreed", "filed"):
-        h.move_record(liam, done, state)
-    first = ref(h.create_record(liam, "Stocktake", {"name": "Undo it", "reversal_of": to(done)}))
-    delete(h, first)
-    second = ref(h.create_record(liam, "Stocktake", {"name": "Undo it, again", "reversal_of": to(done)}))
-    with pytest.raises(Invalid) as no:
-        h.restore_record(amara, first)
-    assert "is reversed already" in str(no.value) and h.is_gone(stored(h, first))
-    delete(h, second)
-    h.restore_record(amara, first)
-    assert not h.is_gone(stored(h, first))
 
 
 def test_an_agent_s_sources_leave_out_what_was_deleted(h):

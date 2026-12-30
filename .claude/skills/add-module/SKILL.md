@@ -11,7 +11,7 @@ nothing about any one organization: a module carries a domain (a law firm's matt
 before writing anything:
 
 - `docs/customizing.md` §5 (modules), §4 (types, workflows, views), §8 (upgrades)
-- `docs/overlays.md`: the layers, and the type language (keys, `number`, final/reverses, pins, periods, decimals,
+- `docs/overlays.md`: the layers, and the type language (keys, `number`, final, pins, periods, decimals,
   tables, checks, stamps, types under types, owners, permitted links), views, skills, a module's `pack.py`
 - `docs/workflows.md`: states and edges, work, automations, "A module adding to another module's workflow"
 - `nova/schema.py` docstring: the whole type language
@@ -172,7 +172,7 @@ Nova warns, in plain words, when an overlay leaves a list empty that nobody coul
 - A type whose records may hold an agent's kept words says `keep` (`text`, `title`, optionally `by`: the field the words
   go in, the one a first heading names, and the member field that is the person keeping them; docs/overlays.md, `keep`).
   Nova has no chat of its own, so a workflow that keeps an agent's draft is what writes them.
-- What must never change once done is a `final` state, corrected by a record that `reverses` it.
+- What must never change once done is a `final` state.
 - Rules every write keeps are `check` entries; rules on a move are `check` entries on a transition in `lifecycle`; who moved it and when
   is `stamp`.
 - A type walked by its workflow names it: `"workflow": {"id": "<id>-...", "when": "..."}`. Every state of that

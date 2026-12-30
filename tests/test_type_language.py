@@ -331,8 +331,7 @@ def test_a_number_is_counted_in_its_series():
 
 
 def test_final_states_pins_and_covers_are_declared_soundly():
-    """``final`` names states (locked too); ``pin`` is for one reference field; ``covers`` names other types; a
-    reversing field is the type's own and not required; a type reverses only what can be final."""
+    """``final`` names states (locked too); ``pin`` is for one reference field; ``covers`` names other types."""
     rt = ok(HEAD + STATUS.replace('initial = "draft"\n', 'initial = "draft"\nfinal = ["final"]\n'))
     assert rt.is_final("final") and "final" in rt.lifecycle["locked"] and not rt.is_final("draft")
     assert any("lifecycle.final: 'done' is not one of its states" in p for p in
@@ -345,11 +344,6 @@ def test_final_states_pins_and_covers_are_declared_soundly():
     for bad, want in (('covers = ["Part"]\n', "not part of itself"), ('covers = "Line"\n', "each once"),
                       ('covers = ["Line", "Line"]\n', "each once")):
         assert any(want in p for p in problems(HEAD + bad)), (bad, problems(HEAD + bad))
-    rev = '[[field]]\nname = "of"\ntype = "reference"\ntarget = ["Part"]\n'
-    final = STATUS.replace('initial = "draft"\n', 'initial = "draft"\nfinal = ["final"]\n')
-    assert ok('reverses = "of"\n' + HEAD + rev + final).reverses["field"] == "of"
-    assert any("required" in p for p in problems('reverses = "of"\n' + HEAD + rev + 'required = true\n' + final))
-    assert any("a record is reversed once it is final" in p for p in problems('reverses = "of"\n' + HEAD + rev + STATUS))
 
 
 def test_an_exact_number_is_declared_with_its_places_and_a_unit_only_beside_a_number():

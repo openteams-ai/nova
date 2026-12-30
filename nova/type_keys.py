@@ -25,7 +25,7 @@ WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
                     "pattern_field keep active",
         "space": "scheme access members workflow instead_of offered_in space",
         "screen": "screen screens layout order flag flag_tones navigator hidden date totals alert adds adds_when",
-        "goes": "booking consent period closing covers reverses part_of unique",
+        "goes": "booking consent period closing covers part_of unique",
         "decide": "subject contact followers also",
     },
     "field": {
@@ -86,8 +86,6 @@ GOES = {
     "period": "code: catalog, hub, schema; tests: the workshop test organization; docs: overlays",
     "closing": "code: catalog, deletion, hub, schema; tests: test_rules, test_move_space; docs: overlays",
     "covers": "code: catalog, hub, schema, seed_owner; tests: test_rules, test_type_definition_corners; docs: overlays",
-    "reverses": "code: hub, schema, web/records_pages; tests: test_rules, test_delete_record; docs: overlays, the "
-                "add-module skill",
     "part_of": "code: owners, hub, schema and the pages of owned records (which also read it for owner with hidden); "
                "tests: the workshop, sailing school and neutral test organizations; docs: overlays, AGENTS.md, README",
     "unique": "a field says \"unique\": true in its place; keys of several fields together have nothing yet. code: schema, the "
@@ -100,7 +98,7 @@ def places(table: str) -> dict:
     return {k: place for place, keys in WHERE[table].items() for k in keys.split()}
 
 
-GONE: tuple[str, ...] = ()   # entries a record type had and has no more. One that says one is refused, never read
+GONE: tuple[str, ...] = ("reverses",)   # entries a record type had and has no more. One that says one is refused, never read
                              # as if it didn't: an entry may limit what is done with its records
 
 

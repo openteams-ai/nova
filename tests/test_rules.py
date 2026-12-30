@@ -10871,7 +10871,6 @@ def test_a_module_needs_the_version_it_names_of_what_it_builds_on_and_an_upgrade
 POSTING = '''id = "Posting"
 key = "PST"
 scheme = "workshop-service"
-reverses = "reversal_of"
 [[link]]
 rel = "see"
 to = ["Posting"]
@@ -10881,10 +10880,6 @@ type = "string"
 [[field]]
 name = "amount"
 type = "number"
-[[field]]
-name = "reversal_of"
-type = "reference"
-target = ["Posting"]
 [[field]]
 name = "status"
 type = "choice"
@@ -10921,8 +10916,7 @@ def test_nothing_changes_a_final_record_not_its_workflow_nor_a_signature(hub):
     ref = _posted(hub, amara)
     versions = hub.record_version(ref)
     for who in (amara, HUB_ITSELF):
-        with pytest.raises(Invalid, match="a posting that is posted is final: nothing changes it; make a posting "
-                                          "that reverses it"):
+        with pytest.raises(Invalid, match="a posting that is posted is final: nothing changes it"):
             hub.update_record(who, ref, {"amount": 121})
         with pytest.raises(Invalid, match="does not move|final"):
             hub.update_record(who, ref, {"status": "draft"})
@@ -10956,33 +10950,6 @@ def test_no_move_leaves_a_final_state():
     with pytest.raises(DefinitionError) as e:
         schema.parse(POSTING + '[lifecycle.abandoned]\nposted = "draft"\n')
     assert any("'posted' is final" in p for p in e.value.problems)
-
-
-def test_a_final_record_is_corrected_by_one_record_that_reverses_it(hub):
-    """A final record is corrected by a new record of its type that reverses it (``reverses``): it reverses one
-    that is final, that no other record reverses, and which one it reverses never changes. The core copies the
-    record into the reversing one's form; what the pack's organization changes in it (the sign) is the pack's."""
-    from nova import schema
-    from nova.workflows import DefinitionError
-    _type(hub, POSTING, "Posting")
-    amara = M(hub, "amara")
-    ref = _posted(hub, amara)
-    draft = f"Posting/{hub.create_record(amara, 'Posting', {'memo': 'not yet'})['id']}"
-    with pytest.raises(Invalid, match="a posting reverses one that is final"):
-        hub.create_record(amara, "Posting", {"memo": "undo", "reversal_of": {"reference": draft}})
-    rev = hub.create_record(amara, "Posting", {"memo": "undo", "amount": -120, "reversal_of": {"reference": ref}})
-    rref = f"Posting/{rev['id']}"
-    with pytest.raises(Invalid, match="is reversed already, by"):
-        hub.create_record(amara, "Posting", {"memo": "again", "reversal_of": ref})
-    with pytest.raises(Invalid, match="is said when it is made, and never changes"):
-        hub.update_record(amara, rref, {"reversal_of": None})
-    hub.update_record(amara, rref, {"status": "posted"})
-    for bad, want in ((POSTING.replace('target = ["Posting"]', 'target = ["Customer"]'), "a record reverses one of its own"),
-                      (POSTING.replace('final = ["posted"]\n', ''), "reverses: a record is reversed once it is final"),
-                      (POSTING.replace('reverses = "reversal_of"', 'reverses = "reversal"'), 'did you mean "reversal_of"')):
-        with pytest.raises(DefinitionError) as e:
-            schema.parse(bad)
-        assert any(want in p for p in e.value.problems), e.value.problems
 
 
 def test_an_upgrade_does_not_convert_a_final_record(hub):

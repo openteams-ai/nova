@@ -38,10 +38,6 @@ answer that becomes a record, an engine calling the API.
     scope = "account"             #   optional: a required reference to one type; each record it names has a series of
                                   #   its own, counting from 1. A numbered record keeps it. A number is then unique only
                                   #   within its scope, so a record is found by its key, not by its number alone
-    reverses = "reversal_of"      # a reference field to this same type: a record corrects one in a final state (below)
-                                  #   by reversing it. It reverses one that is final, that nothing else reverses, and
-                                  #   which one never changes. The core copies the record's values into the new one's
-                                  #   form; what changes in it (a sign, say) is the pack's to say
     covers = ["Line"]             # part types (each ``part_of`` this one) its signatures and locks also cover: a part
                                   #   changed leaves a signature on this record not current; while this record is
                                   #   locked people do not add or change its parts (its workflow still does), and while
@@ -324,7 +320,7 @@ answer that becomes a record, an engine calling the API.
     initial = "preliminary"
     # locked = ["final"]          # people change nothing but the state (its own workflow still writes it)
     # final = ["entered"]         # nothing changes it, no one (a workflow, an upgrade, a signature's move), and no move
-                                  #   leaves it (``from = ["*"]`` does not match it); it is corrected by ``reverses``
+                                  #   leaves it (``from = ["*"]`` does not match it)
     # terminal = ["amended"]      # the work on a record is finished here. It says neither that nothing may change it (final) nor
                                   #   that no move leaves it: one that is moved on is open again. A state no move leaves is
                                   #   listed. A type with a workflow of its own lists only the values that workflow, or a kind's own, has no state for
@@ -465,7 +461,7 @@ definition is its parent's as in force, with what it says itself merged in.
     name = "email"
     required = true
 
-- Fixed, the parent's: [base], lifecycle, [number], reverses, covers, [package], [period], [closing],
+- Fixed, the parent's: [base], lifecycle, [number], covers, [package], [period], [closing],
   part_of, hidden, parent, consent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
@@ -722,7 +718,6 @@ class RecordType:
     unique: list[list[str]] = field(default_factory=list)  # keys (field names) no two of its records share (_check_unique)
     number: dict | None = None  # [number]: {field, path, pattern, date (a field's name, or None), when, scope,
     #   scope_path}: _check_number
-    reverses: dict | None = None  # {field, path}: the reference to the final record of its type this one reverses
     covers: list[str] = field(default_factory=list)  # part types a signature on it covers, and its lock reaches
     package: dict | None = None  # [package]: {contents, editable, locked, frozen, let_go, own_workflows, signed, sign_before, hold}: _check_package
     period: dict | None = None  # [period]: {closed_by, date, path, scope, scope_path}: _check_period
@@ -997,7 +992,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "screens",
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
-         "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
+         "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "covers",
          "package", "period", "closing", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "format", "min",
@@ -1892,8 +1887,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         for st in locked:
             if st not in states:
                 problems.append(f"lifecycle.locked: {st!r} is not one of its states")
-        # States nothing changes or moves a record out of, by anyone (a workflow, a signature, an upgrade): a record
-        # that is final is corrected by another one (``reverses``). A final state is locked too.
+        # States nothing changes or moves a record out of, by anyone (a workflow, a signature, an upgrade). A final
+        # state is locked too.
         final = lc.get("final") or []
         if not _strings(final):
             problems.append("lifecycle.final: a list of its states")
@@ -2271,8 +2266,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     problems += _check_unsearched(rt)
     if doc.get("number") is not None:
         problems += _check_number(rt, doc["number"])
-    if doc.get("reverses") is not None:
-        problems += _check_reverses(rt, doc["reverses"])
     if doc.get("covers") is not None:
         problems += _check_covers(rt, doc["covers"])
     if doc.get("package") is not None:
@@ -2846,27 +2839,6 @@ def _one_field(rt: RecordType, name, what: str, types: tuple, key: str) -> tuple
     if f["type"] not in types or f.get("list") or "*" in f["path"]:
         return None, f"{key}: {f['name']} is {'a list of ' if f.get('list') else ''}{f['type']}; it is {what}"
     return f, None
-
-
-def _check_reverses(rt: RecordType, raw) -> list[str]:
-    """``reverses = "<field>"``: the reference by which a record of the type reverses another one of it, one that
-    is final (a posted entry is corrected by an entry that reverses it, never edited). A record is reversed once, never
-    by itself, and the field is given when the reversing record is made and never changes (``Hub._check_reversal``).
-    What the reversing record says (amounts the other way, say) is the pack's: the core copies, never negates."""
-    f, why = _one_field(rt, raw, f"a reference to one other {rt.id}", ("reference",), "reverses")
-    if why:
-        return [why]
-    out = []
-    if f["target"] != [rt.id]:
-        out.append(f"reverses: {f['name']} refers to {' or '.join(f['target'])}; a record reverses one of its own "
-                   f"type ({rt.id})")
-    if f.get("required"):
-        out.append(f"reverses: {f['name']} is not required: only a record that reverses another one gives it")
-    if not (rt.lifecycle or {}).get("final"):
-        out.append("reverses: a record is reversed once it is final; say which states are (lifecycle.final)")
-    if not out:
-        rt.reverses = {"field": f["name"], "path": f["path"]}
-    return out
 
 
 def _check_covers(rt: RecordType, raw) -> list[str]:
@@ -4143,7 +4115,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()
 
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
-FIXED_KEYS = ("base", "lifecycle", "number", "reverses", "covers", "package", "period", "closing",
+FIXED_KEYS = ("base", "lifecycle", "number", "covers", "package", "period", "closing",
               "part_of", "hidden", "parent", "consent", "booking", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
               "version", "members", "access", "dropped_notes")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")

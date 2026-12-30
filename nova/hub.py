@@ -10876,7 +10876,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             data = self._pinned(rt, None, data)
             if rt.owner and not rt.part_of and (deep := self.too_deep(rt, {"resourceType": rtype, **data})):
                 raise Invalid(deep)
-            self._check_reversal(rt, None, {"resourceType": rtype, **data})
             self._check_package_lock(rt, None, data, member, run_id)
             self._check_period(rt, None, {"resourceType": rtype, **data})
             self._check_unique(rt, {"resourceType": rtype, **data}, None, member)
@@ -11481,7 +11480,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._check_edit_by(member, rt, ref, before, after, run_id if not _screen else _screen[1])
             self._check_record(rt, after, before, member)
             named = self._check_files_named(member, after, before, _files)
-            self._check_reversal(rt, before, after)
             self._check_package_lock(rt, before, after, member, run_id)
             governed_by = self.package_of(before, rt) if self.package_types() and not rt.package else None
             self._check_owner_kept(rt, ref, before, after)
@@ -12207,7 +12205,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append(f"{names(removed)} {'was' if len(removed) == 1 else 'were'} removed")
         return out or (["what it holds changed"] if any(every) else [])
 
-    # ------------------------------------------------------------------ what a record pins, reverses and closes
+    # ------------------------------------------------------------------ what a record pins and closes
     @staticmethod
     def _pin_items(f: dict, rec: dict | None) -> list:
         v = schema.first(rec, f["path"]) if rec else None
@@ -12318,8 +12316,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return True
         label = schema.mid_sentence(rt.label)
         if rt.is_final(old):
-            raise Invalid(f"{schema.a_an(label)} that is {schema.mid_sentence(rt.state_label(old))} is final: nothing changes it"
-                          + (f"; make {schema.a_an(label)} that reverses it" if rt.reverses else ""))
+            raise Invalid(f"{schema.a_an(label)} that is {schema.mid_sentence(rt.state_label(old))} is final: nothing changes it")
         t = rt.transition(old, new) if old != new else None
         asked = [rt.field(n)["path"] for n in (t or {}).get("asks", []) if rt.field(n)]
 
@@ -12331,38 +12328,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{schema.a_an(label)} that is {schema.mid_sentence(rt.state_label(old))} closes a period: nothing changes it "
                           f"until a signed move reopens it")
         return False
-
-    def _check_reversal(self, rt, before: dict | None, after: dict) -> None:
-        """``reverses``: a record reverses one other record of its type, one that is final, that no other record
-        reverses already; it says so when it is made, and that never changes."""
-        r = rt.reverses
-        if not r:
-            return
-        was = schema.ref_of(schema.first(before, r["path"])) if before else None
-        now = schema.ref_of(schema.first(after, r["path"]))
-        label = schema.mid_sentence(rt.label)
-        if before is not None:
-            if was != now:
-                raise Invalid(f"which {label} {schema.a_an(label)} reverses is said when it is made, and never changes")
-            return
-        if not now:
-            return
-        me = f"{after.get('resourceType') or rt.id}/{after['id']}" if after.get("id") else None
-        if now == me:
-            raise Invalid(f"{schema.a_an(label)} does not reverse itself")
-        ttype, tid = now.split("/", 1)
-        root = self.root_of(rt)  # the type that says what it reverses; its family reverses one another
-        target = self.records.read(ttype, tid) if self.is_a(ttype, root) else None
-        if not target:
-            raise Invalid(f"{schema.a_an(label)} reverses another {label}; there is no {now}")
-        st = schema.first(target, rt.lifecycle["path"])
-        if not rt.is_final(st):
-            raise Invalid(f"{self.key_of(now) or now} is {schema.mid_sentence(rt.state_label(st))}: {schema.a_an(label)} reverses one that "
-                          f"is final; change this one instead")
-        f = rt.field(r["field"])
-        other = self.db.links.find_one({"to_ref": now, "rel": f["rel"], "from_ref": self.family_rx(root)})
-        if other and other["from_ref"] != me:
-            raise Invalid(f"{self.key_of(now) or now} is reversed already, by {self.key_of(other['from_ref']) or other['from_ref']}")
 
     def _part_records(self, ref: str, prt, exact: bool = False) -> list[dict]:
         """The records of part type ``prt`` (or a type under it; ``exact``: of it alone, as a record's page lists

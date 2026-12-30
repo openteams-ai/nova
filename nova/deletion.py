@@ -445,7 +445,6 @@ class DeletionMixin:
         if pkg is not None and pkg.hold != "editable":
             raise Invalid(self.package_lock_words(pkg, member) if pkg.governs else self.package_closed_words(pkg, member))
         self._check_unique(rt, rec, None, member)
-        self._check_reversal(rt, None, rec)   # (what it reversed may be reversed by another now)
         if self.booking_clashes(rt, rec):
             raise Invalid("Its time is taken by another booking now.")
 

@@ -689,33 +689,12 @@ def test_open_work_s_own_address_goes_to_its_record_s_page_and_work_that_is_over
     assert get(f"/items/{iid}", "jo")[0] == 200  # over: what was done with it is told on its own page
 
 
-def test_a_final_record_offers_reverse_it_and_the_form_holds_a_copy(hub, server):
-    """A final record's page says nothing changes it and offers "Reverse it" (for a type with ``reverses``): the new
-    record's form holds the record's values and the reference, never its state."""
+def test_a_final_record_s_page_says_nothing_changes_it(hub, server):
     from test_rules import POSTING, _posted, _type
     _type(hub, POSTING, "Posting")
     ref = _posted(hub, M(hub, "amara"), memo="Consulting fees")
-    amara = token(hub, "amara")
-    page = call(server, "GET", f"/records/{ref}", amara)[1]
+    page = call(server, "GET", f"/records/{ref}", token(hub, "amara"))[1]
     assert "is <b>posted</b> is final: nothing changes it." in page
-    link = f'/records/Posting/new?reversal_of={urllib.parse.quote(ref, safe="")}'
-    assert html.escape(link) in page
-    form = call(server, "GET", link, amara)[1]
-    assert 'value="Consulting fees"' in form and 'value="120"' in form and html.escape(ref) in form
-
-
-def test_reverse_it_leaves_out_a_unique_keys_optional_fields(hub, server):
-    """A copy that reverses a record would repeat its unique key, and be refused as it: a key's fields that are not
-    required (a key from elsewhere, say) are left empty in the copy; the rest are copied."""
-    from test_rules import POSTING, _posted, _type
-    src = POSTING.replace('reverses = "reversal_of"\n', 'reverses = "reversal_of"\nunique = [["memo", "theirs"]]\n')
-    src += '[[field]]\nname = "theirs"\ntype = "string"\n'
-    _type(hub, src.replace('name = "memo"\ntype = "string"', 'name = "memo"\ntype = "string"\nrequired = true'),
-          "Posting")
-    ref = _posted(hub, M(hub, "amara"), memo="Consulting fees", theirs="gl-0001")
-    amara = token(hub, "amara")
-    form = call(server, "GET", f'/records/Posting/new?reversal_of={urllib.parse.quote(ref, safe="")}', amara)[1]
-    assert 'value="Consulting fees"' in form and 'value="120"' in form and "gl-0001" not in form
 
 
 def test_a_pin_behind_its_record_offers_use_version_m(hub, server):

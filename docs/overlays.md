@@ -2110,23 +2110,7 @@ or `final`.
 ### Sign-off that holds
 
 A state can be **final**: once a record is in it, nothing changes it, not a person, its workflow, an overlay or module upgrade or a
-signature's move, and no move leaves it (`"from": ["*"]` does not match it). A final state is locked too. A record in
-one is corrected by another record of its type that reverses it:
-
-```json
-{
-  "reverses": "reversal_of",
-  "lifecycle": {
-    "final": ["posted"]
-  }
-}
-```
-
-`reverses` is a reference field to this same type, not required. The reversing record reverses one that is final, that no other record reverses, and which one it reverses never
-changes. The record page offers "Reverse it": the new record's form holds a copy of the final one's values. What the
-reversal changes (a sign, say) is the module's or overlay's to say, in its form or its workflow; the core copies. The copy leaves
-out a unique key's fields that are not required (a key given by another system, say), since the whole key copied
-would be refused as the record it reverses.
+signature's move, and no move leaves it (`"from": ["*"]` does not match it). A final state is locked too.
 
 A reference can **pin** what it refers to: it keeps the record's version and hash as they were when it was given.
 
