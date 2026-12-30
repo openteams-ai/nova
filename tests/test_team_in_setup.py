@@ -137,7 +137,8 @@ def test_a_customer_of_the_portal_reaches_none_of_it(hub):
 def test_the_page_of_each_stands_in_setup_with_the_others_of_its_kind_beside_it(team, path, trail, beside):
     code, text = page(team, "una", path)
     assert code == 200 and crumbs(text) == trail and "Back to work" not in text
-    assert marked(text) == [f"/records/{GROUP_TYPE if trail[1] == 'Groups' else MEMBER_TYPE}"]   # the line of its type under Setup, in the left panel
+    line = {"People": "/records/Person", "Agents": "/records/Agent", "Services": "/records/Service", "Groups": f"/records/{GROUP_TYPE}"}
+    assert marked(text) == [line.get(trail[1], HOME)]   # the line of its type under Setup, in the left panel; the whole team has none: Setup's own
     listed = names(team, "una", path)
     assert listed and (beside is None or beside in listed)
     if path != "/team":   # (which has everyone)

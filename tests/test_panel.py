@@ -311,7 +311,7 @@ def test_only_so_much_is_kept_open(hub, monkeypatch):
 
 def test_what_is_no_line_is_refused_or_left_out(hub, y):
     asks = lambda **says: ask(hub, "una", "/api/panel", "POST", json.dumps(says).encode())[0]   # noqa: E731
-    assert asks(open=[{"a": 1}, ["b"], 3, y["Contracts"]], shut=[None]) == 200 and hub.panel_kept(M(hub, "una")) == {"open": [y["Contracts"]], "shut": []}
+    assert asks(open=[{"a": 1}, ["b"], 3, y["Contracts"]], shut=[None]) == 200 and hub.panel_kept(M(hub, "una")) == {"open": [y["Contracts"]], "shut": [], "pins": []}
     assert asks(open="Setup/setup") == 422
     inside = lambda node: ask(hub, "una", f"/panel/in?node={urllib.parse.quote(node, safe='')}")[0]   # noqa: E731
     assert [inside(n) for n in (f"{y['Harbour project']}#Task", y["Dredge"], f"{y['Dredge']}#Task", f"{y['Contracts']}#Document")] == [200, 200, 404, 404]

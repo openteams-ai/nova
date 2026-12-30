@@ -11,6 +11,7 @@ from conftest import M
 from nova import pack as packmod
 from nova.hub import Denied, Invalid, NotFound
 from nova.owners import MAX_OWNER_DEPTH
+from panel_lines import panel_of
 from tasks_yard import a_yard, go, has, reviewed, space, status, stored, task, work
 from test_module_added_pages import _get
 
@@ -251,7 +252,7 @@ def test_ten_tasks_are_typed_into_a_space_without_leaving_its_list(hub):
     assert of_box(_get(hub, "mel", f"/records/{ref}")) == []   # nothing under it yet: its button opens the form
     task(hub, ref, "Haul her out")
     page = _get(hub, "mel", f"/records/{ref}")
-    assert of_box(page) == [("Task", "Add a task to Survey the keel")] and 'class="subnav"' in page   # though the side tree has tasks too
+    assert of_box(page) == [("Task", "Add a task to Survey the keel")] and f'data-id="{ref}"' in panel_of(page)   # though the left panel has tasks too
 
 
 def test_the_module_stands_on_spaces_alone_and_names_no_group():

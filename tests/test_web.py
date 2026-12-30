@@ -1739,8 +1739,8 @@ def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, serve
     page = html.unescape(call(server, "GET", "/settings/organization", rana)[1])
     assert _settings_column(page) and "Who the organization is" in page and "PIPEDA" in page
     assert 'name="data_residency"' not in page and 'name="privacy_law"' not in page
-    quick = 'class="btn quick" href="/start/workshop-appointment-request"'   # a shortcut that starts work: a button on the top bar
-    assert quick in page
+    quick = 'class="btn quick" href="/start/workshop-appointment-request"'   # a shortcut that starts work: a button on the top bar, for who may start it
+    assert quick in call(server, "GET", "/", token(hub, "jo"))[1]
     form = {"name": "Fairhaven Repair Shop", "code": "HFH", "phone": "902-555-0100", "email": "front@example.org",
             "address": "1 Harbour St", "website": "https://example.org", "timezone": "America/Halifax",
             "escalation_role": "workshop-manager", "_shortcuts": "1", "shortcuts": "Reading"}
@@ -1749,7 +1749,7 @@ def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, serve
     assert hub.organization["name"] == "Fairhaven Repair Shop" and hub.organization["shortcuts"] == ["Reading"]
     home = call(server, "GET", "/", rana)[1]
     assert "Fairhaven Repair Shop" in home and '<span class="mark">HFH</span>' in home
-    assert quick not in home and App(hub, dev=False).shortcuts(M(hub, "rana")) == ["Reading"]   # the overlay's own are not there any more
+    assert quick not in call(server, "GET", "/", token(hub, "jo"))[1]   # the overlay's own are not there any more
     status, page = call(server, "POST", "/settings/organization", rana, form={**form, "timezone": "Mars/Base",
                                                                           "name": "Kept while refused"})
     assert status == 422 and "Mars/Base" in page and "Kept while refused" in page and "time zone" in page

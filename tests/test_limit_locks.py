@@ -1,5 +1,5 @@
 """A lock stands beside a record in a list, the tree, a board and what a search finds, where a limit on seeing it begins (#682): one question of
-the store for each page, and words for a screen reader. What is kept in it carries none of its own under it: that has said it."""
+the store for what a page lists and one for the left panel, and words for a screen reader. What is kept in it carries none of its own under it: that has said it."""
 import re
 
 import pytest
@@ -9,6 +9,7 @@ from dmstree import doc, folder, ref, space
 from nova import views
 from nova.limits import SEE, LimitsMixin
 from nova.web.server import App
+from panel_lines import panel_of
 from test_limits import may_limit
 from test_record_head import ask, words
 from yardspace import basins, view_of
@@ -51,11 +52,11 @@ def tree(hub):
 def test_the_tree_has_a_lock_where_a_limit_begins(hub, tree, asked):
     website, contracts, leases, lease, _ = tree
     page = ask(hub, "GET", "/records/Space", who="rana")[2].split("<main", 1)[1].split('class="otree', 1)[1].split("</main>", 1)[0]
-    assert locked(page) == ["DFOLD-2 Contracts"] and len(asked) == 1
+    assert locked(page) == ["DFOLD-2 Contracts"] and len(asked) == 2   # the outline, and the left panel beside it
     assert "Limited" in words(page.split(LOCK, 1)[1].split("</a>", 1)[0])   # said to a screen reader
     hub.set_limit(M(hub, "rana"), lease, SEE, ["rana"])   # one further down begins there
-    page = ask(hub, "GET", f"/records/{website}", who="rana")[2]
-    assert locked(page.split('class="treenav"', 1)[1].split("</nav>", 1)[0]) == ["DFOLD-2 Contracts", "DOC-2 Lease"]
+    page = ask(hub, "GET", f"/records/{lease}", who="rana")[2]   # the left panel is open down to it
+    assert locked(panel_of(page)) == ["DFOLD-2 Contracts", "DOC-2 Lease"]
 
 
 def test_the_contents_of_a_record_have_a_lock_where_a_limit_begins_and_none_where_its_own_page_says_it(hub, tree, asked):
@@ -70,12 +71,12 @@ def test_the_contents_of_a_record_have_a_lock_where_a_limit_begins_and_none_wher
 def test_a_types_list_and_what_a_search_finds_have_a_lock_beside_every_limited_record(hub, tree, asked):
     page = ask(hub, "GET", "/records/Document?as=list", who="rana")[2]
     page = page.split('class="tablewrap"', 1)[1].split("</table>", 1)[0]
-    assert locked(page) == ["Lease"] and "Sketch" in page and len(asked) == 2   # the list, and the tree beside it
+    assert locked(page) == ["Lease"] and "Sketch" in page and len(asked) == 2   # the list, and the left panel beside it
     asked.clear()
     page = ask(hub, "GET", "/search?q=lease", who="rana")[2].split("<main", 1)[1]
-    assert sorted(locked(page)) == ["Lease", "Leases"] and len(asked) == 1
-    page = ask(hub, "GET", "/search/suggest?q=lease", who="rana")[2]
     assert sorted(locked(page)) == ["Lease", "Leases"] and len(asked) == 2
+    page = ask(hub, "GET", "/search/suggest?q=lease", who="rana")[2]   # (no page: the list alone)
+    assert sorted(locked(page)) == ["Lease", "Leases"] and len(asked) == 3
     assert locked(ask(hub, "GET", "/search?q=sketch", who="rana")[2].split("<main", 1)[1]) == []
 
 
