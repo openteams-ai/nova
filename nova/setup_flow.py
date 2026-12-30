@@ -39,10 +39,11 @@ KIND = "setup"
 FLOW = "setup"                     # the id of the one there is
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 ASKED = "asked"                    # where what is asked for waits, in the workflows of ``ASKS``
-PEOPLE, AGENTS = "people", "agents"
+PEOPLE, AGENTS, OUTSIDE = "people", "agents", "outside"
 # the workflows of what is asked for, each by its id: what it is called, and what it is about
 ASKS = {PEOPLE: ("People and groups", "giving somebody a group that approves or manages, switching somebody off, and a way in for a member"),
-        AGENTS: ("Agents and services", "what an agent may do and the Frames agents are given")}
+        AGENTS: ("Agents and services", "what an agent may do and the Frames agents are given"),
+        OUTSIDE: ("Outside connections", "outside services, internet access and hosted models")}
 ALWAYS = {DRAFT: "a change is written in it", IN_FORCE: "what is in it is what the organization runs by", RETIRED: "what is no longer used is in it"}
 KEYS, STATE_KEYS = {"id", "state", "move", "approvals"}, {"id", "label"}
 MOVE_KEYS = {"from", "to", "label", "groups", "comment", "sign", "gates"}

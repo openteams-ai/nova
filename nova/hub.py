@@ -95,7 +95,7 @@ from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
-from .setup_flow import AGENTS, PEOPLE, SetupFlowMixin
+from .setup_flow import AGENTS, OUTSIDE, PEOPLE, SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
@@ -5961,7 +5961,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                  for row in self.db.settings.find({"_id": {"$regex": f"^{prefix}"}})}
         for s in mcp.servers(self) if asked else ():
             req = asked.get(s["id"])
-            if req and not skip(actor["id"] in {req.get("by"), *req.get("asked_by", [])}):
+            if not req or self.ask_refusal(actor, OUTSIDE):
+                continue
+            two, may = self.asked_two(req)
+            own = two and actor["id"] in {req.get("by"), *req.get("asked_by", [])}
+            if not (skip(own) or alone and not may):
                 out.append({"what": f"Who may connect to the {s['name']} MCP server: {req.get('reason') or ''}",
                             "by": req.get("by"), "at": req.get("at") or "", "href": "/settings/connections"})
         return out

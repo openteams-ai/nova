@@ -27,6 +27,7 @@ from contextlib import nullcontext
 
 from .. import acting, mcp
 from ..hub import Denied, Invalid, NotFound
+from ..setup_flow import OUTSIDE, second
 from .. import decimals
 from ..integrations import oidc
 from . import prefix as prefixmod
@@ -234,16 +235,19 @@ class McpPages:
                         f'<td class="num" data-label="Tools (yours)">{n}</td><td data-label="State">{state}</td></tr>')
             if req_:
                 btns = ""
-                if owner and me["id"] not in {req_["by"], *req_.get("asked_by", [])}:
+                two, may = hub.asked_two(req_)
+                groups = hub.ask_refusal(me, OUTSIDE)
+                mine = two and me["id"] in {req_["by"], *req_.get("asked_by", [])}
+                if owner and not groups and not mine:
                     btns += (f'<form method="post" action="/settings/connections/{e(s["id"])}/approve" '
                              f'class="inline"><button data-confirm="Let them connect to {e(s["name"])}? You sign '
                              f'it.">Approve</button></form>')
-                elif owner and me["id"] in {req_["by"], *req_.get("asked_by", [])} and hub.may_approve_alone(me, "you asked for it"):
+                elif owner and not groups and mine and may and hub.may_approve_alone(me, "you asked for it"):
                     btns += self._alone_form(me, f"/settings/connections/{e(s['id'])}/approve")
                 if owner:
                     btns += (f'<form method="post" action="/settings/connections/{e(s["id"])}/withdraw" '
                              f'class="inline"><button class="secondary">Withdraw</button></form>')
-                waiting.append(f'<div class="card"><p><b>{e(s["name"])}: waiting for a second policy owner.</b> '
+                waiting.append(f'<div class="card"><p><b>{e(s["name"])}: waiting for {second(two)}.</b> '
                                f'{self.member_name(req_["by"])} asked to let {self._who_may(req_, inline=True)} '
                                f'connect, because: {e(req_["reason"])}</p><div class="mcp-btns">{btns}</div></div>')
             if owner and not s.get("unavailable"):
@@ -253,8 +257,8 @@ class McpPages:
         warn = (f'<div class="flash warning" role="note"><p><b>Data stays in {e(home or "the organization")}.</b>{away} An MCP client '
                 f'reads and changes whatever its member may, the most private records included, and many AI apps send what '
                 f'they read to servers elsewhere. Every server starts switched off. A policy owner names who may '
-                f'connect and which AI apps (clients) they may use, with where each sends what it reads; a second policy '
-                f'owner approves. Every connection, call and record read is on the track.</p></div>')
+                f'connect and which AI apps (clients) they may use, with where each sends what it reads; {second(hub.ask_rule(OUTSIDE)[0])} '
+                f'approves. Every connection, call and record read is on the track.</p></div>')
         token = f'<div class="flash error" role="alert"><p>{e(error)}</p></div>' if error else ""
         if new_token:  # shown in this response only: never put in a URL, where history and logs keep it
             token = (f'<div class="flash success" role="status"><p>The new MCP token, shown once (only its hash is '
@@ -270,10 +274,11 @@ class McpPages:
         body += self._token_section(everyone, reachable, home, base)
         if manage:
             body += ("<div class='section'><h2>Who may connect</h2><p class='muted'>Switching a server on, or "
-                     "letting more groups, members or clients in, waits for a second policy owner. Narrowing it, or "
+                     f"letting more groups, members or clients in, waits for {second(hub.ask_rule(OUTSIDE)[0])}. Narrowing it, or "
                      "switching it off, applies at once.</p>" + "".join(manage) + "</div>")
         elif not owner:
-            body += "<p class='muted'>A policy owner decides who may connect, and a second one approves.</p>"
+            then = "a second one" if hub.ask_rule(OUTSIDE)[0] else "a policy owner"
+            body += f"<p class='muted'>A policy owner decides who may connect, and {then} approves.</p>"
         return self.layout(req, "Connections (MCP)", body, crumbs=[("/settings", "Settings"), (None, "Connections")])
 
     def _manage_form(self, s: dict, pol: dict, home: str, first: bool = False) -> str:

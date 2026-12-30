@@ -14,7 +14,7 @@ from .. import frames as framesmod
 from .. import web_access
 from ..hub import Invalid, NotFound
 from ..schema import sentence
-from ..setup_flow import AGENTS, second
+from ..setup_flow import AGENTS, OUTSIDE, second
 from .model_picks import check_hosted, hosted_choices, hosted_field
 
 e = html.escape
@@ -463,7 +463,7 @@ class PolicyPages:
                 hub.propose_internet(me, add=many("add"), drop=many("drop"), note=note)
         except Invalid as exc:
             self._render(req, self.page_data_location, error=str(exc), kept=kept)
-        return self.page_data_location(req, done="Proposed. A second policy owner approves it.")
+        return self.page_data_location(req, done=f"Proposed. {sentence(second(hub.ask_rule(OUTSIDE)[0]))} approves it.")
 
     # ------------------------------------------------------------------------------------------ Frames
     FRAMES_ARE = ("A Frame is context the organization writes in its Frames registry: its words, what it holds to, who its people "

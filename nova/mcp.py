@@ -45,6 +45,7 @@ from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_mov
 from . import views as viewmod
 from . import specifications
 from .db import utcnow
+from .setup_flow import OUTSIDE
 from .given import parts_words
 from .hub import Conflict, Denied, HubError, Invalid, MoveAsks, NotFound
 from .move_space import LOCKS_OUT
@@ -201,7 +202,8 @@ def ask_access(hub, actor: dict, sid: str, *, roles=(), members=(), clients=(), 
             return {"waiting": False, **pol[sid]}
         req = request_of(hub, sid) or {}
         asked = list(dict.fromkeys([*req.get("asked_by", []), actor["id"]]))
-        req = {**new, "by": actor["id"], "asked_by": asked, "at": utcnow(), "residency": residency(hub)}
+        req = {**new, "by": actor["id"], "asked_by": asked, "at": utcnow(), "residency": residency(hub),
+               "rule": hub.kept_rule(OUTSIDE, request_of(hub, sid))}
         hub.db.set_setting(REQUEST_SETTING.format(sid), req)
         hub.track.append(actor, "mcp.access_requested", f"mcp:{sid}",
                          data={"server": sid, **new, "residency": residency(hub), "acknowledged": True})
@@ -217,8 +219,11 @@ def approve_access(hub, actor: dict, sid: str, alone: str = "") -> dict:
     req = request_of(hub, sid)
     if not req:
         raise Invalid("there is no change waiting for approval on this server")
-    asked = actor["id"] in {req["by"], *req.get("asked_by", [])}
-    extra = hub._alone_data(actor, alone, asked)
+    if why := hub.ask_refusal(actor, OUTSIDE):
+        raise Denied(why)
+    two, may = hub.asked_two(req)
+    asked = two and actor["id"] in {req["by"], *req.get("asked_by", [])}
+    extra = hub._alone_data(actor, alone, asked and may)
     if asked and not extra:
         raise Denied("who connects to an MCP server is approved by a policy owner other than the one who asked")
     with hub.db:

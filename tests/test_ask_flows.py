@@ -5,7 +5,7 @@ import json
 import pytest
 
 from conftest import M
-from nova import approval_rules, remarks, setup_flow
+from nova import approval_rules, mcp, remarks, setup_flow
 from nova.credentials import CODE
 from nova.hub import Denied, Invalid
 from nova.setup_flow import ASKED, IN_FORCE, KIND
@@ -307,3 +307,63 @@ def test_a_profile_from_before_asks_for_both(yard):  # noqa: F811
     with pytest.raises(Denied, match="whoever proposed"):
         profile(yard, "rana", mine)
     profile(yard, "amara", mine)
+
+
+# ------------------------------------------------------------------------------------------ outside connections
+def ask_server(hub, who: str, more: int = 1) -> None:
+    groups = sorted(hub.group_names())[:more]
+    assert mcp.ask_access(hub, M(hub, who), mcp.SETUP, roles=groups, reason="for the chat", acknowledged=True)["waiting"]
+
+
+def server(hub, who: str, alone: str = "") -> None:
+    mcp.approve_access(hub, M(hub, who), mcp.SETUP, alone)
+
+
+def test_who_approves_an_outside_service_as_before(yard):  # noqa: F811
+    ask_server(yard, "amara")
+    refused(lambda x, alone: server(yard, x, alone), ("amara", "other than the one who asked", ""),
+            ("amara", "only the organization's owner", "in a hurry"), ("liam", "may not", ""), (AGENT, "a person approves", ""))
+    server(yard, "rana")
+    ask_server(yard, "rana", 2)
+    with pytest.raises(Denied, match="other than the one who asked"):
+        server(yard, "rana")
+    server(yard, "rana", "nobody else is in today")
+
+
+@pytest.mark.parametrize("kind, key", [("internet", "allow_domains"), ("hosted", "nobody|none")])
+def test_who_approves_outside_reach_as_before(yard, kind, key):  # noqa: F811
+    row = lambda who: yard._policy_propose(M(yard, who), kind, key, {}, "", "Reach", "Reach", "/settings/data-location")   # noqa: E731
+    row("amara")
+    # (nothing of it to apply: who is refused is what is asked here)
+    go = lambda who, alone: yard._second_person(M(yard, who), "amara", alone=alone, row=yard.policy_pending(kind, key))   # noqa: E731
+    refused(go, ("amara", "whoever proposed", ""), ("amara", "only the organization's owner", "in a hurry"), ("liam", "may not", ""),
+            (AGENT, "never an agent", ""))
+    go("rana", "")
+
+
+def test_with_it_off_one_policy_owner_opens_a_connection(yard):  # noqa: F811
+    ask_server(yard, "amara")
+    say(yard, "outside", gates=[])
+    with pytest.raises(Denied, match="other than the one who asked"):   # what waited keeps the rule it began with
+        server(yard, "amara")
+    server(yard, "rana")
+    ask_server(yard, "amara", 2)
+    with pytest.raises(Denied, match="a person approves"):
+        server(yard, AGENT)
+    page = _get(yard, "amara", "/settings/connections")
+    assert "waiting for a policy owner." in page and f"/settings/connections/{mcp.SETUP}/approve" in page
+    server(yard, "amara")
+    assert mcp.access(yard)[mcp.SETUP]["approved_by"] == "amara" and mcp.access(yard)[mcp.SETUP]["asked_by"] == ["amara"]
+    ask_server(yard, "amara", 3)
+    yard.db.set_setting(mcp.REQUEST_SETTING.format(mcp.SETUP), {k: v for k, v in mcp.request_of(yard, mcp.SETUP).items() if k != "rule"})
+    with pytest.raises(Denied, match="other than the one who asked"):
+        server(yard, "amara")
+
+
+@pytest.mark.parametrize("kind", ["internet", "hosted"])
+def test_with_it_off_one_policy_owner_approves_outside_reach(yard, kind):  # noqa: F811
+    say(yard, "outside", gates=[])
+    row = yard._policy_propose(M(yard, "amara"), kind, "one", {}, "", "Reach", "Reach", "/settings/data-location")
+    assert yard._second_person(M(yard, "amara"), "amara", row=row) == {}
+    with pytest.raises(Denied, match="never an agent"):
+        yard._second_person(M(yard, AGENT), "amara", row=row)

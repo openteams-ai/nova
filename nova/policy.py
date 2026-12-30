@@ -25,11 +25,11 @@ from urllib.parse import urlsplit
 from . import permission_lines
 from .credentials import CODE
 from .db import utcnow
-from .setup_flow import AGENTS, PEOPLE
+from .setup_flow import AGENTS, OUTSIDE, PEOPLE
 from .store import DESC
 
 # which workflow of what is asked for says who approves a change of each kind (``nova/setup_flow.py``); a kind not named asks for both
-ASK_OF = {CODE: PEOPLE, "frames": AGENTS}
+ASK_OF = {CODE: PEOPLE, "frames": AGENTS, "internet": OUTSIDE, "hosted": OUTSIDE}
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
          "frames": "Frames every agent is given", "sign_in": "groups people get by signing in", "group": "groups",
