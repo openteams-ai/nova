@@ -10,6 +10,7 @@ if (!el || !root || !window.PH.canvas) return;
 
 window.PH.canvas(root, (c) => {
   const { boot, field, input, chips } = c;
+  if (boot.whole) root.classList.add("dz-readonly");
   const F = boot.fields;
   const of = (w) => F[w.is || w.field];
   const placed = () => new Set(c.doc.block.map((b) => b.is || b.field));

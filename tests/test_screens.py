@@ -404,10 +404,11 @@ def test_the_type_builder_keeps_the_screens_a_type_shares(hub, server):  # noqa:
 
 
 @pytest.mark.parametrize("shares, added", [({"create": "desk-intake"}, ""), ({"edit": "desk-intake"}, "create")])
-def test_the_builder_adds_a_create_screen_only_to_a_type_that_shares_none(shares, added):
-    from nova.web.definitions_pages import apply_op
-    doc = but(LOAN, screens=shares)
-    assert apply_op(doc, "add-screen", "") and doc["screen"][0]["id"] == added and doc["screens"] == shares
+def test_a_new_screen_is_the_create_screen_only_for_a_type_that_shares_none(hub, shares, added):
+    put(hub, "screen", DESK)
+    put(hub, "type", but(LOAN, screens=shares))
+    from test_type_screen_canvas import _page, boot   # here: it imports this file
+    assert boot(_page(hub, "rana", "/define/types/ToolLoan/new-screen"))["doc"]["screen"]["id"] == added
 
 
 # ---------------------------------------------------------------------------------------------------------- export and import
@@ -435,8 +436,9 @@ def test_an_export_from_before_there_were_screens_loads_as_it_did(hub, tmp_path,
 def test_only_the_hub_is_asked_which_screen_a_record_has():
     """A type answers for the screens it draws itself and for no other (``own_screen``), so a reader that asked it would show a
     record without the screen it shares. The pages of a specification also match: they say in words what a type's usual screen is, for the
-    list of screens they edit, and show no record on it."""
+    list of screens they edit, and show no record on it. The canvas (``web/screen_kind.py``) edits the screens a type draws itself."""
     top = Path(schema.__file__).parent
     asks = re.compile(r"\.own_screen\b|\.screens(\.(get|items|values)\b|\[)|\.shared_screens\.get\b")
     found = {p.relative_to(top.parent).as_posix() for d in (top, top.parent / "modules") for p in d.rglob("*.py") if asks.search(p.read_text())}
-    assert found == {"nova/schema.py", "nova/catalog.py", "nova/type_changes.py", "nova/specification_effects.py", "nova/web/specification_screens.py"}
+    assert found == {"nova/schema.py", "nova/catalog.py", "nova/type_changes.py", "nova/specification_effects.py", "nova/web/specification_screens.py",
+                     "nova/web/screen_kind.py"}

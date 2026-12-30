@@ -7632,6 +7632,10 @@ button.dz-x{height:24px;width:24px;padding:0;font-size:16px}
 .dz-body table{font-size:12px}.dz-body .board .col{min-width:120px}
 .dz-wp{margin:0;padding-left:16px;color:var(--danger-fg);font-size:12px}
 .dz-w[hidden]{display:none}
+.dz-canvas.ordered{background-image:none;padding:8px 8px 1px}
+.dz-w.locked .dz-grip{display:none}
+.dz-readonly .dz-palette,.dz-readonly #dz-tab-add{display:none}
+@media (min-width:761px){.dz-readonly .dz-main{grid-template-columns:minmax(0,1fr) 300px}}
 .dz-w.locked .dz-head{cursor:default}.dz-w.locked{background:var(--sunken)}
 .dz-mark{height:4px;margin:-8px 0 4px;border-radius:2px;background:var(--brand)}
 .dz-tabs{margin:0 0 8px}

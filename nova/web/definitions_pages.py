@@ -1107,9 +1107,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         under = saved if saved is not None and saved.lifecycle else parent  # the lifecycle a type under another has
         in_force = list((under.lifecycle or {}).get("transition", [])) if parent is not None and parent.lifecycle \
             and under is not None else []
-        theirs = [(sid, f"from {parent.label}") for sid in (parent.screens if parent is not None else {})] + [
+        screens_above = [(sid, f"from {parent.label}") for sid in (parent.screens if parent is not None else {})] + [
             (str(x.get("id")), f"from the {mid} module") for mid, t in additions for x in _doc(t).get("screen", []) if isinstance(x, dict)]
-        body = render_builder(doc, theirs=list(dict(theirs).items()), did=did, types=types, classes=classes, module_fields=mod_fields,
+        body = render_builder(doc, screens_above=list(dict(screens_above).items()), did=did, types=types, classes=classes, module_fields=mod_fields,
                               summaries={t: rt.summary for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None},
                               problems=self.told(problems or []), note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force, finished=finished,
@@ -1880,11 +1880,11 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
 
 def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
                    parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None, spaces=(), finished=None,
-                   summaries=None, theirs=()) -> str:
+                   summaries=None, screens_above=()) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
     it extends, when that is one of the organization's (its lifecycle is its own: the form edits only the moves it
     narrows). ``above``: the fields it has without writing them (``schema.fields_above``), which are listed, each with a
-    button to change it for this type, and may be ticked wherever a field is named. ``theirs``: the screens a parent
+    button to change it for this type, and may be ticked wherever a field is named. ``screens_above``: the screens a parent
     type or a module gives it, each with from whom. ``kinds_of``: which of ``types`` stand where
     one of some types is asked for. ``summaries``: what each of ``types`` is, in a line. ``spaces``: those of ``types`` whose
     records are spaces. ``finished``: for each state its workflow in force has, whether that says the work is finished there."""
@@ -2382,7 +2382,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         form.append('<p class="muted">Shared with other record types: ' + ", ".join(
             f'{e(str(n))} is <a href="/define/screens/{e(str(sid))}">{e(str(sid))}</a>' for n, sid in shared.items())
             + '. Which ones it uses is changed under Text.</p>')
-    elif not screens and not theirs:
+    elif not screens and not screens_above:
         form.append('<p class="muted">No screens: forms show every field, in order.</p>')
     page = f"/define/types/{urllib.parse.quote(did)}" if did else ""
     link = lambda sid, words: f'<a href="{e(page)}/screens/{e(urllib.parse.quote(sid))}">{e(words)}</a>' if page and sid else e(words)  # noqa: E731
@@ -2395,7 +2395,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         said = " · ".join(x for x in (f'shown to {" and ".join(on)}' if on else "", holds) if x)
         rows.append(f'<li{at(a)}>{link(sid, sid or f"Screen {i + 1}")} <span class="muted">{e(said)}</span>{err(a)}</li>')
     own = {str(sc.get("id")) for sc in screens}
-    rows += [f'<li>{link(sid, sid)} <span class="muted">{e(whose)}</span></li>' for sid, whose in theirs if sid not in own]
+    rows += [f'<li>{link(sid, sid)} <span class="muted">{e(whose)}</span></li>' for sid, whose in screens_above if sid not in own]
     if rows:
         form.append(f'<ul class="fb-screens">{"".join(rows)}</ul>')
     if page:

@@ -1050,11 +1050,19 @@ its `email` field is narrowed here: write only what changes):
   change back. Under a core base (`Page`) a changed field stands where you put it, so title can come first; under another
   record type it stays in that type's order, and a screen gives another.
 - The fields of a core base type (`Page`'s title) are listed the same way. A screen, a unique key or a move can name any field
-  the type has, inherited ones and the `owned_by` of a type with an `owner` included, and **Add screen** starts the create
-  screen with every field a record must have. The ticks say which fields a tab has; **Change their order**, under them, moves one
-  up or down. A screen whose text names its fields with no tab (`"fields": [...]`) is shown as its first tab, and stays written so.
-- A screen drawn in the builder is that type's own. One that several types use is a definition of its own, under **Screens**:
-  the type names it in its text (`"screens": {"create": "case-intake"}`; docs/overlays.md, "Screens"), and the builder says
+  the type has, inherited ones and the `owned_by` of a type with an `owner` included.
+- **Screens** are listed in the builder by name. Each opens on a page of its own, on the canvas views are made on
+  (`/define/types/<Type>/screens/<id>`), and **Add a screen** starts a new one; the create screen starts with every field a
+  record must have. The fields not on the screen yet are listed beside it: click one, or drag it to its place. Drag a field
+  between two others or onto a tab, or choose it and pick its **Tab**; on a field the arrow keys move it and Enter goes to its
+  settings. Tabs are added, renamed, put in order and removed above the canvas. Each field is drawn as the form (on a `view`
+  screen, the record's page) draws it; being required, its help and its choices are changed on the field itself. What a parent
+  type or a module gives a screen is shown and locked. The **Code** side is the screen's JSON; a screen whose text names its
+  fields with no tab (`"fields": [...]`) stays written so.
+- The canvas works on the type as you last kept it, so keep the builder's changes as a draft before you go there. It saves into
+  that draft, changing nothing else of the type, and **Propose** there sends the type for approval. Nothing takes effect before it.
+- A screen drawn there is that type's own. One that several types use is a definition of its own, under **Screens**, edited as
+  text: the type names it in its text (`"screens": {"create": "case-intake"}`; docs/overlays.md, "Screens"), and the builder says
   which it uses and carries them along.
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its

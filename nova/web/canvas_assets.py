@@ -592,6 +592,7 @@ window.PH.canvas = function (root, make) {
   COLS = grid ? grid.columns : 0;
   doc[B] = doc[B] || [];
   touched = !!doc[B].length;
+  if (!grid) canvas.classList.add("ordered");   // no cells to show: one block under another
   if (kind.tabs) { canvas.before(tabBar); drawTabs(); }
   palette();
   window.addEventListener("resize", () => { if (mode === "canvas") drawCanvas(); });

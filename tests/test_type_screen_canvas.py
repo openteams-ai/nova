@@ -15,6 +15,8 @@ from test_screens import put
 from test_setup_flow import MANAGERS, ask, follow
 from nova.setup_flow import DRAFT, IN_FORCE
 from test_specifications import yard  # noqa: F401
+from nova.web.definitions_pages import _asked_of_new
+from nova.web.screen_kind import new_screen
 from nova.web.server import App
 
 BERTH = {"id": "Berth", "label": "Berth", "plural": "Berths", "key": "BRTH", "scheme": "workshop-service", "title": "{name}",
@@ -189,3 +191,43 @@ def test_who_may_not_change_the_type_is_refused_the_page_the_draft_and_the_save(
         "content-type": "application/x-www-form-urlencoded"}), urlencode({"screen": "create", "source": '{"id":"create"}', "keep": "1"}).encode())
     assert code == 403, said[:600]
     assert hub.drafts("type", "Berth") == []
+
+
+ENTRY = {"id": "LogEntry", "extends": "Page", "label": "Log entry", "plural": "Log entries", "key": "LOG", "scheme": "workshop-service",
+         "field": [{"name": "due", "type": "date"}]}
+KINDS = {
+    "of nothing": {"id": "Slip", "label": "Slip", "plural": "Slips", "scheme": "workshop-service", "owner": ["Space"],
+                   "field": [{"name": "due", "required": True}]},
+    "of Page": {**ENTRY, "owner": ["Space"], "field": [{"name": "due", "required": True}, {"name": "title", "label": "Name"}]},
+    "of Folder": {"id": "Binder", "extends": "Folder", "label": "Binder", "plural": "Binders", "scheme": "workshop-service",
+                  "base": {"body": False}},
+}
+
+
+@pytest.mark.parametrize("which", KINDS)
+def test_a_new_type_s_first_screen_starts_with_what_it_must_have_and_is_offered_what_a_form_draws(hub, which):
+    doc = KINDS[which]
+    hub.keep_draft(M(hub, "rana"), "type", json.dumps(doc))
+    did = doc["id"]
+    got = boot(_page(hub, "rana", f"/define/types/{did}/new-screen"))
+    read = hub.check_definition("type", remarks.dumps(doc))
+    assert got["doc"]["screen"]["id"] == "create"
+    must = {f["name"] for f in read.fields if f["required"] and f["name"] != (read.lifecycle or {}).get("field")}
+    assert must and {b["field"] for b in got["doc"]["block"]} == must
+    assert [n for n, f in got["fields"].items() if f["offered"]] == [f["name"] for f in read.fields if f["show"] is not False]
+    drawn = draft(hub, "rana", did, {"doc": got["doc"], "screen": ""})[1]
+    assert drawn["problems"] == [], drawn["problems"]
+
+
+def test_a_new_create_screen_leaves_out_the_state():
+    """The lifecycle gives a new record its state, the type's own lifecycle or its parent's."""
+    job = {"id": "Job", "scheme": "documents", "key": "JOB", "field": [
+        {"name": "title", "required": True}, {"name": "note"},
+        {"name": "status", "type": "choice", "choices": ["open", "done"], "required": True}],
+        "lifecycle": {"terminal": ["done"], "field": "status", "initial": "open", "transition": [{"from": ["open"], "to": "done"}]}}
+    parent = schema.parse(remarks.dumps(job))
+    rush = {"id": "Rush", "extends": "Job", "field": [{"name": "why", "required": True}, {"name": "note", "required": True}]}
+    for doc, above, want in ((job, None, ["title"]), (rush, parent, ["title", "why", "note"])):
+        first = new_screen(doc, above, False, _asked_of_new)
+        assert first == {"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": want}]}
+        assert schema.parse(remarks.dumps({**doc, "screen": [first]}), parent=above).own_screen("create")

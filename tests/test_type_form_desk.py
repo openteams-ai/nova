@@ -2,6 +2,7 @@
 from the type above it changed for this type only, the order of a screen's fields (#571), where a type's records are
 kept and what a field holds (#549)."""
 
+import json
 import re
 
 import pytest
@@ -125,38 +126,9 @@ def test_the_core_s_reference_to_the_owner_takes_a_label_and_help_and_nothing_el
     assert desk.text(form) == {**doc, "field": [{"name": "title"}, {"name": "owned_by", "label": "On the file of"}]}
 
 
-# ---- the order of the fields on a screen's tab
-def test_a_field_is_moved_up_on_a_tab_and_the_text_and_the_screen_follow():
-    desk = Desk()
-    doc = {**ENTRY, "screen": [{"id": "create", "on": ["create"], "tab": [
-        {"label": "Main", "fields": ["title", "due", "parent"]}, {"label": "More", "fields": ["body"]}]}]}
-    page = desk.show(doc)
-    assert page.count('class="fb-order"') == 1, "one field has no order"
-    assert re.findall(r'id="b-s0-t0-o(\d-\w+)"', page) == ["0-down", "1-up", "1-down", "2-up"], "no button that would do nothing"
-    page = desk.press(controls(page), "up-on:0.0.2")
-    assert '<details class="fb-order" open>' in page and re.search(r'id="b-s0-t0-o1-up"[^>]* autofocus', page)
-    page = desk.press(controls(page), "up-on:0.0.1")
-    assert re.search(r'id="b-s0-t0-o0-down"[^>]* autofocus', page), "first now: the button it still has"
-    form = controls(page)
-    made = desk.text(form)
-    assert made["screen"][0]["tab"] == [{"label": "Main", "fields": ["parent", "title", "due"]}, {"label": "More", "fields": ["body"]}]
-    assert Desk(made).types["LogEntry"].own_screen("create").tabs[0]["fields"] == ["parent", "title", "due"]
-    for gone in ("up-on:0.0.0", "down-on:0.0.2", "up-on:0.5.1", "down-on:7.0.0", "up-on:0"):
-        assert desk.text(controls(desk.press(form, gone))) == made, f"{gone} moves nothing"
-
-
-def test_every_button_of_a_tab_works_on_the_one_a_screen_writes_as_its_own_fields():
-    """Undo: ``_screen_tabs`` in ``_tab_fields``, ``own`` in ``del-tab``, or the screen's own fields in ``_without_field``."""
-    desk = Desk()
-    own, more = {"id": "create", "on": ["create"], "label": "Main", "fields": ["title", "due", "parent"]}, {"label": "More", "fields": ["body"]}
-    says = lambda form, op: desk.text(controls(desk.press(form, op)))["screen"]   # noqa: E731
-    one, two = (controls(desk.show({**ENTRY, "screen": [x]})) for x in (own, {**own, "tab": [more]}))
-    assert says(one, "up-on:0.0.2") == [{**own, "fields": ["title", "parent", "due"]}]
-    assert says(one, "add-tab:0") == [{**own, "tab": [{"fields": []}]}]
-    assert says(controls(desk.press(one, "add-tab:0")), "del-tab:0.1") == [own], "as it was"
-    assert says(two, "del-tab:0.0") == [{"id": "create", "on": ["create"], "tab": [more]}]
-    assert says(two, "del-tab:0.1") == [own] and says(two, "del-tab:0.2") == [{**own, "tab": [more]}]
-    # a field that goes with the type's owner is taken out of the screen too
+# ---- screens: drawn on pages of their own, carried by this form
+def test_a_field_that_goes_with_the_type_s_owner_is_taken_off_its_screen_too():
+    """Undo: the screen's own fields in ``_without_field``."""
     kept_in = {**PLAIN, "owner": ["Yard"], "screen": [{"id": "create", "on": ["create"], "fields": ["title", "owned_by"]}]}
     desk = Desk(YARD, spaces=["Yard"])
     assert desk.text(placed(controls(desk.show(kept_in)), "own")) == {**PLAIN, "screen": [{"id": "create", "on": ["create"], "fields": ["title"]}]}
@@ -191,8 +163,10 @@ def test_a_type_is_kept_in_a_space_or_under_its_own_kind_with_the_form_alone(doc
 def test_the_last_place_taken_away_leaves_a_type_on_its_own_and_nothing_of_its_owner(doc):
     desk = Desk(YARD, spaces=["Yard"])
     form = controls(desk.press(placed(controls(desk.show(doc)), "in", "Yard", own=True), "form"))
-    for button in ("change-field:owned_by", "add-screen", "add-unique"):
+    for button in ("change-field:owned_by", "add-unique"):
         form = controls(desk.press(form, button))
+    screen = {"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": ["title", "owned_by"]}]}
+    form = [(k, v) for k, v in form if k != "t.screen"] + [("t.screen", json.dumps({"screen": [screen]}))]
     form += [("u.0.fields", "title"), ("u.0.fields", "owned_by")]
     made = desk.text(form)
     assert "owned_by" in made["screen"][0]["tab"][0]["fields"] and made["unique"] == [["title", "owned_by"]]

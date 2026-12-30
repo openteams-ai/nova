@@ -303,54 +303,6 @@ def _from(page) -> list[tuple[str, str, str]]:
     return [row[:3] for row in rows]
 
 
-def test_a_kind_of_page_gets_a_create_screen_in_the_form_alone(hub, server):
-    """Page's title is required, so the create screen shows it: a new screen starts with it ticked, Nova accepts it, and the
-    text holds the screen and no field of Page's copied into the type."""
-    rana = token(hub, "rana")
-    page = _build(server, rana, _BuilderForm(_shown(server, rana, ENTRY)).pairs, "add-screen")
-    assert _ticks(page, "s.0.t.0.fields") == [
-        ("title", "title (from Page)", True), ("due", "due", False), ("body", "body (from Page)", False),
-        ("parent", "parent (from Page)", False), ("keeper", "keeper (from Page)", False),
-        ("made_from", "made_from (from Page)", False)]
-    form = _BuilderForm(page).pairs + [("s.0.t.0.fields", "due")]
-    assert "Nova accepts this" in _build(server, rana, form, "check")
-    text = _build(server, rana, form, "json")
-    assert _own(text) == {**ENTRY, "screen": [{"id": "create", "on": ["create"],
-                                               "tab": [{"label": "Main", "fields": ["title", "due"]}]}]}
-    # Form, Text and Form again: the same form
-    again = _BuilderForm(_build(server, rana, [("source", _textarea(text, "source")), ("note", "")], "form")).pairs
-    assert again == _BuilderForm(_build(server, rana, form, "form")).pairs
-    code, _ = call(server, "POST", "/define/types/build", rana, form=form + [("op", "propose"), ("note", "a log")])
-    assert code == 303
-    version = hub.definition_versions("type", "LogEntry")[0]["version"]
-    hub.approve(M(hub, "amara"), "type", "LogEntry", version)
-    assert hub.record_type("LogEntry").own_screen("create").tabs == [{"label": "Main", "fields": ["title", "due"]}]
-
-
-def test_a_required_field_left_off_a_screen_has_its_tick_wherever_it_comes_from(hub, server):
-    """The check names what a create screen leaves out, and its tick is there: Page's title, and the core's reference to the
-    record that owns it. A screen added in the form starts with both."""
-    rana = token(hub, "rana")
-    doc = {**ENTRY, "owner": ["Customer"], "screen": [{"id": "create", "on": ["create"], "tab": [{"fields": ["due"]}]}]}
-    page = _shown(server, rana, doc)
-    assert _ticks(page, "s.0.t.0.fields") == [
-        ("due", "due", True), ("owned_by", "owned_by (its owner)", False), ("title", "title (from Page)", False),
-        ("body", "body (from Page)", False), ("parent", "parent (from Page)", False), ("keeper", "keeper (from Page)", False),
-        ("made_from", "made_from (from Page)", False)]
-    form = _BuilderForm(page).pairs
-    said = html.unescape(_build(server, rana, form, "check"))
-    for name in ("title", "owned_by"):
-        assert f"screen create: {name} is required, so the create screen shows it" in said
-    form += [("s.0.t.0.fields", "owned_by"), ("s.0.t.0.fields", "title")]
-    assert "Nova accepts this" in _build(server, rana, form, "check")
-    doc["screen"][0]["tab"][0]["fields"] += ["owned_by", "title"]
-    assert _own(_build(server, rana, form, "json")) == doc
-    bare = _BuilderForm(_shown(server, rana, {k: v for k, v in doc.items() if k != "screen"})).pairs
-    page = _build(server, rana, bare, "add-screen")
-    assert {n for n, _, on in _ticks(page, "s.0.t.0.fields") if on} == {"owned_by", "title"}
-    assert "Nova accepts this" in _build(server, rana, _BuilderForm(page).pairs, "check")
-
-
 def test_a_kind_of_page_lists_page_s_fields_apart_from_its_own(hub, server):
     page = _shown(server, token(hub, "rana"), ENTRY)
     assert _from(page) == [
@@ -371,9 +323,6 @@ def test_a_base_field_the_type_repeats_is_its_own_once_and_one_it_dropped_is_off
            "screen": [{"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": ["subject_line", "parent"]}]}]}
     page = _shown(server, rana, doc)
     form = _BuilderForm(page).pairs
-    assert _ticks(page, "s.0.t.0.fields") == [
-        ("subject_line", "subject_line", True), ("parent", "parent", True), ("keeper", "keeper (from Page)", False),
-        ("made_from", "made_from (from Page)", False)]
     assert [v for k, v in form if re.fullmatch(r"f\.\d+\.name", k)] == ["subject_line", "parent"]
     assert [name for _, name, _ in _from(page)] == ["keeper", "made_from"]
     assert "Nova accepts this" in _build(server, rana, form, "check")
@@ -382,54 +331,13 @@ def test_a_base_field_the_type_repeats_is_its_own_once_and_one_it_dropped_is_off
     assert _BuilderForm(_build(server, rana, [("source", _textarea(text, "source")), ("note", "")], "form")).pairs == form
 
 
-def test_a_field_no_form_draws_is_listed_and_not_offered_for_a_screen(hub, server):
-    """A Folder keeps Page's text and never shows it: its kinds list it, and a screen has no tick for it."""
+def test_a_field_no_form_draws_is_listed_among_its_fields(hub, server):
+    """A Folder keeps Page's text and never shows it: its kinds list it, and a unique key may name it."""
     rana = token(hub, "rana")
     binder = {"id": "Binder", "extends": "Folder", "scheme": "workshop-service", "unique": ["title"]}
-    page = _build(server, rana, _BuilderForm(_shown(server, rana, binder)).pairs, "add-screen")
+    page = _build(server, rana, _BuilderForm(_shown(server, rana, binder)).pairs, "add-unique")
     assert [name for _, name, _ in _from(page)] == ["title", "body", "parent", "keeper", "made_from"]
-    assert [n for n, _, _ in _ticks(page, "s.0.t.0.fields")] == ["title", "parent", "keeper", "made_from"]
     assert [n for n, _, _ in _ticks(page, "u.0.fields")] == ["title", "body", "parent", "keeper", "made_from"]
-
-
-KINDS = {
-    "of nothing": {"id": "Slip", "scheme": "documents", "owner": ["Space"], "field": [{"name": "due", "required": True}]},
-    "of Page": {**ENTRY, "scheme": "documents", "owner": ["Space"], "field": [
-        {"name": "due", "required": True}, {"name": "keeper", "required": True}, {"name": "title", "label": "Name"}]},
-    "of Folder": {"id": "Binder", "extends": "Folder", "scheme": "documents", "base": {"body": False}},
-    "of the organization's own": {"id": "Memo", "extends": "Document", "field": [
-        {"name": "topic", "required": True}, {"name": "keeper", "label": "Editor"}, {"name": "parent", "required": True}]},
-}
-
-
-@pytest.mark.parametrize("which", KINDS)
-def test_the_ticks_are_the_fields_the_type_is_read_with_and_a_new_screen_starts_with_those_it_must_have(hub, server, which):
-    rana = _modules(hub, server)
-    doc = KINDS[which]
-    read = hub.check_definition("type", remarks.dumps(doc))
-    page = _build(server, rana, _BuilderForm(_shown(server, rana, doc)).pairs, "add-screen")
-    ticks = _ticks(page, "s.0.t.0.fields")
-    must = {f["name"] for f in read.fields if f["required"] and f["name"] != (read.lifecycle or {}).get("field")}
-    assert must and {n for n, _, on in ticks if on} == must
-    form = _BuilderForm(page).pairs
-    assert "Nova accepts this" in _build(server, rana, form, "check")
-    # none ticked: they stand in the order the type has them
-    bare = _build(server, rana, [(k, v) for k, v in form if k != "s.0.t.0.fields"], "form")
-    assert [n for n, _, _ in _ticks(bare, "s.0.t.0.fields")] == [f["name"] for f in read.fields if f["show"] is not False]
-
-
-def test_a_new_create_screen_leaves_out_the_state():
-    """The lifecycle gives a new record its state, the type's own lifecycle or its parent's."""
-    job = {"id": "Job", "scheme": "documents", "key": "JOB", "field": [
-        {"name": "title", "required": True}, {"name": "note"},
-        {"name": "status", "type": "choice", "choices": ["open", "done"], "required": True}],
-        "lifecycle": {"terminal": ["done"], "field": "status", "initial": "open", "transition": [{"from": ["open"], "to": "done"}]}}
-    parent = schema.parse(remarks.dumps(job))
-    rush = {"id": "Rush", "extends": "Job", "field": [{"name": "why", "required": True}, {"name": "note", "required": True}]}
-    for doc, above, want in ((job, None, ["title"]), (rush, parent, ["title", "why", "note"])):
-        assert pages.apply_op(doc, "add-screen", "", above)
-        assert doc["screen"] == [{"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": want}]}]
-        assert schema.parse(remarks.dumps(doc), parent=above).own_screen("create")
 
 
 # ---- where a type's records are kept (issue #549, phase 1; what the form says of it: tests/test_type_form_desk.py)
