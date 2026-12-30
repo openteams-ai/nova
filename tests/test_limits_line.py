@@ -130,6 +130,19 @@ def test_who_is_on_every_limit_there_is(shop):
     assert on("jo") and not on("rana")
 
 
+def test_nothing_is_said_of_limits_until_there_is_one_also_where_that_is_not_known_yet(shop):
+    """Nova looks as it opens whether a limit was ever set, and until then asks of each. Once there was one the line stays, also with none left."""
+    hub, _, (one, _), _ = shop
+    line = lambda: export.limits_line(hub, M(hub, "jo"))   # noqa: E731
+    hub.db.set_setting(limits.EVER, None)
+    hub._defs_reset()
+    assert limits.ever(hub) and line() == ""
+    hub.write_limit(NOVA, one, SEE, ["amara"], [])
+    assert line() == MAY.format("export")
+    hub.take_limit_off(NOVA, one, SEE)
+    assert line() == ALL.format("export")
+
+
 def test_the_row_about_limits_is_no_record_to_an_import(shop):
     hub, _, (one, _), _ = shop
     hub.write_limit(NOVA, one, SEE, ["amara"], [])

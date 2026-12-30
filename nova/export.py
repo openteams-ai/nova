@@ -140,7 +140,7 @@ LIMITS_LINES = frozenset(x.format("export") for x in (MAY_BE_MISSING, NONE_MISSI
 def limits_line(hub, member, what: str = "export") -> str:
     """What an export, or a report, says of limits to ``member``: that records may be missing, never that one is and the same whatever they
     asked for; to somebody who is on every limit, that none is missing. "" where nobody has ever set one."""
-    if not limits.ever(hub):
+    if not limits.was_set(hub):
         return ""
     return (NONE_MISSING if hub.reach(member).on_every_limit() else MAY_BE_MISSING).format(what)
 

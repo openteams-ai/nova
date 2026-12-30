@@ -116,6 +116,11 @@ def ever(hub) -> bool:
     return bool(hub.__dict__.get("_limit_set")) or hub._worked_out(("a limit was set",), lambda: hub.db.get_setting(EVER) is not False)
 
 
+def was_set(hub) -> bool:
+    """Whether anybody has set a limit here, for words that say so: where that is not known yet, whether there is one now."""
+    return ever(hub) and (hub.db.get_setting(EVER) is True or _any_of(hub, *KINDS))
+
+
 def _first_one(hub) -> None:
     """A limit is about to be written, and it may be the first: in its transaction. From here on every thread of this process looks for limits,
     and so does another process from its next piece of work on, which begins with a look at the store's counters (``Hub.sync_modules``)."""
