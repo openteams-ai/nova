@@ -864,7 +864,9 @@ A limit only narrows. Being on one gives nobody what the permission specificatio
 see the record either. For somebody who is kept out the record isn't there: it is in no list, number or search, in no event, notice or
 message, and nothing that names it says so. A field that refers to it reads as an empty one, a list or a table is without that line, and no
 page counts it among what is "not open to you". What that person saves puts none of it out: the record keeps what they were not shown.
-A policy owner who is kept out finds it only where the whole organization is audited, on the track.
+On the track, where the whole organization is audited, a policy owner who is kept out reads that something happened to *a limited record*, when and
+by whom, and nothing else of it: not which record, nor what was done. They count as many events as any other policy owner, and the chain of
+events and its signatures check for them with the same answer. Once the limit lets them in, or is lifted, the track says it all again.
 
 **In files and exports it isn't there either.** The address of its file, typed by hand, answers as that of a file that never was: to open it, to
 see it in the editor, in an earlier version or attached to another record. An export has no row, no name and no count for it, not even for a

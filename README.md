@@ -210,7 +210,8 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   - A step that takes an earlier step's whole output needs access to what that step read.
 - **Audit causality.**
   - Every event names the event that caused it, so `/track/<seq>` shows the chain back to its root: a message
-    from another system, a portal request, a schedule.
+    from another system, a portal request, a schedule. Policy owners read the whole track; anybody else opens the
+    events that their own page, work or a record they may open shows them.
   - Decisions are signed, and the chain is tamper-evident.
 - **Change control.** Anyone with standing may propose a workflow change, agents included. A *different* person who
   is a policy owner approves it, never an agent. Before approving, the approver sees the diff and what agents may now
