@@ -630,9 +630,12 @@ class MovesMixin:
             if rt is None or rt.abstract or not rt.lifecycle or not any(g.get("power") for g in rt.signatures) or not self.may_read(actor, tid):
                 continue
             path = f"data.{rt.lifecycle['path']}"
-            for row in self.db.records.find({"type": tid, path: {"$in": [s for s in rt.states() if self.power_moves(rt, s)]}}):
+            # the states of the type, and of each workflow with its own that records of it carry
+            waits = dict.fromkeys(s for own in (rt, *self.states_by_workflow(rt)) for s in own.states() if self.power_moves(own, s))
+            for row in self.db.records.find({"type": tid, path: {"$in": list(waits)}}):
                 rec, ref = row["data"], f"{tid}/{row['data']['id']}"
-                t = next((t for t in self.power_moves(rt, rt.state_of(rec)) if not skip(bool(self.power_refusal(actor, rt.signature(t["sign"]), ref)))), None)
+                own = self.as_held(rt, rec)   # (a state of one workflow is not waited in for another's of the same name)
+                t = next((t for t in self.power_moves(own, own.state_of(rec)) if not skip(bool(self.power_refusal(actor, own.signature(t["sign"]), ref)))), None)
                 if t is None or self.deleted_mark(rec) or self.reach(actor).keeps_from(ref):
                     continue
                 sent = self.db.events.find_one({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"}, sort=[("seq", -1)]) or {}
@@ -650,7 +653,9 @@ class MovesMixin:
                 wf = self.workflow(wid)[0]
             except Exception:  # noqa: BLE001 - a workflow that cannot be read has no stop to show
                 continue
-            if any(x["id"] not in rt.states() for x in (wf.shape or {}).get("states") or []):
+            own = self._as_followed(rt, {"resourceType": rt.id, "meta": {"workflow": wid}})
+            states = (own if own.states_by else rt).states()   # (where they are its own, none of them is a stop)
+            if any(x["id"] not in states for x in (wf.shape or {}).get("states") or []):
                 return True
         return False
 

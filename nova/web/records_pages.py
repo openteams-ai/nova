@@ -25,7 +25,7 @@ from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, MoveAsks, NotFound
-from .. import clock, decimals
+from .. import clock, decimals, state_keys
 from ..people import MEMBER_KINDS, is_member_type, kind_of_type, names_all
 from ..records import fold
 from . import setup_flow_pages
@@ -2663,7 +2663,8 @@ class RecordPages:
                 opts.append((v, f"{lbl} ({key})" if key and key not in lbl else lbl))
         elif f["type"] == "choice" and (f.get("choices") or rt.lifecycle):
             state = bool(rt.lifecycle) and f["path"] == rt.lifecycle.get("path")
-            opts = [(str(c), rt.state_label(c) if state else self._choice_label(f, c))
+            words = state_keys.of(self.hub, me, rt).words() if state else {}
+            opts = [(str(c), words.get(c) or rt.state_label(c) if state else self._choice_label(f, c))
                     for c in ((viewmod.list_states(self.hub, rt, me) if state else None) or f.get("choices") or [])]
             lc = rt.lifecycle or {}
             if state and lc.get("in_use") and lc.get("revising") and self.hub.may_write(me, rt.id):
@@ -5485,6 +5486,7 @@ class RecordPages:
         hub.require_told(me, hub.records.read(rtype, rid) or rec)
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         st, to = rt.state_of(rec), f.get("to", "")
+        to = to.removeprefix(f"{(rec.get('meta') or {}).get('workflow')}/")   # a board's column names a workflow's own state by its key
         t = rt.transition(st, to)
         asked = t["asks"] if t else []
         answers = hub.move_answers(me, ref, to) if t else []  # a step the move does: its own fields, on the screen too
@@ -5818,7 +5820,7 @@ class RecordPages:
             lrt = srt or (hub.record_type(w["type"]) if w["source"] == "records" and w.get("type") else None)
             if lrt and lrt.lifecycle and w["group_by"] in (lrt.lifecycle["path"], lrt.lifecycle.get("field")):
                 # its states in the lifecycle's order, whether counted (by code) or worked out (in words)
-                rank = {x: i for i, s in enumerate(lrt.states()) for x in (s, lrt.state_label(s))}
+                rank = {x: i for i, s in enumerate(state_keys.all_keys(hub, lrt)) for x in (s, state_keys.label(hub, lrt, s))}
                 counts = dict(sorted(counts.items(), key=lambda kv: rank.get(kv[0], len(rank))))
             else:
                 lrt = None
@@ -5926,10 +5928,10 @@ class RecordPages:
                          decimals.words(got))
         spec, parts, used = w.get("board_columns") or [], [], set()
         for c in spec:
-            ks = [k for k in counts if any(k in (s, srt.state_label(s) if srt else s) for s in c["states"])]
+            ks = [k for k in counts if any(k in (s, named(s) if srt else s) for s in c["states"])]
             used.update(ks)
             n, text = num(ks) if ks else (Decimal(0), "0")
-            parts.append({"label": c["label"] or " / ".join(srt.state_label(s) if srt else named(s) for s in c["states"]),
+            parts.append({"label": c["label"] or " / ".join(named(s) for s in c["states"]),
                           "n": n, "text": text,
                           "tone": self._state_tone(c["states"][0], srt) if srt else ""})
         rest = [k for k in counts if k not in used]
@@ -6309,8 +6311,12 @@ class RecordPages:
         ver = str((r.get("meta") or {}).get("versionId", ""))
         own = r.get("resourceType") or moving.id  # a board of an abstract type holds records of the types under it
         moves, cols = self._record_moves(moving, r, me, back), None
+        flows = state_keys.of(self.hub, me, moving)
+        if not w.get("mixed"):
+            moves = {flows.key(r, to, moving.id): m for to, m in moves.items()}
         if w.get("mixed"):  # the states of its own type it may go to in each column, in their order: a drop makes the first, and gives nothing up
-            cols = {c: [st for st in moves if moving.progress(st) == c and not moving.given_up(st)] for c in schema.PROGRESS}
+            own = flows.held(moving, r)
+            cols = {c: [st for st in moves if own.progress(st) == c and not own.given_up(st)] for c in schema.PROGRESS}
         return self.board_card(inner, self._view_href(w, r), "", f"{own}/{r['id']}", str(first or r["id"]),
                                moves, f"/records/{own}/{r['id']}/move",
                                {"_version": ver, "_back": back, "_ask": "1"}, cols)

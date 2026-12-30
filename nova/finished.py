@@ -55,8 +55,11 @@ class Finished:
                 done = hub.finished(recs)
                 self.apart.update({(ref := f"{r['resourceType']}/{r['id']}"): FINISHED if ref in done else OPEN for r in recs})
             for ref, row in hub.faces(member, list(self.types)).items():
-                rt = self.types[ref.partition("/")[0]]
-                self.apart[ref] = FINISHED if rt.is_terminal(rt.state_of(row["data"])) else OPEN
+                t = ref.partition("/")[0]
+                rt = hub.as_held(self.types[t], row["data"])
+                mine = self.states[t]
+                said = mine.get((row["data"].get("meta") or {}).get("workflow"), mine[None])
+                self.apart[ref] = FINISHED if rt.state_of(row["data"]) in said else OPEN
 
     @staticmethod
     def _states(rt) -> tuple:
@@ -83,9 +86,14 @@ class Finished:
                 if versions[at]:
                     out.add(ref)
         if hub.has_stops(rt):
-            out |= {run["record"] for run in hub.db.runs.find({"workflow_id": {"$in": flows}, "status": {"$in": ["running", "completed"]},
-                                                               "at": {"$nin": [None, *rt.states()]}}, fields=["record"])
-                    if str(run.get("record")).partition("/")[0] == t}
+            stops: dict[tuple, list] = {}   # the workflows by the states that are no stop of theirs
+            for wid in flows:
+                own = hub.type_for(rt, {"resourceType": t, "meta": {"workflow": wid}})
+                stops.setdefault(tuple((own if own.states_by else rt).states()), []).append(wid)
+            for states, some in stops.items():
+                out |= {run["record"] for run in hub.db.runs.find({"workflow_id": {"$in": some}, "status": {"$in": ["running", "completed"]},
+                                                                   "at": {"$nin": [None, *states]}}, fields=["record"])
+                        if str(run.get("record")).partition("/")[0] == t}
         return out
 
     def of(self, rec: dict) -> str | None:

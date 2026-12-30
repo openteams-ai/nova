@@ -39,7 +39,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from . import ids as newid
-from . import schema, visibility
+from . import schema, state_keys, visibility
 from . import views_query as vq
 from .person_paths import BY_NAME, every, person_field
 from .setup_space import SAYS, SETUP_REF, SETUP_TYPE
@@ -153,6 +153,8 @@ class _Reader:
         lc = rt.lifecycle or {}
         # the status of a type that has a revision in force: "being revised" is a value of it beside its states
         self.revisable = bool(lc.get("in_use") and lc.get("revising") and f["path"] == lc.get("path"))
+        flows = state_keys.of(hub, member, rt)
+        self.flows = flows if flows and f["path"] == flows.path(rt) else None   # a state of a workflow's own is filtered by its key
 
     def value(self, text: str):
         text, t, f = text.strip(), self.t, self.f
@@ -162,6 +164,13 @@ class _Reader:
             raise _Bad("a value is longer than 200 characters")
         if t in ("string",):
             return text
+        if t == "choice" and self.flows:
+            try:
+                keys = self.flows.resolve(text)
+            except state_keys.Ambiguous as exc:
+                raise _Bad(str(exc)) from None
+            if keys:
+                return keys[0]
         if t == "choice":
             choices = f.get("choices") or []
             if not choices:
@@ -358,6 +367,8 @@ class _Reader:
                 return self.hub.member(v)["name"]
             except Exception:  # noqa: BLE001 - a member no longer there: the id will do
                 return v
+        if self.flows and v in (words := self.flows.words()):
+            return words[v]
         if self.t == "choice" and self.rt.lifecycle and f"{self.f['path']}" == self.rt.lifecycle.get("path"):
             return self.rt.state_label(v)
         if self.t == "reference":
@@ -421,6 +432,9 @@ class Columns:
                 by_state.setdefault(st, []).append(ref)
             for st, refs in by_state.items():
                 v = {"$cond": [{"$in": ["$_id", sorted(refs)]}, st, v]}
+        flows = state_keys.of(self.hub, self.member, rt)
+        if flows and path == flows.path(rt):   # a state of a workflow's own is its key: no other workflow's of that name
+            v = flows.expression(v)
         return self.pipe.masked(v, rt, path, "$subject", "$_id")
 
     def column(self, f: dict):
@@ -437,6 +451,9 @@ class Columns:
     def order(self, f: dict, desc: bool) -> dict:
         """The sort by ``f``. A record being revised sorts by the state in force, as :meth:`status` reads it: by its draft's
         it would say, by where it stands, that there is a draft."""
+        flows = state_keys.of(self.hub, self.member, self.rt)
+        if flows and f["path"] == flows.path(self.rt) and f.get("choices"):   # each workflow's states after the type's
+            f = {**f, "choices": [*f["choices"], *(k for k, *_ in flows.options() if "/" in k)]}
         return _order(self.status(f["path"]), f, desc)
 
 

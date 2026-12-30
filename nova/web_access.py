@@ -763,8 +763,13 @@ def pack_types(pack) -> dict:
 
 def states_for(hub, wf, web_roles) -> frozenset:
     """:func:`record_states` for a hub, read only when the workflow has outside work (nothing else needs it)."""
-    return record_states(wf, hub.record_types()) if wf.record and has_outside_work(wf, web_roles, hub.pack) \
-        else frozenset()
+    from .catalog import takes_states
+    if not (wf.record and has_outside_work(wf, web_roles, hub.pack)):
+        return frozenset()
+    own = {st["id"] for st in (getattr(wf, "shape", None) or {}).get("states") or []}
+    rt = hub.record_types().get(wf.record)
+    taken = own if rt is not None and takes_states(rt, wf) else set()   # where its states are the records' own, they are theirs too
+    return record_states(wf, hub.record_types()) | taken
 
 
 def problems_in(hub, wf, web_roles) -> list[str]:

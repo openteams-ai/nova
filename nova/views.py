@@ -264,6 +264,7 @@ from . import remarks
 from . import expr
 from . import person_paths
 from . import schema
+from . import state_keys
 from . import views_access
 from . import views_calendar
 from . import views_query
@@ -669,13 +670,27 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     Released), comes after the status it rests in, so a card is where its page says it is (``board_key``). The one
     place that says it."""
     order = rt.states()
+    # the cards a workflow with states of its own holds are in its states, told by their keys; the rest in their type's
+    own: dict[str, object] = {}
+    theirs = []
+    hub.prefetch_run_versions(cards)
+    for r in cards:
+        krt = hub.record_type(r.get("resourceType") or rt.id) or rt
+        trt = hub.as_held(krt, r)
+        if trt.states_by and trt.states_by != krt.states_by:
+            own.setdefault(trt.states_by, trt)
+        else:
+            theirs.append(r)
+    keys = [f"{wid}/{s}" for wid, trt in sorted(own.items()) for s in trt.states()]
+    if keys and not theirs:  # no card is in the type's own states: they are no columns here
+        return keys
+    cards = theirs
     if not getattr(rt, "workflow", None):
-        return order
+        return order + keys
     lc = rt.lifecycle
     chosen = bool(rt.workflow.get("from"))
     by_flow: dict = {}  # each workflow the cards follow, with the type as its first card has it
     if chosen:
-        hub.prefetch_run_versions(cards)
         for r in cards:
             trt = hub.type_for(rt, r)
             by_flow.setdefault((trt.workflow or {}).get("id"), trt)
@@ -712,8 +727,8 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
                 if stop not in rests.setdefault(status, []):
                     rests[status].append(stop)
     if not walked:
-        return order
-    return [x for s in order if s in keep for x in (s, *rests.get(s, ()))]
+        return order + keys
+    return [x for s in order if s in keep for x in (s, *rests.get(s, ()))] + keys
 
 
 def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None):
@@ -722,6 +737,7 @@ def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None)
     Accepted, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
     plain = _grouped(hub, member, w, w["group_by"], rows)
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
+    flows = state_keys.of(hub, member, rt) if rt else None
     if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
         return plain
     stops = hub.stops_of(member, rows) if stops is None else stops  # worked out once for a board (``compute``)
@@ -735,7 +751,8 @@ def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None)
 
     def key(r):
         ref = f"{r.get('resourceType') or w['type']}/{r.get('id')}"
-        return ended.get(ref) or in_force.get(ref) or waiting.get(ref) or plain(r)
+        at = ended.get(ref) or in_force.get(ref) or waiting.get(ref)
+        return flows.key(r, at, w["type"]) if at else plain(r)
     return key
 
 
@@ -750,8 +767,10 @@ def list_states(hub, rt, member) -> list[str]:
     every state of its lifecycle. Only the types ``member`` may read are asked about: what a reader may not read
     says nothing in their picker."""
     order = rt.states()
+    flows = state_keys.of(hub, member, rt)   # the states of workflows with their own that records the member sees are in
+    own = [k for k, *_ in flows.options() if "/" in k]
     if not (getattr(rt, "workflow", None) and rt.lifecycle):
-        return order
+        return order + own
     db = getattr(hub.records, "db", None)  # a store that cannot be asked has the type's own workflow
     cards: list[dict] = []
     if db is not None and rt.workflow.get("from"):
@@ -782,13 +801,14 @@ def list_states(hub, rt, member) -> list[str]:
             if krt is not None and hub.may_read(member, t) and hub.carried_workflows(krt) - {(krt.workflow or {}).get("id")}:
                 match = {"$and": [{"type": t}, hub.there_filter(member, [t])]}
                 cards += [{"resourceType": t, "meta": {"workflow": w}} for w in db.records.distinct("workflow", match) if w]
-    reach = set(card_states(hub, rt, cards))
+    theirs = {w for by in flows.of.values() for w in by}
+    reach = set(card_states(hub, rt, [c for c in cards if c["meta"].get("workflow") not in theirs]))
     for kind in hub.family(rt.id):  # a kind that walks a workflow of its own has its states too
         krt = hub.record_type(kind)
         if kind != rt.id and krt is not None and krt.workflow and krt.workflow.get("id") != rt.workflow.get("id") \
                 and hub.may_read(member, kind):
             reach |= set(card_states(hub, krt, []))
-    return [s for s in order if s in reach]
+    return [s for s in order if s in reach] + own
 
 
 def board_columns(spec: list[dict], groups: dict, counts: dict, reach: list[str] | None = None) -> list[dict]:
@@ -1421,8 +1441,15 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False,
             return f"{words} (group)" if kind == "role" else words
         return v
 
+    flows = state_keys.of(hub, member, rt) if rt else None
+    said = flows.words() if flows else {}
+
     def value(row: dict, path: str):
         f = rt.field(path) if rt else None
+        if f is not None and flows and f["path"] == flows.path(rt):   # a state in its workflow's words, told apart where two share them
+            got = _value(row, f["path"])
+            if (key := flows.key(row, got, rtype)) in said:
+                return said[key]
         if f is None and rt:
             f = next((g for g in rt.fields if g["path"] == path), None)
         if f is None and rt and person_paths.reaches(rt, path):  # whom it names, and what is known of them
@@ -1685,7 +1712,11 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
             through = [p for p in through if rt and person_paths.reaches(rt, p)]
             people.ahead(rt, rows, through)
 
+            flows = state_keys.of(hub, member, rt) if rt else None
+
             def held(r: dict) -> dict:
+                if flows and (wid := flows.flow(r, rt.id)) and (st := schema.first(r, flows.path(rt))):
+                    r = schema.put(r, flows.path(rt), f"{wid}/{st}")
                 r = {**r, expr.WORK: work.of(r)} if work else r
                 r = people.reading(r, rt) if through else r
                 return {"record": r, "row": r, "today": today, **scope(ctx)}
@@ -1843,7 +1874,7 @@ def choice_rank(hub, rtype: str | None, path: str | None) -> dict | None:
     f = (rt.field(path) or next((g for g in rt.fields if g["path"] == path), None)) if rt else None
     if f is None or f["type"] != "choice" or f.get("list"):
         return None
-    seq = rt.states() if rt.lifecycle and f["path"] == rt.lifecycle["path"] else f.get("choices") or []
+    seq = state_keys.all_keys(hub, rt) if rt.lifecycle and f["path"] == rt.lifecycle["path"] else f.get("choices") or []
     return {str(c): i for i, c in enumerate(seq)} or None
 
 
@@ -2086,8 +2117,12 @@ def _grouped(hub, member: dict, w: dict, path: str, rows: list):
     rt = hub.record_type(w["type"]) if hub is not None and w.get("source", "records") == "records" and w.get("type") else None
     path = person_paths.BY_NAME[path]["path"] if rt and path in person_paths.BY_NAME and person_paths.reaches(rt, path) else path
 
+    flows = state_keys.of(hub, member, rt) if rt else None
+    keyed = bool(flows) and (path == flows.path(rt) or bool(rt.lifecycle) and path == rt.lifecycle.get("field"))
+
     def plain(r):
-        return str(_value(r, path) or "none")
+        v = _value(r, flows.path(rt) if keyed else path)
+        return str(flows.key(r, v, w["type"]) if keyed and v else v or "none")
     return views_access.group_of(hub, member, w, path, rows, plain) if hub is not None else plain
 
 
@@ -2304,7 +2339,10 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             empty = [r for r in rows if value(r, w["sort"]) in (None, "")]
             order_of = choice_rank(hub, w.get("type"), w["sort"]) if w["source"] == "records" else None
             if order_of:  # a choice sorts in its own order, not by the words
-                raw = lambda r: _value(r, (hub.record_type(w["type"]).field(w["sort"]) or {"path": w["sort"]})["path"])
+                at = (hub.record_type(w["type"]).field(w["sort"]) or {"path": w["sort"]})["path"]
+                flows = state_keys.of(hub, member, hub.record_type(w["type"]))
+                raw = (lambda r: flows.key(r, _value(r, at), w["type"])) if at == flows.path(hub.record_type(w["type"])) else (
+                    lambda r: _value(r, at))
                 rows = sorted(filled, key=lambda r: order_of.get(str(raw(r)), len(order_of)),
                               reverse=w.get("descending", False))
             else:
@@ -2348,6 +2386,8 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 d["list_of"] = _column_list(hub, member, w, ctx, groups, key)
                 d["reach"] = reach
                 d["stage_words"] = _stage_words(hub, member, w, rows, stops)
+            if w["source"] == "records" and w.get("type") and (flows := state_keys.of(hub, member, hub.record_type(w["type"]))):
+                d["stage_words"] = {**flows.words(), **d.get("stage_words", {})}
         else:
             d["rows"] = rows[: w["limit"]]
             if w.get("sections") and rank:

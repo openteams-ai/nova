@@ -265,6 +265,15 @@ def record_rows(hub, member, rt, rec) -> list[tuple[str, str]]:
     return rows
 
 
+def _state_of(hub, rt, rec: dict) -> str:
+    """A record's state as a list's file says it: its code; one of its workflow's own as ``<workflow>/<state>``, as a search names it."""
+    own = hub.as_held(rt, rec) if rt is not None else None
+    if own is None or not own.lifecycle:
+        return ""
+    st = str(schema.first(rec, own.lifecycle["path"]) or "")
+    return f"{own.states_by}/{st}" if st and own.states_by and own.states_by != rt.states_by else st
+
+
 def list_table(hub, member, rt, recs, columns=None) -> tuple[list[str], list[list]]:
     """The list's columns (its title, status and the fields the list shows, or ``columns``, ``nova.query.Column``), then id
     and dates: header and rows. ``rt``: the type the records are listed as, or None for records of any type."""
@@ -273,16 +282,16 @@ def list_table(hub, member, rt, recs, columns=None) -> tuple[list[str], list[lis
     reach = hub.reach(member)  # once for the whole list: what each reference is asked of
     own = {t: hub.record_type_for_reading(t) or rt for t in {r.get("resourceType") or rt.id for r in recs}}
     kinds = rt is None or any(r.get("resourceType", rt.id) != rt.id for r in recs)  # a family's list says each one's own type
-    staged = rt.lifecycle if rt is not None else any(t is not None and t.lifecycle for t in own.values())
+    staged = any(hub.as_held(own[r.get("resourceType") or rt.id], r).lifecycle for r in recs if own[r.get("resourceType") or rt.id]) \
+        or (rt.lifecycle if rt is not None else any(t is not None and t.lifecycle for t in own.values()))
     header = ([rt.label if rt is not None else "Record"] + (["Type"] if kinds else []) + (["Status"] if staged else [])
               + [c.label for c in columns] + ["id", "Date", "Last updated", "Version"])
     rows = []
     for r in recs:
         meta = r.get("meta") or {}
         mine = own[r.get("resourceType") or rt.id]
-        lc = rt.lifecycle if rt is not None else mine.lifecycle if mine is not None else None
         row = ([hub.title(r)] + ([mine.label if mine is not None else r.get("resourceType")] if kinds else [])
-               + ([str(schema.first(r, lc["path"]) or "") if lc else ""] if staged else []))
+               + ([_state_of(hub, mine, r)] if staged else []))
         for c in columns:
             f = c.field_of(hub, r)
             if f is None:

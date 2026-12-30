@@ -52,7 +52,7 @@ from decimal import Decimal
 
 from bson.decimal128 import Decimal128
 
-from . import decimals, expr, person_paths, schema, views_access, visibility
+from . import decimals, expr, person_paths, schema, state_keys, views_access, visibility
 from .finished import Finished
 
 BUCKETS = ("day", "week", "month", "quarter", "year")
@@ -1050,7 +1050,14 @@ class Pipeline:
                 v = _ref(v)
             elif col.type == "member" and col.hop:
                 v = _person(v)
+            elif base == "$data":
+                v = self.keyed(col.path, v)
         return self.masked(v, rt, col.path, subj, rid)
+
+    def keyed(self, path: str, v):
+        """``v``, the value at ``path``; where it is a record's state, its key (``state_keys``)."""
+        flows = state_keys.of(self.hub, self.member, self.rt)
+        return flows.expression(v) if flows and path == flows.path(self.rt) else v
 
     def key(self, col: Col):
         v = self.read(col)
@@ -1086,7 +1093,8 @@ class Pipeline:
                     raise Untranslatable(str(exc)) from None
             else:
                 t = next((f for f in self.rt.fields if f["type"] == "table" and path in (f["name"], f["path"])), None)
-                v = self.masked(self.table(t) if t else _walk("$data", path, index=False), self.rt, path, "$subject", "$_id")
+                v = self.masked(self.table(t) if t else self.keyed(path, _walk("$data", path, index=False)), self.rt, path,
+                                "$subject", "$_id")
             if self._is_reference(path):  # the record it names, written plainly or with its display, as Python reads it
                 v = _ref(v)
             self.where_cols[path] = (f"w{len(self.where_cols)}", v)
@@ -1310,7 +1318,7 @@ class Labels:
         if col.type == "choice" and col.field is not None:
             rt = self.hub.record_type(col.owner)
             if rt is not None and rt.lifecycle and col.field["path"] == rt.lifecycle["path"]:
-                return rt.state_label(k)
+                return state_keys.of(self.hub, self.member, rt).words().get(k) or rt.state_label(k)
             words = schema.choice_words(col.field, k)
             return schema.state_words(words) if words == str(k) and re.fullmatch(r"[a-z][a-z0-9_-]*", words) else words
         if isinstance(k, bool):
@@ -1338,7 +1346,7 @@ def order(hub, col: Col, keys, names: dict) -> list:
     if col.type == "choice":
         rt = hub.record_type(col.owner)
         if rt is not None and rt.lifecycle and (col.field or {}).get("path") == rt.lifecycle["path"]:
-            rank = {s: i for i, s in enumerate(rt.states())}
+            rank = {s: i for i, s in enumerate(state_keys.all_keys(hub, rt))}
         elif col.field is not None and not col.field.get("list"):  # a choice in the order its field lists them
             rank = {str(c): i for i, c in enumerate(col.field.get("choices") or [])}
     return sorted(keys, key=lambda k: (k is None, rank.get(k, len(rank)), names[k].casefold()))

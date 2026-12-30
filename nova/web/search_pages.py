@@ -415,8 +415,7 @@ class SearchPages:
         picks: list[tuple[str, str]] = []
         if op in ("=", "!="):
             if f.get("built_in") and f["name"] == "state":
-                picks = [(w, w) for w in dict.fromkeys(rt.state_label(s) for rt in types or query_help.readable(hub, me)
-                                                       if rt.lifecycle for s in rt.states())]
+                picks = [(w, w) for w in query_help.state_words(hub, me, types)]
             elif f["type"] == "boolean":
                 picks = [("true", "Yes"), ("false", "No")]
             elif f["type"] == "choice":

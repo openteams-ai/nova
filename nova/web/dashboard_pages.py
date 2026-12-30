@@ -17,6 +17,7 @@ from .. import any_record, person_paths
 from .. import finished, pictures
 from .. import remarks
 from .. import schema
+from .. import state_keys
 from .. import views as viewmod
 from .. import views_access
 from ..people import names_all
@@ -42,7 +43,9 @@ class DashboardPages:
         for tid, rt in sorted(hub.record_types().items(), key=lambda kv: kv[1].label.lower()):
             if rt.abstract and not names_all(rt):
                 continue
-            states = rt.states()
+            flows = state_keys.of(hub, me, rt) if me else None
+            said = {k: words for k, words, _, _ in flows.options()} if flows else {st: rt.state_label(st) for st in rt.states()}
+            states = list(said)
             fields = []
             for f in rt.fields:
                 d = {"name": f["name"], "path": f["path"], "label": f["label"], "type": f["type"],
@@ -50,7 +53,7 @@ class DashboardPages:
                 d["labels"] = {c: schema.choice_words(f, c) for c in d["choices"]}  # a choice in its own words
                 if rt.lifecycle and f["path"] == rt.lifecycle["path"] and states:
                     d["choices"] = states
-                    d["labels"] = {st: rt.state_label(st) for st in states}
+                    d["labels"] = said
                 # a filter reads the stored value at a plain path: not a list's entry, a list or an object
                 d["filter"] = f["type"] not in ("list", "object", "markdown") and not f.get("list") and not any(
                     p.isdigit() or p == "*" for p in f["path"].split("."))
@@ -84,7 +87,7 @@ class DashboardPages:
                           "cells": cells, "tables": self._row_tables(rt),
                           "tree": bool(rt.parent), "lifecycle": (rt.lifecycle or {}).get("field"),
                           "work": finished.FIELD if finished.staged(hub, tid) else None})
-        types.append(self._any_type(types))
+        types.append(self._any_type(types, me))
         flows = [{"id": w["workflow"].id, "title": w["workflow"].title} for w in hub.workflows()]
         roles = [{"id": r["id"], "name": r.get("name") or r["id"]} for r in hub.roles()]
         pages = [{"label": v.title, "href": f"/views/{v.id}"} for v in hub.views_open_to(me, [hub.view(i) for i in hub.view_ids()])]
@@ -138,14 +141,16 @@ class DashboardPages:
         hub.note_list(me, [idx.get(r) for r in found], how="search", what="places", text=q)
         return {"records": [{"target": r, "words": idx.label(r), "about": hub.record_type(r.partition("/")[0]).label} for r in found]}
 
-    def _any_type(self, types: list[dict]) -> dict:
+    def _any_type(self, types: list[dict], me: dict | None) -> dict:
         """Records of any type, last among the types a widget may be of (``nova/any_record.py``): what is read of each, the kinds of
         widget it is for (``kinds``), and the types and the states a condition picks from."""
         states: dict = {}
-        for tid, rt in self.hub.record_types().items():
-            for st in rt.states():
-                words = states.setdefault(st, [])
-                words += [w for w in [rt.state_label(st)] if w not in words]
+        every = self.hub.record_types()
+        flows = state_keys.Flows(self.hub, me, every) if me else None
+        for key, label in ([(k, words) for k, words, _, _ in flows.options()] if flows else
+                           [(st, rt.state_label(st)) for rt in every.values() for st in rt.states()]):
+            words = states.setdefault(key, [])
+            words += [w for w in [label] if w not in words]
         picks = {"type": {t["id"]: t["label"] for t in types}, "state": {st: " / ".join(ws) for st, ws in states.items()}}
         fields = [{**f, "path": f["name"], "ops": list(f["ops"]), "filter": bool(f["ops"]), "choices": list(picks.get(f["name"], {})),
                    "labels": picks.get(f["name"], {}), "place": f["name"] == "place"} for f in any_record.FIELDS]

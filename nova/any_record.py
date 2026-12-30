@@ -42,7 +42,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from functools import partial
 
-from . import clock, expr, places_told, query, schema
+from . import clock, expr, places_told, query, schema, state_keys
 from .person_paths import BY_NAME as PEOPLE, EVERY, in_database
 from .views_query import NoPlace, named_refs, places_of, under_problem
 
@@ -160,7 +160,7 @@ def _known(hub, n) -> None:
     for lit in n[3][1] if n[3][0] == "list" else [n[3]]:
         if n[2][1] == "type" and _type(hub, lit[1]) is None:
             raise ValueError(f"there is no record type {lit[1]!r}")
-        if n[2][1] == "state" and lit[1] is not None and not _states(hub.record_types().values(), lit[1]):
+        if n[2][1] == "state" and lit[1] is not None and not _some_state(hub, lit[1]):
             raise ValueError(f"no type has a state {lit[1]!r}")
 
 
@@ -178,10 +178,12 @@ def own_days(types) -> list[str]:
     return [d for d in days[0] if d not in BY_NAME and all(d in more for more in days)]
 
 
-def _states(types, text) -> list[str]:
-    """The states called ``text``, by their name or by their words, in any of ``types``."""
+def _some_state(hub, text) -> bool:
+    """Whether a type or a workflow in force has a state called ``text``: by its id, its words, or as ``<workflow>/<state>``."""
     low = str(text).strip().lower()
-    return list(dict.fromkeys(s for rt in types for s in rt.states() if low in (str(s).lower(), rt.state_label(s).lower())))
+    return any(low in (str(s).lower(), rt.state_label(s).lower()) for rt in hub.record_types().values() for s in rt.states()) \
+        or any(low in (str(st["id"]).lower(), str(st.get("label") or "").lower(), f"{w['workflow'].id}/{st['id']}".lower())
+               for w in hub.workflows() for st in (w["workflow"].shape or {}).get("states") or [])
 
 
 # ------------------------------------------------------------------------------------------------ its condition, as a search's
@@ -321,8 +323,11 @@ class _Condition(query._Compiler):
         self.kinds = list(kinds)
         for t in kinds:
             rt = hub.record_type(t)
-            if rt.lifecycle:
-                self.stages.setdefault(tuple(tuple(st for st in rt.states() if rt.progress(st) == c) for c in ("todo", "done")), []).append(t)
+            flows = self.flows().of.get(t, {})
+            if rt.lifecycle or flows:   # by the keys of its states, its own and each workflow's, as each of them says how far it is
+                said = [("", rt), *((f"{w}/", own) for w, own in flows.items())]
+                self.stages.setdefault(tuple(tuple(pre + st for pre, own in said for st in own.states() if own.progress(st) == c)
+                                             for c in ("todo", "done")), []).append(t)
         self.exprs["$due"] = self.due(kinds)
 
     def placed(self) -> list[str]:
@@ -368,7 +373,11 @@ class _Condition(query._Compiler):
         return rt
 
     def _state(self, text: str, at: int):
-        return ("list", [("lit", s) for s in _states(self.staged(), text) or [text]])
+        try:
+            keys = self.flows().resolve(text, self.staged())
+        except state_keys.Ambiguous:   # two workflows' states of that name, and none of a type's own: it names neither
+            keys = []
+        return ("list", [("lit", s) for s in keys or [text]])
 
 
 # ------------------------------------------------------------------------------------------------ its rows and its number

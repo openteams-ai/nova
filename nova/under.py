@@ -72,7 +72,8 @@ class UnderMixin:
             if t not in kinds:
                 rt = self.record_type(t)
                 hidden = {f["path"] for f in visibility.hidden_fields(self, member, rt)}
-                counted = bool(rt.stages) and rt.lifecycle["path"] not in hidden and any(rt.progress(s) == "done" for s in rt.states() if rt.counts(s))
+                counted = bool(rt.stages) and rt.lifecycle["path"] not in hidden and any(
+                    own.progress(s) == "done" for own in (rt, *self.states_by_workflow(rt)) for s in own.states() if own.counts(s))
                 kinds[t] = {"rt": rt, "shut": bool(hidden & {f["path"] for f in kept[t]["fields"]}), "counted": counted, "hidden": hidden}
             return kinds[t]
         while layer:

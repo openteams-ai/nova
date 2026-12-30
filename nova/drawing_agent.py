@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import acting, data_request, drawings, listing, notices, pictures, remarks, schema, views_access
+from . import acting, data_request, drawings, listing, notices, pictures, remarks, schema, state_keys, views_access
 from .data_request import EVERYWHERE, HERE, RequestError
 from .store import utcnow
 from .workflows import acts_only_source
@@ -134,7 +134,7 @@ def offer(hub, member: dict, at: str | None, *, only: list[str] | None = None, m
              and not rt.is_a(pictures.PICTURE) and rt.id != drawings.DRAWING_TYPE and (not only or {rt.id.lower(), rt.label.lower()} & {o.lower() for o in only})]
     out, room = [], most
     for rt in sorted(types, key=lambda rt: (rt.label not in first, rt.id))[:MOST_NAMED]:
-        whole = {"type": rt.id, "label": rt.label, "fields": [_field(hub, rt, f) for f in listing.filterable(hub, member, rt)]}
+        whole = {"type": rt.id, "label": rt.label, "fields": [_field(hub, rt, f, member) for f in listing.filterable(hub, member, rt)]}
         room -= len(json.dumps(whole))
         out.append(whole if room >= 0 else {"type": rt.id, "label": rt.label})
     return out
@@ -147,12 +147,15 @@ def _kept_there(hub, member: dict, at: str | None) -> set[str]:
     return {str(r["type"]) for r in got.rows} if got else set()
 
 
-def _field(hub, rt, f: dict) -> dict:
+def _field(hub, rt, f: dict, member: dict) -> dict:
     out = {"name": f["name"], "label": f["label"], "kind": data_request.KINDS.get(f["type"], "text")}
     state = bool(rt.lifecycle) and f["path"] == rt.lifecycle["path"]
-    choices = rt.states() if state else f.get("choices") or []
+    if state:   # the words for every state its records are in, their workflows' own too
+        choices = list(dict.fromkeys(words for _, words, _, _ in state_keys.of(hub, member, rt).options()))
+    else:
+        choices = [schema.choice_label(f, c) for c in f.get("choices") or []]
     if choices:
-        out["choices"] = [rt.state_label(c) if state else schema.choice_label(f, c) for c in choices[:MOST_CHOICES]]
+        out["choices"] = choices[:MOST_CHOICES]
     if f["type"] == "member":
         out["holds"] = "a person"
     elif f["type"] == "reference":

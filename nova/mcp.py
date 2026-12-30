@@ -44,6 +44,7 @@ from . import fields as fieldmod
 from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
 from . import views as viewmod
 from . import specifications
+from . import state_keys
 from .db import utcnow
 from .setup_flow import OUTSIDE
 from .given import parts_words
@@ -529,7 +530,7 @@ def field_schema(hub, f: dict, *, named: bool = False) -> dict:
     return p
 
 
-def record_schema(hub, rt: schema.RecordType) -> dict:
+def record_schema(hub, rt: schema.RecordType, member: dict | None = None) -> dict:
     """The JSON Schema of a whole record of a type (a resource): every field, by its path."""
     props, required = {}, []
     for f in rt.fields:
@@ -544,6 +545,13 @@ def record_schema(hub, rt: schema.RecordType) -> dict:
             "field": rt.lifecycle["path"], "states": rt.lifecycle["states"], "initial": rt.lifecycle.get("initial"),
             "transitions": [{"from": t["from"], "to": t["to"], "by": t["by"], "label": t["label"],
                              "asks": t["asks"], "requires": t["requires"]} for t in rt.lifecycle["transition"]]}
+    flows = state_keys.of(hub, member, rt) if member else None
+    if flows:   # the states of the workflows with their own that records the member sees follow, by workflow
+        own = {wid: {st: held.state_label(st) for st in held.states()} for by in flows.of.values() for wid, held in sorted(by.items())}
+        out.setdefault("x-nova", {})["workflow_states"] = own
+        path = flows.path(rt)
+        if path in props and props[path].get("enum"):
+            props[path] = {**props[path], "enum": list(dict.fromkeys([*props[path]["enum"], *(s for by in own.values() for s in by)]))}
     return out
 
 
@@ -616,11 +624,13 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
         n, lab, pl = slug(rt.id), rt.label, rt.plural
         if not hub.may_read(member, rt.id):
             continue
-        states = rt.states()
+        flows = state_keys.of(hub, member, rt)   # a state of a workflow's own is asked for by its key, ``<workflow>/<state>``
+        states = list(dict.fromkeys([*rt.states(), *(k for k, *_ in flows.options() if "/" in k)]))
         sprops = {"text": {"type": "string", "description": f"words in the {lab.lower()}"},
                   "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": 25}}
         if states:
-            sprops["state"] = {"type": "string", "enum": states, "description": "only those in this state"}
+            sprops["state"] = {"type": "string", "enum": states, "description": "only those in this state" + "".join(
+                f"; {k}: {words}" for k, words, *_ in (flows.options() if flows else ()) if "/" in k)}
         if any(f["rel"] == "subject" for f in rt.references):
             sprops["about"] = {**mcp_names.RECORD,
                                "description": "only those about this record (the one they name as their subject): "
@@ -1106,7 +1116,10 @@ def _mark_run(hub, member: dict, run: dict) -> None:
 
 def _summary(hub, rt, rec: dict) -> dict:
     rt = hub.record_type(rec.get("resourceType") or "") or rt  # a record of a type under the one asked for is its own
-    st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
+    own = hub.as_held(rt, rec)
+    st = schema.first(rec, own.lifecycle["path"]) if own.lifecycle else None
+    if st and own.states_by and own.states_by != rt.states_by:   # its workflow's own state, by the key a search takes
+        st = f"{own.states_by}/{st}"
     gone = visibility.withheld(rec)
     key = (rec.get("meta") or {}).get("key")
     return {"ref": f"{rt.id}/{rec['id']}", **({"key": key} if key else {}), "title": hub.title(rec), "state": st,
@@ -1242,7 +1255,9 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         recs = hub.search_records(member, target, limit=None if a.get("state") else limit,
                                   text=(a.get("text") or None), subject=about, aside=bool(a.get("state")))
         if a.get("state"):
-            recs = [r for r in recs if schema.first(r, rt.lifecycle["path"]) == a["state"]][:limit]
+            flows = state_keys.of(hub, member, rt)
+            path = flows.path(rt)
+            recs = [r for r in recs if flows.key(r, schema.first(r, path), rt.id) == a["state"]][:limit]
         found = [_summary(hub, rt, r) for r in recs]
         # each client record listed is on its access report (opening one is a record.viewed of its own)
         hub.note_list(member, recs, how="mcp", what=f"records:{target}", text=a.get("text") or None)
@@ -1434,7 +1449,7 @@ def read_resource(hub, sid: str, member: dict, uri: str) -> dict:
         raise RpcError(-32002, "Resource not found", {"uri": uri})
     if kind == "types":
         return {"contents": [{"uri": uri, "mimeType": "application/schema+json",
-                              "text": json.dumps(record_schema(hub, rt), indent=1, default=decimals.jsonable)}]}
+                              "text": json.dumps(record_schema(hub, rt, member), indent=1, default=decimals.jsonable)}]}
     kept = hub.records.read(tid, rid)
     rt = hub.as_held(rt, kept)
     lc = rt.lifecycle or {}

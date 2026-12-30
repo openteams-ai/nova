@@ -63,6 +63,7 @@ from . import listing
 from . import owners
 from . import places_told
 from . import schema
+from . import state_keys
 from . import views_query as vq
 from . import visibility
 from .finished import FINISHED, Finished
@@ -478,6 +479,7 @@ class _Compiler:
         self.hops: set[str] = set()
         self.named: set[str] = set()   # the types a condition names, wherever it does
         self.joins: list = []
+        self._flows: state_keys.Flows | None = None
 
     # ---- types
     def _type(self, text: str, at: int):
@@ -488,6 +490,13 @@ class _Compiler:
 
     def readable_types(self) -> list[str]:
         return types_of_any(self.hub, self.member)
+
+    def flows(self) -> state_keys.Flows:
+        """The workflows with states of their own that the records asked of follow, as far as the member may see them."""
+        if self._flows is None:
+            types = [k for rt in self.scope for k in self.hub.family(rt.id)] or self.readable_types()
+            self._flows = state_keys.Flows(self.hub, self.member, types)
+        return self._flows
 
     def columns(self, rt) -> listing.Columns:
         if rt.id not in self.cols:
@@ -659,7 +668,9 @@ class _Compiler:
         """The types in scope (all they may read, with none) whose records have a state. It is read by whoever reads the
         type: a state has no scheme of its own (``schema``)."""
         types = self.scope or [self.hub.record_type(t) for t in self.readable_types()]
-        return [rt for rt in types if rt is not None and rt.lifecycle]
+        flows = self.flows().of
+        return [rt if rt.lifecycle else next(iter(flows[rt.id].values())) for rt in types
+                if rt is not None and (rt.lifecycle or rt.id in flows)]
 
     # ---- values
     def _value(self, info: _Info, lit: tuple):
@@ -682,7 +693,7 @@ class _Compiler:
             except listing._Bad as exc:
                 raise QueryError(f"updated: {exc}", at) from None
             return ("lit", text.strip(), at)
-        if info.name == "state":
+        if info.name == "state" or any(rt.lifecycle and f["path"] == rt.lifecycle["path"] for rt, f in info.per) and self.flows():
             return self._state(text, at)
         reader = next(iter(info.readers.values()))
         if info.kind == "member":
@@ -717,12 +728,10 @@ class _Compiler:
         return hits[0] if len(hits) == 1 else None
 
     def _state(self, text: str, at: int):
-        low = text.strip().lower()
-        ids = []
-        for rt in self.staged():
-            for st in rt.states():
-                if low in (str(st).lower(), rt.state_label(st).lower()) and st not in ids:
-                    ids.append(st)
+        try:
+            ids = self.flows().resolve(text, self.staged())
+        except state_keys.Ambiguous as exc:
+            raise QueryError(str(exc), at) from None
         if not ids:
             raise QueryError(f"no state is called {text!r}", at)
         return ("lit", ids[0], at) if len(ids) == 1 else ("list", [("lit", s) for s in ids])

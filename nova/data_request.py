@@ -33,7 +33,7 @@ from dataclasses import dataclass, field as dfield
 from datetime import date
 from decimal import Decimal
 
-from . import clock, listing, owners, places_told, query, schema, visibility
+from . import clock, listing, owners, places_told, query, schema, state_keys, visibility
 from . import views_query as vq
 from .finished import FINISHED
 from .person_paths import EVERY
@@ -427,7 +427,8 @@ def _flat(vals: list) -> list:
 def _status(names, rt, rec: dict):
     """A record's state as the query reads it: of one being revised, the state it is in force in (``listing.Columns.status``)."""
     of = next((t for t in names.scope if rt.is_a(t.id)), rt)
-    return names.columns(of).revised().get(f"{rec['resourceType']}/{rec['id']}") or schema.first(rec, rt.lifecycle["path"])
+    st = names.columns(of).revised().get(f"{rec['resourceType']}/{rec['id']}") or schema.first(rec, rt.lifecycle["path"])
+    return names.flows().key(rec, st)
 
 
 # ------------------------------------------------------------------------------------------------ a row for each group
@@ -515,8 +516,8 @@ def _type_names(hub, keys: list) -> dict:
 
 def _state_names(names, keys: list) -> dict:
     """States of several types: the word every type that has the state gives it, or its code in words."""
-    out = {None: None}
+    out, options = {None: None}, names.flows().options(names.staged())
     for k in dict.fromkeys(k for k in keys if k is not None):
-        said = {rt.state_label(k) for rt in names.staged() if k in rt.states()}
+        said = {words for key, words, _, _ in options if key == k}
         out[k] = said.pop() if len(said) == 1 else schema.state_words(k)
     return out

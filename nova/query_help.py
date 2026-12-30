@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field as dfield
 
-from . import listing, query, schema, visibility
+from . import listing, query, schema, state_keys, visibility
 from .person_paths import BY_NAME, EVERY, members_type
 
 OFFERED = 60           # suggestions at most (the list scrolls)
@@ -297,6 +297,13 @@ def _items(hub, member, types, want: str, name: str | None, part: str, quoted: b
     return []
 
 
+def state_words(hub, member, types) -> list[str]:
+    """The words of every state the records of ``types`` (all the member may read, with none) can be in."""
+    some = types or readable(hub, member)
+    flows = state_keys.Flows(hub, member, [t for rt in some for t in hub.family(rt.id)])
+    return list(dict.fromkeys(words for _, words, _, _ in flows.options([*some])))
+
+
 def _values(hub, member, types, name: str, part: str) -> list[Item]:
     """The values a field may be compared with, those that fit what is typed."""
     f = _field(hub, member, types, name)
@@ -313,11 +320,7 @@ def _values(hub, member, types, name: str, part: str) -> list[Item]:
         if f["name"] == "type":
             return pick([(type_word(hub, member, rt), rt.label, "") for rt in readable(hub, member)])
         if f["name"] == "state":
-            seen: dict[str, None] = {}
-            for rt in types or readable(hub, member):
-                if rt.lifecycle:
-                    seen.update(dict.fromkeys(rt.state_label(s) for s in rt.states()))
-            return pick([(query.word(s), s, "") for s in seen])
+            return pick([(query.word(s), s, "") for s in state_words(hub, member, types)])
         if f["name"] == "updated":
             return pick([(d, d, note) for d, note in DAYS])
         if f["name"] == "key" and low:
@@ -347,7 +350,8 @@ def choices_of(hub, member, types, f: dict) -> list[tuple[str, str]]:
     from . import views
     rt = types[0] if types else None
     if rt is not None and rt.lifecycle and f["path"] == rt.lifecycle["path"] and any(g is f for g in rt.fields):
-        out = [(s, rt.state_label(s)) for t in types for s in views.list_states(hub, t, member)]
+        words = state_keys.Flows(hub, member, [k for t in types for k in hub.family(t.id)]).words()
+        out = [(s, words.get(s) or t.state_label(s)) for t in types for s in views.list_states(hub, t, member)]
         if rt.lifecycle.get("in_use") and rt.lifecycle.get("revising") and hub.may_write(member, rt.id):
             out.append((listing.REVISING_WORDS[0], "Being revised"))
         return list(dict(out).items())

@@ -52,6 +52,7 @@ from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
 from .. import schema
+from .. import state_keys
 from ..setup_flow import AGENTS, PEOPLE, another, second
 from ..setup_space import SETUP_REF
 from .. import screens as screensmod
@@ -2577,7 +2578,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     HOME_SCAN = 200    # the records of one type it looks through to find them (parts are folded into what they are in first)
 
     @staticmethod
-    def _naming(me: dict, rt, paths: list[str]) -> dict:
+    def _naming(me: dict, rt, paths: list[str], flows) -> dict:
         """A database condition (``Hub.search_records``'s ``match``): the record names ``me`` in one of the member fields at
         ``paths`` (alone, or among a list), and is not in a final state."""
         who = {"$literal": [me["id"], f"member:{me['id']}"]}
@@ -2587,9 +2588,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 {"$isArray": "$$v"}, {"$gt": [{"$size": {"$setIntersection": ["$$v", who]}}, 0]},
                 {"$in": ["$$v", who]}]}}})
         cond = {"$or": named}
-        finals = [x for x in rt.states() if rt.is_final(x)] if rt.lifecycle else []
+        finals = [k for k, _, own, st in flows.options([rt]) if own.is_final(st)] if rt.lifecycle else []
         if finals:
-            cond = {"$and": [cond, {"$not": [{"$in": [vq._walk("$data", rt.lifecycle["path"], index=False),
+            cond = {"$and": [cond, {"$not": [{"$in": [flows.expression(vq._walk("$data", rt.lifecycle["path"], index=False)),
                                                        {"$literal": finals}]}]}]}
         return cond
 
@@ -2628,7 +2629,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             if not paths or not self._may_read(me, tid):
                 continue
             try:  # the records that name them, asked of the database: a type with many records cannot hide theirs
-                recs = hub.search_records(me, tid, limit=self.HOME_SCAN, match=self._naming(me, rt, paths)) \
+                recs = hub.search_records(me, tid, limit=self.HOME_SCAN, match=self._naming(me, rt, paths, state_keys.of(hub, me, rt))) \
                     if not any("*" in x for x in paths) else hub.search_records(me, tid, limit=200)
             except HubError:
                 continue
