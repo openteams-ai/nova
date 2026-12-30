@@ -223,8 +223,8 @@ def test_the_pages_of_the_workflows_and_of_the_type_say_which_runs(town):
         return json.dumps(app._start_panel(_Ctx(app, wf), {}), ensure_ascii=False)
     assert "By-laws: “A by-law changed” runs in its place" in starts("notice-changed")
     assert "“A notice changed”, which does not start for by-laws" in starts("bylaw-changed")
-    assert "“A by-law changed” runs for its records in place of “A notice changed”." in app._type_summary("Bylaw", 1)
-    assert "in place of" not in app._type_summary("Notice", 1)
+    assert "“A by-law changed” runs for its records in place of “A notice changed”." in app._type_summary(M(town, "rana"), "Bylaw", 1)
+    assert "in place of" not in app._type_summary(M(town, "rana"), "Notice", 1)
     # who signs off the work on a type names no decision of a workflow that does not start for it
     decided = json.loads(json.dumps(NOTICE_CHANGED))
     decided["state"][0]["work"] = [{"id": "look", "title": "Keep the notice up", "kind": "gate",
