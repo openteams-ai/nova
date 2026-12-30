@@ -271,7 +271,7 @@ def test_a_workflow_a_specification_gives_stays_in_force_and_fits_the_type(two):
 def test_a_workflow_that_makes_its_record_itself_is_refused_where_the_space_gives_another(two):
     hub, open_, shed = two
     wf = lambda home: SimpleNamespace(id=HAND, record="EquipmentLoan", title="Lend equipment", new_record={"owned_by": home})   # noqa: E731
-    make = lambda home: hub.engine._make_record(wf(home), {"version": 1}, "run-1", {"name": "item"}, "Ladder", {"run": {}, "input": {}}, None)   # noqa: E731
+    make = lambda home: hub.engine._make_record(wf(home), {"version": 1}, "run-1", {"name": "item"}, "Ladder", {"run": {"started_by": "hub"}, "input": {}}, None)   # noqa: E731
     assert carried(hub, make(open_)) == HAND
     with pytest.raises(Invalid, match="An equipment loan there follows Lend by post, not Lend equipment: start that one instead"):
         make(shed)

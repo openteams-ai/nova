@@ -193,6 +193,7 @@ def _rows_table(columns, rows):
     class Pages(RecordPages):
         class hub:   # rows that name no record: nobody's reach is asked for
             reach = staticmethod(lambda member: None)
+            record_type_for_reading = staticmethod(lambda tid: None)
 
         def _choice_label(self, f, item):
             return str(item)
