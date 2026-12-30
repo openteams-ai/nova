@@ -26,7 +26,7 @@ from test_editor_access import OUT, READS, open_draft
 from test_limits import AUTHORS, groups, yard  # noqa: F401 - yard is a fixture
 from test_limits_open import keep_out, versions
 
-pytestmark = pytest.mark.integration   # a real Collabora
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("at_a_page")]   # a real Collabora; who limits a record does it on a page of Nova's
 
 
 class Beside:
@@ -291,6 +291,8 @@ def test_whoever_loses_it_is_out_of_it_and_the_other_goes_on_without_a_break(she
     was = versions(h, r)
     next(going, None)
     out_of_it(w, jo, around)
+    if around:
+        jo.settle(2)   # (what was on its way as they were taken out: where the cursor of Nova's own view stood)
     at = jo.mark()
     types(w, sam, "By Sam. ")   # on the connection Sam had all along
     if around:   # nothing of it is shown to Jo's, which Collabora may leave standing
