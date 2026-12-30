@@ -146,6 +146,18 @@ class AccessEditMixin:
                     f"organization.")
         return None
 
+    def exit_lists(self) -> dict[str, list[str]]:
+        """The own list of each exit, and of each piece of work done in order, that has one: ``workflow/exit`` to its groups."""
+        return {at: list(groups) for at, groups in self._taker_lists()[0].items()}
+
+    def exits_changed(self, was: dict[str, list[str]]) -> dict[str, list[str]]:
+        """Of what ``exit_lists`` said before a change, the lists that name other groups now, as they were; one that is new was empty."""
+        now, known = self._taker_lists()[0], {}
+        for at, groups in was.items():   # (a workflow that was handed over to a module may have another name now)
+            wid, _, edge = at.partition("/")
+            known[f"{self.renamed_definition('workflow', wid)}/{edge}"] = groups
+        return {at: known.get(at, []) for at in sorted({*known, *now}) if set(known.get(at, [])) != set(now.get(at, []))}
+
     # ------------------------------------------------------------------ who edits and makes none
     MAKING_TOLD = "making_is_create"   # setting: when it was said here that the Create list alone says who makes a record, and of which types
 

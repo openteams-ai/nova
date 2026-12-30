@@ -78,7 +78,7 @@ class PolicyPages:
                             f'<button>{"Withdraw it" if mine else "Decline it"}</button></form>')
             if kind == "space_permissions":
                 texts = self._space_changed(me, r)
-            elif kind == "access" and r["payload"]["target"] == "scheme":
+            elif kind == "access" and r["payload"]["target"] in ("scheme", "workflow"):
                 texts = self._work_of_the_list(r["payload"])
             note = f'<p class="muted">{e(r["note"])}</p>' if r.get("note") else ""
             who = ("You proposed it: another policy owner approves it"

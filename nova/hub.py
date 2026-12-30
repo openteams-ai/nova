@@ -5208,15 +5208,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             groups += self.exit_takers(wid, next(e for e in exits if not own[e]), record, getattr(step, "under", None))
         return list(dict.fromkeys(groups))
 
-    def takers_by(self, step, lines: list[dict]) -> set[str]:
-        """The groups that take a step's work where these lines of a permission specification hold, whether or not they do now: as
-        ``work_takers``, each exit's own list, or the Move list that the lines give the record type."""
+    def takers_by(self, step, said) -> set[str]:
+        """The groups that take a step's work where the lists say what ``said`` does (``limited_work.Said``), whether or not they do now: as
+        ``work_takers``, each exit's own list, or the Move list of the record type."""
         wid, exits = getattr(step, "workflow", ""), getattr(step, "exits", None) or []
         if not wid or not exits or step.kind not in ("task", "gate"):
             return set()
-        own, rt = [self.exit_groups(wid, e) for e in exits], self.record_type_for_reading(self.workflow(wid)[0].record or "")
+        own, rt = [said.exits.get(f"{wid}/{e}", self.exit_groups(wid, e)) for e in exits], None
+        if not all(own):
+            try:
+                rt = self.record_type_for_reading(self.workflow(wid)[0].record or "")
+            except NotFound:   # (retired since: as ``exit_takers`` has it)
+                pass
         return {g for groups in own for g in groups} | (
-            permission_lines.on(permission_lines.by_type_of(lines)(rt), "move") if rt is not None and not all(own) else set())
+            permission_lines.on(permission_lines.by_type_of(said.lines_at(self, getattr(step, "under", None)))(rt), "move") if rt is not None else set())
 
     def work_role(self, step) -> str | None:
         """The group a step's work waits for, to say so and to hold the item: the first of those that take it

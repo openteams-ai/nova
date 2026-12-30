@@ -43,6 +43,7 @@ import threading
 from dataclasses import dataclass
 
 from . import begins_at, move_words, permission_lines, schema, specifications
+from .limited_work import Said
 from .natural import natural_key
 from .owners import MAX_OWNER_DEPTH
 from .store import RUNS_NEWEST
@@ -480,7 +481,7 @@ class MoveSpaceMixin:
                 if g.how in (BEGINS, GOES_ON):
                     self._work_begins_there(member, mv, g, seq)
             # what somebody can't open there, or is on no list there to do, isn't theirs any more
-            here, was = {*refs, *others_open}, permission_lines.in_force(self, specifications.followed(self, permission_lines.TYPE, mv.was))
+            here, was = {*refs, *others_open}, Said(permission_lines.in_force(self, specifications.followed(self, permission_lines.TYPE, mv.was)))
             idle = self.nobody_does(here, was, was)
             handed = self.work_goes_back(member, here, cause=seq, was=was)
         if keep_listed and mv.over:

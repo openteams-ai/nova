@@ -3074,14 +3074,16 @@ class CatalogMixin:
         the place of what the others had, so nobody reads them again; another thread may be told what was in force until then
         up to that moment. The store's lock is held until that is done: of two changes, what the later one kept stands.
         Another process is told in the same transaction when the organization runs otherwise after it (``_told_what_runs``). What the
-        standard permission specification says is put in step with it there too (``nova/permission_lines.py``)."""
+        standard permission specification says is put in step with it there too (``nova/permission_lines.py``), and open work goes on by the
+        lists that hold then, whatever changed one: an approval, an upgrade, a module that comes or goes."""
         with self.db.lock:
             whole, outermost = False, _KeptOfDefinitions._apart(self) is None
             try:
                 with self._definitions_apart() as own, self.db:
+                    exits = self.exit_lists() if outermost and hasattr(self, "engine") else None
                     yield
                     if outermost:
-                        permission_lines.keep_in_step(self)
+                        permission_lines.keep_in_step(self, exits)
                         self._told_what_runs()
                     whole = True
             except BaseException:

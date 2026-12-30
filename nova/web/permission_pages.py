@@ -177,10 +177,10 @@ class PermissionPages:
         return (f'<h{level}{f" id={hid}" if hid else ""}>Who gains and who loses{against}</h{level}>'
                 + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") + goes)
 
-    def _work_that_goes(self, covers: dict, was: list[dict], now: list[dict]) -> str:
+    def _work_that_goes(self, covers: dict, was: list[dict], now: list[dict], exits: dict[str, list[str]] | None = None) -> str:
         """How much open work changes hands with a change, in a line: in numbers alone, for whoever approves it may not open what it is about.
-        Nothing, where none does."""
-        n = self.hub.work_that_would_go(covers, was, now) if was else {"work": 0, "records": 0, "nobody": 0}
+        Nothing, where none does. ``exits``: as ``Hub.work_that_would_go`` has it."""
+        n = self.hub.work_that_would_go(covers, was, now, exits) if was or exits else {"work": 0, "records": 0, "nobody": 0}
         what = [schema.counted(n["work"], "piece") + " of open work"] * bool(n["work"]) + [schema.counted(n["records"], "other record" if n["work"] else "record")] * bool(n["records"])
         one = n["work"] + n["records"] == 1
         said = [f"{' and '.join(what)} {'goes' if one else 'go'} to others: whoever has {'it' if one else 'them'} could not finish {'it' if one else 'them'}, or not open "
@@ -190,10 +190,11 @@ class PermissionPages:
         return f'<p class="work-goes">{e(" ".join(said))}</p>' if said else ""
 
     def _work_of_the_list(self, change: dict) -> str:
-        """The same of a change to the lists on a type's Access tab, which are Standard's."""
+        """The same of a change to the lists on a type's Access tab, which are Standard's, or on a workflow's, whose exits have lists of their own."""
         now = permission_lines.in_force(self.hub, permission_lines.STANDARD)
-        then = [{**x, **change["lists"]} if x.get("lists") == change["id"] else x for x in now]
-        return self._work_that_goes(Reach(self.hub, None).going_by(permission_lines.STANDARD), now, then)
+        then = [{**x, **change["lists"]} if x.get("lists") == change["id"] else x for x in now] if change["target"] == "scheme" else now
+        exits = {f"{change['id']}/{at}": groups for at, groups in (change.get("exits") or {}).items()}
+        return self._work_that_goes(Reach(self.hub, None).going_by(permission_lines.STANDARD), now, then, exits)
 
     def _compared(self, was: list[dict], now: list[dict]) -> list[str]:
         """Each difference as a sentence: "Edit invoices: Sarah Martin may from now on. Ben Clark no longer may."."""

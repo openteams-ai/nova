@@ -417,37 +417,47 @@ def keep(hub, actor: dict | None = None) -> None:
             lists=lambda scheme: ())
 
 
-def keep_in_step(hub) -> None:
+def keep_in_step(hub, exits: dict[str, list[str]] | None = None) -> None:
     """Standard says what the types and the lists say, at the end of a change to them and in its transaction. Nova writes it: what it says
     was approved where it was changed. A first one that would say anything else is not made, and that stops neither the change nor the start of
-    Nova: a type goes on by its scheme, and it is tried again at the next change and the next start."""
+    Nova: a type goes on by its scheme, and it is tried again at the next change and the next start.
+
+    ``exits``: the own lists of the exits as they were before the change (``Hub.exit_lists``), at the change's end. The open work goes by them as by
+    Standard's lines, and whoever has some of both is told once."""
+    was = _put_in_step(hub) if hub.pack and hub.record_type(TYPE) is not None else []
+    _new_version(hub, STANDARD, was, hub.exits_changed(exits) if exits is not None else {})
+
+
+def _put_in_step(hub) -> list[dict]:
+    """What :func:`keep_in_step` writes. The lines that held until now, where there are others now; else none."""
     from . import specifications
-    if not hub.pack or hub.record_type(TYPE) is None:
-        return
     _keep_lists(hub)
     lines, said = standard(hub), specifications.says(hub, STANDARD)
     if said is not None and said["lines"] == lines:
-        return
+        return []
     held = in_force(hub, STANDARD)
     if hub.records.read(*STANDARD.split("/")) is None:
         if other := _others_than_now(hub, lines):
             log.error("the permission specification %s was not made: it would not say who may do what as it is now, for %s", STANDARD, ", ".join(other))
-            return
+            return []
         approved.put(hub, [(TYPE, STANDARD.split("/")[1], {"name": "Standard", "about": MADE, "lines": lines})])
     else:
         approved.put_again(hub, STANDARD, {"lines": lines}, KEPT)
     hub._defs.pop(("permission lines",), None)
-    if (now := hub.records.read(*STANDARD.split("/"))) is not None:   # (gone where another process has ended the upgrade this is part of: its end says so)
-        hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": now["meta"]["versionId"]}})   # (another process reads it anew)
-        _new_version(hub, STANDARD, held)
+    if (now := hub.records.read(*STANDARD.split("/"))) is None:   # (gone where another process has ended the upgrade this is part of: its end says so)
+        return []
+    hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": now["meta"]["versionId"]}})   # (another process reads it anew)
+    return held
 
 
-def _new_version(hub, ref: str, was: list[dict]) -> None:
-    """Another version of ``ref`` is in force, whose lines were ``was``: the open work of whoever may not finish it by the new one goes to others."""
+def _new_version(hub, ref: str, was: list[dict], exits: dict[str, list[str]] | None = None) -> None:
+    """Another version of ``ref`` is in force, whose lines were ``was`` (none: the one that was), or, with Standard's, ``exits`` have other lists
+    of their own than these: the open work of whoever may not finish it by what holds now goes to others."""
     from .reach import Reach
-    if was and getattr(hub, "engine", None) is not None:   # (none yet: the hub is opening)
+    if (was or exits) and getattr(hub, "engine", None) is not None:   # (none yet: the hub is opening)
         hub._request_forgets()
-        hub.lists_changed(Reach(hub, None).going_by(ref), was, in_force(hub, ref))
+        now = in_force(hub, ref)
+        hub.lists_changed(Reach(hub, None).going_by(ref), was or now, now, exits=exits)
 
 
 def counts_whole(move):
