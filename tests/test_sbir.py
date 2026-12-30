@@ -3617,7 +3617,7 @@ def test_the_type_form_adds_a_field_to_the_sbir_submission_and_saves_only_the_ne
     before = remarks.loads(schema.own_text(next(v for v in firm.definition_versions("type", "SbirPackage") if v["status"] == "active")["source"]))
     page = call(web, "GET", "/define/types/SbirPackage/edit", owner)[1]
     assert "Fields from Document package" in page and "from Document package" in page
-    assert "Left to its workflow: Send for review." in page and "Left to its workflow: Withdraw it." in page   # the submission is sent and withdrawn by its workflow, never by a move of the type
+    assert "Also written in this type" in page and "The moves it narrows" in page
     form = _BuilderForm(page).pairs
     n = int(dict(form)["f.n"])
     page = call(web, "POST", "/define/types/build", owner, form=form + [("op", "add-field")])[1]

@@ -15,6 +15,7 @@ from station import OVERLAY, firm  # noqa: F401  (the field station, with the do
 from type_desk import Desk, controls
 
 ROOT = Path(__file__).parent.parent
+ASKED = {*pages.TOP_FORM, "unique"}   # what the form writes itself; every other entry of a text rides along
 SHIPPED = sorted([*(ROOT / "modules" / "dms" / "types").glob("*.json"),
                   *(OVERLAY / "types").glob("*.json")])
 
@@ -109,19 +110,6 @@ def test_a_key_of_one_field_stays_a_list_and_an_explicit_string_type_stays_writt
     assert number == {"name": "number", "type": "string", "required": False}
     assert title == {"name": "title"}
     assert rows["column"] == [{"name": "item", "type": "string", "required": False}, {"name": "qty"}]
-
-
-def test_a_screen_keeps_its_own_fields_where_they_are_written_and_a_tab_what_the_form_has_no_control_for():
-    """A screen of one tab may say its fields itself, with no tab; more tabs may follow. Undo: ``own`` read back in ``doc_from_form``,
-    or ``more`` of a tab there."""
-    doc = {"id": "Memo", "field": [{"name": "title"}, {"name": "body"}, {"name": "sent_on"}], "screen": [
-        {"id": "send", "remark": "asked as it is sent", "fields": ["title", "sent_on"]},
-        {"id": "edit", "on": ["edit"], "label": "First", "fields": ["title"], "tab": [{"label": "Then", "fields": ["body"]}]},
-        {"id": "view", "on": ["view"], "tab": [{"label": "Main", "fields": ["title"], "remark": "what is read first"}, {"fields": ["body"]}]}]}
-    posted = _Posted()
-    posted.feed(pages.render_builder(doc, did="Memo", types=[], classes=[], module_fields=[], problems=[], note="",
-                                     notice="", ok=False, focus=""))
-    assert pages.doc_from_form(posted.fields)["screen"] == doc["screen"]
 
 
 def test_a_document_workflow_that_moves_no_status_is_not_warned_it_will_stick(firm):  # noqa: F811

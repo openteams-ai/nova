@@ -1,6 +1,5 @@
 """What the record type form draws, reads back and refuses, with no organization behind it (tests/type_desk.py): a field a type has
-from the type above it changed for this type only, the order of a screen's fields (#571), where a type's records are
-kept and what a field holds (#549)."""
+from the type above it changed for this type only, and what a field holds (#549)."""
 
 import json
 import re
@@ -8,7 +7,7 @@ import re
 import pytest
 
 from test_type_form import _from
-from type_desk import Desk, controls, filled, kept, placed, row, ticks
+from type_desk import Desk, controls, filled, row, ticks
 
 ENTRY = {"id": "LogEntry", "label": "Log entry", "plural": "Log entries", "extends": "Page", "key": "LOG", "scheme": "plain",
          "field": [{"name": "due", "type": "date"}]}
@@ -126,99 +125,7 @@ def test_the_core_s_reference_to_the_owner_takes_a_label_and_help_and_nothing_el
     assert desk.text(form) == {**doc, "field": [{"name": "title"}, {"name": "owned_by", "label": "On the file of"}]}
 
 
-# ---- screens: drawn on pages of their own, carried by this form
-def test_a_field_that_goes_with_the_type_s_owner_is_taken_off_its_screen_too():
-    """Undo: the screen's own fields in ``_without_field``."""
-    kept_in = {**PLAIN, "owner": ["Yard"], "screen": [{"id": "create", "on": ["create"], "fields": ["title", "owned_by"]}]}
-    desk = Desk(YARD, spaces=["Yard"])
-    assert desk.text(placed(controls(desk.show(kept_in)), "own")) == {**PLAIN, "screen": [{"id": "create", "on": ["create"], "fields": ["title"]}]}
-
-
-# ---- where a type's records are kept (#549, phase 1)
-YARD = {"id": "Yard", "label": "Yard", "plural": "Yards", "key": "YARD", "scheme": "plain", "field": [{"name": "name", "required": True}]}
 PLAIN = {"id": "Chore", "label": "Chore", "plural": "Chores", "key": "CHOR", "scheme": "plain", "field": [{"name": "title", "required": True}]}
-PAGE = {"id": "Chore", "extends": "Page", "label": "Chore", "plural": "Chores", "key": "CHOR", "scheme": "plain"}
-BOTH = pytest.mark.parametrize("doc", [PLAIN, PAGE], ids=["of-its-own", "a-kind-of-page"])
-
-
-@BOTH
-def test_a_type_is_kept_in_a_space_or_under_its_own_kind_with_the_form_alone(doc):
-    """The text says the owners and what makes owner and parent one place, and both follow an id changed before the first save."""
-    desk = Desk(TRIP, YARD, spaces=["Yard"])
-    page = desk.show(doc)
-    assert kept(page) == "own"
-    offered = [v for v, _, _ in ticks(page, "t.in")]
-    assert offered[0] == "Yard" and "Trip" in offered and "Chore" not in offered, "kinds of space first"
-    page = desk.press(placed(controls(page), "in", "Yard", own=True), "check")
-    assert ACCEPTED in page and kept(page) == "in" and ticks(page, "t.in")[0] == ("Yard", "Yard", True)
-    form = controls(page)
-    holds = {"parent": "owned_by"} if doc is PLAIN else {"field": [{"name": "parent", "target": ["Chore"]}]}
-    assert desk.text(form) == {**doc, "owner": ["Yard", "Chore"], **holds}
-    renamed = desk.text(filled(form, t_id="Errand"))
-    assert renamed["owner"] == ["Yard", "Errand"]
-    assert renamed["parent"] == "owned_by" if doc is PLAIN else renamed["field"] == [{"name": "parent", "target": ["Errand"]}]
-
-
-@BOTH
-def test_the_last_place_taken_away_leaves_a_type_on_its_own_and_nothing_of_its_owner(doc):
-    desk = Desk(YARD, spaces=["Yard"])
-    form = controls(desk.press(placed(controls(desk.show(doc)), "in", "Yard", own=True), "form"))
-    for button in ("change-field:owned_by", "add-unique"):
-        form = controls(desk.press(form, button))
-    screen = {"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": ["title", "owned_by"]}]}
-    form = [(k, v) for k, v in form if k != "t.screen"] + [("t.screen", json.dumps({"screen": [screen]}))]
-    form += [("u.0.fields", "title"), ("u.0.fields", "owned_by")]
-    made = desk.text(form)
-    assert "owned_by" in made["screen"][0]["tab"][0]["fields"] and made["unique"] == [["title", "owned_by"]]
-    for gone in (placed(form, "own", "Yard", own=True), placed(form, "in")):  # another answer, or every tick taken away
-        page = desk.press(gone, "check")
-        assert ACCEPTED in page and kept(page) == "own"
-        assert desk.text(controls(page)) == {
-            **doc, "screen": [{"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": ["title"]}]}], "unique": [["title"]]}
-    # its own kind alone taken away: the space stays, and it is no tree any more
-    assert desk.text(placed(form, "in", "Yard")) == {
-        **doc, "owner": ["Yard"], "field": [*doc.get("field", []), {"name": "owned_by"}], "screen": made["screen"], "unique": made["unique"]}
-
-
-def test_a_row_button_pressed_as_its_type_leaves_its_place_acts_on_no_other_row():
-    desk = Desk(YARD)
-    doc = {**PLAIN, "owner": "Yard", "field": [{"name": "owned_by", "label": "Kept in"}, {"name": "title"}, {"name": "size"}, {"name": "due"}]}
-    page = desk.press(placed(controls(desk.show(doc)), "own"), "del-field:1")
-    assert [f["name"] for f in desk.text(controls(page))["field"]] == ["title", "size", "due"]
-
-
-@pytest.mark.parametrize("op", ["check", "propose"])
-def test_a_type_kept_only_under_its_own_kind_is_refused_in_the_form(op):
-    desk = Desk(YARD)
-    page = desk.press([*placed(controls(desk.show(PLAIN)), "in", own=True), ("note", "chores")], op)
-    assert "a chore kept only under another chore would have no first one" in page and 'href="#b-in"' in page
-
-
-def test_a_type_that_is_only_a_part_is_shown_so_and_saved_word_for_word():
-    desk = Desk(TRIP)
-    form = controls(desk.press(filled(controls(desk.show(PLAIN)), t_kept="part", t_owner="Trip"), "form"))
-    part = {**PLAIN, "part_of": "trip", "field": [*PLAIN["field"], {"name": "trip", "type": "reference", "required": True, "target": "Trip"}]}
-    assert desk.text(form) == part and kept(desk.show(part)) == "part"
-    assert desk.text(placed(form, "own")) == PLAIN, "on its own again: the field the form added for it goes too"
-    # one whose field says more keeps it, as a link
-    said = {**part, "field": [PLAIN["field"][0], {**part["field"][1], "label": "Trip it is for"}]}
-    assert desk.text(placed(controls(desk.show(said)), "own")) == {k: v for k, v in said.items() if k != "part_of"}
-    # the newer way to say it: an owner through which alone its records are reached
-    hidden = {**PLAIN, "owner": "Trip", "hidden": True}
-    page = desk.show(hidden)
-    assert kept(page) == "in" and "Reached only through the record it is kept in" in page and desk.text(controls(page)) == hidden
-    assert desk.text(placed(controls(page), "own")) == PLAIN
-
-
-def test_a_kind_is_kept_where_its_parent_is_or_in_fewer_of_its_places():
-    desk = Desk(YARD, TRIP, {**PLAIN, "owner": ["Yard", "Trip", "Chore"], "parent": "owned_by"})
-    kind = {"id": "Repair", "extends": "Chore", "label": "Repair", "plural": "Repairs"}
-    page = desk.show(kind)
-    assert [v for v, _, on in ticks(page, "t.in") if on] == ["Yard", "Trip", "Chore"] and 'name="t.in_own"' not in page
-    form = controls(page)
-    assert desk.text(form) == kind
-    fewer = [p for p in form if p != ("t.in", "Trip")]
-    assert ACCEPTED in desk.press(fewer, "check") and desk.text(fewer) == {**kind, "owner": ["Yard", "Chore"]}
 
 
 # ---- what a field holds (#549, phase 2)

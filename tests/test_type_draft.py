@@ -57,7 +57,7 @@ def test_a_draft_goes_round_the_form_the_preview_and_the_text_and_nothing_is_los
     loans(hub)
     jo, before = token(hub, "jo"), kept(hub)
     form = posted(call(server, "GET", "/define/types/EquipmentLoan/edit", jo)[1])
-    form.update({"f.1.label": ["Due <back>"], "f.0.help": ['the "tag"\'s number'], "note": [NOTE], "tr.n": ["0"]})
+    form.update({"f.1.label": ["Due <back>"], "f.0.help": ['the "tag"\'s number'], "note": [NOTE]})
     first = build(server, jo, form, "form")
     assert seen_as(first) == "form" and posted(first)["note"] == [NOTE]
     page = first
@@ -122,9 +122,6 @@ def test_a_text_that_is_not_json_is_kept_as_it_is_in_every_view(hub, server):  #
     ({"field": LOAN["field"][0]}, "field is not a list of tables"),
     ({"field": [{"name": "size", "type": "choice", "choices": "small"}]}, "field size: choices is not a list of words"),
     ({"field": [{"name": "parts", "type": "table", "column": {"name": "part"}}]}, "field parts: column is not a list of tables"),
-    ({"lifecycle": [LOAN["lifecycle"]]}, "lifecycle is not one table"),
-    ({"lifecycle": {**LOAN["lifecycle"], "locked": "back"}}, "lifecycle.locked is not a list of words"),
-    ({"screen": [{"id": "create", "tab": [{"fields": "item"}]}]}, "screen create: fields is not a list of words"),
 ])
 def test_what_the_form_cannot_show_stays_in_the_text(hub, server, change, said):  # noqa: F811
     source = json.dumps({**LOAN, **change})

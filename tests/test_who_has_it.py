@@ -321,14 +321,9 @@ def form(doc, **more) -> str:
                                 notice="", ok=False, focus="", **more)
 
 
-def test_the_type_form_offers_the_dates_and_saves_the_one_chosen():
+def test_the_type_form_keeps_the_date_the_text_chose_and_says_where_it_is_said():
     page = form(ERRAND)
-    body = re.search(r'<select name="t.due".*?</select>', page, re.S).group(0)
-    assert re.findall(r'<option value="([^"]*)"( selected)?>', body) == [("", ""), ("wanted", " selected")]   # only a date, never the person
+    assert 'name="t.due"' not in page and "When a record is due: the field wanted" in page
     posted = _Posted()
     posted.feed(page)
     assert pages.doc_from_form(posted.fields)["due"] == "wanted"
-    posted.fields["t.due"] = [""]
-    assert "due" not in pages.doc_from_form(posted.fields)
-    said = "due: helper is member; it is a date or a time of one value"
-    assert pages.locate(said, ERRAND) == "b-due" and 'id="b-due-err"' in form({**ERRAND, "due": "helper"}, problems=[said])

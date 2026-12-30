@@ -589,12 +589,10 @@ def test_the_type_builder_round_trips_through_json(hub, server):
     rana = _modules(hub, server)
     code, page = call(server, "GET", "/define/types/Document/edit", rana)
     assert code == 200 and 'id="type-builder"' in page and 'name="op" value="json">Text</button>' in page
-    # its workflow's edges are its moves too: said, with where they are changed, above the moves people make by hand
-    assert page.index('href="/workflows/dms-document"') < page.index('id="b-lc-trans"')
-    assert "Not by hand (a workflow or a signature)" in page
+    # its lifecycle is not asked: it is listed, with where it is said from now on, and goes along as written
+    assert "Also written in this type" in page and 'Said from now on in <a href="/workflows">the workflow</a>.' in page
     form = _BuilderForm(page).pairs
     assert ("t.id", "Document") in form and any(k.endswith(".name") for k, _ in form)
-    assert any(re.fullmatch(r"tr\.\d+\.requires", k) and v == "obsolete_reason" for k, v in form)  # what a move requires
     code, page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "toml")])
     assert code == 200
     source = _textarea(page, "source")

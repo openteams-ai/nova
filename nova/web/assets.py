@@ -1119,9 +1119,6 @@ flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .fb-aside{position:sticky;top:72px}.fb-aside h2{margin:0 0 4px;font-size:16px}
 .fb-module{border-top:1px solid var(--border);padding-top:8px;margin-top:8px}.fb-module h3{font-size:14px;margin:0 0 4px}
 .fb-mod-fields{margin:0 0 8px;padding-left:16px}.fb-mod-fields li{margin:2px 0}
-.fb-kept>label.radio{display:flex;width:fit-content}.fb-kept small.help{color:var(--subtle)}.fb-kept>[data-kept]{margin:0 0 8px 24px;display:flex;flex-direction:column;gap:8px}
-@supports selector(:has(*)){.fb-kept:not(:has(input[value=in]:checked))>[data-kept=in],.fb-kept:not(:has(input[value=part]:checked))>[data-kept=part]{display:none}}
-.fb-screens{margin:0;padding-left:20px}.fb-screens li{margin:4px 0;scroll-margin-top:72px;overflow-wrap:anywhere}
 .fb-module pre.code{max-height:240px;overflow:auto;font-size:12px}
 form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
 form.fb h3.fb-h3{margin:4px 0 0;font-size:14px}
@@ -1133,10 +1130,10 @@ form.fb h3.fb-h3{margin:4px 0 0;font-size:14px}
 .fb-fd>details[open]{flex-basis:100%}.fb-fd[aria-invalid=true]{border-color:var(--danger)}
 .fb-body{display:flex;flex-direction:column;gap:8px;padding:4px 0 8px}
 .fb-fd>.fb-row-actions{margin-left:auto}
-fieldset.fb-field,fieldset.fb-part,fieldset.fb-lc{border:1px solid var(--border);border-radius:var(--radius);margin:0;padding:8px 12px 12px;
+fieldset.fb-field,fieldset.fb-part{border:1px solid var(--border);border-radius:var(--radius);margin:0;padding:8px 12px 12px;
 min-width:0;display:flex;flex-direction:column;gap:8px;scroll-margin-top:72px}
 fieldset.fb-field>legend,fieldset.fb-part>legend{padding:0 4px;font-weight:600;font-size:14px;color:var(--fg)}
-fieldset.fb-field[aria-invalid=true],fieldset.fb-lc[aria-invalid=true]{border-color:var(--danger)}
+fieldset.fb-field[aria-invalid=true]{border-color:var(--danger)}
 fieldset.fb-chips{margin:0}fieldset.fb-chips[aria-invalid=true]{outline:2px solid var(--danger);outline-offset:4px;border-radius:var(--radius)}
 .fb-when[hidden]{display:none}.fb-when{display:flex;flex-direction:column;gap:8px}
 .fb-row-actions{justify-content:flex-end}

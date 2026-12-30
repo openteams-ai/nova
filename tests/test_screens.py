@@ -399,6 +399,7 @@ def test_the_type_builder_says_nothing_of_the_screens_a_type_shares_and_keeps_th
     rana = token(hub, "rana")
     page = call(server, "GET", "/define/types/ToolLoan/edit", rana)[1]
     assert "b-screens" not in page and "desk-intake" not in page.partition('<form')[0]
+    assert "Also written in this type" in page and "Screens shared with other record types" in page
     text = _own(_build(server, rana, _BuilderForm(page).pairs, "json"))
     assert text["screens"] == LOAN["screens"] and "screen" not in text
 

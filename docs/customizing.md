@@ -827,7 +827,7 @@ version in use (a workflow's own note, such as when a review was asked for); `"s
 keeps it off only where the condition does not hold (a due date nobody owes once the work is withdrawn): its value
 is kept. `"search": false` keeps the words of a field out of every search by words, for everyone: a field that holds settings and not
 what somebody would look for (a view's widgets say it). `"show": false` does not mean it, nor does this hide the field. Records that are
-there already follow once the type is in force. A field that records are found by cannot say it (one the title is made of, a key in
+there already follow once the type is in force. A field that records are found by cannot say it (one the title is made of, a `unique` field or a key in
 `unique`, an `identifier`, a `match`), nor can a column of a table, and a type under one that says it keeps it so (core 1.224). A
 reference field may say how it reads from the record it names, `"back": "Planned from here"`: that record's
 page lists, under those words, the records naming it there that the reader may read (each with how many of the
@@ -1038,21 +1038,16 @@ its `email` field is narrowed here: write only what changes):
   farmers, and a view of clients counts them.
 - A kind with no `key` of its own shares the type's key and counter: farmers and other clients are CLI-1, CLI-2...
 - `"abstract": true` says only the kinds under a type have records: "New client" then asks which kind.
-- In the builder (Record types, then New or Propose a change) the same is **A kind of** and **Only its kinds have
-  records**. The picker names types by their labels. On a kind, the form sends back only the kind's own part: its own
-  fields (a field it narrows says "narrows" and gives only what it changes), the moves of its parent's lifecycle it
-  narrows or leaves to its workflow, and its own checks. The parent's fields are listed apart, marked "from" the parent;
-  its lifecycle's states and moves are the parent's, and a move its own workflow makes with a check
-  (`"by": "workflow"`) is kept as written.
+- In the form (Record types, then New or Propose a change) the same is **Based on** and **Only the types under it have
+  records**. The picker names types by their labels. On a type under another, the form sends back only its own part; the
+  parent's fields are listed apart, marked "from" the parent.
 - **Change it here**, beside a listed field, changes it for this type only: a label or help of its own, required, fewer of its
   choices, a link to fewer types (this type itself among them), what a new record starts with. The row asks only for what may
   change, says what holds where a box is left blank, and what the parent requires stays on. **Leave it as ... has it** takes the
   change back. Under a core base (`Page`) a changed field stands where you put it, so title can come first; under another
   record type it stays in that type's order, and a screen gives another.
-- The fields of a core base type (`Page`'s title) are listed the same way. A screen, a unique key or a move can name any field
-  the type has, inherited ones and the `owned_by` of a type with an `owner` included.
-- **Screens are not part of a record type.** A screen written in a type's text has a line in the builder with **Make it a screen
-  of its own**: that proposes a definition with the same fields, tabs, widths and places, and the type keeps its own.
+- **Screens are not part of a record type.** A screen written in a type's text has a line under **Also written in this type** with
+  **Make it a screen of its own**: that proposes a definition with the same fields, tabs, widths and places, and the type keeps its own.
 
 ### Screens
 
@@ -1079,21 +1074,32 @@ its `email` field is narrowed here: write only what changes):
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft
   with problems lists them there. A text in a shape the form cannot show stays in **Text**, with the reason.
-- **Where its records are kept** has three answers. *On their own*. *In any of these*: tick the types a record of it may be kept
-  in, kinds of space first, and **Under another of its own kind** for records that nest (a task in a space, or under another
-  task); its records are then dragged from place to place. This says what may own a record; which spaces offer the type is said
-  by each space. *Only as a part of another record*: it exists only inside one record of the type you choose, and is reached
-  through it. A kind of a type that is kept somewhere is kept there too, or in fewer of its places.
-- **What a field holds**: a list is of words or of people (people and groups, picked by name on the record); a person, a link
-  or a choice **may hold several**; and a link may point at **This type** before the type exists.
-- The builder also holds what a process needs, without going to **Text**: the field that names who has a record, when it has
-  one, and the date it is due (**Who has it**, docs/overlays.md "Who has a record"); a lifecycle's locked states, the states in which the work on a record is finished (**Finished in**, `lifecycle.terminal`: every state no move leaves is ticked; the list of states says "(finished)" beside
-  each, those its workflow marks too, and names one no move leaves that isn't ticked; a type under another ticks what it adds); a
-  field's decimal places and unit, whether it names a record (`identifier`), what a new record's form starts it with
-  (`default`: today for a date, "me" for a member, yes or no for a yes-or-no field, one of its choices for a choice
-  field, though never for the lifecycle's state field), a table's columns and fewest and most rows; the type's `unique`
-  keys and its `check` rows. A choice with no `choices` is one problem ("a choice needs choices"), not a list of the
-  lifecycle, screens and keys that name it.
+
+### The form of a record type
+
+A record type is its fields, and the form asks for no more (core contract 1.289):
+
+- **Basics**: the **Name** (what one record is called), **Several of them**, the **Key** that starts each record's key, the **Id**
+  (left blank, it is made from the name: Site note is `SiteNote`), a **Summary**, **Based on** and **Only the types under it have
+  records**.
+- **Fields**, a row each that opens to its settings: name, label, kind, choices, what it may point at, **Required**, **No two
+  records may have the same**, help, and what its kind asks (decimal places, unit, a table's columns, what a new record starts
+  with). A choice with no `choices` is one problem ("a choice needs choices").
+- **What changes and why**, and **Propose**.
+
+**No two records may have the same** is `"unique": true` on the field. It holds as a key of one field in the type's `unique` list
+does: for the same kinds of field (one value: text of one line, a number, a date, a choice, a person, a reference), by the type's
+kinds too, which cannot take it off, and without regard to case, accents or surrounding spaces. A key of several fields together
+(`"unique": [["part", "serial"]]`) is written in the text.
+
+Everything else about a type's records is said elsewhere: their states and moves, checks and who has one by the workflow applied to
+them; who may see and do what by a permission specification; which fields are asked by a screen. A new type therefore has no states
+until a workflow is applied to it, and **nobody may see or make its records until a permission specification says who**: its page
+says both, with where to do each, and so does its approver's. A type that names no `scheme` has one of its own, `type-<id>`, with
+nobody on any list; name its groups on the type's **Access** tab, which writes them into the permission specification Standard.
+
+A type that already says one of those things keeps it, to the letter. Under the fields, **Also written in this type** lists each:
+what it says, where that is said from now on, and **Change it as text**. Saving the form never drops or changes any of it.
 
 ### A workflow
 

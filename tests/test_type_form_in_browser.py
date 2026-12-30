@@ -1,5 +1,6 @@
-"""The record type form as a person fills it in, in headless Chrome over the running app: a type kept in a space or under its own
-kind, with a list of people, is made without its text, approved, and its records are dragged from place to place (#549).
+"""The record type form as a person fills it in, in headless Chrome over the running app: a type of two fields is made with the mouse,
+and with the keyboard alone, proposed and approved (#783); and the records of a type kept in a space or under its own kind are dragged
+from place to place (#549).
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
@@ -12,6 +13,7 @@ from http.server import ThreadingHTTPServer
 from chrome_helper import chrome_tab
 from conftest import M, tree_org
 from dmstree import target
+from nova import remarks
 from nova.places import moves_by_place
 from nova.web.server import App, make_handler
 from test_workflow_editor_in_browser import Driven
@@ -79,32 +81,74 @@ def opened(hub, window=(1440, 1000)):   # wide enough that the tree beside the s
         httpd.server_close()
 
 
-def test_a_job_kept_in_a_space_or_under_another_job_is_made_in_the_form_and_dragged_back_to_the_space(hub):
-    tree_org(hub)
-    space = hub.create_record(M(hub, "rana"), "Space", {**hub.space_defaults("Space"), "name": "Yard"})
+def test_a_type_of_two_fields_is_made_with_the_mouse_and_approved(hub):
     with opened(hub) as page:
-        page.fill("t.id", "Job")
-        page.fill("t.label", "Job")
-        page.fill("t.plural", "Jobs")
-        page.pick("t.scheme", "documents")
-        page.pick("t.extends", "Page")   # its records then stand in a space's tree, where they can be dragged
-        assert not page.seen('[name="t.in"]') and not page.seen('[name="t.owner"]'), "each answer's own questions come with it"
-        page.click('input[name="t.kept"][value="in"]')
-        assert page.seen('[name="t.in_own"]') and not page.seen('[name="t.owner"]')
-        page.click('label:has(> [name="t.in"][value="Space"])')
-        page.click('[name="t.in_own"]')
+        page.fill("t.label", "Site note")
+        page.fill("t.plural", "Site notes")
+        page.press('button[value="add-field"]')
+        page.fill("f.0.name", "title")
+        page.click('[name="f.0.unique"]')
         page.press('button[value="add-field"]')
         page.fill("f.1.name", "crew")
         assert not page.seen('[name="f.1.holds"]')
         page.pick("f.1.type", "list")
         assert page.seen('[name="f.1.holds"]')
         page.pick("f.1.holds", "people")
-        page.fill("note", "jobs in the yard")
+        page.fill("note", "notes from a site")
         page.press('button[value="propose"]')
-        assert page.run("location.pathname") == "/define/types/Job", page.run("document.querySelector('main').innerText.slice(0, 600)")
-        page.go("/define/types/Job", who="amara")
+        assert page.run("location.pathname") == "/define/types/SiteNote", page.run("document.querySelector('main').innerText.slice(0, 600)")
+        page.go("/define/types/SiteNote", who="amara")
+        assert page.run("document.querySelectorAll('.fb-still').length") >= 2
         page.press('form[action$="/approve"] button')
-        assert moves_by_place(hub, hub.record_type("Job"))
+    rt = hub.record_type("SiteNote")
+    assert rt.unique == [["title"]] and rt.field("crew")["people"]
+
+
+def test_a_type_of_two_fields_is_made_and_approved_with_the_keyboard_alone(hub):
+    with opened(hub) as page:
+        def to(selector: str) -> None:
+            for _ in range(120):
+                if page.run(f"document.activeElement.matches({json.dumps(selector)})"):
+                    return
+                page.key("Tab")
+            raise AssertionError(f"Tab never reaches {selector}")
+
+        def enter(selector: str) -> None:
+            to(selector)
+            page.chrome.events.clear()
+            page.call("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13, text="\r", unmodifiedText="\r")
+            page.call("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter", windowsVirtualKeyCode=13)
+            page.chrome.event("Page.loadEventFired")
+
+        def write(name: str, text: str) -> None:
+            to(f'[name="{name}"]')
+            page.type(text)
+
+        write("t.label", "Site note")
+        enter('button[value="add-field"]')
+        page.type("title")   # the keyboard is left in the new field's name
+        to('[name="f.0.unique"]')
+        page.key(" ")
+        enter('button[value="add-field"]')
+        page.type("seen")
+        write("note", "notes from a site")
+        enter('button[value="propose"]')
+        assert page.run("location.pathname") == "/define/types/SiteNote", page.run("document.querySelector('main').innerText.slice(0, 600)")
+        page.go("/define/types/SiteNote", who="amara")
+        enter('form[action$="/approve"] button')
+    rt = hub.record_type("SiteNote")
+    assert rt.unique == [["title"]] and rt.field("seen")
+
+
+def test_a_job_kept_in_a_space_or_under_another_job_is_dragged_back_to_the_space(hub):
+    tree_org(hub)
+    space = hub.create_record(M(hub, "rana"), "Space", {**hub.space_defaults("Space"), "name": "Yard"})
+    job = {"id": "Job", "label": "Job", "plural": "Jobs", "scheme": "documents", "extends": "Page", "owner": ["Space", "Job"],
+           "field": [{"name": "parent", "target": ["Job"]}, {"name": "crew", "type": "list", "people": True}]}
+    version = hub.propose("type", M(hub, "rana"), remarks.dumps(job), "jobs in the yard")["version"]
+    hub.approve(M(hub, "amara"), "type", "Job", version)
+    assert moves_by_place(hub, hub.record_type("Job"))
+    with opened(hub) as page:
 
         def make(title: str, under: str) -> str:
             page.go("/records/Job/new", who="rana")
