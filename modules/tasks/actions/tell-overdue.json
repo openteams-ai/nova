@@ -1,0 +1,25 @@
+{
+  "remark": [
+    "Told with its number and the date, and nothing of what it says. The date is kept on the task, so the next morning tells nobody of it again.",
+    "Nobody who follows the task is told of the date kept: no page shows it."
+  ],
+  "id": "tasks.tell-overdue",
+  "title": "Tell whoever has a late task",
+  "summary": "Whoever has a task that was due and is not finished is told, once for each date.",
+  "record": "Task",
+  "reads": ["due", "overdue_told"],
+  "writes": {
+    "set": ["overdue_told"],
+    "notice": true
+  },
+  "output": [
+    {
+      "name": "told",
+      "type": "boolean"
+    },
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}

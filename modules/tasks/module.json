@@ -8,13 +8,14 @@
     "starts it and finishes it from their own chat too (from_their_chat); approving one stays on its page.",
     "3: whoever has a task may ask an agent to write a first draft of it, in the task's comments (agent_drafts).",
     "4: Won't do is left out of the count of what is done (uncounted).",
-    "5: a task is the first kind a space's List and Board offer to add by its title (also.adds of Space)."
+    "5: a task is the first kind a space's List and Board offer to add by its title (also.adds of Space).",
+    "8: its one action is a definition and its Python (actions/), a record an organization can read and change like one of its own. It has no pack.py."
   ],
   "module": {
-    "requires_core": "1.272",
+    "requires_core": "1.275",
     "id": "tasks",
     "name": "Tasks",
-    "version": "7",
+    "version": "8",
     "starts_with": {
       "schemes": {
         "tasks": {
@@ -26,7 +27,7 @@
         }
       }
     },
-    "changes": "7: its notice of an overdue task names the task in words for whoever reads it, as they read it (#760). No stored data changes. Needs core 1.272.\n6: an organization that has not said who may do what with its tasks starts with everyone seeing, making, changing and moving them (#753). One that has said so keeps its lists. No stored data changes. Needs core 1.243. 5: a task is typed into a space's List or Board, a title and Enter, and is the first kind offered there. 4: a task that won't be done is no part of how far the work above it is. 3: an agent may write a first draft for whoever has a task. 2: four prompts for a chat: Plan a project, What's on my plate, What's late and Weekly update; whoever has a task may start and finish it from their own chat. 1: tasks, in a space or under another task: a title is enough to make one, two moves finish it, and in a space that asks for it someone else approves what was done.",
+    "changes": "8: telling whoever has a late task is an action you can read and change, under Actions (#770). It does what it did. No stored data changes. Needs core 1.275.\n7: its notice of an overdue task names the task in words for whoever reads it, as they read it (#760). No stored data changes. Needs core 1.272.\n6: an organization that has not said who may do what with its tasks starts with everyone seeing, making, changing and moving them (#753). One that has said so keeps its lists. No stored data changes. Needs core 1.243. 5: a task is typed into a space's List or Board, a title and Enter, and is the first kind offered there. 4: a task that won't be done is no part of how far the work above it is. 3: an agent may write a first draft for whoever has a task. 2: four prompts for a chat: Plan a project, What's on my plate, What's late and Weekly update; whoever has a task may start and finish it from their own chat. 1: tasks, in a space or under another task: a title is enough to make one, two moves finish it, and in a space that asks for it someone else approves what was done.",
     "summary": "What has to be done, by whom and by when: tasks in a space or under another task, to any depth, each with a number of its space's.",
     "requires": ["spaces>=2"],
     "shortcuts": ["Task"]
