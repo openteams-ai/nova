@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import _divide
+from conftest import _divide, _measured, _times
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -21,6 +21,23 @@ def test_every_piece_of_every_file_is_in_one_part(n):
     share = sum(files.values()) / n
     tests = [sum(files[f] * len(pieces) / cut for f, (pieces, cut) in part.items()) for part in parts]
     assert max(tests) <= 2 * share + 1
+
+
+def test_parts_are_even_in_time_where_the_files_were_measured(tmp_path, monkeypatch):
+    at = lambda k: str(ROOT / "tests" / f"test_{k}.py")   # noqa: E731
+    files = {at(k): 10 for k in ("slow", "drag", *range(20))}
+    told = {"unit": {"tests/test_slow.py": 200, **{f"tests/test_{k}.py": 5 for k in range(19)}}, "integration": {"tests/test_drag.py": 90, "tests/test_0.py": 3}}
+    weights = _times(files, "unit", told)
+    assert weights[at("slow")] == 200 and weights[at("drag")] == 0.5   # it has no unit test: it is only loaded
+    assert weights[at(19)] == pytest.approx(10 * (200 + 19 * 5 + 0.5) / 210)   # nobody measured it: ten tests of the usual length
+    assert _times(files, "integration", told)[at("drag")] == 90 and _times(files, "unit", {}) == files
+    parts = _divide(weights, 6, files)
+    took = [sum(weights[f] * len(pieces) / cut for f, (pieces, cut) in part.items()) for part in parts]
+    assert max(took) <= 1.2 * sum(weights.values()) / 6 and all(cut <= files[f] for part in parts for f, (_, cut) in part.items())
+    monkeypatch.setenv("NOVA_TEST_TIMES", str(tmp_path / "times.json"))
+    assert _measured() == {}   # not there: the tests are counted, as they always were
+    (tmp_path / "times.json").write_text('{"unit": {"tests/test_slow.py": 200}}')
+    assert _measured()["unit"] == {"tests/test_slow.py": 200}
 
 
 def _run(tmp_path, args, n):

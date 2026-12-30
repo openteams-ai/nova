@@ -1323,12 +1323,34 @@ def pytest_addoption(parser):
 _PIECES: dict = {}   # test file -> (the pieces this part runs, in how many the file is cut), where it is cut
 
 
-def _divide(weights: dict, n: int) -> list[dict]:
-    """``weights`` ({file: number of tests}) over ``n`` parts, as even as they get: for each part ``{file: ({piece}, pieces)}``."""
+def _times(files: dict, kind: str, measured: dict) -> dict:
+    """The weight of each file, in seconds as ``measured`` (``{"unit": {file: seconds}, "integration": {...}}``), in place of the number of its
+    tests: a run is as slow as its longest part. A file measured with none of this ``kind`` only has to be loaded; one that nobody measured yet
+    counts as so many tests of the usual length."""
+    at = {f: os.path.relpath(f, uses.ROOT) for f in files}
+    known = {f: float(measured.get(kind, {}).get(at[f], 0.5)) for f in files if any(at[f] in x for x in measured.values())}
+    if not known:
+        return files
+    usual = sum(known.values()) / max(1, sum(files[f] for f in known))
+    return {f: known.get(f, n * usual) for f, n in files.items()}
+
+
+def _measured() -> dict:
+    """What NOVA_TEST_TIMES names: a JSON file made of the ``--durations`` of an earlier run. Nothing when it isn't there or doesn't read: the
+    tests are counted then, as they always were."""
+    try:
+        return json.loads(Path(os.environ["NOVA_TEST_TIMES"]).read_text(encoding="utf-8"))
+    except (KeyError, OSError, ValueError):
+        return {}
+
+
+def _divide(weights: dict, n: int, tests: dict | None = None) -> list[dict]:
+    """``weights`` ({file: number of tests, or seconds}) over ``n`` parts, as even as they get: for each part ``{file: ({piece}, pieces)}``.
+    ``tests``: the number of tests in each file, where the weights are seconds: a file is cut into no more pieces than that."""
     share = max(1.0, sum(weights.values()) / n)
     pieces = []
     for f, w in weights.items():
-        cut = min(max(w, 1), -int(-w // share) or 1)
+        cut = min(max((tests or weights)[f], 1), -int(-w // share) or 1)
         pieces += [(w / cut, f, k, cut) for k in range(cut)]
     parts, load = [{} for _ in range(n)], [0.0] * n
     for w, f, k, cut in sorted(pieces, key=lambda x: (-x[0], x[1], x[2])):
@@ -1372,7 +1394,9 @@ def pytest_collection(session):
     if choice:   # only the files with a test to run are loaded, and divided
         files = {str(uses.ROOT / f): n for f, n in choice.of_files({os.path.relpath(f, uses.ROOT): n for f, n in files.items()}).items()}
     if shard:
-        _PIECES.update((files and _divide(files, shard[1])[shard[0]]) or {a_file: (set(), 1)})  # nothing for this part: a file, and none of its tests
+        kind = "integration" if session.config.option.markexpr == "integration" else "unit"
+        weights = files if choice else _times(files, kind, _measured())   # (of a choice only some tests of a file run: they are counted)
+        _PIECES.update((files and _divide(weights, shard[1], files)[shard[0]]) or {a_file: (set(), 1)})  # nothing for this part: a file, and none of its tests
         files = _PIECES
     session.config.args = list(files) or [a_file]
 
