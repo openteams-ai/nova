@@ -115,7 +115,8 @@ def test_an_own_action_cannot_refuse_for_it_runs_after_the_answer_is_taken(hub, 
     go()
     with pytest.raises(Invalid) as refused:
         hub.propose_workflow(M(hub, "rana"), FLOW.replace('action = "test.do"', 'action = "own.tidy"', 1), "a change")
-    assert any("an own action runs after the answer is taken, so it cannot refuse it" in p for p in refused.value.problems), refused.value.problems
+    assert any("own.tidy runs after the answer is taken, so it cannot refuse it" in p for p in refused.value.problems), refused.value.problems
+    assert any("there is no action 'own.tidy'" in p for p in refused.value.problems), refused.value.problems   # (asked of the name by itself)
 
 
 def test_refuses_needs_an_answer_so_a_script_s_own_way_out_has_none(hub, go):

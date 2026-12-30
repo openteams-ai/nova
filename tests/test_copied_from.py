@@ -1,6 +1,6 @@
 """A copy takes the contents only, and says what it was copied from (#758): a document package from a template, a template from a folder with what it holds,
 and a document that a template is filled into, made by a person and by an automation. Sam builds and holds, Rana and Amara control, and Jo is on no limit
-(all invented). A copy of a view is in tests/test_space_views.py, and what the SBIR module makes in tests/test_sbir_copied_from.py."""
+(all invented). A copy of a view is in tests/test_space_views.py, and what another module makes in that module's own test of copies."""
 import html
 import json
 

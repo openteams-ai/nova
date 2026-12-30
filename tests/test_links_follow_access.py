@@ -73,9 +73,11 @@ def filled(hub, rt, both: list[str]) -> dict:
     return data
 
 
-def _build(h) -> dict:
+def build(h, *more: str) -> dict:
+    """The yard, with each module in ``more`` installed beside its own (one with an audit of its types in a test file of its own)."""
     conftest.tree_org(h)
-    install(h, "sbir")
+    for module in more:
+        install(h, module)
     in_force(h, QUOTE, SHEET)
     may_limit(h, "Document", AUTHORS, "document-controller")
     unread = h.lists_for("Quote")
@@ -106,7 +108,7 @@ def _build(h) -> dict:
 @pytest.fixture
 def yard(hub, frozen_clock):
     """``(hub, a record of each type by the type, the two that Jo may not open)``."""
-    got = snapshot_onto(hub, "links-follow-access", _build, modules=["dms", "sbir"])
+    got = snapshot_onto(hub, "links-follow-access", build, modules=["dms"])
     return hub, got["at"], got["both"]
 
 

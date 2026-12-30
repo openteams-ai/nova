@@ -231,7 +231,7 @@ def test_a_link_is_shown_only_to_a_reader_of_its_target_in_the_text_and_the_link
     seen = app.markdown_html(sched["body"], sched, bo)
     assert f'href="/records/{ids["rules"]}"' in seen.replace("%2F", "/") or "Mooring rules</a>" in seen
     cut = app.markdown_html(sched["body"], sched, portal)
-    assert "Mooring rules" in cut and "mention missing" in cut and ids["rules"].split("/")[1] not in cut
+    assert "Not shown" in cut and "Mooring rules" not in cut and ids["rules"].split("/")[1] not in cut
     # a link to a kind they may read is a link
     assert ids["crane_b"].split("/")[1] in cut
     # the link box: the notice is offered to Bo by its title, and to the portal not at all

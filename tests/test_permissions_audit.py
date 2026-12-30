@@ -82,6 +82,10 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/people_pages.py", "_shows_member_record"), ("nova/gates.py", "nobody"), ("nova/gates.py", "_named_in")],
     "the page's own name for the hub's question, which its callers are asked about": [
         ("nova/web/server.py", "_may_read")],
+    "whether a field's label is said: it reads the type's definition and no record": [
+        ("nova/web/server.py", "_kept_note")],
+    "a type nobody may read is refused before the search and the read, and each record is then asked about": [
+        ("nova/asks.py", "_reads")],
 }
 
 OF_MODULES = {f.stem[5:-len("_permissions_audit")]: importlib.import_module(f.stem).AT_LARGE

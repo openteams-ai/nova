@@ -49,7 +49,8 @@ def packages_closed_to(h, monkeypatch, *who: str) -> None:
 
 
 def test_a_document_s_page_asks_for_its_package_as_for_any_record(dms, server, monkeypatch):
-    """Its banner names the package, open or locked, for who may open it; a reference to one is the address alone, as any is."""
+    """Its banner names the package, open or locked, for who may open it; a reference to one is the address alone, as any is, and nothing
+    names it to who may not."""
     h = dms
     p = a_package(h)
     packages_closed_to(h, monkeypatch, "noor")
@@ -64,7 +65,10 @@ def test_a_document_s_page_asks_for_its_package_as_for_any_record(dms, server, m
     assert asked("sam")[0].startswith(f"Part of {key}, in review") and asked("sam")[1] and asked("noor") == (None, False, False)
     got = json.loads(call(server, "GET", f"/api/records/{p['one']}", token(h, "noor"))[1])
     told = mcp.call_tool(h, "dms", M(h, "noor"), "read_document", {"id": p["one"].split("/")[1]})["structuredContent"]["record"]
-    assert got["owned_by"] == told["owned_by"] == {"reference": p["package"]}
+    theirs = json.loads(call(server, "GET", f"/api/records/{p['one']}", token(h, "sam"))[1])
+    assert theirs["owned_by"] == {"reference": p["package"]}
+    assert "owned_by" not in got and "owned_by" not in told
+    assert not [x for x in (p["package"].split("/")[1], key, "March review") if x in json.dumps([got, told])]
 
 
 def test_a_writer_s_page_of_a_locked_document_says_why_it_has_no_edit_whoever_may_open_the_package(dms, server, monkeypatch):
