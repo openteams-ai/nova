@@ -304,11 +304,18 @@ def frame() -> tuple[dict, bytes]:
             "Connection-Allowlist": "()"}, page.encode()
 
 
-def around(page: str, prefix: str) -> Download:
+def around(page: str, prefix: str, reaches: list = ()) -> Download:
     """A page of Nova's that shows a sealed frame, with the policy that keeps its frames on Nova's own address. Every page
     that calls ``NovaViewport.show`` is sent through here. A page with a policy is left alone on its way out
-    (``prefix.on_the_way_out``, ``App.not_framed``), so its prefix, and who may frame it, are said here."""
+    (``prefix.on_the_way_out``, ``App.not_framed``), so its prefix, and who may frame it, are said here.
+
+    ``reaches``: the addresses an installed connector declares, where the page shows what it serves: what the page may then
+    load, connect to and frame is Nova's own and these, and nothing else."""
     if tapas.enabled():
         page = prefixmod.into_page(page, prefix)
-    return Download(({"Content-Type": "text/html; charset=utf-8",
-                      "Content-Security-Policy": "frame-src 'self'; frame-ancestors 'self'"}, page.encode()))
+    policy = "frame-src 'self'; frame-ancestors 'self'"
+    if reaches:
+        to = " ".join(reaches)
+        policy = (f"frame-src 'self' {to}; frame-ancestors 'self'; connect-src 'self' {to}; img-src 'self' data: blob: {to}; "
+                  f"media-src 'self' blob: {to}; font-src 'self' data: {to}; form-action 'self' {to}; object-src 'none'")
+    return Download(({"Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": policy}, page.encode()))

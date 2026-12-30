@@ -15,7 +15,8 @@ import urllib.parse
 
 from .. import hooks, markup
 from .. import pack as packmod
-from .. import module_package
+from .. import connectors, module_package
+from ..module_records import CONNECTOR_TYPE
 from .. import export as exportmod
 from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, setup_flow, specifications, visibility
 from .. import screens as screensmod
@@ -207,7 +208,7 @@ class RecordPages:
         R("POST", r"/modules/add", self.post_module_package)
         R("POST", r"/modules/upgrade", self.post_upgrade_waiting)
         R("GET", r"/modules/(?P<mid>[a-z][a-z0-9-]*)", self.page_module)
-        R("POST", r"/modules/(?P<mid>[a-z][a-z0-9-]*)/(?P<verb>upgrade|remove|review-code|approve-removal|withdraw-removal|give-role|drop)", self.post_module_verb)
+        R("POST", r"/modules/(?P<mid>[a-z][a-z0-9-]*)/(?P<verb>upgrade|remove|review-code|approve-removal|withdraw-removal|give-role|drop|settings|approve-settings|withdraw-settings)", self.post_module_verb)
 
     # ------------------------------------------------------------------------------------------ export
     # Each is a small dialog (``data-modal``) listing the formats in plain words; choosing one downloads the file
@@ -4561,7 +4562,7 @@ class RecordPages:
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
         content += belongs
         made_for = self.family_panel(me, ref, skip=listed_here)
-        cards = self._side_panels(me, ref, rt, told) + ([f'<section class="side-block">{made_for}</section>'] if made_for else [])
+        cards = self._side_panels(req, me, ref, rt, told) + ([f'<section class="side-block">{made_for}</section>'] if made_for else [])
         cards = f'<div class="rec-cards">{"".join(cards)}</div>' if cards else ""
         waiting_now = self.waiting_now(me, ref, shown_here)
         # a page framing an office file redraws its cards, tabs and file heads when a save changes the file
@@ -4659,7 +4660,30 @@ class RecordPages:
         return "".join(f'<span class="loz {self.TONE_CLASS.get(str(t.get("tone") or ""), "default")}">'
                        f'{e(str(t.get("text") or ""))}</span> ' for t in tags or [] if isinstance(t, dict) and t.get("text"))
 
-    def _side_panels(self, me, ref: str, rt, rec) -> list[str]:
+    def _connector_shows(self, req, pid: str, got: dict) -> str:
+        """What an installed connector's panel shows from the service it reaches: ``frame`` (``{"src", "title"}``) and ``image``
+        (``{"src", "alt"}``), each only at an address the connector declares (``connectors.sources``, of what is in force).
+        The page's policy is widened by those, and only where one is drawn (``pictured``). Nothing for any other panel, and
+        nothing on a page shown again after a refusal, which has no policy."""
+        c = next((m for m in self.hub.pack.modules if m.id == pid.partition(".")[0] and m.kind == "connector"), None)
+        if c is None or req.get("_again"):
+            return ""
+        allowed = connectors.sources(c, connectors.settings(self.hub.pack, c.id))
+        out = []
+        for key, tag in (("frame", "iframe"), ("image", "img")):
+            x = got.get(key)
+            src = str(x.get("src") or "") if isinstance(x, dict) else ""
+            if connectors.origin_of(src) not in allowed:
+                continue
+            req.setdefault("_reaches", set()).update(allowed)
+            out.append(f'<iframe class="sp-frame" src="{e(src)}" title="{e(str(x.get("title") or got["title"]))}" loading="lazy" '
+                       f'referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" '
+                       f'style="width:100%;height:16rem;border:0"></iframe>' if tag == "iframe" else
+                       f'<img class="sp-image" src="{e(src)}" alt="{e(str(x.get("alt") or ""))}" referrerpolicy="no-referrer" '
+                       f'style="max-width:100%">')
+        return "".join(out)
+
+    def _side_panels(self, req, me, ref: str, rt, rec) -> list[str]:
         """The side panels the organization's modules give a record's page (``PANELS``, nova/pack.py), each a side-block
         section, for a record whose type is the panel's ``of`` or under it. ``show(hub, member, ref, record)`` reads as
         the member may and returns None (no panel) or what it says, all of it plain text that is escaped here::
@@ -4669,6 +4693,7 @@ class RecordPages:
              "rows": [{"ref", "text", "tags", "detail", "link"}], "copy": [{"label", "text"}], "note": text | [text]}
 
         ``page`` names a page of the module's own (``PAGES``): a link to it is drawn for a person who may use it;
+        ``frame`` and ``image`` are a connector's only (``_connector_shows``);
         ``tags`` are lozenges (``tone`` as a state's: waiting, active, attention, done, ended); a row's ``ref`` makes
         its text a link to that record's page, and it is left out for a reader who may not open the record; ``link`` (and each of ``links``) is a page outside Nova, opened in a new tab; ``copy`` is a
         button that puts its text on the clipboard, with the text shown beside it. A panel whose code fails is left
@@ -4714,6 +4739,7 @@ class RecordPages:
                                  f'{e(str(c.get("label") or "Copy"))}</button> <code>{e(str(c["text"]))}</code></p>')
             notes = got.get("note") if isinstance(got.get("note"), list) else [got.get("note")]
             html_ += [f'<p class="muted small sp-note">{e(str(n))}</p>' for n in notes if n]
+            html_.append(self._connector_shows(req, pid, got))
             out.append(f'<section class="side-block side-panel">{"".join(html_)}</section>')
         return out
 
@@ -6288,7 +6314,8 @@ class RecordPages:
         """What a policy owner reads of a module and does with it: what there is to put into force, its review, and its removal. ``recorded``: on
         the page of its record, which is there when nothing else of the module is, and has the removal last (``InstalledPages.module_said``)."""
         from ..hub import NotFound
-        me, hub, among = req["me"], self.hub, ("/modules", "Modules")
+        me, hub, among = req["me"], self.hub, self.installed_among(mid)
+        noun = hub.part_kind(mid)
         st = hub.module_status(mid)
         installed = st["installed"]
         out = [self._upgrade_failed_html()]
@@ -6301,10 +6328,11 @@ class RecordPages:
             look = hub.module_looked_at(mid)
         except FileNotFoundError:
             if not installed and not package and recorded:
-                return Says(f"Module {mid}", "".join(out) + '<p class="muted">There is nothing of it here to install: add its file to have it '
+                return Says(f"{noun.title()} {mid}", "".join(out) + '<p class="muted">There is nothing of it here to install: add its file to have it '
                             'again.</p>', among)
             if not installed and not package:
-                raise NotFound(f"there is no module {mid} in the modules directory, and no package of it waits") from None
+                raise NotFound(f"there is no {noun} {mid} " + ("here" if noun == "connector" else "in the modules directory")
+                               + ", and no package of it waits") from None
         except ValueError as exc:
             if st["running"]:
                 look = hub.module_as_in_force(mid)   # what came with Nova does not read: said below, with what runs
@@ -6321,7 +6349,7 @@ class RecordPages:
             package, drop = None, ""
         if installed:
             out.append(self._left_out_html(hub.shipped_waiting(mid), "Records it ships that could not be written yet"))
-        name = look.organization.get("name", mid) if look is not None else f"Module {mid}"
+        name = look.organization.get("name", mid) if look is not None else f"{noun.title()} {mid}"
         if look is None:   # nothing to say of it but that; an installed one can still be removed
             return Says(name, "".join(out) + (self._module_removal_html(me, mid) if installed and not recorded else ""), among)
         plan = hub.module_plan(mid, look)
@@ -6345,7 +6373,7 @@ class RecordPages:
                 ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back")]
         reviewers = [r for r in plan["reviewed_by"]]
         review = ("Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "." if reviewers else
-                  "Not reviewed yet: a policy owner reviews the module (its code and definitions) before another one "
+                  f"Not reviewed yet: a policy owner reviews the {noun} (its code and definitions) before another one "
                   "puts it into force." + (" As the organization's owner you may do both, with a reason." if hub.may_approve_alone(me, "you reviewed it") else ""))
         have = hub.module_version(mid) if installed else None
         same_version = installed and str(have) == str(plan["version"])
@@ -6373,7 +6401,7 @@ class RecordPages:
             out.append("<p>It builds on " + ", ".join(
                 f"<b>{e(n['module'])}</b> ({e(said[n['state']])})" for n in needs) + ".</p>")
         if installed and not plan["needs_review"]:
-            out.append("<p class='muted'>" + ("The organization runs the copy of this module it keeps: there is nothing to "
+            out.append("<p class='muted'>" + (f"The organization runs the copy of this {noun} it keeps: there is nothing to "
                        "upgrade." if st["running"] else "Its files are the ones put into force, but this server is not "
                        "running its code.") + f"</p>{drop}")
         else:
@@ -6388,7 +6416,7 @@ class RecordPages:
                 if arrives:
                     out.append("<h3>Arrive in force when you install</h3><ul>" + "".join(
                         f"<li>{e(x)}</li>" for x in arrives) + "</ul>")
-                out.append("<p class='muted'>" + ("Nothing waits for approval: another policy owner reviewed the module, and "
+                out.append("<p class='muted'>" + (f"Nothing waits for approval: another policy owner reviewed the {noun}, and "
                            "installing it is signed by you." if [r for r in reviewers if r != me["id"]] else
                            "The review is the approval of all this: once it is installed, nothing of it waits for another.") + (" Records it left when it was removed open again, and "
                            "people who were in its groups are in them again." if again else "") + "</p>")
@@ -6425,6 +6453,8 @@ class RecordPages:
                         label=f"{what} alone, as the organization's owner")
             out.append(f"<div class='filters'>{buttons}{drop}</div>")
         out.append("</div>")
+        if noun == "connector":
+            out.append(self.connector_told(look) + self.connector_settings_html(me, mid, look))
         unheld = hub.module_roles_unheld(mid) if installed else hub.module_roles_unheld(mid, offered=[
             {"id": r["id"], "name": r.get("name")} for r in look.roles])
         if unheld:
@@ -6435,10 +6465,10 @@ class RecordPages:
                     f'class="inline"><input type="hidden" name="role" value="{e(r["id"])}">{self.person_picker("member", people, attrs=f' aria-label="Give {e(r["name"])} to"', blank=None)} '
                     f'<button class="secondary">Give the group</button>'
                     f'</form></li>' for r in unheld)
-                out.append(f"<div class='section'><h2>Groups no one is in</h2><p class='muted'>The module's work is given to "
+                out.append(f"<div class='section'><h2>Groups no one is in</h2><p class='muted'>The {noun}'s work is given to "
                            f"these groups. Giving one may wait for a second policy owner.</p><ul>{rows_}</ul></div>"
                            if people else "")
-            else:
+            elif noun != "connector":   # (a connector's are said above, with what it brings)
                 out.append("<div class='section'><h2>Groups it brings</h2><p class='muted'>No one is in these yet: give them "
                            "from this page once it is installed.</p><ul>" + "".join(
                                f"<li>{e(r['name'])}</li>" for r in unheld) + "</ul></div>")
@@ -6464,10 +6494,11 @@ class RecordPages:
     def _module_removal_html(self, me: dict, mid: str) -> str:
         """The part of an installed module's page that asks for its removal, or settles the ask."""
         hub, asked = self.hub, self.hub.module_removal_request(mid)
+        noun = hub.part_kind(mid)
         if asked:
             mine = asked["by"] == me["id"]
             return (f'<div class="section"><h2>Removal is asked for</h2><p>{self.who(asked["by"])} asked to remove '
-                    f'this module ({e(asked.get("reason") or "no reason given")}). A second policy owner approves it.</p>'
+                    f'this {noun} ({e(asked.get("reason") or "no reason given")}). A second policy owner approves it.</p>'
                     + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
                        f'</form> ')
@@ -6483,17 +6514,19 @@ class RecordPages:
                 f'have them again if it is installed again. A second policy owner approves the removal.</p>'
                 f'<form method="post" action="/modules/{e(mid)}/remove" class="stack"><label>Why *<input name="reason" '
                 f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
-                f'remove the module</button></form></div>')
+                f'remove the {noun}</button></form></div>')
 
     def post_module(self, req):
         f = self.form(req)
-        self._change_installed(req, f, "install_module", f.get("name", ""), self._alone_reason(req, f), str(f.get("digest", "")))
+        name = f.get("name", "")
+        self._change_installed(req, f, "install_module", name, self._alone_reason(req, f), str(f.get("digest", "")),
+                               to=f"/modules/{name}" if self.hub.part_kind(name) == "connector" else "/modules")
 
     def post_upgrade_waiting(self, req):
         f = self.form(req)
         self._change_installed(req, f, "upgrade_all_that_waits", self._alone_reason(req, f), str(f.get("digest", "")))
 
-    def _change_installed(self, req, f, change: str, *args) -> None:
+    def _change_installed(self, req, f, change: str, *args, to: str = "/modules") -> None:
         """A change to what is installed (a method of the hub), asked for on a page. One that changes more records than are changed
         while people work is not made at once: the person is told so, and starts it with everyone locked out."""
         from .server import Rendered
@@ -6504,7 +6537,7 @@ class RecordPages:
                 getattr(self.hub, change)(req["me"], *args)
         except LockOutNeeded as exc:
             raise Rendered(409, self.page_lock_out(req, exc, f)) from None
-        raise self._redirect("/modules")
+        raise self._redirect(to)
 
     def page_lock_out(self, req, exc: LockOutNeeded, f) -> str:
         kept = "".join(f'<input type="hidden" name="{k}" value="{e(str(f[k]))}">' for k in ("name", "digest", "alone") if f.get(k))
@@ -6535,12 +6568,16 @@ class RecordPages:
         and shown, waiting, on the module's own page."""
         from .server import Rendered
         self._module_file_at_a_page(req, "added")
+        sent: dict = {}
         try:
-            got = multipart(req).get("file")
+            sent = multipart(req)
+            got = sent.get("file")
             if not isinstance(got, tuple) or not got[2]:
-                raise Invalid("choose the module file to add")
+                raise Invalid(f"choose the {'connector' if sent.get('from') == 'connectors' else 'module'} file to add")
             added = self.hub.add_module_package(req["me"], got[2])
         except Invalid as exc:
+            if sent.get("from") == "connectors" and self.hub.module_record_type(CONNECTOR_TYPE) is not None:
+                raise Rendered(422, self.page_records({**req, "query": {}}, CONNECTOR_TYPE, refused=exc)) from None
             raise Rendered(422, self.page_modules(req, error=exc)) from None
         raise self._redirect(f"/modules/{added['module']}")
 
@@ -6553,8 +6590,19 @@ class RecordPages:
             self._change_installed(req, f, "upgrade_module", mid, self._alone_reason(req, f), str(f.get("digest", "")))
         if verb == "drop":
             self._module_file_at_a_page(req, "dropped")
+            among = self.installed_among(mid)[0]
             self.hub.drop_module_package(req["me"], mid)
-            raise self._redirect("/modules")
+            raise self._redirect(among)
+        if verb == "settings":
+            f = self.form(req)
+            self.hub.set_connector_settings(req["me"], mid, {k: v for k, v in f.items() if isinstance(v, str)})
+            raise self._redirect(f"/modules/{mid}")
+        if verb == "approve-settings":
+            self.hub.approve_connector_settings(req["me"], mid, self._alone_reason(req, self.form(req)))
+            raise self._redirect(f"/modules/{mid}")
+        if verb == "withdraw-settings":
+            self.hub.withdraw_connector_settings(req["me"], mid)
+            raise self._redirect(f"/modules/{mid}")
         if verb == "give-role":
             form, hub = self.form(req), self.hub
             who = hub.member(form.get("member", ""))
