@@ -241,7 +241,7 @@ KEYS = {
                  "cancel_by", "start", "state", "edge"},
     "trigger": {"event", "when", "schedule", "for_each", "where", "one_open_per", "allow_duplicate",
                 "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says", "offer_by_guard", "start_note"},
-    "start": {"to", "label", "do", "open", "makes"},
+    "start": {"to", "label", "do", "open", "makes", "gates"},
     "work": {"id", "title", "kind", "when", "risk", "skill", "instructions", "context", "context_note",
              "own_record_only",
              "fields", "review_of",
@@ -844,6 +844,11 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         problems.append(f"start: to {start['to']!r} is not one of the workflow's states")
     entry = {"id": START, "label": str(start.get("label") or "Filed"), "from": None, "to": start.get("to"),
              "when": None, "help": "", "do": _automations(start, "start", problems)}
+    if (asks := start.get("gates")) not in (None, []):
+        wrong = gate_shape(asks, "start: gates") if start.get("to") else ["start: gates are asked of a record that enters a state: say which (to)"]
+        problems += wrong
+        if not wrong:
+            entry["gates"] = asks
     if "open" in start:  # the record a person who started it by hand is taken to: one its automations make
         if not any(isinstance(d, dict) and d.get("id") == start["open"] and d.get("action") for d in entry["do"]):
             problems.append("start: open names one of its automations that makes a record (a start automation with "

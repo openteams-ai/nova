@@ -702,8 +702,8 @@ class SetupFlowMixin:
             g = self.gate(x["gate"])
             if g is None:
                 out.append(f"there is no gate {x['gate']!r}")
-            elif g.code:
-                out.append(f"gate {x['gate']}: it is a module's code, and there is no code in Setup's workflow")
+            elif g.code or g.action:
+                out.append(f"gate {x['gate']}: it is code, and there is no code in Setup's workflow")
             elif more := [k for k in x if k != "gate"]:
                 out.append(f"gate {x['gate']}: it has no setting {', '.join(more)}")
             else:

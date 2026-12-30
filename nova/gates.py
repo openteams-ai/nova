@@ -18,9 +18,15 @@ Older definitions say the same in other words, and are read as gates (``of_work`
 ``not_by``, a move's ``only_by``. Its ``check`` is a condition with a message, as an organization's own gate is, and only there.
 
 A gate is about the ``person`` who makes the move or about the ``record``, and names the record types it is for. What it
-asks is a condition (``must``; one about a person says ``me``) or code (``code``: a function of a module's ``GATES``, or
-the core's own). Nova brings a few (``stock``: ``nova/base/gates/``), a module or an overlay brings its own
-(``gates/<id>.json``), and an organization proposes its own as a condition with a message.
+asks is a condition (``must``; one about a person says ``me``), code (``code``: a function of a module's ``GATES``, or
+the core's own) or one of the organization's own actions (``action``, its id). Nova brings a few (``stock``:
+``nova/base/gates/``), a module or an overlay brings its own (``gates/<id>.json``), and an organization proposes its own as a
+condition or an action, with a message.
+
+An action named by a gate only answers: ``{"ok": true}`` or ``{"ok": false, "message": "..."}``. It is run in the sandbox
+(``nova/sandbox.py``) once as a record is moved, never to draw a page or a list, and writes, asks for and starts nothing
+(``unfit``). It is given the record with the fields its ``reads`` names, without those whoever moves the record may not read
+(``left_out`` names them). Whatever goes wrong refuses the move.
 
     {"id": "keeper-only", "title": "The person is the record's keeper", "about": "person", "types": ["Record"],
      "must": "record.keeper == me", "message": "Only its keeper may make this move."}
@@ -34,14 +40,20 @@ list's to say.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import difflib
+import json
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
+from . import actions as actionsmod
 from . import acting, definitions, expr, person_paths, remarks, schema, visibility
 from . import pack as packmod
+from .db import utcnow
+from .fields import coerce
 from .people import MEMBER_TYPE
 from .states import ARRIVE, ways
 from .store import DESC, RUNS_NEWEST
@@ -49,7 +61,7 @@ from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
 NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
-KEYS = {"id", "title", "summary", "about", "types", "settings", "must", "code", "message"}
+KEYS = {"id", "title", "summary", "about", "types", "settings", "must", "code", "action", "message"}
 ABOUT = ("person", "record")
 SETTING_KEYS = {"name", "label", "help", "type", "of", "many", "required", "choices"}
 # what a setting names: a field of the record, a group, earlier work of the workflow, a state, a state of what the record is
@@ -60,6 +72,48 @@ ON_WORK = ("a-person", "not-earlier")   # the gates a piece of work lists: who m
 READS_PEOPLE = ("named-in",)   # Nova's own whose code goes on from the record to whom it names (``people_named``): "reporter.manager"
 MAX_DEPTH = 5   # how deep any and all may nest: more than anyone reads
 STOCK_DIR = Path(__file__).with_name("base") / "gates"
+MAX_SAID = 500   # of an action's words to whoever tries a move
+NOT_MADE = "This check could not be made: "
+# Nova's own that read what a record being made does not have yet (earlier work, its history, signatures, what is under it, leave to edit it)
+NOT_AT_START = ("not-earlier", "been-in", "signed", "may", "only-nova", "under-finished")
+
+_ANSWERED: contextvars.ContextVar[dict | None] = contextvars.ContextVar("gate_answers", default=None)
+_QUIET: contextvars.ContextVar[tuple[bool, bool]] = contextvars.ContextVar("gates_quiet", default=(False, False))   # (not asked, untold)
+
+
+@contextlib.contextmanager
+def once():
+    """One move: an action asked the same thing again inside it is not run again. Also a decorator."""
+    if _ANSWERED.get() is not None:
+        yield
+        return
+    token = _ANSWERED.set({})
+    try:
+        yield
+    finally:
+        _ANSWERED.reset(token)
+
+
+@contextlib.contextmanager
+def quietly(*, not_asked: bool = False):
+    """What is moved here is reported for others to read (an import): an action's own words are not used. ``not_asked``: it is only
+    tried out and undone (a dry run), so no action is run."""
+    token = _QUIET.set((not_asked or _QUIET.get()[0], True))
+    try:
+        yield
+    finally:
+        _QUIET.reset(token)
+
+
+def unfit(a) -> str | None:
+    """Why the action ``a`` cannot be what a gate asks, or None: a gate only answers, and nothing fills an action's parameters."""
+    if a.set or a.create or a.change or a.comment or a.notice:
+        return f"it writes ({a.writes_in_words()}), and a gate only answers"
+    if a.asks or actionsmod.takes_nova(a.code):
+        return "it asks Nova for other things while it runs, and a gate is given only its record"
+    if need := [p["name"] for p in a.params if p.get("required") and p.get("default") is None]:
+        return f"it takes {', '.join(need)}, which nothing gives it on a gate"
+    return None
 
 
 @dataclass
@@ -74,6 +128,7 @@ class Gate:
     must: str | None = None
     code: str | None = None
     source: str = ""
+    action: str | None = None   # the id of one of the organization's own actions
 
 
 _STOCK: dict[str, Gate] | None = None
@@ -113,9 +168,12 @@ def parse(source: str, hub=None) -> Gate:
         problems.append(f"types: the list of record types the gate is for (\"{schema.ROOT}\" for any)")
         types = []
     settings = _settings(doc.get("settings"), problems)
-    must, code = doc.get("must"), doc.get("code")
-    if (must is None) == (code is None):
-        problems.append("must or code: a gate asks a condition (must) or names a module's function (code), one of the two")
+    must, code, action = doc.get("must"), doc.get("code"), doc.get("action")
+    if sum(v is not None for v in (must, code, action)) != 1:
+        problems.append("must, code or action: a gate asks a condition (must), names a module's function (code) or names one of the "
+                        "organization's own actions (action), one of the three")
+    if action is not None and (not isinstance(action, str) or not actionsmod.ID.fullmatch(action)):
+        problems.append("action: the id of one of the organization's own actions")
     if must is not None:
         problems += _must_problems(must, about)
         if settings:
@@ -125,7 +183,8 @@ def parse(source: str, hub=None) -> Gate:
         problems.append("code: the name of a function in a module's GATES")
     g = Gate(id=gid, title=str(doc.get("title") or "").strip(), about=str(about), types=list(types),
              message=str(doc.get("message") or "").strip(), summary=str(doc.get("summary") or "").strip(), settings=settings,
-             must=must if isinstance(must, str) else None, code=code if isinstance(code, str) else None, source=source)
+             must=must if isinstance(must, str) else None, code=code if isinstance(code, str) else None, source=source,
+             action=action if isinstance(action, str) else None)
     if hub is not None and not problems:
         for t in g.types:
             rt = schema.bases().get(t) or hub.record_type(t)
@@ -134,9 +193,11 @@ def parse(source: str, hub=None) -> Gate:
                 problems.append(f"types: there is no record type {t!r}" + (f' (did you mean "{near[0]}"?)' if near else ""))
             else:
                 problems += _reads_problems(hub, g, rt)
-        if g.code and g.code not in (hub.pack.gates if hub.pack else {}):
+        if g.code and g.code not in {**(hub.pack.gates if hub.pack else {}), **(hub.pack.checks if hub.pack else {})}:
             problems.append(f"code: no module here brings {g.code!r} (GATES in its pack.py); an organization's own gate says a "
-                            f"condition (must)")
+                            f"condition (must) or names an action of its own (action)")
+        if g.action:
+            problems += [f"action: {p}" for p in hub.gate_action_problems(g.action, g.types)]
     if problems:
         raise DefinitionError(problems)
     return g
@@ -253,9 +314,14 @@ def together(raw, all_hold: bool = True):
                 yield from together(x[k], k == "all")
 
 
+def entered(shape: dict) -> list[dict]:
+    """Everywhere a workflow lists gates on a way: its start and its ways out."""
+    return [*([shape["start"]] if shape.get("start") else []), *ways(shape)]
+
+
 def named_in(wf) -> set[str]:
-    """The ids of the gates a workflow names, on its ways out and on its work."""
-    return {x["gate"] for e in ways(wf.shape or {}) for x in each(e.get("gates"))} | {x["gate"] for s in wf.steps for x in s.gates}
+    """The ids of the gates a workflow names, on its start, on its ways out and on its work."""
+    return {x["gate"] for e in entered(wf.shape or {}) for x in each(e.get("gates"))} | {x["gate"] for s in wf.steps for x in s.gates}
 
 
 # ------------------------------------------------------------------------------ work's gates, and what says the same in older words
@@ -327,7 +393,7 @@ class GatesMixin:
         """What is wrong with the gates a workflow's edges name: each is in force and is for its record type, its settings
         say what the workflow has, and one about a person is on a way out that a person takes. Each says which edge."""
         shape = wf.shape or {}
-        edges = [e for e in ways(shape) if e.get("gates")]
+        edges = [e for e in entered(shape) if e.get("gates")]
         works = [s for s in wf.steps if s.own_gates]
         if not edges and not works:
             return []
@@ -349,7 +415,8 @@ class GatesMixin:
                     out.append(f"edge {e['id']}: gates: {ONLY_NOVA} leaves the move to nobody, and {person} asks who makes it: the two never "
                                f"hold together")
             for x in each(e["gates"]):
-                where = f"edge {e['id']}: gate {x['gate']}"
+                start = e["from"] is None
+                where = f"{'start' if start else 'edge ' + e['id']}: gate {x['gate']}"
                 g = self.gate(x["gate"])
                 if g is None:
                     near = difflib.get_close_matches(x["gate"], sorted(self.gates_now()), n=1)
@@ -360,8 +427,64 @@ class GatesMixin:
                     continue
                 if g.about == "person" and e["from"] in automated:
                     out.append(f"{where}: it asks about the person who makes the move, and nobody does: Nova takes this way out by itself")
+                if start and g.id in NOT_AT_START:
+                    out.append(f"{where}: it reads what a record being made does not have yet")
+                    continue
+                if start and g.code == "field-value" and x.get("is") == "changed":
+                    out.append(f"{where}: a record being made has changed nothing")
+                if start and g.about == "person" and (wf.makes or wf.new_record or rt.made_by):
+                    out.append(f"{where}: it asks about the person who makes the record, and here Nova makes it")
                 out += [f"{where}: {p}" for p in [*_reads_problems(self, g, rt), *self._setting_problems(g, x, wf, rt, e)]]
         return list(dict.fromkeys(out))
+
+    def after_gate_notes(self, wf) -> list[str]:
+        """For whoever approves a workflow: where what a gate has checked of the record can still be changed, a line for each way in
+        whose state after it lets the record be edited."""
+        rt = self.record_type(wf.record) if wf.record else None
+        if rt is None:
+            return []
+        shape, notes = wf.shape or {}, []
+        labels = {s["id"]: s.get("label") or s["id"] for s in shape.get("states") or []}
+        kept = {(rt.lifecycle or {}).get("path"), (rt.number or {}).get("field")}
+        for e in entered(shape):
+            to = e.get("to")
+            if not to or not editable(rt, to):
+                continue
+            where = f"After “{e['label']}” the record can still be changed in “{labels.get(to, to)}”"
+            for x in each(e.get("gates")):
+                g = self.gate(x["gate"])
+                if g is None or g.about != "record":
+                    continue
+                if g.id in stock():
+                    names = [x[s["name"]] for s in g.settings if s["type"] == "field" and isinstance(x.get(s["name"]), str)]
+                elif g.must:
+                    names = [p.split(".")[1] for p in expr.paths(g.must) if p.startswith("record.")]
+                else:
+                    notes.append(f"{where}, and what “{g.title}” reads isn't known.")
+                    continue
+                fields = [f["label"] for n in dict.fromkeys(names) if (f := rt.field(n.split(".")[0])) and f["path"] not in kept]
+                if fields:
+                    notes.append(f"{where}, so what “{g.title}” checked there can too: {', '.join(fields)}.")
+        return list(dict.fromkeys(notes))
+
+    def gate_action_problems(self, aid: str, types: list[str], a=None) -> list[str]:
+        """Why the action ``aid`` cannot be what a gate for the record types ``types`` asks. ``a``: a version of it not in force yet."""
+        from .hub import NotFound
+        if "." in aid:
+            return [f"{aid} is a module's: a module's gate names a function (code)"]
+        if a is None:
+            try:
+                a = self.action(aid)[0]
+            except NotFound:
+                return [f"there is no action {aid!r} in force: approve it first"]
+        why = unfit(a)
+        others = [t for t in types if not self.is_a(t, a.record)]
+        return ([f"{aid} cannot be a gate: {why}"] if why else []) + \
+            ([f"{aid} works on {a.record}, and the gate is for {', '.join(others)}"] if others else [])
+
+    def gates_asking(self, aid: str) -> list[Gate]:
+        """The gates in force that name the action ``aid``."""
+        return [g for i in self._def_ids("gate") if (g := self._def_get("gate", i)) is not None and g.action == aid]
 
     def _setting_problems(self, g: Gate, x: dict, wf, rt, edge: dict) -> list[str]:
         known = {s["name"]: s for s in g.settings}
@@ -451,17 +574,19 @@ class GatesMixin:
 
     # -------------------------------------------------------------------------------------------- asking them
     def edge_refusal(self, who: dict | None, wf, edge: dict, ref: str, before: dict, after: dict, run: dict | None = None,
-                     given=()) -> Refusal | None:
+                     given=(), *, offer: bool = False, told: bool = True) -> Refusal | None:
         """Why the gates of ``edge``, a way out in the workflow ``wf``, keep the record ``ref`` from taking it now, or None.
         The one place a gate is asked, whoever moves the record and however. ``who``: the member whose act sets the move
         going; None, or Nova's own automation, when nobody's does: a gate about a person then refuses. ``before``: the record
         as it stands, ``after``: with what the move writes. ``given``: the fields a form still asks for: a gate that reads
-        one is not judged before it is answered (what is offered, never the move itself)."""
+        one is not judged before it is answered (what is offered, never the move itself). ``offer``: it is only what a page or a
+        list offers, so no action is run: its gate is asked when the move is made. ``told``: the refusal goes to whoever moves the
+        record and nowhere it is kept, so an action's own words may be in it."""
         if not edge.get("gates"):
             return None
         rt = self.record_type(ref.split("/", 1)[0])
         q = _Asked(self, None if (who or {}).get("kind") in (None, "automation") else who, wf, ref, rt, before, after, run,
-                   frozenset(given), person_paths.People(self))
+                   frozenset(given), person_paths.People(self), offer=offer, told=told, start=edge.get("from", "") is None)
         return self._all_hold(q, edge["gates"])
 
     def gate_holds(self, member: dict, rt, x: dict, rec: dict) -> bool:
@@ -489,6 +614,8 @@ class GatesMixin:
             return Refusal(f"{schema.mid_sentence(g.title)}: nobody is making this move, so that cannot be asked")
         reads = {x.get(s["name"]) for s in g.settings if s["type"] == "field" and not s.get("many")} | \
             {p.split(".")[1] for p in expr.paths(g.must or "true") if p.startswith("record.")}
+        if g.action:   # never to draw a page: what is offered is asked when it is taken
+            return None if q.offer or _QUIET.get()[0] else self._action_says(q, g, x)
         if g.about == "record" and q.given and (reads & q.given or g.code and g.id not in stock()):
             return None
         try:
@@ -500,6 +627,64 @@ class GatesMixin:
         if isinstance(got, Refusal):
             return got if got.words else replace(got, words=g.message.rstrip("."))
         return Refusal(got.strip().rstrip(".") if isinstance(got, str) and got.strip() else g.message.rstrip("."), g.about == "person")
+
+    def _action_says(self, q: _Asked, g: Gate, x: dict) -> Refusal | None:
+        """What the action a gate names answers: None for yes, else the refusal. Whatever goes wrong refuses, and says nothing the
+        code or its error said."""
+        def not_made(why: str) -> Refusal:
+            return Refusal(f"{NOT_MADE}{schema.mid_sentence(g.title)}: {why}")
+        try:
+            a, row = self.action(g.action)
+        except Exception:  # noqa: BLE001 - none in force, or one that cannot be read
+            return not_made("its action isn't running")
+        if unfit(a):
+            return not_made("its action isn't one that only answers")
+        try:
+            given = self._gate_input(q, g, a, x)
+            answered = _ANSWERED.get()
+            key = json.dumps([a.id, row["version"], {k: v for k, v in given.items() if k != "now"}], sort_keys=True, default=str)
+            answer = (answered or {}).get(key)
+            if answer is None:
+                answer = actionsmod.run_sandboxed(a.code, given)["output"]
+                if answered is not None:
+                    answered[key] = answer
+        except actionsmod.ActionRefused as exc:
+            late = any(w in str(exc) for w in ("ran longer than", "CPU or memory"))
+            return not_made("its action ran out of time" if late else "its action failed")
+        except Exception:  # noqa: BLE001 - what fails has not said yes
+            return not_made("its action failed")
+        if set(answer) == {"ok"} and answer["ok"] is True:
+            return None
+        said = answer.get("message")
+        if set(answer) != {"ok", "message"} or answer["ok"] is not False or not isinstance(said, str) or not said.strip():
+            return not_made("its action did not answer yes or no")
+        told = q.told and not _QUIET.get()[1] and (q.who or {}).get("kind") == "person"
+        return Refusal((said.strip()[:MAX_SAID] if told else g.message).rstrip("."), g.about == "person")
+
+    def _gate_input(self, q: _Asked, g: Gate, a, x: dict) -> dict:
+        """All a gate's action is given: the record as the move would write it and as it was (None for one being made), the gate's
+        settings and the day; for a gate about a person, who makes the move. A field whoever moves may not read is in neither
+        record, and ``left_out`` names it. Nobody's own move is read by whoever reads the record: no classed field goes."""
+        reads = [n for n in a.reads if q.rt.field(n)]
+        if q.who is None:
+            classed = {f["name"] for f in visibility.hidden_fields(self, None, q.rt)}
+            left = [n for n in reads if any(f["name"] in classed for f in visibility.fields_at(q.rt, q.rt.field(n)["path"]))]
+        else:
+            sees = visibility.sees(self, q.who, q.rt)
+            shown = [(rec, visibility.redact(self, q.who, rec)) for rec in (q.before, q.after)]
+            left = [n for n in reads if not sees(q.rt.field(n))
+                    or any(list(schema.get(r, q.rt.field(n)["path"])) != list(schema.get(s, q.rt.field(n)["path"])) for r, s in shown)]
+        new = q.ref.endswith("/")   # being made: it has no address yet
+
+        def record(rec: dict) -> dict:
+            out = actionsmod.given_as(self, q.rt, q.ref, rec, [n for n in reads if n not in left])
+            return {**out, "ref": None, "key": None} if new else out
+        given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}),
+                 "gate": {k: v for k, v in x.items() if k != "gate"}, "today": self.engine.now().date().isoformat(), "now": utcnow(),
+                 "record": record(q.after), "before": None if q.start else record(q.before), "left_out": left}
+        if g.about == "person":
+            given["me"] = {"id": q.who["id"], "groups": sorted(self.roles_of(q.who["id"]))}
+        return given
 
     def _gate_to_ask(self, gid: str) -> Gate | None:
         """The gate in force; one retired since, for work that began on a workflow that names it, as it last was."""
@@ -521,6 +706,8 @@ class GatesMixin:
         record = schema.check_context(q.rt, q.before if g.about == "person" else q.after, today)["record"]
         if g.code:
             fn = (self.pack.gates if self.pack else {}).get(g.code)
+            if fn is None and g.code in (self.pack.checks if self.pack else {}):
+                return self._check_says(q, g, x, today)
             if fn is None:
                 raise ValueError(f"{g.code} is not running")
             return fn(record, {k: v for k, v in x.items() if k != "gate"},
@@ -531,6 +718,19 @@ class GatesMixin:
             return True
         gone = q.nobody(dict.fromkeys(p[7:] for p in expr.paths(g.must) if p.startswith("record.")), record)
         return f"{g.message.rstrip('.')} ({gone})" if gone else False
+
+    def _check_says(self, q: _Asked, g: Gate, x: dict, today: str):
+        """A gate that names a record type's check (``CHECKS``): judged of the record as the move would write it (with ``state``, as
+        it was saved in that state), when the check's ``when`` holds."""
+        rec = schema.put(q.after, q.rt.lifecycle["path"], x["state"]) if x.get("state") else q.after
+        ctx = schema.check_context(q.rt, rec, today)
+        if x.get("when") and not expr.holds(x["when"], ctx):
+            return True
+        from .shipped import NOVA
+        problems = self.code_check_problems(q.rt, g.code, ctx["record"], today, before=None if q.start else q.before, member=q.who or NOVA)
+        if not problems:
+            return True
+        return "; ".join(problems) if q.who is not None and q.told else False
 
     def _walking(self, rt, ref: str) -> list[tuple]:
         """The workflows that move the record, each as ``(workflow, run)``: every one with a run about it under way, at the
@@ -544,7 +744,7 @@ class GatesMixin:
         return out if own is None or any(wf.id == own.id for wf, _ in out) else [*out, (own, None)]
 
     def move_gates(self, member: dict | None, rt, ref: str, before: dict, after: dict, run_id: str | None = None,
-                   along: tuple | None = None, given=()) -> Refusal | None:
+                   along: tuple | None = None, given=(), *, offer: bool = False) -> Refusal | None:
         """Why gates keep the record from going from the state it is in to the one ``after`` puts it in, or None. The net under
         every write of a record's state (``update_record``): whatever makes it, a move that has the two ends of a way out of a
         workflow the record follows is that way out, and is asked its gates; where several have them, one that is open lets it
@@ -566,18 +766,37 @@ class GatesMixin:
                 these = [e for e in edges if e["to"] == new and e["from"] == at] or [e for e in edges if e["to"] == new and e["from"] == old]
             if not these or mine and any(was_asked(run, e) for e in these):
                 continue
-            no = [self.edge_refusal(along[1] if along else member, wf, e, ref, before, after, run, given) for e in these]
+            no = [self.edge_refusal(along[1] if along else member, wf, e, ref, before, after, run, given, offer=offer,
+                                    told=run_id is None and along is None) for e in these]
             if None not in no:
                 return next((r for r in no if not r.never), no[0])
         return None
 
     def require_gates(self, member: dict | None, rt, ref: str, before: dict, after: dict, run_id: str | None = None,
-                      along: tuple | None = None) -> None:
+                      along: tuple | None = None, *, offer: bool = False) -> None:
         """Refuse a move its gates keep back (``move_gates``), in words: ``Denied`` when it is not for them, else ``Invalid``."""
         from .hub import Denied, Invalid
-        no = None if getattr(self, "_upgrading", False) else self.move_gates(member, rt, ref, before, after, run_id, along)
+        no = None if getattr(self, "_upgrading", False) else self.move_gates(member, rt, ref, before, after, run_id, along, offer=offer)
         if no is not None:
             raise (Denied if no.never else Invalid)(self.gate_words(rt, schema.first(after, rt.lifecycle["path"]), no))
+
+    def require_start_gates(self, member: dict, rt, rec: dict, run_id: str | None, its_own: bool) -> None:
+        """Refuse a record being made that the gates on the start of its workflow keep out: of the workflow it will follow, and of
+        the run that is making its own record (``its_own``: no other workflow starts on it). A record that is there is never
+        asked."""
+        from .hub import Denied, Invalid
+        follows = self._chosen_workflow(rt, rec)
+        flows = {follows: None} if follows else {}
+        run = self.db.runs.get(run_id) if run_id else None
+        if run is not None and (its_own or not run.get("record")):
+            flows[run["workflow_id"]] = run["version"]
+        ref = f"{rt.id}/{rec.get('id') or ''}"
+        for wid, version in flows.items():
+            wf = self.workflow_at(self._active_workflow(wid, version), ref)
+            start = (wf.shape or {}).get("start") if wf is not None and wf.record and rt.is_a(wf.record) else None
+            no = self.edge_refusal(member, wf, start, ref, rec, rec, told=run_id is None) if start and start.get("gates") else None
+            if no is not None:
+                raise (Denied if no.never else Invalid)(f"to make {schema.with_article(schema.mid_sentence(rt.label))}: {no.words}")
 
     def gate_words(self, rt, to, no: Refusal) -> str:
         return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(to))}: {no.words}")
@@ -593,6 +812,54 @@ def _asked_for(s: dict) -> str:
     return {"field": "a field of the record", "group": "a group", "work": "earlier work, by its id", "state": "a state",
             "state_above": "a state of what the record is under", "value": "a value", "number": "a whole number",
             "choice": "one of " + ", ".join(map(str, s.get("choices") or [])), "yes": "true or false"}[s["type"]]
+
+
+def editable(rt, state: str) -> bool:
+    """Whether people change a record of the type that is in ``state``."""
+    return not schema.sealed(rt, state) and state not in ((rt.lifecycle or {}).get("locked") or [])
+
+
+# ------------------------------------------------------------------------------------------------ a type's checks, as gates
+def _outside_text(condition: str, pattern: str, new: str) -> str:
+    """``condition`` with ``pattern`` replaced where it is not inside a text."""
+    return re.sub(rf"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|{pattern}""", lambda m: m.group(1) or new, condition)
+
+
+def gates_of_checks(rt, wf) -> tuple[dict[str, dict], dict[str, list[dict]]]:
+    """A record type's ``check`` as gates for the workflow ``wf`` about it: ``({gate id: its definition}, {"start" or edge id: the
+    gates to list there})``, on the start and on every way out of a state in which the record can be edited, so that what the check
+    refused is still refused at the move. A check reading the record's state is also judged of the record as it was saved in the
+    state it leaves (and every check that names code is, for what it reads is not known). Writes nothing."""
+    if not rt.checks or not rt.lifecycle:
+        return {}, {}
+    path, field_ = rt.lifecycle["path"], rt.lifecycle.get("field") or rt.lifecycle["path"]
+    reads_state = rf"record\.(?:{re.escape(field_)}|{re.escape(path)})(?![\w.])"
+    made: dict[str, dict] = {}
+    listed: dict[str, list[dict]] = {}
+    shape = wf.shape or {}
+    for e in entered(shape):
+        start = e.get("from") is None
+        if not start and not editable(rt, e["from"]):
+            continue
+        for n, c in enumerate(rt.checks, 1):
+            gid = f"{rt.id.lower()}"[:36] + f"-check-{n}"
+            message = c.get("message") or f"the {schema.mid_sentence(rt.label)} has to pass its check"
+            base = {"id": gid, "title": message.rstrip("."), "about": "record", "types": [rt.id], "message": message}
+            was = None if start else e["from"]
+            if c.get("code"):
+                made[gid] = {**base, "code": c["code"], "settings": [{"name": "when", "type": "value"}, {"name": "state", "type": "value"}]}
+                x = {"gate": gid, **({"when": c["when"]} if c.get("when") else {})}
+                listed.setdefault(e["id"], []).extend([x, *([{**x, "state": was}] if was else [])])
+                continue
+            must = f"not ({c['when']}) or ({c['must']})" if c.get("when") else c["must"]
+            must = _outside_text(must, r"(?<![\w.])today\b", "run.today")
+            made[gid] = {**base, "must": must}
+            listed.setdefault(e["id"], []).append({"gate": gid})
+            if was and (then := _outside_text(must, reads_state, f"'{was}'")) != must:
+                other = f"{gid}-was-{list(rt.states()).index(was) if was in rt.states() else len(made)}"
+                made[other] = {**base, "id": other, "must": then}
+                listed[e["id"]].append({"gate": other})
+    return made, listed
 
 
 # ------------------------------------------------------------------------------------------------ Nova's own, further
@@ -705,6 +972,9 @@ class _Asked:
     given: frozenset       # the fields the move's own form still asks for: nothing is said of them before they are answered
     people: person_paths.People
     wrote: frozenset | None = None   # who wrote what is moved, where no run says it: a definition (``nova/setup_flow.py``)
+    offer: bool = False    # only what a page offers: no action is run
+    told: bool = True      # the refusal goes to whoever moves it, and is kept nowhere
+    start: bool = False    # the record is being made: ``before`` is what it is made with
 
     def named(self, names: list[str]) -> list[str] | None:
         """The fields in words, for a reader who may see them all; else None. Nobody's own move is read by anyone: it names no

@@ -101,7 +101,7 @@ class PullBackMixin:
             return None
         why = None
         try:
-            self._check_taken_back(member, rt, ref, rec, sent)
+            self._check_taken_back(member, rt, ref, rec, sent, offer=True)
         except HubError as exc:
             why = "; ".join(getattr(exc, "problems", None) or []) or str(exc)
         return {"from": sent["here"], "to": sent["from"], "to_label": self._stop_label(rt, sent["wf"], sent["from"]), "why": why}
@@ -118,7 +118,7 @@ class PullBackMixin:
     def _stop_label(rt, wf, state: str) -> str:
         return rt.state_label(state) if state in rt.states() else next((s.get("label") for s in wf.shape["states"] if s["id"] == state), None) or state
 
-    def _check_taken_back(self, member: dict, rt, ref: str, rec: dict, sent: dict) -> dict:
+    def _check_taken_back(self, member: dict, rt, ref: str, rec: dict, sent: dict, *, offer: bool = False) -> dict:
         """The record as it would be, taken back; refused in words once somebody else has acted on it, or where a rule keeps it as it is."""
         from .hub import Denied, Invalid
         self.refuse_deleted(rec)
@@ -135,7 +135,7 @@ class PullBackMixin:
         after = schema.put(dict(rec), rt.lifecycle["path"], self._status_at(rt, sent["wf"], sent["from"]))
         self._check_package_lock(rt, rec, after, member, None)
         self._check_period(rt, rec, after)
-        self.require_gates(member, rt, ref, rec, after)   # a way out with these two ends that is not for them is not for them this way either
+        self.require_gates(member, rt, ref, rec, after, offer=offer)   # a way out with these two ends that is not for them is not for them this way either
         self._check_record(rt, after, rec, member)
         return after
 

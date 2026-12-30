@@ -140,7 +140,7 @@ class MovesMixin:
             return why
         # a way out of its workflow with the same two ends: its gates are this move's too
         if any(wf is not None and gates.named_in(wf) for wf in (self._own_workflow(rt), opened[1] if opened else None)):
-            no = self.move_gates(actor, rt, ref, self.records.read(*ref.split("/", 1)), rec, given=t["asks"])
+            no = self.move_gates(actor, rt, ref, self.records.read(*ref.split("/", 1)), rec, given=t["asks"], offer=True)
             if no is not None:
                 return no.words if bare else self.gate_words(rt, to, no)
         hidden, kept = visibility.hidden_keys(self, actor, rt.id, write=True), self.move_kept(actor, rt, ref, t)

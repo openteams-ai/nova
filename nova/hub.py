@@ -10663,6 +10663,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return bool(row) and row.get("workflow_id") == rt.made_by["workflow"]
         return member.get("kind") == "automation"
 
+    @gates.once()
     def create_record(self, member: dict, rtype: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
@@ -10739,6 +10740,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_people_named(member, rt, data, None, run_id)
         self._check_record(rt, {"resourceType": rtype, **data}, member=member)
         named = self._check_files_named(member, data, None)
+        if not as_it_was and not getattr(self, "_upgrading", False):   # the start of its workflow, before anything is written
+            self.require_start_gates(member, rt, {"resourceType": rtype, **data}, run_id, not start_workflow)
         private = self._limit_as_made(member, rt, limit) if limit is not None else None
         with self.db:  # the clash check and the write are one step: two people booking one time are never both told yes
             born = schema.first(data, lc["path"]) if lc else None
@@ -11137,6 +11140,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.veto(exc)
         raise exc
 
+    @gates.once()
     def update_record(self, member: dict, ref: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, _signature: int | None = None,
                       expected_version: str | None = None, comment: str | None = None,
@@ -14279,9 +14283,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         try:
             actionsmod.too_long(source)
             wfmod.no_comments(source)
-            return actionsmod.check_definition(self, source)
+            a = actionsmod.check_definition(self, source)
         except wfmod.DefinitionError as exc:
             raise Invalid("the action has problems", exc.problems) from None
+        if broken := self._gate_use_problems(a):
+            raise Invalid("the action has problems", broken)
+        return a
+
+    def _gate_use_problems(self, a) -> list[str]:
+        """Why this version of an action cannot replace the one gates in force name: a gate only answers."""
+        return [f"the gate {g.title!r} asks it: {p}" for g in self.gates_asking(a.id) for p in self.gate_action_problems(a.id, g.types, a)]
 
     def propose_action(self, actor: dict, source: str, note: str = "") -> dict:
         """Code is written by a person: only an active person proposes an action, never an agent. A different policy
@@ -14302,6 +14313,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             a = actionsmod.check_definition(self, row["source"])
         except wfmod.DefinitionError as exc:
             raise Invalid("the action no longer validates", exc.problems) from None
+        if broken := self._gate_use_problems(a):
+            raise Invalid("approving this action would break gates the organization has", broken)
         said, extra = self._signs("action", row, a, meaning)
         held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
         with self._definitions_change():
@@ -14384,7 +14397,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def agent_impact_of(self, old: wfmod.Workflow | None, new: wfmod.Workflow) -> list[str]:
         """What ``new`` (a parsed workflow, stored or not) changes about what agents may do from ``old`` (the one in
         force, or None): ``agent_impact`` is this over stored versions."""
-        notes = []
+        notes = self.after_gate_notes(new)
         old_steps = {s.id: s for s in old.steps} if old else {}
         for s in new.steps:
             o = old_steps.get(s.id)

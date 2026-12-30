@@ -4206,7 +4206,7 @@ class Engine:
             to = to if exits and all(t["by"] == "workflow" for t in exits) else None
         if to and to != st:
             there = schema.put(rec, lc["path"], to)
-            if stranded_only and (self._yet_to_begin(rt, rec, ref) or hub.move_gates(None, rt, ref, rec, there)):
+            if stranded_only and (self._yet_to_begin(rt, rec, ref) or hub.move_gates(None, rt, ref, rec, there, offer=True)):
                 return   # not left behind; or nobody is there to be told: it stays where it is
             hub.update_record(actor, ref, there, cause=cause, run_id=run["id"], _along=(None, who))
 
@@ -5827,7 +5827,7 @@ class Engine:
             hub, ref = self.hub, run["record"]
             rec = hub.records.read(*ref.split("/", 1)) or {}
             for who in takers:
-                no = hub.edge_refusal(who, wf, edge, ref, rec, self._there(ref, rec, edge), run)
+                no = hub.edge_refusal(who, wf, edge, ref, rec, self._there(ref, rec, edge), run, told=False)
                 if no is not None:
                     raise self._kept_in(who, edge, no)
         gates.mark_asked(run, edge)
@@ -5910,7 +5910,7 @@ class Engine:
             t = rt.transition(rt.state_of(rec), e["to"]) if rt.lifecycle and step.state and e["to"] in rt.states() else None
             on = self.screen_asked(run, step, e["id"] if step.outcomes else "")
             given = [f["name"] for f in rt.fields] if kept else [*((t or {}).get("asks") or []), *(on[2] if on else [])]
-            no = self.hub.edge_refusal(member, wf, e, ref, rec, self._there(ref, rec, e), run, given)
+            no = self.hub.edge_refusal(member, wf, e, ref, rec, self._there(ref, rec, e), run, given, offer=True)
             if no is not None:
                 out[e["id"] if step.outcomes else ""] = no
         return out
@@ -7736,6 +7736,7 @@ class Engine:
             raise Invalid(f"this step needs the {schema.mid_sentence(rt.label) if rt else 'record'} to have: {'; '.join(missing)}", missing)
 
     @_as_reader
+    @gates.once()
     def complete(self, member: dict, item_id: str, output: dict, *, assign: dict | None = None,
                  assign_required: bool = False, cause: int | None = None, version: str | None = None, at: str | None = None) -> dict:
         """Finish a task with its fields. ``at``: the step it was answered at (``step_mark``); the work moved on since, nothing is
@@ -7949,6 +7950,7 @@ class Engine:
         return now
 
     @_as_reader
+    @gates.once()
     def decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
                assign: dict | None = None, assign_required: bool = False, record: dict | None = None, version: str | None = None,
                at: str | None = None) -> dict:

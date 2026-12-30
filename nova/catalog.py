@@ -3597,6 +3597,8 @@ class CatalogMixin:
         elif kind == "workflow":   # what follows it already goes on as it is; a space would still start new records on it
             users += self._given_notes(did)
         users += [(wf.title, f"/workflows/{wf.id}") for wf in self.workflows_using(kind, did)]
+        if kind == "action":
+            users += [(f"the gate {g.title}", f"/define/gates/{g.id}") for g in self.gates_asking(did)]
         if kind == "type":
             table, col = self.KINDS[kind]
             under = sorted(r[col] for r in self.db[table].find({"status": "active"})

@@ -55,7 +55,7 @@ import io
 import json
 import re
 
-from . import decimals, remarks, schema
+from . import decimals, gates, remarks, schema
 from .export import LIMITS_LINES
 from .hub import Conflict, Denied, HubError, Invalid, MoveAsks, NotFound, _unique_value
 from .records import fold
@@ -684,6 +684,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
         return report
 
     try:
-        return hub.db.atomic(body)
+        with gates.quietly(not_asked=dry_run):   # a dry run is a preview: it runs no action; what it reports is kept
+            return hub.db.atomic(body)
     except _Undone as done:
         return done.report
