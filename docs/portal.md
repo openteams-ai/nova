@@ -139,9 +139,12 @@ taken in, and they are told only that it came.
 
 **What they send about a limited record starts with the same limit.** A paper they send, and whatever the work that a form of theirs starts makes,
 is limited as their own record is; and a paper also as each limited record of theirs whose checklist still asks for something, for
-it may be meant for that one, though the list is not shown here any more. Of several limits, only who is on every one of them sees it, and where
-that is nobody the organization's owner puts somebody on it (**Limits nobody can open**, in Setup under Audit). Whoever may limit the paper
-lifts that where it was about something else.
+it may be meant for that one, though the list is not shown here any more. Of several limits, only who is on every one of them sees it. Whoever may
+limit the paper lifts that where it was about something else.
+
+Where nobody who can sign in is on every one of them, nobody may open what came in. The organization's owner and the policy owners get a notice that
+something did, and when, and not what it is, from whom or about what. The owner puts one person on it (**Limits nobody can open**, in Setup under
+Audit), who has to be on any limit further up as well. For what comes in next, whoever is on those limits puts one person on all of them.
 
 What the organization sends *them* about a limited record is held in the outbox ([Workflows](workflows.md#messagesend-to-someone-outside-the-organization)).
 

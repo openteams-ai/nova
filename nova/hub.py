@@ -5614,7 +5614,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _role_name(self, rid: str) -> str:
         return self.role(rid)["name"] if self._role_known(rid) else rid
 
-    def _tell_approvers(self, actor: dict, cause: int, exclude: set, title: str, summary: str, href: str,
+    def _tell_approvers(self, actor: dict, cause: int | None, exclude: set, title: str, summary: str, href: str,
                         waits: str = "", to: list[dict] | None = None) -> list[str]:
         """A notice, on their work, to each active policy owner (or of the members ``to``) who may approve what is waiting: never the one who
         asked (``actor``) nor anyone in ``exclude`` (the member it is for, others who asked, reviewers). ``waits``

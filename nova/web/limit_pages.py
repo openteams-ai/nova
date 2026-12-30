@@ -15,7 +15,7 @@ from .. import permission_lines, portal, schema, specifications
 from ..access_edit import EVERYONE
 from ..authz import IMPLIED
 from ..hub import Conflict, Denied, Invalid, NotFound, _and
-from ..limits import CHANGE, KINDS, OWN_FIELDS, SEE, Limit, Told
+from ..limits import CHANGE, KINDS, NOVA, OWN_FIELDS, SEE, Limit, Told
 from ..permissions import LIST
 from .assets import ICONS
 
@@ -462,8 +462,9 @@ class LimitPages:
                                         blank="Choose one person", required=True)
             cards.append(
                 f'<section class="card stack limit-stuck" aria-labelledby="stuck-{n}"><h2 id="stuck-{n}">{e(schema.sentence(what))}</h2>'
-                f'<p>Only {self.limit_who(x.limit, links=True)} may {can} it, and nobody there can sign in any more'
-                + (f": {e(_and(list(x.was)))}" if x.limit.groups and x.was else "") + ".</p>"
+                + (f'<p>Only {self.limit_who(x.limit, links=True)} may {can} it, and nobody there can sign in any more'
+                   + (f": {e(_and(list(x.was)))}" if x.limit.groups and x.was else "") + ".</p>" if x.limit.people or x.limit.groups else
+                   '<p>Nobody is on its limit' + (": it came in about records that no one person may open all of" if x.limit.by == NOVA["id"] else "") + ".</p>") +
                 f'<p class="muted limit-by">Set by {e(self.member_name(x.limit.by))}, {self._at(x.limit.at)}</p>{err}'
                 f'<form method="post" action="/settings/limits" class="stack"><input type="hidden" name="ref" value="{e(x.limit.on)}">'
                 f'<input type="hidden" name="kind" value="{x.limit.kind}">'

@@ -328,7 +328,8 @@ CORE_CONTRACT = "1.272"  # 1.1: a decimal field (exact text) and a table field (
 #        spreadsheet, ``note`` in JSON and in the manifest, a note in a document. It goes by who asks and never by what is asked for. An import leaves that row out. A module that hands out a file of records says the same line in it.
 # 1.267: a message to somebody outside the organization about a limited record is held (#764): ``message.send`` is done, and the message has the status ``held`` in the outbox until a person who may open that
 #        record sends it, once no limit holds, or drops it (``dropped``). A connector is given none of either, and a claim of one answers that there is no such message. Whatever hands a message out asks
-#        ``Hub.hold_limited(rows)`` for those that may go. ``Hub.create_record`` takes ``sent_about``, the records that somebody outside sent something about: it starts with their limits.
+#        ``Hub.hold_limited(rows)`` for those that may go. ``Hub.create_record`` takes ``sent_about``, the records that somebody outside sent something about: it starts with their limits,
+#        and where nobody who can sign in is on all of them, the organization's owner and the policy owners get a notice that something came in, and when.
 # 1.271: a skill or a ready-made prompt of a module, a connector or an overlay may be a Markdown file (``skills/<id>.md``, ``prompts/<id>.md``, #770, ``nova/text_files.py``): a few settings, ``name: value``,
 #        between two lines of ---, and its text under them. It is read as the JSON it stands for, and JSON files are read as before. An upgrade proposes the text of a definition that the
 #        organization changed only when the version changed that text.

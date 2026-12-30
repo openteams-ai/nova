@@ -11,6 +11,8 @@ from conftest import M
 from nova import limits
 from nova.hub import Invalid, NotFound
 from nova.portal import Portal, Shown, shows
+from nova.web.server import App
+from test_limits_everywhere import asked
 from test_portal_asks_and_consent import PACK
 from test_portal_uploads_and_checklists import (NUMBER, PDF, api, browser_signs_in, certificates, portal_app, sailor, school,  # noqa: F401
                                                 signed_in, with_portal)
@@ -384,3 +386,81 @@ def test_a_record_made_under_the_one_a_form_s_work_is_about_starts_with_it_too(s
     make = lambda who: school.engine.make_child_record(   # noqa: E731
         {**run, "started_by": who}, {"type": "Enrolment", "data": {"season": "2027", "status": "open"}}, school.member("ruth"))["reference"]
     assert on(school, make(p.member["id"])) == (["ruth"], []) and on(school, make("gus")) is None
+
+
+# ------------------------------------------------------------------ what came in that nobody may open
+def told(h, who: str) -> list[dict]:
+    """The notices somebody has of it."""
+    return list(h.db.items.find({"kind": "notice", "assignee": who, "title": "Something came in through the portal that nobody may open"}))
+
+
+def test_the_policy_owners_are_told_once_that_something_came_in_that_nobody_may_open(school, frozen_clock):  # noqa: F811
+    """When it came and what to do; nothing of the paper, of who sent it, or of the records it was sent about."""
+    h = school
+    h.authz.write([("organization:main", "policy_owner", "member:nell")])
+    p, ref, _ = signed_in(h)
+    asks = [enrolled(h, ref, "2031"), enrolled(h, ref, "2032")]
+    limit(h, asks[0], ["ruth"])
+    limit(h, asks[1], ["gus"])
+    p.upload(ref, "certificates", [("waiver.pdf", PDF), ("badge.pdf", PDF + b"2")], noticed=True)
+    papers = [f"Certificate/{i}" for i in certificates(h, ref)]
+    assert len(papers) == 2 and not any(h.may(m, "view", x) for m in h.members("person") for x in papers)
+    for who, where in (("ruth", "/settings/limits"), ("nell", "/team/ruth")):
+        (one,) = told(h, who)
+        assert "It came in at 2026-12-08 13:00." in one["output"]["summary"] and "“Limits nobody can open”" in one["output"]["summary"]
+        assert one["output"]["where"] == where and one["cause"] is None
+        all_of_it = json.dumps([one, h.db.runs.get(one["run_id"]), h.db.events.find_one({"action": "approval.owners_told"})], default=str)
+        for x in (ref, *asks, *papers):
+            assert x not in all_of_it and x.partition("/")[2] not in all_of_it and h.key_of(x) not in all_of_it
+        assert not [w for w in ("waiver", "badge", "Hatfield", NUMBER, "2031", "2032", "Certificate", "Enrolment") if w in all_of_it]
+    assert told(h, "gus") == []
+
+
+def test_nobody_is_told_where_somebody_may_open_what_came_in(school):  # noqa: F811
+    p, ref, _ = signed_in(school)
+    for season, people in (("2027", ["ruth", "gus"]), ("2028", ["gus", "nell"])):
+        limit(school, enrolled(school, ref, season), people)
+    sends(school, p, ref)
+    assert told(school, "ruth") == []
+
+
+@pytest.mark.usefixtures("at_a_page")
+def test_the_owner_puts_somebody_on_it_who_may_open_it_then(school):  # noqa: F811
+    """Also where one of the limits is that of what it is kept in: its own names nobody then, so that the owner finds it on their page."""
+    p, ref, _ = signed_in(school)
+    limit(school, ref, ["ruth"], ["sail-online"])
+    limit(school, enrolled(school, ref), ["gus"])
+    one, _ = sends(school, p, ref)
+    ruth = school.member("ruth")
+    assert on(school, one) == ([], []) and len(told(school, "ruth")) == 1 and [x.limit.on for x in school.stuck_limits(ruth)] == [one]
+    page = asked(App(school, dev=True), "ruth", "/settings/limits")[1]
+    assert "Nobody is on its limit: it came in about records that no one person may open all of." in page
+    assert school.key_of(one) in page and "waiver" not in page and "Hatfield" not in page
+    school.open_limit(ruth, one, limits.SEE, "ruth", "A paper came in")
+    assert school.may(ruth, "view", one) and not school.may(school.member("gus"), "view", one) and school.stuck_limits(ruth) == []
+
+
+def test_they_are_told_also_where_the_only_limit_is_that_of_what_it_is_kept_in(school):  # noqa: F811
+    p, ref, _ = signed_in(school)
+    limit(school, ref, ["nell"], ["sail-online"])
+    school.db.members.set("nell", {"status": "disabled"})
+    one, _ = sends(school, p, ref)
+    (it,) = told(school, "ruth")
+    assert on(school, one) is None and it["output"]["where"] == "/team"
+    assert "Whoever is on one of these limits changes who is on it." in it["output"]["summary"] and "Limits nobody can open" not in it["output"]["summary"]
+
+
+def test_a_record_whose_own_fields_say_who_may_see_it_is_for_who_is_on_both(school):  # noqa: F811
+    from nova.engine import act_record_create
+    boat = {"id": "Outing", "label": "Outing", "plural": "Outings", "scheme": "sailors", "title": "{name}", "members": {"field": "people", "restricted": "private"},
+            "field": [{"name": "name", "required": True}, {"name": "people", "label": "People", "type": "member", "list": True}, {"name": "private", "type": "boolean"}]}
+    in_force(school, boat)
+    p, ref, _ = signed_in(school)
+    asked_for = enrolled(school, ref)
+    limit(school, asked_for, ["ruth", "nell"])
+    run = {"id": None, "record": asked_for, "subject": ref, "started_by": p.member["id"], "ctx": {}}
+    made = act_record_create(school.engine, run, type("Step", (), {"id": "make"})(), {"type": "Outing", "data": {
+        "name": "Round the bay", "people": ["ruth", "gus"], "private": True}}, school.member("ruth"))["reference"]
+    assert on(school, made) == (["ruth"], [])
+    school.update_record(school.member("ruth"), made, {"name": "Round the islands"})   # a write that says nothing of who is in it
+    assert on(school, made) == (["ruth"], [])

@@ -35,7 +35,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from . import acting, schema
+from . import acting, clock, schema
 from .records import stamped
 from .setup_space import SETUP_TYPE, kept_in
 
@@ -511,11 +511,12 @@ class LimitsMixin:
             self.track.append(actor, "limit.lifted", ref, cause=cause, data={"kind": kind, "people": [], "groups": [], "was": _who(now), "why": _why(why)})
 
     def write_limit(self, actor: dict, ref: str, kind: str, people, groups, why: str = "", *, cause: int | None = None, opened: Iterable[str] = (),
-                    back: bool = True) -> Limit:
+                    back: bool = True, stays: bool = False) -> Limit:
         """Write a limit on ``ref`` with its marks and its event, and ask nobody: for :meth:`set_limit`, which has, and for what decides by
         itself who may (what a record's own fields say, a space that is made limited). Never on what :meth:`never_limited`
         names, whoever asks. ``opened``: those of the people whom the organization's owner put on it (:meth:`open_limit`). ``back``: the open work of
-        whoever is kept out goes back to its group; False where the caller gives it to somebody itself (``nova/seed_owner.py``)."""
+        whoever is kept out goes back to its group; False where the caller gives it to somebody itself (``nova/seed_owner.py``). ``stays``: also where the record's own fields say
+        who may see it, until they say something else (:meth:`_as_fields_say`)."""
         from .hub import Invalid, NotFound
         assert kind in KINDS, kind
         if self.never_limited(self.record_type_for_reading(ref.partition("/")[0])):
@@ -526,7 +527,8 @@ class LimitsMixin:
             if row is None:
                 raise NotFound(f"there is no {ref}")
             was = (row.get("limits") or {}).get(kind)
-            now = {"people": people, "groups": groups, "by": actor["id"], "at": stamped(), "why": _why(why), **({"opened": list(opened)} if opened else {})}
+            now = {"people": people, "groups": groups, "by": actor["id"], "at": stamped(), "why": _why(why), **({"opened": list(opened)} if opened else {}),
+                   **({"until": said(self, row["data"])} if stays and self.fields_say_who(ref) else {})}
             lost = self._ids_on(was) - self._ids_on(now) if was else None   # (None: anybody who was let in till now)
             _first_one(self)
             self.db.records.update({"_id": ref}, {"$set": {f"limits.{kind}": now}})
@@ -542,15 +544,35 @@ class LimitsMixin:
     def limit_as(self, ref: str, of: Iterable[str], *, cause: int | None = None) -> None:
         """What somebody outside sends about records that are limited starts with the same limit (``nova/portal.py``): Nova writes on ``ref`` each
         limit on seeing that holds for one of ``of`` and does not hold for it by where it is kept. Of one limit it takes the people and the
-        groups; of several, the people who are on every one of them, who may be none."""
-        over = missing(self, holding(self, *of), on=ref)
-        if not over:
+        groups; of several, or where it has a limit already, the people who are on every one of them. Where that is nobody who can sign in, its own
+        limit names nobody, and the policy owners are told that something came in (:meth:`_tell_nobody_opens`)."""
+        held = holding(self, ref)
+        each, there = ([r["limits"][SEE] for r in self.db.records.get_many(sorted(on)) if r] for on in (missing(self, holding(self, *of), on=ref), held))
+        if not each and not there:
             return
+        both = set.intersection(*map(self._can_sign_in, [*each, *there]))
         with self.db:
-            of_each = [r["limits"][SEE] for r in self.db.records.get_many(sorted(over)) if r]
-            people, groups = (of_each[0]["people"], of_each[0]["groups"]) if len(of_each) == 1 else \
-                (sorted(set.intersection(*map(self._can_sign_in, of_each))), [])
-            self.write_limit(NOVA, ref, SEE, people, groups, "It was sent about a record that has this limit.", cause=cause)
+            if each:
+                same = len(each) == 1 and ref not in held and (both or not there)
+                people, groups = (each[0]["people"], each[0]["groups"]) if same else (sorted(both), [])
+                self.write_limit(NOVA, ref, SEE, people, groups, "It was sent about a record that has this limit.", cause=cause, stays=True)
+            if not both:
+                self._tell_nobody_opens(own=bool(each))
+
+    def _tell_nobody_opens(self, own: bool) -> None:
+        """The organization's owner and each policy owner get a notice, one for all that comes in at one time, that something came in through the portal
+        that nobody may open: when, and what to do. Not what it is, from whom, or about what: they may not open that either. ``own``: whether the
+        limit on it is one that the owner can put somebody on (:meth:`stuck_limits`), and not only those of what it is kept in."""
+        owners = self.organization_owners()
+        do = ("The organization's owner puts one person on its limit, under “Limits nobody can open” in Setup, under Audit." if own else
+              "Whoever is on one of these limits changes who is on it.")
+        summary = (f"It came in at {clock.shown(stamped(), self.engine.zone())}. What it was sent about is limited, and nobody who can sign in is on every "
+                   f"limit that holds for it. {do} For what comes in next, one person has to be on all of these limits.")
+        others = [m for m in self.policy_owners() if m["id"] not in {o["id"] for o in owners}]
+        told = {i["assignee"] for i in self.db.items.find({"kind": "notice", "assignee": {"$in": [m["id"] for m in (*owners, *others)]}, "output.summary": summary},
+                                                          fields=["assignee"])}
+        for to, where in ((owners, "/settings/limits" if own else "/team"), (others, f"/team/{owners[0]['id']}" if owners else "/team")):
+            self._tell_approvers(NOVA, None, told, "Something came in through the portal that nobody may open", summary, where, to=to)   # (no cause: it would name the record)
 
     def limited_as_made(self, rt) -> bool:
         """Whether a record of the type may be limited as it is made: a space, which holds nothing yet that somebody could be kept from."""
