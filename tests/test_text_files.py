@@ -156,10 +156,11 @@ def test_a_readme_is_no_skill_and_a_skill_in_two_formats_is_refused(tmp_path):
         definitions.files(d)
 
 
-def test_a_file_that_does_not_read_says_which_it_is(tmp_path):
+@pytest.mark.parametrize("text", ["Just the words.\n", "Read this first.\n" + BRIEF])
+def test_a_file_that_does_not_read_says_which_it_is(tmp_path, text):
     (tmp_path / "skills").mkdir()
     p = tmp_path / "skills" / "brief.md"
-    p.write_text("Just the words.\n")
+    p.write_text(text)
     with pytest.raises(ValueError, match=r"^skills/brief\.md: not written as Nova reads it: the first line is ---"):
         remarks.read(p)
 

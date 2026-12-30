@@ -116,7 +116,7 @@ def test_a_skill_that_says_more_than_markdown_can_stays_json(yard):  # noqa: F81
     # a change that makes it plain: both sides are compared in one form
     go("POST", "/define/skills/propose", {"source": json.dumps({k: v for k, v in PICTURE.items() if k != "reading"}), "note": "plain", "did": "berth-photo"})
     diff = html.unescape(re.sub(r"<[^>]+>", "", go("GET", "/define/skills/berth-photo")[1]))
-    assert '-  "reading": {' in diff
+    assert '-  "reading": {' in diff and '-  "id"' not in diff
 
 
 def test_only_a_skill_in_force_is_a_file(yard):  # noqa: F811
