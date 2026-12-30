@@ -56,7 +56,7 @@ class AddHere:
         rt, f = kinds[0]
         said = f"Add {schema.a_an(self._lower(rt.label))}" if len(kinds) == 1 else "Add a record"
         hidden = {**{rt.field(n)["path"]: v for n, v in given.items()}, **({"_in": place} if place else {}), "_back": back}
-        pick = ('<select name="_kind" aria-label="Type">'
+        pick = ('<select name="_kind" aria-label="Type" data-plain>'
                 + "".join(f'<option value="{e(k.id)}">{e(k.label)}</option>' for k, _ in kinds) + "</select>") if len(kinds) > 1 else ""
         name = f["path"] if len({x["path"] for _, x in kinds}) == 1 else "_title"   # (types that keep their titles apart: read by the type picked)
         return (f'<form method="post" action="/records/{e(rt.id)}/add" class="aip" data-aip="{e(self._box_key(rt, given, place, where))}">'

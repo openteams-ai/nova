@@ -89,6 +89,7 @@ IN_PLACE_JS = r"""
     const again = res && new DOMParser().parseFromString(text, "text/html").querySelector("form.ip-form");
     if (again) {   // refused: the server's form again, with why and what was typed
       mine.box.replaceChildren(document.adoptNode(again));
+      window.PH.wire(mine.box);
       mine.refused = true; mine.stale = mine.stale || res.status === 409;
       toControl(mine.box);
     } else if (res) {   // it may not be changed any more
@@ -135,6 +136,7 @@ IN_PLACE_JS = r"""
     a.hidden = true; a.after(box);
     if (row) row.setAttribute("draggable", "false");   // text in it is selected, not the row dragged
     now = { a, box, row, base: typed(form), refused: false, stale: false, busy: false };
+    window.PH.wire(box);
     toControl(box);
   }
   document.addEventListener("click", (ev) => {

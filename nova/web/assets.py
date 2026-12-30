@@ -658,6 +658,7 @@ fieldset.bk-pick .filters{align-items:flex-end}fieldset.bk-pick select{max-width
 fieldset.grid{display:block;border:0;margin:12px 0 0;padding:0;min-width:0}
 fieldset.grid>legend{padding:0;margin:0 0 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}
 fieldset.grid td{padding:2px 4px}fieldset.grid input,fieldset.grid select{width:100%;min-width:6em;margin:0}
+fieldset.grid .picker{min-width:11em;margin:0}
 fieldset.grid input[type=checkbox]{width:auto;min-width:0;margin:0 4px}
 fieldset.grid td.grid-label{padding:2px 12px 2px 4px;vertical-align:middle;white-space:normal;max-width:36em}
 fieldset.grid td.grid-label:first-child{white-space:nowrap}
@@ -1868,6 +1869,8 @@ const MD = (() => {
 // its own (``pickBox``): ``own(q)`` its rows for the words (none typed: all of them), shown at once as they are typed, the first
 // chosen; ``from(q)`` the address that finds more for them (null: nothing more is asked), ``found(records)`` their rows, put after its
 // own, and ``label`` what the list is called. Its list may be opened with nothing typed (``look``) and be given other rows (``show``).
+// ``now()``: the target it opens on (a row may say ``now``: it is what is chosen; and ``off``: it cannot be taken, and is only read).
+// ``over``: the element its list is put after, drawn over the page where there is room, so no table's cell or dialog cuts it off.
 // The rows are in this order: the one the words name exactly (its key), the titles that start with the words, the
 // titles that have them elsewhere, then the rest (found by key or number, or by words in the body), each in the
 // order they were found.
@@ -1878,16 +1881,36 @@ function linkPicker(input, type, listId, words, done, opts) {
   const id = "link-menu-" + (++linkN);
   const menu = el("ul", { class: "live-menu at-menu link-menu", role: "listbox", id, "aria-label": opts.label || "Pages and records", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
-  input.after(menu, say);
-  if (getComputedStyle(input.parentNode).position === "static") input.parentNode.style.position = "relative";
+  if (opts.over) {
+    opts.over.after(menu, say); menu.classList.add("over"); if (menu.showPopover) menu.popover = "manual";
+    menu.addEventListener("mousedown", (ev) => ev.preventDefault());   // its scroll bar does not take the focus from the box
+  }
+  else { input.after(menu, say); if (getComputedStyle(input.parentNode).position === "static") input.parentNode.style.position = "relative"; }
   let on = false, idx = -1, rows = [], asked = 0, timer = 0, running = null;
+  function place() {   // under the box, or over it where there is more room; never wider than the window
+    const at = input.getBoundingClientRect(), view = window.visualViewport, top = view ? view.offsetTop : 0;
+    const below = (view ? top + view.height : innerHeight) - at.bottom - 10, above = at.top - top - 10, up = below < 220 && above > below;
+    const wide = Math.min(Math.max(at.width, 260), innerWidth - 16);
+    menu.style.cssText = `width:${wide}px;left:${Math.max(8, Math.min(at.left, innerWidth - wide - 8))}px;max-height:${Math.max(96, Math.min(320, up ? above : below))}px;`
+      + (up ? `top:auto;bottom:${innerHeight - at.top + 2}px` : `top:${at.bottom + 2}px;bottom:auto`);
+  }
+  const follow = (ev) => { if (!input.isConnected) over(false); else if (ev.target !== menu) place(); };   // the page moved under it
+  function over(yes) {
+    if (!opts.over) return;
+    const how = yes ? "addEventListener" : "removeEventListener";
+    document[how]("scroll", follow, true); window[how]("resize", follow);
+    if (window.visualViewport) window.visualViewport[how]("resize", follow);
+    if (menu.popover) { if (yes) menu.showPopover(); else if (menu.matches(":popover-open")) menu.hidePopover(); }
+  }
   function close() {
+    if (!menu.hidden) over(false);
     if (opts.own) { asked++; clearTimeout(timer); timer = 0; }  // an answer still on its way does not open it again
     menu.hidden = true; idx = -1; rows = []; input.removeAttribute("aria-activedescendant"); if (!opts.plain) input.setAttribute("aria-expanded", "false");
   }
   function show(list, note) {  // the rows of a box with a list of its own: the row the keys are on stays so as more are found
-    const was = rows[idx] && rows[idx].target;
-    rows = list; idx = rows.length ? Math.max(0, rows.findIndex((r) => r.target === was)) : -1;
+    const was = rows[idx] ? rows[idx].target : opts.now && menu.hidden ? opts.now() : undefined;
+    rows = list; idx = rows.findIndex((r) => r.target === was);
+    if (idx < 0) idx = rows.length ? Math.max(0, rows.findIndex((r) => !r.off)) : -1;
     draw(note || (rows.length ? "" : "Nothing found."));
   }
   const pages = (q) => {
@@ -1919,11 +1942,12 @@ function linkPicker(input, type, listId, words, done, opts) {
     idx = opts.first ? 0 : -1; draw();
   }
   function draw(note) {
-    menu.replaceChildren(...rows.map((r, i) => el("li", { role: "option", id: id + "-" + i,
-      "aria-selected": i === idx ? "true" : "false", onmousedown: (ev) => { ev.preventDefault(); idx = i; pick(); } },
+    menu.replaceChildren(...rows.map((r, i) => el("li", { role: "option", id: id + "-" + i, class: [r.off ? "off" : "", r.now ? "now" : ""].join(" ").trim() || null,
+      "aria-disabled": r.off ? "true" : null, "aria-selected": i === idx ? "true" : "false", onmousedown: (ev) => { ev.preventDefault(); idx = i; pick(); } },
       el("b", {}, r.words), r.about ? el("small", { class: "muted at-why" }, r.about) : "")),
       ...(note ? [el("li", { role: "option", "aria-disabled": "true", "aria-selected": "false", class: "off", onmousedown: (ev) => ev.preventDefault() }, note)] : []));
-    if (opts.own && menu.hidden) {  // it opens where there is room for it, and stays there while it is open
+    if (opts.over) { if (menu.hidden) { menu.hidden = false; over(true); } place(); }
+    else if (opts.own && menu.hidden) {  // it opens where there is room for it, and stays there while it is open
       const at = input.getBoundingClientRect(), below = innerHeight - at.bottom;
       opts.up = below < 280 && at.top > below;
     }
@@ -1931,17 +1955,24 @@ function linkPicker(input, type, listId, words, done, opts) {
     const at = menu.children[idx];  // a list longer than its box is scrolled to the row the keys are on
     if (at && at.offsetTop < menu.scrollTop) menu.scrollTop = at.offsetTop;
     else if (at && at.offsetTop + at.offsetHeight > menu.scrollTop + menu.clientHeight) menu.scrollTop = at.offsetTop + at.offsetHeight - menu.clientHeight;
-    if (opts.up) { menu.style.top = "auto"; menu.style.bottom = (input.parentNode.clientHeight - input.offsetTop + 2) + "px"; }
-    else { menu.style.top = (input.offsetTop + input.offsetHeight + 2) + "px"; menu.style.bottom = ""; }
-    menu.style.left = input.offsetLeft + "px";
+    if (!opts.over) {
+      if (opts.up) { menu.style.top = "auto"; menu.style.bottom = (input.parentNode.clientHeight - input.offsetTop + 2) + "px"; }
+      else { menu.style.top = (input.offsetTop + input.offsetHeight + 2) + "px"; menu.style.bottom = ""; }
+      menu.style.left = input.offsetLeft + "px";
+    }
     if (!opts.plain) input.setAttribute("aria-expanded", "true");
     if (idx >= 0) input.setAttribute("aria-activedescendant", id + "-" + idx); else input.removeAttribute("aria-activedescendant");
+    if (opts.over) {   // how many there are, once: the row the keys are on is read by itself (aria-activedescendant)
+      const n = note || rows.length + (rows.length === 1 ? " choice" : " choices");
+      if (say.textContent !== n) say.textContent = n;
+      return;
+    }
     say.textContent = idx >= 0 ? rows[idx].words + (rows[idx].about ? ", " + rows[idx].about : "") : note ? note
       : rows.length + (rows.length === 1 ? " page or record" : " pages and records") + ": the arrow keys go through them.";
   }
   function pick() {
     const r = rows[idx];
-    if (!r) return;
+    if (!r || r.off) return;
     close();
     if (opts.take) { opts.take(r); return; }
     input.value = r.target;
@@ -1953,6 +1984,7 @@ function linkPicker(input, type, listId, words, done, opts) {
   input.setAttribute("aria-controls", id);
   const run = () => { timer = 0; const p = look(); running = p; p.then(() => { if (running === p) running = null; }); return p; };
   input.addEventListener("input", () => {
+    if (opts.over) { rows = []; idx = -1; }   // other words: the best of them, not the row the keys were on
     if (opts.own && on) { asked++; const q = input.value.trim(); show(opts.own(q), opts.from(q) ? "Searching…" : ""); }
     clearTimeout(timer); timer = setTimeout(run, 150);
   });
@@ -1973,7 +2005,7 @@ function linkPicker(input, type, listId, words, done, opts) {
     ev.preventDefault(); ev.stopImmediatePropagation();
   }, true);
   return { open(yes) { on = yes; asked++; clearTimeout(timer); timer = 0; running = null; close(); },  // the box asks for a page or record only while yes
-    look: run, show, get shown() { return !menu.hidden; } };
+    look: run, show, shut: close, get shown() { return !menu.hidden; } };
 }
 
 // ---- choosing from a long list (skills, what a step or an agent reads): a box that searches as words are typed, a dropdown of
@@ -1985,6 +2017,12 @@ function linkPicker(input, type, listId, words, done, opts) {
 // chosen, ``[{value, words, note}]``; ``add(way)`` and ``drop(value)`` change it (for a box that holds one, ``add`` puts it in the
 // place of the other).
 let pickN = 0;
+const plain = (s) => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();   // Helene finds Hélène
+function among(things, q) {   // the things the words find: those whose title starts with them, then those that have them elsewhere
+  const low = plain(q), all = low.split(/\s+/).filter(Boolean), starts = (x) => low && plain(x.title).startsWith(low);
+  const got = things.filter((x) => { const t = plain(x.title + " " + (x.find || "")); return all.every((w) => t.includes(w)); });
+  return got.filter(starts).concat(got.filter((x) => !starts(x)));
+}
 function pickBox(o) {
   const id = "pick-" + (++pickN), helpId = o.help ? id + "-help" : null;
   const input = el("input", { type: "text", id, autocomplete: "off", spellcheck: "false", "aria-describedby": helpId });
@@ -1994,11 +2032,7 @@ function pickBox(o) {
     o.help ? el("small", { class: "help", id: helpId }, o.help) : null, said);
   const row = (x) => ({ target: x.reach[0].value, words: x.title, about: x.about || "", ways: x.reach });
   const free = (list) => { const on = new Set(o.chosen().map((c) => c.value)); return list.filter((x) => !x.reach.some((w) => on.has(w.value))); };
-  const own = (q) => {
-    const low = q.toLowerCase(), all = low.split(/\s+/).filter(Boolean), starts = (x) => low && x.title.toLowerCase().startsWith(low);
-    const got = free(o.options()).filter((x) => { const t = (x.title + " " + (x.find || "")).toLowerCase(); return all.every((w) => t.includes(w)); });
-    return got.filter(starts).concat(got.filter((x) => !starts(x))).map(row);
-  };
+  const own = (q) => among(free(o.options()), q).map(row);
   const picker = linkPicker(input, "", "", {}, null, { label: o.label, own, found: (list) => free(list).map(row),
     from: (q) => (o.url && q.length >= 2 ? o.url + "?q=" + encodeURIComponent(q) : null),
     take: (r) => {
@@ -2065,6 +2099,114 @@ function pickLists(root) {
         changed();
       } }));
   });
+}
+
+// The same over any drop-down of a form with more choices than MANY, and over a control that says so (data-picker: ``picker`` in picker.py):
+// a box in its place that says what is chosen. A click, Down or Up opens the list, and typing searches it: each choice by its name, the
+// line on what it is (data-line) under it; one that cannot be taken says why (data-off). Enter takes the row, Escape closes the list and
+// leaves what was chosen. The control stays under the box, unseen: it is what the form posts and what the page's other scripts set,
+// disable, fill and hear, and without this script the form is what it was. A text box ([data-find]: the address that finds more) keeps
+// what is typed and not picked, for the server to find. Of several (multiple, data-several) each chosen is a chip under the box.
+const MANY = PICKER_MANY;
+function pickers(root) {
+  root.querySelectorAll("form select[name], [data-picker]").forEach((from) => {
+    if (from.dataset.picked || "plain" in from.dataset || from.closest("fieldset[disabled]")) return;
+    if ("picker" in from.dataset || [...from.options].filter((x) => x.value).length > MANY) pickerFor(from);
+  });
+}
+function pickerFor(from) {
+  from.dataset.picked = "1";
+  const list = from.tagName === "SELECT", several = list ? from.multiple : "several" in from.dataset;
+  const given = list ? from : document.getElementById(from.getAttribute("list") || ""), label = from.labels && from.labels[0];
+  const words = label ? label.cloneNode(true) : null, found = {};   // found: what the address gave, by value
+  if (words) words.querySelectorAll("select, input, textarea, button, datalist, small, [aria-hidden=true]").forEach((x) => x.remove());
+  const called = from.getAttribute("aria-label") || (words ? words.textContent.replace(/\s+/g, " ").trim() : "");
+  const id = "picker-" + (++pickN), was = (k) => from.getAttribute(k);
+  const input = el("input", { type: "text", id, autocomplete: "off", spellcheck: "false", "aria-label": called, "aria-describedby": was("aria-describedby"),
+    "aria-invalid": was("aria-invalid") });
+  const box = el("span", { class: "picker" });
+  from.before(box);
+  box.append(input, from);
+  from.removeAttribute("aria-invalid"); from.removeAttribute("list");
+  from.tabIndex = -1; from.setAttribute("aria-hidden", "true");
+  from.addEventListener("focus", () => input.focus());
+  if (label && label.htmlFor) label.htmlFor = id;
+  const chips = several ? el("ul", { class: "pick-chips", "aria-label": "Chosen: " + called }) : null;
+  const said = el("p", { class: "visually-hidden", role: "status" });
+  (label && label.contains(from) ? label : box).after(...(chips ? [chips] : []), said);
+  let asked = false, need = false;   // asked: words are being typed; need: something has to be chosen
+  const things = () => [...(given ? given.options : [])].filter((x) => x.value && !x.hidden && !x.parentNode.hidden).map((x) => {
+    const off = x.dataset.off || "", text = x.text.trim() || x.value, under = x.parentNode.label || "";
+    const title = off && text.endsWith(" (" + off + ")") ? text.slice(0, -off.length - 3) : text, about = off || x.dataset.line || under;
+    return { value: x.value, title, about, find: about + " " + under, off: x.disabled };
+  });
+  const held = () => (!several ? [from.value] : list ? [...from.selectedOptions].map((x) => x.value) : from.value.split(/[,\s]+/)).filter(Boolean);
+  const nameOf = (v) => (things().find((x) => x.value === v) || {}).title || found[v] || v;
+  const blank = () => (list && !several ? [...from.options].find((x) => !x.value) : null);
+  const row = (x) => ({ target: x.value, words: x.title, about: x.about, off: x.off, now: !several && held().includes(x.value) });
+  const free = (all) => { const on = several ? held() : []; return all.filter((x) => !on.includes(x.value)); };
+  function draw() {
+    if (from.required) { need = true; from.required = false; }   // the browser asks for it at the box, which is seen
+    const now = held(), none = blank();
+    if (from.disabled) need = false;
+    input.disabled = from.disabled;
+    input.required = need && !(several && now.length);
+    input.value = input.defaultValue = !several && now.length ? nameOf(now[0]) : "";
+    input.placeholder = (none && none.text.trim()) || was("placeholder") || (several ? "Search to add one" : "Search");
+    asked = false;
+    if (!chips) return;
+    chips.replaceChildren(...now.map((v) => el("li", { class: "chip on" }, el("span", {}, nameOf(v)),
+      el("button", { type: "button", class: "subtle", "aria-label": "Take off " + nameOf(v), title: "Take off", disabled: from.disabled, onclick: () => drop(v) }, "×"))));
+    chips.hidden = !now.length;
+  }
+  function changed(to) {   // as if the person had changed the control itself
+    if (list && several) [...from.options].forEach((x) => { x.selected = to.includes(x.value); });
+    else from.value = to.join(", ");
+    from.dispatchEvent(new Event("input", { bubbles: true }));
+    from.dispatchEvent(new Event("change", { bubbles: true }));
+    draw();
+  }
+  const add = (v) => changed(several ? held().concat(v) : [v]);
+  function drop(v) { changed(held().filter((x) => x !== v)); input.focus(); said.textContent = nameOf(v) + ": taken off."; }
+  const picker = linkPicker(input, "", "", {}, null, { label: called, over: label && label.contains(from) ? label : box,
+    query: () => (asked ? input.value.trim() : ""), now: () => (asked ? undefined : from.value),
+    own: (q) => {
+      const none = !q && !need && blank(), all = among(free(things()), q).map(row);
+      return none ? [{ target: "", words: none.text.trim() || "None", now: !from.value }, ...all] : all;
+    },
+    from: (q) => { const url = from.dataset.find; return url && q.length >= 2 ? url + (url.includes("?") ? "&" : "?") + "q=" + encodeURIComponent(q) : null; },
+    found: (all) => {
+      const mine = new Set(things().map((x) => x.value));
+      return free(all.filter((r) => !mine.has(r.target)).map((r) => ({ value: r.target, title: r.words, about: r.about }))).map(row);
+    },
+    take: (r) => { found[r.target] = r.words; if (several) add(r.target); else changed(r.target ? [r.target] : []); said.textContent = r.words + ": chosen."; } });
+  picker.open(true);
+  const look = () => { if (!picker.shown && !input.disabled) { if (!asked) input.select(); picker.look(); } };
+  input.addEventListener("input", () => { asked = true; }, true);
+  ["input", "change"].forEach((k) => input.addEventListener(k, (ev) => ev.stopPropagation()));   // a search is no change to the form
+  input.addEventListener("click", look);
+  input.addEventListener("keydown", (ev) => {   // (the list's own keys, while it is open, do not come here)
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); look(); }
+    else if (ev.key === "Enter" && (picker.shown || !input.closest(".ip-open"))) { ev.preventDefault(); ev.stopPropagation(); look(); }   // it never sends the form (a value changed in a list is saved with it, once the list is shut)
+    else if (ev.key === "Escape" && asked) { ev.preventDefault(); ev.stopPropagation(); draw(); }
+    else if (ev.key === "Backspace" && several && !input.value && held().length) { ev.preventDefault(); drop(held().pop()); }
+  });
+  input.addEventListener("blur", () => {   // words left in the box: a name in full is that thing, none takes away what may be, others stay only where the server looks for them
+    picker.shut();
+    if (!asked) return;
+    const t = input.value.trim(), same = things().filter((x) => !x.off && plain(x.title) === plain(t));
+    if (t && same.length === 1) { if (!held().includes(same[0].value)) add(same[0].value); else draw(); }
+    else if (t && !list) add(t);
+    else if (!t && !several && held().length && (list ? blank() && !need : true)) changed([]);
+    else draw();
+  });
+  // what the page's scripts do to the control shows in the box
+  const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(from), "value");
+  Object.defineProperty(from, "value", { configurable: true, get() { return own.get.call(from); }, set(v) { own.set.call(from, v); if (!asked) draw(); } });
+  from.addEventListener("change", () => draw());
+  if (from.form) from.form.addEventListener("reset", () => setTimeout(draw, 0));
+  new MutationObserver(() => { if (!asked) draw(); }).observe(from, { attributes: true, attributeFilter: ["disabled", "required"], childList: true });
+  draw();
 }
 
 // A link to a page or record put in at the caret. It is given to the browser without ``contenteditable="false"``:
@@ -3974,6 +4116,7 @@ function grids(root) {
       row.querySelectorAll("[name]").forEach((c) => { c.name = c.name.replace(at, "$1" + n); });
       out(row);
       body.append(row);
+      pickers(row);
       say();
       const cell = row.querySelector("input:not([type=hidden]), select, textarea");
       if (cell) cell.focus();
@@ -4098,6 +4241,7 @@ function formModal() {
     slotPickers(body);
     pickLists(body);
     grids(body);
+    pickers(body);
     body.querySelectorAll("[data-modal-close]").forEach((a) => a.addEventListener("click", (ev) => { ev.preventDefault(); close(); }));
     body.querySelectorAll("[data-modal-keep]").forEach((b) => b.addEventListener("click", (ev) => { ev.preventDefault(); tryClose(); }));
     if (back) body.querySelectorAll("form[method=post]").forEach((f) => {  // opened from a board: back to it after
@@ -5167,6 +5311,7 @@ function wire(root) {
   slotPickers(root);
   pickLists(root);
   grids(root);
+  pickers(root);
   graphs(root);
   codeEditors(root);
   // a workflow's page and its proposed versions: the graph read only, each part opening its details
@@ -6852,6 +6997,17 @@ ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
 .pick-chips .chip button{flex:none;width:28px;height:28px;min-height:0;padding:0;color:inherit;font-size:16px;line-height:1}
 .pick-in{position:relative}.pick-in .live-menu{width:100%;max-width:none}.pick-in>input{padding-right:28px}
 .pick-in::after{content:"\25BE";position:absolute;right:10px;top:6px;line-height:20px;color:var(--subtle);pointer-events:none}
+/* a form's drop-down as a box that searches (pickers): the control itself lies under the box, and the list is over the page */
+.picker{display:block;position:relative;min-width:0;margin-top:4px}
+.picker>input[type=text]{margin:0;padding-right:28px;text-overflow:ellipsis}
+.picker>[data-picked]{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;margin:0;opacity:0;pointer-events:none}
+.picker::after{content:"\25BE";content:"\25BE" / "";position:absolute;right:10px;top:50%;line-height:20px;margin-top:-10px;color:var(--subtle);pointer-events:none}
+.picker+.pick-chips,label+.pick-chips{margin-top:4px}
+.live-menu.over{position:fixed;inset:auto;margin:0;border:0;max-width:none;overflow:auto;box-sizing:border-box;color:var(--fg);font-size:14px;line-height:20px;font-weight:400;text-align:left;white-space:normal;z-index:60}
+.live-menu.over li{padding-right:32px;position:relative;overflow-wrap:anywhere}.live-menu.over b{font-weight:500}
+.live-menu.over li.now::after{content:"\2713";content:"\2713" / "chosen";position:absolute;right:12px;top:6px}
+.live-menu.over li.off{opacity:1;color:var(--subtlest)}.live-menu.over li[aria-selected=true] .at-why{color:inherit}
+@media (max-width:640px){.live-menu.over li{padding-top:10px;padding-bottom:10px}.live-menu.over li.now::after{top:10px}.picker>input[type=text]{min-height:44px;font-size:16px}}
 .live-menu li{padding:6px 12px;cursor:pointer}.live-menu li[aria-selected=true]{background:var(--selected-bg);color:var(--selected-fg)}
 .diff+form.card{margin-top:16px}
 .diff-text{white-space:pre-wrap;font-size:14px;line-height:22px;padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
@@ -8811,8 +8967,9 @@ WORK_CSS = """
 CSS = CSS + WORK_CSS
 
 # first in the script: what the page says about the app's prefix (``prefix.py``), or addresses as they are
+from .picker import MANY  # noqa: E402
 from .prefix import JS_SHIM  # noqa: E402
-JS = JS_SHIM + JS
+JS = JS_SHIM + JS.replace("PICKER_MANY", str(MANY))
 
 # the outline of spaces (``outline.py``)
 from .outline_assets import OUTLINE_CSS, OUTLINE_JS  # noqa: E402
