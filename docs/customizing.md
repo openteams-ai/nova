@@ -868,6 +868,10 @@ On the track, where the whole organization is audited, a policy owner who is kep
 by whom, and nothing else of it: not which record, nor what was done. They count as many events as any other policy owner, and the chain of
 events and its signatures check for them with the same answer. Once the limit lets them in, or is lifted, the track says it all again.
 
+**Nobody outside the organization is told of it.** The portal shows it to nobody, and a message to a client or an outside party that is about it is
+held in the outbox, for whoever may open the record to send once the limit is off, or to drop ([Workflows](workflows.md#messagesend-to-someone-outside-the-organization)).
+What a client sends about it starts with the same limit ([Portal](portal.md#records-that-are-limited-to-some-people)).
+
 **In files and exports it isn't there either.** The address of its file, typed by hand, answers as that of a file that never was: to open it, to
 see it in the editor, in an earlier version or attached to another record. An export has no row, no name and no count for it, not even for a
 policy owner who is kept out; an export by somebody who is on the limit has it, and a copy of the whole organization (`nova seed save`, a backup) is
