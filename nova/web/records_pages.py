@@ -944,7 +944,9 @@ class RecordPages:
         if fixed and not (rows and cols):
             return ""
 
-        lists = {c["name"]: self.choices_of(c) for c in cols if c["type"] == "choice"}   # (the same in every row)
+        # (the same in every row; a type's preview offers no record, and a workflow or a screen is one)
+        lists = {c["name"]: [] if preview and c.get("choices_from") in ("kept-workflows", "kept-screens") else self.choices_of(c)
+                 for c in cols if c["type"] == "choice"}
 
         def cell(c, i, row):
             n = f"{name}.{i}.{c['name']}"

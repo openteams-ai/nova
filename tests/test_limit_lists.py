@@ -33,6 +33,15 @@ def row(page: str, name: str) -> list[str]:
     raise AssertionError(f"no row {name}")
 
 
+def may_do(page: str, name: str) -> dict[str, str]:
+    """Who a specification's page says may do each thing with ``name``: the line that names it, alone or among others."""
+    for found in re.findall(r'<li class="spec-may">.*?</dl></li>', page, re.S):
+        words = lambda x: " ".join(re.sub(r"<[^>]+>", " ", x).split())   # noqa: E731
+        if name in words(re.search(r"<h3>(.*?)</h3>", found, re.S).group(1)).split(", "):
+            return {words(k): words(v.partition('<span class="spec-mark"')[0]) for k, v in re.findall(r"<div><dt>(.*?)</dt><dd>(.*?)</dd></div>", found, re.S)}
+    raise AssertionError(f"no line {name}")
+
+
 def limits_it(h, who: str, r: str) -> bool:
     return bool(h.may(M(h, who), "limit", r))
 
@@ -47,11 +56,11 @@ def test_the_page_says_who_may_limit_each_type_and_a_line_says_it_in_a_list(two)
     h = two[0]
     spec = draft(h)
     page = _get(h, "rana", f"/records/{spec}")
-    assert row(page, "Type of record")[1:8] == ["View", "Create", "Edit", "Move", "Comment", "Delete", "Limit"]
-    assert row(page, "Space")[7] == BY_EDIT and row(page, "Quote")[7] == "nobody"
+    assert list(may_do(page, "Quote")) == list(may_do(page, "Space")) == ["View", "Create", "Edit", "Move", "Comment", "Delete", "Limit"]
+    assert may_do(page, "Space")["Limit"] == BY_EDIT and may_do(page, "Quote")["Limit"] == "nobody"
     give(h, spec, "Quote", view=DESK, create=DESK, edit=DESK, limit=DESK)
     assert says(h, spec)[line_of(h, spec, "Quote")]["limit"] == DESK
-    assert row(_get(h, "rana", f"/records/{spec}"), "Quote")[7] == h.group_name(DESK[0])
+    assert may_do(_get(h, "rana", f"/records/{spec}"), "Quote")["Limit"] == h.group_name(DESK[0])
     shop = space(h, "The shop", approve(h, spec))
     here, there = quote(h, "jo", shop, "In the shop"), quote(h, "sam", two[1], "In the yard")
     assert limits_it(h, "jo", here) and not limits_it(h, "rana", here) and not limits_it(h, "sam", there)
@@ -71,7 +80,7 @@ def test_whoever_may_edit_a_space_limits_it_until_its_line_says_otherwise(two): 
     assert post(h, "rana", at(spec), n=str(n), types=said["types"], comment_by_view="1", limit_by_edit="1", **asked)[0] == 303
     assert says(h, spec)[n]["limit"] == "edit"
     assert post(h, "rana", at(spec), n=str(n), types=said["types"], comment_by_view="1", **asked)[0] == 303   # the box, not ticked: nobody
-    assert says(h, spec)[n]["limit"] == [] and row(_get(h, "rana", f"/records/{spec}"), "Space")[7] == "nobody"
+    assert says(h, spec)[n]["limit"] == [] and may_do(_get(h, "rana", f"/records/{spec}"), "Space")["Limit"] == "nobody"
     shop = space(h, "The shop", approve(h, spec))
     assert h.may(M(h, "rana"), "edit", shop) and not limits_it(h, "rana", shop) and limits_it(h, "rana", two[1])
 
@@ -81,11 +90,11 @@ def test_a_line_that_says_nothing_of_limits_goes_on_saying_nothing(two):  # noqa
     spec = draft(h)
     give(h, spec, "Space", view=["everyone"], create=CONTROL, edit=CONTROL)
     n = line_of(h, spec, "Space")
-    assert "limit" not in says(h, spec)[n] and row(_get(h, "rana", f"/records/{spec}"), "Space")[7] == BY_EDIT
+    assert "limit" not in says(h, spec)[n] and may_do(_get(h, "rana", f"/records/{spec}"), "Space")["Limit"] == BY_EDIT
     both = {"types": ["Quote", "Space"], "view": ["everyone"], "edit": CONTROL, "comment_by_view": "1"}
     assert post(h, "rana", at(spec), n="", **both)[0] == 303
     n = line_of(h, spec, "Space")
-    assert row(_get(h, "rana", f"/records/{spec}"), "Quote")[7] == f"{BY_EDIT}, of a space"
+    assert may_do(_get(h, "rana", f"/records/{spec}"), "Quote")["Limit"] == f"{BY_EDIT}, of a space"
     assert post(h, "rana", at(spec), n=str(n), **both)[0] == 303   # saved as its form showed it
     assert "limit" not in says(h, spec)[n]
     shop = space(h, "The shop", approve(h, spec))
@@ -137,7 +146,7 @@ def test_the_limit_list_starts_empty_is_proposed_on_the_access_tab_and_counts_on
     h.approve_policy(M(h, "amara"), "access", waits["key"], waits["version"])
     assert limits_it(h, "sam", there) and not limits_it(h, "rana", there) and not limits_it(h, "billing-agent", there)
     assert says(h, lines.STANDARD)[line_of(h, lines.STANDARD, "Quote")]["limit"] == BILLING
-    assert row(_get(h, "rana", f"/records/{lines.STANDARD}"), "Quote")[7] == h.group_name(BILLING[0])
+    assert may_do(_get(h, "rana", f"/records/{lines.STANDARD}"), "Quote")["Limit"] == h.group_name(BILLING[0])
     asked = h.propose_access(M(h, "rana"), ("scheme", "workshop-billing"), {"limit": []})   # and it is taken away as it came
     assert h.policy_words(asked)["lines"] == [f"Who may limit {name} records, if they may edit them too: nobody (now {h.group_name(BILLING[0])})"]
     h.approve_policy(M(h, "amara"), "access", asked["key"], asked["version"])

@@ -47,8 +47,9 @@ class SpecificationLines:
         return [f for f in rt.fields if rt.id in specifications.KINDS and (self._drawn_as(rt, f) or f["name"] == "offers")]
 
     def specification_input(self, rt, f: dict, rec: dict | None, me: dict) -> str:
-        """The control of a field of a specification's form, where it has one of its own; "" for any other field."""
-        drawn = self._drawn_as(rt, f) if rt.id in specifications.KINDS else None
+        """The control of a field of a specification's form, where it has one of its own; "" for any other field, and in a type's preview,
+        which draws each field as the form every record has and names no record."""
+        drawn = self._drawn_as(rt, f) if rt.id in specifications.KINDS and not f.get("_preview") else None
         return drawn[0](me, f, rec or {}) if drawn else ""
 
     def specification_says(self, me: dict, rt, rec: dict, draft: bool = False) -> str:
