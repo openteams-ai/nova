@@ -79,6 +79,8 @@ def test_what_is_said_of_a_field_is_checked(priced):
                        (line(Document={"title": SAID}), "not on the line")):
         assert any(word in p for p in field_lines.problems(h, said)), (said, word)
     assert not field_lines.problems(h, line(Quote={"price": SAID}))
+    wrong = {"id": "x", "lines": line(Quote={"prize": SAID})}
+    assert any("no field" in p for p in lines.problems(h, wrong))   # the specification's own check asks it
 
 
 def test_what_is_said_of_a_type_goes_with_it_to_another_line():

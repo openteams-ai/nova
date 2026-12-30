@@ -50,6 +50,12 @@ def test_a_search_by_words_finds_nothing_by_it_where_any_space_of_theirs_closes_
     assert not h.search_records(M(h, "sam"), "Quote", text=OPEN)   # nor where it is open: the stricter answer
 
 
+def test_the_words_kept_for_a_search_hold_it_in_a_part_of_its_own(shut):
+    h, _, b = shut
+    parts = dict(h._search_parts(h.records.read(*b.split("/")))[0])
+    assert "price" not in parts["_"] and parts[field_lines.class_of("Quote", "price")]["price"] == SHUT
+
+
 def test_a_title_says_nothing_of_it(shut):
     h, a, b = shut
     for at in (a, b):
