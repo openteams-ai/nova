@@ -11,7 +11,7 @@ import pytest
 
 import specs
 from conftest import M
-from nova import remarks
+from nova import remarks, schema
 from specs import SCREENS, approve, draft, space
 from test_module_added_pages import _get
 from test_screen_canvas import BERTH, yard_of
@@ -309,13 +309,13 @@ def test_two_spaces_show_one_type_on_two_screens_each_made_on_the_canvas_from_it
             add(tab, "due")
             tab.until('document.querySelectorAll("#dz-canvas .dz-w").length === 3')
             if name == "Yard":   # the date first, with the mouse
-                tab.drag(tab.at(marked(tab, "Due")), tab.at(marked(tab, "Item"), dy=0.1))
-                assert shown(tab) == ["Due", "Item", "Belongs to"]
+                tab.drag(tab.at(marked(tab, "Due back")), tab.at(marked(tab, "Item"), dy=0.1))
+                assert shown(tab) == ["Due back", "Item", "Belongs to"]
             else:   # what it belongs to first, with the keyboard
                 still(tab)
                 focus(tab, "Belongs to")
                 press(tab, "ArrowUp")
-                assert shown(tab) == ["Belongs to", "Item", "Due"]
+                assert shown(tab) == ["Belongs to", "Item", "Due back"]
             tab.until('document.querySelector("#dz-status .done")')
             tab.fill("note", f"asked in the {name}")
             tab.press("#dz-propose button.primary")
@@ -328,12 +328,12 @@ def test_two_spaces_show_one_type_on_two_screens_each_made_on_the_canvas_from_it
     for name, (_, home) in homes.items():
         assert titles(_get(hub, "amara", f"/records/EquipmentLoan/new?owned_by={home}"))[:3] == wanted[name], name
         with opened(hub) as tab:
-            tab.go(f"/records/EquipmentLoan/new?owned_by={home}", "rana")
+            tab.go(f"/records/EquipmentLoan/new?owned_by={home}", "amara")
             tab.fill("item", f"Ladder of the {name}")
-            tab.fill("due", "2027-03-02")
+            tab.run('document.querySelector("form [name=due]").value = "2027-03-02"')
             tab.press('form[action="/records/EquipmentLoan"] button.primary')
         made = [r for r in hub.records.search("EquipmentLoan", limit=None) if r["item"] == f"Ladder of the {name}"]
-        assert [r["owned_by"]["reference"] for r in made] == [home], name
+        assert [schema.ref_of(r["owned_by"]) for r in made] == [home], name
 
 
 # ------------------------------------------------------------------------------------------------ room
