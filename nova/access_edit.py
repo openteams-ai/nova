@@ -337,7 +337,7 @@ class AccessEditMixin:
         self.sync_member_records(actor)
         permission_lines.keep(self, actor)
         self.sync_definition_records(actor)
-        self.sync_module_records(actor)
+        self.sync_module_records()
 
     # ------------------------------------------------------------------ proposing a change
     def _clean_groups(self, groups, *, org: bool = False) -> list[str]:

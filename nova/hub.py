@@ -1203,8 +1203,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         run. None when there is nothing to put in force. The one place that says so: a plan, a review, an install and an
         upgrade read what this names (``_module_look``)."""
         package, _ = self.package_offered(mid)
-        if package is not None:
-            return package
+        return package if package is not None else self._offered_shipped(mid)
+
+    def _offered_shipped(self, mid: str) -> OfferedModule | None:
+        """``offered_module`` of a module no package waits for."""
         shipped = self.shipped_module(mid)
         if shipped is None or mid not in self.installed_modules() or \
                 self.module_status(mid, sync=False)["state"] != "running":
@@ -1307,7 +1309,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return {"version": None, "waits": False,
                         "words": "this Nova does not come with it"
                                  + (": the copy the organization keeps runs" if running else "")}
-            offered = self.offered_module(mid)
+            offered = self._offered_shipped(mid)
             if offered is None:
                 return None if packmod.version_key(shipped.version) >= packmod.version_key(have) else {
                     "version": shipped.version, "waits": False,

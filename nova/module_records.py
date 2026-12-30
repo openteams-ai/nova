@@ -96,18 +96,14 @@ class ModuleRecordsMixin:
         return mid if tid == MODULE_TYPE and mid and self.module_record_type() is not None else None
 
     # ------------------------------------------------------------------ the type
-    def _module_type_ready(self, actor: dict) -> None:
-        """The type in force: made once, and Nova's own text put right when it moved on. Their scheme is Setup's (``_setup_space_ready``)."""
-        row, (table, col) = self._active_row("type", MODULE_TYPE), self.KINDS["type"]
+    def _module_type_wanted(self, row: dict | None) -> str | None:
+        """The text the type should have, where it isn't there (it is made once) or Nova's own text of it moved on; else None. It is put in with
+        those of the definitions (``_definition_types_ready``). ``row``: its version in force, else any: the organization had a type of its own by
+        that id, and retired it."""
         if row is None:
-            if self.db[table].exists({col: MODULE_TYPE}):   # it had a type of its own by that id, and retired it
-                return
-            key = next((k for k in KEYS if not self._key_problems(schema.parse(type_source(k)))), KEYS[0])
-            self._install_put(actor, "", None, "type", MODULE_TYPE, type_source(key), MODULE_TYPE)
-            self._defs_reset()
-        elif (rt := self.module_record_type()) is not None and row["source"] != (src := type_source(rt.key)):
-            self._put_version(actor, "type", MODULE_TYPE, src, "Kept in step with Nova", "", None, "type.upgraded")
-            self._defs_reset()
+            return type_source(next((k for k in KEYS if not self._key_problems(schema.parse(type_source(k)))), KEYS[0]))
+        rt = self.module_record_type() if row["status"] == "active" else None
+        return None if rt is None or row["source"] == (src := type_source(rt.key)) else src
 
     def module_type_problems(self, rt: schema.RecordType) -> list[str]:
         """What is wrong with a type under the core's ``InstalledModule``: there is one, it is Nova's own, and it says what Nova says."""
@@ -143,7 +139,7 @@ class ModuleRecordsMixin:
         ``acted``: somebody did something with a module in that transaction, and is not told of it as its follower. Idempotent: returns what it
         did (``made``, ``changed``: refs)."""
         done: dict[str, list[str]] = {"made": [], "changed": []}
-        rt = self.module_record_type()
+        rt, new = self.module_record_type(), {}
         if rt is None:
             return done
         kept = {r["id"]: r["data"] for r in self.db.records.find({"type": MODULE_TYPE, **({"id": {"$in": list(only)}} if only else {})}, fields=["id", "data"])}
@@ -153,10 +149,7 @@ class ModuleRecordsMixin:
             if now is None:
                 if want["status"] == OUT:
                     continue
-                by = self._who_brought(mid)
-                rec = self.records.create(MODULE_TYPE, {"id": mid, **want}, **self._with_first(rt, want, by, None, None), **self._with_reporter(rt, want, by, None, None))
-                self._write_version(rt, rec, HUB, None)
-                done["made"].append(f"{MODULE_TYPE}/{mid}")
+                new[mid] = want
             elif want != {k: now[k] for k in KEPT if now.get(k) not in (None, "")}:
                 rec = self.records.update(MODULE_TYPE, mid, {**{k: v for k, v in now.items() if k not in KEPT}, **want})
                 self._write_version(rt, rec, HUB, None)
@@ -165,6 +158,13 @@ class ModuleRecordsMixin:
                     ev = self._module_last(mid) if acted else None   # (else a newer version came with Nova)
                     self.following.changed(self._member_or_nova(ev["actor"]) if ev else HUB, ref, rec, cause=ev["seq"] if ev else None)
                 done["changed"].append(ref)
+        if new:   # those an organization begins with: written together
+            brought = self._who_brought(list(new))
+            rows = [(MODULE_TYPE, {"id": mid, **want}, {**self._with_first(rt, want, brought[mid], None, None), **self._with_reporter(rt, want, brought[mid], None, None)})
+                    for mid, want in new.items()]
+            made = self.records.create_many(rows) if hasattr(self.records, "create_many") else [self.records.create(t, d, **given) for t, d, given in rows]
+            self._write_first_versions([(rt, rec) for rec in made], HUB)
+            done["made"] = [f"{MODULE_TYPE}/{mid}" for mid in new]
         return done
 
     def _module_last(self, mid: str) -> dict | None:
@@ -175,24 +175,18 @@ class ModuleRecordsMixin:
         row = self.db.members.get(mid)
         return self.member(mid) if row and row["kind"] == "person" else HUB
 
-    def _who_brought(self, mid: str) -> dict:
-        """Who installed or added the module last: theirs to look after until somebody else is chosen. Nova's, where it came with the organization."""
-        ev = self.db.events.find_one({"subject": f"module:{mid}", "action": {"$in": ["module.installed", "module.added"]}}, sort=[("seq", DESC)])
-        return self._member_or_nova(ev["actor"]) if ev else HUB
+    def _who_brought(self, mids: list[str]) -> dict[str, dict]:
+        """Who installed or added each module last: theirs to look after until somebody else is chosen. Nova's, where it came with the organization."""
+        last = {ev["subject"]: ev["actor"] for ev in self.db.events.find(
+            {"subject": {"$in": [f"module:{mid}" for mid in mids]}, "action": {"$in": ["module.installed", "module.added"]}}, sort=[("seq", ASC)])}
+        return {mid: self._member_or_nova(last[f"module:{mid}"]) if f"module:{mid}" in last else HUB for mid in mids}
 
-    def sync_module_records(self, actor: dict | None = None) -> dict:
-        """The type, and one record for each module, as they are now. Idempotent: returns what it did (``made``, ``changed``: refs)."""
+    def sync_module_records(self) -> dict:
+        """One record for each module, as they are now (their type is made with those of the definitions: ``sync_definition_records``). Idempotent:
+        returns what it did (``made``, ``changed``: refs)."""
         if not self.pack:
             return {"made": [], "changed": []}
-        if self._active_row("type", MODULE_TYPE) is None or self.module_type_behind():
-            with self._definitions_change():
-                self._module_type_ready(actor if actor and actor.get("kind") == "automation" else HUB)
         return self.db.atomic(self._keep_module_records, acted=self.db.in_transaction())
-
-    def module_type_behind(self) -> bool:
-        """Whether Nova's own text of the type has moved on from the one in force."""
-        rt = self.module_record_type()
-        return rt is not None and self._active_row("type", MODULE_TYPE)["source"] != type_source(rt.key)
 
     def module_record_problems(self) -> list[str]:
         """The records that say something else than the modules do: somebody wrote one around Nova (``verify``)."""

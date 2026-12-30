@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from . import remarks, schema, setup_flow
 from .groups import HUB
+from .module_records import MODULE_TYPE
 from .setup_space import SCHEME, SETUP_REF, SETUP_TYPE
 from .store import ASC, DESC
 
@@ -133,13 +134,13 @@ class DefinitionRecordsMixin:
 
     # ------------------------------------------------------------------ the types
     def _definition_types_ready(self, actor: dict) -> None:
-        """The space they are kept in (its scheme is theirs too) and the types, in force: made once, and Nova's own text put right when it
-        moved on."""
+        """The space they are kept in (its scheme is theirs too) and the types, that of the modules' records with them, in force: made once,
+        and Nova's own text put right when it moved on."""
         table, col = self.KINDS["type"]
         self._setup_space_ready(actor)
         self._setup_flow_ready(actor)
         have: dict[str, dict] = {}   # each type's version in force, else any (it had a type of its own by that id, and retired it)
-        for r in self.db[table].find({col: {"$in": [type_of(k) for k in self._kinds_kept()]}}):
+        for r in self.db[table].find({col: {"$in": [*(type_of(k) for k in self._kinds_kept()), MODULE_TYPE]}}):
             if r[col] not in have or r["status"] == "active":
                 have[r[col]] = r
         for kind in self._kinds_kept():
@@ -147,9 +148,15 @@ class DefinitionRecordsMixin:
             if row is not None and row["status"] == "active" and is_definition_type(self.record_type(tid)) and row["source"] != (
                     src := self._definition_type_source(kind, self.record_type(tid).key)):
                 self._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")
-        new = [k for k in self._kinds_kept() if type_of(k) not in have]
-        for kind, key in self._free_definition_keys(new).items():   # put in together: after each one, every type would be read again
-            self._install_put(actor, "", None, "type", type_of(kind), self._definition_type_source(kind, key), type_of(kind), new=True)
+        modules = self._module_type_wanted(have.get(MODULE_TYPE))
+        if modules and MODULE_TYPE in have:
+            self._put_version(actor, "type", MODULE_TYPE, modules, "Kept in step with Nova", "", None, "type.upgraded")
+        free = self._free_definition_keys([k for k in self._kinds_kept() if type_of(k) not in have])
+        new = {type_of(kind): self._definition_type_source(kind, key) for kind, key in free.items()}
+        if modules and MODULE_TYPE not in have:
+            new[MODULE_TYPE] = modules
+        for tid, src in new.items():   # all worked out, then put in together: after each one, every type would be read again
+            self._install_put(actor, "", None, "type", tid, src, tid, new=True)
         if new:
             self._defs_reset()
 
@@ -267,8 +274,8 @@ class DefinitionRecordsMixin:
         self.following.changed(self.member(by["id"]) if by else HUB, ref, rec, cause=ev["seq"] if ev else None)
 
     def sync_definition_records(self, actor: dict | None = None) -> dict:
-        """The types, and one record for each definition, as their versions say now. Idempotent: returns what it did (``made``,
-        ``changed``: refs)."""
+        """The types (that of the modules' records too), and one record for each definition, as their versions say now. Idempotent: returns
+        what it did (``made``, ``changed``: refs)."""
         if not self.pack:
             return {"made": [], "changed": []}
         with self._definitions_change():
