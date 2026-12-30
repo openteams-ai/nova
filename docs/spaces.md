@@ -359,14 +359,33 @@ works on your own draft of it, one button for each thing that can be changed:
 - **Moves**: add one, name it, take it out.
 - **What a move asks**: which groups make it (none named: whoever does today), a comment, a signature, and gates of the
   [library](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out). Of Nova's own gates there are two for it: only a person, and not
-  whoever wrote the change. Your own may be named where they are for every record; one that is a module's code may not.
+  whoever wrote the change. On a move that approves or retires, two more things are said as gates ([Who approves](#who-approves)). Your own may be named where they are for every record; one that is a module's code may not.
 
 That is all it can say. There is no automation, action, code, agent or schedule in it: the editor offers none, and Nova refuses one in the text
 and from the chat.
 
-**Always kept**, whatever it says: what is in force came there by an approval that a second policy owner signed, or the organization's owner
-alone with a reason. Groups and gates on that move only narrow who may approve. A text without such a way, or with one that nobody
-here could go, is refused with the reason. So is one that takes out a state in which something still waits.
+**Always kept**, whatever it says: what is in force came there by an approval that a policy owner signed. A text without such a way, or with one
+that nobody here could go, is refused with the reason. So is one that takes out a state in which something still waits.
+
+#### Who approves
+
+Whether a second person approves a definition, or its retirement, is said by the moves that do it, not by Nova. As Nova comes, both say:
+
+| In the editor | In the text | What it asks |
+|---|---|---|
+| *not whoever asked for it* | `{"gate": "not-earlier", "wrote": true}` | whoever approves is not who proposed it, nor their sponsor, nor someone who gave them a way to sign in |
+| *or the organization's owner, alone, with a reason that is kept* | `{"gate": "owner-alone"}`, only as `{"any": [{"gate": "not-earlier", "wrote": true}, {"gate": "owner-alone"}]}` | the organization's owner (or whoever holds its key) stands in for the second person |
+
+Take the first off a move and one policy owner proposes and approves. Keep it without the second and nobody stands in, the owner
+neither. An agent approves nothing either way. **Taking a definition out of use** (*Retire*, and *Not used here*) goes by the move from
+*In force* to *Retired*; bringing one back into use goes by the moves that approve.
+
+A change that was already waiting keeps what was said when it was proposed, and the change of this workflow that takes a gate off is
+itself approved under what was said before. A text written before the gates said this (it has no `"approvals": "gates"`) is read with
+both. An organization that had changed its own copy gets them added to it once, as a new version with a note.
+
+Setup lists, under **Who approves**, each rule about a second person and whether this workflow says it or Nova's code does: people, groups,
+agents, outside connections, settings and module reviews are still said by Nova.
 
 **It goes by itself.** A change of this workflow goes through the workflow as it stands, and is proposed on its own, not together with others.
 Once it is in force, all that waits goes on by the new one.

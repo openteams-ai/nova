@@ -356,6 +356,11 @@ CORE_CONTRACT = "1.280"  # 1.1: a decimal field (exact text) and a table field (
 # 1.276: a copy takes the contents only, and says what it was copied from (#758): the base types ``Page`` and ``SavedView`` have the field ``made_from``, "Copied from". Whatever makes a
 #        copy gives ``copied_from`` (the original's ``Type/id``) to ``Hub.create_record``, or to ``Hub.update_record`` for a record that is there already, and no other write sets, changes or
 #        clears the field, a workflow's neither: a module that wrote ``made_from`` itself gives ``copied_from`` now. Who may not open the original is handed the copy without the field.
+# 1.278: whether a second person approves a definition, or its retirement, is said by Setup's workflow as gates (#772): ``not-earlier``
+#        with ``wrote`` on a move that approves or retires, and ``{"any": [that, {"gate": "owner-alone"}]}`` where the organization's owner may
+#        stand in. Its text says ``"approvals": "gates"``; one without is read with both on every such move, as is added once to an
+#        organization's own copy. A change keeps what was said when it was proposed (``Hub.second_person_asked``). ``gate owner-alone`` is
+#        Setup's workflow's alone: no gate of an organization or a module takes that id there.
 # 1.280: a record that no space holds is in Setup (#775): ``Hub.types_found_in_setup`` has the types of ``Hub.types_in_no_space``, so ``under "Setup"``
 #        finds their records and Setup's page and panel list them under Records. Who may do what with them is as their types say: no rule
 #        of a definition's holds for them (``Hub.ruled_by_setup``).
