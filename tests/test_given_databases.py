@@ -1,5 +1,8 @@
 """The databases conftest.py hands to the tests: what one test did never reaches the next, and the indexes are those Nova makes."""
 import secrets
+import socket
+import threading
+from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
 
 import conftest
@@ -7,6 +10,7 @@ import pytest
 from conftest import _Asked, _db, _fill, _index, _put_back
 from nova.db import INDEXES
 from nova.store import Store
+from nova.web.server import make_handler
 
 
 @pytest.fixture
@@ -101,3 +105,33 @@ def test_a_database_is_put_back_document_for_document_and_in_order(name, did):
     _put_back(name)
     assert list(_db(name).things.find()) == docs
     assert "a_1" in _db(name).things.index_information()
+
+
+def test_what_a_page_was_still_asked_is_answered_before_a_database_is_put_back(monkeypatch):
+    """A browser asks for something as its page is closed (that a lesson is finished), and a server that is closed does not wait for the
+    thread that answers it, which then wrote while the database was put back. Undo: the ``t.join()`` of ``_answered``."""
+    asked, go, answered, join = threading.Event(), threading.Event(), [], threading.Thread.join
+
+    class Page:
+        def handle(self, *asks):
+            asked.set()
+            go.wait(60)
+            answered.append(asks[1])
+            return 200, {}, b""
+
+    def waited_for(thread, timeout=None):   # the answer is given once somebody waits for it, never sooner
+        go.set()
+        join(thread, timeout)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Page()))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with socket.create_connection(("127.0.0.1", httpd.server_port)) as browser:
+            browser.sendall(b"GET /last HTTP/1.1\r\nHost: x\r\n\r\n")
+            assert asked.wait(60)
+        httpd.shutdown()
+        httpd.server_close()
+        monkeypatch.setattr(threading.Thread, "join", waited_for)
+        conftest._answered()
+        assert answered == ["/last"]
+    finally:
+        go.set()

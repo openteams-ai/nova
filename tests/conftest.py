@@ -10,6 +10,7 @@ import re
 import signal
 import socketserver
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -409,6 +410,16 @@ def _databases():
         client_for(TEST_URI).drop_database(name)
 
 
+def _answered() -> None:
+    """Waits for what Nova's pages are still asked by a browser that is gone. A server that is closed does not: its threads go on, and one
+    that wrote while the database was put back wrote into the next test's, or had a row there that was about to be written again
+    (E11000 on ``cache_gens``, which a request's first transaction fills). Each request has a thread of its own, which ends with it."""
+    for t in threading.enumerate():
+        server = getattr(getattr(t, "_target", None), "__self__", None)   # (what the thread runs: its server's ``process_request_thread``)
+        if isinstance(server, socketserver.ThreadingMixIn) and server.RequestHandlerClass.__module__ == "nova.web.server":
+            t.join()
+
+
 @pytest.fixture(autouse=True)
 def _database(monkeypatch, request):
     _TEST.update(names={}, used=[], bare=set())
@@ -433,6 +444,7 @@ def _database(monkeypatch, request):
     monkeypatch.setattr(st.Store, "ensure_indexes", asked_once)
     try:
         yield
+        _answered()
         if STANDIN and standin.NotInStandin.said:  # also when the code under test caught it
             pytest.fail(f"the stand-in database does not do this: {'; '.join(dict.fromkeys(standin.NotInStandin.said))}")
         for name in dict.fromkeys(_TEST["used"]):  # every workflow any test walked: one item from start to finish
@@ -1067,7 +1079,6 @@ const until = (fn, what, tries = 3000) => new Promise((go, no) => {
 def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
     """The page ``doc`` served at ``path`` on a local port (so the script's history calls work as on the real site),
     dumped by headless Chrome after its script has written the result as JSON into ``<pre id="out">``."""
-    import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     from chrome_helper import chrome_json
