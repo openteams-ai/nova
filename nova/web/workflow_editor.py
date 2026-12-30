@@ -17,7 +17,7 @@ from .. import expr, gates, remarks, states
 from ..bpmn import slug
 
 HEAD = ("id", "title", "record", "summary")
-DROP_FALSE = {"persons_only", "from_their_chat", "required", "terminal"}  # false is what leaving them out says
+DROP_FALSE = {"persons_only", "from_their_chat", "required", "terminal", "in_force", "locked", "put_aside"}  # false is what leaving them out says
 CONDITIONS = ("when", "until", "agent_criteria")
 
 
@@ -159,7 +159,7 @@ def source_of(form: dict) -> str:
 
 
 # the key of a step, state or edge a problem is about, when its words start with it or say it in other words
-_KEYS = states.KEYS["work"] | states.KEYS["automation"] | {"from", "terminal"}
+_KEYS = states.KEYS["work"] | states.KEYS["automation"] | {"from", "terminal", *states.MARK_KEYS}
 _SAYS = {"there is no skill": "skill", "there is no action": "action", "an automation names its action": "action",
          "a gate needs the meaning": "meaning", "a wait needs until": "until", "a diversion says when": "when", "the work on a state is": "kind",
          "nothing leads out of it": "terminal", "the work is finished there": "terminal", "an id ": "id", "an edge's id": "id", "give every state its id": "id", "two ": "id",

@@ -46,7 +46,9 @@ own may still be walked: the run keeps where it is (``run["at"]``). A state with
 not an edge leaves it; it holds no work for anyone, though a wait may stand in it. An edge out of one with no wait, to a state that is not
 terminal, **pulls the record back** (``shape["pull_backs"]``): no work takes it and no run makes it. Whoever may move the record does, by
 hand, says why and whom its work goes to, and the workflow takes the record up again in the state the edge leads to
-(``nova/pull_back.py``). It may have ``gates``, and has no ``when`` and no automations. A state may name
+(``nova/pull_back.py``). It may have ``gates``, and has no ``when`` and no automations. Three more marks say what a
+state means (``MARK_KEYS``): ``in_force`` (the one people work from; one state of a workflow), ``locked`` (people change nothing but
+the state) and ``put_aside`` (left out of what lists the work; locked, and no way leads out of it). A state may name
 several pieces of work, each with its own ``when`` (a critical result's review is urgent): the one that holds is
 done. With ``in_order`` they are done one after the other, people's work and scripts mixed; a task's ``save`` is the script that keeps its
 answer in the state, and with ``subtasks`` the task is done piece by piece there. So a state says where the record is, and never stands for
@@ -109,6 +111,9 @@ from . import expr
 ARRIVE = "{edge}--to"           # the step that moves the record along an edge (an id no author writes: ``--``)
 ROUTE = "{state}--route"        # the step that decides, once, which edge an automated state's record leaves by
 FAILED = "{step}--failed"       # the step that moves the record where an automation's on_fail says, if it fails
+# The marks a state carries beside ``terminal`` (finished): what the state means, whatever the organization calls it. They are Nova's,
+# few and fixed, and only what is written says one (``RecordType.marked``).
+MARK_KEYS = ("in_force", "locked", "put_aside")
 START = "start"
 
 
@@ -172,6 +177,11 @@ def passes_through(wf, sid: str) -> bool:
     if sid in no_edge_leaves(shape):
         return False
     return not any(sid in (e.get("lands") or [e.get("to")]) and held.get(e.get("from"), set()) & {"task", "gate"} for e in edges)
+
+
+def marked_states(shape: dict, key: str) -> list[str]:
+    """The states of a workflow that carry the mark ``key`` (one of ``MARK_KEYS``), in the order it lists them."""
+    return [st["id"] for st in shape.get("states") or [] if st.get("id") and st.get(key) is True]
 
 
 def no_edge_leaves(shape: dict) -> list[str]:
@@ -894,11 +904,19 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for si, s in enumerate(raw_states):
         since = len(problems)
         sid = str(s.get("id", ""))
-        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal"}:
+        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal", *MARK_KEYS}:
             problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help, work (what is done there), in_order (its work "
-                            f"is done one piece after the other) and terminal (the work on its record is finished there)")
+                            f"is done one piece after the other), terminal (the work on its record is finished there), in_force (it is the "
+                            f"one people work from), locked (people change nothing there) and put_aside (it is left out of what lists "
+                            f"the work)")
         if not isinstance(s.get("terminal", False), bool):
             problems.append(f"{state_said(sid)}: terminal is true or false")
+        problems += [f"{state_said(sid)}: {k} is true or false" for k in MARK_KEYS if not isinstance(s.get(k, False), bool)]
+        if s.get("in_force") is True:
+            if s.get("put_aside") is True:
+                problems.append(f"{state_said(sid)}: a record put aside is not in force: say in_force or put_aside, not both")
+            if first := next((x["id"] for x in shape_states if x.get("in_force")), None):
+                problems.append(f"{state_said(sid)}: one state of a workflow is in force, and {state_said(first)} is it already")
         if s.get("in_order") not in (None, True, False):
             problems.append(f"{state_said(sid)}: in_order is true or false")
         in_order = s.get("in_order") is True
@@ -919,6 +937,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                             f"where it is not: {', '.join(e['id'] for e in outs)} leads to one where it is")
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
+        if s.get("put_aside") is True and (outs or kinds - {"wait"}):
+            problems.append(f"{state_said(sid)}: a record is put aside there (put_aside), so no way leads out of it and it holds no work "
+                            f"for anyone")
         if s.get("terminal") is True and kinds - {"wait"}:
             problems.append(f"{state_said(sid)}: the work is finished there (terminal), so it holds no work for anyone: only a wait may stand in "
                             f"it, until something takes the record on")
@@ -1007,6 +1028,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                              "work": [w.get("id") for w in compiled], "out": [e["id"] for e in outs],
                              **({"in_order": True} if turns else {}),
                              **({"terminal": s["terminal"]} if isinstance(s.get("terminal"), bool) else {}),
+                             **{k: True for k in MARK_KEYS if s.get(k) is True},
                              **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail") if a.get(k)}
                                                for a in scripts[sid]}} if sid in scripts else {}),
                              "automated": automated})

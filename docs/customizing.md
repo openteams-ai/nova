@@ -700,6 +700,11 @@ object; a list of lines for more than one line). A remark is read by nothing tha
 alone needs no approval (`docs/overlays.md`, "Definitions are JSON, with remarks and no comments"). The reader's notes on the
 examples below are in the text after each one.
 
+A workflow's state may carry **marks**, which say what it means whatever you call it: `"terminal": true` (finished),
+`"in_force": true` (the one people work from), `"locked": true` (nothing is changed there) and `"put_aside": true` (left out of
+what lists the work). There are no others. Nova and its modules go by the marks, never by a state's name (`docs/workflows.md`,
+"Marks").
+
 ### A record type
 
 ```json
