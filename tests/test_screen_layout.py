@@ -279,7 +279,7 @@ def test_a_create_form_puts_two_fields_side_by_side_and_one_without_widths_is_as
 
 
 def test_a_change_of_what_a_type_is_part_of_finds_the_field_on_its_screen_in_either_form(shelves):  # noqa: F811
-    screen = {"id": "create", "tab": [{"fields": [{"field": "on", "width": 6}, {"field": "title", "width": 6}]}]}
+    screen = {"id": "create", "on": ["create"], "tab": [{"fields": [{"field": "on", "width": 6}, {"field": "title", "width": 6}]}]}
     una, finn = shelves.member("una"), shelves.member("finn")
     shelves.approve(finn, "type", "Tag", shelves.propose("type", una, json.dumps({**TAG, "screen": [screen]}), "a screen")["version"])
     code, doc = propose(shelves, "Tag", "add-owner", "Rack")
