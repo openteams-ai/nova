@@ -101,7 +101,7 @@ def test_it_is_a_record_beside_the_organizations_own_and_the_list_says_who_broug
     code, _, body = App(hub, dev=True).handle("GET", "/records/ActionDefinition", {"cookie": "nova_as=kai", "sec-fetch-site": "same-origin"}, b"")
     page = body.decode() if isinstance(body, bytes) else body
     rows = {name: page.partition(f">{name}</a>")[2].partition("</tr>")[0] for name in ("Greet a pump", "Wave at a pump")}
-    assert code == 200 and "Comes with" in page
+    assert code == 200 and "Comes with" in page and hub.record_type("ActionDefinition").plural == "Actions"
     assert "<code>pump.hello</code>" in rows["Greet a pump"] and "<td>pump</td>" in rows["Greet a pump"]
     assert "<code>own.wave</code>" in rows["Wave at a pump"] and "<td>pump</td>" not in rows["Wave at a pump"]
     assert hub.read_record(M(hub, "wren"), f"{MODULE_TYPE}/pump")["brings"] == "1 record type, 1 workflow, 1 action"

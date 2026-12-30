@@ -7,7 +7,7 @@ import json
 import pytest
 
 from conftest import M, off_the_list, set_access
-from nova import acting, actions, asks, sandbox, schema
+from nova import acting, actions, asks, limits, sandbox, schema
 from nova import workflows as wfmod
 from nova.hub import Invalid
 from test_agent_reads import DOSSIER, in_part
@@ -94,6 +94,8 @@ def test_each_question_is_asked_for_whoever_set_it_going(world, who, sees):
     ask, _ = asker(hub, refs, act(hub, who))
     assert titles(ask("records.find", {"type": "Audit", "sort": "title"})) == sees
     assert (ask("records.one", {"ref": refs["audit_bolt"]}) is not None) == ("Audit of bolt" in sees)
+    noted = [e["actor"] for e in hub.db.events.find({"action": "record.viewed", "subject": refs["audit_bolt"]})]
+    assert noted == ([who] if who and "Audit of bolt" in sees else [])   # as a page they opened is
 
 
 def test_a_model_acting_for_a_person_gets_no_more_than_the_model_may_read(world, monkeypatch):
@@ -246,6 +248,9 @@ def test_what_it_read_of_a_limited_record_is_not_written_where_others_see_it(wor
     assert looked(hub, refs, None, {"quiet": "yes"})[1]["state"] == "done"   # it may read, and write nothing of it
     run, st = looked(hub, refs, None, {"ref": refs["audit_cove"], "stop": "yes"})
     assert "Audit of cove" in st["error"]                                    # what everybody may read is said
+    ask, block = asker(hub, refs, None)
+    ask("records.one", {"ref": refs["audit_acme"]})
+    assert block.given_limits == limits.holding(hub, refs["audit_acme"]) != set()   # those that held when it was given it, whatever holds when it writes
 
 
 @pytest.mark.parametrize("what", ["space", "directive"])

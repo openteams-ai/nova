@@ -162,8 +162,6 @@ class Asks:
         hub, ref = self.hub, f"{rt.id}/{rid}"
         if member.get("kind") != "automation":
             self._reads(member, rt)
-            if not hub.may(member, "view", ref):
-                return None
         rec = hub.records.read(rt.id, rid) if rid else None
         if rec is None or hub.is_gone(rec):
             return None

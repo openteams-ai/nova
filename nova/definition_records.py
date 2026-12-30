@@ -29,8 +29,7 @@ from .store import ASC, DESC
 
 BASE = "Definition"                # the core base type of them all
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
-WORDS = {"type": ("Record type", "Record types"), "action": ("Own action", "Own actions"),   # a kind whose id is not what it is called
-         "setup": ("Workflow of Setup", "Workflows of Setup")}
+WORDS = {"type": ("Record type", "Record types"), "setup": ("Workflow of Setup", "Workflows of Setup")}   # a kind whose id is not what it is called
 KEPT = ("status", "name", "about", "version", "proposed", "module")   # what the versions say
 KEPT_IN = schema.OWNER_FIELD       # and where it is kept: in Setup (nova/setup_space.py)
 
