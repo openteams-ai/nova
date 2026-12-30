@@ -77,6 +77,9 @@ def told(hub):
     return Told(hub)
 
 
+PICKS = re.compile(r"<label data-filter-pick=.*?</label>", re.S)
+
+
 def widgets(told) -> list[dict]:
     """A view's widgets that name both places in each text of theirs that can."""
     quiet, zephyr = told.hub.key_of(told.quiet), told.hub.key_of(told.zephyr)
@@ -173,6 +176,7 @@ def test_a_search_by_a_place_they_may_not_open_finds_no_picture_and_no_view_for_
         q, me, out = urllib.parse.quote(words, safe=""), M(hub, who), {}
         for kind, ref in refs.items():
             pages = {url: get(told.app, url, who)[1] for url in (f"/search?q={q}", f"/records/{kind}?q={q}", f"/search/advanced?q=type+%3D+{kind}+and+text+~+%22{q}%22")}
+            pages = {url: PICKS.sub("", said) for url, said in pages.items()}   # (what a filter offers is all they may open, whatever is asked)
             out |= {f"{kind} {url}": f"/{ref.partition('/')[2]}" in said or f'/records/{ref}"' in said for url, said in pages.items()}
             out[f"{kind} query"] = ref in [f"{r['resourceType']}/{r['id']}" for r in query.run(hub, me, f'type = {kind} AND text ~ "{words}"').rows]
             out[f"{kind} count"] = hub.count_records(me, kind, text=words) > 0

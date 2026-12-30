@@ -345,8 +345,8 @@ def put_back(hub, member: dict | None, rt, before: dict, after: dict, names=(), 
     reach = _memo(hub, member, None)
     shut, held, done = shut_to(hub, member, reach), {}, set()
     for path, f in _referring(rt) if only is None else [(p, f) for p, f in _referring(rt) if p.partition(".")[0] == only]:
-        whole = lambda v: v if (v := _less(f, v, shut)) is _GONE else _told(hub, v, shut, rt)   # noqa: E731, B023 - called at once
-        item = lambda x: x if (x := _less_item(f, x, shut)) is _GONE else _told_item(hub, x, shut, rt)   # noqa: E731, B023
+        whole, item = _as_seen(hub, member, rt, before, path, lambda v: v if (v := _less(f, v, shut)) is _GONE else _told(hub, v, shut, rt),   # noqa: B023
+                               lambda x: x if (x := _less_item(f, x, shut)) is _GONE else _told_item(hub, x, shut, rt))   # noqa: B023 - called at once
         was, sent = schema.first(before, path), schema.first(after, path)
         if was not in (None, "", [], {}) and (kept := _back(was, sent, whole, item)) != sent:
             after, held[path.partition(".")[0]] = schema.put(after, path, kept), f
@@ -355,12 +355,30 @@ def put_back(hub, member: dict | None, rt, before: dict, after: dict, names=(), 
         if key in schema.RESERVED or key in done or only not in (None, key) or was in (None, "", [], {}):
             continue
         sent = after.get(key)
-        if (kept := _back(was, sent, lambda v: _told(hub, v, shut, rt), lambda x: _told_item(hub, x, shut, rt))) != sent:
+        if (kept := _back(was, sent, *_as_seen(hub, member, rt, before, key, lambda v: _told(hub, v, shut, rt), lambda x: _told_item(hub, x, shut, rt)))) != sent:
             after = {**after, key: kept}
             held.setdefault(key, next((f for f in rt.fields if f["path"].partition(".")[0] == key), None))
     if held and (tell := _SAVER.get()) is not None:
         tell += [f"{rt.id}.{f['name']}" for key, f in held.items() if key in names and f and _is_said(f, schema.first(before, f["path"]), shut, reach)]
     return after
+
+
+def _as_seen(hub, member, rt, before: dict, path: str, whole, item) -> tuple:
+    """``whole`` and ``item`` for what a picture asks for and a view lists, which say by words of their own that something there is not open
+    to their reader (:func:`_pictures_told`, :func:`_places_told`): what they say so was shown to them, so it is theirs to move or take out, and
+    what was said so is as it was in what is shown here (:func:`rows_put_back`)."""
+    from . import pictures, places_told
+    if path != places_told.held_in(rt):
+        return whole, item
+    rid = str(before.get("id") or "")
+
+    def seen(v: list) -> list:
+        shown = places_told.told(hub, member, rid, _pictures_told(hub, member, rt, {"id": rid, "widgets": v})["widgets"])
+        shown = [y for x in shown if (y := item(x)) is not _GONE]
+        if _is_view(rt):
+            shown = pictures.put_back(hub, rid, v, shown)
+        return places_told.put_back(hub, rid, v, shown)
+    return (lambda v: seen(v) if isinstance(v, list) else whole(v)), (lambda x: next(iter(seen([x])), _GONE))
 
 
 def _back(was, sent, whole, item):
