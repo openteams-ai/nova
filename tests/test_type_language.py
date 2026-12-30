@@ -725,7 +725,7 @@ def test_a_kind_of_a_kind_narrows_a_field_of_the_core_base_its_parent_does_not_w
     keeper, up = bug.field("keeper"), bug.field("parent")
     assert (keeper["type"], keeper["label"], keeper["help"]) == ("member", "Assignee", "who answers for it")
     assert (up["type"], up["target"], up["required"]) == ("reference", ["Page"], True)
-    assert [f["name"] for f in bug.fields] == ["due", "seen_in", "owned_by", "title", "parent", "keeper"]
+    assert [f["name"] for f in bug.fields] == ["due", "seen_in", "owned_by", "title", "parent", "keeper", "made_from"]
     # and one under Bug: what Bug changed holds there, in the same place
     crash = schema.parse(remarks.dumps({"id": "Crash", "extends": "Bug", "field": [{"name": "title", "label": "What broke"}]}), parent=bug)
     assert [f["name"] for f in crash.fields] == [f["name"] for f in bug.fields]
