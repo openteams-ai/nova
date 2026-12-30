@@ -55,7 +55,8 @@ def takes_states(rt: schema.RecordType, wf) -> bool:
 
     True where the type lists no state (and no field of its own stands where one is kept), and where the workflow is not the one the
     type names and has a state the type does not list. ``rt``: the type as written, with the workflow followed (``workflow``: ``id``,
-    and ``default``, the one it names, where that is another). A type whose workflow a scope record chooses keeps to its own states."""
+    and ``default``, the one it names, where that is another). A type whose workflow a scope record chooses keeps to its own states,
+    and so do records of a workflow the type named before that says less than the type does (``before``: ``unsaid_marks``)."""
     states = (getattr(wf, "shape", None) or {}).get("states")
     if not states or schema.scope_of(rt):
         return False
@@ -63,7 +64,17 @@ def takes_states(rt: schema.RecordType, wf) -> bool:
         return not any(f["path"].split(".")[0] == schema.STATE_KEY for f in rt.fields)
     w = rt.workflow or {}
     named = w["default"] if "default" in w else w.get("id")
-    return wf.id != named and any(st["id"] not in rt.lifecycle["states"] for st in states)
+    return wf.id != named and not w.get("before") and any(st["id"] not in rt.lifecycle["states"] for st in states)
+
+
+def unsaid_marks(rt: schema.RecordType, wf) -> list[tuple[str, str]]:
+    """The states of the workflow ``wf`` that the type marks as in force, locked or put aside and the workflow does not, each with the
+    mark. A workflow the type once named was written beside the type's own rules, which held its records: where it leaves one of them
+    unsaid, its records are not let go of them (``Hub._named_before``)."""
+    has = {st["id"] for st in wf.shape["states"]}
+    said = {m: set(marked_states(wf.shape, m)) for m in MARK_KEYS}
+    said["locked"] |= said["in_force"] | said["put_aside"]   # (what is in force or put aside is locked too)
+    return [(st, m) for m in MARK_KEYS for st in rt.marked(m) if st in has and st not in said[m]]
 
 
 def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
@@ -850,11 +861,33 @@ class CatalogMixin:
             # one its scope chose starts as the type says of its default; one the type named before, as it said of it then
             said = w if w.get("from") else self._said_of_workflow(rt, wid)
             base.workflow = {"when": None, **said, "id": wid, "default": w.get("id")}
-            if (wf := self._active_workflow(wid, kept)) is not None and takes_states(base, wf):
+            wf = self._active_workflow(wid, kept)
+            if wf is not None and kept is None and self._held_before(base, wf):
+                base.workflow["before"] = True
+            if wf is not None and takes_states(base, wf):
                 base.workflow = {"when": None, "id": wid, "default": w.get("id")}   # (a ``when`` of the type's reads its states)
             return rt, self._with_workflow_moves(base, None)
         # anew for a new version of the workflow
         return self._asking(self._worked_out(("type for", id(rt), wid, self._sha(now.source) if now else None, kept), work)[1])
+
+    def _held_before(self, rt, wf) -> bool:
+        """Whether the type's own states go on holding the records of ``wf``, a workflow with others: the type, or one above it, named it in
+        a version that was in force, and it leaves unsaid what the type says of a state of both (``unsaid_marks``). No record is let
+        out of a lock by a change of its type alone."""
+        return takes_states(rt, wf) and bool(rt.lifecycle and unsaid_marks(rt, wf)) and self._named_before(rt, wf.id)
+
+    def _named_before(self, rt, wid: str) -> bool:
+        """Whether a version of the type, or of one above it, that was in force named the workflow ``wid`` as its own."""
+        for tid in (rt.id, *rt.ancestors):
+            for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}}):
+                try:
+                    self._require_sealed("type", row)
+                    said = remarks.loads(row["source"]).get("workflow")
+                except (DefinitionError, remarks.TextError):
+                    return True   # (what it said can't be read: the stricter answer)
+                if (said.get("id") if isinstance(said, dict) else said) == wid:
+                    return True
+        return False
 
     def _states_kept(self, rt, wid: str, rec: dict) -> int | None:
         """For a record whose workflow is no longer in force: the last version of it that was, where the record is in a state that
@@ -2020,6 +2053,10 @@ class CatalogMixin:
             return ["is not written as states and edges"]
         asked = _as_written(rt)
         asked.workflow = {**(rt.workflow or {"when": None}), "id": wf.id, "default": (rt.workflow or {}).get("id")}
+        if self._held_before(asked, wf):
+            marks = {"in_force": "in force", "locked": "locked", "put_aside": "put aside"}
+            return [f"was the workflow of {schema.mid_sentence(rt.plural)} before, and does not mark the state {st!r} as {marks[m]}, which the "
+                    f"type does: mark it in the workflow first, so that none of them is let out of it" for st, m in unsaid_marks(asked, wf)]
         if takes_states(asked, wf):
             by = "its package holds what is below it" if rt.package else "it closes a period" if rt.closing else None
             return [] if by is None else [f"has states of its own, and {schema.a_an(schema.mid_sentence(rt.label))} cannot follow "

@@ -266,3 +266,71 @@ def test_a_list_of_them_asks_no_more_for_more_than_one_of_the_shipped_workflow(y
 
     shipped = grows(office)
     assert grows(there) <= shipped
+
+
+# ------------------------------------------------------------------------------------------------ a workflow the type named before
+THREE, TWO = ["written", "looked-at", "agreed"], ["written", "agreed"]
+
+
+def lease(states: list[str], flow: str | None = None) -> dict:
+    return {"id": "Lease", "extends": "Page", "owner": ["Space"], "key": "LEASE", "label": "Lease", "plural": "Leases", "scheme": "documents",
+            **({"workflow": {"id": flow}} if flow else {}), "field": [{"name": "status", "type": "choice", "choices": states}],
+            "lifecycle": {"field": "status", "initial": "written", "locked": ["agreed"], "in_use": "agreed", "terminal": ["agreed"],
+                          **({"abandoned": {st: st for st in states[:-1]}} if flow else {})}}
+
+
+def lease_flow(wid: str, states: list[str], **marks) -> dict:
+    work = OWN["state"][0]["work"][0]
+    return {"id": wid, "title": wid, "record": "Lease", "summary": "A lease, written and agreed.", "start": {"to": "written"},
+            "state": [*({"id": s, "label": s.capitalize(), "work": [{**work, "id": f"do-{s}"}]} for s in states[:-1]),
+                      {"id": "agreed", "label": "Agreed", "terminal": True, **marks}],
+            "edge": [{"id": f"to-{b}", "from": a, "to": b, "label": f"To {b}"} for a, b in zip(states, states[1:])]}
+
+
+def said_no(hub, *pairs) -> list[str]:
+    """What is wrong with the definitions, each approved in turn; empty where all came into force."""
+    try:
+        in_force(hub, *pairs)
+    except Invalid as ex:
+        return ex.problems or [str(ex)]
+    return []
+
+
+def agreed(hub, there, **marks) -> str:
+    """A lease under the workflow its type names, gone through to where the type locks it."""
+    assert said_no(hub, ("type", lease(THREE)), ("workflow", lease_flow("lease-flow", THREE, **marks)), ("type", lease(THREE, "lease-flow")),
+                   ("workflow", lease_flow("lease-new", TWO, in_force=True))) == []
+    for wid in ("lease-flow", "lease-new"):
+        set_access(hub, wid, exits={"to-looked-at": ["document-controller"], "to-agreed": ["document-controller"]} if wid == "lease-flow"
+                   else {"to-agreed": ["document-controller"]})
+    one = ref(hub.create_record(M(hub, "rana"), "Lease", {"title": "The shed", "owned_by": {"reference": there}}))
+    for s in THREE[:2]:
+        hub.engine.complete(M(hub, "amara"), item_for(hub, open_run(hub, "lease-flow", one), f"do-{s}"), {})
+    return one
+
+
+def held_fast(hub, one: str) -> bool:
+    rec = held(hub, one)
+    with pytest.raises((Invalid, Denied)):
+        hub.update_record(M(hub, "rana"), one, {"title": "The other shed"})
+    return rec["status"] == "agreed" and hub.marked(rec, "locked") and hub.marked(rec, "in_force")
+
+
+def test_a_type_that_drops_a_state_lets_none_of_its_records_out_of_its_lock(yard):
+    hub, there, _ = yard
+    one = agreed(hub, there)   # its workflow says nothing of the lock, as one from before the marks
+    assert held_fast(hub, one)
+    assert said_no(hub, ("type", lease(TWO, "lease-new"))) == []
+    assert hub.record_type("Lease").workflow["id"] == "lease-new" and held(hub, one)["meta"]["workflow"] == "lease-flow"
+    assert held_fast(hub, one)
+    # nor is that workflow given to a space's records as one with states of its own, until it says what the type does
+    assert "does not mark the state 'agreed' as in force" in " ".join(hub.other_workflow_problems("Lease", "lease-flow"))
+    assert said_no(hub, ("workflow", lease_flow("lease-flow", THREE, in_force=True))) == []
+    assert hub.other_workflow_problems("Lease", "lease-flow") == [] and held_fast(hub, one)
+
+
+def test_one_whose_workflow_marks_the_same_has_that_workflow_s_states(yard):
+    hub, there, _ = yard
+    one = agreed(hub, there, in_force=True)
+    assert said_no(hub, ("type", lease(TWO, "lease-new"))) == []
+    assert hub.type_for(hub.record_type("Lease"), held(hub, one)).states() == THREE and held_fast(hub, one)
