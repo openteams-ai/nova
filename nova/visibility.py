@@ -965,7 +965,7 @@ class Viewer:
         self._run_limited: dict[str, bool] = {}
         self._limited: dict[int | None, bool] = {}
         self._files: dict[str, list[str]] = {}
-        self._messages: dict[int, dict | None] = {}
+        self._outbox_rows: dict[int, dict | None] = {}
         self._tells: dict[int | None, bool] = {}
         self._works: dict[str, bool] = {}
         self._items: dict[str, bool] = {}
@@ -1482,10 +1482,10 @@ class Viewer:
 
     def _messages_ahead(self, ids: set[int]) -> dict[int, dict | None]:
         """The messages with these numbers, or None for one that is not there."""
-        if new := ids - self._messages.keys():
-            self._messages.update(dict.fromkeys(new))
-            self._messages.update({r["_id"]: r for r in self.hub.db.outbox.find({"_id": {"$in": sorted(new)}}, fields=["recipient", "run_id"])})
-        return self._messages
+        if new := ids - self._outbox_rows.keys():
+            self._outbox_rows.update(dict.fromkeys(new))
+            self._outbox_rows.update({r["_id"]: r for r in self.hub.db.outbox.find({"_id": {"$in": sorted(new)}}, fields=["recipient", "run_id"])})
+        return self._outbox_rows
 
     def _files_held(self, shas: list[str]) -> dict[str, list[str]]:
         """The records that have each of these files."""
