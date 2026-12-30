@@ -196,7 +196,8 @@ class SetupMake:
 
     def setup_column(self, req, me) -> tuple[str, str]:
         """The second column of a page of one thing found in Setup: the others of its kind that ``me`` may read, by name, with the open one lit. The
-        first :data:`BESIDE` where there are more, with the way to all of them."""
+        first :data:`BESIDE` where there are more, with the way to all of them. None beside a record that no space holds, whose type need not have
+        a name to list it by: its page is as any record's."""
         path = req.get("path") or "/"
         if not self.of_setup(me, path):
             return "", ""
@@ -208,7 +209,8 @@ class SetupMake:
         t, rid = at.groups()
         if (kind := self.hub.definition_types().get(t)) is not None:
             return self.settings_column(self._page_of(kind, rid), me)
-        here = self._seen(me, f"{t}/{rid}") if t != SETUP_TYPE and self.hub.found_in_setup(f"{t}/") and self._may_read(me, t) else None
+        named = self.hub.types_found_in_setup().keys() - self.hub.types_in_no_space()
+        here = self._seen(me, f"{t}/{rid}") if t in named and t != SETUP_TYPE and self._may_read(me, t) else None
         if here is None:
             return "", ""
         kind = kind_of_type(self.hub.record_type(t))

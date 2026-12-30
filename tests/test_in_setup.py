@@ -81,3 +81,12 @@ def test_setup_s_page_lists_them_with_how_many_and_the_way_to_make_one(hub):
 def test_a_type_that_is_given_a_space_leaves_setup(hub):
     approved(hub, OWN.replace("{owner}", 'owner = ["Space"]\n'))
     assert "Mooring" not in hub.types_found_in_setup() and records(hub, "rana") == ["Training records", "Watched pages"]
+
+
+def test_the_page_of_one_opens_where_its_type_has_no_name_and_nothing_is_listed_beside_it(hub):
+    approved(hub, 'id = "Sounding"\nlabel = "Sounding"\nplural = "Soundings"\nkey = "SOUND"\nscheme = "documents"\nextends = "Record"\n'
+                  'title = "At {depth}"\n[[field]]\nname = "depth"\ntype = "string"\n')
+    ref = f"Sounding/{hub.create_record(M(hub, 'rana'), 'Sounding', {'depth': '4 m'})['id']}"
+    for path in (f"/records/{ref}", "/records/Sounding", f"/records/{watched(hub)}"):
+        status, page = _get(App(hub, dev=True), path, "rana")[:2]
+        assert "200" in str(status) and "Something went wrong" not in page and 'data-cols="settings"' not in page
