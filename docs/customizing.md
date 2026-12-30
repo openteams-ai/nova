@@ -741,6 +741,11 @@ what lists the work). There are no others. Nova and its modules go by the marks,
 
 ### A record type
 
+A record type says what a record is made of: its name, its fields and what each may hold, and the letters its keys begin
+with. What happens to a record is said by the workflow applied to it; who may do what, and how it looks, by the space
+it is in. A type still holds keys for those today (the states in the example below are some): `nova/type_keys.py` lists
+every key and where it goes, and a new one that is not about what a record is made of is refused.
+
 ```json
 {
   "id": "Visitor",
