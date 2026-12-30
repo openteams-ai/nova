@@ -3,6 +3,8 @@
     nova.records.one("Task/task-12")                                      one record, or None
     nova.records.find("Task", {"status": "open"}, sort="due", limit=50)   those that match, written as a list's own filter is (nova/listing.py)
     nova.text("Report/report-3", "file")                                  the words of the file in that field, or None
+    nova.change("Task/task-12", {"due": "2027-01-04"})                    a change of another record, or of the one it works on
+    nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
 
 A question goes over the pipe the action's process has (``nova/sandbox.py``), as data, and is answered here, on Nova's side: the action has no
 connection to the database and never gets one. So sealing its process off further changes nothing for an action.
@@ -17,20 +19,29 @@ Each question is held to three things, and to the narrowest of them:
 A record they may not open is answered as one that isn't there. What it read goes nowhere it could not have gone by hand: every record is
 kept with the action's call (``OwnBlock.given``), and the engine holds what the action then writes to their limits and to the permission
 specification they are under (``Engine._own_writes_kept``, ``_own_scope_kept``). What it said while it ran is kept only where those hold too.
+
+A change is asked, never made, while it runs. It is checked at once (:meth:`Asks.change`): the definition and the step name the type, whoever set
+it going may make it by hand as the record stands (``Hub.change_refusal``), and a refusal is told to the code in the words a person reads.
+When the action has ended they are checked again and all made by Nova, with everything else it writes, or none of them
+(:meth:`Asks.changes_to_make`, ``Engine._own_result``). It signs nothing, approves nothing and moves no record: there is no call for it, and the state is
+a field no action sets.
 """
 
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 
-from . import acting, limits, listing, schema, visibility
-from .actions import given_as
+from . import acting, decimals, limits, listing, schema, visibility
+from .actions import file_of, given_as, held_value, unchangeable
 from .records import TooCostly
-from .sandbox import Refused
+from .sandbox import NEVER, Refused
 
 MAX_ASKS = 200    # what one run may ask
 MAX_FOUND = 200   # the records of one answer
 MAX_MS = 5000     # of the database's time, for one search
+MAX_CHANGED = 50  # the records one run may change
+MAX_KEPT = 64 * 1024   # bytes of what it keeps for the next time
 
 
 class Unknown(Refused):
@@ -54,13 +65,15 @@ def set_going_by(hub, cause: int | None) -> dict | None:
 class Asks:
     """The answers for one call of an action. ``Asks(...)(what, given)`` is ``sandbox.run_code``'s ``answer``."""
 
-    def __init__(self, hub, block, step, ref: str, actor: dict, cause: int | None):
+    def __init__(self, hub, block, step, ref: str, actor: dict, cause: int | None, flow: str = ""):
         self.hub, self.block, self.a, self.step, self.ref = hub, block, block.action, step, ref
-        self.actor, self.cause = actor, cause
+        self.actor, self.cause, self.flow = actor, cause, flow
         self.asked = 0
         self.given: list[str] = []   # the records it was given, besides the one it works on
         self.limits: set[str] = set()   # the limits on seeing them that held then
         self.apart = ""   # why nothing may be written from what it was given, when that is so whatever limits hold
+        self.keeping: str | None = None   # what it would keep for the next time, as JSON
+        self.changes: dict[str, dict] = {}   # the changes it asked for, by record: {field name: (its value as the code could read it, the new one)}
 
     def __call__(self, what: str, given: dict):
         from .hub import HubError
@@ -69,7 +82,7 @@ class Asks:
             raise Refused(f"it asked more than {MAX_ASKS} things of Nova in one run")
         fn = CALLS.get(what)
         if fn is None:
-            raise Refused("it asked for something Nova has no answer to")
+            raise Refused(NEVER % str(what)[:40])
         try:
             with self._reader() as member:
                 return fn(self, member, **given)
@@ -79,16 +92,21 @@ class Asks:
         except TooCostly:
             raise Refused("what it looked for takes too long to find: ask for less") from None
 
+    def _who(self) -> tuple[dict | None, str | None]:
+        """The member whose act set the action going (None: nobody's), and the model that acted for them, if one did."""
+        ev = set_going_by(self.hub, self.cause)
+        if ev is None:
+            return None, None
+        client = ((ev.get("data") or {}).get("client") or {}).get("name") if (ev.get("data") or {}).get("via") == "model" else None
+        return self.hub.member(ev["actor"]), client or acting.cause()
+
     @contextmanager
     def _reader(self):
         """Who is asked for: the member whose act set the action going (as the model holds them, when one acted for them), else the automation."""
-        ev = set_going_by(self.hub, self.cause)
-        if ev is None:
+        who, client = self._who()
+        if who is None:
             yield self.actor
-            return
-        who = self.hub.member(ev["actor"])
-        client = ((ev.get("data") or {}).get("client") or {}).get("name") if (ev.get("data") or {}).get("via") == "model" else None
-        if client := client or acting.cause():
+        elif client:
             with acting.acting_for(self.hub, who, client) as mine:
                 yield mine
         else:
@@ -200,8 +218,94 @@ class Asks:
             return name
         raise Refused(f"it looks through {schema.mid_sentence(rt.plural)} by {name}, which its definition does not name (asks)")
 
+    # ------------------------------------------------------------------------------------------------ what it may change
+    def change(self, member: dict, ref=None, values=None) -> None:
+        t, _, rid = str(ref or "").partition("/")
+        hub, rt = self.hub, self.hub.record_type(t)
+        named = next((x for x in self.a.change if rt is not None and hub.is_a(t, x)), None)
+        said = schema.mid_sentence(rt.plural) if rt is not None else repr(t)
+        if named is None:
+            raise Refused(f"it would change {said}, which its definition does not name (writes.change)")
+        if not any(hub.is_a(t, x) for x in self.step.writes):
+            raise Refused(f"it would change {said}, which the step that calls it does not name (writes)")
+        if not isinstance(values, dict) or not values:
+            raise Refused('a change is written as {field: value}, as in {"due": "2027-01-04"}')
+        for name in values:
+            if name not in self.a.change[named]:
+                raise Refused(f"it would change {name} of {schema.a_an(schema.mid_sentence(rt.label))}, which its definition does not name (writes.change)")
+        if self._read(member, rt, rid) is None:
+            raise Refused(f"there is no {rt.id}/{rid} it may change")
+        ref, rec = f"{rt.id}/{rid}", hub.records.read(rt.id, rid)
+        if ref not in self.changes and len(self.changes) >= MAX_CHANGED:
+            raise Refused(f"an action changes at most {MAX_CHANGED} records in one run")
+        try:
+            new = {name: held_value(rt.field(name), value) for name, value in values.items()}
+        except ValueError as exc:
+            raise Refused(f"it would change {exc}") from None
+        self._may_change(member, rt, ref, rec, new)
+        was = self.changes.setdefault(ref, {})
+        for name, value in new.items():
+            was[name] = (was[name][0] if name in was else schema.first(rec, rt.field(name)["path"]), value)
 
-CALLS = {"records.one": Asks.one, "records.find": Asks.find, "text": Asks.text}
+    def _may_change(self, member: dict, rt, ref: str, rec: dict, new: dict) -> None:
+        kept, after = unchangeable(self.hub, rt), rec
+        for name, value in new.items():
+            if name in kept:
+                raise Refused(f"it may not change {name} of {schema.a_an(schema.mid_sentence(rt.label))}: {kept[name]}")
+            after = schema.put(after, rt.field(name)["path"], file_of(value) if rt.field(name)["type"] == "attachment" else value)
+        if why := self.hub.change_refusal(member, rt, ref, rec, after, new):
+            raise Refused(why)
+
+    def changes_to_make(self):
+        """Each change it asked for, checked again now that they are made: ``(ref, its type, {field: value})``. Raises ``Refused``, or ValueError where
+        somebody changed one of them since."""
+        for ref, asked in self.changes.items():
+            rt, rec = self.hub.record_type(ref.partition("/")[0]), self.hub.records.read(*ref.split("/", 1))
+            new = {name: value for name, (_, value) in asked.items()}
+            with self._reader() as member:
+                if rec is None or self._read(member, rt, rec["id"]) is None:
+                    raise Refused(f"there is no {ref} it may change")
+                if moved := [name for name, (was, _) in asked.items() if schema.first(rec, rt.field(name)["path"]) != was]:
+                    raise ValueError(f"{', '.join(moved)} of {schema.a_an(schema.mid_sentence(rt.label))} changed while the action ran: run it again")
+                self._may_change(member, rt, ref, rec, new)
+            yield ref, rt, new
+
+    # ------------------------------------------------------------------------------------------------ where it stopped
+    def _place(self) -> str:
+        """What it keeps is for the same action in the same step on the same record, set going by the same member (or the clock) in the same way:
+        nobody is handed what somebody else's run was given."""
+        who, client = self._who()
+        return "|".join([self.a.id, self.flow, self.step.id, self.ref, (who or {}).get("id") or "", client or ""])
+
+    def recall(self, member: dict):
+        """What it kept the last time, or None. It may say what records said that it was given then, so when one of them is closed to whoever set
+        it going now, or gone, it has nothing: and what holds for where those words may go holds again."""
+        row = self.hub.db.action_kept.get(self._place())
+        for ref in (row or {}).get("given") or ():
+            rt = self.hub.record_type(ref.partition("/")[0])
+            try:
+                face = self._read(member, rt, ref.partition("/")[2]) if rt is not None else None
+            except Refused:
+                face = None
+            if self._give(face, []) is None:
+                return None
+        return json.loads(row["value"]) if row else None
+
+    def keep(self, member: dict, value=None) -> None:
+        text = json.dumps(value, default=decimals.jsonable)
+        if len(text) > MAX_KEPT:
+            raise Refused(f"what it keeps for the next time is at most {MAX_KEPT // 1024} KiB")
+        self.keeping = text
+
+    def keep_it(self, run_id: str, at: str) -> None:
+        """Keep it, with everything else the action writes (``Engine._own_result``)."""
+        if self.keeping is not None:
+            if len(self.given) > MAX_FOUND:
+                raise ValueError(f"the action was given more than {MAX_FOUND} records, too many to keep where it stopped: have it look at fewer in one run")
+            self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
+
+
+CALLS = {"records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall}
 
 
 def _filter(value) -> str:

@@ -177,7 +177,7 @@ def test_the_definition_names_types_and_fields_that_are_there_and_the_code_asks_
     a_problem(problems(hub, looking(asks={"Audit": ["nope"]})), "asks: Audit has no field 'nope'")
     a_problem(problems(hub, looking(asks={"Engagement": ["title"]})), "asks: Engagement is a base type")
     a_problem(problems(hub, looking(asks={"WorkflowDefinition": []})), "asks: no action reads definitions")
-    a_problem(problems(hub, looking(asks=["Audit"])), "asks: the record types it asks for while it runs")
+    a_problem(problems(hub, looking(asks=["Audit"])), "asks: record types, each with a list of its fields")
     a_problem(problems(hub, looking(code="def run(input):\n    return {}\n")), "write `def run(input, nova):`")
     ask = "def run(input, nova):\n    nova.records.find('Audit', {'notes': 'x'})\n    nova.records.one('Memo/x')\n    return {}\n"
     found = problems(hub, looking(code=ask))
@@ -321,7 +321,7 @@ def test_what_goes_wrong_on_novas_side_stops_the_code_and_is_told_as_it_is():
 def test_one_run_asks_no_more_than_its_share_and_for_nothing_nova_has_no_answer_to(world):
     hub, refs = world
     ask, _ = asker(hub, refs, None)
-    with pytest.raises(sandbox.Refused, match="something Nova has no answer to"):
+    with pytest.raises(sandbox.Refused, match="Nova does nothing called records.delete for an action"):
         ask("records.delete", {"ref": refs["plain"]})
     ask.asked = asks.MAX_ASKS
     with pytest.raises(sandbox.Refused, match=f"more than {asks.MAX_ASKS} things"):

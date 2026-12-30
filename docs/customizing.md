@@ -1093,6 +1093,105 @@ The levers that decide how much an agent does are on the work itself: `skill`, `
 eyes on earlier work), and `gates`: `a-person` (never an agent) and `not-earlier` (separation of duties).
 [Writing workflows](workflows.md) covers these, plus waits, schedules, deadlines, conditions and blocks.
 
+### An action: Python a workflow calls
+
+Work that no built-in action does (add up the hours of the tasks under an order, turn a list into a file) is an action: a
+definition that says what it may read and change, and a Python function that does it. A module brings its actions as files, and an
+organization writes its own in Nova. Once installed they are one kind of record, in one list, under **Actions**, which says who
+brought each. This section holds for both.
+
+```json
+{
+  "id": "add-up-hours",
+  "title": "Add up the hours of an order",
+  "record": "Order",
+  "asks": {"Task": ["order", "hours"]},
+  "writes": {"set": ["hours_total"], "change": {"Task": ["counted"]}, "notice": true},
+  "settings": [{"name": "most", "label": "Hours an order may take", "type": "number", "default": 40}]
+}
+```
+
+```python
+def run(input, nova):
+    order = input["record"]
+    tasks = nova.records.find("Task", {"order": order["ref"], "status": "done"}, limit=200)
+    total = sum(t["fields"]["hours"] or 0 for t in tasks)
+    for t in tasks:
+        nova.change(t["ref"], {"counted": True})
+    out = {"set": {"hours_total": total}}
+    if total > input["settings"]["most"]:
+        out["notice"] = f"{order['key']} has taken {total} hours"
+    return out
+```
+
+| In the definition | What it says |
+|---|---|
+| `record` | the type of record it works on: the one its workflow is about |
+| `params` | what the workflow's step gives it, each a field with a name and a type |
+| `reads` | the fields of its record it is given |
+| `asks` | the types it may ask Nova for while it runs, each with the fields it is given of them |
+| `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type) |
+| `output` | what it gives back to the steps after it |
+| `settings` | what it is set to, each a field with its value in `default`. To change one, edit the action |
+
+**What the code is given.** `input` has `params`, `settings`, `today`, `now` and `record` (`ref`, `key`, `type`, `state` and `fields`). It
+returns a table with any of `set`, `create`, `comment`, `notice` and `output`. When it is written `run(input, nova)` it can ask Nova
+while it runs:
+
+| Call | What it gives |
+|---|---|
+| `nova.records.one("Task/task-12")` | the record, or `None` |
+| `nova.records.find("Task", {"status": "open"}, sort="due", limit=50)` | the records that match, written as a list's filter is, at most 200 |
+| `nova.text("Report/report-3", "file")` | the words of the file in that field, or `None` |
+| `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |
+| `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
+| `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
+
+A file is written as `{"name": "hours.csv", "text": "..."}`, in a file field that `nova.change` changes or of a record in `create`. Nova keeps it
+as it keeps a file somebody adds, as a new version.
+
+**The workflow's step names what the action does beyond its own record.** Whoever approves the workflow reads it there:
+
+```json
+{"id": "add", "title": "Add up the hours", "action": "own.add-up-hours", "reads": ["Task"], "writes": ["Task"]}
+```
+
+A step names a module's action by its id (`visitors.sign-out`) and the organization's own as `own.<id>`. A workflow that names an
+action that isn't there, or leaves out a type the action needs, is refused when it is proposed.
+
+**An action has no power of its own.**
+
+- Set going by somebody's click, or an agent's work, it gets only what that person or agent may read, and changes only what they may
+  change by hand. That holds however many steps lie between. A record that is closed to them is as one that isn't there.
+- Set going by the clock, it gets what its step names.
+- A change that isn't allowed is refused in the words a person would read. The code can catch it (`except Exception as why`) and
+  go on.
+- All it writes and changes is made together when it has ended, or none of it. If somebody changed one of those fields in the meantime,
+  nothing is written and the step says to run it again.
+- What it was given is kept from people who may not read it. If it read a record that only some people see, it can't write where others
+  read, and what it printed is not shown.
+- It never signs, approves, decides, moves a record or takes a way out. A workflow's edges do that.
+
+**Limits.** 5 seconds of its own time (Nova's time to answer isn't counted), 512 MB, 200 questions, 50 records changed and 20 made in one
+run. [Writing workflows](workflows.md) says what Python it may use. The code runs in a process of its own with no connection to the
+database. How far that process is closed off from the server depends on the host, so an action is code that its approver has read and trusts.
+
+**In an organization**, a policy owner opens **Actions**, writes it (**Check** shows what Nova would refuse, and runs nothing) and
+proposes it. Another approves it, and reads the code, what it reads and changes, and which workflows use it. An action a module brought is
+edited in the same way: the organization's version is used from then on, and an upgrade of the module keeps it.
+
+**In a module**, the two are files with one name, and the id starts with the module's:
+
+```
+modules/visitors/
+  actions/sign-out.json   the definition: "id": "visitors.sign-out", and no "code"
+  actions/sign-out.py     def run(input): ...
+```
+
+They are approved with the module. `nova module check` says so when no workflow of the module names an action, because then nothing runs it. A
+module that needs more than this offers still writes the action in its `pack.py`, which runs inside Nova with all of it in reach and is not a
+record. An action is in one place or the other, never in both.
+
 ### A view
 
 ```json
@@ -1470,10 +1569,11 @@ modules/visitors/
   workflows/*.json   workflows
   skills/*.md        skills (Markdown with the settings on top, section 2; or .json)
   blocks/*.json      blocks
+  actions/*          Python its workflows call, each a .json and a .py ("An action" in section 4)
   prompts/*.json     ready-made prompts for a person's chat (below)
   records/<Type>/*.json  records it brings with it (below)
   lessons/*.json     lessons a new person presses through, in practice pages (nova/learn.py)
-  pack.py            optional Python: actions, guards, stand-in answers
+  pack.py            optional Python that runs inside Nova: guards, stand-in answers, actions that need all of it
 ```
 
 ```json

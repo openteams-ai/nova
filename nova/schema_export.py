@@ -90,7 +90,7 @@ def _workflow() -> dict:
     save = _table(k["save"], {"params": {"type": "object"}}, closed=True)
     asked = {"anyOf": [{"type": "string"}, _list(_table({"when", "screen"}, {"when": {"type": "string"}, "screen": {"type": "string"}}, closed=True))]}
     work = _table(k["work"], {"instructions": TEXT, "screen": asked, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save, "gates": _list({"type": "object"})}, closed=True)
-    auto = _table(k["automation"], {"params": {"type": "object"}, "reads": _list({"type": "string"})}, closed=True)
+    auto = _table(k["automation"], {"params": {"type": "object"}, "reads": _list({"type": "string"}), "writes": _list({"type": "string"})}, closed=True)
     state = _table({"id", "label", "tone", "help", "work", "in_order", "terminal", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}, "terminal": {"type": "boolean"}},
                    closed=False)
     edge = _table(states.EDGE_KEYS | {"outcome", "remark"}, {"do": _list(auto), "gates": _list({"type": "object"}), "main": {"type": "boolean"},
@@ -167,13 +167,13 @@ def _action() -> dict:
     spec = _table(SPEC_KEYS, {"name": {"type": "string"}, "label": {"type": "string"},
                               "type": {"enum": sorted(fields.TYPES)}, "required": {"type": "boolean"},
                               "help": TEXT, "choices": {"type": "array"}}, closed=False)
-    writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}}, closed=True,
+    writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}, "notice": {"type": "boolean"}, "change": {"type": "object", "additionalProperties": names}}, closed=True,
                     title="What the action may write")
-    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "writes", "output", "code"},
+    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "writes", "output", "settings", "code"},
                  {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},
                   "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec), "reads": names,
                   "asks": {"type": "object", "additionalProperties": names, "title": "What it may ask Nova for while it runs: record types, each with the fields it reads"},
-                  "writes": writes, "output": _list(spec)}, closed=False, top=True, title="A Nova action")
+                  "writes": writes, "output": _list(spec), "settings": _list(spec)}, closed=False, top=True, title="A Nova action")
     out["required"] = ["id", "title", "record"]
     return out
 

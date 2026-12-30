@@ -353,8 +353,15 @@ def act_record_update(engine, run, step, params, actor):
         for p in parts[:-1]:
             cur = cur.setdefault(p, {})
         cur[parts[-1]] = value
-    engine.hub.update_record(actor, ref, rec, run_id=run["id"])
+    engine.hub.update_record(actor, ref, rec, run_id=run["id"], tell=not params.get("_quiet"))
     return {"reference": ref}
+
+
+def _tell_whoever_has(engine, run, step, params, actor):
+    """An own action's notice: to whoever has the run's record, or, when they can no longer be told of it, whoever is told of late work
+    (``Engine.alert``). It opens the record, and closes when the work on it is over."""
+    text = str(params["text"]).strip()[:200]
+    engine.alert(run, step, text, assignee=engine._has_record(run), about=str(run["record"]), priority="urgent" if params.get("urgent") else None)
 
 
 def act_record_assign(engine, run, step, params, actor):
@@ -4238,7 +4245,7 @@ class Engine:
         block.follows = hub.reach(None).follows(ref)
         block.limits, block.given = limits.holding(hub, ref), self._own_given(run, step, params)
         block.given_limits = limits.holding(hub, *block.given)
-        block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause)
+        block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"])
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
@@ -4275,6 +4282,20 @@ class Engine:
             raise actionsmod.KeptApart("the action was given what another record says, which is limited to some people, and would write on the record it works "
                                        "on, which others may see: give it nothing from there, or have it make a record that is kept under the same limits")
 
+    def _own_change_kept(self, run: dict, block, ref: str, before: set[str]) -> None:
+        """A record an own action changed says only what whoever may see it could have read where the action did, as one it makes does
+        (``_own_scope_kept``): the same permission specification holds for it, and every limit on what the action was given. It stays under
+        its own limits too (``before``)."""
+        hub = self.hub
+        what = schema.a_an(schema.mid_sentence(hub.record_type(ref.partition("/")[0]).label))
+        if block.asks.apart:
+            raise actionsmod.KeptApart(f"the action was given a record {block.asks.apart}, and would change {what}, which others may see")
+        if hub.reach(None).follows(ref) != block.follows:
+            raise actionsmod.KeptApart(f"the action would change {what} where another permission specification holds than for the record it works on")
+        given = [str(run["record"]), *block.given]
+        if limits.missing(hub, {*before, *block.limits, *block.given_limits, *limits.holding(hub, *given)}, on=ref):
+            raise actionsmod.KeptApart(f"the action was given what a record limited to some people says, and would change {what}, which others may see")
+
     def _own_scope_kept(self, run: dict, block, creates: list[dict]) -> None:
         """What an own action read where one permission specification holds stays under that one: its approver was shown who reads each
         type, and a space with another says otherwise. What it read of records that are limited to some
@@ -4306,6 +4327,13 @@ class Engine:
         try:
             writes = actionsmod.check_writes(self.hub, a, res.get("output"))
             as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
+            changed = []
+            for ref, rt, new in block.asks.changes_to_make() if block.asks is not None else ():
+                held = limits.holding(self.hub, ref)
+                sets = {f["path"]: actionsmod.kept_value(self.hub, actor, rt, f, v) for n, v in new.items() if (f := rt.field(n))}
+                as_run(act_record_update, {"ref": ref, "set": sets}, dataclasses.replace(step, params={"ref": ref}))
+                self._own_change_kept(run, block, ref, held)
+                changed.append(rt.id)
             before = limits.holding(self.hub, str(run["record"]))
             if writes["set"]:
                 # the fields it sets are as the code read them: a person's edit made while it ran is not overwritten
@@ -4315,14 +4343,23 @@ class Engine:
                     raise ValueError(f"{', '.join(moved)} changed while the action ran: run it again")
                 # (a copy of the step with no params of its own: a parameter the action declares, such as ``ref``, is
                 # not the record.update parameter of that name)
-                as_run(act_record_update, {"set": writes["set"]}, dataclasses.replace(step, params={}))
-            if writes["set"] or writes["comment"] or any(v is not None for v in writes["output"].values()):
+                shown = {f["path"] for f in self.hub.record_type(a.record).fields if f.get("show") is not False}   # (what no page shows is no news to who follows it)
+                as_run(act_record_update, {"set": writes["set"], "_quiet": not shown & set(writes["set"])}, dataclasses.replace(step, params={}))
+            if writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values()):
                 self._own_writes_kept(run, block, before, bool(writes["set"]))
             self._own_scope_kept(run, block, writes["create"])
             for made in writes["create"]:
+                ct = self.hub.record_type(made["type"])
+                for f in ct.fields:
+                    if f["type"] == "attachment" and (written := schema.first(made["data"], f["path"])):
+                        made = {**made, "data": schema.put(made["data"], f["path"], actionsmod.kept_value(self.hub, actor, ct, f, written))}
                 as_run(act_record_create, made)
             if writes["comment"]:
                 as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"]})
+            if writes["notice"]:
+                as_run(_tell_whoever_has, writes["notice"])
+            if block.asks is not None:
+                block.asks.keep_it(run["id"], utcnow())
         except Exception as exc:  # noqa: BLE001 - a refusal of any kind keeps nothing and carries the run's details
             more = getattr(exc, "problems", None)
             said = f"{exc}: {'; '.join(more)}" if more and more != [str(exc)] else str(exc)
@@ -4330,7 +4367,7 @@ class Engine:
         extra = {"action_version": block.version, "code_sha256": block.code_sha256, "runtime": "action",
                  "engine": actionsmod.OwnEngine.name,
                  "writes": {"set": sorted(writes["set"]), "create": [m["type"] for m in writes["create"]],
-                            "comment": bool(writes["comment"])}}
+                            "comment": bool(writes["comment"]), **({"notice": True} if writes["notice"] else {}), **({"change": changed} if changed else {})}}
         if log:
             extra["log"] = log
         return writes["output"], extra

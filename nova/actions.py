@@ -48,8 +48,9 @@ from .workflows import DefinitionError
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
 BROUGHT = re.compile(r"[a-z][a-z0-9-]*\.[a-z][a-z0-9-]{0,47}")   # the id of one a module or a connector brings: ``<module>.<name>``
 PREFIX = "own."
-WRITE_KEYS = ("set", "create", "comment")  # what ``writes`` may say
+WRITE_KEYS = ("set", "create", "comment", "notice", "change")  # what ``writes`` may say
 MAX_CREATES = 20
+TEXT_KINDS = {"csv": "text/csv", "md": "text/markdown", "html": "text/html", "json": "application/json"}   # the kind of a file it writes, by its ending
 MAX_COMMENT = 4000
 # how long an action's text and its code may be: checking costs grow with them, and any member may ask for a check
 MAX_SOURCE = 256 * 1024
@@ -77,8 +78,11 @@ class Action:
     asks: dict[str, list[str]] = field(default_factory=dict)   # what it may ask Nova for while it runs: record types, and which of their fields
     set: list[str] = field(default_factory=list)
     create: list[str] = field(default_factory=list)
+    change: dict[str, list[str]] = field(default_factory=dict)   # the records it may change while it runs, with ``nova.change``, and which of their fields
     comment: bool = False
+    notice: bool = False   # it may tell whoever has the record
     output: list[dict] = field(default_factory=list)
+    settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     code: str = ""
     source: str = ""
 
@@ -93,7 +97,8 @@ class Action:
 
     def declared_writes(self) -> dict:
         """What it may write, as the approver signs it."""
-        return {"set": sorted(self.set), "create": sorted(self.create), "comment": self.comment}
+        return {"set": sorted(self.set), "create": sorted(self.create), "comment": self.comment,
+                **({"notice": True} if self.notice else {}), **({"change": {t: sorted(names) for t, names in sorted(self.change.items())}} if self.change else {})}
 
     def asks_in_words(self, hub) -> str:
         """What it may ask for while it runs, for its approver."""
@@ -106,8 +111,11 @@ class Action:
             said.append("sets " + ", ".join(sorted(self.set)))
         if self.create:
             said.append("creates " + ", ".join(sorted(self.create)))
+        said += [f"changes {', '.join(sorted(names))} of any {t} its step lets it" for t, names in sorted(self.change.items())]
         if self.comment:
             said.append("comments on the record")
+        if self.notice:
+            said.append("tells whoever has the record")
         return "; ".join(said) or "writes nothing"
 
 
@@ -120,11 +128,11 @@ def _names(value, where: str, problems: list[str]) -> list[str]:
     return list(dict.fromkeys(value))
 
 
-def _asks(value, problems: list[str]) -> dict[str, list[str]]:
+def _by_type(value, where: str, problems: list[str]) -> dict[str, list[str]]:
     if value in (None, ""):
         return {}
     if not isinstance(value, dict) or not all(isinstance(names, list) and all(isinstance(n, str) and n for n in names) for names in value.values()):
-        problems.append('asks: the record types it asks for while it runs, each with the fields it reads: {"Task": ["title", "due"]}')
+        problems.append(where + ': record types, each with a list of its fields: {"Task": ["title", "due"]}')
         return {}
     return {str(t): list(dict.fromkeys(names)) for t, names in value.items()}
 
@@ -163,7 +171,7 @@ def parse(source: str) -> Action:
     if not doc.get("record") or not isinstance(doc.get("record"), str):
         problems.append("record: name the record type the action works on")
     io: dict[str, list] = {}
-    for key in ("params", "output"):
+    for key in ("params", "output", "settings"):
         io[key] = []
         specs = doc.get(key) or []
         if not isinstance(specs, list) or not all(isinstance(s, dict) for s in specs):
@@ -176,6 +184,11 @@ def parse(source: str) -> Action:
                     io[key].append(normalize(spec))
             except (TypeError, AttributeError, ValueError, KeyError):
                 problems.append(f"{key}: a parameter is not written as one")
+    if io["settings"] and not problems:
+        try:
+            coerce(io["settings"], {})
+        except FieldError as exc:   # what one is set to is its ``default``, so it always has a value the code can read
+            problems += [f"settings: {p}: give it a default" for p in exc.problems]
     writes = doc.get("writes") or {}
     if not isinstance(writes, dict):
         problems.append('writes: a table of what it may write: {"set": [fields], "create": [types], "comment": true}')
@@ -183,25 +196,24 @@ def parse(source: str) -> Action:
     for k in writes:
         if k not in WRITE_KEYS:
             problems.append(f"writes.{k}: not something an action may write (one of {', '.join(WRITE_KEYS)})")
-    if "comment" in writes and not isinstance(writes["comment"], bool):
-        problems.append("writes.comment: true or false")
+    problems += [f"writes.{k}: true or false" for k in ("comment", "notice") if not isinstance(writes.get(k, False), bool)]
     code = doc.get("code", "")
     if not isinstance(code, str):
         problems.append("code: the action's Python, as text")
         code = ""
     a = Action(id=aid, title=str(doc.get("title", "")), record=str(doc.get("record") or ""),
-               summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"],
-               reads=_names(doc.get("reads"), "reads", problems), asks=_asks(doc.get("asks"), problems), set=_names(writes.get("set"), "writes.set", problems),
-               create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True,
-               code=code, source=source)
+               summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"], settings=io["settings"],
+               reads=_names(doc.get("reads"), "reads", problems), asks=_by_type(doc.get("asks"), "asks", problems), set=_names(writes.get("set"), "writes.set", problems),
+               create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
+               change=_by_type(writes.get("change"), "writes.change", problems), code=code, source=source)
     if len(a.code) > MAX_CODE:
         problems.append(f"code: the code is at most {MAX_CODE // 1024} KiB")
     else:
         problems += check_code(a.code, "action")
         if any(protocols.read(a.code)):
             problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
-        if a.asks and not takes_nova(a.code):
-            problems.append("asks: it asks through the second thing `run` is given: write `def run(input, nova):`")
+        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change)) if on and not takes_nova(a.code)]:
+            problems.append(f"{where}: it asks through the second thing `run` is given: write `def run(input, nova):`")
     if problems:
         raise DefinitionError(problems)
     return a
@@ -224,6 +236,18 @@ def unsettable(rt) -> dict[str, str]:
         elif f["type"] == "attachment":
             out[f["name"]] = "it is a file"
     return out
+
+
+def unchangeable(hub, rt) -> dict[str, str]:
+    """The fields no action changes with ``nova.change``, with why: what one never sets, but for a file (it writes a new one), and what nobody
+    changes by hand."""
+    out = {name: why for name, why in {**unsettable(rt), **audience_fields(hub, rt)}.items() if rt.field(name)["type"] != "attachment"}
+    for f in rt.fields:
+        if f.get("by") == "workflow":
+            out.setdefault(f["name"], "it changes only through a workflow")
+        elif "*" in f["path"] or any(part.isdigit() for part in f["path"].split(".")):
+            out.setdefault(f["name"], "it is inside a list or table; an action changes whole fields")
+    return {**dict.fromkeys(schema.decided_by_move(rt), "a move gives it"), **out}
 
 
 def audience_fields(hub, rt) -> dict[str, str]:
@@ -324,22 +348,36 @@ def undeclared_access(a: Action) -> list[str]:
                             say(iv.lineno, f"it creates {t}, which is not in writes.create (add it to writes.create)")
             elif name == "comment" and not a.comment and not (isinstance(v, ast.Constant) and not v.value):
                 say(v.lineno, "it writes a comment, which writes.comment does not allow (set it to true)")
+            elif name == "notice" and not a.notice and not (isinstance(v, ast.Constant) and not v.value):
+                say(v.lineno, "it tells whoever has the record, which writes.notice does not allow (set it to true)")
     return problems
 
 
-CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field")}   # what a call is given, in its order
+CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": ()}
 
 
 def undeclared_asks(hub, a: Action) -> list[str]:
-    """What the code asks Nova for that ``asks`` does not name, said as :func:`undeclared_access` says it: a type written out in a call
+    """What the code asks Nova for that ``asks`` (``writes.change``, for a change) does not name, said as :func:`undeclared_access` says it: a type written out in a call
     (:data:`CALLED`), and a field written out in what it looks for or whose file it reads. ``nova/asks.py`` refuses the rest when it runs."""
-    problems = []
+    problems, asks = [], takes_nova(a.code)
     for n in ast.walk(ast.parse(a.code)):
+        if asks and isinstance(n, ast.Attribute) and ast.unparse(n.value) in ("nova", "nova.records") \
+                and not any(f"{call}.".startswith(f"{ast.unparse(n)}.") for call in CALLED):
+            problems.append(f"code: line {n.lineno}: {sandbox.NEVER % n.attr}")
         if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and (takes := CALLED.get(ast.unparse(n.func)))):
             continue
         given = {**dict(zip(takes, n.args)), **{k.arg: k.value for k in n.keywords}}
         t = (_const_key(given.get("ref")) or "").partition("/")[0] or _const_key(given.get("type"))
         if t is None:
+            continue
+        if n.func.attr == "change":
+            may = next((names for x, names in a.change.items() if hub.is_a(t, x)), None)
+            if may is None:
+                problems.append(f"code: line {n.lineno}: it changes {t}, which is not in writes.change (add it to writes.change)")
+            problems += [f"code: line {k.lineno}: it changes {name} of {t}, which is not in writes.change (add it to writes.change)"
+                         for k in (given["values"].keys if may is not None and isinstance(given.get("values"), ast.Dict) else ())
+                         if (name := _const_key(k)) is not None and name not in may]
             continue
         named = next((x for x in a.asks if hub.is_a(t, x)), None)
         if named is None:
@@ -395,26 +433,29 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
             problems.append(f"writes.create: there is no record type {t!r}")
         elif ct.abstract:
             problems.append(f"writes.create: {ct.label} is a base type with no records of its own")
-    for t, wants in a.asks.items():
+    for where, t, wants in [*(("asks", *x) for x in a.asks.items()), *(("writes.change", *x) for x in a.change.items())]:
         at = hub.record_type(t)
         if at is None:
-            problems.append(f"asks: there is no record type {t!r}")
+            problems.append(f"{where}: there is no record type {t!r}")
             continue
         if t in hub.types_not_automated():
-            problems.append(f"asks: no action reads definitions ({t})")
+            problems.append(f"{where}: no action {'reads' if where == 'asks' else 'changes'} definitions ({t})")
         if at.abstract:
-            problems.append(f"asks: {at.label} is a base type with no records of its own; name the types under it")
-        kept = unsettable(at)
+            problems.append(f"{where}: {at.label} is a base type with no records of its own; name the types under it")
+        kept = unsettable(at) if where == "asks" else unchangeable(hub, at)
         for name in wants:
             if at.field(name) is None:
-                problems.append(f"asks: {at.label} has no field {name!r}")
-            elif name in kept and at.field(name)["type"] != "attachment":   # (a file: its words, ``nova.text``)
-                problems.append(f"asks: {name} of {schema.a_an(at.label)} is not offered to an action: {kept[name]}")
+                problems.append(f"{where}: {at.label} has no field {name!r}")
+            elif name in kept and at.field(name)["type"] != "attachment":   # (a file: its words, ``nova.text``, and a new one)
+                problems.append(f"{where}: {name} of {schema.a_an(at.label)} is not {'offered to' if where == 'asks' else 'changed by'} an action: {kept[name]}")
+        if where != "asks" and not wants:
+            problems.append(f"{where}: name the fields of {at.label} it changes")
     if a.comment and not any(p["name"] == "by" and p["type"] == "member" for p in a.params):
         problems.append("writes.comment: a comment is written by someone: add a parameter named by of type member")
     problems += [*undeclared_access(a), *undeclared_asks(hub, a)]
-    names = [p["name"] for p in a.params]
-    problems += [f"params: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
+    for key, specs in (("params", a.params), ("settings", a.settings)):
+        names = [p["name"] for p in specs]
+        problems += [f"{key}: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
     flows = class_flows(hub, a, rt)
     problems += flows["refused"]
     if problems:
@@ -493,8 +534,13 @@ def _targets(hub, a: Action, rt) -> dict:
         ct = hub.record_type(t)
         if ct is not None:
             targets[f"create {ct.label}"] = (ct.scheme, False, True)
+    for t, names in a.change.items():   # another record's readers may not be this one's, so a value kept apart goes in none of its fields
+        for at in filter(None, (hub.record_type_for_reading(x) for x in hub.family(t))):
+            targets |= {f"change {n} of {schema.a_an(schema.mid_sentence(at.label))}": (at.field_class(f), False, True) for n in names if (f := at.field(n))}
     if a.comment:
         targets["comment"] = (rt.scheme, False, False)
+    if a.notice:
+        targets["tell whoever has the record"] = (rt.scheme, False, False)
     if a.output:
         targets["output"] = (rt.scheme, False, False)
     return targets
@@ -518,7 +564,7 @@ def _flows(rt, sources: list[tuple], targets: dict) -> tuple[list, list]:
 
 
 # ------------------------------------------------------------------------------------------------------ running
-WRITE_WORDS = ("set", "create", "comment", "output")  # what the code may return: a closed set, grown by adding keys
+WRITE_WORDS = ("set", "create", "comment", "notice", "output")  # what the code may return: a closed set, grown by adding keys
 RUNNERS = ("local",)
 
 
@@ -586,9 +632,9 @@ class OwnEngine:
 
 
 def sandbox_input(hub, a: Action, ref: str, rec: dict, params: dict, today: str, now: str) -> dict:
-    """All the code is given, as data: its parameters, the declared fields of the run's record, and the day and time."""
+    """All the code is given, as data: its parameters, what it is set to, the declared fields of the run's record, and the day and time."""
     rt = hub.record_type(ref.split("/", 1)[0])
-    return {"params": params, "today": today, "now": now, "record": given_as(hub, rt, ref, rec, a.reads)}
+    return {"params": params, "settings": coerce(a.settings, {}), "today": today, "now": now, "record": given_as(hub, rt, ref, rec, a.reads)}
 
 
 def given_as(hub, rt, ref: str, rec: dict, fields: list[str]) -> dict:
@@ -605,11 +651,42 @@ def _plain(f: dict, value):
     return value
 
 
+def held_value(f: dict, value):
+    """A value an action gives the field ``f``, as the field holds it; a file as it writes one, ``{"name": "list.csv", "text": "..."}``. Raises
+    ValueError, which names the field."""
+    if f["type"] == "attachment":
+        if not isinstance(value, dict) or set(value) != {"name", "text"} or not all(isinstance(v, str) and v.strip() for v in value.values()):
+            raise ValueError(f'{f["name"]} to something that is not a file: one is written {{"name": "list.csv", "text": "..."}}')
+        return dict(value)
+    if f.get("list") and isinstance(value, list):
+        return [held_value({**f, "list": False}, v) for v in value]
+    refers = f["type"] == "reference"
+    spec = {k: v for k, v in f.items() if v is not None and k != "required"}   # (a record type's field says None for a limit it hasn't)
+    try:
+        got = coerce([spec], {f["name"]: value.get("reference") if refers and isinstance(value, dict) else value})[f["name"]]
+    except FieldError as exc:
+        raise ValueError(f"{f['name']} to a value it cannot hold: {'; '.join(exc.problems)}") from None
+    return {"reference": got} if refers and got else got
+
+
+def file_of(written: dict) -> dict:
+    """What a file an action writes is, before its bytes are kept."""
+    kind = TEXT_KINDS.get(written["name"].rpartition(".")[2].lower(), "text/plain")
+    return {"name": written["name"], "contentType": kind, "size": len(written["text"].encode())}
+
+
+def kept_value(hub, actor: dict, rt, f: dict, value):
+    """A checked value (:func:`held_value`) as it is stored: a file is kept as one a person adds is (``Hub.add_file``)."""
+    if f["type"] != "attachment":
+        return value
+    return hub.add_file(actor, rt.id, value["text"].encode(), value["name"], file_of(value)["contentType"])
+
+
 def check_writes(hub, a: Action, answer: dict) -> dict:
     """What an action's code returned, checked against what it declared. Raises ValueError (in words) at the first thing
-    it may not do: a key that is not one of ``set``, ``create``, ``comment`` and ``output``, a field it did not declare, a
-    type it may not create, a comment it did not declare. Returns ``{"set": {path: value}, "create": [{type, data}],
-    "comment": text or None, "output": {...}}`` with ``set`` and ``output`` coerced against their field specs."""
+    it may not do: a key that is not one of ``set``, ``create``, ``comment``, ``notice`` and ``output``, a field it did not declare, a
+    type it may not create, a comment or a notice it did not declare. Returns ``{"set": {path: value}, "create": [{type, data}],
+    "comment": text or None, "notice": {"text", "urgent"} or None, "output": {...}}`` with ``set`` and ``output`` coerced against their field specs."""
     if not isinstance(answer, dict):
         raise ValueError("the action answered with something that is not an object")
     unknown = sorted(k for k in answer if k not in WRITE_WORDS)
@@ -630,10 +707,9 @@ def check_writes(hub, a: Action, answer: dict) -> dict:
             raise ValueError(f"the action set {name}, which it may not: {decides[name]}")
         spec = rt.field(name)
         try:
-            got = coerce([{**spec, "required": False}], {name: value})[name]
-        except FieldError as exc:
-            raise ValueError(f"the action set {name} to a value it cannot hold: {'; '.join(exc.problems)}") from None
-        out_set[spec["path"]] = got
+            out_set[spec["path"]] = held_value(spec, value)
+        except ValueError as exc:
+            raise ValueError(f"the action set {exc}") from None
     creates = answer.get("create") or []
     if not isinstance(creates, list):
         raise ValueError("create: a list of {type, data}")
@@ -650,7 +726,12 @@ def check_writes(hub, a: Action, answer: dict) -> dict:
         ct = hub.record_type(item["type"])
         for name, why in unsettable(ct).items():  # made as a person's form would: at its first state, with no stamp
             f = ct.field(name)
-            if f and schema.get(data, f["path"]):
+            if f and f["type"] == "attachment" and isinstance(written := schema.first(data, f["path"]), dict):
+                try:
+                    data = schema.put(data, f["path"], held_value(f, written))
+                except ValueError as exc:
+                    raise ValueError(f"the action gave {exc}") from None
+            elif f and schema.get(data, f["path"]):
                 raise ValueError(f"the action gave {name} for the {ct.label} it made, which it may not: {why}")
         out_create.append({"type": item["type"], "data": data})
     comment = answer.get("comment")
@@ -660,10 +741,18 @@ def check_writes(hub, a: Action, answer: dict) -> dict:
         raise ValueError("the action commented, which it did not declare")
     if comment and len(comment) > MAX_COMMENT:
         raise ValueError(f"the action's comment is longer than {MAX_COMMENT} characters")
+    notice = answer.get("notice")
+    if isinstance(notice, str):
+        notice = {"text": notice}
+    if notice and not a.notice:
+        raise ValueError("the action would tell whoever has the record, which it did not declare")
+    if notice and (not isinstance(notice, dict) or set(notice) - {"text", "urgent"} or not isinstance(notice.get("text"), str) or not notice["text"].strip()
+                   or not isinstance(notice.get("urgent", False), bool)):
+        raise ValueError('notice: its words, or {"text": its words, "urgent": true}')
     if answer.get("output") and not a.output:
         raise ValueError("the action returned output, which it did not declare")
     try:
         output = coerce(a.output, answer.get("output") or {}) if a.output else {}
     except FieldError as exc:
         raise ValueError(f"the action's output has problems: {'; '.join(exc.problems)}") from None
-    return {"set": out_set, "create": out_create, "comment": comment or None, "output": output}
+    return {"set": out_set, "create": out_create, "comment": comment or None, "notice": notice or None, "output": output}

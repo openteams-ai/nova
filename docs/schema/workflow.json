@@ -39,6 +39,12 @@
                 "unread": {},
                 "when": {},
                 "where": {},
+                "writes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "remark": {
                   "anyOf": [
                     {
@@ -164,6 +170,12 @@
               "unread": {},
               "when": {},
               "where": {},
+              "writes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "remark": {
                 "anyOf": [
                   {

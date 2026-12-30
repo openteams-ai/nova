@@ -12178,6 +12178,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return self.member_field_refusal(member, f"{rt.id}/{rec['id']}", f, rec=rec)
         return self.change_by_refusal(member, rt, f, rec)
 
+    def change_refusal(self, member: dict, rt, ref: str, rec: dict, after: dict, names) -> str | None:
+        """Why the fields ``names`` of the record ``rec`` may not be changed to what they are in ``after`` for ``member``, in the words of a save
+        by hand (``update_record``), or None: asked for an action, whose change Nova then writes as the automation. ``member``: whoever's
+        click set it going, or the automation (the clock's), which is held to what the record's state and its fields say. What holds the
+        record is said for no one in particular (``package_told``): the words are kept with the run."""
+        if why := self.edit_lock_refusal({}, rt, rec) or (None if member.get("kind") == "automation" else self.edit_refusal(member, rt, ref, rec)):
+            return why
+        try:
+            self._workflow_fields(rt, {}, None, rec, after)
+            self._moved_fields(rt, {}, None, rec, after)
+            if member.get("kind") == "automation":
+                return None
+            if why := next(filter(None, (self.field_refusal(member, rt, rt.field(n), rec, as_it_stands=False) for n in names)), None):
+                return why
+            self._check_refs_readable(member, rt, after, rec)
+            self._check_people_named(member, rt, after, rec, None)
+        except (Denied, Invalid) as exc:
+            return ": ".join([str(exc), *(["; ".join(more)] if (more := [p for p in getattr(exc, "problems", None) or [] if p != str(exc)]) else [])])
+        return None
+
     def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
         """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the
         package holds it: ``locked``, unless by a run about the package itself (its own workflow: a release step), and
@@ -13782,6 +13802,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [f"{where}: reads: there is no record type {t!r}" for t in s.reads if self.record_type(t) is None]
             problems += [f"{where}: {s.action} asks for {self.records_words(t)} while it runs: name {t} in the step's reads"
                          for t in a.asks if not any(self.is_a(t, named) for named in s.reads)]
+            problems += [f"{where}: writes: there is no record type {t!r}" for t in s.writes if self.record_type(t) is None]
+            problems += [f"{where}: {s.action} changes {self.records_words(t)}: name {t} in the step's writes"
+                         for t in a.change if not any(self.is_a(t, named) for named in s.writes)]
             if wf.record and not self.is_a(wf.record, a.record):
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about {wf.record}")
             elif not wf.record:

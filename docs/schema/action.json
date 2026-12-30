@@ -199,6 +199,86 @@
     "record": {
       "type": "string"
     },
+    "settings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "active": {},
+          "agents": {},
+          "choices": {
+            "type": "array"
+          },
+          "choices_from": {},
+          "default": {},
+          "empty": {},
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "hidden": {},
+          "label": {
+            "type": "string"
+          },
+          "labels": {},
+          "lines_for": {},
+          "makes": {},
+          "max": {},
+          "max_length": {},
+          "min": {},
+          "name": {
+            "type": "string"
+          },
+          "of_record": {},
+          "outcomes": {},
+          "required": {
+            "type": "boolean"
+          },
+          "roles": {},
+          "same": {},
+          "scale": {},
+          "target": {},
+          "type": {
+            "enum": [
+              "boolean",
+              "choice",
+              "date",
+              "datetime",
+              "decimal",
+              "list",
+              "member",
+              "number",
+              "reference",
+              "string",
+              "text"
+            ]
+          },
+          "unit": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
     "summary": {
       "anyOf": [
         {
@@ -218,6 +298,15 @@
     "writes": {
       "type": "object",
       "properties": {
+        "change": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
         "comment": {
           "type": "boolean"
         },
@@ -226,6 +315,9 @@
           "items": {
             "type": "string"
           }
+        },
+        "notice": {
+          "type": "boolean"
         },
         "set": {
           "type": "array",

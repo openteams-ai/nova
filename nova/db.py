@@ -242,6 +242,8 @@ SHAPES = {
     # with its parts (name, text, size, at, by, step, n) and counts; ``rev`` is the revision a write is made against, ``writes``
     # how many were made
     "scratch": ("the item's id", "item run_id sections count size writes rev"),
+    # where an action stopped, for the next time its step runs on that record (nova/asks.py): ``value`` as JSON, ``given`` the records it had been given
+    "action_kept": ('"action|workflow|step|record|who set it going|the model that acted for them"', "value given run_id at"),
     # what an agent's model thought before it answered a step, one attempt each (Engine.think): beside the track
     "thoughts": ('"item:attempt"', "item run_id step_id member attempt claim model text cut started_at at end tick"),
     # when what works an agent's inbox was last seen, where it runs and how often it looks (nova/agent_workers.py): this server's,

@@ -4744,7 +4744,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                     continue
                 out.append({"id": aid, "title": a.title, "source": "own" if aid.startswith(actionsmod.PREFIX) else "module", "open": False,
                             "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in a.params] or None,
-                            **({"asks": [[t, self.hub.records_words(t)] for t in a.asks]} if a.asks else {})})
+                            **{k: [[t, self.hub.records_words(t)] for t in named] for k, named in (("asks", a.asks), ("changes", a.change)) if named}})
                 continue
             specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
             out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid,

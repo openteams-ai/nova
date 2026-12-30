@@ -3274,7 +3274,8 @@ function editor(root, boot) {
       a && a.open && !asJson ? el("small", { class: "muted" }, "It keeps any name it is given: add them in the JSON.") : null,
       other.length ? el("small", { class: "muted" }, `Also kept, not on this form: ${other.join(", ")}. Edit as JSON to change them.`) : null,
       toggle, unread,
-      a && (a.asks || []).length ? checks("May ask Nova for, while it runs", s, "reads", a.asks, { help: "the action needs each of them; whoever approves this workflow reads them here" }) : null);
+      a && (a.asks || []).length ? checks("May ask Nova for, while it runs", s, "reads", a.asks, { help: "the action needs each of them; whoever approves this workflow reads them here" }) : null,
+      a && (a.changes || []).length ? checks("May change", s, "writes", a.changes, { help: "the action needs each of them; whoever approves this workflow reads them here" }) : null);
   }
   function paramsEditor(s, b) {
     s.params = s.params || {};

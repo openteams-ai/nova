@@ -431,6 +431,7 @@ class Step:
     action: str | None = None
     params: dict = field(default_factory=dict)
     reads: list[str] = field(default_factory=list)   # an automation's action that asks Nova while it runs: the record types it may ask for here
+    writes: list[str] = field(default_factory=list)   # and those it may change here, besides what it sets on its own record
     persons_only: bool = False
     # a person's step: who may take it, as gates (``nova/gates.py``), whichever words its workflow says it in; the two facts
     # above, ``persons_only`` and ``not_by``, are what they come to. ``own_gates``: those it is written with
@@ -781,6 +782,7 @@ def parse(source: str, catalog=None) -> Workflow:
             internet=list(raw.get("internet") or []) if isinstance(raw.get("internet") or [], list) else [None],
             internet_optional=raw.get("internet_optional") is True, unread=raw.get("unread") is True, refuses=raw.get("refuses") is True, answers=raw.get("answers") or None,
             reads=[str(t) for t in raw["reads"]] if isinstance(raw.get("reads"), list) else [],
+            writes=[str(t) for t in raw["writes"]] if isinstance(raw.get("writes"), list) else [],
             subtasks=raw.get("subtasks") or None, follows=[str(x) for x in raw.get("follows") or []])
         step.sources, more = _step_sources(raw, kind, step, where)
         problems += more
@@ -840,6 +842,8 @@ def parse(source: str, catalog=None) -> Workflow:
                             f"are, and says so)")
         if "reads" in raw and (kind != "automation" or not step.action or not isinstance(raw["reads"], list) or not all(isinstance(t, str) and t for t in raw["reads"])):
             problems.append(f"{where}: reads is the list of the record types its action may ask Nova for while it runs, on an automation with an action")
+        if "writes" in raw and (kind != "automation" or not step.action or not isinstance(raw["writes"], list) or not all(isinstance(t, str) and t for t in raw["writes"])):
+            problems.append(f"{where}: writes is the list of the record types its action may change while it runs, on an automation with an action")
         step.requires_links, more = _requires_links(raw.get("requires_links"), where)
         problems += more
         for need in step.requires_links:

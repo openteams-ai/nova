@@ -25,10 +25,12 @@ from .picker import picker
 e = html.escape
 
 WRITE_WORDS = actionsmod.WRITE_WORDS  # the keys an action's code returns
-INPUT_KEYS = ("params", "record", "today", "now")  # what ``actions.sandbox_input`` gives the code
+INPUT_KEYS = ("params", "settings", "record", "today", "now")  # what ``actions.sandbox_input`` gives the code
 RECORD_KEYS = ("ref", "key", "type", "state", "fields")
 ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.records.find": "those that match, as in find(\"Task\", {\"status\": \"open\"})",
-             "nova.text": "the words of the file in a field of a record, or None"}
+             "nova.text": "the words of the file in a field of a record, or None",
+             "nova.change": "change fields of a record, made when the action has ended: change(ref, {field: value})",
+             "nova.keep": "keep where it stopped, for the next time this step runs on this record", "nova.kept": "what it kept the last time, or None"}
 LINE = re.compile(r"\bline (\d+)\b")
 AID = r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?"   # an id in an address: the organization's own, or a module's
 
@@ -41,7 +43,7 @@ def skeleton(title: str, rt, fields: list[str]) -> str:
     return (f"# {title or 'An action'}: say here what it does, in a sentence.\n"
             f"# It works on {schema.a_an(rt.label)} record. input[\"params\"] holds its parameters and\n"
             f"# input[\"record\"][\"fields\"] the fields it reads; return what to write:\n"
-            f"# \"set\" (fields to set), \"create\" (records to make), \"comment\" and \"output\".\n"
+            f"# \"set\" (fields to set), \"create\" (records to make), \"comment\", \"notice\" and \"output\".\n"
             f"{named}\n"
             f"def run(input):\n"
             f"    return {{\"set\": {{}}, \"comment\": None}}\n")
@@ -158,9 +160,9 @@ class ActionPages:
         """The action's text (JSON) from the editor's fields. The version the editor opened (``base``) is where it starts:
         what the form has no field for (a ``remark``) is kept."""
         problems, lists = [], {}
-        for key, what in (("params", "parameters"), ("output", "outputs"), ("asks", "records it asks for")):
+        for key, what in (("params", "parameters"), ("output", "outputs"), ("settings", "settings"), ("asks", "records it asks for"), ("change", "records it changes")):
             try:
-                lists[key] = json.loads(f.get(key) or ("{}" if key == "asks" else "[]"))
+                lists[key] = json.loads(f.get(key) or ("{}" if key in ("asks", "change") else "[]"))
             except (ValueError, TypeError, RecursionError):
                 problems.append(f"{key}: the {what} are not valid JSON")
         if problems:
@@ -171,10 +173,12 @@ class ActionPages:
                     "summary": str(f.get("summary", "")).strip(), "record": str(f.get("record", "")).strip(),
                     "params": lists["params"], "output": lists["output"], "reads": self._name_list(f.get("reads")),
                     "writes": {**writes, "set": self._name_list(f.get("set")), "create": self._name_list(f.get("create")),
-                               "comment": f.get("comment") in (True, "on", "true", "1")},
+                               "comment": f.get("comment") in (True, "on", "true", "1"),
+                               **({"notice": told} if (told := f.get("notice") in (True, "on", "true", "1")) or "notice" in writes else {})},
                     "code": str(f.get("code", "")).replace("\r\n", "\n")})
-        if "asks" in doc or lists["asks"]:
-            doc["asks"] = lists["asks"]
+        for at, key in ((doc, "asks"), (doc, "settings"), (doc["writes"], "change")):
+            if key in at or lists[key]:
+                at[key] = lists[key]
         try:
             return json.dumps(doc, indent=2)
         except RecursionError:
@@ -243,17 +247,17 @@ class ActionPages:
         def names(x) -> str:
             return ", ".join(map(str, x)) if isinstance(x, list) else str(x or "")
         return {**{k: str(doc.get(k) or "") for k in ("id", "title", "record", "summary", "code")}, "base": version,
-                **{k: json.dumps(doc.get(k) or []) for k in ("params", "output")}, "asks": json.dumps(doc.get("asks") or {}), "reads": names(doc.get("reads")),
-                "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment"))}
+                **{k: json.dumps(doc.get(k) or []) for k in ("params", "output", "settings")}, "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(writes.get("change") or {}), "reads": names(doc.get("reads")),
+                "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment")), "notice": bool(writes.get("notice"))}
 
     @staticmethod
     def _values_of(row) -> dict:
         """The editor's fields for a stored version. Parameters and outputs are shown as written (with their remarks)."""
         a, doc = actionsmod.parse(row["source"]), remarks.raw(row["source"])
         return {"id": a.id, "base": row["version"], "title": a.title, "record": a.record, "summary": a.summary,
-                "params": json.dumps(doc.get("params") or []), "output": json.dumps(doc.get("output") or []),
-                "asks": json.dumps(doc.get("asks") or {}), "reads": ", ".join(a.reads), "set": ", ".join(a.set), "create": ", ".join(a.create),
-                "comment": a.comment, "code": a.code}
+                "params": json.dumps(doc.get("params") or []), "output": json.dumps(doc.get("output") or []), "settings": json.dumps(doc.get("settings") or []),
+                "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(a.change), "reads": ", ".join(a.reads), "set": ", ".join(a.set), "create": ", ".join(a.create),
+                "comment": a.comment, "notice": a.notice, "code": a.code}
 
     def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
         me = req["me"]
@@ -279,12 +283,17 @@ class ActionPages:
                 f'{text("create", "Records it may create", "record types, separated by commas")}'
                 f'<label><input type="checkbox" name="comment"{" checked" if v.get("comment") else ""}> It may comment on the '
                 f'record (add a parameter <code>by</code> of type <code>member</code>)</label>'
+                f'<label><input type="checkbox" name="notice"{" checked" if v.get("notice") else ""}> It may tell whoever has the record (a notice)</label>'
                 f'<label>Parameters (JSON)<textarea name="params" rows="3" class="code" spellcheck="false">'
                 f'{e(v.get("params", "[]"))}</textarea></label>'
                 f'<label>Outputs (JSON): what it returns as <code>output</code>, for later steps'
                 f'<textarea name="output" rows="3" class="code" spellcheck="false">{e(v.get("output", "[]"))}</textarea></label>'
+                f'<label>Settings (JSON): what it is set to, which the code reads as <code>input["settings"]</code>: each with its name, its type and its value (<code>default</code>)'
+                f'<textarea name="settings" rows="2" class="code" spellcheck="false">{e(v.get("settings") or "[]")}</textarea></label>'
                 f'<label>Records it may ask Nova for while it runs (JSON): each type, with the fields it reads, as in <code>{{"Task": ["title", "due"]}}</code>. '
                 f'The code asks through <code>run(input, nova)</code><textarea name="asks" rows="2" class="code" spellcheck="false">{e(v.get("asks") or "{}")}</textarea></label>'
+                f'<label>Records it may change while it runs (JSON): each type, with the fields it changes. The code changes one with <code>nova.change(ref, values)</code>'
+                f'<textarea name="change" rows="2" class="code" spellcheck="false">{e(v.get("change") or "{}")}</textarea></label>'
                 f'<label for="ac-code">Code (Python)</label>'
                 f'<textarea name="code" id="ac-code" rows="22" class="code" spellcheck="false" data-record="{e(v["record"])}">'
                 f'{e(v["code"])}</textarea>'
@@ -311,7 +320,7 @@ class ActionPages:
             source = self._source_of(f)
             out = self._kept_or_proposed(req["me"], "action", source, f.get("note", ""), self._begun(req, "action", None), bool(f.get("keep")))
         except Invalid as exc:
-            return self._action_editor(req, {**f, "comment": f.get("comment") == "on", "params": f.get("params", "[]"),
+            return self._action_editor(req, {**f, "comment": f.get("comment") == "on", "notice": f.get("notice") == "on", "params": f.get("params", "[]"),
                                              "set": f.get("set", "")}, new=not self.hub.action_versions(f.get("id", "")),
                                        note=f.get("note", ""), problems=exc.problems)
         raise _redirect(f"/actions/{out['action_id']}#v{out['version']}")
@@ -324,12 +333,15 @@ class ActionPages:
                   + "</ul>") if flows["listed"] else ("<p class='muted'>It moves no data to other readers.</p>")
         refused = "".join(f"<div class='error'>{e(x)}</div>" for x in flows["refused"])
         asks = f"<p>While it runs it may ask Nova for {e(a.asks_in_words(self.hub))}. It is given what whoever set it going may read, and nothing the step that calls it does not name.</p>" if a.asks else ""
+        settings = ('<div class="section"><h2>Settings</h2><p class="muted">What it is set to. To change one, edit the action and propose it.</p><table>'
+                    + "".join(f'<tr><th>{e(s["label"])}</th><td>{e(", ".join(map(str, v)) if isinstance(v := s.get("default"), list) else str(v))}</td></tr>' for s in a.settings)
+                    + "</table></div>") if a.settings else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
                 f'{asks}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
-                f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>'
+                f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>{settings}'
                 f'<div class="section"><h2>Code</h2><pre class="code">{e(a.code.strip())}</pre>'
                 f'<p class="muted">SHA-256 {e(a.code_sha256)}</p></div>')
 
@@ -374,7 +386,7 @@ class ActionPages:
                 body = "".join(f"<div class='error'>{e(p)}</div>" for p in refusals)
                 if pact:
                     body += (f'<p>Version {v["version"]}: <b>{e(pact.title)}</b>. {e(pact.summary)}</p>'
-                             f'{self._action_body(pact)}')
+                             f'{self._action_body(pact)}{self._impact_notes(hub.action_impact_of(act, pact))}')
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
                 buttons = self.decision(me, "action", v, f"/actions/{e(aid)}/{v['version']}")

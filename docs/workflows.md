@@ -2459,10 +2459,11 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   - What an action answers, and what a step reads from the item it is at (`for_each`), can't be known then: it is judged
     when it runs. So is a value inside `set` or `data`.
   - A workflow already in force runs as it did; its next version is checked.
-- **What an action may ask for while it runs** (core contract 1.269, `nova/asks.py`). An action whose definition has `asks` looks up
+- **What an action may ask for and change while it runs** (core contracts 1.269 and 1.270, `nova/asks.py`; "An action" in
+  [Customizing Nova](customizing.md)). An action whose definition has `asks` looks up
   records itself. The automation that calls it names the same types in `reads`, so whoever approves the workflow sees them:
   `{"action": "own.tally", "reads": ["Task"]}`. A workflow that leaves one out is refused when it is proposed. Set going by a person's
-  click, the action gets only what that person may read. Set going by the clock, it gets the types the step names.
+  click, the action gets only what that person may read. Set going by the clock, it gets the types the step names. `writes` names the types of record it may change, in the same way.
 - **What Python code may use** (a python block's and an own action's alike; `check_code` in `nova/sandbox.py`). Check names
   each line that uses something else, and the code is checked again each time it is loaded and run.
   - Imports only from the list the editor shows, and a module only as `module.name`.

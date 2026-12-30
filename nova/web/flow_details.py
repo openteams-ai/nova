@@ -405,6 +405,8 @@ class FlowDetails:
             extra.append(f"If it fails, the record goes to {ctx.state_name(a['on_fail'])}")
         if a.get("reads"):
             extra.append(f"While it runs, it may ask Nova for {_list([self.hub.records_words(t) for t in a['reads']])}")
+        if a.get("writes"):
+            extra.append(f"It may change {_list([self.hub.records_words(t) for t in a['writes']])}")
         if a.get("refuses"):
             extra.append("If it fails, the answer is refused in its words, and the work stays open")
         item = {"k": f"{n}. {title}", "t": " ".join(parts), "id": a.get("id"), "s": self._action_id(a)}

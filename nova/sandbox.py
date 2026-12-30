@@ -75,6 +75,8 @@ MAX_IO = 2**20        # bytes of one message: what the code is given, each thing
 ANSWERING = 30.0      # seconds Nova spends, all in all, on what one run asks; they are not counted in TIMEOUT
 NOBODY = 65534
 _ticks = time.monotonic   # the clock a run is timed by
+# what an action that asks Nova for anything else is told, when it is checked and when it runs
+NEVER = "Nova does nothing called %s for an action: one never signs, approves, decides or takes a way out in anybody's name"
 
 
 class SandboxError(Exception):
@@ -372,7 +374,16 @@ def main():
                 return ask("records.find", type=type, where=where, sort=sort, limit=limit)
             def text(ref, field):
                 return ask("text", ref=ref, field=field)
-            args.append(types.SimpleNamespace(records=types.SimpleNamespace(one=one, find=find), text=text))
+            def change(ref, values):
+                return ask("change", ref=ref, values=values)
+            def keep(value):
+                return ask("keep", value=value)
+            def kept():
+                return ask("kept")
+            class Nova(types.SimpleNamespace):
+                def __getattr__(self, name):
+                    raise Plain(%(never)r %% name)
+            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)
@@ -616,7 +627,7 @@ def run_code(code: str, inputs: dict, *, record: dict | None = None, timeout: fl
                           "lent": protocols.provided(code), "asks": answer is not None, **_record(code, record)}, default=str).encode()
     if len(request) > MAX_IO:
         raise SandboxError("the block's input is too large")
-    child = _CHILD % {"cpu": CPU_SECONDS, "mem": MEMORY, "allowed": ALLOWED_IMPORTS}
+    child = _CHILD % {"cpu": CPU_SECONDS, "mem": MEMORY, "allowed": ALLOWED_IMPORTS, "never": NEVER}
     boundary = os_boundary()
     with tempfile.TemporaryDirectory(prefix="nova-block-") as tmp:
         os.chmod(tmp, 0o555)
