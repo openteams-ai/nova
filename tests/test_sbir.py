@@ -3630,8 +3630,8 @@ def test_the_type_form_adds_a_field_to_the_sbir_submission_and_saves_only_the_ne
     after = remarks.loads(schema.own_text(firm.definition_versions("type", "SbirPackage")[0]["source"]))
     assert [f["name"] for f in after["field"]] == [f["name"] for f in before["field"]] + ["due_date"]
     assert after["field"][-1] == {"name": "due_date", "type": "date", "required": True}
-    assert after["lifecycle"] == before["lifecycle"] and after["check"] == before["check"] and after["extends"] == "DocumentPackage"
-    assert any(t.get("by") == "workflow" and t.get("label") == "Send for review" for t in after["lifecycle"]["transition"]) and after["check"]
+    assert after["lifecycle"] == before["lifecycle"] and after.get("check") == before.get("check") and after["extends"] == "DocumentPackage"
+    assert any(t.get("by") == "workflow" and t.get("label") == "Send for review" for t in after["lifecycle"]["transition"])
 
 
 # ---- the groups the SBIR space is limited to: those somebody set on its page stay

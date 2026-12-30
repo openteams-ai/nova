@@ -11206,8 +11206,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         old, new = schema.first(before, rt.lifecycle["path"]), t["to"]
         upgrading = getattr(self, "_upgrading", False)
         by_hand = member.get("kind") != "automation" and run_id is None and not upgrading   # a workflow's own move and Nova's are not limited to some people
-        self.require_gates(member, rt, ref, before, after, run_id, along)
         why = self.state_move_refusal(rt, ref, t, after, run_id) if signature is None else None
+        if why is None:   # a move that is the workflow's alone is refused as that, before anything its gates read is said
+            self.require_gates(member, rt, ref, before, after, run_id, along)
         if why is None and by_hand:
             why = self.only_by_refusal(member, rt, t, before)
         if why is None and new in (rt.lifecycle.get("gone") or []) and signature is None and run_id is None \
@@ -11348,7 +11349,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if hooks.commits(self.pack) and (was := self.records.read(rtype, rid)) and (lc := self.type_for(rt, was).lifecycle) \
                 and schema.first(data, lc["path"]) is not None:
             if schema.first(was, lc["path"]) != schema.first(data, lc["path"]):
-                self.require_gates(member, self.type_for(rt, was), ref, was, {**was, **data}, run_id, _along)
+                out = self.type_for(rt, was).transition(schema.first(was, lc["path"]), schema.first(data, lc["path"]))
+                if not out or out["by"] != "workflow" or self._by_workflow(member, run_id) or _signature is not None:
+                    self.require_gates(member, self.type_for(rt, was), ref, was, {**was, **data}, run_id, _along)
                 # a move: what an office editor has saved into a working copy is made a version first, so the record
                 # does not lock on text the editor already holds (refused, in words, when it cannot be)
                 for commit in hooks.commits(self.pack):  # each viewer's (nova/hooks.py)

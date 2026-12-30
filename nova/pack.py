@@ -1861,6 +1861,8 @@ def left_out_of(part: Pack, left_out: dict) -> list[str]:
                                                     "view": "views"}.get(k[0], ""), ())}
     types = set(left_out.get("types", ()))
     if types:
+        for gid in [g for g, src in part.gate_sources.items() if _only_for(src, types)]:   # a gate for nothing but
+            del part.gate_sources[gid]                                                     # what is left out goes with it
         for dc in part.data_classes:
             if dc.get("record_types"):
                 dc["record_types"] = [t for t in dc["record_types"] if t not in types]
@@ -2003,10 +2005,6 @@ def _apply_leave_out(pack: Pack, table, where: str, change: dict | None = None) 
         return
     for p in parts:
         left_out_of(p, left)
-    gone_types = set(left.get("types", ()))
-    for p in parts:   # a gate for nothing but what is left out goes with it
-        for gid in [g for g, src in p.gate_sources.items() if gone_types and _only_for(src, gone_types)]:
-            del p.gate_sources[gid]
     problems = _left_out_uses(pack, left)
     if problems and not change:
         raise ValueError(f"{where}: leave_out: " + "; ".join(problems))
