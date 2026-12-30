@@ -283,7 +283,7 @@ def test_a_fixed_action_stays_within_its_round_trips(chores, monkeypatch):
 
 
 # measured: made 70 reads and 18 writes, then 129 and 45 in all (before: 82 and 21, then 167 and 55, with 13 trips for the events)
-MADE = {"reads": 76, "writes": 20}
+MADE = {"reads": 77, "writes": 20}   # (one of them the start of its workflow, whose gates are asked before anything is written: #768)
 DONE = {"reads": 140, "writes": 48}
 
 
@@ -322,7 +322,7 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     the members' type, the three types of what spaces are set up by with the first one of each (``Hub.keep_own_types``), the seven
     types of the definitions' records with a record of each definition (#623), however many there are, and the type of the permission
     specifications with the standard one, written twice (#682: 66 reads and 20 writes), and the type of the
-    connectors' records (#771: 3 reads). The tuples went one trip each (79)."""
+    connectors' records (#771: 3 reads), and the three workflows of what is asked for (#772: 5 reads). The tuples went one trip each (79)."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     trips = Trips(monkeypatch)
@@ -340,7 +340,7 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     h.install(station.NAME)
     # what an install writes beyond this varies with what ran before it in the process (what its caches hold): the bounds are on what
     # this change controls, the tuples and the groups
-    assert max(r for r, _ in kept) <= 376 and max(w for _, w in kept) <= 120
+    assert max(r for r, _ in kept) <= 382 and max(w for _, w in kept) <= 120
     assert len(trips.of("tuples", "insert_many")) + len(trips.of("tuples", "insert_one")) <= 13   # (who may see Setup comes with the first thing kept in it)
     assert len(trips.of("tuples", "update_one")) == 0     # none written one by one
     assert h.authz.read(obj="organization:main")             # and they are there
