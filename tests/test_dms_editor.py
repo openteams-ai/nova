@@ -1,5 +1,5 @@
-"""The office editor is the document control module's (``modules/dms/lib/editor.py``, issue #30): what it registers in the
-tables of ``nova/hooks.py``, that it comes and goes with the module, that a file left open goes on when the module is loaded
+"""The office editor is the Collabora connector's (``connectors/collabora/lib/editor.py``, #771): what it registers in the
+tables of ``nova/hooks.py``, that it comes and goes with the connector, that a file left open goes on when it is loaded
 anew, and what an organization without it sees. What the editor does is in tests/test_office*.py and tests/test_coedit*.py."""
 
 import json
@@ -14,7 +14,7 @@ import defs
 import nova
 from conftest import M, dms_org, make_doc, overlay_on, remove_module, workshop_overlay
 from dmslib import SCRIPT, collabora as cool, of
-from nova import cli, hooks, schema, selfcheck
+from nova import cli, connectors, hooks, schema, selfcheck
 from nova import pack as packmod
 from nova.hub import Hub, Invalid
 from nova.mentions import mentions_of
@@ -28,8 +28,8 @@ MODULES = packmod.MODULES_DIR
 
 @pytest.fixture(scope="module")
 def dms():
-    """The module as its files give it, in no organization."""
-    return packmod.load_module(str(MODULES / "dms"))
+    """The connector as its files give it, in no organization."""
+    return packmod.load_module(str(connectors.SHIPPED_DIR / "collabora"))
 
 
 # ------------------------------------------------------------------------------------------- what it registers
@@ -37,19 +37,18 @@ def test_the_addresses_are_the_ones_collabora_and_open_pages_know(dms):
     """Collabora, the pages people have open and the settings of a deployment hold these: none of them moves."""
     pack = SimpleNamespace(routes=dms.routes)
     assert {k: (s["kind"], s.get("prefix") or s["segment"], s.get("side", False)) for k, s in dms.routes.items()} == {
-        "dms.wopi": ("own", ["/wopi/"], True), "dms.cool": ("pass", ["/cool/"], False),
-        "dms.script": ("own", ["/dms/"], False), "dms.office": ("record", "office", False)}
+        "collabora.wopi": ("own", ["/wopi/"], True), "collabora.cool": ("pass", ["/cool/"], False),
+        "collabora.script": ("own", ["/dms/"], False), "collabora.office": ("record", "office", False)}
     assert [hooks.on_side(pack, p) for p in ("/wopi/files/x/contents", "/cool/cool/ws", SCRIPT)] == [True, False, False]
     assert {m for m, _, _ in hooks.record_routes(pack, "/records/Document/d1/office/file/new")} == {"GET", "POST"}
-    assert dms.editing["dms.office"]["page"]("Document", "d1", "file", "ab") == "/records/Document/d1/office/file/ab"
+    assert dms.editing["collabora.office"]["page"]("Document", "d1", "file", "ab") == "/records/Document/d1/office/file/ab"
 
 
 @pytest.mark.parametrize("tables, words", [
-    ({"routes": {"x.a": {"kind": "own", "prefix": ["/wopi/"]}}}, "/wopi/ clashes with /wopi/, which dms.wopi serves"),
-    ({"routes": {"x.a": {"kind": "pass", "prefix": ["/cool/"]}}}, "/cool/ clashes with /cool/, which dms.cool serves"),
-    ({"routes": {"x.a": {"kind": "record", "segment": "office"}}}, "office is already served (dms.office)"),
-    ({"viewers": {"x.a": {"extensions": ["docx"]}}}, ".docx is already shown by dms.office"),
-    ({"editing": {"x.a": {}}}, "office files are already edited by dms.office"),
+    ({"routes": {"x.a": {"kind": "own", "prefix": ["/wopi/"]}}}, "/wopi/ clashes with /wopi/, which collabora.wopi serves"),
+    ({"routes": {"x.a": {"kind": "pass", "prefix": ["/cool/"]}}}, "/cool/ clashes with /cool/, which collabora.cool serves"),
+    ({"routes": {"x.a": {"kind": "record", "segment": "office"}}}, "office is already served (collabora.office)"),
+    ({"viewers": {"x.a": {"extensions": ["docx"]}}}, ".docx is already shown by collabora.office"),   # (one that edits may)
 ])
 def test_no_other_part_takes_what_the_editor_holds(dms, tables, words):
     pack = SimpleNamespace(routes=dms.routes, viewers=dms.viewers, editing=dms.editing, subjects=[])
@@ -92,7 +91,7 @@ def test_the_self_check_asks_collabora_when_the_server_says_it_runs_the_module(d
     """The modules whose checks run are those the running server names, read from the files it runs."""
     monkeypatch.setattr(selfcheck, "CHECKS", [])
     monkeypatch.setattr(selfcheck.Context, "status",
-                        lambda self: {"modules": {"dms": {"digest": dms.digest, "sha256": dms.module_sha256}}})
+                        lambda self: {"modules": {"collabora": {"digest": dms.digest, "sha256": dms.module_sha256}}})
     [got] = selfcheck.run_checks(env={"NOVA_COLLABORA_OFF": "no room"})
     assert (got.name, got.ok, got.detail) == ("collabora", True, "Collabora is off in this pod: no room")
     [got] = selfcheck.run_checks(env={"NOVA_COLLABORA_LOCAL": "10.0.0.5:9982"})
@@ -150,7 +149,7 @@ def test_the_editor_goes_with_the_module_and_a_move_no_longer_asks_it(hub, mock_
     [commit] = hooks.commits(hub.pack)
     commit(hub, M(hub, "rana"), ref)
     assert asked == [ref]
-    remove_module(hub, M(hub, "rana"), "dms")
+    remove_module(hub, M(hub, "rana"), "collabora")
     assert hub.editor is None and not hooks.commits(hub.pack) and not hooks.editing(hub.pack) and len(asked) == 1
     assert app.handle("GET", "/wopi/files/x?access_token=y", {}, b"")[0] == 404
     commit(hub, M(hub, "rana"), ref)                               # one asked for while it was going: there is nothing to ask
@@ -168,8 +167,8 @@ def test_a_file_open_in_the_editor_goes_on_when_the_module_is_loaded_anew(docs, 
     fid, token = _open(was, hub, ref, blob, "rana")
     assert _save(was, hub, ref, blob, "typed before", exit_save=False)[0] == 200    # kept, and not a version yet
     new = packmod.forked(hub.pack)
-    packmod.remove_module(new, next(m for m in new.modules if m.id == "dms"))
-    packmod.add_module(new, packmod.load_module("dms"))
+    packmod.remove_module(new, next(m for m in new.modules if m.id == "collabora"))
+    packmod.add_module(new, packmod.load_module(str(connectors.SHIPPED_DIR / "collabora")))
     hub.pack = new
     hub._defs_reset()
     assert of(hub) is not code and hub.editor is not was and type(hub.editor) is of(hub).wopi.Wopi
@@ -183,19 +182,19 @@ def test_a_file_open_in_the_editor_goes_on_when_the_module_is_loaded_anew(docs, 
     assert b"typed before" in _words(hub, hub.read_record(M(hub, "rana"), ref)["file"]["blob"])
 
 
-def test_between_novas_update_and_the_review_of_the_module_nothing_is_edited_and_after_it_the_same_file_goes_on(
+def test_between_novas_update_and_the_review_of_the_connector_nothing_is_edited_and_after_it_the_same_file_goes_on(
         tmp_path, monkeypatch, mock_cool):
     """The version in force took the editor from the core (as dms 90 does), and Nova was updated to one that has none: the copy
     that is kept no longer loads, so the module does not run until a policy owner has reviewed the new version and it is
     upgraded. Until then a file is a box to download, an edit is refused in words, and a move goes on without the editor; after
     it, a file that was open before is saved from where it was."""
     from builders import dms as dms_data
-    shipped, d = MODULES / "dms", tmp_path / "modules" / "dms"
+    shipped, d = connectors.SHIPPED_DIR / "collabora", tmp_path / "connectors" / "collabora"
     shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
-    defs.edit(d / "module", lambda m: m["module"].update(version=str(int(m["module"]["version"]) - 1)))
+    defs.edit(d / "connector", lambda m: m["connector"].update(version="0"))
     (d / "pack.py").write_text((d / "pack.py").read_text() + "\nfrom nova import filecomments  # noqa: E402, F401\n")
     monkeypatch.setattr(nova, "filecomments", ModuleType("nova.filecomments"), raising=False)   # what the core had then
-    monkeypatch.setattr(packmod, "MODULES_DIR", d.parent)
+    monkeypatch.setattr(connectors, "SHIPPED_DIR", d.parent)
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://hub.test")
@@ -204,6 +203,9 @@ def test_between_novas_update_and_the_review_of_the_module_nothing_is_edited_and
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_module_code(amara, "dms")
     hub.install_module(rana, "dms")
+    hub.approve_module_code(amara, "collabora")
+    hub.install_module(rana, "collabora")
+    hooks.open_editor(hub)
     dms_data.build(hub)
     app = App(hub, dev=True)
     file = hub.add_file(rana, "Document", cool.blank_document("odt"), "Visitors.odt", cool.mime_of("odt"))
@@ -215,20 +217,21 @@ def test_between_novas_update_and_the_review_of_the_module_nothing_is_edited_and
     shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.delattr(nova, "filecomments")
     h = Hub(tmp_path / "after")
+    hooks.open_editor(h)
     app = App(h, dev=True)
-    assert "kept in the database does not load (cannot import name 'filecomments' from 'nova'" in h.module_problems["dms"]
-    assert h.editor is None and h.module_other_version("dms")["waits"]
+    assert "kept in the database does not load (cannot import name 'filecomments' from 'nova'" in h.module_problems["collabora"]
+    assert h.editor is None and h.module_other_version("collabora")["waits"]
     page = _page(app, f"/records/{ref}")[2].decode()
     assert "<b>Visitors.odt</b>" in page and "download>Download</a>" in page
     assert "/office/file/" not in page and "<iframe" not in page
     assert app.handle("GET", f"/wopi/files/{fid}?access_token={token}", {}, b"")[0] == 404
-    assert _page(app, "/modules/dms")[0] == 200
+    assert _page(app, "/modules/collabora")[0] == 200
     with pytest.raises(Invalid, match="nothing here makes blank files"):
         h.set_organization(M(h, "rana"), {"blank_kinds": ["docx"]})
     assert mentions_of(h).edit_refusal(M(h, "rana"), {}) == "documents are not edited here"    # what an agent asked to edit is told
 
-    h.approve_module_code(M(h, "amara"), "dms")
-    h.upgrade_module(M(h, "rana"), "dms")
+    h.approve_module_code(M(h, "amara"), "collabora")
+    h.upgrade_module(M(h, "rana"), "collabora")
     assert not h.module_problems and type(h.editor) is of(h).wopi.Wopi
     assert f'href="/records/{ref}/office/file/{file["blob"]}">Edit document</a>' in _page(app, f"/records/{ref}")[2].decode()
     code, _, body = app.handle("GET", f"/wopi/files/{fid}?access_token={token}", {}, b"")

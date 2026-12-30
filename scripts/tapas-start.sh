@@ -3,7 +3,7 @@
 #   1. mongod, as a one-member replica set with auth on, while NOVA_DATABASE is unset (Phase 4A);
 #   2. SearXNG on 127.0.0.1:8888, for Nova's web search;
 #   2b. Collabora (coolwsd) on 127.0.0.1:9982, when the image has it (it is built with NOVA_COLLABORA=1) and
-#       NOVA_COLLABORA_IN_POD is not 0: Nova passes the browser through at /cool/ (modules/dms/lib/coolpass.py). If it cannot
+#       NOVA_COLLABORA_IN_POD is not 0: Nova passes the browser through at /cool/ (connectors/collabora/lib/coolpass.py). If it cannot
 #       start or does not answer, the log says why and Nova starts without it: its office buttons stay off;
 # then loads the seed NOVA_SEED names into an empty database, or sets the organization up (`nova init --if-new`),
 # and starts Nova last, on 0.0.0.0:8200: Tapas counts the app ready
@@ -178,7 +178,7 @@ export NOVA_SEARCH_URL="${NOVA_SEARCH_URL:-http://127.0.0.1:$SEARX_PORT}"
 # ------------------------------------------------------------------------------------------- 2b. Collabora
 # coolwsd on 127.0.0.1 only, with no capabilities: its documents are kept apart by Landlock and seccomp (security.
 # capabilities=false). Its service root is the app's prefix and /cool, so every address it gives the browser is one Nova
-# passes through (modules/dms/lib/coolpass.py). It takes WOPI from Nova at 127.0.0.1:$PORT only. It is started here and waited for
+# passes through (connectors/collabora/lib/coolpass.py). It takes WOPI from Nova at 127.0.0.1:$PORT only. It is started here and waited for
 # just before Nova starts (cool_wait), so Nova's first look at its discovery finds it. Nothing here may stop the pod: a
 # Collabora that cannot start is logged (cool_off) and Nova goes on without it. The self-check says so too (NOVA_COLLABORA_OFF).
 COOL_PORT=9982 COOL_ROOT=""

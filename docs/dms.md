@@ -214,7 +214,7 @@ keeping it, a decline of the proposal, is not signed).
   not mentioned, and the same mention is not sent again on the next save). A comment written and left sends no notice, and
   neither does one in a file of any other kind (`.doc`, `.xls`, `.ppt`, `.rtf`, a template): Nova does not read its comments
   (`filecomments.READ_KINDS`), and the editor page says so to whoever may comment in it. The file is untrusted: what is read from it is limited as a file's
-  words are (`lib/filecomments.py`). A fill may also leave comments at a draft's fields (see **Comments left by a fill**).
+  words are (`nova/filecomments.py`). A fill may also leave comments at a draft's fields (see **Comments left by a fill**).
   In review the document is locked, but whoever the approval is given to (or took) opens a Word, Excel, PowerPoint or
   OpenDocument file with editing so that they can comment in it (`comment_by`, core 1.43; the page says "In review: your
   comments are kept; changes to the text are not."). A save is kept only when the document's words are unchanged apart from
@@ -312,7 +312,7 @@ if Collabora is not set up: the start is refused in a sentence.
    released by a controller who did not write it. The template itself is not changed. One template may be filled any
    number of times.
 
-The connection to Collabora is this module's (`lib/collabora.py`, with the limits of the core's converter, `nova/integrations/convert.py`): `NOVA_COLLABORA_URL`,
+The fields are read and written by the document converter (`lib/docfill.py`, with the limits of the core's, `nova/integrations/convert.py`), editor installed or not: `NOVA_COLLABORA_URL`,
 or `NOVA_COLLABORA_CONVERT_URL` (Collabora as Nova reaches it, for conversion and templates alone: it turns on no Open
 or Edit buttons and needs no WOPI, which is the setting for Nova as a Tapas app). Kinds filled (checked against Collabora
 Online 26.04): plain text, rich text (its words, without formatting), drop-down, combo box and date (written as the
@@ -742,7 +742,7 @@ Writing a field keeps the comments at it: the writers in `lib/word_controls.py` 
 words. Collabora's own fill drops a comment marked inside a field it writes, so **Fill in its fields** has Nova write a field
 that holds one and leaves the others to Collabora. Collabora, saving a file, also leaves only the first paragraph inside a
 field that holds several and puts the others after it, so a document with such a field has every field written by Nova. The words of a comment are escaped and never read as anything but words; the
-writers are in `lib/filecomments.py`.
+writers are in `nova/filecomments.py`.
 
 ## No approval while an agent's change is open (version 98)
 
@@ -766,43 +766,36 @@ many. A file in review is locked, so a document that got there with one open is 
 
 A template's workflow does not name the gate. The code is `lib/openchanges.py`.
 
-## The office editor is part of this module (version 91)
+## The office editor is a connector (version 119)
 
-Opening and editing office files in Collabora Online came with Nova's core before. It is this module's now (issue #30): the
-pages, the buttons, the words, the settings (`NOVA_COLLABORA_URL` and the others) and Collabora's addresses are the same. An
-organization that does not have this module shows an office file as a box to download, and nothing there edits one.
+Document control holds no editor and names none. A file is edited by whichever **editor is installed**: Collabora is a
+connector Nova comes with (`connectors/collabora/`). A policy owner adds it in Setup, Connectors: one reviews it, another
+installs it. It connects to a Collabora Online server; it brings none. Its page says whether it found one, where, and what
+is missing if not. Without it a Word or Excel file shows its name and a download, and every move, comment on the record,
+version, template fill and approval works as before (a template still needs the converter, below).
 
-**Before you update Nova to core 1.104:**
+- **The server's settings win.** `NOVA_COLLABORA_URL` and `NOVA_COLLABORA_DISCOVERY_URL`, set where Nova runs, are used
+  whatever the connector's settings say, and its page shows that they are set. `NOVA_WOPI_BASE` is set there only. A
+  server given in the browser alone edits files; reading them for agents and filling templates still go by the server's
+  variables (`nova/integrations/convert.py`).
+- **Who may open, edit and comment is the record's to say,** as before. The connector is handed a file for one person at a
+  time. Which field is edited is the type's `office = true`, on a type of any module.
+- **The addresses are the same** (`/wopi/`, `/cool/`, `/dms/office.js`, `/dms/open`, `/records/<type>/<id>/office/...`),
+  and they answer only while the connector is installed and running.
+- **Two editors for one ending:** the organization setting `file_editor` says which; until set, the one installed first.
+- **Removing it** makes a version of every open copy (one that cannot be is set aside and said on its record), ends the
+  sessions and leaves the documents as they are. What somebody typed and Collabora had not yet saved to Nova is not in it.
 
-1. **Close open documents.** Ask everyone to save and close the documents they have open: the editor, and the documents' own
-   pages, which show the file in the editor too.
-2. **Update Nova, and approve the new version of this module at once** (Modules > Document control: one policy owner reviews it,
-   another upgrades it; or `nova module review dms`, then `nova module upgrade dms`). Then the sbir module, if you have it.
+**An organization from before** that has `NOVA_COLLABORA_URL` set gets the connector with this version of the module: the
+module's page says so, with what the connector reaches and adds, and the one approval (review by one policy owner, upgrade
+by another, or the organization's owner alone with a reason) puts both into force, or neither. Open copies are made
+versions in the same step, and a page left open goes on. With no Collabora set, no connector is installed.
 
-An update of Nova normally leaves the version of a module in force running until the new one is approved. **This one cannot:**
-version 90 took the editor from Nova's core, where it no longer is. So until version 91 is approved document control is
-installed, not running, and says so on its pages and on the Modules page. Documents can be read and downloaded, a step or a
-move that needs the module's code waits, and nothing here edits an office file: an agent asked to edit one says that documents
-are not edited here, and Collabora cannot save. The same goes for the sbir module until its version 5 is approved. For a
-document that was open when Nova was updated:
-
-- **What was not saved may be lost.** The editor does not say that its saves are not taken. If it is still open when the new
-  version is approved, its next save is kept; closed before that, what it had not saved is gone.
-- **What was saved is kept.** It becomes a version at the document's next move, or when someone opens the document an hour
-  later. If the document was sent on in between, those words are set aside and its page says so.
-- **It may open read only** (Collabora says "Viewing") for up to half an hour: the editor could not give its lock back, and the
-  lock ends by itself.
-
-Documents, templates and their history are not touched.
-
-For whoever runs the server: `nova serve --wopi-host` is gone, use `--route-host` (the same thing). The self-check's line on
-Collabora comes after Nova's own, with the other modules' checks.
-
-The code is in `lib/`: `editor.py` registers it (`ROUTES`, `VIEWERS`, `EDITING`, `SELFCHECKS`, `ENV`, see
+The connector's `lib/`: `editor.py` registers it (`ROUTES`, `VIEWERS`, `EDITING`, `SELFCHECKS`, `ENV`, see
 [overlays.md](overlays.md)), `wopi.py` serves files to Collabora and keeps what it saves, `coedit.py` and `coolws.py` are an
 agent's seat in an open file, `office_pages.py` the pages, `coolpass.py` the way through to a Collabora in Nova's own pod,
-`doorkeeper.py` what takes somebody out of a document in a Collabora elsewhere,
-`collabora.py` what Collabora can do, `filecomments.py` the comments in a file, `pptx_blank.py` an empty presentation.
+`doorkeeper.py` what takes somebody out of a document in a Collabora elsewhere, `collabora.py` what Collabora can do,
+`pptx_blank.py` an empty presentation. The comments inside a file are read and written by the core (`nova/filecomments.py`).
 
 ## Lessons for new people (version 111)
 
