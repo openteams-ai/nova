@@ -308,14 +308,10 @@ def test_what_is_made_from_a_limited_template_does_not_name_it(org):
     tpl = ref(template(h, "sam", f"{WORD} pack", space(h, "Templates")))
     doc(h, "sam", "Notes", tpl, ("Notes.docx", office("docx", "notes")))
     release(h, tpl)
-    key = h.key_of(tpl)
-    _, out = use(h, tpl, "An open bid", where)
-    made_ = docs_of(h, out["package"])["Notes"]
-    assert key in made_[1]["change_summary"]
     h.set_limit(M(h, "sam"), tpl, SEE, people=["sam", "amara"], why=f"The {WORD}")
     run, out = use(h, tpl, "Another bid", where)
     made_ = docs_of(h, out["package"])["Notes"]
-    assert made_[1]["change_summary"] == "Made from a template." and out["revision"] is None and output_of(h, run)["documents"] == 1
+    assert made_[1]["change_summary"] == "First version, made as a copy." and out["revision"] is None and output_of(h, run)["documents"] == 1
 
 
 def test_the_list_of_a_template_s_fields_has_none_of_a_document_that_fewer_may_see(org):

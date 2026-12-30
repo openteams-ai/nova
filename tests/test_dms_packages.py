@@ -191,7 +191,7 @@ def test_a_package_has_the_five_states_and_no_issued_one(dms):
                                   "withdrawn": "frozen"}
     assert rt.package["sign_before"] == ["released"] and rt.key == "DPKG"
     assert "issued" not in dms.record_type("Document").field("status")["choices"]
-    assert dms.record_type("DocumentPackage").field("made_from")["target"] == ["Template"]
+    assert dms.record_type("DocumentPackage").field("made_from")["target"] == ["Page"]   # the core's: any page may be a copy of one
 
 
 def test_a_package_is_edited_itself_only_while_its_documents_are_and_by_its_workflow_after(dms):
@@ -397,8 +397,8 @@ def test_a_package_made_from_a_template_is_released_with_its_documents_and_says_
     pkg = got["package"]
     rec = read(h, pkg)
     assert target(rec["made_from"]) == t["template"] and rec["made_from_revision"] == 1
-    assert h.record_type("DocumentPackage").field("made_from")["label"] == "Made from"
-    assert h.record_type("DocumentPackage").field("made_from_revision")["label"] == "Revision of the template"
+    assert h.record_type("DocumentPackage").field("made_from")["label"] == "Copied from"
+    assert h.record_type("DocumentPackage").field("made_from_revision")["label"] == "Revision it was copied from"
     key = h.key_of(t["template"])
     assert h.package_words(M(h, "sam"), pkg, rec, h.record_type("DocumentPackage")) is None   # not signed yet: nothing its signature stopped covering
     assert len(h.package_contents(pkg)) == 8   # 5 documents and 3 folders

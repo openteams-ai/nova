@@ -222,9 +222,37 @@ def test_the_tabs_are_put_in_another_order(spaces):  # noqa: F811
 def test_a_copy_in_another_space_is_of_that_space(spaces):  # noqa: F811
     h, manual, hidden = spaces
     out = h.copy_view(M(h, "rana"), "docs-0", hidden)
-    assert out["view_id"] == "docs-0-2" and rows(h, "rana", "docs-0-2") == ["In Hidden plans"] and rows(h, "rana", "docs-0") == ["In Manual"]
+    vid = out["view_id"]
+    assert "docs-0" not in vid and rows(h, "rana", vid) == ["In Hidden plans"] and rows(h, "rana", "docs-0") == ["In Manual"]   # (its id is of its title)
     with pytest.raises(NotFound):   # one they are told nothing of
         h.copy_view(M(h, "liam"), "docs-1", manual)
+
+
+def test_a_copy_has_no_limit_of_the_view_it_was_made_from_and_links_to_that_for_whoever_may_open_it(spaces):  # noqa: F811
+    h, manual, hidden = spaces
+    rana, app, raw = M(h, "rana"), App(h, dev=True), lambda r: h.records.read(*r.split("/", 1))   # noqa: E731
+    save(h, "rana", hidden, id="winter", title="Before winter", summary="What is left to do")
+    copy = h.copy_view(rana, "winter", manual)
+    again = h.copy_view(rana, copy["view_id"], hidden)
+    assert schema.ref_of(raw(copy["ref"])["made_from"]) == "View/winter" and schema.ref_of(raw(again["ref"])["made_from"]) == copy["ref"]
+    assert raw(copy["ref"])["widgets"] == raw("View/winter")["widgets"] and h.title(raw(copy["ref"])) == "Before winter"
+    save(h, "rana", manual, id="mine")
+    h.set_limit(rana, "View/mine", "see", people=["rana"])
+    of_mine = h.copy_view(rana, "mine", manual)
+    assert not h.db.records.get(of_mine["ref"]).get("limits") and of_mine["view_id"] in {v.id for v in h.views_of_space(M(h, "liam"), manual)}
+    # on its tab and in its record's Details, for whoever may open the first
+    for vid, ref, first in ((copy["view_id"], copy["ref"], "View/winter"), (of_mine["view_id"], of_mine["ref"], "View/mine")):
+        link = f'<a href="/records/{first}">'
+        assert f"Copied from {link}" in space_page(app, manual, "rana", vid) and f"<th>Copied from</th><td>{link}" in page(app, f"/records/{ref}", "rana")
+        for said in (space_page(app, manual, "liam", vid), page(app, f"/records/{ref}", "liam"), page(app, f"/records/{ref}?tab=history", "liam"),
+                     json.dumps(h.read_record(M(h, "liam"), ref), default=str)):
+            assert first not in said and "Copied from" not in said and "Hidden plans" not in said
+        assert f">copy</span> <a href=\"/records/{ref}\">" in page(app, f"/records/{first}?tab=links", "rana")
+    # changed since, it says so still; its text and its file say nothing of it
+    h.save_view(rana, h.view(copy["view_id"]).source.replace("Before winter", "Before spring"))
+    assert schema.ref_of(raw(copy["ref"])["made_from"]) == "View/winter" and "winter" not in h.view_file(rana, copy["view_id"])
+    h.delete_record(rana, "View/winter", "Done")
+    assert "Before winter</a> <span class=\"muted\">(deleted)</span>" in space_page(app, manual, "rana", copy["view_id"])
 
 
 def test_a_deleted_space_takes_its_views_out_of_sight_and_brings_them_back(spaces):  # noqa: F811
