@@ -1,7 +1,9 @@
 """A document two people have open in Collabora as a limit comes to keep one of them out (#682), against the test Collabora
 (``scripts/test-collabora.sh``) and the whole of Nova served over HTTP: what they had typed, their connection, their way back in,
-and what the other goes on to save. In the yard of tests/test_limits.py (all invented). What Nova answers each request on its
-own is in tests/test_limits_open.py."""
+and what the other goes on to save; and the same by each way of losing it (#759), over Nova's own connection and with Collabora at an address
+of its own. In the yard of tests/test_limits.py (all invented). What Nova answers each request on its own is in
+tests/test_limits_open.py and tests/test_editor_access.py."""
+import contextlib
 import socket
 import threading
 import time
@@ -20,6 +22,7 @@ from dmstree import doc, ref
 from nova import filetext
 from nova.live import Live
 from nova.web.server import App, make_handler
+from test_editor_access import OUT, READS, open_draft
 from test_limits import AUTHORS, groups, yard  # noqa: F401 - yard is a fixture
 from test_limits_open import keep_out, versions
 
@@ -84,15 +87,32 @@ def desk(yard, monkeypatch):  # noqa: F811
     ``join(who)`` is who's view of it through Nova's own address, and ``join(who, around=True)`` straight at Collabora's."""
     H.require_collabora()
     h, at = yard
-    sam, port, beside = M(h, "sam"), H.free_port(), Beside()
+    sam = M(h, "sam")
+    groups(h, "jo", *M(h, "jo")["roles"], AUTHORS, "document-controller")
+    r = ref(doc(h, "sam", "Zephyr in words", at["level 3"]))
+    h.update_record(sam, r, {"file": h.add_file(sam, "Document", cool.blank_document("docx"), "Words.docx", cool.mime_of("docx"))})
+    with _served(h, r, monkeypatch) as (w, join):
+        yield h, at, r, w, join
+
+
+@pytest.fixture
+def shed(yard, monkeypatch):  # noqa: F811
+    """The same with a draft in a space whose specification is its own (``open_draft``): ``(hub, ref, editor, join)``."""
+    H.require_collabora()
+    h, _ = yard
+    r = open_draft(h)
+    with _served(h, r, monkeypatch) as (w, join):
+        yield h, r, w, join
+
+
+@contextlib.contextmanager
+def _served(h, r: str, monkeypatch):
+    port, beside = H.free_port(), Beside()
     monkeypatch.setenv("NOVA_COLLABORA_LOCAL", f"127.0.0.1:{beside.port}")
     monkeypatch.setenv("NOVA_WOPI_BASE", f"http://{H.BRIDGE}:{port}")
     monkeypatch.delenv("NOVA_AUTH", raising=False)
     monkeypatch.delenv("NOVA_PUBLIC_URL", raising=False)
     monkeypatch.setattr(coolpass, "ASK_EVERY", 0.2)
-    groups(h, "jo", *M(h, "jo")["roles"], AUTHORS, "document-controller")
-    r = ref(doc(h, "sam", "Zephyr in words", at["level 3"]))
-    h.update_record(sam, r, {"file": h.add_file(sam, "Document", cool.blank_document("docx"), "Words.docx", cool.mime_of("docx"))})
     h._live = Live(h)
     httpd = ThreadingHTTPServer(("0.0.0.0", port), make_handler(App(h, dev=True)))
     w = opened(h, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{port}"))   # (starting Nova opens the one its settings name)
@@ -111,7 +131,7 @@ def desk(yard, monkeypatch):  # noqa: F811
         view.join(view.url)
         return view
     try:
-        yield h, at, r, w, join
+        yield w, join
     finally:
         for view in views:
             view.leave()
@@ -159,7 +179,7 @@ def closed(w, r: str) -> None:
 def words(h, r: str) -> str:
     me = M(h, "sam")
     f = h.read_record(me, r)["file"]
-    return filetext.document_words(h.read_file(me, r, f["blob"])[0], "Words.docx", cool.mime_of("docx"))
+    return filetext.document_words(h.read_file(me, r, f["blob"])[0], f["name"], f["contentType"])
 
 
 def last(h, r: str) -> str:
@@ -241,4 +261,64 @@ def test_the_page_says_that_nothing_more_is_saved_and_not_why(desk, how):
         else:
             assert ask("app.socket.socket.close(); true", frame)
         until("document.getElementById('office-over')")
-        assert run("document.getElementById('office-over').textContent").startswith("What you change here is not saved any more.")
+        assert run("document.getElementById('office-over').textContent").startswith("This document is not open to you any more, and nothing more is saved from this page.")
+
+
+# ------------------------------------------------------------------------------------------------ by each way of losing it (#759)
+def out_of_it(w, view, around: bool) -> None:
+    """The view is out of the document, by itself: its connection ends, or, at Collabora's own address, Nova takes it out."""
+    if not around:
+        cut_off(view)
+        return
+    at = view.mark()
+    w.door.look()
+    view.wait(lambda m: m.startswith("removesession"), 60, "that it is out", since=at)
+
+
+AROUND = pytest.mark.parametrize("around", [False, True], ids=["through Nova", "at an address of Collabora's own"])
+
+
+@AROUND
+@pytest.mark.parametrize("way", OUT)
+def test_whoever_loses_it_is_out_of_it_and_the_other_goes_on_without_a_break(shed, monkeypatch, way, around):
+    h, r, w, join = shed
+    if around:
+        monkeypatch.delenv("NOVA_COLLABORA_LOCAL")
+    going = OUT[way](h, r)
+    next(going)
+    jo, sam = join("jo", around=around), join("sam", around=around)
+    types(w, jo, "By Jo. ", sam)
+    was = versions(h, r)
+    next(going, None)
+    out_of_it(w, jo, around)
+    at = jo.mark()
+    types(w, sam, "By Sam. ")   # on the connection Sam had all along
+    if around:   # nothing of it is shown to Jo's, which Collabora may leave standing
+        jo.settle(2)
+        assert not [m for m in jo.log[at:] if m.startswith(("invalidatetiles:", "invalidateviewcursor:", "viewinfo:", "status:"))]
+    assert saves(w, sam, r)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam" and "By Jo. By Sam." in words(h, r)
+    with pytest.raises(ce.Stopped) as e:
+        join("jo", around=around, url=jo.url)
+    assert e.value.kind == "refused", e.value.why
+
+
+@AROUND
+@pytest.mark.parametrize("way", READS)
+def test_whoever_loses_only_the_right_to_change_it_reads_on(shed, monkeypatch, way, around):
+    h, r, w, join = shed
+    if around:
+        monkeypatch.delenv("NOVA_COLLABORA_LOCAL")
+    jo, sam = join("jo", around=around), join("sam", around=around)
+    types(w, jo, "By Jo. ", sam)
+    going = READS[way](h, r)
+    next(going), next(going, None)
+    out_of_it(w, jo, around)
+    back = join("jo", around=around, url=jo.url)   # as Collabora's page does by itself, and Nova's with a new token
+    types(w, sam, "By Sam. ", back)
+    if around:
+        w.door.look()
+    back.send_uno(".uno:InsertText", {"Text": {"type": "string", "value": "Again by Jo. "}})
+    types(w, sam, "Sam again. ", back)
+    was = versions(h, r)
+    assert saves(w, sam, r)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam"
+    assert "By Jo. By Sam. Sam again." in words(h, r)
