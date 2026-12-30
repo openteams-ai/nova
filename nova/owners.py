@@ -74,6 +74,44 @@ class OwnersMixin:
             return schema.put(data, rt.owner["path"], {"reference": SETUP_REF})
         return data
 
+    def place_problems(self, rt, record: dict, member: dict | None = None) -> list[str]:
+        """Where a record that is kept in folders may be kept, asked of every write of it: one in a folder is owned by the
+        folder, and one at the top of the tree by a space. A package is kept in a space or a folder that is not below another
+        package, and a folder moved below one holds none: a package holds documents and folders, never another package. The
+        write already fills one from the other (``owner_follows_parent``), so only a disagreement reaches here, such as an
+        owner given by hand that is not the folder it sits in. ``member``: whom the words are for (``package_told``)."""
+        if not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"] or "Space" not in rt.owner["target"] \
+                or not all(self.is_a(t, "Folder") for t in rt.field(rt.parent)["target"]):
+            return []
+        owner = schema.ref_of(schema.first(record, rt.owner["path"])) or ""
+        up = schema.ref_of(schema.first(record, rt.field(rt.parent)["path"])) or ""
+        out = []
+        if up:
+            if owner != up:
+                out.append("A document or folder in a folder is kept in it: change its folder, not only where it is kept.")
+        elif owner and not owner.startswith("Space/"):
+            out.append("A document or folder at the top is kept in a space: pick the space, or the folder it goes in.")
+        if out or "/" not in owner:
+            return out
+        held_by = self.records.read(*owner.split("/", 1))
+        if held_by is not None and self.is_gone(held_by):
+            return [f"{self.title(held_by)} was removed: keep it in another folder."]
+        inside = self.package_of(record, rt, any_kind=True)
+        if inside is None:
+            return out
+        if rt.package:
+            return [f"{(rt.label or rt.id)} is not kept below {self._package_name(inside, member)}: a package holds documents and folders, "
+                    f"never another template or document package. Keep it in a space or a folder outside it."]
+        if rt.is_a("Folder") and record.get("id"):   # a folder moved below a package that holds one
+            for r in self.owned_below(f"{rt.id}/{record['id']}"):
+                below = self.record_type_for_reading(r.split("/", 1)[0])
+                if below is not None and below.package:
+                    told = bool(member) and self.may_know_of(member, r)
+                    into = f"into {self._package_name(inside, member)}" if self.package_told(inside, member) else "there"
+                    return [f"This folder holds {(self.key_of(r) or r) if told else 'a package'}, so it is not moved {into}: a "
+                            f"package holds documents and folders, never another package."]
+        return out
+
     def owner_follows_parent(self, rt, before: dict | None, data: dict) -> dict:
         """A type that is owned and in a tree, whose owner may be a record of the tree (``owner = ["Space",
         "DocumentFolder"]``, ``parent`` a page): a record under another of the tree sits in that record's tree and is owned by

@@ -330,26 +330,6 @@
       "help": "the revision of the template that was filled to make it, as it was in force then"
     }
   ],
-  "check": [
-    {
-      "remark": "code: a document in a folder is owned by it; a document at the top of a space is owned by that space",
-      "code": "dms.folder-tree"
-    },
-    {
-      "remark": "code: only a draft that was never released is discarded (a released revision is superseded instead)",
-      "when": "record.status == 'discarded'",
-      "code": "dms.never-released"
-    },
-    {
-      "remark": "code: when the file of a .dotx, .xltx or .potx changes, each problem that would make the template misfill or be unsafe to read refuses the save (lib/template_check.py)",
-      "code": "dms.template-file"
-    },
-    {
-      "remark": "code: the file of a document marked as intentionally left blank says only that: the mark comes off before anything is written in it",
-      "when": "record.left_blank != null and record.left_blank != ''",
-      "code": "dms.left-blank"
-    }
-  ],
   "lifecycle": {
     "remark": [
       "in_use: while a document is revised, staff keep reading its last released revision",
@@ -412,14 +392,7 @@
         "from": ["draft"],
         "to": "review",
         "label": "Send for review",
-        "asks": ["change_summary"],
-        "check": [
-          {
-            "remark": "a document is its file: no review of an empty page (the main file is the one in file)",
-            "must": "record.file != null",
-            "message": "it has no file yet. Write or attach the document's file before sending it for review"
-          }
-        ]
+        "asks": ["change_summary"]
       },
       {
         "remark": [
@@ -468,6 +441,11 @@
           {
             "must": "record.revision == null",
             "message": "it was released once, so it is not discarded: drop this revision, or propose superseding the document"
+          },
+          {
+            "remark": "code: nor a draft that was in force once, whatever its history says of its revision",
+            "when": "record.revision == null",
+            "code": "dms.never-released"
           }
         ]
       },

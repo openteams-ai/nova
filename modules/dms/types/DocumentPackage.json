@@ -318,12 +318,6 @@
       "by": "move"
     }
   ],
-  "check": [
-    {
-      "remark": "code: a package in a folder is owned by it; one at the top of a space is owned by that space; none is below another package",
-      "code": "dms.folder-tree"
-    }
-  ],
   "lifecycle": {
     "remark": [
       "locked: what was reviewed is what gets released",
@@ -340,37 +334,21 @@
       {
         "from": ["drafting"],
         "to": "review",
-        "label": "Send for review",
-        "check": [
-          {
-            "remark": "code: a package whose every field is required goes on only once each is filled (dms 26)",
-            "code": "dms.package-filled"
-          }
-        ]
+        "label": "Send for review"
       },
       {
         "remark": "The workflow's approval (dms-package, its edge Approve): checked as sending it for review is.",
         "from": ["review"],
         "to": "approved",
         "by": "workflow",
-        "label": "Approve",
-        "check": [
-          {
-            "code": "dms.package-filled"
-          }
-        ]
+        "label": "Approve"
       },
       {
         "remark": "The workflow's release (dms-package, its edge Release): checked as sending it for review is.",
         "from": ["approved"],
         "to": "released",
         "by": "workflow",
-        "label": "Release",
-        "check": [
-          {
-            "code": "dms.package-filled"
-          }
-        ]
+        "label": "Release"
       },
       {
         "remark": "Withdrawing a package puts it out of work: it says why, and nothing below it is changed again.",

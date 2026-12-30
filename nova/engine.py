@@ -3255,7 +3255,7 @@ class Engine:
                     hub.track.append(self.automation_actor(run), "step.skipped", f"step:{step.id}", run_id=run_id,
                                      cause=cause, data={"step": step.id, "when": step.when})
                     break
-                if not step.at_state and (gates.way_out(wf, step.on_edge) or {}).get("gates"):   # before anything on it is done
+                if not step.at_state and (e := gates.way_out(wf, step.on_edge)) and self._asked_on(run, e):   # before anything on it is done
                     try:
                         self._ask_edge(run, wf, step)
                     except Exception as exc:  # noqa: BLE001 - refused, or not to be asked: the record stays where it is
@@ -5820,7 +5820,7 @@ class Engine:
         record was moved (``Hub.move_gates``). Returns ``(the way out, whose act took it)``, for the record's own write."""
         edge = gates.way_out(wf, step.on_edge)
         takers = self._took(run, wf, step, edge)
-        if edge is None or not edge.get("gates") or gates.was_asked(run, edge):
+        if edge is None or not self._asked_on(run, edge) or gates.was_asked(run, edge):
             return step.on_edge, takers[-1]
         if step.id == FAILED.format(step=(step.needs or [""])[0]):
             return None, takers[-1]   # what keeps the answer failed: the record goes where that says, and the way out is not taken
@@ -5834,6 +5834,11 @@ class Engine:
         gates.mark_asked(run, edge)
         self._save(run)
         return step.on_edge, takers[-1]
+
+    def _asked_on(self, run: dict, edge: dict) -> bool:
+        """Whether anything is asked as the way out is taken: its gates, or a check its record's type once had (``nova/gates.py``)."""
+        ref = run.get("record") or ""
+        return bool(edge.get("gates")) or "/" in ref and bool(self.hub.former_checks(self.hub.record_type(ref.split("/", 1)[0])))
 
     def _there(self, ref: str, rec: dict, edge: dict, step=None, values: dict | None = None) -> dict:
         """The record as the way out leaves it: in the state it leads to (a stop only the run keeps changes nothing of it), with
@@ -5868,7 +5873,7 @@ class Engine:
         (``_ask_edge``), and a refusal then undoes all of it."""
         outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state] if step.at_state else []
         edge = next((e for e in outs if e["id"] == values.get("outcome")), None) if step.outcomes else outs[0] if outs else None
-        if edge is None or not edge.get("gates") or (run["steps"].get(step.id) or {}).get("moved") is True \
+        if edge is None or not self._asked_on(run, edge) or (run["steps"].get(step.id) or {}).get("moved") is True \
                 or any(s.answers == step.id for s in wf.steps):
             return None
         last = all((run["steps"].get(s.id) or {}).get("state") in ("done", "skipped") for s in wf.steps
@@ -5900,7 +5905,7 @@ class Engine:
         if run is None or not step.at_state:
             return {}
         wf = self.hub.workflow_of(run)[0]
-        outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state and e.get("gates")]
+        outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state and self._asked_on(run, e)]
         if not outs:
             return {}
         ref, out = run["record"], {}

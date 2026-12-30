@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from nova import notices, schema
 from nova import ids as newid
-from nova.store import utcnow
+from nova.store import DESC, utcnow
 
 READ = "I have read and understood this document"   # the document's signature, and the training record's move
 DAYS = 30                                            # how long a person has to read a revision, unless it says
@@ -977,43 +977,10 @@ def upgrade_documents_to_pages(hub, actor):
     return {"documents_moved": moved, "documents_taken_up": taken, "more": len(rows) == hub.UPGRADE_BATCH}
 
 
-def check_folder_tree(record: dict, hub, before=None, member=None) -> list[str]:
-    """dms.folder-tree, a rule of every write of a document, a document folder, a template or a document package: one in a
-    folder is owned by it, and one at the top of the tree is owned by a space. The write already fills one from the other
-    (``Hub.owner_follows_parent``), so only a disagreement reaches here, such as an owner given by hand that is not the
-    folder it sits in. A template or a document package is kept in a space or a folder that is not below another one, and a
-    folder that is moved below one holds none: a package holds documents and folders, never another package. ``member``: whom
-    the words are for (``Hub.package_told``)."""
-    owner, up = _ref(record.get("owned_by")), _ref(record.get("parent"))
-    out = []
-    if up:
-        if owner != up:
-            out.append("A document or folder in a folder is kept in it: change its folder, not only where it is kept.")
-    elif owner and not owner.startswith("Space/"):
-        out.append("A document or folder at the top is kept in a space: pick the space, or the folder it goes in.")
-    if out or not owner or "/" not in owner:
-        return out
-    held_by = hub.records.read(*owner.split("/", 1))
-    if held_by is not None and hub.is_gone(held_by):
-        return [f"{hub.title(held_by)} was removed: keep it in another folder."]
-    rt = hub.record_type_for_reading(record.get("resourceType") or "")
-    if rt is None:
-        return out
-    inside = hub.package_of(record, rt, any_kind=True)
-    if inside is None:
-        return out
-    if rt.package:
-        return [f"{(rt.label or rt.id)} is not kept below {hub._package_name(inside, member)}: a package holds documents and folders, "
-                f"never another template or document package. Keep it in a space or a folder outside it."]
-    if rt.id == "DocumentFolder" and record.get("id"):   # a folder moved below a package that holds one
-        for r in hub.owned_below(f"{rt.id}/{record['id']}"):
-            below = hub.record_type_for_reading(r.split("/", 1)[0])
-            if below is not None and below.package:
-                told = bool(member) and hub.may_know_of(member, r)
-                into = f"into {hub._package_name(inside, member)}" if hub.package_told(inside, member) else "there"
-                return [f"This folder holds {(hub.key_of(r) or r) if told else 'a package'}, so it is not moved {into}: a "
-                        f"package holds documents and folders, never another package."]
-    return out
+def check_folder_tree(record: dict, hub) -> list[str]:
+    """dms.folder-tree, which versions of the document types before 119 named as a rule of every write: where a record that is
+    kept in folders may be kept is Nova's own rule now (``Hub.place_problems``), so this holds."""
+    return []
 
 
 def check_folder_removable(record: dict, hub, member=None) -> list[str]:
@@ -1064,7 +1031,52 @@ CHECKS = {"dms.folder-tree": check_folder_tree, "dms.folder-removable": check_fo
           "dms.left-blank": lib.left_blank.check_file,   # noqa: F821 - lib/left_blank.py: a document left blank is not written in
           "dms.package-filled": lib.package_fields.check_package_filled}   # noqa: F821 - lib/package_fields.py: every field filled
 
-GATES = dict(lib.openchanges.GATES)   # noqa: F821 - lib/openchanges.py: no approval while a change an agent made is open
+def _file_gate(check, was):
+    """A check of a document's file as a gate: asked of the document, or of every document a package or a template holds.
+    ``was``: the document as it was when its file last had to hold, which the check compares with."""
+    def gate(record: dict, settings: dict, hub, ref: str, record_type, reader: dict | None = None):
+        below = [(r, hub.records.read(*r.split("/", 1)) or {}) for r in hub.package_contents(ref)] if record_type.package else []
+        problems = []
+        for r, rec in below or [(ref, record)]:
+            rt = hub.record_type_for_reading(r.split("/", 1)[0])
+            if rt is None or not rt.field("file"):
+                continue
+            found = check(rec, hub, before=was(hub, rt, r, rec) if r.split("/", 1)[1] else None)
+            if found and below and not (reader and hub.may_know_of(reader, r)):   # one whoever moves may not open is not named
+                found = [f"A document in {lib.package_fields.UNNAMED} does not pass this check."]   # noqa: F821
+            problems += found
+        return " ".join(dict.fromkeys(problems)) if problems else True
+    return gate
+
+
+def _as_released(hub, rt, ref: str, rec: dict) -> dict | None:
+    """The document as it was last released: a file that has not changed since was taken then, and is not read again."""
+    rtype, rid = ref.split("/", 1)
+    live = (rt.lifecycle or {}).get("in_use") or "released"
+    row = hub.db.record_versions.find_one({"type": rtype, "id": rid, "data.status": live}, sort=[("version", DESC)], fields=["data"])
+    return row["data"] if row else None
+
+
+def _as_marked(hub, rt, ref: str, rec: dict) -> dict | None:
+    """The document as it was when the mark that leaves it blank was put on it; None when it has none."""
+    rtype, rid = ref.split("/", 1)
+    first = None
+    for row in hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)], fields=["data"]):
+        if not lib.left_blank.is_blank(row["data"]):   # noqa: F821
+            break
+        first = row["data"]
+    return first
+
+
+CHECKS = {"dms.folder-tree": check_folder_tree, "dms.folder-removable": check_folder_removable, "dms.template-ready": check_template_ready,
+          "dms.never-released": check_never_released, "dms.page-address": check_page_address,
+          "dms.template-file": lib.template_check.check_template_file,   # noqa: F821 - lib/template_check.py: a .dotx, .xltx or .potx upload
+          "dms.left-blank": lib.left_blank.check_file,   # noqa: F821 - lib/left_blank.py: a document left blank is not written in
+          "dms.package-filled": lib.package_fields.check_package_filled}   # noqa: F821 - lib/package_fields.py: every field filled
+
+GATES = {**lib.openchanges.GATES,   # noqa: F821 - lib/openchanges.py: no approval while a change an agent made is open
+         "dms.template-file": _file_gate(lib.template_check.check_template_file, _as_released),   # noqa: F821
+         "dms.left-blank": _file_gate(lib.left_blank.check_file, _as_marked)}   # noqa: F821
 
 SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space
 

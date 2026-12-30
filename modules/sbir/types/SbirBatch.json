@@ -78,12 +78,6 @@
       "drop": true
     }
   ],
-  "check": [
-    {
-      "remark": "code: a released batch is the month's record: it is never revised, sent back or superseded, and a draft one is never discarded",
-      "code": "sbir.final-once-released"
-    }
-  ],
   "field": [
     {
       "name": "parent",

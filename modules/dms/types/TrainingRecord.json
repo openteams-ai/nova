@@ -101,16 +101,6 @@
       "by": "workflow"
     }
   ],
-  "check": [
-    {
-      "remark": [
-        "Document control makes each one, with who reads which revision of what: a field only a workflow sets is not",
-        "\"required\" (a person could not give it), so this check is what keeps a record that says none of it from being filed."
-      ],
-      "must": "record.document != null and record.revision != null and record.trainee != null",
-      "message": "a training record names the document, its revision and who reads it: document control makes it"
-    }
-  ],
   "lifecycle": {
     "remark": [
       "final: the evidence stays as it is: a later revision is a record of its own",

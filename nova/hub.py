@@ -1898,6 +1898,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with what all the batches did. A function must leave every record whole after each batch: a record is
         converted, or not yet, never half."""
         ups = dict(self.pack.upgrades) if self.pack else {}
+        if self.pack and not self.db.get_setting(self.CHECKS_DONE):
+            if self.own_checked_types():   # an organization's own types' checks become gates, once
+                ups = {self.CHECKS_UPGRADE: lambda hub, actor: hub.move_own_checks(actor), **ups}
+            elif not self.db.in_transaction():
+                self.db.set_setting(self.CHECKS_DONE, True)
         if not ups:
             return []
         if self.db.in_transaction() and not self._in_step:
@@ -9816,6 +9821,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if rt.owner and not problems and not getattr(self, "_upgrading", False) \
                 and (why := specifications.not_taken(self, rt, rec, before, member)):
             raise Invalid(why)
+        if not problems and not getattr(self, "_upgrading", False):
+            problems += self.place_problems(rt, rec, member)
         if rt.checks and not problems and not getattr(self, "_upgrading", False):
             # the type's own rules ([[check]]), whoever writes it: a person, the API, an agent, a workflow, a convert;
             # records a pack upgrade carries over are taken as they were, as for unique

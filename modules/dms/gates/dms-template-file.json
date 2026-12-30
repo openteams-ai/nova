@@ -1,0 +1,12 @@
+{
+  "id": "dms-template-file",
+  "title": "A template file has no mistakes",
+  "about": "record",
+  "types": [
+    "Document",
+    "Template",
+    "DocumentPackage"
+  ],
+  "code": "dms.template-file",
+  "message": "A template file in it has a mistake that has to be put right."
+}

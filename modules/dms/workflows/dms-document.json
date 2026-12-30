@@ -202,6 +202,9 @@
       "from": "draft",
       "to": "review",
       "gates": [
+        { "gate": "dms-has-file" },
+        { "gate": "dms-template-file" },
+        { "gate": "dms-left-blank" },
         {
           "gate": "dms-agent-changes-settled"
         }

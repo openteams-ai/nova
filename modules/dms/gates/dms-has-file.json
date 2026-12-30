@@ -1,0 +1,10 @@
+{
+  "id": "dms-has-file",
+  "title": "The document has its file",
+  "about": "record",
+  "types": [
+    "Document"
+  ],
+  "must": "record.file != null",
+  "message": "it has no file yet. Write or attach the document's file before sending it for review"
+}

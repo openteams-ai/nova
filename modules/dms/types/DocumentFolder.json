@@ -78,11 +78,5 @@
         ]
       }
     ]
-  },
-  "check": [
-    {
-      "remark": "code: a folder in a folder is owned by it; a folder at the top of a space is owned by that space",
-      "code": "dms.folder-tree"
-    }
-  ]
+  }
 }

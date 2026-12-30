@@ -701,6 +701,7 @@ class RecordType:
     totals: list[dict] = field(default_factory=list)  # {"label", "fn", "field"}: what its page adds up over the records under it
     change_kind_by: dict | None = None  # {"fields": paths, "roles": role ids}: who changes a record's kind (``Hub.change_kind``)
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
+    making: object = field(default=None, repr=False, compare=False)   # what else a new record is asked (``gates.Making``)
     made_by: dict | None = None  # {"workflow", "says"}: only that workflow makes a record of it (``_check_made_by``)
     pattern_field: str | None = None  # the path of the yes/no field that marks a record as a pattern (``_check_pattern_field``)
     instead_of: dict = field(default_factory=dict)  # {workflow id: the workflow that runs in its place for its records}: what it
@@ -999,7 +1000,7 @@ KEYS = {
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
          "package", "period", "closing", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
-              "tones", "max_length", "min",
+              "tones", "max_length", "format", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "made_from", "rank", "section", "same", "default", "change_by",
@@ -1216,6 +1217,8 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     ml = raw.get("max_length")
     if ml is not None and (isinstance(ml, bool) or not isinstance(ml, int) or ml < 1):
         problems.append(f"{where}: max_length is a whole number of characters, not {ml!r}")
+    if raw.get("format") is not None and (raw["format"] not in FORMATS or typ != "string"):
+        problems.append(f"{where}: format is for a string field: what else its value has to be ({', '.join(FORMATS)})")
     if raw.get("language") is not None and (raw["language"] not in LANGUAGES or typ != "text"):
         problems.append(f"{where}: language is for a text field that holds code: {' or '.join(LANGUAGES)}")
     for k in ("min", "max", "above"):
@@ -1398,7 +1401,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "target": [target] if isinstance(target, str) else list(target), "rel": raw.get("rel") or None,
          "choices": list(choices or []), "labels": dict(labels or {}), "tones": dict(tones or {}),
          "choices_from": raw.get("choices_from") or None,
-         "max_length": ml, "language": raw.get("language"), "min": raw.get("min"), "max": raw.get("max"), "above": raw.get("above"),
+         "max_length": ml, "format": raw.get("format"), "language": raw.get("language"), "min": raw.get("min"), "max": raw.get("max"), "above": raw.get("above"),
          "list": raw.get("list", False), "show": raw.get("show", True),
          "advanced": raw.get("advanced", False), "with": dict(raw.get("with") or {}),
          "fact": raw.get("fact", False), "match": raw.get("match", False), "by": by,
@@ -4984,6 +4987,28 @@ def record_named(v, who: str, what: str = "ref") -> str:
 
 
 # ----------------------------------------------------------------------------------------------- validation
+FORMATS = ("web-address",)
+
+
+def _web_address_problem(label: str, value: str) -> str | None:
+    """Why ``value`` is not a plain https web address with a host (no user name, no spaces). An http address is allowed only
+    for a test's own local server (``internet._TEST_REACHABLE``), as ``Hub.read_page`` allows it."""
+    from urllib.parse import urlsplit
+    from . import internet
+    addr = value.strip()
+    if not addr:
+        return None
+    try:
+        parts = urlsplit(addr)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return f"The {label.lower()} is not a web address: write it as https://..."
+    plain = bool(host) and not (parts.username or parts.password) and not any(c.isspace() for c in addr)
+    if plain and (parts.scheme == "https" or parts.scheme == "http" and (host, port) in internet._TEST_REACHABLE):
+        return None
+    return f"The {label.lower()} must be an https web address (https://...): Nova reads only public pages, and only over https."
+
+
 def _check_value(f: dict, v, members=None, is_a=None) -> str | None:
     t, label = f["type"], f["label"]
     if t in ("string", "text", "markdown", "member"):
@@ -4992,6 +5017,8 @@ def _check_value(f: dict, v, members=None, is_a=None) -> str | None:
         limit = f.get("max_length") or {"text": 20000, "markdown": 200000}.get(t, 2000)
         if len(v) > limit:
             return f"{label} is longer than {limit} characters"
+        if f.get("format") == "web-address" and (why := _web_address_problem(label, v)):
+            return why
         if t == "member" and members is not None and v.removeprefix("member:") not in members:
             return f"{label}: there is no member {v!r}"
         if f.get("rank") and not ranks.valid(v):
@@ -5416,7 +5443,7 @@ def made_only_by_workflow(rt: RecordType) -> str | None:
         head = p.split(".")[1] if p.startswith("record.") and p.count(".") else None
         fs = [f for f in rt.fields if head and (f["name"] == head or f["path"].split(".", 1)[0] == head)]
         return bool(fs) and all(written_by(rt, f) != "anyone" for f in fs)
-    for c in rt.checks:
+    for c in [*rt.checks, *(rt.making() if rt.making else ())]:
         try:
             read = expr.paths(c["must"]) + (expr.paths(c["when"]) if c.get("when") else [])
             if read and all(nobodys(p) for p in read) and not check_holds(c, check_context(rt, {}, "")):

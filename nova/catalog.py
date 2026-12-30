@@ -1259,6 +1259,7 @@ class CatalogMixin:
             lc["locked"] = list(dict.fromkeys([*lc["locked"], *(s for s in marks["in_force"] if s in lc["terminal"])]))
         merged.lifecycle = lc
         merged.bare_lifecycle = rt.lifecycle  # as the type wrote it: a record that follows another workflow starts here
+        merged.making = gates.Making(self, merged, wf)
         defs[key] = merged
         return merged
 

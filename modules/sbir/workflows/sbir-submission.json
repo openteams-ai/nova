@@ -1111,6 +1111,9 @@
       "from": "drafting",
       "to": "review",
       "gates": [
+        { "gate": "dms-package-filled" },
+        { "gate": "dms-template-file" },
+        { "gate": "dms-left-blank" },
         {
           "gate": "dms-agent-changes-settled"
         }
@@ -1270,6 +1273,7 @@
       "from": "controller",
       "to": "approved",
       "gates": [
+        { "gate": "dms-package-filled" },
         {
           "gate": "dms-agent-changes-settled"
         }
@@ -1343,6 +1347,9 @@
     },
     {
       "id": "release-ok",
+      "gates": [
+        { "gate": "dms-package-filled" }
+      ],
       "label": "Release",
       "from": "approved",
       "to": "released",

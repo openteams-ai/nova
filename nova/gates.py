@@ -36,12 +36,20 @@ the one function that asks them (``GatesMixin.edge_refusal``), under every way a
 Nova goes on to by itself come to it through ``Engine._ask_edge`` and ``Engine._ask_answer``, a move by hand and any other
 write of a record's state through ``GatesMixin.move_gates``. A gate only narrows: who may take a way out at all is its access
 list's to say.
+
+**A check that became a gate is never lost in between.** A record type's ``check`` is moving onto the ways out as gates. A version
+of the type that no longer has it can be in force before the workflow that lists the gate is, and an organization may run a
+workflow of its own. How it is known: an earlier version of the type (``type_versions``) had the check, the type no longer does,
+and a gate, brought by a module or in the library, says the same code or condition (``GatesMixin.former_checks``). Then every move
+whose way out lists no such gate, and every record made without one on the start, is still asked the check
+(``GatesMixin.checks_unasked``): the gate or the check, never neither. A rule dropped with no gate to stand for it is gone.
 """
 
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import copy
 import difflib
 import json
 import re
@@ -55,7 +63,7 @@ from . import pack as packmod
 from .db import utcnow
 from .fields import coerce
 from .people import MEMBER_TYPE
-from .states import ARRIVE, ways
+from .states import ARRIVE, marked_states, ways
 from .store import DESC, RUNS_NEWEST
 from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
 
@@ -448,7 +456,7 @@ class GatesMixin:
         kept = {(rt.lifecycle or {}).get("path"), (rt.number or {}).get("field")}
         for e in entered(shape):
             to = e.get("to")
-            if not to or not editable(rt, to):
+            if not to or not editable(rt, to, shape):
                 continue
             where = f"After “{e['label']}” the record can still be changed in “{labels.get(to, to)}”"
             for x in each(e.get("gates")):
@@ -572,6 +580,90 @@ class GatesMixin:
         up = self.resolve_record(self.parent_of(rt, rec)) if self.parent_of(rt, rec) else (None, None)
         return up if up[1] is not None else self._owner_record(rec, rt)
 
+    # ------------------------------------------------------------------------------------ an organization's own types, at the upgrade
+    CHECKS_UPGRADE = "nova-checks-as-gates"
+    CHECKS_DONE = "checks_as_gates"   # setting: it has been looked at once, at the first start of a Nova that has it
+
+    def own_checked_types(self) -> list[str]:
+        """The types made in this organization (no module's) whose text has a check, on the type or on a move."""
+        out = []
+        for row in self.db.type_versions.find({"status": "active", "module": {"$in": ["", None]}}, fields=["type_id", "source"]):
+            try:
+                doc = remarks.loads(row["source"])
+                if doc.get("check") or any(t.get("check") for t in (doc.get("lifecycle") or {}).get("transition") or []):
+                    out.append(row["type_id"])
+            except (remarks.TextError, AttributeError, TypeError):
+                continue
+        return sorted(out)
+
+    def move_own_checks(self, actor: dict) -> dict:
+        """Each check of an organization's own type, as a gate on the start of its workflow and on every way out of a state in which
+        a record can be edited (``gates_of_checks``): the gates, then the workflow that lists them, then the type without the check.
+        What can't be written so stays as it is and is named: ``{"moved": [...], "left": [...]}``."""
+        moved, left = [], []
+        root = None
+        for tid in self.own_checked_types():
+            rt, row = self.record_type(tid), self._active_row("type", tid)
+            if rt is None or row is None:
+                continue
+            try:
+                doc = json.loads(row["source"])
+            except ValueError:
+                left.append(f"{tid}: its text is written the old way, so its checks stay")
+                continue
+            left += [f"{tid}: the check of the move to {t.get('to')!r} stays on the move" for t in
+                     (doc.get("lifecycle") or {}).get("transition") or [] if t.get("check")]
+            own = rt.checks[-len(doc["check"]):] if doc.get("check") else []
+            if not own:
+                continue
+            said = [f"{tid}: {c['message']}" for c in own]
+            wf = self._own_workflow(rt) if rt.lifecycle else None
+            wrow = self._active_row("workflow", wf.id) if wf is not None else None
+            if wrow is None or wrow.get("module") or wf.record != tid:
+                left += [f"{m} (it has no workflow of its own to list a gate on)" for m in said]
+                continue
+            alone = copy.copy(rt)
+            alone.checks = own
+            made, listed = gates_of_checks(alone, wf)
+            number = lambda gid: int(re.search(r"-check-(\d+)", gid).group(1)) - 1  # noqa: E731
+            bad = set()
+            for gid, g in made.items():
+                try:
+                    if self.gate(gid) is not None:
+                        raise DefinitionError([f"there is a gate {gid} already"])
+                    parse(json.dumps(g), self)
+                except DefinitionError:
+                    bad.add(number(gid))
+            bad |= {n for n in range(len(own)) if not any(number(x["gate"]) == n for xs in listed.values() for x in xs)}
+            try:
+                flow = json.loads(wrow["source"])
+                places = {e["id"]: e for e in flow.get("edge") or []}
+                places["start"] = flow.get("start")
+                for where, xs in listed.items():
+                    if xs := [x for x in xs if number(x["gate"]) not in bad]:
+                        places[where]["gates"] = [*xs, *(places[where].get("gates") or [])]
+            except (ValueError, KeyError, TypeError):
+                bad = set(range(len(own)))
+            left += [f"{said[n]} (it can't be written as a gate)" for n in sorted(bad)]
+            if len(bad) == len(own):
+                continue
+            if root is None:
+                root = self.track.append(actor, "organization.checks_to_gates", f"organization:{self.pack.id}", data={})
+            why = "Its record type's checks are gates on its ways out"
+            for gid, g in made.items():
+                if number(gid) not in bad:
+                    self._put_version(actor, "gate", gid, json.dumps(g, indent=2), why, "", root, "gate.upgraded")
+            text = json.dumps(flow, indent=2)
+            self._put_version(actor, "workflow", wf.id, text, why, "", root, "workflow.upgraded")
+            kept = [c for n, c in enumerate(doc["check"]) if n in bad]
+            doc.pop("check")
+            if kept:
+                doc["check"] = kept
+            self._put_version(actor, "type", tid, json.dumps(doc, indent=2), "Its checks are gates of its workflow", "", root, "type.upgraded")
+            moved += [said[n] for n in range(len(own)) if n not in bad]
+        self.db.set_setting(self.CHECKS_DONE, True)
+        return {"moved": moved, "left": left}
+
     # -------------------------------------------------------------------------------------------- asking them
     def edge_refusal(self, who: dict | None, wf, edge: dict, ref: str, before: dict, after: dict, run: dict | None = None,
                      given=(), *, offer: bool = False, told: bool = True) -> Refusal | None:
@@ -582,12 +674,91 @@ class GatesMixin:
         one is not judged before it is answered (what is offered, never the move itself). ``offer``: it is only what a page or a
         list offers, so no action is run: its gate is asked when the move is made. ``told``: the refusal goes to whoever moves the
         record and nowhere it is kept, so an action's own words may be in it."""
-        if not edge.get("gates"):
-            return None
         rt = self.record_type(ref.split("/", 1)[0])
+        start = edge.get("from", "") is None
+        unasked = self.checks_unasked(rt, edge.get("gates"), before, after, start)
+        if not edge.get("gates") and not unasked:
+            return None
         q = _Asked(self, None if (who or {}).get("kind") in (None, "automation") else who, wf, ref, rt, before, after, run,
-                   frozenset(given), person_paths.People(self), offer=offer, told=told, start=edge.get("from", "") is None)
-        return self._all_hold(q, edge["gates"])
+                   frozenset(given), person_paths.People(self), offer=offer, told=told, start=start)
+        no = [r for r in (self._all_hold(q, edge.get("gates") or []), *(self._ask_gate(q, g, x) for g, x in unasked)) if r is not None]
+        return _all_of(no) if no else None
+
+    # -------------------------------------------------------------------------------------------- checks that became gates
+    def former_checks(self, rt) -> list[tuple[dict, tuple | None]]:
+        """The checks an earlier version of ``rt`` (or of a type above it) had, that it no longer has and a gate stands for: each as
+        ``(check, None)`` for one of the type's own, or ``(check, (states it moved from, state it led to))`` for one of a move."""
+        if rt is None or getattr(self, "_upgrading", False):
+            return []
+        key = ("former-checks", rt.id, rt.chain)
+        if (got := self._defs.get(key)) is None:
+            got = self._defs[key] = self._former_checks(rt)
+        return got
+
+    def _former_checks(self, rt) -> list[tuple[dict, tuple | None]]:
+        stands = None
+        moves = (rt.lifecycle or {}).get("transition") or []
+        kept = {(None, _said(c)) for c in rt.checks} | {(t["to"], _said(c)) for t in moves for c in t.get("check") or []}
+        found: dict = {}
+        for tid in dict.fromkeys((*reversed(rt.ancestors), rt.id)):
+            for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}},
+                                                  sort=[("version", DESC)], fields=["source"]):
+                try:
+                    doc = remarks.loads(row["source"])
+                    had = [(c, None) for c in doc.get("check") or []]
+                    for t in (doc.get("lifecycle") or {}).get("transition") or []:
+                        froms = t.get("from") if isinstance(t.get("from"), list) else [t.get("from")]
+                        had += [(c, (tuple(froms), t.get("to"))) for c in t.get("check") or []]
+                except (remarks.TextError, AttributeError, TypeError):
+                    continue
+                for c, move in had:
+                    said = _said(c)
+                    if (move and move[1], said) in kept or (move and move[1], said) in found:
+                        continue
+                    stands = self._gate_rules(rt) if stands is None else stands
+                    if said in stands:
+                        found[move and move[1], said] = (c, move)
+        return list(found.values())
+
+    def _gate_rules(self, rt) -> set:
+        """What the gates for ``rt``, brought by a module or ever in the library, say: ``("code", name)`` or ``("must", condition)``."""
+        texts = [*(self.pack.gate_sources.values() if self.pack else ()),
+                 *(row["source"] for row in self.db.gate_versions.find({}, fields=["source"]))]
+        out = set()
+        for text in texts:
+            try:
+                doc = remarks.loads(text)
+                if any(self.is_a(rt.id, t) for t in doc.get("types") or []):
+                    out |= {(k, doc[k]) for k in ("code", "must") if doc.get(k)}
+            except (remarks.TextError, AttributeError, TypeError):
+                continue
+        return out
+
+    def checks_unasked(self, rt, listed: list | None, before: dict, after: dict, start: bool) -> list[tuple[Gate, dict]]:
+        """The former checks of ``rt`` that this move (or, ``start``, this new record) has to be asked and that no gate in ``listed``
+        asks, each as a gate and its settings."""
+        former = self.former_checks(rt)
+        if not former:
+            return []
+        old, new = (None, None) if start or not rt.lifecycle else (rt.state_of(before), rt.state_of(after))
+        if not start and old == new:
+            return []
+        asked = {(k, getattr(g, k)) for x in each(listed) if (g := self._gate_to_ask(x["gate"])) is not None
+                 for k in ("code", "must") if getattr(g, k)}
+        # a move's own check that names the same code asks it: not twice
+        if not start:
+            t = rt.transition(old, new)
+            asked |= {_said(c) for c in (t or {}).get("check") or []}
+        out = []
+        for n, (c, move) in enumerate(former):
+            if move and (start or old not in move[0] or new != move[1]) or _said(c) in asked:
+                continue
+            message = c.get("message") or f"the {schema.mid_sentence(rt.label)} has to pass its check"
+            kind, rule = _said(c)
+            g = Gate(id=f"former-check-{n}", title=message.rstrip("."), about="record", types=[rt.id], message=message,
+                     **{kind: rule})
+            out.append((g, {"gate": g.id, **({"when": c["when"]} if kind == "code" and c.get("when") else {})}))
+        return out
 
     def gate_holds(self, member: dict, rt, x: dict, rec: dict) -> bool:
         """Whether a gate about a person, in no workflow (a move's ``only_by``), holds for ``member`` and the record as it stands."""
@@ -596,7 +767,7 @@ class GatesMixin:
     def _all_hold(self, q: _Asked, listed: list) -> Refusal | None:
         no = [r for x in listed if (r := self._holds(q, x)) is not None]
         no = [r for r in no if r.never] or no   # what is about the person comes first: the rest is not theirs to mend
-        return _with_records(Refusal("; ".join(dict.fromkeys(r.words for r in no)), no[0].never), no) if no else None
+        return _all_of(no) if no else None
 
     def _holds(self, q: _Asked, x: dict) -> Refusal | None:
         if "all" in x:
@@ -610,6 +781,9 @@ class GatesMixin:
         g = self._gate_to_ask(x["gate"])
         if g is None:   # never a pass: what cannot be asked has not been answered
             return Refusal(f"the gate {x['gate']!r} on it cannot be asked now")
+        return self._ask_gate(q, g, x)
+
+    def _ask_gate(self, q: _Asked, g: Gate, x: dict) -> Refusal | None:
         if g.about == "person" and q.who is None:
             return Refusal(f"{schema.mid_sentence(g.title)}: nobody is making this move, so that cannot be asked")
         reads = {x.get(s["name"]) for s in g.settings if s["type"] == "field" and not s.get("many")} | \
@@ -626,6 +800,8 @@ class GatesMixin:
             return None
         if isinstance(got, Refusal):
             return got if got.words else replace(got, words=g.message.rstrip("."))
+        if isinstance(got, schema.Sentence):   # a whole sentence, said alone
+            return Refusal(got)
         return Refusal(got.strip().rstrip(".") if isinstance(got, str) and got.strip() else g.message.rstrip("."), g.about == "person")
 
     def _action_says(self, q: _Asked, g: Gate, x: dict) -> Refusal | None:
@@ -730,7 +906,11 @@ class GatesMixin:
         problems = self.code_check_problems(q.rt, g.code, ctx["record"], today, before=None if q.start else q.before, member=q.who or NOVA)
         if not problems:
             return True
-        return "; ".join(problems) if q.who is not None and q.told else False
+        if q.who is None or not q.told:
+            return False
+        if all(isinstance(p, schema.Sentence) for p in problems):
+            return schema.Sentence(" ".join(problems))
+        return "; ".join(problems)
 
     def _walking(self, rt, ref: str) -> list[tuple]:
         """The workflows that move the record, each as ``(workflow, run)``: every one with a run about it under way, at the
@@ -753,9 +933,14 @@ class GatesMixin:
         ``member``, and Nova's own automations are nobody."""
         path = rt.lifecycle["path"]
         old, new = schema.first(before, path), schema.first(after, path)
-        for wf, run in self._walking(rt, ref) if old != new else []:
+        if old == new:
+            return None
+        former, matched = self.former_checks(rt), False
+        who = along[1] if along else member
+        told = run_id is None and along is None
+        for wf, run in self._walking(rt, ref):
             edges = ways(wf.shape or {})
-            if not any(e.get("gates") for e in edges):
+            if not former and not any(e.get("gates") for e in edges):
                 continue
             mine = run is not None and run["id"] == run_id
             taken = way_out(wf, along[0]) if mine and along else None
@@ -764,12 +949,14 @@ class GatesMixin:
             else:   # from the stop its run keeps, when it is at one; else from its state
                 at = (run or {}).get("at")
                 these = [e for e in edges if e["to"] == new and e["from"] == at] or [e for e in edges if e["to"] == new and e["from"] == old]
+            matched = matched or bool(these)
             if not these or mine and any(was_asked(run, e) for e in these):
                 continue
-            no = [self.edge_refusal(along[1] if along else member, wf, e, ref, before, after, run, given, offer=offer,
-                                    told=run_id is None and along is None) for e in these]
+            no = [self.edge_refusal(who, wf, e, ref, before, after, run, given, offer=offer, told=told) for e in these]
             if None not in no:
                 return next((r for r in no if not r.never), no[0])
+        if former and not matched:   # no way out of a workflow is this move: nothing lists a gate for it
+            return self.edge_refusal(who, None, {"from": old}, ref, before, after, given=given, offer=offer, told=told)
         return None
 
     def require_gates(self, member: dict | None, rt, ref: str, before: dict, after: dict, run_id: str | None = None,
@@ -791,14 +978,21 @@ class GatesMixin:
         if run is not None and (its_own or not run.get("record")):
             flows[run["workflow_id"]] = run["version"]
         ref = f"{rt.id}/{rec.get('id') or ''}"
+        former = self.former_checks(rt)
+        starts = []
         for wid, version in flows.items():
             wf = self.workflow_at(self._active_workflow(wid, version), ref)
             start = (wf.shape or {}).get("start") if wf is not None and wf.record and rt.is_a(wf.record) else None
-            no = self.edge_refusal(member, wf, start, ref, rec, rec, told=run_id is None) if start and start.get("gates") else None
+            if start and (start.get("gates") or former):
+                starts.append((wf, start))
+        for wf, start in starts or ([(None, {"from": None})] if former else []):
+            no = self.edge_refusal(member, wf, start, ref, rec, rec, told=run_id is None)
             if no is not None:
                 raise (Denied if no.never else Invalid)(f"to make {schema.with_article(schema.mid_sentence(rt.label))}: {no.words}")
 
     def gate_words(self, rt, to, no: Refusal) -> str:
+        if isinstance(no.words, schema.Sentence):
+            return no.words
         return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(to))}: {no.words}")
 
 
@@ -814,9 +1008,37 @@ def _asked_for(s: dict) -> str:
             "choice": "one of " + ", ".join(map(str, s.get("choices") or [])), "yes": "true or false"}[s["type"]]
 
 
-def editable(rt, state: str) -> bool:
-    """Whether people change a record of the type that is in ``state``."""
-    return not schema.sealed(rt, state) and state not in ((rt.lifecycle or {}).get("locked") or [])
+def editable(rt, state: str, shape: dict | None = None) -> bool:
+    """Whether people change a record of the type that is in ``state``. ``shape``: the workflow's, whose marks say it too: a state
+    marked locked, in force or put aside is edited by nobody."""
+    marked = {s for key in ("locked", "in_force", "put_aside") for s in marked_states(shape or {}, key)}
+    return not schema.sealed(rt, state) and state not in ((rt.lifecycle or {}).get("locked") or []) and state not in marked
+
+
+class Making:
+    """What a new record is asked besides its type's own checks: the conditions of the gates on the start of its workflow, and the
+    checks that became gates and aren't listed there, each as a check (``schema.made_only_by_workflow``). Worked out when asked."""
+
+    def __init__(self, hub, rt, wf):
+        self.hub, self.rt, self.wf = hub, rt, wf
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def __call__(self) -> list[dict]:
+        start = (self.wf.shape or {}).get("start") or {}
+        listed = start.get("gates") or []
+        on_start = [g for listing in together(listed) for x in listing if "gate" in x and (g := self.hub._gate_to_ask(x["gate"]))]
+        former = [g for g, x in self.hub.checks_unasked(self.rt, listed, {}, {}, True)]
+        return [{"must": g.must, "message": g.message, "parts": []} for g in [*on_start, *former] if g.must]
+
+
+def _said(c: dict) -> tuple[str, str]:
+    """What a check asks, as a gate says it: ``("code", name)`` or ``("must", condition)``."""
+    if c.get("code"):
+        return "code", c["code"]
+    must = f"not ({c['when']}) or ({c['must']})" if c.get("when") else str(c.get("must"))
+    return "must", _outside_text(must, r"(?<![\w.])today\b", "run.today")
 
 
 # ------------------------------------------------------------------------------------------------ a type's checks, as gates
@@ -839,7 +1061,7 @@ def gates_of_checks(rt, wf) -> tuple[dict[str, dict], dict[str, list[dict]]]:
     shape = wf.shape or {}
     for e in entered(shape):
         start = e.get("from") is None
-        if not start and not editable(rt, e["from"]):
+        if not start and not editable(rt, e["from"], shape):
             continue
         for n, c in enumerate(rt.checks, 1):
             gid = f"{rt.id.lower()}"[:36] + f"-check-{n}"
@@ -851,8 +1073,7 @@ def gates_of_checks(rt, wf) -> tuple[dict[str, dict], dict[str, list[dict]]]:
                 x = {"gate": gid, **({"when": c["when"]} if c.get("when") else {})}
                 listed.setdefault(e["id"], []).extend([x, *([{**x, "state": was}] if was else [])])
                 continue
-            must = f"not ({c['when']}) or ({c['must']})" if c.get("when") else c["must"]
-            must = _outside_text(must, r"(?<![\w.])today\b", "run.today")
+            must = _said(c)[1]
             made[gid] = {**base, "must": must}
             listed.setdefault(e["id"], []).append({"gate": gid})
             if was and (then := _outside_text(must, reads_state, f"'{was}'")) != must:
@@ -951,6 +1172,13 @@ class Refusal:
     words: str
     never: bool = False
     waits_for: tuple[str, ...] = ()
+
+
+def _all_of(no: list[Refusal]) -> Refusal:
+    """One refusal of several that all hold the record back."""
+    words = list(dict.fromkeys(r.words for r in no))
+    said = schema.Sentence(" ".join(words)) if all(isinstance(w, schema.Sentence) for w in words) else "; ".join(words)
+    return _with_records(Refusal(said, no[0].never), no)
 
 
 def _with_records(said: Refusal, of: list[Refusal]) -> Refusal:

@@ -169,6 +169,11 @@
   "edge": [
     {
       "id": "send",
+      "gates": [
+        { "gate": "dms-template-ready" },
+        { "gate": "dms-template-file" },
+        { "gate": "dms-left-blank" }
+      ],
       "label": "Send for review",
       "from": "draft",
       "to": "review"

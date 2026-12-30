@@ -1,0 +1,11 @@
+{
+  "id": "sbir-stays-released",
+  "title": "What was released stays released",
+  "about": "record",
+  "types": [
+    "SbirBatch",
+    "SbirPackage"
+  ],
+  "code": "sbir.final-once-released",
+  "message": "What was released is the record of what was decided: it stays released."
+}

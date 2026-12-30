@@ -68,12 +68,6 @@
       "roles": ["sbir-manager", "document-controller"]
     }
   ],
-  "check": [
-    {
-      "remark": "code: a released submission is the agency's record: it is never sent back or superseded, and it is withdrawn only by its workflow",
-      "code": "sbir.final-once-released"
-    }
-  ],
   "screen": [
     {
       "remark": "the tabs of its page, in the order a person needs them; a tab is there once it has something to say. Every field the page shows has a place here",

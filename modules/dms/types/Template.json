@@ -146,12 +146,6 @@
       "show": "record.status in ['retiring', 'withdrawn']"
     }
   ],
-  "check": [
-    {
-      "remark": "code: a template in a folder is owned by it; one at the top of a space is owned by that space; none is below another package",
-      "code": "dms.folder-tree"
-    }
-  ],
   "lifecycle": {
     "remark": [
       "in_use: while a template is revised, people keep using its last released revision, read back as it was released",
@@ -170,13 +164,7 @@
       {
         "from": ["draft"],
         "to": "review",
-        "label": "Send for review",
-        "check": [
-          {
-            "remark": "code: a template with nothing in it is not sent for review",
-            "code": "dms.template-ready"
-          }
-        ]
+        "label": "Send for review"
       },
       {
         "remark": [

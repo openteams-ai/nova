@@ -27,7 +27,7 @@ WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
         "decide": "subject contact followers also",
     },
     "field": {
-        "stays": "name path type label required help target rel choices choices_from labels max_length min max above "
+        "stays": "name path type label required help target rel choices choices_from labels max_length format min max above "
                  "with scale unit min_rows max_rows from_file identifier agents people key_code made_from rank same "
                  "default back row_key accept language match unique",
         "workflow": "by note attach",

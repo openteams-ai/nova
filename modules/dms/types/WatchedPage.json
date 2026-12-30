@@ -41,6 +41,7 @@
       "name": "address",
       "label": "Page address",
       "type": "string",
+      "format": "web-address",
       "required": true,
       "max_length": 500,
       "help": "the web address of the page (https://...), a public page; Nova reads it every day"
@@ -181,12 +182,6 @@
       "by": "workflow",
       "note": true,
       "show": false
-    }
-  ],
-  "check": [
-    {
-      "remark": "code: the address is a plain https address (an http one is reached only by a test's own local server)",
-      "code": "dms.page-address"
     }
   ]
 }

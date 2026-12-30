@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.288",
+    "requires_core": "1.293",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "40",
+    "version": "41",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -123,6 +123,7 @@
       }
     },
     "changes": [
+      "41: a released batch or submission stays released by its workflows, which have no way out that would undo it, in place of a check on its types; the submission's ways out ask the package's gates (#768). No stored data changes. Needs core 1.293.",
       "40: needs document control 119, whose office files are edited by a connector (#771). Nothing it does changes, and no stored data. Needs core 1.288.",
       "39: its workflows mark which state is in force or locked (#768), and its code asks for the mark, whatever the state is called. Nothing it does changes, and no stored data. Needs core 1.281.",
       "38: the code of each of its actions can be read on the page of the action (#769). What an action does is as before, and no stored data changes.",
@@ -164,7 +165,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=119", "spaces>=9"],
+    "requires": ["dms>=120", "spaces>=9"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {
