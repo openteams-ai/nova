@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from . import remarks, schema, setup_flow
 from .groups import HUB
-from .module_records import MODULE_TYPES
+from .module_records import module_types
 from .setup_space import SCHEME, SETUP_REF, SETUP_TYPE
 from .store import ASC, DESC
 
@@ -139,7 +139,7 @@ class DefinitionRecordsMixin:
         self._setup_space_ready(actor)
         self._setup_flow_ready(actor)
         have: dict[str, dict] = {}   # each type's version in force, else any (it had a type of its own by that id, and retired it)
-        for r in self.db[table].find({col: {"$in": [*(type_of(k) for k in self._kinds_kept()), *MODULE_TYPES]}}):
+        for r in self.db[table].find({col: {"$in": [*(type_of(k) for k in self._kinds_kept()), *module_types()]}}):
             if r[col] not in have or r["status"] == "active":
                 have[r[col]] = r
         for kind in self._kinds_kept():
@@ -147,7 +147,7 @@ class DefinitionRecordsMixin:
             if row is not None and row["status"] == "active" and is_definition_type(self.record_type(tid)) and row["source"] != (
                     src := self._definition_type_source(kind, self.record_type(tid).key)):
                 self._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")
-        modules = {tid: src for tid in MODULE_TYPES if (src := self._module_type_wanted(have.get(tid), tid))}
+        modules = {tid: src for tid in module_types() if (src := self._module_type_wanted(have.get(tid), tid))}
         for tid, src in modules.items():
             if tid in have:
                 self._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")

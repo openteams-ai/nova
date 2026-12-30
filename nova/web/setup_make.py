@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from .. import query, schema, setup_flow, space_panel
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
-from ..module_records import CONNECTOR_TYPE, MODULE_TYPES
+from ..module_records import CONNECTOR_TYPE, module_types
 from ..people import MEMBER_BASE, MEMBER_KINDS, MEMBER_TYPE, kind_of_type
 from ..setup_space import SETUP_REF, SETUP_TYPE
 from .definitions_pages import KINDS, OWN_PAGES
@@ -231,7 +231,7 @@ class SetupMake:
         if t in self.hub.types_of_members():
             waits = self.changes_of_members()
             return [waits.get(r["id"], 0) for r in rows]
-        if t in MODULE_TYPES:
+        if t in module_types():
             owner = self._owner(me)
             return [bool(r.get("waiting")) + bool(owner and self.hub.module_removal_request(r["id"])) for r in rows]
         between = self.hub.setup_flow().between if self.hub.ruled_by_setup(f"{t}/") else ()

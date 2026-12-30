@@ -27,7 +27,9 @@ from .store import ASC, DESC
 BASE = "InstalledModule"           # the core base type
 MODULE_TYPE = "NovaModule"         # the type the records are of, under it
 CONNECTOR_TYPE = "NovaConnector"   # and that of the connectors, installed the same way or attached by the overlay
-MODULE_TYPES = (MODULE_TYPE, CONNECTOR_TYPE)
+def module_types() -> tuple[str, str]:
+    """The ids of the types of what is installed: the modules', the connectors'."""
+    return MODULE_TYPE, CONNECTOR_TYPE
 WAITS, INSTALLED, OUT = "waiting", "installed", "not-installed"
 KEPT = ("status", "name", "about", "version", "waiting", "brings")
 CONNECTOR_KEYS = ("CONN", "NCON", "CNCT", *(f"CON{n}" for n in range(2, 10)))
@@ -54,11 +56,11 @@ def type_source(key: str, tid: str = MODULE_TYPE) -> str:
     return remarks.dumps({
         "remark": ["The records Nova keeps of the organization's modules (``nova/module_records.py``). The type is Nova's own: nobody changes",
                    "it, and nobody makes, changes or deletes a record of it by hand."],
-        "id": tid, **({"label": "Module", "plural": "Modules"} if tid == MODULE_TYPE else {"label": "Connector", "plural": "Connectors"}),
+        "id": tid, **({"label": "Module", "plural": "Modules"} if tid != CONNECTOR_TYPE else {"label": "Connector", "plural": "Connectors"}),
         "extends": BASE, "scheme": SCHEME, "title": "{name}", "key": key,
-        "summary": "A module the organization has installed, or that waits to be." if tid == MODULE_TYPE else
+        "summary": "A module the organization has installed, or that waits to be." if tid != CONNECTOR_TYPE else
         "A connector the organization has installed or attached, or that waits to be.",
-        "order": 921 if tid == MODULE_TYPE else 922,
+        "order": 921 if tid != CONNECTOR_TYPE else 922,
         "lifecycle": lifecycle(),
     })
 
@@ -87,9 +89,13 @@ def called(m, mid: str) -> dict:
 
 
 class ModuleRecordsMixin:
-    def module_record_type(self, tid: str = MODULE_TYPE) -> schema.RecordType | None:
+    def module_record_types(self) -> dict[str, schema.RecordType]:
+        """The types of the records of what is installed, the modules' and the connectors', those that are Nova's here."""
+        return {rt.id: rt for t in (MODULE_TYPE, CONNECTOR_TYPE) if (rt := self.module_record_type(t)) is not None}
+
+    def module_record_type(self, tid: str | None = None) -> schema.RecordType | None:
         """The type, or None: not made yet (an organization being installed), or the organization has a type of its own by that id."""
-        rt = self.record_type(tid) if getattr(self, "pack", None) else None
+        rt = self.record_type(tid or MODULE_TYPE) if getattr(self, "pack", None) else None
         return rt if is_module_type(rt) else None
 
     def module_type_of(self, mid: str) -> str:
@@ -109,7 +115,7 @@ class ModuleRecordsMixin:
     def module_at(self, ref: str | None) -> str | None:
         """The id of the module whose record ``ref`` is, or None: another record."""
         tid, _, mid = (ref or "").partition("/")
-        return mid if tid in MODULE_TYPES and mid and self.module_record_type(tid) is not None else None
+        return mid if tid in module_types() and mid and self.module_record_type(tid) is not None else None
 
     # ------------------------------------------------------------------ the type
     def _module_type_wanted(self, row: dict | None, tid: str = MODULE_TYPE) -> str | None:
@@ -126,7 +132,7 @@ class ModuleRecordsMixin:
         """What is wrong with a type under the core's ``InstalledModule``: there is one, it is Nova's own, and it says what Nova says."""
         if not is_module_type(rt):
             return []
-        if rt.id not in MODULE_TYPES:
+        if rt.id not in module_types():
             return [f"extends: Nova keeps the records of modules itself: no other type is under {BASE}"]
         own, row = remarks.meaning(rt.source), self._active_row("type", rt.id)
         return [] if own in (remarks.meaning(type_source(rt.key, rt.id)), remarks.meaning(row["source"]) if row else None) else [
@@ -160,7 +166,7 @@ class ModuleRecordsMixin:
         did (``made``, ``changed``: refs)."""
         done: dict[str, list[str]] = {"made": [], "changed": []}
         here = {mid: self.module_type_of(mid) for mid in only or {*self.installed_modules(), *self.packages_waiting(), *self.attached_connectors()}}
-        for tid in MODULE_TYPES:
+        for tid in (MODULE_TYPE, CONNECTOR_TYPE):
             self._keep_records_of(tid, here, only, acted, done)
         return done
 
@@ -221,7 +227,7 @@ class ModuleRecordsMixin:
         if self.module_record_type() is None:
             return []
         out = []
-        for tid in MODULE_TYPES:
+        for tid in (MODULE_TYPE, CONNECTOR_TYPE):
             kept = {r["id"]: r["data"] for r in self.db.records.find({"type": tid}, fields=["id", "data"])}
             mids = {m for m in {*self.installed_modules(), *self.packages_waiting(), *self.attached_connectors()} if self.module_type_of(m) == tid}
             out += [f"the record {tid}/{mid} does not say what the module {mid} does: the next start of Nova puts it right"

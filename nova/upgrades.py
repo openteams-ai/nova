@@ -150,7 +150,7 @@ class UpgradesMixin:
         tally = None
         try:
             # (the records Nova keeps of the definitions are as many as the definitions it writes, which are not counted either; nor is a module's own)
-            kept = [*map(type_of, self._kinds_kept()), *([modules.id] if (modules := self.module_record_type()) is not None else [])]
+            kept = [*map(type_of, self._kinds_kept()), *self.module_record_types()]
             with self._definitions_change(), self.db.at_most(self.ONE_STEP, self.ONE_STEP_SECONDS, but=kept) as tally:
                 return self._changed_whole(change, actor, args, kw)
         except Exception as exc:

@@ -99,7 +99,7 @@ from .setup_flow import SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
-from .module_records import MODULE_TYPES, ModuleRecordsMixin, is_module_type
+from .module_records import module_types, ModuleRecordsMixin, is_module_type
 from .view_files import ViewFilesMixin
 from .view_records import ViewRecordsMixin, is_view_type, view_in
 from .deletion import DeletionMixin
@@ -1094,6 +1094,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (ValueError, OSError) as exc:   # (its copy is gone or damaged, or this Nova, changed since, does not take it)
             return None, str(exc)
 
+    @staticmethod
+    def _of_kind(kind: str) -> dict:
+        """What an event says of a connector besides its id; a module's says nothing."""
+        return {"kind": kind} if kind == "connector" else {}
+
     def part_kind(self, mid: str) -> str:
         """Whether what is installed, waits or was removed under ``mid`` is a ``"module"`` or a ``"connector"``."""
         for part in [*(self.pack.modules if self.pack else []), *(self.pack.connectors if self.pack else [])]:
@@ -1132,8 +1137,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 m = packmod.load_module(str(Path(tmp) / mid), run_code=False)
                 check_still_runs(f"the {m.kind} {mid}", m.organization.get("requires_core"))
         except (ValueError, SyntaxError) as exc:
-            raise Invalid(f"what is in the package of {mid} does not read, so it is not taken: {exc}") from None
-        said = {"module": mid, "kind": m.kind, "version": m.version, "files": package.digest,
+            kind = "connector" if any(path == module_package.CONNECTOR for path, _ in package.files) else "module"
+            raise Invalid(f"the {mid} {kind} in the package does not read, so it is not taken: {exc}") from None
+        said = {"module": mid, **self._of_kind(m.kind), "version": m.version, "files": package.digest,
                 "publisher": {"id": by.id, "name": by.name, "key": by.key}, "package": package.sha256,
                 **({"source": package.manifest["source"]} if "source" in package.manifest else {})}
 
@@ -3594,7 +3600,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if any(u in again for u in m.upgrades):
                 self.db.set_setting(self.UPGRADE_PROGRESS, {k: v for k, v in again.items() if k not in m.upgrades})
         root = self.track.append(actor, "module.installed", f"module:{m.id}",
-                                 data={"module": m.id, "kind": m.kind, "version": m.version, "pack_py_sha256": m.module_sha256,
+                                 data={"module": m.id, **self._of_kind(m.kind), "version": m.version, "pack_py_sha256": m.module_sha256,
                                        "digest": m.digest, **self._settings_signed(m),
                                        **self._keep_module(m.id, offered.files, m.version, actor["id"], offered.package),
                                        "unread": web_access.unread_list(m), **extra},
@@ -4139,7 +4145,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._module_goes_in(new)
             self._settle_approval(f"module:{new.id}")
             root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
-                                     data={"module": new.id, "kind": new.kind, "version": new.version,
+                                     data={"module": new.id, **self._of_kind(new.kind), "version": new.version,
                                            "pack_py_sha256": new.module_sha256, "digest": new.digest,
                                            **self._settings_signed(new),
                                            **self._keep_module(new.id, offered.files, new.version, actor["id"],
@@ -4379,7 +4385,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.del_setting(f"connector_settings_request:{name}")
             self._settle_approval(f"module-removal:{name}")
             root = self.track.append(actor, "module.removed", f"module:{name}",
-                                     data={"module": name, "kind": kind, "reason": reason, "asked_by": req.get("by"), **(alone or {})},
+                                     data={"module": name, **self._of_kind(kind), "reason": reason, "asked_by": req.get("by"), **(alone or {})},
                                      signed={"module": name, "meaning": (self._alone_meaning if alone else str)(
                                          f"I remove the {name} {kind}")})
             for r in resting:
@@ -7362,7 +7368,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def fixed_types(self) -> list[str]:
         """The record types that are Nova's own from end to end, which nobody changes: no list of the organization's own types has them."""
         return [*self.definition_types(), *([SETUP_TYPE] if self.setup_type() is not None else []),
-                *(t for t in MODULE_TYPES if self.module_record_type(t) is not None)]
+                *self.module_record_types()]
 
     def _creatable(self, rtype: str) -> schema.RecordType:
         """A type records are created as: one of this organization's, not abstract (its records are of the types under

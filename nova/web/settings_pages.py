@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from ..groups import GROUP_TYPE
 from ..people import MEMBER_KINDS
+from ..module_records import CONNECTOR_TYPE
 from ..setup_space import SETUP_REF
 from .. import mcp, remarks, schema, specifications
 from . import settings_fields, setup_flow_pages
@@ -179,16 +180,16 @@ class SettingsPages:
             out.append(Held(name, f"{page}/{did}", did if did != name else "", waits=waits[did]))
         return self._by_name(out)
 
-    def _held_modules(self, me) -> list[Held]:
+    def _held_modules(self, me, tid: str | None = None) -> list[Held]:
         """The modules, each by its record; and, for the policy owners, who alone may open one that has none, those nobody has put in yet."""
-        hub, rt = self.hub, self.hub.module_record_type()
+        hub, rt = self.hub, self.hub.module_record_type(tid)
         recs = hub.search_records(me, rt.id, limit=None) if rt is not None and self._may_read(me, rt.id) else []
         out = [Held(hub.title(r), f"/records/{rt.id}/{r['id']}", r["id"], waits=n) for r, n in zip(recs, self._changes_waiting(me, rt.id, recs) if recs else [], strict=True)]
         if not self._owner(me):
             return self._by_name(out)
         kept = {x.tip for x in out}
         for mid in hub.modules_here():
-            if mid not in kept:
+            if mid not in kept and hub.part_kind(mid) == ("connector" if tid == CONNECTOR_TYPE else "module"):
                 try:
                     name = str(hub.module_read(mid).organization.get("name") or mid)
                 except Exception:  # noqa: BLE001 - one that does not read is still listed: its page says what is wrong
@@ -296,7 +297,7 @@ class SettingsPages:
         for heading, lines in self.setup_sections(me):
             for x in lines:
                 rt = hub.record_type(x.type) if x.type else None
-                held = self.settings_held(me, held_at[x.type]) if x.type in held_at else self._held_modules(me) if rt is not None and rt is hub.module_record_type() else \
+                held = self.settings_held(me, held_at[x.type]) if x.type in held_at else self._held_modules(me, x.type) if rt is not None and x.type in hub.module_record_types() else \
                     self._held_specifications(me, rt) if x.type in specifications.KINDS else []
                 out.append((x.href, x.label, x.about, heading, held))
         out += [("/team", "Team", "who works here, the groups they are in and their owners", "People", self._held_team(me)),

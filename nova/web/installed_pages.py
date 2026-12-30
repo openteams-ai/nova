@@ -71,7 +71,7 @@ class InstalledPages:
         for (kind, did), text in look.extensions.items():
             fields = [str(f.get("label") or f.get("name")) for f in remarks.loads(text).get("field") or [] if isinstance(f, dict)] \
                 if kind == "type" else []
-            adds.append(f"<li>{e('fields ' + ', '.join(fields) + ' to' if fields else 'to')} the {kind} <b>{e(did)}</b></li>")
+            adds.append(f"<li>{e(f"field{'s' if len(fields) > 1 else ''} {', '.join(fields)} to" if fields else 'to')} the {kind} <b>{e(did)}</b></li>")
         pages, panels = _declared_of(look, "PAGES", "title"), _declared_of(look, "PANELS", "of")
         adds += [f"<li>the page <b>{e(t)}</b></li>" for t in pages.values()]
         adds += [f"<li>a panel on the pages of <b>{e(t)}</b></li>" for t in panels.values()]

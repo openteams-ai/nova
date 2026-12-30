@@ -18,7 +18,7 @@ from .. import views as viewmod
 from ..backends import engines
 from ..hub import NotFound
 from ..definition_records import type_of
-from ..module_records import CONNECTOR_TYPE, MODULE_TYPE, MODULE_TYPES
+from ..module_records import CONNECTOR_TYPE, MODULE_TYPE
 from . import setup_flow_pages
 from .definitions_pages import KINDS, OWN_PAGES
 
@@ -240,7 +240,7 @@ class SetupLists:
         """What the list of the modules has beside their records: over it, what a policy owner has to know or decide; in it, what each builds on
         and how it stands; under it, those that nobody has put in yet, and the way to add one."""
         hub, may = self.hub, me["kind"] == "person" and self.hub.is_policy_owner(me)
-        kept = {r["id"] for t in MODULE_TYPES if hub.module_record_type(t) is not None for r in hub.db.records.find({"type": t}, fields=["id"])}
+        kept = {r["id"] for t in hub.module_record_types() for r in hub.db.records.find({"type": t}, fields=["id"])}
         reasons, installed = self.module_reasons(), hub.installed_modules()   # why each installed one is here: the pack, its overlay, another module
         found: dict[str, object] = {}
 

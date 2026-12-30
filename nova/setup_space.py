@@ -130,7 +130,7 @@ class SetupSpaceMixin:
         return dict(self._worked_out(("found in setup",), lambda: {
             **{t: rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE},
             **{t: self.record_type(t) for t in self.types_of_who_works_here()},
-            **({modules.id: modules} if (modules := self.module_record_type()) is not None else {}),
+            **self.module_record_types(),
             **{t: self.record_type(t) for t in sorted(self.types_in_no_space())}}))
 
     def found_in_setup(self, ref: str | None) -> bool:

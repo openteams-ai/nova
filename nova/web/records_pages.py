@@ -4677,10 +4677,9 @@ class RecordPages:
                 continue
             req.setdefault("_reaches", set()).update(allowed)
             out.append(f'<iframe class="sp-frame" src="{e(src)}" title="{e(str(x.get("title") or got["title"]))}" loading="lazy" '
-                       f'referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" '
+                       f'sandbox="allow-scripts allow-same-origin allow-forms allow-popups" '
                        f'style="width:100%;height:16rem;border:0"></iframe>' if tag == "iframe" else
-                       f'<img class="sp-image" src="{e(src)}" alt="{e(str(x.get("alt") or ""))}" referrerpolicy="no-referrer" '
-                       f'style="max-width:100%">')
+                       f'<img class="sp-image" src="{e(src)}" alt="{e(str(x.get("alt") or ""))}" style="max-width:100%">')
         return "".join(out)
 
     def _side_panels(self, req, me, ref: str, rt, rec) -> list[str]:

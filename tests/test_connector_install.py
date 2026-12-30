@@ -100,7 +100,7 @@ def test_a_connector_is_reviewed_given_its_settings_and_installed_and_shows_its_
     told = _get(hub, "lee", "/records/NovaConnector/relay")
     assert "Its code runs with Nova's own rights" in told and "<code>relay.example.com</code>" in told
     assert "the address in its setting <b>Relay server</b>" in told
-    assert "fields Relay note to" in told, re.findall(r'<div class="section" id="adds">.*?</div>', told, re.S)
+    assert "field Relay note to" in told, re.findall(r'<div class="section" id="adds">.*?</div>', told, re.S)
     assert "a panel on the pages of <b>Widget</b>" in told and "Relay reader" in told and "Asked once it has been reviewed" in told
     with pytest.raises(Invalid, match="once a policy owner has reviewed it"):
         hub.set_connector_settings(M(hub, "lee"), "relay", {"server": SERVER})
@@ -128,6 +128,8 @@ def test_a_connector_is_reviewed_given_its_settings_and_installed_and_shows_its_
         said = re.search(rf"{part} ([^;]*)", policy).group(1).split()
         assert {f"https://{h}" for h in HOSTS} <= set(said) and "*" not in said and "https:" not in said
     assert "Content-Security-Policy" not in before
+    setup = _get(hub, "lee", f"/records/{SETUP_REF}")   # Connectors is beside Modules under Installed, each with its list
+    assert 'href="/records/NovaConnector"' in setup and 'href="/records/NovaModule"' in setup
     for other in ("/records/Widget", f"/records/{SETUP_REF}", "/records/NovaConnector/relay"):
         assert not any(h in _policy(hub, other) for h in HOSTS), other
 
