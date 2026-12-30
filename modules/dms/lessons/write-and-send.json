@@ -21,27 +21,11 @@
       "if_shown": true
     },
     {
-      "say": "Documents are kept in spaces. Press Spaces.",
-      "do": "press",
-      "at": {
-        "link": "Spaces",
-        "in": "#side"
-      }
-    },
-    {
-      "say": "The tree of spaces is folded away in this window. Open it.",
-      "do": "press",
-      "at": {
-        "button": "Show the navigator"
-      },
-      "if_shown": true
-    },
-    {
-      "say": "The new document is a procedure, so it goes in Centre procedures. Press the plus beside it.",
+      "say": "Documents are kept in spaces, and the spaces are on the left. The new one is a procedure, so it goes in Centre procedures: press the plus beside it.",
       "do": "press",
       "at": {
         "button": "Add to Centre procedures",
-        "in": "#subnav"
+        "in": "#side"
       }
     },
     {
@@ -49,7 +33,7 @@
       "do": "press",
       "at": {
         "link": "New controlled document",
-        "in": "#subnav"
+        "in": "#side"
       }
     },
     {

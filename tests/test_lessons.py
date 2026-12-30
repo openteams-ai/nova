@@ -57,7 +57,7 @@ def test_a_page_that_changed_is_seen(monkeypatch):
     real = App._me_menu
     monkeypatch.setattr(App, "_me_menu", lambda self, me: real(self, me).replace("Sign out", "Leave Nova"))
     different = not_as_kept(LESSONS["find-your-way"])
-    assert len(different) == 6 and different[0].startswith("GET /, line")   # each page has that menu
+    assert len(different) == 5 and different[0].startswith("GET /, line")   # each page has that menu
 
 
 def test_other_words_need_no_new_pages_and_another_step_does():

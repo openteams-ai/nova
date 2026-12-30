@@ -48,35 +48,19 @@
       "if_shown": true
     },
     {
-      "say": "Now the handbook: press Handbooks.",
+      "say": "On the left is everything the centre keeps, by where it is kept, and each opens to show what is in it. Press Centre handbook.",
       "do": "press",
       "at": {
-        "link": "Handbooks",
+        "link": "Centre handbook",
         "in": "#side"
       }
     },
     {
-      "say": "The tree of handbooks is folded away in this window. Open it.",
+      "say": "This is the handbook, with the guides in it. Open \"Running an open day\".",
       "do": "press",
       "at": {
-        "button": "Show the navigator"
-      },
-      "if_shown": true
-    },
-    {
-      "say": "Open the Centre handbook.",
-      "do": "press",
-      "at": {
-        "link": "Centre handbook",
-        "in": "main, #subnav"
-      }
-    },
-    {
-      "say": "Guides are kept in a tree, one under another. Open \"Running an open day\".",
-      "do": "press",
-      "at": {
-        "link": "GUIDE-1 Running an open day",
-        "in": "main, #subnav"
+        "link": "Running an open day",
+        "in": "main"
       }
     },
     {
