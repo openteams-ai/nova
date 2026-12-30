@@ -42,6 +42,7 @@ import re
 from . import acting
 from . import schema
 from .actions import PREFIX as OWN
+from .notices import STEP as HIDDEN_STEP   # how a step is named to somebody it is kept from
 from .people import MEMBER_SCHEME
 from .permissions import EVERYWHERE
 from .person_paths import reaches
@@ -881,9 +882,6 @@ def block_classes(hub, run: dict | None, step: Step | None) -> set[str] | None:
 def own_pins(run: dict | None) -> dict[str, int]:
     """The version of each own action the run's workflow names (``own.<id>``), as pinned when the run started."""
     return (((run or {}).get("ctx") or {}).get("run") or {}).get("actions") or {}
-
-
-HIDDEN_STEP = "a step you may not see"   # how a step is named to somebody it is kept from
 
 
 def of_kind_unread(hub, me: dict | None, item: dict, run: dict, reach=None) -> bool:

@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import FROZEN_AT, M
+from conftest import FROZEN_AT, M, notices_told
 from nova import acting, cli, clock
 from nova.credentials import CODE, THE_SERVER
 from nova.hub import Denied, Invalid
@@ -375,10 +375,10 @@ def test_whoever_decides_here_is_told_when_it_is_asked_for_and_by_whom_it_was_ap
     assert told(hub, "finn") == ["Una Falk asked for a code that sets your passphrase, on 2026-12-08 at 13:00. It does nothing until a second policy "
                                  "owner approves it. If you did not ask for it, tell a policy owner now."]
     asked = "A setup code for Finn Corkum waits for your approval"
-    assert [i["assignee"] for i in hub.db.items.find({"title": asked, "status": "open"})] == ["bo"]      # not finn, who may not approve it
+    assert [i["assignee"] for i in notices_told(hub, {"title": asked, "status": "open"}, who="each")] == ["bo"]      # not finn, who may not approve it
     later(monkeypatch, hours=1)
     approve(hub, "bo", "finn")
-    assert not hub.db.items.count({"title": asked, "status": "open"})
+    assert not notices_told(hub, {"title": asked, "status": "open"}, who="each")
     (said,) = told(hub, "finn")
     assert said.startswith("Una Falk gave a code that sets your passphrase, on 2026-12-08 at 13:00; Bo Zwicker approved it, on 2026-12-08 at 14:00.")
 

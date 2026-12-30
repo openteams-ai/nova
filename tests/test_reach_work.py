@@ -11,6 +11,7 @@ from nova import acting, limits, visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.limits import SEE
 from nova.mentions import mentions_of
+from nova.restrictions import NOT_SHOWN
 from tests.conftest import M, may_sponsor, item_for, give_workflow_to, off_the_list, set_access, notices_told
 from test_limits import may_limit
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -642,7 +643,10 @@ def test_emergency_access_to_a_record_out_of_reach_is_refused_and_its_notice_nam
     assert not hub.reach(M(hub, "rana")).keeps_from(ref) and "a record you may not open" in seen()["summary"] and "record" not in seen()
     off_the_list(hub, monkeypatch, ("Job",), "rana", on=True)
     assert "Job, restricted at the customer's request" in seen()["summary"] and seen()["record"] == ref   # the customer's directive holds for her too
-    assert "secretly" not in str(seen())
+    assert "secretly" not in str(seen()) and seen()["reason"].startswith("Collapsed")
+    # why is for a reviewer the directive does not mean to keep out: read among the service records, it means her too
+    hub.authz.write([("group:workshop-technician", "member", "member:rana")])
+    assert seen()["reason"] == NOT_SHOWN
 
 
 # ------------------------------------------------------------------------------- G7 (c): writes that must check reach

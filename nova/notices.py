@@ -3,7 +3,7 @@
 A notice keeps what it is about, not a sentence. Its item has ``says``: ``{"title": pieces, "summary": pieces}`` (a key beside ``title`` is
 one of the item's ``output``), where each piece is plain words or a name that is looked up as it is read:
 
-- ``step(id)``, ``work(item)``: a step of the run the notice is of, or the piece of work at one; to whom may not see it, ``visibility.HIDDEN_STEP``;
+- ``step(id)``, ``work(item)``: a step of the run the notice is of, or the piece of work at one; to whom may not see it, :data:`STEP`;
 - ``key(ref)``, ``named(ref)``: a record by its key, or by its title; to whom may not open it, :data:`RECORD`;
 - ``who(actor)``: a member, by the name they have now;
 - ``steps(ids)``, ``records(refs)``: several of them, by title and by key: the first few, and how many more;
@@ -16,8 +16,7 @@ from __future__ import annotations
 
 import re
 
-from . import visibility
-
+STEP = "a step you may not see"   # ``visibility.HIDDEN_STEP``
 RECORD = "a record you may not open"
 UNREAD = "A notice"   # the title an item keeps that is put into words as it is read
 FIRST = 3             # how many of several steps are named
@@ -97,10 +96,11 @@ def all_of(pieces) -> list[dict]:
 
 def records_in(item: dict) -> set[str]:
     """The records an item's words name or ask of (those of words that were written whole: ``visibility.refs_in``), and those its output does."""
+    from .visibility import refs_in
     said = all_of(p for pieces in (item.get("says") or {}).values() for p in pieces)
     out = item.get("output") if isinstance(item.get("output"), dict) else {}
     refs = [*(p.get("record") for p in said), *(r for p in said for r in (*p.get("records", ()), *(r for k in ("opens", "fit", "reviews") for r in p.get("when", {}).get(k, ())))), *(out.get(k) for k in NAMES), item.get("given")]
-    words = () if item.get("says") else visibility.refs_in(" ".join(str(v) for v in (item.get("title"), out.get("summary")) if v))
+    words = () if item.get("says") else refs_in(" ".join(str(v) for v in (item.get("title"), out.get("summary")) if v))
     return {*words, *(r for r in refs if isinstance(r, str) and "/" in r)}
 
 
@@ -128,7 +128,7 @@ def opens(viewer, ref) -> bool:
 def shut(viewer, ref) -> bool:
     """Whether its page is not there for them. A record whose subject's directive withholds what is in it has one, and a name that says nothing
     (``Restrictions.neutral_title``)."""
-    return not _any(viewer, ref) and (viewer.hub.closed_record(viewer.me, ref, viewer.reach()) or visibility.kept_by_reach(viewer.hub, viewer.me, ref, viewer.reach()))
+    return not _any(viewer, ref) and (viewer.hub.closed_record(viewer.me, ref, viewer.reach()) or viewer.reach().keeps_from(ref))
 
 
 def reviews(viewer, ref) -> bool:
@@ -159,7 +159,7 @@ def told(viewer, item: dict) -> dict:
 
 def _worded(viewer, item: dict, pieces) -> str:
     text = "".join(_piece(viewer, item, p) for p in pieces)
-    return text[:1].upper() + text[1:] if text.startswith((visibility.HIDDEN_STEP, RECORD)) else text
+    return text[:1].upper() + text[1:] if text.startswith((STEP, RECORD)) else text
 
 
 def _piece(viewer, item: dict, p) -> str:
@@ -178,15 +178,15 @@ def _piece(viewer, item: dict, p) -> str:
         return listed([_record(viewer, r, "key") + (p["after"][n] if p.get("after") else "") for r, n in mine], [f"{rest} that you cannot open"] if rest else [])
     if "steps" in p:
         titles = list(dict.fromkeys(_step(viewer, item, sid) for sid in p["steps"]))
-        shown = [t for t in titles if t != visibility.HIDDEN_STEP]
+        shown = [t for t in titles if t != STEP]
         rest = [f"{'; '.join(shown[:FIRST])}{f' and {len(shown) - FIRST} more' if len(shown) > FIRST else ''}"] if shown else []
-        return "; ".join([*rest, *([visibility.HIDDEN_STEP] if visibility.HIDDEN_STEP in titles else [])])   # those kept from them are said once, last
+        return "; ".join([*rest, *([STEP] if STEP in titles else [])])   # those kept from them are said once, last
     return _step(viewer, item, p["step"], p.get("said") or "")
 
 
 def _step(viewer, item: dict, sid: str, said: str = "") -> str:
     if not sees(viewer, item, sid):
-        return visibility.HIDDEN_STEP
+        return STEP
     wf = None if said else viewer.workflow_of_run(item["run_id"])
     return said or next((s.title for s in wf.steps if s.id == sid) if wf else iter(()), None) or sid
 
@@ -241,7 +241,7 @@ def as_written(viewer, item: dict) -> dict:
     if not all(map(ask, refs)) or viewer.run_names_kept(run):
         about = RECORD
     elif not sees(viewer, item, sid) or any(s.title and s.title in words and not sees(viewer, item, s.id) for s in (wf.steps if wf else ())):
-        about = visibility.HIDDEN_STEP
+        about = STEP
     else:
         return item
     left = {k: v for k, v in out.items() if k in ("holds", "action", "mention", "waits")}   # what the hub finds it by, and no words
