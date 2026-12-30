@@ -3518,8 +3518,8 @@ def test_the_modules_views_are_there_for_their_groups_and_the_left_panel_lists_e
             assert (call(web, "GET", f"/views/{vid}", token(firm, who))[0] == 200) is there
             code, page = call(web, "GET", f"/records/{firm.view_type()}", token(firm, who))
             assert code == 200 and (f"{firm.view_type()}/{vid}\"" in page) is there
-    assert [firm.record_type(t).plural for t in firm.panel_elsewhere(lee)] == ["Agencies", "SBIR solicitation profiles", "Watched pages"]   # (a solicitation page is a watched page)
-    page, part = call(web, "GET", "/", tok)[1], call(web, "GET", "/panel/in?node=-", tok)[1]
+    assert [firm.record_type(t).plural for t in firm.topmost_readable(lee, firm.types_in_no_space())] == ["Agencies", "SBIR solicitation profiles", "Watched pages"]   # (a solicitation page is a watched page)
+    page, part = call(web, "GET", "/", tok)[1], call(web, "GET", "/panel/in?node=Setup/setup", tok)[1]
     side = re.search(r'<aside class="side".*?</aside>', page, re.S)[0] + part
     assert "/views/" not in side and side.count('href="/records/Agency"') == 1
     # this organization leaves training out of document control: no Training view, and no list of training records either

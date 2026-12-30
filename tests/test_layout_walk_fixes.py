@@ -60,13 +60,13 @@ def _sidebar(hub, monkeypatch, subjects, booking, path="/"):
 
 
 def test_the_first_column_is_your_work_and_the_spaces_whatever_else_the_organization_keeps(hub, monkeypatch):
-    """A type with pages of its own is a line under "Not in a space", and the calendar is a tab of Your work: no entry and no heading beside them."""
+    """A type with pages of its own is a line under Records in Setup, and the calendar is a tab of Your work: no entry and no heading beside them."""
     alone = (["Your work"], ["Spaces"])
     column = lambda side: (entries(side), [said(x) for x in re.findall(r'<div class="sec[^"]*">(.*?)</div>', side, re.S)])   # noqa: E731
     bare = _sidebar(hub, monkeypatch, [], False)
     assert column(bare) == alone and 'href="/customers"' not in bare
     listed = _sidebar(hub, monkeypatch, [dict(NO_SUBJECT, type="Customer", plural="Customers", path="customers")], False, "/customers")
-    assert column(listed) == alone and marked(listed) == ["/customers"] and listed.index("Not in a space</span>") < listed.index('href="/customers"')
+    assert column(listed) == alone and marked(listed) == ["/customers"] and listed.index(">Records<") < listed.index('href="/customers"')
     calendar = _sidebar(hub, monkeypatch, [], True, "/schedule")
     assert column(calendar) == alone and "/schedule" not in calendar and '<a class="nav on" href="/" aria-current="page">' in calendar
 

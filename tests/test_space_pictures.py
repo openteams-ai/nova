@@ -92,7 +92,7 @@ def test_pictures_are_a_line_of_their_space_and_none_of_the_kinds_no_space_holds
         approved(hub, f'id = "{tid}"\nlabel = "{tid}"\nplural = "{tid}s"\nkey = "{tid[:3].upper()}"\nscheme = "workshop-visits"\n'
                       f'extends = "Visualization"\nowner = ["{owner}"]\ntitle = "{{title}}"\n')
     assert {f"base-{x}-list" for x in ("spacepicture", "drawing", "sketch", "poster")} <= {v.id for v in hub.views_for(rana)}
-    assert {"SpacePicture", drawings.DRAWING_TYPE, "Sketch", "Poster"} & set(hub.panel_elsewhere(rana)) == {"Poster"}
+    assert {"SpacePicture", drawings.DRAWING_TYPE, "Sketch", "Poster"} & set(hub.topmost_readable(rana, hub.types_in_no_space())) == {"Poster"}
     under = lambda who, space: [hub.title(n.rec) if n.rec else hub.record_type(n.type).plural for part in hub.panel(M(hub, who), Here(ref=space)).spaces   # noqa: E731
                                 if part.id == space for _, lines in part.parts for n in lines if n.what in ("record", "kind")]
     assert under("rana", spaces.website) == ["Write the pages"]   # what there is none of has no line

@@ -13,7 +13,6 @@ import pytest
 from conftest import snapshot_hub
 from nova import records
 from nova.hub import Denied
-from nova.panel import Here
 from nova.web.server import App
 from test_core_is_neutral import NEUTRAL
 
@@ -149,8 +148,8 @@ def test_a_reader_who_lacks_a_kind_s_class_sees_that_kind_nowhere(pages):
     assert h.ancestors(portal, ids["rules"]) == []
     # the navigator: the tops are the notices', which they may not read, so there is none
     assert h.navigator(portal, "Bulletin", ids["crane_b"]) is None and h.navigator(portal, "Notice") is None
-    # no space holds either kind, so each has a line under "Not in a space" in the left panel: for the portal the bulletins' alone
-    kinds = lambda who: {n.type for _, rows in h.panel(who, Here(ref=ids["crane_b"])).elsewhere.parts for n in rows}  # noqa: E731
+    # no space holds either kind, so each is one that Setup lists: for the portal the bulletins alone
+    kinds = lambda who: set(h.topmost_readable(who, h.types_in_no_space()))  # noqa: E731
     assert {"Notice", "Bulletin"} <= kinds(h.member("bo")) and "Bulletin" in kinds(portal) and "Notice" not in kinds(portal)
     # a key names nothing for them, as a key nothing has does
     notice_key = h.key_of(ids["home"])

@@ -196,7 +196,7 @@ def test_an_overlay_on_the_base_installs_its_modules_and_runs(tmp_path):
 
 
 def test_a_type_that_no_space_holds_has_one_line_in_the_left_panel_which_leads_to_its_list(tmp_path):
-    """Under "Not in a space": a subject to its own pages, a shortcut and any other to its records. The list of each that the base
+    """Under Records in Setup: a subject to its own pages, a shortcut and any other to its records. The list of each that the base
     organization generates is a view of everybody's (``views_for``), and no line beside it."""
     d = _overlay(tmp_path, head='requires = ["gadgets>=2", "tags>=1"]\n', organization='shortcuts = ["Tag"]\n')
     hub = Hub(tmp_path / "state", pack=str(d))
@@ -206,6 +206,6 @@ def test_a_type_that_no_space_holds_has_one_line_in_the_left_panel_which_leads_t
     app = App(hub, dev=False)
     for page, line in (("/records/Tag", "/records/Tag"), ("/gadgets", "/gadgets")):
         side = app._sidebar({"path": page, "query": {}}, ola)
-        lines = re.findall(r'<a class="ot-name ot-line" href="([^"]+)"', side.split("Not in a space</span>", 1)[1])
+        lines = re.findall(r'<a class="ot-name ot-line" href="([^"]+)"', side.split(">Records<", 1)[1])
         assert sorted(x for x in lines if x in ("/gadgets", "/records/Tag", "/records/Gadget")) == ["/gadgets", "/records/Tag"]
         assert marked(side) == [line] and entries(side) == ["Your work"] and "/views/" not in side

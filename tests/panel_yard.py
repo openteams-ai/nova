@@ -88,7 +88,7 @@ def words(hub, node: Node) -> str:
         return hub.title(node.rec)
     if node.what == "view":
         return node.view.title
-    return node.page or "Not in a space" if node.what in ("page", "elsewhere") else hub.record_type(node.type).plural
+    return node.page if node.what == "page" else hub.record_type(node.type).plural
 
 
 def drawn(hub, nodes: list[Node]) -> list:
@@ -119,7 +119,7 @@ def entries(page: str) -> list[str]:
 
 
 def spaces_in(page: str) -> list[str]:
-    """The spaces the left panel of a page lists, and "Not in a space"."""
+    """The spaces the left panel of a page lists."""
     out, depth = [], 0
     for opens, closes, title in re.findall(r'(<li\b)|(</li>)|<span class="ot-title">(.*?)</span>', page.split('<ul class="ot-list ot-top"', 1)[1].split("</aside>", 1)[0], re.S):
         depth += bool(opens) - bool(closes)

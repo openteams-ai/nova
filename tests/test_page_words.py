@@ -40,8 +40,8 @@ def test_a_refusal_keeps_the_capitals_of_a_type_label_that_is_an_acronym(hub, mo
 
 # ----------------------------------------------------------------------------------------------- 2: the left panel by access
 def _kinds(hub, who: str) -> set[str]:
-    """The types a person's left panel lists as in no space, and the same when the line is opened on a page."""
-    listed, (code, part) = set(hub.panel_elsewhere(M(hub, who))), ask(hub, who, "/panel/in?node=-")
+    """The types of no space that a person's left panel lists under Setup, and the same when Setup is opened on a page."""
+    listed, (code, part) = set(hub.topmost_readable(M(hub, who), hub.types_in_no_space())), ask(hub, who, "/panel/in?node=Setup/setup")
     drawn = set(re.findall(r'<a class="ot-name ot-line" href="/records/(\w+)"', part)) if code == 200 else set()
     assert "Plain" in listed or "Plain" not in drawn and "Plain" not in part
     assert ("Plain" in listed) is ("Plain" in drawn)
@@ -49,7 +49,7 @@ def _kinds(hub, who: str) -> set[str]:
 
 
 def test_the_left_panel_leaves_out_a_type_the_person_can_never_read_and_keeps_one_they_may(hub):
-    """Undo: ``self.may_read(member, t)`` in ``Hub.panel_elsewhere``."""
+    """Undo: ``self.may_read(member, t)`` in ``Hub.topmost_readable``."""
     reach._world(hub)
     rana, liam = M(hub, "rana"), M(hub, "liam")           # rana holds no role that reads the type's data class; liam does
     assert not hub.may_read(rana, "Plain") and hub.may_read(liam, "Plain")

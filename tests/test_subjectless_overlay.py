@@ -108,9 +108,9 @@ def test_the_app_routes_no_subject_pages_and_the_left_panel_shows_none(firm):
         code, page, _ = get("/")
         assert code == 200
         assert 'class="search" action="/search"' in page
-        code, part, _ = get("/panel/in?node=-")   # what is under "Not in a space"
+        code, part, _ = get("/panel/in?node=Setup/setup")   # what is under Setup
         lines = dict(re.findall(r'<a [^>]*href="(/[A-Za-z/-]+)"[^>]*>(.*?)</a>', part, flags=re.S))
-        assert "Not in a space" in page and code == 200 and said(lines["/records/Site"]) == "Sites"
+        assert "Not in a space" not in page and code == 200 and said(lines["/records/Site"]) == "Sites"
         assert not {"/subjects", "/sites"} & {*lines, *re.findall(r'href="(/[A-Za-z/-]+)"', page)}
         assert marked(get("/records/Site")[1]) == ["/records/Site"]
         assert get("/sites")[0] == 404 and get("/subjects")[0] == 404

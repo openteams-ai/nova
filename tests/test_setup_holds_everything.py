@@ -104,11 +104,11 @@ def test_settings_has_no_page_of_a_record_and_setup_has_no_setting(org):
 
 def test_each_type_found_in_setup_has_its_place_under_a_heading(org):
     hub, structure = org.hub, space_panel.entries(space_panel.SETUP)
-    assert [s.text for s in structure] == ["People", "How work is done", "How it looks", "What spaces use", "Installed", "Audit"]
+    assert [s.text for s in structure] == ["People", "How work is done", "How it looks", "What spaces use", "Records", "Installed", "Audit"]
     named = {x.type for s in structure for x in s.under if x.type}
     kinds = {t: rt for t, rt in hub.types_found_in_setup().items() if not rt.abstract and t != type_of("setup")}
     assert len(kinds) > 10
-    assert [t for t, rt in kinds.items() if not any(hub.is_a(t, n) for n in named)] == [], "give each a row in space_panel.SETUP"
+    assert [t for t, rt in kinds.items() if t not in hub.types_in_no_space() and not any(hub.is_a(t, n) for n in named)] == [], "give each a row in space_panel.SETUP"
     rows = [x for s in structure for x in s.under]
     assert {x.page for x in rows if x.page} == set(org.setup_pages(M(hub, "una")))
     listed = [x.type for _, ls in org.setup_sections(M(hub, "una")) for x in ls if x.type]

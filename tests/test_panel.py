@@ -109,12 +109,10 @@ def test_a_new_organization_shows_setup_open_until_it_is_folded(hub):
     assert [x[0] for x in py.panel(hub, "finn")] == ["Setup"]   # each has their own
 
 
-def test_records_that_no_space_holds_are_under_a_line_of_their_own(hub, y):
-    got = hub.panel(M(hub, "una"), Here(type="Space"))
-    assert got.elsewhere is None or got.elsewhere.id == "-"
-    names = set(hub.panel_elsewhere(M(hub, "una")))
-    assert not names & {*hub.space_types(), *hub.kept_in_any_space(), *hub.types_found_in_setup(), *hub.fixed_types(), "Drawing", hub.view_type()}
-    assert not [t for t in names if hub.record_type(t).is_a("Member") or not hub.may_read(M(hub, "una"), t)]
+def test_records_that_no_space_holds_are_none_of_a_space_s_or_of_nova_s_own(hub, y):
+    names = hub.types_in_no_space()
+    assert not names & {*hub.space_types(), *hub.kept_in_any_space(), *hub.types_ruled_by_setup(), *hub.fixed_types(), "Drawing", hub.view_type()}
+    assert not [t for t in names if hub.record_type(t).is_a("Member")] and names <= set(hub.types_found_in_setup())
 
 
 # ------------------------------------------------------------------------------------------------ how much

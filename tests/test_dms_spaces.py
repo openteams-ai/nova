@@ -199,7 +199,7 @@ def test_the_first_column_has_the_spaces_and_no_list_of_documents_and_the_docume
     home = call(server, "GET", "/", tok)[1]
     assert entries(home) == ["Your work"]
     names = [hub.title(r) for t in hub.space_types() for r in hub.search_records(M(hub, "rana"), t, limit=None)]
-    assert [x for x in spaces_in(home) if x != "Not in a space"] == ["Setup", *sorted(names, key=natural_key)] and "Quality manual" in names
+    assert spaces_in(home) == ["Setup", *sorted(names, key=natural_key)] and "Quality manual" in names
     assert '<a href="/records/Space">Spaces</a>' in panel_of(home)   # over them, the way to all of them as an outline
     assert 'href="/records/Document"' not in home and 'href="/records/DocumentFolder"' not in home
     assert 'href="/views/dms-documents"' not in home
