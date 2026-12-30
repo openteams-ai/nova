@@ -171,7 +171,6 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
                  f"it out" for st in marked_states(shape, "put_aside")
                  if any(st in t["from"] and t["to"] != st and not t.get("abandon") for t in own.get("transition") or [])]
     final = lc.get("final") or []
-    closing = (rt.closing or {}).get("states") or []
     problems += [f"edge {e['id']} of the {wf.id} workflow pulls the record back, from one of its states to another: {st!r} is none of them, "
                  f"only a stop of the workflow" for e in shape.get("pull_backs") or [] for st in (e["from"], e["to"]) if st not in lc["states"]]
     for e in ways(shape):  # nothing moves a record out of a final state, its own workflow included, and nobody pulls one back
@@ -181,9 +180,6 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
         elif e["from"] in lc["gone"]:
             problems.append(f"lifecycle.gone: the {wf.id} workflow's edge {e['id']} moves a record out of {e['from']!r}, where it is "
                             f"put aside: it is restored, not moved")
-        elif e["from"] in closing and any(to not in closing for to in e.get("lands") or []):
-            problems.append(f"closing.states: the {wf.id} workflow's edge {e['id']} moves a record out of "
-                            f"{e['from']!r}, where it closes a period: only a signed move reopens it")
     for st in lc["states"]:
         if st in final:
             continue
@@ -1188,8 +1184,7 @@ class CatalogMixin:
 
         def uncovered(frm, to, label=None):
             """The states of ``frm`` no move to ``to`` leaves yet (with a ``label``: no move by hand, nor one by the
-            workflow in those words). A final state is left by no move, nor a closing one by a workflow's: not its
-            entry."""
+            workflow in those words). A final state is left by no move."""
             return [f for f in frm if f in states and f != to and not schema.sealed(rt, f)
                     and not any(t["to"] == to and f in t["from"] and (label is None or t["by"] != "workflow"
                                                                      or t["label"] == label) for t in moves)]
@@ -2101,7 +2096,7 @@ class CatalogMixin:
             return [f"was the workflow of {schema.mid_sentence(rt.plural)} before, and does not mark the state {st!r} as {marks[m]}, which the "
                     f"type does: mark it in the workflow first, so that none of them is let out of it" for st, m in unsaid_marks(asked, wf)]
         if takes_states(asked, wf):
-            by = "its package holds what is below it" if rt.package else "it closes a period" if rt.closing else None
+            by = "its package holds what is below it" if rt.package else None
             return [] if by is None else [f"has states of its own, and {schema.a_an(schema.mid_sentence(rt.label))} cannot follow "
                                           f"such a workflow yet: {by} by the states its type lists"]
         if not rt.lifecycle:

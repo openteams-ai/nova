@@ -216,7 +216,7 @@ class DeletionMixin:
 
     def _check_deletable(self, member: dict, rt, ref: str, rec: dict) -> None:
         """Refuses, in words, to put aside a record its type has no state for: one that is released (now, or once), final or
-        locked, one that closes a period, one below a package or a record that holds it as it is, one that was signed, a limit on a file that is in
+        locked, one below a package or a record that holds it as it is, one that was signed, a limit on a file that is in
         force, one that still holds records, and one with work open on it."""
         from .hub import Denied, Invalid
         if why := self.kept_record_refusal(rt, "deleted") or self.automation_refusal(rt, member, None):   # whichever way it is asked: the Delete list does not matter
@@ -224,8 +224,7 @@ class DeletionMixin:
         self._check_view_write(member, rt, rec, None)
         lc = rt.lifecycle or {}
         st = rt.state_of(rec) if lc else None
-        if st is not None and (schema.sealed(rt, st) or st in (lc.get("locked") or []) or st == lc.get("in_use")
-                               or st in ((rt.closing or {}).get("states") or [])):
+        if st is not None and (schema.sealed(rt, st) or st in (lc.get("locked") or []) or st == lc.get("in_use")):
             raise Invalid(_kept(rt, st))
         if lc.get("in_use") and self.db.record_versions.find_one(   # a draft of what people work by: that version is still in use
                 {"type": rt.id, "id": rec["id"], f"data.{lc['path']}": lc["in_use"]}, fields=["version"]):

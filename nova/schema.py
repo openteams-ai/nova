@@ -78,11 +78,6 @@ answer that becomes a record, an engine calling the API.
     [access]                      # optional, on a type that is not a scope: the required reference (one value, not a list)
     scope = "client"              #   that names the scope record its records fall under (one hop: a scope is never itself
                                   #   under [access], and a part takes its owner's scope with no [access] of its own)
-    [closing]                     # optional: its records close a period of the types that name it in [period]
-    through = "through"           #   a required date field: the last day it closes
-    states = ["closed"]           #   lifecycle states it closes in: locked, nothing changes it, and only a signed move
-                                  #   (``sign`` on every transition out of them) reopens it
-    scope = "book"                #   with [period] scope: the reference field naming what it closes
     scheme = "restricted"           # its access scheme: who may view, create, edit, delete and move its records (the overlay's ``access.schemes``)
     subject = false               # true: work is about records of this type (Client, Matter)
     strict = true                 # refuse top-level keys no field declares (one a record already holds, unchanged, still saves)
@@ -449,7 +444,7 @@ definition is its parent's as in force, with what it says itself merged in.
     name = "email"
     required = true
 
-- Fixed, the parent's: [base], lifecycle, [number], covers, [package], [closing],
+- Fixed, the parent's: [base], lifecycle, [number], covers, [package],
   part_of, hidden, parent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
@@ -707,7 +702,6 @@ class RecordType:
     #   scope_path}: _check_number
     covers: list[str] = field(default_factory=list)  # part types a signature on it covers, and its lock reaches
     package: dict | None = None  # [package]: {contents, editable, locked, frozen, let_go, own_workflows, signed, sign_before, hold}: _check_package
-    closing: dict | None = None  # [closing]: {through, path, states, scope, scope_path}: what closes a period
     members: Members | None = None  # [members]: it is a scope: its records list who is in them (_check_members)
     access: str | None = None  # [access] scope: the reference field naming the scope record its records fall under
     checks: list[dict] = field(default_factory=list)  # [[check]]: {when, must, message, parts}: every write keeps them
@@ -979,7 +973,7 @@ KEYS = {
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
          "navigator", "layout", "booking", "workflow", "unique", "number", "covers",
-         "package", "closing", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
+         "package", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "format", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -1002,7 +996,6 @@ KEYS = {
     "members": {"field", "override", "restricted", "roles"},
     "access": {"scope"},
     "package": {"contents", "editable", "locked", "frozen", "let_go", "own_workflows", "signed", "sign_before", "pattern"},
-    "closing": {"through", "states", "scope"},
     "keep": {"text", "title", "by"},
     "booking": {"marked", "overbook", "overbook_label", "overbook_reason", "overbook_priority", "request",
                 "request_inputs"},
@@ -2252,8 +2245,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_covers(rt, doc["covers"])
     if doc.get("package") is not None:
         problems += _check_package(rt, doc["package"])
-    if doc.get("closing") is not None:
-        problems += _check_closing(rt, doc["closing"])
     if doc.get("check") is not None:
         rt.checks, more = _check_checks(rt, doc["check"], "check")
         problems += more
@@ -2932,52 +2923,6 @@ def _scope_of(rt: RecordType, raw: dict, key: str) -> tuple[dict | None, list[st
     return (None, [why]) if why else (f, [])
 
 
-def _check_closing(rt: RecordType, raw) -> list[str]:
-    """``[closing]``: a record of the type closes a period, through its
-    ``through`` date, while it is in one of ``states``. Nothing changes it while it is, and it leaves them only by a
-    move its mover signs (``sign``): reopening a period is a signed decision.
-
-        [closing]
-        through = "through"     # its required date field: the last day closed
-        states = ["closed"]     # it closes while in these
-        scope = "account"       # optional: a reference naming what it closes"""
-    if not isinstance(raw, dict):
-        return ['closing: an object, e.g. {"through": "through", "states": ["closed"]}']
-    out = _unknown("closing", raw, "closing")
-    tf, why = _one_field(rt, raw.get("through"), "the last date it closes", ("date",), "closing.through")
-    if why:
-        out.append(why)
-    elif not tf.get("required"):
-        out.append(f"closing.through: {tf['name']} is required: a close with no date closes nothing")
-    lc = rt.lifecycle
-    states = raw.get("states")
-    if not lc:
-        out.append("closing: a record closes a period while it is in some states: give the type a lifecycle")
-    elif not _strings(states) or not states:
-        out.append("closing.states: the states in which it closes, e.g. [\"closed\"]")
-    else:
-        for st in states:
-            if st not in lc["states"]:
-                out.append(f"closing.states: {st!r} is not one of its states")
-            elif st in (lc.get("final") or []):
-                out.append(f"closing.states: {st!r} is final, so the period would never reopen; leave it out of "
-                           f"lifecycle.final")
-        for t in lc["transition"]:
-            for st in states:
-                if leaves(lc, t, st) and t["to"] not in states and not t.get("sign"):
-                    out.append(f"lifecycle.transition to {t['to']!r}: it reopens a closed period, from {st!r}; its "
-                               f"mover signs it (\"sign\": \"...\")")
-                    break
-    sf, more = _scope_of(rt, raw, "closing")
-    out += more
-    if not out:
-        rt.closing = {"through": tf["name"], "path": tf["path"], "states": list(states),
-                      "scope": sf["name"] if sf else None, "scope_path": sf["path"] if sf else None,
-                      "scope_target": list(sf["target"]) if sf else []}
-        lc["locked"] = list(dict.fromkeys([*lc["locked"], *states]))
-    return out
-
-
 def _check_checks(rt: RecordType, raw, where: str, *, parts: bool = False) -> tuple[list[dict], list[str]]:
     """``[[check]]`` (a rule every write of a record keeps) and ``[[lifecycle.transition.check]]`` (one a move
     keeps): what ``must`` hold, a condition over the record (``record.<field>``, by the field's name) and ``today``,
@@ -3130,8 +3075,8 @@ def check_context(rt: RecordType, rec: dict, today: str, parts: dict | None = No
 
 def sealed(rt: RecordType, st) -> bool:
     """Whether a record in state ``st`` changes for no one, a workflow, a signature and an upgrade included: it is
-    final, or it closes a period (it leaves that state only by a signed move)."""
-    return rt.is_final(st) or (st is not None and st in ((rt.closing or {}).get("states") or []))
+    final."""
+    return rt.is_final(st)
 
 
 def pins(rt: RecordType) -> list[dict]:
@@ -4025,7 +3970,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()
 
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
-FIXED_KEYS = ("base", "lifecycle", "number", "covers", "package", "closing",
+FIXED_KEYS = ("base", "lifecycle", "number", "covers", "package",
               "part_of", "hidden", "parent", "booking", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
               "version", "members", "access", "dropped_notes")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")

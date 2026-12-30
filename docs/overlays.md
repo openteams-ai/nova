@@ -1783,7 +1783,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   form). Its id, label,
   plural, slug and `abstract` are its own.
 - **It may change its scheme, and nothing else of its parent's.** A kind names its own `scheme` when its records are read by other lists (a change of kind then changes who reads the record). Its `base`, lifecycle, `number`, `reverses`,
-  `covers`, `package`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `booking`, `strict`,
+  `covers`, `package`, `members`, `access`, `part_of`, `hidden`, `parent`, `booking`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused. A kind that never signs one of its parent's meanings drops it by that meaning
   alone (`{"meaning": "I have read and understood this document", "drop": true}`): the SBIR batch is not read and
@@ -2164,22 +2164,6 @@ writes may be a note too (below): a signature covers each row without it.
   ]
 }
 ```
-
-A type may **close**:
-
-```json
-{
-  "closing": {
-    "through": "through",
-    "states": ["closed"],
-    "scope": "book"
-  }
-}
-```
-
-`through` is a required date, the last day it closes; `states` are the states it closes while in; `scope`, optional, is
-a reference naming what it closes. A closing state is locked, nothing changes a record in it, and every transition out
-of one carries `sign`: only a signed move reopens it.
 
 ### A package: a folder that governs what is below it
 

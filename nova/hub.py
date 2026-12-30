@@ -11413,7 +11413,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if old is None and rt.lifecycle.get("initial"):
                     old, after, new = self._filed_before_lifecycle(rt, after, new)
                 if schema.sealed(rt, old):  # for everyone: a person, a workflow, a signature, an upgrade
-                    if self._sealed_write(rt, old, new, before, after):
+                    if self._sealed_write(rt, old, before, after):
                         return self.redact(member, before)
                 if old in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id) and _signature is None \
                         and (_commented is None or (_reply and not self.comment_state(rt, before))):
@@ -12304,27 +12304,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.update_record(member, ref, {}, cause=cause, run_id=run_id,
                                   _repin={f["name"]: None if target is None else [target]})
 
-    def _sealed_write(self, rt, old, new, before: dict, after: dict) -> bool:
+    def _sealed_write(self, rt, old, before: dict, after: dict) -> bool:
         """A record in a sealed state (``schema.sealed``) is changed by no one. A write that changes nothing is
-        dropped (True: nothing to write). One that closes a period (``[closing]``) is let through only as its signed
-        move out, writing nothing but what that move asks; the move's own check demands the signature."""
+        dropped (True: nothing to write)."""
         bare = lambda r: {k: v for k, v in r.items() if k != "meta"}
         if bare(before) == bare(after):
             return True
-        label = schema.mid_sentence(rt.label)
-        if rt.is_final(old):
-            raise Invalid(f"{schema.a_an(label)} that is {schema.mid_sentence(rt.state_label(old))} is final: nothing changes it")
-        t = rt.transition(old, new) if old != new else None
-        asked = [rt.field(n)["path"] for n in (t or {}).get("asks", []) if rt.field(n)]
-
-        def strip(r):
-            for path in (rt.lifecycle["path"], *asked):
-                r = schema.put(r, path, None)
-            return bare(r)
-        if t is None or not t.get("sign") or strip(before) != strip(after):
-            raise Invalid(f"{schema.a_an(label)} that is {schema.mid_sentence(rt.state_label(old))} closes a period: nothing changes it "
-                          f"until a signed move reopens it")
-        return False
+        raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(old))} is final: nothing changes it")
 
     def _part_records(self, ref: str, prt, exact: bool = False) -> list[dict]:
         """The records of part type ``prt`` (or a type under it; ``exact``: of it alone, as a record's page lists
@@ -12338,7 +12324,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _check_part_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
         """A part that its record covers (``covers``) is not added or changed while that record is locked, unless by
-        its workflow, and by no one while it is final or closes a period."""
+        its workflow, and by no one while it is final."""
         if not rt.part_of:
             return
         if before is not None and {k: v for k, v in before.items() if k != "meta"} == \
@@ -12655,7 +12641,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return pkg if pkg is not None and pkg.hold in ("locked", "frozen") else None
 
     def open_to_add(self, rt, rec: dict, *, lock=_ASK) -> bool:
-        """Whether a record takes new work under it or in it: not one put aside (``gone``), nor a sealed one (final, or closing a period), nor one its
+        """Whether a record takes new work under it or in it: not one put aside (``gone``), nor a sealed one (final), nor one its
         type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record).
         ``lock``: what ``package_lock(rec, rt, itself=True)`` says, for a tree that has asked of the same owner already."""
         lc = rt.lifecycle

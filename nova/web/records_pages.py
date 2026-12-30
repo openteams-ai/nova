@@ -4417,8 +4417,7 @@ class RecordPages:
         if final and not editing:
             notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
                          f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is '
-                         + ("final: nothing changes it." if rt.is_final(st) else "closing a period: a signed move reopens it.")
-                         + '</p></div>')
+                         + 'final: nothing changes it.</p></div>')
         elif locked and not editing and not lock_said and not permission_lines.is_standard(rec):  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
             not_edited = f'{e(self._a_label(rt))} that is <b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}'  # the status's words

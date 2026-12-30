@@ -207,7 +207,7 @@ def places(data, problems: list[str], model: dict | None = None, record_type=Non
 
     def where(problem):
         head = problem.partition(": ")[0]
-        if problem.startswith(("lifecycle.", "closing.states:")):
+        if problem.startswith("lifecycle."):
             return {"type": data.get("record"), "href": record_type and record_type(data.get("record"))}
         if problem.endswith(_NO_RECORD):
             return {"at": [], "field": "record", "needs": "record"}
