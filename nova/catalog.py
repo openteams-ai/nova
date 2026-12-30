@@ -28,7 +28,7 @@ from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
 from . import approved, permission_lines, setup_flow, specifications
-from . import type_changes
+from . import state_moves, type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access, who_changes
 from .actions import key_of
@@ -3674,8 +3674,13 @@ class CatalogMixin:
             flows = {did: self._workflow_in_force(did) for kind, did, _ in rows if kind == "workflow"}
             for did in types:
                 self.give_workflows(did)
+            moving = []
             for kind, did, row in rows:
                 said, extra = self._signs(kind, row, self._read_to_sign(kind, row["source"]), meaning, self._others_together(kind, row))
+                if kind == "workflow":
+                    going, chose = state_moves.before_version(self, did, row, self._read_to_sign(kind, row["source"]), None)
+                    extra = {**(extra or {}), **state_moves.said_of(chose)}
+                    moving += [(did, row["version"], going, chose)] if going else []
                 self._activate(kind, actor, did, row["version"], row, said, extra=extra or None, together=whole)
             self._defs_reset()
             for wid, cur in flows.items():
@@ -3684,6 +3689,8 @@ class CatalogMixin:
                 self._sync_starters(wf)
             for did in types:
                 self._scopes_given(before[did], did)
+            for wid, n, going, chose in moving:
+                state_moves.move(self, actor, going, chose["map"], lambda g: g.state, f"version {n} of the {self.workflow(wid)[0].title} workflow")
         if types:
             self.keep_own_types()
         for kind, did, row in rows:

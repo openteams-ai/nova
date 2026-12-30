@@ -137,7 +137,7 @@ SHAPES = {
     # workflow said when it was proposed (``Hub.second_person_asked``). theirs: the organization's own text, not one Nova keeps in step
     "workflow_versions": ('"workflow_id@version"', "workflow_id version status source author note created_at "
                                                    "approved_by approved_at module based_on replaced_by together was "
-                                                   "kept_at begun_on drafted_at stage rules"),
+                                                   "kept_at begun_on drafted_at stage rules asks_records moves"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was "
                                              "kept_at begun_on drafted_at stage rules"),

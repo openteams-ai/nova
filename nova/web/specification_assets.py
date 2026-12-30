@@ -3,6 +3,15 @@
 from __future__ import annotations
 
 SPECIFICATION_CSS = """
+/* the records that are there when a workflow is changed (``state_move_pages.py``) */
+.mv-rows{margin:12px 0;padding:0;list-style:none;border-top:1px solid var(--border)}
+.mv-row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr) minmax(0,3fr);gap:4px 16px;align-items:center;margin:0;padding:10px 0;border-bottom:1px solid var(--border)}
+.mv-from{min-width:0;overflow-wrap:anywhere}.mv-from b{display:block}.mv-from small{display:block;font-size:12px;color:var(--subtle)}
+.mv-to{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;min-width:0;margin:0}.mv-to select{flex:1 1 160px;min-width:0;max-width:100%}
+.mv-choice{display:flex;gap:8px;align-items:flex-start;margin:8px 0}.mv-choice input{width:auto;flex:none;margin-top:3px}
+.mv-choice b{display:block}.mv-choice small{display:block;font-size:12px;color:var(--subtle)}
+.mv-effects dt{font-size:13px;color:var(--subtle)}.mv-effects dd{margin:0 0 8px}
+@media (max-width:640px){.mv-row{grid-template-columns:minmax(0,1fr)}}
 .spec-lines{margin:0;padding:0;list-style:none;border-top:1px solid var(--border)}
 .spec-line{display:grid;grid-template-columns:minmax(200px,2fr) 5fr;gap:4px 24px;align-items:start;min-width:0;margin:0;padding:10px 0;border-bottom:1px solid var(--border)}
 .spec-what{display:flex;gap:10px;align-items:flex-start;min-width:0;overflow-wrap:anywhere}.spec-what>svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--subtle);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

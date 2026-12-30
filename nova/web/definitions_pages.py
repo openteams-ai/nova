@@ -493,6 +493,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
             impact = self._impact_list(got["impact"]) if kind == "workflow" else self._impact_notes(got["impact"])
         drawn = (self._proposed_flow(row, versions, impact, f"set-{did}") if kind == "workflow" else
                  self._code_of(kind, row) + self._proposed_text(kind, row, active, was if active else None, impact))
+        if kind == "workflow":
+            drawn += self.version_records(self._local.me, row)
         note = f'<p>Note: {e(row["note"])}</p>' if said and row["note"] else ""
         return (f'<section class="section" id="{e(kind)}-{e(did)}"><h2>{e(schema.sentence(self.hub._together_name(kind, row)))}</h2>'
                 f'{note}{drawn}</section>')

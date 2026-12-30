@@ -456,6 +456,13 @@ class LocalRecordStore:
                                              "updated_at": stamped(), **self._indexed(rec)})
             return rec
 
+    def restate_many(self, written: list[tuple[dict, dict, int]]) -> None:
+        """Replace several records in one write, each ``(its row, the record as it is from now, its version)``: their state and the
+        workflow they follow, moved by a change of a workflow (``nova/state_moves.py``)."""
+        self.db.records.set_each({row["_id"]: {"data": rec, "subject": self.subject_fn(rec), "version": version,
+                                               "workflow": rec["meta"]["workflow"], **self.scope_fn(rec), **self._by_model(),
+                                               "updated_at": stamped(), **self._indexed(rec)} for row, rec, version in written})
+
     def place(self, rtype, rid, data, *, rank=None):
         """Replace where a record is kept, and nothing of what it says: ``data`` is the record as it is now, with its place links
         changed. It keeps its version, its ``meta`` and the time it was last changed, and makes no version: where a record is

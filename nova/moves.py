@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import re
 
-from . import acting
-from . import expr, gates, notices, permission_lines, schema, visibility
+from . import acting, approved
+from . import expr, gates, notices, permission_lines, schema, specifications, state_moves, visibility
 from . import fields as fieldmod
 from .elsewhere import Elsewhere, why_of
 from .journey import _Journey
@@ -524,8 +524,18 @@ class MovesMixin:
                                                 **self._signed_extra(signed_rec)})
             elif sig:
                 raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} is not signed")
-            return self.update_record(actor, ref, after, _signature=seq, comment=comment, cause=cause,
-                                      expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
+            going = None
+            if rtype == specifications.WORKFLOWS:
+                going = state_moves.of_line_change(self, ref, after, old, to)
+            out = self.update_record(actor, ref, after, _signature=seq, comment=comment, cause=cause,
+                                     expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
+            if rtype == specifications.WORKFLOWS and to == approved.DRAFT and out.get(state_moves.MOVES):
+                out = self.update_record(actor, ref, {state_moves.MOVES: None}, comment="What was said of the records was said of the change before")
+            if going:   # in the transaction that puts it in force: all of them, or it is not
+                self._request_forgets()
+                state_moves.move(self, actor, *going, lambda g: (g.type, g.key),
+                                 f"the workflow specification {after.get('name')}, version {self.record_version(ref)}", cause=seq)
+            return out
 
     def _step_by_move(self, rt, ref: str, rec: dict, member: dict, t: dict, cause: int) -> bool:
         """The record moved to the state its open step makes (``state``): that move is the step, done by whoever

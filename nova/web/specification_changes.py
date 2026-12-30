@@ -25,7 +25,8 @@ class SpecificationChanges:
         if rec.get(approved.STATUS) not in (approved.DRAFT, approved.REVIEW) or rt.id == specifications.PERMISSIONS:
             return ""
         return (f'<section class="children spec-does" aria-labelledby="does-h"><h2 id="does-h">What this change does</h2>{self.changes_said(me, rt, ref, rec)}'
-                '<p class="muted">It counts once it is approved.</p></section>')
+                '<p class="muted">It counts once it is approved.</p></section>'
+                + (self.line_records(me, ref, rec) if rt.id == specifications.WORKFLOWS else ""))
 
     def changes_said(self, me: dict, rt, ref: str, rec: dict) -> str:
         """Each thing that holds otherwise by ``rec`` than now, as a sentence."""

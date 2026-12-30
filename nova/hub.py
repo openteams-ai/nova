@@ -35,6 +35,7 @@ from . import codes
 from . import filetext
 from . import frames
 from . import handover
+from . import state_moves
 from . import keylinks
 from . import lockout
 from . import kinds
@@ -13357,6 +13358,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                    "approved_by": None, "approved_at": None, "module": module or "",
                                    **({"based_on": based_on} if based_on is not None else {}),
                                    **({"together": together} if together else {}),
+                                   # (one written from now on says what becomes of the records there are, ``nova/state_moves.py``)
+                                   **({"asks_records": True} if kind == "workflow" and not module else {}),
                                    **({"rules": self.rules_by_state()} if self._by_setup_flow(kind, {"module": module}) else {})})
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
                                     data={"version": version, "note": note, **(extra or {}),
@@ -14126,7 +14129,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self._propose_edit("workflow", actor, wf.id, source, note, based_on=based_on, shortcut=shortcut,
                                   extra={**(extra or {}), **({"unread": unread} if unread else {})} or None)
 
-    def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
+    def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "", alone: str = "", comment: str = "",
+                         records_seen: str | None = None) -> dict:
+        """``records_seen``: what the version says of the records there are (``state_moves.seen_of``), as its page showed it."""
         row = self._approvable("workflow", actor, wid, version, alone, comment=comment)
         try:
             wf = self.check_workflow(row["source"], approving=True, member=actor)
@@ -14136,10 +14141,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_hand_over(wf, self._workflow_in_force(wid))
         with self._definitions_change():
             unread = web_access.unread_in(wf, self.pack)
+            going, said = state_moves.before_version(self, wid, row, wf, records_seen)
             self._activate("workflow", actor, wid, version, row, meaning,
-                           extra={"unread": unread} if unread else None)
+                           extra={**({"unread": unread} if unread else {}), **state_moves.said_of(said)} or None)
             self._defs_reset()   # it is one of those to choose from now (``kept_workflows``)
             self._sync_starters(wf)
+            if going:   # all of them, or the version does not come into force
+                state_moves.move(self, actor, going, said["map"], lambda g: g.state, f"version {version} of the {wf.title} workflow")
         self._upgrades_after(actor)  # records of its type that nothing walks yet are picked up now
         return {"workflow_id": wid, "version": version}
 

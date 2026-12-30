@@ -38,6 +38,8 @@ class SpecificationLines:
         known = {(specifications.RECORDS, "types"): ({"type"}, self._types_form, self._types_said),
                  (specifications.WORKFLOWS, "workflows"): ({"type", "workflow"}, self._workflows_form, self._workflows_said),
                  (specifications.SCREENS, "screens"): ({"type", "action", "screen"}, self._screens_form, self._screens_said),
+                 # said in its own section of the page (``state_move_pages``): the form only keeps what is there
+                 (specifications.WORKFLOWS, "moves"): ({"type", "from", "to"}, self._moves_kept, lambda me, f, rec: ""),
                  (specifications.SCREENS, space_panel.FIELD["name"]): ({c["name"] for c in space_panel.FIELD["column"]}, self._panel_form, self._panel_said)}
         cols, form, said = known.get((rt.id, f["name"]), (None, None, None))
         return (form, said) if cols is not None and f["type"] == "table" and {c["name"] for c in f["columns"]} == cols else None
@@ -51,6 +53,10 @@ class SpecificationLines:
         which draws each field as the form every record has and names no record."""
         drawn = self._drawn_as(rt, f) if rt.id in specifications.KINDS and not f.get("_preview") else None
         return drawn[0](me, f, rec or {}) if drawn else ""
+
+    def _moves_kept(self, me: dict, f: dict, rec: dict) -> str:
+        return "<span hidden>" + "".join(f'<input type="hidden" name="{e(f["path"])}.{i}.{c}" value="{e(str(r.get(c) or ""))}">'
+                                         for i, r in enumerate(rec.get(f["name"]) or []) for c in ("type", "from", "to")) + "</span>"
 
     def specification_says(self, me: dict, rt, rec: dict, draft: bool = False) -> str:
         """What one says, on its page. ``draft``: it is a change of the one in force."""

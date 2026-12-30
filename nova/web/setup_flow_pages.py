@@ -10,6 +10,7 @@ from __future__ import annotations
 from html import escape as e
 
 from .. import gates, remarks, schema, setup_flow
+from .. import state_moves
 from ..setup_flow import ALWAYS, ASKS, DRAFT, FLOW, IN_FORCE, KIND, RETIRED
 from ..workflows import DefinitionError
 
@@ -42,15 +43,19 @@ class SetupFlowPages:
         no, kept = hub.approval_refusal(me, v), hub.approve_refusal(me, kind, v)
         if stopped is None and (newer := hub.stale_by(v)) is not None:
             stopped = self._stale_note(newer)
+        hidden = ""
+        if kind == "workflow":
+            stopped = stopped if stopped is not None else self.records_stop(v) or None
+            hidden = f'<input type="hidden" name="_records" value="{state_moves.seen_of(v)}">'
         if stopped is not None:
             out.append(stopped)
         elif owner and kept:
             out.append(f'<p class="muted">You may not approve this: {e(kept)}.</p>')
         elif owner and not no:
-            out.append(f'<form method="post" action="{at}/approve" class="inline">{self._why_field("comment", "Why you approve it", True) if asks(IN_FORCE) else ""}'
+            out.append(f'<form method="post" action="{at}/approve" class="inline">{hidden}{self._why_field("comment", "Why you approve it", True) if asks(IN_FORCE) else ""}'
                        f'<button class="primary">Approve and sign</button></form>')
         elif owner and hub.may_approve_alone(me, no):
-            out.append(self._alone_form(me, f"{at}/approve"))
+            out.append(self._alone_form(me, f"{at}/approve", hidden))
         for m in hub.onward(me, kind, v):
             out.append(f'<form method="post" action="/define/move/{e(kind)}/{e(did)}/{v["version"]}" class="inline"><input type="hidden" name="to" value="{e(m["to"])}">'
                        f'{self._why_field("comment", "Why", True) if m["comment"] else ""}<button class="secondary">{e(m["label"])}</button></form>')

@@ -174,6 +174,11 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
          "help": "a type that is not listed follows its usual workflow",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
                     {"name": "workflow", "type": "choice", "label": "Workflow", "choices_from": "kept-workflows", "required": True}]},
+        # what becomes of the records that are there, said by whoever changes a line (``nova/state_moves.py``)
+        {"name": "moves", "type": "table", "label": "Records that are there", "max_rows": MAX_ROWS,
+         "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True},
+                    {"name": "from", "type": "string", "label": "From", "required": True, "max_length": 200},
+                    {"name": "to", "type": "string", "label": "To", "max_length": 100}]},
     ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921, "Every type on its usual workflow",
          "followed"),
     Kind(SCREENS, ("SSPEC", "SSPC", "SSPX"), "Screen specification",

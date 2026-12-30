@@ -732,8 +732,21 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   a state applies (moves by hand, locked, final, gone, in use, abandoned, who edits or comments), a state in force
   with the work finished is locked, and a state the workflow has not is refused. A signature the type gives only
   while its record is in use is given where the workflow marks `in_force`. A package keeps
-  to its own states. Only new records follow a newly chosen workflow; a record moved to a space whose
-  workflow has other states is finished where it is.
+  to its own states. A record moved to a space whose workflow has other states is finished where it is.
+- **The records that are there when a workflow is changed** (`nova/state_moves.py`). Two changes can move them: a new
+  version of a workflow with states of its own, and a line of a workflow specification that chooses another workflow
+  for a type (for the spaces that use it). Where records are there, whoever makes the change says what happens to
+  them: *move them*, with a state of the new workflow for each state they are in, or *leave them on what they follow*
+  (a state a new version dropped is then kept, with what was said of it, and another line reaches only new records).
+  Nothing is chosen beforehand and nothing is matched by name; a state of the same name is only offered first. It is
+  said on the proposed version's page, or on the specification's draft before it is sent for review, and whoever may
+  approve the change approves that with it. The page shows how many records are in each state (only those the reader
+  may open), how many would come into force and how many would leave a locked state without an approval of their own.
+  The records move when the change comes into force, all or none: each gets an entry in its history (from, to, the
+  change and who approved), its contents and signatures stay, the work that was open is closed with the reason and the
+  new state's work starts. A package, a type whose workflow a scope record
+  chooses and a record its package holds are never moved. A change that says nothing (one written before core 1.292)
+  leaves them.
 - **Many records together** (a list, a board, a search, a count, an export) read each record's states from its own
   workflow. A state of a workflow's own is `<workflow>/<state>` there (`nova/state_keys.py`; see Advanced search in
   `customizing.md`), so a filter or a column of one workflow's state holds nothing of another's.

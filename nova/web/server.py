@@ -165,6 +165,7 @@ from .block_editor import BlockEditor
 from .permission_pages import PermissionPages
 from .specification_changes import SpecificationChanges
 from .specification_lines import SpecificationLines
+from .state_move_pages import StateMovePages
 from .specification_pages import SpecificationPages
 from .specification_screens import SpecificationScreens
 from .used_pages import UsedPages
@@ -232,7 +233,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
 
 
 class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -389,6 +390,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self.why_routes(R)
         self.org_key_routes(R)
         self.space_list_routes(R)
+        self.records_there_routes(R)
         self.panel_routes(R)
         self.deletion_routes(R)
         self.shipped_routes(R)
@@ -4321,7 +4323,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
         "access.asked": "asked why someone may not open it",
         "record.deleted": "deleted", "record.restored": "restored", "record.placed": "put in order", "record.moved": "moved to another place",
-        "record.rekeyed": "gave another key", "record.handed_over": "put on another workflow", "record.not_moved": "could not move", "record.kept_ours": "kept the text as it was changed here",
+        "record.rekeyed": "gave another key", "record.handed_over": "put on another workflow", "record.workflow_changed": "moved as the workflow changed", "record.not_moved": "could not move", "record.kept_ours": "kept the text as it was changed here",
         "record.listed": "added to another space", "record.unlisted": "took out of another space",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
         "run.stopped": "stopped this work", "step.withdrawn": "took back a step no longer needed",
@@ -5198,6 +5200,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
                 proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}'
                                  f'{self._proposed_flow(v, versions, self._impact_list(impact), f"v{v['version']}")}'
+                                 f'{self.version_records(me, v)}'
                                  f'{self.reach_note(me, [("workflow", wid)])}'
                                  f'<div class="filters" style="margin-top:10px">{buttons}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
@@ -6375,7 +6378,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def post_workflow_verb(self, req, wid, ver, verb):
         if verb == "approve":
-            self.hub.approve_workflow(req["me"], wid, int(ver), alone=self._alone_reason(req, f := self.form(req)), comment=f.get("comment", ""))
+            self.hub.approve_workflow(req["me"], wid, int(ver), alone=self._alone_reason(req, f := self.form(req)), comment=f.get("comment", ""),
+                                      records_seen=f.get("_records"))
         elif verb == "send":
             self.hub.send_draft(req["me"], "workflow", wid, int(ver), self.form(req).get("note", ""))
         elif verb == "drop":

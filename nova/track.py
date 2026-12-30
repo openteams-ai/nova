@@ -218,6 +218,36 @@ class Track:
             raise Transient(f"event {seq} was appended by another writer") from None
         return seq
 
+    def append_many(self, actor: dict, rows: list[tuple[str, str, dict]], *, cause: int | None = None) -> None:
+        """``append`` of several events, each ``(action, subject, data)`` or ``(action, subject, data, back)``, numbered on from the
+        head and written together, inside the caller's transaction. ``back``: it is caused by the event that many before it here,
+        in place of ``cause``."""
+        if not rows:
+            return
+        last = self.head()
+        prev, seq = (last["hash"], last["seq"]) if last else (GENESIS, 0)
+        model, at, docs = acting.current(), utcnow(), []
+        for action, subject, data, *back in rows:
+            if self.barred is not None:
+                self.barred(actor, action, subject, None)
+            if model:
+                data = {**data, "via": "model", "client": {"name": model[1]}}
+            if self.with_key is not None and self.with_key(actor, action, subject):
+                data = {**data, "with_key": True}
+            seq += 1
+            why = seq - back[0] if back else cause
+            digest = self._hash({"at": at, "actor": actor["id"], "actor_kind": actor["kind"], "action": action, "subject": subject,
+                                 "run_id": None, "cause": why, "data": data, "prev": prev})
+            docs.append({"_id": seq, "seq": seq, "at": at, "actor": actor["id"], "actor_kind": actor["kind"], "action": action,
+                         "subject": subject, "run_id": None, "cause": why, "data": data, "prev": prev, "hash": digest,
+                         "signature": None, "mac": self.seal(digest)})
+            prev = digest
+        try:
+            self.db.events.insert_many(docs)
+        except DuplicateKey:
+            self.db._lost()
+            raise Transient("events were appended by another writer") from None
+
     def head(self) -> dict | None:
         """The newest event. A transaction's appends are held and sent together (``Store.grouped``): the track alone appends,
         each one numbered after the one before, so the newest of those held is the head, with no read."""
