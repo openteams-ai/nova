@@ -104,10 +104,12 @@ class StateMovePages:
                         if does:
                             total[0], total[1] = total[0] + n, total[1] or more
             kinds = ", ".join(dict.fromkeys(x.was.plural for x in same))
-            wf = hub._active_workflow(g.wid)
+            wf, shut = hub._active_workflow(g.wid), self._shut_definition(me, "workflow", g.wid)
+            was = "A state of it" if shut else g.was.state_label(g.state)
+            of = "a workflow you may not open" if shut else wf.title if wf else g.wid
             then = dict.fromkeys(s for x in same for s in x.then.states())
             words = {s: next(x.then.state_label(s) for x in same if s in x.then.states()) for s in then}
-            head = (f'<span class="mv-from"><b>{e(g.was.state_label(g.state))}</b><small>{e(kinds)}, {e(wf.title if wf else g.wid)}</small></span>'
+            head = (f'<span class="mv-from"><b>{e(was)}</b><small>{e(kinds)}, {e(of)}</small></span>'
                     f'<span class="mv-n">{e(_count(seen, others))}</span>')
             if post:
                 same_name = g.state if g.state in words else None
@@ -115,7 +117,7 @@ class StateMovePages:
                 opts = '<option value="">Choose…</option>' + "".join(
                     f'<option value="{e(s)}"{" selected" if mapping.get(k) == s else ""}>{e(words[s])}{" (same name)" if s == same_name else ""}</option>'
                     for s in order)
-                where = (f'<label class="mv-to"><span>Goes to<span class="visually-hidden">, from {e(g.was.state_label(g.state))}</span></span>'
+                where = (f'<label class="mv-to"><span>Goes to<span class="visually-hidden">, from {e(was)}</span></span>'
                          f'<select name="to:{e(name(g))}">{opts}</select></label>')
             else:
                 where = f'<span class="mv-to">{"Goes to <b>" + e(words.get(to, to)) + "</b>" if to else "Stays as it is"}</span>'

@@ -745,7 +745,8 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   The records move when the change comes into force, all or none: each gets an entry in its history (from, to, the
   change and who approved), its contents and signatures stay, the work that was open is closed with the reason and the
   new state's work starts. A package, a type whose workflow a scope record
-  chooses and a record its package holds are never moved. A change that says nothing (one written before core 1.292)
+  chooses and a record its package holds are never moved. The move is one transaction, so a change that would start work
+  on more than 300 records is refused (records with no work to start are not limited by this: 5,000 are moved at once). A change that says nothing (one written before core 1.292)
   leaves them.
 - **Many records together** (a list, a board, a search, a count, an export) read each record's states from its own
   workflow. A state of a workflow's own is `<workflow>/<state>` there (`nova/state_keys.py`; see Advanced search in

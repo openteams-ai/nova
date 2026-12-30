@@ -17,6 +17,9 @@ from .db import utcnow
 LEAVE = "leave"   # the ``from`` of the one row of a specification's ``moves`` that says to leave them
 MOVES = "moves"   # the field of a workflow specification, and the key of a proposed workflow version
 CHUNK = 1000
+# How many records may have work started where they go: the change is one transaction, which the database ends after 60 seconds, and
+# starting a record's work is the slow part of it (as many as an upgrade takes in one step, ``Hub.ONE_STEP``).
+MOST_WORK = 300
 
 
 @dataclass
@@ -183,27 +186,45 @@ def effects(g: Group, to: str) -> tuple[bool, bool]:
 def move(hub, actor: dict, groups: list[Group], mapping: dict, key, change: str, cause: int | None = None) -> int:
     """Move the records of ``groups``, in the transaction of the change that comes into force: each record's state and workflow, an
     event of its own that says the change, the work that was open closed and the new state's work started. How many were moved."""
+    from .hub import Invalid
     refuse_unmapped(hub, groups, mapping, key)
+    # (one that stays in its state under the same workflow is moved only where work of an earlier version is under way on it)
+    still = [ref for g in groups if g.new == g.wid and mapping[key(g)] == g.state for ref in g.refs]
+    running = {(r["record"], r["workflow_id"]) for r in hub.db.runs.find(
+        {"record": {"$in": still}, "status": "running"}, fields=["record", "workflow_id"])} if still else set()
     going = {ref: (g, mapping[key(g)]) for g in groups for ref in g.refs
-             if not (g.new == g.wid and mapping[key(g)] == g.state and not _running(hub, g, ref))}
+             if not (g.new == g.wid and mapping[key(g)] == g.state and (ref, g.wid) not in running)}
     if not going:
         return 0
-    refs = sorted(going)
+    refs, worked = sorted(going), 0
     with hub.db:
         for i in range(0, len(refs), CHUNK):
             part = refs[i:i + CHUNK]
             _stop(hub, actor, part, going, change, cause)
             _write(hub, actor, part, going, change, cause)
         hub._request_forgets()
-        for ref in refs:
-            g, to = going[ref]
+        for ref, g, to in _with_more_to_do(hub, going):
             hub._power_follows(actor, g.then, ref, (g.state, to), hub.records.read(*ref.split("/", 1)), cause)
-            hub._starts_handed(actor, hub.record_type(g.type), ref, g.wid, g.new, to, cause)
+            if _has_work(hub, g, to):
+                if (worked := worked + 1) > MOST_WORK:
+                    raise Invalid(f"more than {MOST_WORK} of these records have work to start where they go, more than one change "
+                                  f"can do: leave them on what they follow")
+                hub._starts_handed(actor, hub.record_type(g.type), ref, g.wid, g.new, to, cause)
     return len(going)
 
 
-def _running(hub, g: Group, ref: str) -> bool:
-    return hub._running_version(g.wid, ref) is not None
+def _has_work(hub, g: Group, to: str) -> bool:
+    """Whether work starts on a record that comes to the state ``to``."""
+    wf = hub._active_workflow(g.new)
+    return wf is not None and (not hub._rests(g.then, to) or any(s.at_state == to for s in wf.steps))
+
+
+def _with_more_to_do(hub, going):
+    """The records moved for which something follows: work that starts, or an approval that waits or no longer does."""
+    for ref in sorted(going):
+        g, to = going[ref]
+        if _has_work(hub, g, to) or g.was.lifecycle and hub.power_moves(g.was, g.state) or hub.power_moves(g.then, to):
+            yield ref, g, to
 
 
 def _stop(hub, actor, refs, going, change, cause) -> None:

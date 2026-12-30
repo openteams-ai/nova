@@ -28,6 +28,8 @@ def renamed(wf: dict, old: str, new: str, label: str) -> dict:
         for end in ("from", "to"):
             if edge[end] == old:
                 edge[end] = new
+    if out["start"]["to"] == old:
+        out["start"]["to"] = new
     return out
 
 
@@ -119,6 +121,9 @@ def test_what_the_reader_may_not_open_is_not_counted(yard, monkeypatch):
     assert state_moves.counts(hub, M(hub, "sam"), g) == (2, False)
     monkeypatch.setattr(hub, "count_records", lambda *a, **kw: 1)
     assert state_moves.counts(hub, M(hub, "sam"), g) == (1, True)
+    n = proposed(hub, SENT)
+    words = bare(page(hub, "/workflows/yard-flow", "amara"))
+    assert "1 record, and some you may not open" in words
 
 
 # ------------------------------------------------------------------------------------------------ from the pages
