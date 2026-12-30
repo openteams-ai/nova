@@ -242,15 +242,15 @@ def test_a_copy_has_no_limit_of_the_view_it_was_made_from_and_links_to_that_for_
     assert not h.db.records.get(of_mine["ref"]).get("limits") and of_mine["view_id"] in {v.id for v in h.views_of_space(M(h, "liam"), manual)}
     # on its tab and in its record's Details, for whoever may open the first
     for vid, ref, first in ((copy["view_id"], copy["ref"], "View/winter"), (of_mine["view_id"], of_mine["ref"], "View/mine")):
-        link = f'<a href="/records/{first}">'
+        link = f'<span class="key">{h.key_of(first)}</span> <a href="/records/{first}">'
         assert f"Copied from {link}" in space_page(app, manual, "rana", vid) and f"<th>Copied from</th><td>{link}" in page(app, f"/records/{ref}", "rana")
         for said in (space_page(app, manual, "liam", vid), page(app, f"/records/{ref}", "liam"), page(app, f"/records/{ref}?tab=history", "liam"),
                      json.dumps(h.read_record(M(h, "liam"), ref), default=str)):
             assert first not in said and "Copied from" not in said and "Hidden plans" not in said
-        assert f">copy</span> <a href=\"/records/{ref}\">" in page(app, f"/records/{first}?tab=links", "rana")
+        assert f">copy</span> <span class=\"key\">{h.key_of(ref)}</span> <a href=\"/records/{ref}\">" in page(app, f"/records/{first}?tab=links", "rana")
     # changed since, it says so still; its text and its file say nothing of it
     h.save_view(rana, h.view(copy["view_id"]).source.replace("Before winter", "Before spring"))
-    assert schema.ref_of(raw(copy["ref"])["made_from"]) == "View/winter" and "winter" not in h.view_file(rana, copy["view_id"])
+    assert schema.ref_of(raw(copy["ref"])["made_from"]) == "View/winter" and "View/winter" not in h.view_file(rana, copy["view_id"]) and "made_from" not in h.view_file(rana, copy["view_id"])
     h.delete_record(rana, "View/winter", "Done")
     assert "Before winter</a> <span class=\"muted\">(deleted)</span>" in space_page(app, manual, "rana", copy["view_id"])
 

@@ -120,7 +120,10 @@ def test_its_page_links_to_the_original_for_whoever_may_open_that_and_says_nothi
     for r in (pkg, letter):
         said = pages(h, r, "jo")
         for tab, page in said.items():
-            assert not [w for w in ("Copied from", "copied from", key, t["template"], "Proposal pack", "Template you", "you may not") if w in page], (r, tab)
+            no = [key, t["template"], "Proposal pack", "Template you", "you may not"]
+            if shut == "a limit" or r == pkg:   # (the letter's own original is a document, which the lists still let them open)
+                no += ["Copied from", "copied from"]
+            assert not [w for w in no if w in page], (r, tab)
         assert t["template"] not in handed(h, r, "jo") and inside not in handed(h, r, "jo")
     assert t["template"] in handed(h, pkg, "sam") and "made_from" in h.redact(NOVA, read(h, pkg))
 
@@ -130,7 +133,7 @@ def test_the_original_has_its_copies_under_linked_for_whoever_may_open_them(pack
     one, two = by_hand(h, t["template"]), use(h, t["template"], "For the harbour")[1]["package"]
     limit(h, two, SEE, ["sam", "rana"])
     row = lambda r: f"<span class='muted'>copy</span> <span class=\"key\">{h.key_of(r)}</span> <a href=\"/records/{r}\">"   # noqa: E731
-    seen = {who: pages(h, t["template"], who)["links"] for who in ("sam", "jo")}
+    seen = {who: pages(h, t["template"], who)["links"].partition("<main")[2] for who in ("sam", "jo")}   # (the tree beside it names spaces)
     assert row(one) in seen["sam"] and row(two) in seen["sam"]
     assert row(one) in seen["jo"] and h.key_of(two) not in seen["jo"] and "For the harbour" not in seen["jo"]
 
@@ -238,7 +241,7 @@ def test_a_record_keeps_what_it_was_copied_from_when_somebody_saves_who_is_not_t
     h, t = pack
     limit(h, t["template"], SEE, TEAM)
     pkg = by_hand(h, t["template"])
-    h.set_roles(M(h, "rana"), "jo", [AUTHORS])
+    h.set_roles(M(h, "rana"), "jo", [*M(h, "jo")["roles"], AUTHORS])
     shown = h.read_record(M(h, "jo"), pkg)
     assert "made_from" not in shown
     h.update_record(M(h, "jo"), pkg, {**{k: v for k, v in shown.items() if k not in ("meta", "id", "resourceType")}, "title": "For the harbour"})
@@ -270,10 +273,11 @@ def test_what_was_not_made_is_named_unless_fewer_may_see_it(pack, monkeypatch):
     assert sorted(read(h, pkg)["gaps"].splitlines()) == ["A document was not made: it is full", "The document Notes was not made: it is full"]
 
 
-def test_an_agent_that_is_not_told_of_the_original_still_marks_what_is_not_needed(pack):
-    h, t = pack
+def test_an_agent_that_is_not_told_of_the_original_still_marks_what_is_not_needed(org):
+    h, t = org, proposal_template(org)
+    h.update_record(M(h, "sam"), t["cover"], {"needed_when": "The client asks for one"})
+    release(h, t["template"])
     pkg = by_hand(h, t["template"])
     letter = next(ref(r) for path, r in tree_of(h, pkg).items() if path[-1] == "Cover letter")
-    h.update_record(NOVA, letter, {"needed_when": "The client asks for one"})
     shown = {k: v for k, v in read(h, letter).items() if k != "made_from"}
     assert dlib(h).left_blank.agent_refusal(h, letter, shown) == ""

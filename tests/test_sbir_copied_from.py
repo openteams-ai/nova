@@ -43,9 +43,10 @@ def test_a_submission_and_its_documents_link_to_what_they_were_made_from_and_hav
     assert tpl in shown["priya"] and tpl not in shown["chloe"]
     said = {}
     for who in ("priya", "chloe"):
-        code, _, body = App(h, dev=True).handle("GET", f"/records/{sub}?tab=more", {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")
+        code, _, body = App(h, dev=True).handle("GET", f"/records/{sub}?tab=screen-more", {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")
         assert code == 200
         said[who] = body.decode()
+    assert "<th>Copied from</th>" in said["priya"] and f"/records/{tpl}" in said["priya"]
     assert "Copied from" not in said["chloe"] and h.key_of(tpl) not in said["chloe"]
 
 
