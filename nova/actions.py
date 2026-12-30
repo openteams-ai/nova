@@ -9,6 +9,7 @@ and the organization's own as ``own.<id>`` (:func:`key_of`). A run keeps the ver
     {"id": "flag-overdue", "title": "Flag an overdue story", "record": "Story",
      "params": [{"name": "by", "type": "member", "required": true}],
      "reads": ["due", "priority"],
+     "asks": {"Subtask": ["title", "status"]},
      "writes": {"set": ["priority"], "create": ["Subtask"], "comment": true},
      "output": [{"name": "flagged", "type": "boolean"}],
      "code": "def run(input):\\n    return {\\"set\\": {}, \\"comment\\": None}\\n"}
@@ -16,6 +17,11 @@ and the organization's own as ``own.<id>`` (:func:`key_of`). A run keeps the ver
 Apart from Nova. The code runs in a process of its own (``nova/sandbox.py``: limits on time and memory), and is given its parameters and the
 declared fields of the step's record as data. It has no way to the database: it says what it wants, and Nova checks that and does it, in the
 transaction of the step, all of it or none, through the same writing, history and events as anything else.
+
+It may ask Nova while it runs. ``def run(input, nova)`` is given a small set of calls (``nova/asks.py``), of the types and fields its
+definition names in ``asks`` and its step in ``reads``. A call is a message on the pipe the process has already, answered on Nova's side: from
+somebody's click with what they may read, from the clock with what the step names. An action holds no connection, no key and no address, so
+sealing its process off further changes nothing in it.
 
 No power of its own. What it reads and writes is what its definition names, which is what its approver signed, and a value goes only where
 the people who read it may read (``class_flows``, ``Engine._own_writes_kept``). It never moves a record, signs, approves or decides.
@@ -68,6 +74,7 @@ class Action:
     summary: str = ""
     params: list[dict] = field(default_factory=list)
     reads: list[str] = field(default_factory=list)
+    asks: dict[str, list[str]] = field(default_factory=dict)   # what it may ask Nova for while it runs: record types, and which of their fields
     set: list[str] = field(default_factory=list)
     create: list[str] = field(default_factory=list)
     comment: bool = False
@@ -88,6 +95,11 @@ class Action:
         """What it may write, as the approver signs it."""
         return {"set": sorted(self.set), "create": sorted(self.create), "comment": self.comment}
 
+    def asks_in_words(self, hub) -> str:
+        """What it may ask for while it runs, for its approver."""
+        return "; ".join(f"{schema.mid_sentence(rt.plural)}: {', '.join(names) or 'only that they are there, and their state'}"
+                         for t, names in sorted(self.asks.items()) if (rt := hub.record_type(t)) is not None)
+
     def writes_in_words(self) -> str:
         said = []
         if self.set:
@@ -106,6 +118,25 @@ def _names(value, where: str, problems: list[str]) -> list[str]:
         problems.append(f"{where}: a list of names")
         return []
     return list(dict.fromkeys(value))
+
+
+def _asks(value, problems: list[str]) -> dict[str, list[str]]:
+    if value in (None, ""):
+        return {}
+    if not isinstance(value, dict) or not all(isinstance(names, list) and all(isinstance(n, str) and n for n in names) for names in value.values()):
+        problems.append('asks: the record types it asks for while it runs, each with the fields it reads: {"Task": ["title", "due"]}')
+        return {}
+    return {str(t): list(dict.fromkeys(names)) for t, names in value.items()}
+
+
+def takes_nova(code: str) -> bool:
+    """Whether the code's ``run`` is written to ask Nova for things while it runs: ``def run(input, nova):``."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, MemoryError, RecursionError, ValueError):
+        return False
+    run = next((n for n in reversed(tree.body) if isinstance(n, ast.FunctionDef) and n.name == "run"), None)
+    return run is not None and [a.arg for a in [*run.args.posonlyargs, *run.args.args]][1:2] == ["nova"]
 
 
 def too_long(source: str) -> None:
@@ -160,7 +191,7 @@ def parse(source: str) -> Action:
         code = ""
     a = Action(id=aid, title=str(doc.get("title", "")), record=str(doc.get("record") or ""),
                summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"],
-               reads=_names(doc.get("reads"), "reads", problems), set=_names(writes.get("set"), "writes.set", problems),
+               reads=_names(doc.get("reads"), "reads", problems), asks=_asks(doc.get("asks"), problems), set=_names(writes.get("set"), "writes.set", problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True,
                code=code, source=source)
     if len(a.code) > MAX_CODE:
@@ -169,6 +200,8 @@ def parse(source: str) -> Action:
         problems += check_code(a.code, "action")
         if any(protocols.read(a.code)):
             problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
+        if a.asks and not takes_nova(a.code):
+            problems.append("asks: it asks through the second thing `run` is given: write `def run(input, nova):`")
     if problems:
         raise DefinitionError(problems)
     return a
@@ -294,6 +327,35 @@ def undeclared_access(a: Action) -> list[str]:
     return problems
 
 
+CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field")}   # what a call is given, in its order
+
+
+def undeclared_asks(hub, a: Action) -> list[str]:
+    """What the code asks Nova for that ``asks`` does not name, said as :func:`undeclared_access` says it: a type written out in a call
+    (:data:`CALLED`), and a field written out in what it looks for or whose file it reads. ``nova/asks.py`` refuses the rest when it runs."""
+    problems = []
+    for n in ast.walk(ast.parse(a.code)):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and (takes := CALLED.get(ast.unparse(n.func)))):
+            continue
+        given = {**dict(zip(takes, n.args)), **{k.arg: k.value for k in n.keywords}}
+        t = (_const_key(given.get("ref")) or "").partition("/")[0] or _const_key(given.get("type"))
+        if t is None:
+            continue
+        named = next((x for x in a.asks if hub.is_a(t, x)), None)
+        if named is None:
+            problems.append(f"code: line {n.lineno}: it asks for {t}, which is not in asks (add it to asks)")
+            continue
+        if (name := _const_key(given.get("field"))) is not None and name not in a.asks[named]:
+            problems.append(f"code: line {n.lineno}: it asks for the file in {name} of {t}, which is not in asks (add it to asks)")
+        rt, by = hub.record_type(t), given.get("where")
+        for k in by.keys if isinstance(by, ast.Dict) else ():
+            name = _const_key(k)
+            f = rt.field(name) if rt is not None and name else None
+            if name is not None and name not in a.asks[named] and not (f and rt.lifecycle and f["path"] == rt.lifecycle.get("path")):
+                problems.append(f"code: line {k.lineno}: it looks through {t} by {name}, which is not in asks (add it to asks)")
+    return problems
+
+
 def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     """Parse an action and check it against this organization: its record type, the fields it reads and sets, the types
     it creates, a ``by`` parameter if it comments, and how data flows between access schemes. Raises DefinitionError
@@ -333,9 +395,24 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
             problems.append(f"writes.create: there is no record type {t!r}")
         elif ct.abstract:
             problems.append(f"writes.create: {ct.label} is a base type with no records of its own")
+    for t, wants in a.asks.items():
+        at = hub.record_type(t)
+        if at is None:
+            problems.append(f"asks: there is no record type {t!r}")
+            continue
+        if t in hub.types_not_automated():
+            problems.append(f"asks: no action reads definitions ({t})")
+        if at.abstract:
+            problems.append(f"asks: {at.label} is a base type with no records of its own; name the types under it")
+        kept = unsettable(at)
+        for name in wants:
+            if at.field(name) is None:
+                problems.append(f"asks: {at.label} has no field {name!r}")
+            elif name in kept and at.field(name)["type"] != "attachment":   # (a file: its words, ``nova.text``)
+                problems.append(f"asks: {name} of {schema.a_an(at.label)} is not offered to an action: {kept[name]}")
     if a.comment and not any(p["name"] == "by" and p["type"] == "member" for p in a.params):
         problems.append("writes.comment: a comment is written by someone: add a parameter named by of type member")
-    problems += undeclared_access(a)
+    problems += [*undeclared_access(a), *undeclared_asks(hub, a)]
     names = [p["name"] for p in a.params]
     problems += [f"params: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
     flows = class_flows(hub, a, rt)
@@ -358,11 +435,27 @@ def class_flows(hub, a: Action, rt=None) -> dict:
     rt = rt or hub.record_type(a.record)
     if rt is None:
         return {"refused": [], "listed": []}
-    refused, listed = _flows(rt, [(f"reads {n}", rt.field_class(f)) for n in a.reads if (f := rt.field(n))],
-                             _targets(hub, a, rt))
+    refused, listed = _flows(rt, [*((f"reads {n}", rt.field_class(f)) for n in a.reads if (f := rt.field(n))), *_asked(hub, a)], _targets(hub, a, rt))
     return {"refused": [f"reads/writes: it {said}: a value kept in scheme {source} goes only to {source}"
                         for said, source in refused],
             "listed": [f"it {said}" for said, _ in listed] + _out_of_scope(hub, a, rt)}
+
+
+def _asked(hub, a: Action) -> list[tuple[str, str, bool]]:
+    """What it asks for while it runs, for :func:`_flows`: each type, and those under it, by its own scheme, and each field by the one it is kept in
+    when that is another."""
+    out = []
+    for t, names in a.asks.items():
+        for at in filter(None, (hub.record_type_for_reading(x) for x in hub.family(t))):
+            said = f"asks for {schema.mid_sentence(at.plural)}"
+            out.append((said, at.scheme, False))
+            out += [(f"{said}: {n}", c, True) for n in names if (f := at.field(n)) and (c := at.field_class(f)) != at.scheme]
+    return list(dict.fromkeys(out))
+
+
+def asked_schemes(hub, a: Action) -> set[str]:
+    """The schemes of everything the action may be given when it asks."""
+    return {scheme for _, scheme, _ in _asked(hub, a)}
 
 
 def _out_of_scope(hub, a: Action, rt) -> list[str]:
@@ -407,15 +500,16 @@ def _targets(hub, a: Action, rt) -> dict:
     return targets
 
 
-def _flows(rt, sources: list[tuple[str, str]], targets: dict) -> tuple[list, list]:
-    """The flows from each source (``(what it is said as, its scheme)``) to each target: those refused and those listed for
-    the approver, each ``(in words, the source's scheme)``."""
+def _flows(rt, sources: list[tuple], targets: dict) -> tuple[list, list]:
+    """The flows from each source (``(what it is said as, its scheme)``, and whether that is another than its record's, where the record is not
+    the one the action works on) to each target: those refused and those listed for the approver, each ``(in words, the source's scheme)``."""
     refused, listed = [], []
-    for name, source in sources:
+    for name, source, *own in sources:
+        apart = own[0] if own else source != rt.scheme
         for what, (scheme, is_field, makes) in targets.items():
             # a record made from a value kept apart from its own record is read by all of its scheme, including people
             # who may not read the record the value is kept on: refused even in the value's own scheme
-            if scheme == source and not (makes and source != rt.scheme):
+            if scheme == source and not (makes and apart):
                 continue
             said = f"{name} (scheme {source}) and would {what} (scheme {scheme})"
             # into a field kept apart: a narrower audience than the record's
@@ -437,6 +531,10 @@ class ActionRefused(ValueError):
         self.details = dict(details or {})
 
 
+class KeptApart(ValueError):
+    """What an action would write may not go where it would: said in words that quote nothing it was given."""
+
+
 class OwnBlock:
     """An own action as the job queue sees a block: what it is called, its code and which version this run pinned."""
     runtime = "action"
@@ -447,21 +545,26 @@ class OwnBlock:
         self.limits: set[str] = set()  # the records whose limits on seeing held for it then
         self.given: list[str] = []  # the other records whose words its parameters may hold, and the limits that held for them then
         self.given_limits: set[str] = set()
+        self.asks = None  # what answers it while it runs (``asks.Asks``)
         self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
+
+
+NOT_SAID = "the action stopped, and why is not kept here: it was given what a record says that not everybody may read who reads this one"
 
 
 def details_of(block: OwnBlock, **more) -> dict:
     return {"action_version": block.version, "code_sha256": block.code_sha256, **more}
 
 
-def run_sandboxed(code: str, inputs: dict, *, runner: str = "local") -> dict:
-    """The one seam every own action's code goes through: ``{"output": what run() returned, "log": text}``. The only
+def run_sandboxed(code: str, inputs: dict, *, runner: str = "local", answer=None) -> dict:
+    """The one seam every own action's code goes through: ``{"output": what run() returned, "log": text}``. ``answer``: what it may ask while
+    it runs, for code that takes ``nova`` (``nova/asks.py``). The only
     runner is ``local`` (``nova/sandbox.py``, a fresh child process with limits, and the OS boundary where the host gives
     one); another runner, isolated further, stands behind the same call. Raises ``ActionRefused``."""
     if runner not in RUNNERS:
         raise ActionRefused(f"there is no runner {runner!r} for actions")
     try:
-        return sandbox.run_code(code, inputs)
+        return sandbox.run_code(code, inputs, **({"answer": answer} if answer is not None and takes_nova(code) else {}))
     except sandbox.SandboxError as exc:
         # the sandbox runs blocks too, and calls what it ran "the block": here it is an action
         raise ActionRefused(re.sub(r"^the block\b", "the action", str(exc)),
@@ -475,23 +578,31 @@ class OwnEngine:
     @staticmethod
     def run(block: OwnBlock, inputs: dict, meta: dict) -> dict:
         try:
-            return run_sandboxed(block.code, inputs)
+            return run_sandboxed(block.code, inputs, answer=block.asks)
         except ActionRefused as exc:
+            if block.asks is not None and not block.asks.kept():
+                raise ActionRefused(NOT_SAID, details_of(block)) from None
             raise ActionRefused(str(exc), {**details_of(block), **exc.details}) from None
 
 
 def sandbox_input(hub, a: Action, ref: str, rec: dict, params: dict, today: str, now: str) -> dict:
     """All the code is given, as data: its parameters, the declared fields of the run's record, and the day and time."""
     rt = hub.record_type(ref.split("/", 1)[0])
+    return {"params": params, "today": today, "now": now, "record": given_as(hub, rt, ref, rec, a.reads)}
+
+
+def given_as(hub, rt, ref: str, rec: dict, fields: list[str]) -> dict:
+    """A record as an action's code has it: its address and key, its type, the state it is in and these fields."""
     lc = (rt.lifecycle if rt else None) or {}
-    fields = {}
-    for name in a.reads:
-        f = rt.field(name) if rt else None
-        if f is not None:
-            fields[name] = schema.first(rec, f["path"])
-    return {"params": params, "today": today, "now": now,
-            "record": {"ref": ref, "type": ref.split("/", 1)[0], "state": schema.first(rec, lc["path"]) if lc else None,
-                       "fields": fields}}
+    return {"ref": ref, "key": hub.key_of(ref), "type": ref.partition("/")[0], "state": schema.first(rec, lc["path"]) if lc else None,
+            "fields": {name: _plain(f, schema.first(rec, f["path"])) for name in fields if rt is not None and (f := rt.field(name)) is not None}}
+
+
+def _plain(f: dict, value):
+    """A field's value as an action has it: a file by its name, kind and size, never by what names its bytes."""
+    if f["type"] == "attachment" and isinstance(value, dict):
+        return {k: value.get(k) for k in ("name", "contentType", "size")}
+    return value
 
 
 def check_writes(hub, a: Action, answer: dict) -> dict:

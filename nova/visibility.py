@@ -42,6 +42,7 @@ import re
 from . import acting
 from . import schema
 from .actions import PREFIX as OWN
+from .actions import asked_schemes, id_of
 from .actions import id_of
 from .notices import STEP as HIDDEN_STEP   # how a step is named to somebody it is kept from
 from .people import MEMBER_SCHEME
@@ -852,8 +853,8 @@ def own_action_classes(hub, run: dict, wf: Workflow | None, step: Step | None, v
     fields = [rt.field(n) for n in a.reads]
     given, unknown = param_reads(wf, step, rt, input_classes(hub, wf))
     if unknown or None in fields:
-        return {rt.scheme, *(f["data_class"] for f in rt.classed_fields)}
-    return {rt.scheme, *(rt.field_class(f) for f in fields), *(c for _, _, classes in given for c in classes)}
+        return {rt.scheme, *(f["data_class"] for f in rt.classed_fields), *asked_schemes(hub, a)}
+    return {rt.scheme, *(rt.field_class(f) for f in fields), *(c for _, _, classes in given for c in classes), *asked_schemes(hub, a)}
 
 
 def taken_classes(rt, protocol) -> dict[str, set[str]]:

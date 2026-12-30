@@ -4727,7 +4727,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return core_actions(self.hub.pack) | set(self.hub.pack.actions if self.hub.pack else {}) | self.hub.own_action_keys()
 
     def _action_catalog(self) -> list[dict]:
-        """Every action a step may name, for the editor: ``{id, title, source, params, open}``. ``source`` says where it comes
+        """Every action a step may name, for the editor: ``{id, title, source, params, open}``, and ``asks``, the record types it asks Nova for
+        while it runs, each with its words, which the step names in ``reads``. ``source`` says where it comes
         from (``core``, ``module``: a module's, a connector's or an overlay's, ``own``: one of the organization's own); ``params``
         are the declared parameters (field specs), ``None`` when it declares none (the editor keeps its JSON box);
         ``open``: it keeps any name it is given."""
@@ -4742,7 +4743,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 except NotFound:
                     continue
                 out.append({"id": aid, "title": a.title, "source": "own" if aid.startswith(actionsmod.PREFIX) else "module", "open": False,
-                            "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in a.params] or None})
+                            "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in a.params] or None,
+                            **({"asks": [[t, self.hub.records_words(t)] for t in a.asks]} if a.asks else {})})
                 continue
             specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
             out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid,

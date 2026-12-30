@@ -33,6 +33,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from . import actions as actionsmod
+from . import asks as asksmod
 from . import acting
 from . import blocks as blockmod
 from . import clock
@@ -3027,7 +3028,7 @@ class Engine:
             actor = self.automation_actor(run)
             try:
                 params = self._render(step.params, self._live_ctx(run))
-                block, engine, inputs, meta = self._block_call(run, step, params)
+                block, engine, inputs, meta = self._block_call(run, step, params, st.get("cause"))
             except Exception as exc:
                 with acting.caused_by(st.get("model")):
                     seq = self._step_failed(run, wf, step, actor, exc, st.get("cause"),
@@ -4197,7 +4198,7 @@ class Engine:
                    cause=None) -> tuple[dict, dict]:
         """Run a python or external block (or an own action): check its inputs, run it on its engine, check its
         outputs (an own action's writes are applied)."""
-        block, engine, inputs, meta = self._block_call(run, step, params)
+        block, engine, inputs, meta = self._block_call(run, step, params, cause)
         with acting.at_a_page(None):   # whoever's act there set it going
             return self._block_result(run, block, engine, engine.run(block, inputs, meta), step=step, actor=actor,
                                       cause=cause)
@@ -4212,7 +4213,7 @@ class Engine:
         a, row = self.hub.action(actionsmod.id_of(step.action), version)
         return actionsmod.OwnBlock(a, row["version"])
 
-    def _own_call(self, run: dict, step, params: dict) -> tuple:
+    def _own_call(self, run: dict, step, params: dict, cause=None) -> tuple:
         """What an own action is run with: its pinned version, its parameters (checked) and what the code is given. It
         works on the run's record, which must be of the action's type. Nothing is run."""
         hub = self.hub
@@ -4237,6 +4238,7 @@ class Engine:
         block.follows = hub.reach(None).follows(ref)
         block.limits, block.given = limits.holding(hub, ref), self._own_given(run, step, params)
         block.given_limits = limits.holding(hub, *block.given)
+        block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
@@ -4266,10 +4268,12 @@ class Engine:
         not hold for it."""
         hub, ref = self.hub, str(run["record"])
         if moves and limits.missing(hub, before, on=ref):
-            raise ValueError("the action would put the record it works on where a limit on who may see it no longer holds: only a person does that")
+            raise actionsmod.KeptApart("the action would put the record it works on where a limit on who may see it no longer holds: only a person does that")
+        if block.asks is not None and block.asks.apart:
+            raise actionsmod.KeptApart(f"the action was given a record {block.asks.apart}, and would write on the one it works on, which others may see")
         if limits.missing(hub, {*block.given_limits, *limits.holding(hub, *block.given)}, on=ref):
-            raise ValueError("the action was given what another record says, which is limited to some people, and would write on the record it works "
-                             "on, which others may see: give it nothing from there, or have it make a record that is kept under the same limits")
+            raise actionsmod.KeptApart("the action was given what another record says, which is limited to some people, and would write on the record it works "
+                                       "on, which others may see: give it nothing from there, or have it make a record that is kept under the same limits")
 
     def _own_scope_kept(self, run: dict, block, creates: list[dict]) -> None:
         """What an own action read where one permission specification holds stays under that one: its approver was shown who reads each
@@ -4278,15 +4282,18 @@ class Engine:
         while it ran too. The automation reaches every space and is on every list and every limit, so nothing else refuses this."""
         hub = self.hub
         reach = hub.reach(None)
+        for made in creates if block.asks is not None and block.asks.apart else ():
+            raise actionsmod.KeptApart(f"the action was given a record {block.asks.apart}, and would make "
+                                       f"{schema.a_an(hub.record_type(made['type']).label)}, which others may see")
         for made in creates if block.follows else ():
             if reach.follows({**made["data"], "resourceType": made["type"]}) != block.follows:
-                raise ValueError(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} where another permission "
+                raise actionsmod.KeptApart(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} where another permission "
                                  f"specification holds than for the record it works on. Have it make that where the same one holds, or ask a "
                                  f"policy owner to give both spaces the same permission specification")
         held = {*block.limits, *block.given_limits, *limits.holding(hub, str(run["record"]), *block.given)} if creates else ()
         for made in creates if held else ():
             if limits.missing(hub, held, rec={**made["data"], "resourceType": made["type"]}):
-                raise ValueError(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} that people could see who may not see what "
+                raise actionsmod.KeptApart(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} that people could see who may not see what "
                                  f"it read, which is limited to some people: what it makes must be kept under the same limits")
 
     def _own_result(self, run: dict, step, block, res: dict, actor: dict, cause) -> tuple[dict, dict]:
@@ -4294,7 +4301,8 @@ class Engine:
         then applied inside the step's savepoint as the automation: the record's fields, the records it makes, the
         comment. Returns the step's output and what the track keeps of the run."""
         a = block.action
-        log = str(res.get("log") or "")
+        told = block.asks is None or block.asks.kept()
+        log = str(res.get("log") or "") if told else ""
         try:
             writes = actionsmod.check_writes(self.hub, a, res.get("output"))
             as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
@@ -4318,7 +4326,7 @@ class Engine:
         except Exception as exc:  # noqa: BLE001 - a refusal of any kind keeps nothing and carries the run's details
             more = getattr(exc, "problems", None)
             said = f"{exc}: {'; '.join(more)}" if more and more != [str(exc)] else str(exc)
-            raise actionsmod.ActionRefused(said, actionsmod.details_of(block, log=log)) from None
+            raise actionsmod.ActionRefused(said if told or isinstance(exc, actionsmod.KeptApart) else actionsmod.NOT_SAID, actionsmod.details_of(block, log=log)) from None
         extra = {"action_version": block.version, "code_sha256": block.code_sha256, "runtime": "action",
                  "engine": actionsmod.OwnEngine.name,
                  "writes": {"set": sorted(writes["set"]), "create": [m["type"] for m in writes["create"]],
@@ -4327,11 +4335,11 @@ class Engine:
             extra["log"] = log
         return writes["output"], extra
 
-    def _block_call(self, run: dict, step, params: dict) -> tuple:
+    def _block_call(self, run: dict, step, params: dict, cause=None) -> tuple:
         """What a block is run with: the block, its engine, its inputs (checked) and what the engine is told of the
         call. Nothing is run."""
         if self._is_own(step):
-            return self._own_call(run, step, params)
+            return self._own_call(run, step, params, cause)
         block = self.block_of(run, step)
         inputs = self._block_inputs(block, step, params)
         return block, backend_for(block), inputs, {"run": run["id"], "step": step.id,

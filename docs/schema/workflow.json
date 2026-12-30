@@ -26,6 +26,12 @@
                 "params": {
                   "type": "object"
                 },
+                "reads": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "refuses": {},
                 "run_anyway": {},
                 "title": {},
@@ -144,6 +150,12 @@
               "on_fail": {},
               "params": {
                 "type": "object"
+              },
+              "reads": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "refuses": {},
               "run_anyway": {},

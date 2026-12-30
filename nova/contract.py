@@ -336,6 +336,9 @@ CORE_CONTRACT = "1.272"  # 1.1: a decimal field (exact text) and a table field (
 # 1.268: a module brings an action as a definition and its Python (#770): ``actions/<name>.json`` (an own action's document with no ``code``) and ``actions/<name>.py`` beside it, whose id begins with the module's
 #        (``tasks.tell-overdue``) and is what a step names. It runs as an organization's own does, in a process of its own, and once installed it is a record as those are, with ``Comes with`` the module: the organization may keep
 #        its own version. The table ``ACTIONS`` of a module's ``pack.py`` stays; an action is in one of the two. ``Hub.action_is_written`` says which a step's is, and ``Hub.own_action_keys`` names both kinds of record.
+# 1.269: an action may ask Nova while it runs (#770, ``nova/asks.py``): ``def run(input, nova):``, with ``nova.records.one(ref)``, ``nova.records.find(type, where, sort, limit)`` and ``nova.text(ref, field)``. Its definition says of what,
+#        ``asks`` (``{"Task": ["title", "due"]}``), and the automation that calls it names those types too, ``reads`` (``["Task"]``), or the workflow is refused. From somebody's click it is given what they may read, from the clock what the step names.
+#        What it was given is held to where its words may go as its record's are: nothing is written where others would read it. ``input["record"]`` has the record's ``key`` as well. ``run(input)`` stays as it was, and a block asks for nothing.
 # 1.271: a skill or a ready-made prompt of a module, a connector or an overlay may be a Markdown file (``skills/<id>.md``, ``prompts/<id>.md``, #770, ``nova/text_files.py``): a few settings, ``name: value``,
 #        between two lines of ---, and its text under them. It is read as the JSON it stands for, and JSON files are read as before. An upgrade proposes the text of a definition that the
 #        organization changed only when the version changed that text.

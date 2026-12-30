@@ -3,6 +3,16 @@
   "$id": "action.json",
   "type": "object",
   "properties": {
+    "asks": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "title": "What it may ask Nova for while it runs: record types, each with the fields it reads"
+    },
     "code": {
       "anyOf": [
         {

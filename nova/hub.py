@@ -4472,7 +4472,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 a = actionsmod.check_definition(self, src, brought=True)
             except wfmod.DefinitionError as exc:
                 raise problems_of("action", aid, exc) from None
-            put("action", aid, src, a.title, {"code_sha256": a.code_sha256, "writes": a.declared_writes()})
+            put("action", aid, src, a.title, {"code_sha256": a.code_sha256, "writes": a.declared_writes(), **({"asks": a.asks} if a.asks else {})})
         walked, read = [], {}  # the record types this part's workflows are about; the workflows
         for wid, src in p.workflow_sources.items():
             try:
@@ -13347,9 +13347,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if kind == "action":
             flows = actionsmod.class_flows(self, d)["listed"]
             return (f"{name}, including its Python code (sha256 {d.code_sha256}) and the writes it declares: {d.writes_in_words()}"
+                    + (f"; and what it may ask Nova for while it runs: {d.asks_in_words(self)}" if d.asks else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
-                    {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows})
+                    {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {})})
         unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []
         return meaning or f"{name}{whole}", {"unread": unread} if unread else {}
 
@@ -13778,6 +13779,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 a = self.action(actionsmod.id_of(s.action))[0]
             except NotFound:
                 continue  # said by the pack's check: there is no such action in force
+            problems += [f"{where}: reads: there is no record type {t!r}" for t in s.reads if self.record_type(t) is None]
+            problems += [f"{where}: {s.action} asks for {self.records_words(t)} while it runs: name {t} in the step's reads"
+                         for t in a.asks if not any(self.is_a(t, named) for named in s.reads)]
             if wf.record and not self.is_a(wf.record, a.record):
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about {wf.record}")
             elif not wf.record:
@@ -14142,6 +14146,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append("This version changes Python code. It will run on this organization's data in the sandbox: read every line.")
         if old is not None and old.declared_writes() != new.declared_writes():
             notes.append(f"What it writes changes. Until now: {old.writes_in_words()}.")
+        if old is not None and old.asks != new.asks:
+            notes.append(f"What it may ask Nova for while it runs changes. Until now: {old.asks_in_words(self) or 'nothing'}.")
         if users := [w["workflow"].title for w in self.workflows() if any(s.action == new.key for s in w["workflow"].steps)]:
             notes.append(f"New runs of these workflows will use it: {', '.join(users)}.")
         return notes

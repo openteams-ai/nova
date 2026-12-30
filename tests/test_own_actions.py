@@ -379,8 +379,8 @@ def test_a_failed_step_keeps_the_traceback_and_the_log(hub):
 def test_the_child_sees_none_of_nova_environment(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "must-not-reach-the-child")
     monkeypatch.setenv("NOVA_ANCHORS", "mongodb://user:pw@host/db")
-    spy = ("import sys, json, os\nreq = json.loads(sys.stdin.read())\n"
-           "print(json.dumps({'ok': True, 'output': {'env': dict(os.environ)}, 'log': ''}))\n")
+    spy = ("import json, os\nsaid = json.dumps({'ok': True, 'output': {'env': dict(os.environ)}, 'log': ''})\n"
+           "print(len(said), said, sep='\\n', end='')\n")
     monkeypatch.setattr(sandbox, "_CHILD", spy)
     got = sandbox.run_code("def run(input):\n    return {}\n", {})
     assert set(got["output"]["env"]) <= {"LC_CTYPE"}   # what Python itself adds; nothing of Nova's, nothing set here

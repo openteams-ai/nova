@@ -26,7 +26,9 @@ e = html.escape
 
 WRITE_WORDS = actionsmod.WRITE_WORDS  # the keys an action's code returns
 INPUT_KEYS = ("params", "record", "today", "now")  # what ``actions.sandbox_input`` gives the code
-RECORD_KEYS = ("ref", "type", "state", "fields")
+RECORD_KEYS = ("ref", "key", "type", "state", "fields")
+ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.records.find": "those that match, as in find(\"Task\", {\"status\": \"open\"})",
+             "nova.text": "the words of the file in a field of a record, or None"}
 LINE = re.compile(r"\bline (\d+)\b")
 AID = r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?"   # an id in an address: the organization's own, or a module's
 
@@ -62,6 +64,7 @@ def words(rt, fields: list[str], params: list[str]) -> list[dict]:
     out += [{"label": k, "type": "property", "detail": f"input[\"{k}\"]"} for k in INPUT_KEYS]
     out += [{"label": k, "type": "property", "detail": f"input[\"record\"][\"{k}\"]"} for k in RECORD_KEYS]
     out += [{"label": p, "type": "property", "detail": "a parameter, in input[\"params\"]"} for p in params]
+    out += [{"label": k, "type": "function", "detail": f"with run(input, nova): {about}"} for k, about in ASK_WORDS.items()]
     out += [{"label": f, "type": "property", "detail": f"a field of {rt.label}"} for f in fields]
     out += [{"label": k, "type": "keyword", "detail": "a write the action returns"} for k in WRITE_WORDS]
     return out
@@ -155,9 +158,9 @@ class ActionPages:
         """The action's text (JSON) from the editor's fields. The version the editor opened (``base``) is where it starts:
         what the form has no field for (a ``remark``) is kept."""
         problems, lists = [], {}
-        for key, what in (("params", "parameters"), ("output", "outputs")):
+        for key, what in (("params", "parameters"), ("output", "outputs"), ("asks", "records it asks for")):
             try:
-                lists[key] = json.loads(f.get(key) or "[]")
+                lists[key] = json.loads(f.get(key) or ("{}" if key == "asks" else "[]"))
             except (ValueError, TypeError, RecursionError):
                 problems.append(f"{key}: the {what} are not valid JSON")
         if problems:
@@ -170,6 +173,8 @@ class ActionPages:
                     "writes": {**writes, "set": self._name_list(f.get("set")), "create": self._name_list(f.get("create")),
                                "comment": f.get("comment") in (True, "on", "true", "1")},
                     "code": str(f.get("code", "")).replace("\r\n", "\n")})
+        if "asks" in doc or lists["asks"]:
+            doc["asks"] = lists["asks"]
         try:
             return json.dumps(doc, indent=2)
         except RecursionError:
@@ -238,7 +243,7 @@ class ActionPages:
         def names(x) -> str:
             return ", ".join(map(str, x)) if isinstance(x, list) else str(x or "")
         return {**{k: str(doc.get(k) or "") for k in ("id", "title", "record", "summary", "code")}, "base": version,
-                **{k: json.dumps(doc.get(k) or []) for k in ("params", "output")}, "reads": names(doc.get("reads")),
+                **{k: json.dumps(doc.get(k) or []) for k in ("params", "output")}, "asks": json.dumps(doc.get("asks") or {}), "reads": names(doc.get("reads")),
                 "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment"))}
 
     @staticmethod
@@ -247,7 +252,7 @@ class ActionPages:
         a, doc = actionsmod.parse(row["source"]), remarks.raw(row["source"])
         return {"id": a.id, "base": row["version"], "title": a.title, "record": a.record, "summary": a.summary,
                 "params": json.dumps(doc.get("params") or []), "output": json.dumps(doc.get("output") or []),
-                "reads": ", ".join(a.reads), "set": ", ".join(a.set), "create": ", ".join(a.create),
+                "asks": json.dumps(doc.get("asks") or {}), "reads": ", ".join(a.reads), "set": ", ".join(a.set), "create": ", ".join(a.create),
                 "comment": a.comment, "code": a.code}
 
     def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
@@ -278,6 +283,8 @@ class ActionPages:
                 f'{e(v.get("params", "[]"))}</textarea></label>'
                 f'<label>Outputs (JSON): what it returns as <code>output</code>, for later steps'
                 f'<textarea name="output" rows="3" class="code" spellcheck="false">{e(v.get("output", "[]"))}</textarea></label>'
+                f'<label>Records it may ask Nova for while it runs (JSON): each type, with the fields it reads, as in <code>{{"Task": ["title", "due"]}}</code>. '
+                f'The code asks through <code>run(input, nova)</code><textarea name="asks" rows="2" class="code" spellcheck="false">{e(v.get("asks") or "{}")}</textarea></label>'
                 f'<label for="ac-code">Code (Python)</label>'
                 f'<textarea name="code" id="ac-code" rows="22" class="code" spellcheck="false" data-record="{e(v["record"])}">'
                 f'{e(v["code"])}</textarea>'
@@ -316,8 +323,10 @@ class ActionPages:
         listed = ("<h3>Data it may move to other readers</h3><ul>" + "".join(f"<li>{e(x)}</li>" for x in flows["listed"])
                   + "</ul>") if flows["listed"] else ("<p class='muted'>It moves no data to other readers.</p>")
         refused = "".join(f"<div class='error'>{e(x)}</div>" for x in flows["refused"])
+        asks = f"<p>While it runs it may ask Nova for {e(a.asks_in_words(self.hub))}. It is given what whoever set it going may read, and nothing the step that calls it does not name.</p>" if a.asks else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
+                f'{asks}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
                 f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>'

@@ -40,12 +40,14 @@ import ast
 import builtins
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 
 from . import decimals, protocols
@@ -69,8 +71,10 @@ VALUE_KINDS = ("int", "str", "float", "bool", "bytes", "bytearray", "list", "tup
 TIMEOUT = 5.0         # seconds of wall-clock time
 CPU_SECONDS = 2
 MEMORY = 512 * 2**20  # bytes of address space
-MAX_IO = 2**20        # bytes in and out
+MAX_IO = 2**20        # bytes of one message: what the code is given, each thing it asks, each answer, what it gives back
+ANSWERING = 30.0      # seconds Nova spends, all in all, on what one run asks; they are not counted in TIMEOUT
 NOBODY = 65534
+_ticks = time.monotonic   # the clock a run is timed by
 
 
 class SandboxError(Exception):
@@ -80,6 +84,10 @@ class SandboxError(Exception):
     def __init__(self, message: str, log: str = "", traceback: str = ""):
         super().__init__(message)
         self.log, self.traceback = log, traceback
+
+
+class Refused(Exception):
+    """What the code asked is refused. The message is the words the code, and whoever reads why it stopped, is told."""
 
 
 def _module(name: str):
@@ -293,7 +301,33 @@ def main():
         if isinstance(o, decimal.Decimal) and o.is_finite():
             return {"$decimal": format(o, "f")}
         return str(o)
-    req = json.loads(sys.stdin.read(), object_hook=exact_in)
+    read, write, exit_, dumps, loads = os.read, os.write, os._exit, json.dumps, json.loads
+    def receive():                                 # a message: its length in digits, a new line, its text
+        size = b""
+        while not size.endswith(b"\n"):
+            one = read(0, 1)
+            if not one:
+                raise EOFError("Nova is not there")
+            size += one
+        left, parts = int(size), []
+        while left:
+            part = read(0, left)
+            if not part:
+                raise EOFError("Nova is not there")
+            parts.append(part)
+            left -= len(part)
+        return loads(b"".join(parts), object_hook=exact_in)
+    def send(data):
+        data = b"%%d\n%%b" %% (len(data), data)
+        while data:
+            data = data[write(1, data):]
+    def ask(what, **given):                        # what an action asks of Nova while it runs: answered, or refused in words
+        send(dumps({"ask": what, "given": given}, default=exact_out).encode())
+        got = receive()
+        if "refused" in got:
+            raise Plain(got["refused"])
+        return got["answer"]
+    req = receive()
     for m in %(allowed)r:
         __import__(m)
     for m in ("_strptime", "heapq", "copy", "weakref", "unicodedata", "warnings", "_statistics", "locale"):
@@ -310,7 +344,6 @@ def main():
             zones.append(zoneinfo.ZoneInfo(key))
         except Exception:
             pass
-    write, exit_, dumps = os.write, os._exit, json.dumps
     lent = {}                                      # what code that writes a protocol uses without importing it
     try:
         if req.get("lent"):
@@ -332,6 +365,14 @@ def main():
         if req.get("record") is not None:
             args = [given(req["record"])] + ([] if req["alone"] else args)
             args = args if req["first"] else args[::-1]
+        if req.get("asks"):
+            def one(ref):
+                return ask("records.one", ref=ref)
+            def find(type, where=None, sort=None, limit=50):
+                return ask("records.find", type=type, where=where, sort=sort, limit=limit)
+            def text(ref, field):
+                return ask("text", ref=ref, field=field)
+            args.append(types.SimpleNamespace(records=types.SimpleNamespace(one=one, find=find), text=text))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)
@@ -366,9 +407,7 @@ def main():
             text = dumps(payload, default=exact_out)
         except (TypeError, ValueError) as exc:
             text = dumps({"ok": False, "error": "the output is not JSON: %%s" %% exc, "log": payload["log"]})
-        data = text.encode()
-        while data:
-            data = data[write(1, data):]
+        send(text.encode())
     finally:
         exit_(0)
 
@@ -442,44 +481,96 @@ class _TooMuch(Exception):
     """The child wrote more than MAX_IO bytes."""
 
 
-def _run_bounded(cmd: list[str], request: str, timeout: float, cwd: str) -> types.SimpleNamespace:
-    """Run the child, reading at most MAX_IO bytes of its output (and of its error stream): past that it is killed, so
-    code that floods its pipes cannot fill this process's memory. Raises ``subprocess.TimeoutExpired`` or ``_TooMuch``."""
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env={},
-                            close_fds=True, **_as_nobody())
-    got: dict[str, bytes] = {}
+def _heard(pipe, heard: queue.Queue) -> None:
+    """The child's messages, each as it comes, then None: it ended. ``_TooMuch``: one is longer than MAX_IO, or what it writes is no
+    message at all, so code that floods its pipe cannot fill this process's memory."""
+    while size := pipe.readline(20).strip():
+        if not size.isdigit() or int(size) > MAX_IO:
+            heard.put(_TooMuch())
+            break
+        text = pipe.read(int(size))
+        if len(text) < int(size):
+            break
+        heard.put(text)
+    heard.put(None)
 
-    def drain(name, pipe):
-        got[name] = pipe.read(MAX_IO + 1)
-        if len(got[name]) > MAX_IO:
-            proc.kill()
+
+def _said(pipe, saying: queue.Queue) -> None:
+    """Send the child what is in ``saying``, until None. Apart from the thread that listens: a child that does not read is stopped by the clock."""
+    try:
+        while (text := saying.get()) is not None:
+            pipe.write(b"%d\n%b" % (len(text), text))
+            pipe.flush()
         pipe.close()
-    feed = threading.Thread(target=lambda: _feed(proc, request.encode()), daemon=True)
-    readers = [threading.Thread(target=drain, args=(n, p), daemon=True)
-               for n, p in (("out", proc.stdout), ("err", proc.stderr))]
-    for t in (feed, *readers):
-        t.start()
-    try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        raise
-    finally:
-        for t in (feed, *readers):
-            t.join(5)
-    if any(len(v) > MAX_IO for v in got.values()):
-        raise _TooMuch()
-    return types.SimpleNamespace(returncode=proc.returncode, stdout=got.get("out", b"").decode(errors="replace"),
-                                 stderr=got.get("err", b"").decode(errors="replace"))
-
-
-def _feed(proc, data: bytes) -> None:
-    try:
-        proc.stdin.write(data)
-        proc.stdin.close()
     except OSError:  # the child stopped before reading it all
         pass
+
+
+def _answered(answer, message: dict) -> bytes:
+    """What Nova says to something the code asked, as the child reads it: ``{"answer": ...}``, or ``{"refused": words}``."""
+    try:
+        said = {"answer": decimals.tag(answer(str(message["ask"]), decimals.untag(message.get("given") or {})))}
+    except Refused as exc:
+        said = {"refused": str(exc)}
+    text = json.dumps(said, default=str, ensure_ascii=False).encode(errors="surrogatepass")
+    if len(text) > MAX_IO:
+        text = json.dumps({"refused": "what it asked for is too much to be given at once: ask for less"}).encode()
+    return text
+
+
+def _converse(cmd: list[str], request: bytes, timeout: float, cwd: str, answer) -> types.SimpleNamespace:
+    """Run the child: give it the request, answer what it asks (``answer``, in this thread: it may be in a transaction), and return its last
+    message (None: it ended with none), how it ended and what it said on its error stream. Raises ``subprocess.TimeoutExpired``, ``_TooMuch``,
+    or whatever ``answer`` raises that is not ``Refused``: the child is stopped then."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env={},
+                            close_fds=True, **_as_nobody())
+    heard, saying, err = queue.Queue(), queue.Queue(), []
+
+    def complaints():
+        err.append(proc.stderr.read(MAX_IO))
+        while proc.stderr.read(MAX_IO):
+            pass
+    threads = [threading.Thread(target=_heard, args=(proc.stdout, heard), daemon=True),
+               threading.Thread(target=_said, args=(proc.stdin, saying), daemon=True),
+               threading.Thread(target=complaints, daemon=True)]
+    for t in threads:
+        t.start()
+    saying.put(request)
+    left, answering, last = timeout, ANSWERING, None
+    try:
+        while True:
+            began = _ticks()
+            try:
+                text = heard.get(timeout=max(left, 0.001))
+            except queue.Empty:
+                raise subprocess.TimeoutExpired(cmd, timeout) from None
+            left -= _ticks() - began
+            if isinstance(text, _TooMuch):
+                raise text
+            if text is None:
+                break
+            try:
+                last = json.loads(text)
+            except ValueError:
+                last = None
+            if answer is None or not isinstance(last, dict) or "ask" not in last:
+                break
+            if answering <= 0:
+                raise SandboxError(f"the block asked for more than Nova answers in {ANSWERING:g} seconds, and was stopped")
+            began, last = _ticks(), None
+            saying.put(_answered(answer, json.loads(text)))
+            answering -= _ticks() - began
+        saying.put(None)
+        proc.wait(timeout=max(left, 0.001))
+    finally:
+        saying.put(None)
+        proc.kill()
+        proc.wait()
+        for t in threads:
+            t.join(5)
+        for pipe in (proc.stdout, proc.stderr):
+            pipe.close()
+    return types.SimpleNamespace(returncode=proc.returncode, last=last, stderr=b"".join(err).decode(errors="replace"))
 
 
 def _traceback(code: str, found) -> str:
@@ -513,15 +604,16 @@ def _record(code: str, record: dict | None) -> dict:
             "alone": protocol.alone}
 
 
-def run_code(code: str, inputs: dict, *, record: dict | None = None, timeout: float = TIMEOUT) -> dict:
+def run_code(code: str, inputs: dict, *, record: dict | None = None, timeout: float = TIMEOUT, answer=None) -> dict:
     """Run ``run(inputs)`` in a sandboxed interpreter, or ``run(record, inputs)`` when the code's ``run`` takes a record by a
-    protocol (``record``: the values of the fields it names). Returns ``{"output": dict, "log": str}`` or raises
-    SandboxError."""
+    protocol (``record``: the values of the fields it names). ``answer``: ``run(inputs, nova)``, whose ``nova`` asks this process while it
+    runs: ``answer(what, given)`` is called here, in this thread, and what it returns is given to the code (``Refused``: its words are).
+    Returns ``{"output": dict, "log": str}`` or raises SandboxError."""
     problems = check_code(code)
     if problems:
         raise SandboxError("; ".join(problems))
     request = json.dumps({"code": code, "input": decimals.tag(inputs), "zones": _zones(code, inputs),
-                          "lent": protocols.provided(code), **_record(code, record)}, default=str)
+                          "lent": protocols.provided(code), "asks": answer is not None, **_record(code, record)}, default=str).encode()
     if len(request) > MAX_IO:
         raise SandboxError("the block's input is too large")
     child = _CHILD % {"cpu": CPU_SECONDS, "mem": MEMORY, "allowed": ALLOWED_IMPORTS}
@@ -529,22 +621,18 @@ def run_code(code: str, inputs: dict, *, record: dict | None = None, timeout: fl
     with tempfile.TemporaryDirectory(prefix="nova-block-") as tmp:
         os.chmod(tmp, 0o555)
         try:
-            proc = _run_bounded([*boundary["prefix"], sys.executable, "-I", "-S", "-B", "-c", child], request,
-                                timeout, tmp)
+            proc = _converse([*boundary["prefix"], sys.executable, "-I", "-S", "-B", "-c", child], request, timeout, tmp, answer)
         except subprocess.TimeoutExpired:
             raise SandboxError(f"the block ran longer than {timeout:g} seconds and was stopped") from None
         except _TooMuch:
             raise SandboxError("the block's output is too large") from None
         finally:
             os.chmod(tmp, 0o700)
-    try:
-        payload = json.loads(proc.stdout)
-        if not isinstance(payload, dict):
-            raise ValueError
-    except ValueError:
+    payload = proc.last
+    if not isinstance(payload, dict):
         why = "it used more than its CPU or memory allowance" if proc.returncode and proc.returncode < 0 else \
             (proc.stderr.strip().splitlines() or ["no output"])[-1][:300]
-        raise SandboxError(f"the block stopped without an answer: {why}") from None
+        raise SandboxError(f"the block stopped without an answer: {why}")
     if not payload.get("ok"):
         raise SandboxError(str(payload.get("error") or "the block failed"), str(payload.get("log", "")),
                            _traceback(code, payload.get("traceback")))
