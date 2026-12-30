@@ -8,6 +8,7 @@ import re
 import types
 from datetime import datetime
 
+import defs
 from conftest import prepared
 from test_dms_templates import document_xml, fake  # noqa: F401 - fake: a Collabora that reads and fills
 from test_sbir import NOON, MODULE, batches, firm, history_comments  # noqa: F401  (the fixture and helpers shared with the batch tests)
@@ -21,8 +22,7 @@ from nova.fields import ONCE
 
 # ----------------------------------------------------------------------------------------------------------- the skill
 def _instructions() -> str:
-    skill = json.loads((MODULE / "skills" / "sbir-fill.json").read_text())
-    return " ".join(skill["instructions"])
+    return defs.load(MODULE / "skills" / "sbir-fill")["instructions"].replace("\n", " ")
 
 
 def test_the_fill_skill_says_missing_data_is_no_reason_to_escalate_and_a_field_carries_its_guidance():
@@ -60,7 +60,7 @@ def test_the_fill_skill_keeps_no_kind_of_field_from_an_answer_the_documents_give
     assert "gaps is only for what concerns the chunk as a whole" in text
     assert not [p for p in ("name it in gaps", "name the missing fact in gaps", "facts listed in gaps", "In gaps, say what you could not")
                 if p in text]
-    out = {o["name"]: o for o in json.loads((MODULE / "skills" / "sbir-fill.json").read_text())["output"]}
+    out = {o["name"]: o for o in defs.load(MODULE / "skills" / "sbir-fill")["output"]}
     assert out["notes"]["type"] == "list" and not out["notes"].get("required")
 
 

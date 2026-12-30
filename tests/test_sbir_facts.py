@@ -4,6 +4,7 @@ and the rows left out for room. The organization is the one ``test_sbir`` builds
 ``test_sbir_rw_fill``: every value is made up and nothing here calls a model."""
 import json
 
+import defs
 from conftest import M, item_for
 from dmstree import decide as dms_decide, doc, release
 from nova.agents.runner import CONTEXT_CHARS, fit_context, run_all_local
@@ -148,7 +149,7 @@ def test_the_facts_it_holds_are_named_whole_where_the_analyst_searches_with_its_
     got = fit_context(whole, CONTEXT_CHARS)["provider:sbir-facts"]
     assert "(cut: the first" in got["profile"] and "Fact 29" not in got["profile"]              # what is left of the tab says nothing of its end
     assert got["names"] == [f"Fact {n}" for n in range(30)] + ["Insurance", "Export licence", "Facility clearance"]
-    text = " ".join(json.loads((MODULE / "skills" / "sbir-fill.json").read_text())["instructions"])
+    text = defs.load(MODULE / "skills" / "sbir-fill")["instructions"].replace("\n", " ")
     assert "names lists them, also where their texts are cut" in text
 
 
@@ -172,8 +173,8 @@ def test_a_row_left_out_for_room_is_named_and_one_that_is_withheld_is_not(firm, 
 def test_the_agent_that_improves_a_submission_rests_no_change_on_a_row_to_check_against_the_paper():
     """It is given the same facts and has no note to flag a row with. Undo: take the sentence out of its skill."""
     step = next(w for s in json.loads((MODULE / "workflows" / f"{WF}.json").read_text())["state"] for w in s.get("work") or [] if w["id"] == "improve")
-    skill = json.loads((MODULE / "skills" / "sbir-improve.json").read_text())
-    text = " ".join(skill["instructions"])
+    skill = defs.load(MODULE / "skills" / "sbir-improve")
+    text = skill["instructions"].replace("\n", " ")
     assert "provider:sbir-facts" in step["context"] and "notes" not in {o["name"] for o in skill["output"]}
     assert "follow the rules and the note given with them. Rest no change on a row marked VERIFY PAPER" in text
     assert FACTS_TITLE not in text

@@ -101,7 +101,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"]
     assert pack.internet["agents"] == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"]
     assert pack.internet["search"]["provider"] == "searxng" and "url" not in pack.internet["search"]   # where it answers is the server's to say
-    assert sorted(f.name for f in (ROOT / "modules" / "sbir" / "skills").iterdir()) == ["sbir-dossier.json", "sbir-fill.json", "sbir-improve.json", "sbir-research.json", "sbir-review.json", "sbir-reviewer.json", "sbir-solicitation.json", "sbir-template.json"]
+    assert sorted(f.name for f in (ROOT / "modules" / "sbir" / "skills").iterdir()) == ["sbir-dossier.md", "sbir-fill.md", "sbir-improve.md", "sbir-research.md", "sbir-review.md", "sbir-reviewer.md", "sbir-solicitation.md", "sbir-template.md"]
 
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():

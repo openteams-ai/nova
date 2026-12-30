@@ -6,7 +6,7 @@ is their approval: there is no second one for each. Of what the new version ship
 
 * a definition the organization never had, and one whose text the version changed, come into force;
 * one the organization changed or retired itself, or whose earlier change it declined, stays as it is, and the version's text
-  is proposed, for a policy owner to compare and approve as any change;
+  is proposed, when it is not the one they changed, for a policy owner to compare and approve as any change;
 * a changed one that only fits with such a proposed text waits with it, proposed too, and the upgrade says why (``_fit_beside``):
   what an organization changed for itself never stands in the way of an upgrade.
 
@@ -255,7 +255,8 @@ class UpgradesMixin:
                       comes_back: bool = False) -> str:
         """What an upgrade does with a definition the new version ships as ``src``: ``new`` and ``changed`` come into force with
         it, and so does ``remarked`` (only its remarks or its layout differ); ``kept`` is the organization's own and stays, the
-        new text is proposed (``pending``: it is already); ``same``. ``shipped``: the text the part put into force last.
+        new text is proposed (``pending``: it is already); ``same``, also for the organization's own when the part's text is to the letter
+        the one it put into force last, which they changed. ``shipped``: the text the part put into force last.
         ``extends``: ``mid`` only adds to a definition of the organization's, whose own text ``src`` has as it is now. One that is
         retired stays so, unless it ``comes_back``: a module's, which an earlier version of it retired or which has changed since."""
         table, col = self.KINDS[kind]
@@ -273,7 +274,7 @@ class UpgradesMixin:
         if remarks.same_meaning(active["source"], src):
             return "remarked"
         if not extends and self._own_here(kind, did, active, shipped, mid):
-            return "pending" if waits else "kept"
+            return "pending" if waits else "same" if shipped in as_it_was else "kept"
         return "changed"
 
     def _retired_by_people(self, kind: str, did: str) -> bool:

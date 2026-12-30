@@ -189,7 +189,7 @@ def _read_once() -> None:
     real = workflows.parse
     workflows.parse = lambda source, catalog=None: pickle.loads(flow(source)) if catalog is None else real(source, catalog)
     as_json = functools.lru_cache(5000)(lambda path, text, read=remarks.read: read(path))
-    remarks.read = lambda path, read=remarks.read: as_json(path, path.read_bytes()) if path.suffix == ".json" else read(path)
+    remarks.read = lambda path, read=remarks.read: as_json(path, path.read_bytes()) if path.suffix in (".json", ".md") else read(path)
 
 
 class _RealClient(pymongo.MongoClient):

@@ -7,6 +7,7 @@ from datetime import timedelta
 
 import pytest
 
+import defs
 from conftest import item_for
 from dmslib import filecomments
 from nova import internet, mcp_client, public_data, web_access
@@ -82,7 +83,7 @@ def test_with_the_server_s_web_off_the_analyst_reviews_as_before(team, monkeypat
 
 def test_its_skills_say_what_the_web_is_for_and_what_never_goes_into_a_search():
     for sid in ("sbir-review", "sbir-fill"):
-        text = " ".join(json.loads((MODULE / "skills" / f"{sid}.json").read_text())["instructions"])
+        text = defs.load(MODULE / "skills" / sid)["instructions"].replace("\n", " ")
         assert "you have no web search" not in text
         for words in ("public words alone", "never the company's name, a person, a customer, a price or a rate", "words copied from a company document",
                       "evidence of what the company has done" if sid.endswith("fill") else "the only evidence of what the company has done",

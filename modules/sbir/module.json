@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.254",
+    "requires_core": "1.271",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "34",
+    "version": "35",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -123,6 +123,7 @@
       }
     },
     "changes": [
+      "35: its eight skills are Markdown files (#770), with the words they had: an agent is told what it was told before, and the upgrade counts none of them as changed. No stored data changes. Needs core 1.271.",
       "34: the lead and whoever keeps a batch stand in the documents by their name also since a person's record is of the type Person (#753). No stored data changes.",
       "33: the words a topic must name, the programs and the most topics a batch holds are set on SBIR work, under Settings, as the lead and the space are (#753). What an overlay's file says of them is what holds until the organization approves another value there, and the page says which of the two it is. While no agency is chosen, the form that starts a batch says that it takes topics of every agency. No stored data changes. Needs core 1.254.",
       "32: the module says what its agents' steps read outside: a web search, and Nova's own server of public awards and papers (#753). Installing or upgrading it approves neither: both stand on Settings, Where data goes, until the organization approves them. An organization whose overlay names them keeps what it has, and nothing it stored changes. Needs core 1.252.",

@@ -2,10 +2,10 @@
 further item as a line of ``rows``, and the write that follows its step adds them, with the fields, as plain rows of the draft. Which
 table is a list, and what a new row is, is document control's (``tests/test_dms_word_rows.py``). The template, the topics and the
 company are invented; the model is the stand-in."""
-import json
 
 import pytest
 
+import defs
 from nova.fields import ONCE
 from test_dms_templates import document_xml, dotx, para, sdt
 from test_dms_word_rows import field, row, table, words
@@ -192,8 +192,8 @@ def test_rows_of_reads_a_table_and_a_cell_for_each_bar_and_takes_the_citations_o
 
 def test_the_skill_asks_for_a_row_for_each_item_and_no_padding_and_the_write_s_words_say_rows_are_added(firm):  # noqa: F811
     """Undo: take the paragraph out of the skill, or the rows out of ``UNREAD``, and this fails."""
-    skill = json.loads((MODULE / "skills" / "sbir-fill.json").read_text())
-    text = " ".join(skill["instructions"])
+    skill = defs.load(MODULE / "skills" / "sbir-fill")
+    text = skill["instructions"].replace("\n", " ")
     for say in ("has one row for each item the sources support, however many rows the template drew", "Never put a list in one cell. Never pad:"):
         assert say in text
     assert [o["name"] for o in skill["output"]] == ["fields", "rows", "notes", "gaps", "figures", "left_blank"]

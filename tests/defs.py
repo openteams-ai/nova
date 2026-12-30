@@ -5,22 +5,28 @@ A test that changes a module's or an overlay's definition does it here, not by r
     defs.edit(copy / "pack", lambda d: d["organization"].update(name="Other"))      # pack.json (or pack.toml, still read)
     d = defs.load(modules / "dms" / "views" / "dms-board")                          # the data, remarks and all
 
-A path is given with or without its suffix: ``.json`` is looked for first, then ``.toml``.
+A path is given with or without its suffix: ``.json`` is looked for first, then ``.md`` (a skill, a ready-made prompt), then ``.toml``.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from nova import definitions, remarks
+from nova import definitions, remarks, text_files
+
+SUFFIXES = (".json", ".md", ".toml")
+
+
+def _read(p: Path) -> str:
+    return remarks.read(p) if p.suffix == ".md" else p.read_text()
 
 
 def path_of(p) -> Path:
-    """The file a definition is in: the path as it is when it is there, else the same with ``.json``, else ``.toml``."""
+    """The file a definition is in: the path as it is when it is there, else the same with ``.json``, ``.md`` or ``.toml``."""
     p = Path(p)
     if p.is_file():
         return p
-    for suffix in (".json", ".toml"):
-        q = p.with_name(p.name + suffix) if p.suffix not in (".json", ".toml") else p.with_suffix(suffix)
+    for suffix in SUFFIXES:
+        q = p.with_name(p.name + suffix) if p.suffix not in SUFFIXES else p.with_suffix(suffix)
         if q.is_file():
             return q
     raise FileNotFoundError(p)
@@ -28,21 +34,21 @@ def path_of(p) -> Path:
 
 def load(p) -> dict:
     """The file's data, with its remarks."""
-    return remarks.raw(path_of(p).read_text())
+    return remarks.raw(_read(path_of(p)))
 
 
 def meaning(p) -> dict:
     """The file's data without its remarks."""
-    return remarks.loads(path_of(p).read_text())
+    return remarks.loads(_read(path_of(p)))
 
 
 def text(p) -> str:
-    """The file as JSON text (a TOML file is shown as JSON)."""
-    return remarks.shown(path_of(p).read_text())
+    """The file as JSON text, whatever it is written in."""
+    return remarks.shown(_read(path_of(p)))
 
 
 def write(p, data: dict) -> Path:
-    """The data as the file's text, in the writer's layout (a ``.toml`` that was there is replaced by the ``.json``)."""
+    """The data as the file's text, in the writer's layout: Markdown for a ``.md``, else JSON (a ``.toml`` that was there is replaced)."""
     p = Path(p)
     try:
         old = path_of(p)
@@ -52,7 +58,7 @@ def write(p, data: dict) -> Path:
         (old or p)
     if old is not None and old != target:
         old.unlink()
-    target.write_text(remarks.dumps(data))
+    target.write_text(text_files.write(data, text_files.FOLDERS[target.parent.name]) if target.suffix == ".md" else remarks.dumps(data))
     return target
 
 

@@ -6,6 +6,7 @@ the data; a unit's review digest is taken over what its definitions say, and wha
 editors change data and keep remarks; a change of remarks alone, made by a policy owner, needs no second one;
 ``nova overlay convert`` changes a directory and checks it; and every shipped definition fits its JSON Schema."""
 
+import hashlib
 import json
 import shutil
 import tomllib
@@ -16,13 +17,14 @@ import pytest
 
 import defs
 from conftest import M
-from nova import cli, config_ops, convert, definitions, remarks, schema, schema_export
+from nova import cli, config_ops, convert, definitions, remarks, schema, schema_export, text_files
 from nova import pack as packmod
 from nova.hub import Hub
 from test_load_order import installed, make_module, make_root, modules_dir  # noqa: F401  (fixture)
 
 ROOT = Path(__file__).resolve().parent.parent
 ROOTS = ("modules", "base", "overlays", "connectors", "nova/base", "tests/packs")
+TEXTS = [p for d in ROOTS for folder in text_files.FOLDERS for p in sorted((ROOT / d).rglob(f"{folder}/*.md")) if p.name != "README.md"]
 SHIPPED = [p for d in ROOTS for p in sorted((ROOT / d).rglob("*.json")) if p.name != definitions.SIDECAR]
 
 
@@ -31,6 +33,34 @@ SHIPPED = [p for d in ROOTS for p in sorted((ROOT / d).rglob("*.json")) if p.nam
 def test_every_shipped_definition_is_written_in_the_one_layout(path):
     text = path.read_text()
     assert remarks.dumps(remarks.raw(text)) == text
+
+
+@pytest.mark.parametrize("path", TEXTS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_every_shipped_definition_in_markdown_is_written_in_the_one_layout(path):
+    text, body = path.read_text(), text_files.FOLDERS[path.parent.name]
+    assert text_files.write(text_files.read(text, body), body) == text
+
+
+# what each skill said when its JSON file became a Markdown one (#770): the first letters of the sha256 of that file. One that is changed
+# later says something else than then: take its line out with the change.
+AS_JSON = {
+    "dms-document-values": "ef4c39eb5d3f3253",
+    "dms-template-values": "3d82f2dfd2b6b843",
+    "sbir-dossier": "0e303d7093d94c57",
+    "sbir-fill": "e5e4e5ddc8d6d1dd",
+    "sbir-improve": "35897ba77ed2fe25",
+    "sbir-research": "c11a723be6987d4d",
+    "sbir-review": "19d296baec1f0b43",
+    "sbir-reviewer": "2eb7dc749f35a0de",
+    "sbir-solicitation": "af2330e1929c7e26",
+    "sbir-template": "63a11bade06fb4f1",
+}
+
+
+@pytest.mark.parametrize("sid", AS_JSON)
+def test_a_skill_says_in_markdown_what_its_json_file_said_to_the_letter(sid):
+    now = remarks.read(next((ROOT / "modules").glob(f"*/skills/{sid}.md")))
+    assert AS_JSON[sid] in {hashlib.sha256(text.encode()).hexdigest()[:16] for text in (now, remarks.with_end(now))}
 
 
 def test_no_shipped_definition_is_left_as_toml():
