@@ -26,8 +26,11 @@ from .store import ASC, DESC
 
 BASE = "InstalledModule"           # the core base type
 MODULE_TYPE = "NovaModule"         # the type the records are of, under it
+CONNECTOR_TYPE = "NovaConnector"   # and that of the connectors, installed the same way or attached by the overlay
+MODULE_TYPES = (MODULE_TYPE, CONNECTOR_TYPE)
 WAITS, INSTALLED, OUT = "waiting", "installed", "not-installed"
 KEPT = ("status", "name", "about", "version", "waiting", "brings")
+CONNECTOR_KEYS = ("CONN", "NCON", "CNCT", *(f"CON{n}" for n in range(2, 10)))
 KEYS = ("MODU", "NMOD", "MODL", *(f"MOD{n}" for n in range(2, 10)))   # what they are keyed by, which is said nowhere (``key_shown``): the first that nobody has
 # what a module brings, in the order it is said: a table of the module as read (its actions: those in its code, and those that are records), and one of them in words
 BRINGS = (("type_sources", "record type"), ("workflow_sources", "workflow"), ("gate_sources", "gate"), ("actions action_sources", "action"), ("block_sources", "block"),
@@ -46,13 +49,16 @@ def lifecycle() -> dict:
         "transition": [{"from": [s for s in states if s != to], "to": to, "label": words[to], "by": "workflow"} for to in states]}
 
 
-def type_source(key: str) -> str:
+def type_source(key: str, tid: str = MODULE_TYPE) -> str:
     """The text of the type, in the one layout every definition is written in."""
     return remarks.dumps({
         "remark": ["The records Nova keeps of the organization's modules (``nova/module_records.py``). The type is Nova's own: nobody changes",
                    "it, and nobody makes, changes or deletes a record of it by hand."],
-        "id": MODULE_TYPE, "label": "Module", "plural": "Modules", "extends": BASE, "scheme": SCHEME, "title": "{name}",
-        "key": key, "summary": "A module the organization has installed, or that waits to be.", "order": 921,
+        "id": tid, **({"label": "Module", "plural": "Modules"} if tid == MODULE_TYPE else {"label": "Connector", "plural": "Connectors"}),
+        "extends": BASE, "scheme": SCHEME, "title": "{name}", "key": key,
+        "summary": "A module the organization has installed, or that waits to be." if tid == MODULE_TYPE else
+        "A connector the organization has installed or attached, or that waits to be.",
+        "order": 921 if tid == MODULE_TYPE else 922,
         "lifecycle": lifecycle(),
     })
 
@@ -81,43 +87,57 @@ def called(m, mid: str) -> dict:
 
 
 class ModuleRecordsMixin:
-    def module_record_type(self) -> schema.RecordType | None:
+    def module_record_type(self, tid: str = MODULE_TYPE) -> schema.RecordType | None:
         """The type, or None: not made yet (an organization being installed), or the organization has a type of its own by that id."""
-        rt = self.record_type(MODULE_TYPE) if getattr(self, "pack", None) else None
+        rt = self.record_type(tid) if getattr(self, "pack", None) else None
         return rt if is_module_type(rt) else None
+
+    def module_type_of(self, mid: str) -> str:
+        """The record type of what is installed under ``mid``: that of modules, or of connectors."""
+        return CONNECTOR_TYPE if self.part_kind(mid) == "connector" else MODULE_TYPE
+
+    def attached_connectors(self) -> dict:
+        """The connectors the overlay attaches and somebody installed with it: id -> as loaded."""
+        have = set(self.db.get_setting("connectors", []) or [])
+        return {c.id: c for c in (self.pack.connectors if self.pack else []) if c.id in have}
 
     def module_ref(self, mid: str) -> str | None:
         """The record of a module, or None when there is none."""
-        return f"{MODULE_TYPE}/{mid}" if self.module_record_type() is not None and self.records.read(MODULE_TYPE, mid) is not None else None
+        tid = self.module_type_of(mid)
+        return f"{tid}/{mid}" if self.module_record_type(tid) is not None and self.records.read(tid, mid) is not None else None
 
     def module_at(self, ref: str | None) -> str | None:
         """The id of the module whose record ``ref`` is, or None: another record."""
         tid, _, mid = (ref or "").partition("/")
-        return mid if tid == MODULE_TYPE and mid and self.module_record_type() is not None else None
+        return mid if tid in MODULE_TYPES and mid and self.module_record_type(tid) is not None else None
 
     # ------------------------------------------------------------------ the type
-    def _module_type_wanted(self, row: dict | None) -> str | None:
+    def _module_type_wanted(self, row: dict | None, tid: str = MODULE_TYPE) -> str | None:
         """The text the type should have, where it isn't there (it is made once) or Nova's own text of it moved on; else None. It is put in with
         those of the definitions (``_definition_types_ready``). ``row``: its version in force, else any: the organization had a type of its own by
         that id, and retired it."""
         if row is None:
-            return type_source(next((k for k in KEYS if not self._key_problems(schema.parse(type_source(k)))), KEYS[0]))
-        rt = self.module_record_type() if row["status"] == "active" else None
-        return None if rt is None or row["source"] == (src := type_source(rt.key)) else src
+            keys = KEYS if tid == MODULE_TYPE else CONNECTOR_KEYS
+            return type_source(next((k for k in keys if not self._key_problems(schema.parse(type_source(k, tid)))), keys[0]), tid)
+        rt = self.module_record_type(tid) if row["status"] == "active" else None
+        return None if rt is None or row["source"] == (src := type_source(rt.key, tid)) else src
 
     def module_type_problems(self, rt: schema.RecordType) -> list[str]:
         """What is wrong with a type under the core's ``InstalledModule``: there is one, it is Nova's own, and it says what Nova says."""
         if not is_module_type(rt):
             return []
-        if rt.id != MODULE_TYPE:
+        if rt.id not in MODULE_TYPES:
             return [f"extends: Nova keeps the records of modules itself: no other type is under {BASE}"]
         own, row = remarks.meaning(rt.source), self._active_row("type", rt.id)
-        return [] if own in (remarks.meaning(type_source(rt.key)), remarks.meaning(row["source"]) if row else None) else [
+        return [] if own in (remarks.meaning(type_source(rt.key, rt.id)), remarks.meaning(row["source"]) if row else None) else [
             f"{rt.id}: it is Nova's own type for the records of modules, and nobody changes it"]
 
     # ------------------------------------------------------------------ keeping them in step
     def _module_says(self, mid: str, now: dict) -> dict:
         """What the record of a module should say. ``now``: what it says, which stands where the module's own files can't be read here."""
+        if attached := self.attached_connectors().get(mid):
+            return {k: v for k, v in {"status": INSTALLED, **called(attached, mid),
+                                      "version": str(self._connector_in_force(mid).get("version") or attached.version)}.items() if v}
         here, waits = mid in self.installed_modules(), None
         try:
             other = self.module_other_version(mid)
@@ -139,33 +159,41 @@ class ModuleRecordsMixin:
         ``acted``: somebody did something with a module in that transaction, and is not told of it as its follower. Idempotent: returns what it
         did (``made``, ``changed``: refs)."""
         done: dict[str, list[str]] = {"made": [], "changed": []}
-        rt, new = self.module_record_type(), {}
+        here = {mid: self.module_type_of(mid) for mid in only or {*self.installed_modules(), *self.packages_waiting(), *self.attached_connectors()}}
+        for tid in MODULE_TYPES:
+            self._keep_records_of(tid, here, only, acted, done)
+        return done
+
+    def _keep_records_of(self, tid: str, here: dict, only: tuple | None, acted: bool, done: dict) -> None:
+        rt, new = self.module_record_type(tid), {}
         if rt is None:
-            return done
-        kept = {r["id"]: r["data"] for r in self.db.records.find({"type": MODULE_TYPE, **({"id": {"$in": list(only)}} if only else {})}, fields=["id", "data"])}
-        for mid in only or sorted({*self.installed_modules(), *self.packages_waiting(), *kept}):
+            return
+        kept = {r["id"]: r["data"] for r in self.db.records.find({"type": tid, **({"id": {"$in": list(only)}} if only else {})}, fields=["id", "data"])}
+        for mid in sorted({*(m for m, t in here.items() if t == tid), *kept}):
             now = kept.get(mid)
             want = self._module_says(mid, now or {})
+            if now is not None and here.get(mid, self.module_type_of(mid)) != tid:   # another kind has the id now
+                want = {**{k: now[k] for k in KEPT if now.get(k) not in (None, "")}, "status": OUT}
+                want.pop("version", None), want.pop("waiting", None)
             if now is None:
                 if want["status"] == OUT:
                     continue
                 new[mid] = want
             elif want != {k: now[k] for k in KEPT if now.get(k) not in (None, "")}:
-                rec = self.records.update(MODULE_TYPE, mid, {**{k: v for k, v in now.items() if k not in KEPT}, **want})
+                rec = self.records.update(tid, mid, {**{k: v for k, v in now.items() if k not in KEPT}, **want})
                 self._write_version(rt, rec, HUB, None)
-                ref = f"{MODULE_TYPE}/{mid}"
+                ref = f"{tid}/{mid}"
                 if self.following.following_ids(ref, rec):
                     ev = self._module_last(mid) if acted else None   # (else a newer version came with Nova)
                     self.following.changed(self._member_or_nova(ev["actor"]) if ev else HUB, ref, rec, cause=ev["seq"] if ev else None)
                 done["changed"].append(ref)
         if new:   # those an organization begins with: written together
             brought = self._who_brought(list(new))
-            rows = [(MODULE_TYPE, {"id": mid, **want}, {**self._with_first(rt, want, brought[mid], None, None), **self._with_reporter(rt, want, brought[mid], None, None)})
+            rows = [(tid, {"id": mid, **want}, {**self._with_first(rt, want, brought[mid], None, None), **self._with_reporter(rt, want, brought[mid], None, None)})
                     for mid, want in new.items()]
             made = self.records.create_many(rows) if hasattr(self.records, "create_many") else [self.records.create(t, d, **given) for t, d, given in rows]
             self._write_first_versions([(rt, rec) for rec in made], HUB)
-            done["made"] = [f"{MODULE_TYPE}/{mid}" for mid in new]
-        return done
+            done["made"] += [f"{tid}/{mid}" for mid in new]
 
     def _module_last(self, mid: str) -> dict | None:
         """The newest thing done with a module."""
@@ -192,10 +220,14 @@ class ModuleRecordsMixin:
         """The records that say something else than the modules do: somebody wrote one around Nova (``verify``)."""
         if self.module_record_type() is None:
             return []
-        kept = {r["id"]: r["data"] for r in self.db.records.find({"type": MODULE_TYPE}, fields=["id", "data"])}
-        return [f"the record {MODULE_TYPE}/{mid} does not say what the module {mid} does: the next start of Nova puts it right"
-                for mid in sorted({*self.installed_modules(), *self.packages_waiting(), *kept})
-                if self._module_says(mid, kept.get(mid) or {}) != {k: v for k, v in (kept.get(mid) or {}).items() if k in KEPT and v not in (None, "")}]
+        out = []
+        for tid in MODULE_TYPES:
+            kept = {r["id"]: r["data"] for r in self.db.records.find({"type": tid}, fields=["id", "data"])}
+            mids = {m for m in {*self.installed_modules(), *self.packages_waiting(), *self.attached_connectors()} if self.module_type_of(m) == tid}
+            out += [f"the record {tid}/{mid} does not say what the module {mid} does: the next start of Nova puts it right"
+                    for mid in sorted({*mids, *kept}) if self.module_type_of(mid) == tid
+                    and self._module_says(mid, kept.get(mid) or {}) != {k: v for k, v in (kept.get(mid) or {}).items() if k in KEPT and v not in (None, "")}]
+        return out
 
     # ------------------------------------------------------------------ who changes one
     def module_record_refusal(self, rt, what: str = "made") -> str:
@@ -205,7 +237,8 @@ class ModuleRecordsMixin:
 
     # ------------------------------------------------------------------ its history
     MODULE_ACTS = {"added": "Added as a file", "dropped": "Dropped", "code_approved": "Reviewed", "installed": "Installed", "upgraded": "Upgraded",
-                   "rolled_back": "Upgrade taken back", "removal_proposed": "Asked to remove", "removal_withdrawn": "Stays installed", "removed": "Removed"}
+                   "rolled_back": "Upgrade taken back", "settings_changed": "Settings changed", "settings_proposed": "Asked to change settings",
+                  "settings_withdrawn": "Settings stay", "removal_proposed": "Asked to remove", "removal_withdrawn": "Stays installed", "removed": "Removed"}
     MODULE_ACTS_FOR_ALL = ("installed", "upgraded", "removed")   # what the list of modules told everybody: which version, since when, by whom
 
     def _history_module(self, b) -> list[dict]:

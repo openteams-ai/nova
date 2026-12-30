@@ -71,7 +71,7 @@ class UpgradesMixin:
             else:
                 modules[mid] = self.module_looked_at(mid)
         order = TopologicalSorter({mid: sorted(set(m.requires) & modules.keys()) for mid, m in modules.items()}).static_order()
-        parts = [{"kind": "module", "id": mid, "what": f"the {mid} module", "version": str(m.version), "have": self.module_version(mid),
+        parts = [{"kind": "module", "id": mid, "what": f"the {mid} {m.kind}", "version": str(m.version), "have": self.module_version(mid),
                   "digest": m.digest, "reviewed_by": self.module_code_reviewers(mid, m)} for mid, m in ((x, modules[x]) for x in order)]
         force = self._pack_in_force() or {}
         try:

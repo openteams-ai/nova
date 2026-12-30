@@ -34,7 +34,7 @@ from . import views_history, views_query, web_access, who_changes
 from .actions import key_of
 from .drawings import DRAWING_TYPE
 from .pack import Pack, forked, parse_skill
-from .module_records import MODULE_TYPE
+from .module_records import CONNECTOR_TYPE, MODULE_TYPE
 from .restrictions import Restrictions
 from .states import MARK_KEYS, marked_states, no_edge_leaves, terminal_states, ways
 from .store import ASC, DESC
@@ -3585,7 +3585,7 @@ class CatalogMixin:
         if kind == "type" and did in self.types_of_members():
             users.append(("Nova keeps a record of it for each member", None))
         if kind == "type" and did in self.fixed_types():
-            users.append((f"Nova keeps its records of the {'modules' if did == MODULE_TYPE else 'definitions'} as it", None))
+            users.append((f"Nova keeps its records of the {'modules' if did == MODULE_TYPE else 'connectors' if did == CONNECTOR_TYPE else 'definitions'} as it", None))
         if kind == setup_flow.KIND:
             users.append(("everything in Setup goes by it", None))
         if kind == "type" and did == self.view_type():

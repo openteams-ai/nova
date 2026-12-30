@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from . import remarks, schema, setup_flow
 from .groups import HUB
-from .module_records import MODULE_TYPE
+from .module_records import MODULE_TYPES
 from .setup_space import SCHEME, SETUP_REF, SETUP_TYPE
 from .store import ASC, DESC
 
@@ -139,7 +139,7 @@ class DefinitionRecordsMixin:
         self._setup_space_ready(actor)
         self._setup_flow_ready(actor)
         have: dict[str, dict] = {}   # each type's version in force, else any (it had a type of its own by that id, and retired it)
-        for r in self.db[table].find({col: {"$in": [*(type_of(k) for k in self._kinds_kept()), MODULE_TYPE]}}):
+        for r in self.db[table].find({col: {"$in": [*(type_of(k) for k in self._kinds_kept()), *MODULE_TYPES]}}):
             if r[col] not in have or r["status"] == "active":
                 have[r[col]] = r
         for kind in self._kinds_kept():
@@ -147,13 +147,13 @@ class DefinitionRecordsMixin:
             if row is not None and row["status"] == "active" and is_definition_type(self.record_type(tid)) and row["source"] != (
                     src := self._definition_type_source(kind, self.record_type(tid).key)):
                 self._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")
-        modules = self._module_type_wanted(have.get(MODULE_TYPE))
-        if modules and MODULE_TYPE in have:
-            self._put_version(actor, "type", MODULE_TYPE, modules, "Kept in step with Nova", "", None, "type.upgraded")
+        modules = {tid: src for tid in MODULE_TYPES if (src := self._module_type_wanted(have.get(tid), tid))}
+        for tid, src in modules.items():
+            if tid in have:
+                self._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")
         free = self._free_definition_keys([k for k in self._kinds_kept() if type_of(k) not in have])
         new = {type_of(kind): self._definition_type_source(kind, key) for kind, key in free.items()}
-        if modules and MODULE_TYPE not in have:
-            new[MODULE_TYPE] = modules
+        new.update({tid: src for tid, src in modules.items() if tid not in have})
         for tid, src in new.items():   # all worked out, then put in together: after each one, every type would be read again
             self._install_put(actor, "", None, "type", tid, src, tid, new=True)
         if new:

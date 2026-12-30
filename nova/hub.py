@@ -99,7 +99,7 @@ from .setup_flow import SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
-from .module_records import MODULE_TYPE, ModuleRecordsMixin, is_module_type
+from .module_records import MODULE_TYPES, ModuleRecordsMixin, is_module_type
 from .view_files import ViewFilesMixin
 from .view_records import ViewRecordsMixin, is_view_type, view_in
 from .deletion import DeletionMixin
@@ -1094,6 +1094,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (ValueError, OSError) as exc:   # (its copy is gone or damaged, or this Nova, changed since, does not take it)
             return None, str(exc)
 
+    def part_kind(self, mid: str) -> str:
+        """Whether what is installed, waits or was removed under ``mid`` is a ``"module"`` or a ``"connector"``."""
+        for part in [*(self.pack.modules if self.pack else []), *(self.pack.connectors if self.pack else [])]:
+            if part.id == mid:
+                return part.kind
+        last = self.db.events.find_one({"subject": f"module:{mid}", "action": {"$in": [
+            *self.MODULE_EVENTS, "module.added", "module.files_kept"]}}, sort=[("seq", DESC)])
+        if last is None and mid in (self.db.get_setting("connectors") or []):
+            return "connector"
+        return ((last or {}).get("data") or {}).get("kind") or "module"
+
     def _module_id_taken(self, mid: str) -> str | None:
         """Why a module may not go by this id here, or None: a connector's is one, and the overlay's own begins its scripts'."""
         if mid in {c.id for c in self.pack.connectors} | {*self.connector_problems, *(self.db.get_setting("connectors") or [])}:
@@ -1119,10 +1130,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             with tempfile.TemporaryDirectory(prefix="nova-module-") as tmp:
                 overlay_store.write(Path(tmp) / mid, package.files, of=module_package.MODULE)
                 m = packmod.load_module(str(Path(tmp) / mid), run_code=False)
-                check_still_runs(f"the module {mid}", m.organization.get("requires_core"))
+                check_still_runs(f"the {m.kind} {mid}", m.organization.get("requires_core"))
         except (ValueError, SyntaxError) as exc:
-            raise Invalid(f"the {mid} module in the package does not read, so it is not taken: {exc}") from None
-        said = {"module": mid, "version": m.version, "files": package.digest,
+            raise Invalid(f"what is in the package of {mid} does not read, so it is not taken: {exc}") from None
+        said = {"module": mid, "kind": m.kind, "version": m.version, "files": package.digest,
                 "publisher": {"id": by.id, "name": by.name, "key": by.key}, "package": package.sha256,
                 **({"source": package.manifest["source"]} if "source" in package.manifest else {})}
 
@@ -1148,6 +1159,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why := self._module_id_taken(mid):
             raise Invalid(why)
         here = mid in self.installed_modules()
+        if m.kind == "connector" and self._module_on_disk(mid) is not None:
+            raise Invalid(f"{mid} is the id of a module Nova comes with, and a connector cannot be put in under that id")
+        if (here or self.waiting_package(mid)) and self.part_kind(mid) != m.kind:
+            raise Invalid(f"{mid} is a {self.part_kind(mid)} here, and the package holds a {m.kind}: it cannot take its place")
         if here and self._module_copy(mid)[0] is None:
             force = self._module_in_force(mid)
             if self._digest_ok(force.get("digest"), m) and force.get("pack_py_sha256", "") == m.module_sha256:
@@ -1174,7 +1189,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             waiting = self.waiting_package(name)
             if waiting is None:
                 raise Invalid(f"no package of the module {name} waits here")
-            said = {k: waiting[k] for k in ("module", "version", "files", "publisher", "package")}
+            said = {k: waiting[k] for k in ("module", "kind", "version", "files", "publisher", "package") if k in waiting}
             self.track.append(actor, "module.dropped", f"module:{name}", data=said)
             self._settle_approval(f"module:{name}")
             self._prune_module(name)
@@ -2338,6 +2353,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 pack.modules[listed] = m
             try:
                 packmod.add_module(pack, m)
+                self._settings_to(pack, m)
             except Exception:
                 if listed is not None:
                     pack.modules[listed] = old
@@ -3232,13 +3248,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             data = {"module": m.id, "version": m.version, "digest": m.digest, "pack_py_sha256": m.module_sha256}
             seq = self.track.append(actor, "module.code_approved", f"module:{m.id}", data=data,
                                     signed={**data, "meaning": f"I have reviewed the {m.organization.get('name', m.id)} "
-                                                               f"module, version {m.version}: its code and its "
+                                                               f"{m.kind}, version {m.version}: its code and its "
                                                                f"definitions"})
             if not self._digest_ok(self._module_digest(m.id), m):
                 name = m.organization.get("name", m.id)
                 self._tell_approvers(actor, seq, set(self.module_code_reviewers(m.id, m)),
-                                     f"The {name} module waits for a second policy owner",
-                                     [notices.who(actor), f" reviewed the {name} module, version {m.version}. A policy owner who did not review it "
+                                     f"The {name} {m.kind} waits for a second policy owner",
+                                     [notices.who(actor), f" reviewed the {name} {m.kind}, version {m.version}. A policy owner who did not review it "
                                       "puts it into force (or leaves it) on its page under Modules."], f"/modules/{m.id}", waits=f"module:{m.id}")
         return {"module": m.id, "version": m.version, "digest": m.digest}
 
@@ -3489,7 +3505,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return {}
         extra = self._review_alone(actor, self.module_code_reviewers(m.id, m), alone)
         if extra is None:
-            raise Denied(f"the {m.id} module as it is on disk has not been reviewed by another policy owner: one of "
+            raise Denied(f"the {m.id} {m.kind} as it is on disk has not been reviewed by another policy owner: one of "
                          f"them reviews it first (Review on its modules page, or module review {m.id})")
         return extra
 
@@ -3529,6 +3545,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if missing:
             raise Invalid(f"the {m.id} module needs groups of another kind than this organization has", missing)
         self._module_ready(m)
+        self._settings_ready(m)
         extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(m, self.pack.left_out)
         with self._definitions_change():
@@ -3547,11 +3564,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         have = self.installed_modules()
         absent = [r for r in m.requires if r not in have]
         if absent:
-            raise Invalid(f"the {m.id} module builds on {', '.join(absent)}: install "
+            raise Invalid(f"the {m.id} {m.kind} {'needs' if m.kind == 'connector' else 'builds on'} {', '.join(absent)}: install "
                           f"{'it' if len(absent) == 1 else 'them'} first")
         stopped = [r for r in m.requires if self.module_status(r)["state"] != "running"]
         if stopped:
-            raise Invalid(f"the {m.id} module builds on {', '.join(stopped)}, which "
+            raise Invalid(f"the {m.id} {m.kind} builds on {', '.join(stopped)}, which "
                           f"{'is' if len(stopped) == 1 else 'are'} installed but not running here ("
                           + "; ".join(self.module_status(r)["why"] for r in stopped) + "): fix that first")
         self._check_builds_on(m, "install")
@@ -3577,13 +3594,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if any(u in again for u in m.upgrades):
                 self.db.set_setting(self.UPGRADE_PROGRESS, {k: v for k, v in again.items() if k not in m.upgrades})
         root = self.track.append(actor, "module.installed", f"module:{m.id}",
-                                 data={"module": m.id, "version": m.version, "pack_py_sha256": m.module_sha256,
-                                       "digest": m.digest,
+                                 data={"module": m.id, "kind": m.kind, "version": m.version, "pack_py_sha256": m.module_sha256,
+                                       "digest": m.digest, **self._settings_signed(m),
                                        **self._keep_module(m.id, offered.files, m.version, actor["id"], offered.package),
                                        "unread": web_access.unread_list(m), **extra},
-                                 signed={"module": m.id, "version": m.version,
+                                 signed={"module": m.id, "version": m.version, **self._settings_signed(m),
                                          "meaning": (self._alone_meaning if extra else str)(
-                                             f"I install the {m.organization.get('name', m.id)} module"),
+                                             f"I install the {m.organization.get('name', m.id)} {m.kind}"),
                                          "pack_py_sha256": m.module_sha256})
         self._prune_module(m.id)
         self._settle_approval(f"module:{m.id}")
@@ -3606,6 +3623,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             packmod.add_module(self.pack, m)
         except ValueError as exc:
             raise Invalid(str(exc)) from None
+        self._settings_to(self.pack, m)
 
     def _extended_source(self, src: str, mid: str, fragment: str | None) -> str:
         """``src`` with module ``mid``'s additions replaced by ``fragment`` (or taken out, for None): the definition's
@@ -3731,6 +3749,97 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the module {m.id}'s additions would break workflows the organization runs", broken)
 
     OVERRIDES = "overlay_overrides"  # setting: "kind:id" -> what the overlay replaced, and the module text it was written against
+
+    # ------------------------------------------------------------------ an installed connector's settings
+    # What connector.json declares (``connectors.declared``), kept in the database and read by the connector's code
+    # (``connectors.settings``). A secret is in Nova's environment and nowhere here. Before the connector is in force any
+    # policy owner gives them, after its review, and whoever installs it signs for them; in force, a change of an address it
+    # reaches takes a second policy owner, as bringing the address in did.
+    def connector_values(self, cid: str) -> dict:
+        return dict(self.db.get_setting(f"connector_values:{cid}") or {})
+
+    def connector_values_asked(self, cid: str) -> dict | None:
+        """The change of its settings that waits for a second policy owner: ``{"by", "values", "at"}``."""
+        return self.db.get_setting(f"connector_settings_request:{cid}")
+
+    def _settings_to(self, pack: packmod.Pack, m: packmod.Pack) -> None:
+        if m.kind == "connector":
+            pack.connector_settings = {**pack.connector_settings, m.id: self.connector_values(m.id)}
+
+    def _settings_ready(self, m: packmod.Pack) -> None:
+        if m.kind == "connector" and (missing := connectors.missing_settings(m, self.connector_values(m.id))):
+            raise Invalid(f"the {m.id} connector needs its settings first: {', '.join(missing)}. Give them on its page")
+
+    def _settings_signed(self, m: packmod.Pack) -> dict:
+        names = {s["name"] for s in m.asked_settings if not s["secret"]}
+        return {"settings": {k: v for k, v in self.connector_values(m.id).items() if k in names}} if names else {}
+
+    def set_connector_settings(self, actor: dict, name: str, raw: dict) -> dict:
+        """A policy owner gives an installed (or reviewed, waiting) connector its settings. Returns ``{"waits": bool}``:
+        in force, a change of an address it reaches waits for a second policy owner."""
+        if actor.get("kind") != "person":
+            raise Denied("a connector's settings are given by a person")
+        self.require(actor, "policy_owner", "organization:main", "set a connector's settings")
+        self.sync_modules()
+        installed = name in self.installed_modules()
+        try:
+            c = next((x for x in self.pack.modules if x.id == name), None) if installed else \
+                packmod.load_module(str(self._module_look(name).folder), run_code=False)
+        except (FileNotFoundError, ValueError) as exc:
+            raise Invalid(str(exc)) from None
+        if c is None or c.kind != "connector":
+            raise Invalid(f"there is no connector {name} here whose settings can be given")
+        if not installed and not self.module_code_reviewers(name, c):
+            raise Invalid(f"the settings of the {name} connector are given once a policy owner has reviewed it")
+        try:
+            values = connectors.values_given(c, raw)
+        except ValueError as exc:
+            raise Invalid(str(exc)) from None
+        waits = installed and any(values.get(k) != self.connector_values(name).get(k) for k in connectors.address_settings(c))
+        with self.db:
+            if waits:
+                self.db.set_setting(f"connector_settings_request:{name}", {"by": actor["id"], "values": values, "at": utcnow()})
+                seq = self.track.append(actor, "module.settings_proposed", f"module:{name}",
+                                        data={"module": name, "settings": values})
+                self._tell_approvers(actor, seq, set(), f"New settings of the {name.replace('-', ' ')} connector wait for your approval",
+                                     [notices.who(actor), f" asked to change where the {name.replace('-', ' ')} connector reaches. A second "
+                                      "policy owner approves it, or withdraws it, on its page."], f"/modules/{name}",
+                                     waits=f"connector-settings:{name}")
+            else:
+                self.db.del_setting(f"connector_settings_request:{name}")
+                self._settle_approval(f"connector-settings:{name}")
+                self._connector_values_are(actor, name, values, {})
+        return {"waits": waits}
+
+    def approve_connector_settings(self, actor: dict, name: str, alone: str = "") -> None:
+        """A second policy owner, not the one who asked (the organization's owner alone, with a reason), puts it in force."""
+        if actor.get("kind") != "person":
+            raise Denied("a connector's settings are approved by a person")
+        self.require(actor, "policy_owner", "organization:main", "approve a connector's settings")
+        req = self.connector_values_asked(name)
+        if not req or name not in self.installed_modules():
+            raise Invalid(f"no change of the {name} connector's settings waits")
+        extra = self._approval_alone(actor, {"author": req["by"]}, alone)
+        with self.db:
+            self.db.del_setting(f"connector_settings_request:{name}")
+            self._settle_approval(f"connector-settings:{name}")
+            self._connector_values_are(actor, name, req["values"], {"asked_by": req["by"], **(extra or {})})
+
+    def withdraw_connector_settings(self, actor: dict, name: str) -> None:
+        self.require(actor, "policy_owner", "organization:main", "withdraw a change of a connector's settings")
+        if not self.connector_values_asked(name):
+            raise Invalid(f"no change of the {name} connector's settings waits")
+        with self.db:
+            self.db.del_setting(f"connector_settings_request:{name}")
+            self._settle_approval(f"connector-settings:{name}")
+            self.track.append(actor, "module.settings_withdrawn", f"module:{name}", data={"module": name})
+
+    def _connector_values_are(self, actor: dict, name: str, values: dict, more: dict) -> None:
+        self.db.set_setting(f"connector_values:{name}", values)
+        self.track.append(actor, "module.settings_changed", f"module:{name}", data={"module": name, "settings": values, **more})
+        if name in self.installed_modules():
+            self.pack.connector_settings = {**self.pack.connector_settings, name: dict(values)}
+            self._modules_changed()
 
     def _module_text(self, mid: str, kind: str, did: str) -> str | None:
         """The text a module itself ships for a definition (not what other modules add to it), as loaded."""
@@ -4020,6 +4129,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"{'it' if len(absent) == 1 else 'them'} first, then upgrade {new.id}")
         self._check_builds_on(new, "upgrade")
         self._check_upgrade_keeps(new, plan)
+        self._settings_ready(new)
         extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
         given = self._types_ready(actor, new, alone)   # record types another module has now (nova/type_handover.py)
         new = self._load_reviewed(new, self.pack.left_out)
@@ -4029,15 +4139,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._module_goes_in(new)
             self._settle_approval(f"module:{new.id}")
             root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
-                                     data={"module": new.id, "version": new.version,
+                                     data={"module": new.id, "kind": new.kind, "version": new.version,
                                            "pack_py_sha256": new.module_sha256, "digest": new.digest,
+                                           **self._settings_signed(new),
                                            **self._keep_module(new.id, offered.files, new.version, actor["id"],
                                                                offered.package),
                                            "unread": web_access.unread_list(new), "plan": plan, **extra},
-                                     signed={"module": new.id, "version": new.version,
+                                     signed={"module": new.id, "version": new.version, **self._settings_signed(new),
                                              "meaning": (self._alone_meaning if extra else str)(
                                                  f"I upgrade the {new.organization.get('name', new.id)} "
-                                                 f"module to version {new.version}"),
+                                                 f"{new.kind} to version {new.version}"),
                                              "pack_py_sha256": new.module_sha256})
             self._prune_module(new.id)
             self._modules_in_order(new)
@@ -4184,8 +4295,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.set_setting(f"module_removal:{name}", req)
             seq = self.track.append(actor, "module.removal_proposed", f"module:{name}",
                                     data={"module": name, "reason": reason})
-            self._tell_approvers(actor, seq, set(), f"Removing the {name.replace('-', ' ')} module waits for your approval",
-                                 [notices.who(actor), f" asked to remove the {name.replace('-', ' ')} module" + (f" ({reason})" if reason else "")
+            what = f"{name.replace('-', ' ')} {self.part_kind(name)}"
+            self._tell_approvers(actor, seq, set(), f"Removing the {what} waits for your approval",
+                                 [notices.who(actor), f" asked to remove the {what}" + (f" ({reason})" if reason else "")
                                   + ". A second policy owner approves it, or withdraws it, on its page under Modules."], f"/modules/{name}",
                                  waits=f"module-removal:{name}")
         return {"module": name, "proposed": True, **req}
@@ -4222,6 +4334,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What builds on an installed module and so keeps it here, in words, or None: another module, or the organization itself."""
         # every installed module, running here or not: one that builds on this one keeps it
         users = [x for x in self.installed_modules() if x != name and name in self.module_requires(x)]
+        attached = set(self.db.get_setting("connectors", []) or [])   # one the overlay attaches counts too
+        users += [c.id for c in self.pack.connectors if c.id in attached and name in c.requires]
         if users:
             return f"{', '.join(users)} build{'s' if len(users) == 1 else ''} on {name}: remove {'it' if len(users) == 1 else 'them'} first"
         if name in self.pack.requires:  # the organization's own types and workflows are written on it
@@ -4259,13 +4373,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.sync_modules()
         m, owned, resting = self._check_removable(name)
         reason = req.get("reason", "")
+        kind = self.part_kind(name)
         with self._definitions_change():
             self.db.del_setting(f"module_removal:{name}")
+            self.db.del_setting(f"connector_settings_request:{name}")
             self._settle_approval(f"module-removal:{name}")
             root = self.track.append(actor, "module.removed", f"module:{name}",
-                                     data={"module": name, "reason": reason, "asked_by": req.get("by"), **(alone or {})},
+                                     data={"module": name, "kind": kind, "reason": reason, "asked_by": req.get("by"), **(alone or {})},
                                      signed={"module": name, "meaning": (self._alone_meaning if alone else str)(
-                                         f"I remove the {name} module")})
+                                         f"I remove the {name} {kind}")})
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
@@ -7246,7 +7362,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def fixed_types(self) -> list[str]:
         """The record types that are Nova's own from end to end, which nobody changes: no list of the organization's own types has them."""
         return [*self.definition_types(), *([SETUP_TYPE] if self.setup_type() is not None else []),
-                *([MODULE_TYPE] if self.module_record_type() is not None else [])]
+                *(t for t in MODULE_TYPES if self.module_record_type(t) is not None)]
 
     def _creatable(self, rtype: str) -> schema.RecordType:
         """A type records are created as: one of this organization's, not abstract (its records are of the types under
