@@ -82,6 +82,35 @@ def ran_summary(ran: list[dict]) -> str:
     return ", ".join(parts) or "Nothing ran"
 
 
+def side_by_side(tab: dict, items: list[tuple[str, str]]) -> str:
+    """The fields of a screen's tab that says how they are laid out, on its 12 columns: ``items``, each a field's name and its
+    html, in the tab's order, which is the order in the page. One with no html is not there. A narrow box is one column (CSS)."""
+    at, widths = tab.get("at") or {}, tab.get("widths") or {}
+    under = max((p["y"] + p["h"] for p in at.values()), default=0)
+    out = []
+    for name, html in items:
+        if not html:
+            continue
+        if p := at.get(name):
+            style = f"grid-column:{p['x'] + 1}/span {p['w']};grid-row:{p['y'] + 1}/span {p['h']}"
+        elif at:   # added to a placed tab by somebody else: under what is placed
+            under += 1
+            style = f"grid-column:1/-1;grid-row:{under}"
+        else:
+            style = f"grid-column:span {widths.get(name, schema.SCREEN_COLUMNS)}"
+        out.append(f'<div class="scr-cell" style="{style}">{html}</div>')
+    return f'<div class="scr"><div class="scr-grid">{"".join(out)}</div></div>' if out else ""
+
+
+def laid_rows(tab: dict, fields: list[dict], row) -> str:
+    """A record page's rows for a tab of its view screen (``row``: one field's); laid out as the tab says, when it does."""
+    if not (tab.get("widths") or tab.get("at")):
+        return "".join(row(f) for f in fields)
+    cells = [(f["name"], f'<table class="kv rec-cell">{html}</table>' if (html := row(f)) else "") for f in fields]
+    out = side_by_side(tab, cells)
+    return f"<tr class='kv-wide kv-laid'><td colspan=2>{out}</td></tr>" if out else ""
+
+
 class Download(tuple):
     """(headers, body): bytes a route returns as they are, on a page or on the API."""
 
@@ -797,8 +826,10 @@ class RecordPages:
         (``row``, which names in ``empty`` a required one with nothing in it: said below, while the record can be ``filled`` in)."""
         fields = [rt.field(n) for n in tab["fields"]]
         texts = [] if rt.layout == "page" else [f for f in fields if f["type"] == "markdown" and f.get("show", True) is not False]   # (a page's are its content)
+        if tab.get("widths") or tab.get("at"):   # laid out: a long text stands in its own place among them
+            texts = []
         empty.clear()
-        rows = "".join(row(f) for f in fields if f not in texts)
+        rows = laid_rows(tab, [f for f in fields if f not in texts], row)
         if empty and filled:
             rows += f"<tr><th>Not filled in</th><td class='muted'>{e(', '.join(dict.fromkeys(empty)))}</td></tr>"
         words = "".join(f"<h2 class='prose-label'>{e(f['label'])}</h2>{self._value_html(f, rec)}" for f in texts if self._has_value(f, rec))
@@ -1912,14 +1943,18 @@ class RecordPages:
             tabs = defaults.screen(self.hub, rt, self._named_first(rt))
         if tabs is None:
             return None
-        return [{"label": t["label"], "fields": [editable[n] for n in t["fields"] if n in editable]} for t in tabs]
+        out = []
+        for t in tabs:
+            mine = schema.tab_of(t, [n for n in t["fields"] if n in editable])
+            out.append({**mine, "fields": [editable[n] for n in mine["fields"]]})
+        return out
 
     def _asked_inputs(self, asked: dict[str, dict], tabs: list[dict], rec: dict, me: dict, key: str) -> str:
         """The controls of what a move, or work as it ends, asks of the record itself: its screens' ``tabs`` (labels and field names),
         then, under them, whatever else of ``asked`` (name to field) no screen shows."""
         draw = lambda f: self._input(f, rec, me)  # noqa: E731
         on = {n for t in tabs for n in t["fields"]}
-        shown = [{"label": t["label"], "fields": [asked[n] for n in t["fields"] if n in asked]} for t in tabs]
+        shown = [{**t, "fields": [asked[n] for n in t["fields"] if n in asked]} for t in tabs]
         return self._tabbed(shown, draw, key) + "".join(draw(f) for n, f in asked.items() if n not in on)
 
     ON_SCREEN = "record:"   # what a dialog for work that asks a screen of the record names its controls with: the work has fields of its own
@@ -1937,7 +1972,7 @@ class RecordPages:
         if sent:
             typed = self._typed(rt, sent, before=rec, only=list(asked))
         inputs = self._mark_refused(rt, self._asked_inputs(
-            asked, [{"label": t["label"], "fields": [f["name"] for f in t["fields"]]} for t in view["tabs"]], typed, me, f"ask-{step.id}"), error)
+            asked, [{**t, "fields": [f["name"] for f in t["fields"]]} for t in view["tabs"]], typed, me, f"ask-{step.id}"), error)
         inputs = re.sub(r'(?<=\s)(name|data-grid)="', rf'\1="{self.ON_SCREEN}', inputs)
         version = str((rec.get("meta") or {}).get("versionId", ""))
         return self._req_note(inputs) + inputs + f'<input type="hidden" name="_record_version" value="{e(version)}">'
@@ -2000,18 +2035,21 @@ class RecordPages:
         tabs = [t for t in tabs if t["fields"]]
         if not tabs:
             return extra
+
+        def body(t):   # a form is in order: a place says nothing on it, a width does
+            return side_by_side(t, [(f["name"], draw(f)) for f in t["fields"]]) if t.get("widths") else "".join(draw(f) for f in t["fields"])
         if len(tabs) == 1 and not tabs[0]["label"]:
-            return "".join(draw(f) for f in tabs[0]["fields"]) + extra
+            return body(tabs[0]) + extra
         if not key:
             return "".join(f'<fieldset class="tabpanel"><legend>{e(t["label"] or "Details")}</legend>'
-                           f'{"".join(draw(f) for f in t["fields"])}{extra if n == 0 else ""}</fieldset>'
+                           f'{body(t)}{extra if n == 0 else ""}</fieldset>'
                            for n, t in enumerate(tabs))
         ids = [f"{key}-{i}" for i in range(len(tabs))]
         nav = ('<nav class="tabs form-tabs" aria-label="Parts of the form">' + "".join(
             f'<a href="#{i}">{e(t["label"] or "Details")}</a>' for i, t in zip(ids, tabs)) + "</nav>") \
             if len(tabs) > 1 else ""
         return nav + "".join(f'<fieldset id="{i}" class="tabpanel"><legend>{e(t["label"] or "Details")}</legend>'
-                             f'{"".join(draw(f) for f in t["fields"])}{extra if n == 0 else ""}</fieldset>'
+                             f'{body(t)}{extra if n == 0 else ""}</fieldset>'
                              for n, (i, t) in enumerate(zip(ids, tabs)))
 
     @staticmethod
@@ -4303,7 +4341,7 @@ class RecordPages:
             return self.wide_row(self._kv_row(f, face))
         if view is not None:  # its view screen, in its order: the first tab (the others are tabs of the page: ``_screen_tab``), else all of it
             on = on_screen[:1] or view.tabs
-            groups = [(t["label"], "".join(row(rt.field(n)) for n in t["fields"])) for t in on]
+            groups = [(t["label"], laid_rows(t, [rt.field(n) for n in t["fields"]], row)) for t in on]
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(label)}</th></tr>"
                               if label and rows and len(on) > 1 else "") + rows for label, rows in groups)
             # a file the page links, and what a copy was made from, are not lost where no tab of its screen has a place for them: last here

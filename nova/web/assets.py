@@ -7983,6 +7983,14 @@ table.rec-details>tbody>tr>.group{padding:16px 0 4px;font-size:14px;line-height:
 table.rec-details>tbody>tr:first-child>.group{padding-top:0}
 table.rec-details td>.btn.small{display:inline;min-height:0;margin-left:4px;padding:0;border:0;background:none;box-shadow:none;font-size:12px;line-height:20px;font-weight:400;text-decoration:underline;color:var(--subtle)}
 @media (max-width:640px){table.rec-details>tbody>tr{grid-template-columns:112px minmax(0,1fr)}}
+/* a screen whose fields have widths or places: 12 columns, in the page's order, one column where the box is narrow */
+.scr{container-type:inline-size;min-width:0;width:100%}
+.scr-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px 16px;align-items:start}
+.scr-cell{min-width:0}.scr-cell>:is(label,.field,fieldset,.picker){margin:0}.scr-cell:has(>[hidden]:only-child){display:none}
+@container (max-width:480px){.scr-grid>.scr-cell{grid-column:1/-1!important;grid-row:auto!important}}
+table.rec-details>tbody>tr.kv-laid>td{width:auto;padding:0}
+table.rec-cell,table.rec-cell tbody,table.rec-cell tr,table.rec-cell th,table.rec-cell td{display:block;width:auto;min-width:0}
+table.kv.rec-cell th{width:auto;white-space:normal;padding:4px 0 0;color:var(--subtle)}table.kv.rec-cell td{padding:0 0 4px;font-weight:400}
 .kv-foot{display:flex;flex-wrap:wrap;gap:0 4px;margin:8px 0;font-size:12px;line-height:16px;color:var(--subtle)}.kv-foot details[open]{flex:1 0 100%}
 .kv-foot details.advanced{margin:0;padding:0;border:0;background:none}
 .kv-foot summary{width:fit-content;padding:0;font-size:12px;line-height:16px;font-weight:400;color:inherit;text-decoration:underline;list-style:none}
