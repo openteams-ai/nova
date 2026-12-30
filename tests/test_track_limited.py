@@ -265,7 +265,8 @@ def test_one_event_is_for_whoever_reads_the_track_and_for_whom_something_they_ma
     assert [code for code, _ in none] == [404, 404]
     for seq in (asked, added, changed, mine):   # (who opened what is told to a policy owner alone)
         got = [jo.page(path.replace("N", str(seq))) for path in ("/track/N", "/api/events/N/chain")]
-        assert [(code, text.replace(str(seq), "99999999")) for code, text in got] == none, seq
+        # (only where the number is said back: a record's id, drawn at random, can hold the same digits)
+        assert [(code, text.replace(f"no event {seq}", "no event 99999999")) for code, text in got] == none, seq
         assert rana.page(f"/track/{seq}")[0] == 200
     assert not {asked, added, changed, mine} & jo.events().keys() and {asked, added, changed, mine} <= rana.events().keys()
     assert "The yard closes" in rana.page(f"/track/{edited}")[1] and [e["seq"] for e in rana.chain(edited)] == [asked, edited]
