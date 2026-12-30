@@ -69,7 +69,7 @@ class InstalledPages:
                                              'and no others.</p>' if reaches else "<p>It says it reaches no address.</p>") + "</div>"]
         adds = []
         for (kind, did), text in look.extensions.items():
-            fields = [str(f.get("label") or f.get("name")) for f in remarks.loads(text).get("fields") or [] if isinstance(f, dict)] \
+            fields = [str(f.get("label") or f.get("name")) for f in remarks.loads(text).get("field") or [] if isinstance(f, dict)] \
                 if kind == "type" else []
             adds.append(f"<li>{e('fields ' + ', '.join(fields) + ' to' if fields else 'to')} the {kind} <b>{e(did)}</b></li>")
         pages, panels = _declared_of(look, "PAGES", "title"), _declared_of(look, "PANELS", "of")

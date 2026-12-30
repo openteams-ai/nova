@@ -118,9 +118,11 @@ def test_a_connector_is_reviewed_given_its_settings_and_installed_and_shows_its_
     [event] = _events(hub, "module.installed", "relay")
     assert event["data"]["kind"] == "connector" and event["data"]["settings"] == {"server": SERVER}
 
+    hub.update_record(M(hub, "lee"), ref, {"relay_note": "Seen at the wharf"})   # an empty field is no row
     head, page = _page(hub, f"/records/{ref}")
+    assert f'<iframe class="sp-frame" src="{SERVER}/widgets/' in page, re.findall(r'<section class="side-block side-panel">.*?</section>', page, re.S)
+    assert "Relay note" in page
     policy = head["Content-Security-Policy"]
-    assert f'<iframe class="sp-frame" src="{SERVER}/widgets/' in page and "Relay note" in page
     assert "elsewhere.example.net" not in page + policy
     for part in ("frame-src", "connect-src", "img-src"):
         said = re.search(rf"{part} ([^;]*)", policy).group(1).split()
