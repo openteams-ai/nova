@@ -87,7 +87,7 @@ def test_a_new_workflow_is_said_with_the_one_before_and_who_keeps_it(yard):
     change(yard, ref, workflows=follows(EquipmentLoan=POST))
     words = "Equipment loans: a new one follows Lend by post instead of Lend equipment."
     assert f"{words} Those there keep the workflow they began with." in does(yard, ref)   # (none the reader may open: no number)
-    loan(yard, shed, "Ladder", "liam")
+    loan(yard, shed, "Ladder", "liam"), loan(yard, space(yard, "Another"), "Tent", "liam")   # (that one goes by Standard)
     assert f"{words} The one you may open there keeps the workflow it began with." in does(yard, ref)
 
 
