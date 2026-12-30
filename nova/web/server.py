@@ -52,7 +52,7 @@ from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
 from .. import schema
-from ..setup_flow import PEOPLE, second
+from ..setup_flow import AGENTS, PEOPLE, another, second
 from ..setup_space import SETUP_REF
 from .. import screens as screensmod
 from .. import shown as shownmod
@@ -2221,7 +2221,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             return "".join(f'<tr><td><a href="{e(w["href"])}">{e(w["what"])}</a></td><td>{e(self.member_name(w["by"]))}</td>'
                            f'<td class="muted" style="white-space:nowrap">{self._at(w["at"])}</td></tr>' for w in rows_)
         if waiting:
-            parts.append(f'<section class="waiting-approvals"><h2>Waiting for a second policy owner ({len(waiting)})</h2>'
+            whose = "your approval" if any(w["by"] == me["id"] for w in waiting) else "a second policy owner"
+            parts.append(f'<section class="waiting-approvals"><h2>Waiting for {whose} ({len(waiting)})</h2>'
                          f'<p class="muted">Someone asked for these; you may approve or decline each one on its page.</p>'
                          f'<table class="list"><tr><th>Change</th><th>Asked by</th><th>Asked</th></tr>'
                          f'{table(waiting)}</table></section>')
@@ -7133,18 +7134,20 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                           f'{e(away.partition("/")[2])} for {e(m["name"])}: its work goes to {e(who)}, outside the '
                           f'organization.</td></tr>')
             btns = ""
-            if hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] != prop["author"]:
+            two, may = hub.asked_two(prop)
+            groups = hub.ask_refusal(me, AGENTS)
+            if not groups and hub.is_policy_owner(me) and me["kind"] == "person" and not (two and me["id"] == prop["author"]):
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-profile" class="inline"><input '
                          f'type="hidden" name="version" value="{prop["version"]}">{read}<button>Approve version '
                          f'{prop["version"]}</button></form>')
-            elif me["id"] == prop["author"] and hub.may_approve_alone(me, "you proposed it"):
+            elif not groups and may and me["id"] == prop["author"] and hub.may_approve_alone(me, "you proposed it"):
                 btns += self._alone_form(me, f"/team/{e(mid)}/approve-profile",
                                          f'<input type="hidden" name="version" value="{prop["version"]}">{read}')
             if me["id"] == prop["author"] or hub.is_policy_owner(me):
                 btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-profile" class="inline"><input '
                          f'type="hidden" name="version" value="{prop["version"]}"><button class="secondary">'
                          f'{"Withdraw" if me["id"] == prop["author"] else "Decline"}</button></form>')
-            out.append(f'<div class="card" id="proposed-profile"><p><b>Waiting for a second policy owner:</b> '
+            out.append(f'<div class="card" id="proposed-profile"><p><b>Waiting for {second(two)}:</b> '
                        f'{self.member_name(prop["author"])} proposed version {prop["version"]} of what {e(m["name"])} '
                        f'may do{": " + e(prop["note"]) if prop["note"] else ""}. Nothing changes until it is approved.'
                        f'</p><div class="tablewrap"><table><thead><tr><th scope="col"></th><th scope="col">In force'
@@ -7161,7 +7164,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                             for k in sorted(titles, key=lambda k: titles[k].casefold()))
             out.append(f'<h2>What it may do</h2><form method="post" action="/team/{e(mid)}/profile" class="card">'
                        f'<p class="muted">A change that adds (a higher risk, a skill, another model) is proposed, '
-                       f'not made: it takes effect when a policy owner other than you approves it. Lowering the risk or '
+                       f'not made: it takes effect when a policy owner{" other than you" if hub.ask_rule(AGENTS)[0] else ""} approves it. Lowering the risk or '
                        f'the most thinking a person may choose, taking skills away or turning direct changes off, and nothing else, takes effect at once'
                        f'{" (a Frame taken away waits for approval too: it may hold a limit)" if hub.frames_offered() else ""}. Every version is kept, on '
                        f'the track.</p>'

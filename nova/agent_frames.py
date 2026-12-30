@@ -21,12 +21,13 @@ from __future__ import annotations
 
 import difflib
 
-from . import frames
+from . import frames, schema
 from .db import utcnow
+from .setup_flow import AGENTS, second
 
 EVERYONE_KEY = "everyone"   # the one list of the organization, as a policy change's key
 NEVER_FROM_AN_OVERLAY = ("an overlay names no Frame for an agent: a Frame is given on the agent's page, or to every agent "
-                         "under Settings, and a second policy owner approves it")
+                         "under Settings, and it is approved there")
 
 
 class FramesMixin:
@@ -243,7 +244,7 @@ class FramesMixin:
         return self._policy_propose(actor, "frames", EVERYONE_KEY, {"frames": refs, "was": now}, note,
                                     "A change to the Frames every agent is given waits for your approval",
                                     f"{actor.get('name') or actor['id']} proposed a change to the Frames every agent is given. "
-                                    f"A second policy owner reads their text and approves it, on Settings under Frames.",
+                                    f"{schema.sentence(second(self.ask_rule(AGENTS)[0]))} reads their text and approves it, on Settings under Frames.",
                                     "/settings/frames")
 
     def _apply_frames(self, actor: dict, row: dict) -> None:

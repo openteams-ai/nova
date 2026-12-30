@@ -394,6 +394,7 @@ versions and approval:
 | Workflow | id | What it approves |
 |---|---|---|
 | People and groups | `people` | giving somebody a group that approves or manages, switching somebody off, a way in for a member who decides here |
+| Agents and services | `agents` | what an agent may do (its profile) and the Frames every agent is given |
 
 Each has two states that are always there, *Asked for* (`asked`) and *In force* (`in-force`), and one move, *Approve*. An organization changes
 that move: its `groups` (only they approve) and its two gates. It takes no other state or move, no comment and no gate of the

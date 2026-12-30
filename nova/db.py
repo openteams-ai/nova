@@ -161,7 +161,7 @@ SHAPES = {
     "setup_versions": ('"setup_id@version"', "setup_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was "
                                              "kept_at begun_on drafted_at stage rules theirs"),
-    "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
+    "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at rule "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
     # profile and another's approval of it (Hub.organization_hosted), beside the pack's [[models.hosted]]

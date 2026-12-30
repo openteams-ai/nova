@@ -95,7 +95,7 @@ from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
-from .setup_flow import PEOPLE, SetupFlowMixin
+from .setup_flow import AGENTS, PEOPLE, SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
@@ -5851,7 +5851,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         "href": f"/team/{mid}"})
         for row in self.db.agent_profile_versions.find({"status": "proposed"}):
             target = self.db.members.get(row["agent_id"])
-            if not target or skip(row["author"] == actor["id"]):
+            if not target or self.ask_refusal(actor, AGENTS):
+                continue
+            two, may = self.asked_two(row)
+            own = two and row["author"] == actor["id"]
+            if skip(own) or alone and not may:
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
@@ -7171,6 +7175,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             base = self._profile_in_force(actor, target)
             if reduction:
                 return self._reduce_profile(actor, target, base, profile, note)
+            waited = self.db.agent_profile_versions.find_one({"agent_id": mid, "status": "proposed"})
+            rule = self.kept_rule(AGENTS, waited)
             for old in self.db.agent_profile_versions.find({"agent_id": mid, "status": "proposed"}):
                 self.db.agent_profile_versions.set(old["_id"], {"status": "withdrawn"})
                 self._settle_approval(f"profile:{mid}")
@@ -7180,15 +7186,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             source = self._profile_source(profile)
             self.db.agent_profile_versions.insert({
                 "_id": f"{mid}@{version}", "agent_id": mid, "version": version, "status": "proposed",
-                "profile": profile, "source": source, "author": actor["id"], "note": note, "created_at": utcnow(),
+                "profile": profile, "source": source, "author": actor["id"], "note": note, "created_at": utcnow(), "rule": rule,
                 "approved_by": None, "approved_at": None, "based_on": base["version"]})
             seq = self.track.append(actor, "agent.profile_proposed", member_ref(mid),
                                     data={"version": version, "note": note, "before": base["profile"],
                                           "after": profile})
             self._tell_approvers(actor, seq, {mid}, ["A change to what ", notices.who(target), " may do waits for your approval"],
                                  [notices.who(actor), f" proposed version {version} of ", notices.who(target), "'s profile (its models, highest risk, "
-                                  "skills, Frames and whether it may change records directly). A policy owner other than whoever proposed it approves "
-                                  "it on ", notices.who(target), "'s page in the team."], f"/team/{mid}", waits=f"profile:{mid}")
+                                  "skills, Frames and whether it may change records directly). "
+                                  + ("A policy owner other than whoever proposed it" if rule[0] else "A policy owner") + " approves it on ", notices.who(target), "'s page in the team."], f"/team/{mid}", waits=f"profile:{mid}")
         return {"agent_id": mid, "version": version, "profile": profile, "status": "proposed"}
 
     def _reduce_profile(self, actor: dict, target: dict, base: dict, profile: dict, note: str) -> dict:
@@ -7229,8 +7235,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor.get("kind") != "person":
             raise Denied("an agent's profile is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "approve a change to an agent's profile")
-        extra = self._alone_data(actor, alone, row["author"] == actor["id"])
-        if row["author"] == actor["id"] and not extra:
+        if why := self.ask_refusal(actor, AGENTS):
+            raise Denied(why)
+        two, may = self.asked_two(row)
+        own = two and row["author"] == actor["id"]
+        extra = self._alone_data(actor, alone, own and may)
+        if own and not extra:
             raise Denied("whoever proposed a change does not approve it")
         target = self.member(mid)
         base = self.db.agent_profile_versions.find_one({"agent_id": mid, "status": "active"})

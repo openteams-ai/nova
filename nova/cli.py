@@ -66,7 +66,7 @@ from pathlib import Path
 
 from .anchors import SetupError
 from .credentials import CODE
-from .setup_flow import PEOPLE, another, second
+from .setup_flow import AGENTS, PEOPLE, another, second
 from .store import Shut
 from .hub import Hub, HubError, LockOutNeeded
 from .store import LOAD_MARK
@@ -569,7 +569,7 @@ def cmd_frames(args):
             print(f"{f['name']}@{f['version']}: {f['description']}")
     elif args.sub == "propose":
         row = hub.propose_frames(actor, args.frame, args.note or "")
-        print(f"proposed version {row['version']}: another policy owner approves it with nova frames approve {row['version']} "
+        print(f"proposed version {row['version']}: {another(hub.ask_rule(AGENTS)[0])} approves it with nova frames approve {row['version']} "
               f"--as <policy owner>; {OR_ALONE}")
     elif args.sub == "approve":
         row = hub.db.policy_changes.get(f"frames|everyone@{args.version}")
@@ -687,8 +687,8 @@ def cmd_member(args):
             print(f"version {out['version']} of {args.id}'s profile is in force: it only takes away, so it needs no "
                   f"approval (it is on the track)")
         else:
-            print(f"proposed version {out['version']} of {args.id}'s profile; it takes effect when another policy "
-                  f"owner approves it: nova member approve-profile {args.id} {out['version']} --as <policy owner>; "
+            print(f"proposed version {out['version']} of {args.id}'s profile; it takes effect when "
+                  f"{another(hub.ask_rule(AGENTS)[0])} approves it: nova member approve-profile {args.id} {out['version']} --as <policy owner>; "
                   f"{OR_ALONE}")
     elif args.sub == "approve-profile":
         row = next((v for v in hub.agent_profile_versions(args.id) if v["version"] == args.version), {"profile": {}})

@@ -13,6 +13,8 @@ from . import settings_fields
 from .. import frames as framesmod
 from .. import web_access
 from ..hub import Invalid, NotFound
+from ..schema import sentence
+from ..setup_flow import AGENTS, second
 from .model_picks import check_hosted, hosted_choices, hosted_field
 
 e = html.escape
@@ -629,7 +631,7 @@ class PolicyPages:
             hub.propose_frames(me, wanted, str(f.get("note", "")))
         except Invalid as exc:
             self._render(req, self.page_frames, error=str(exc), kept=wanted)
-        return self.page_frames(req, done="Proposed. A second policy owner reads the text and approves it.")
+        return self.page_frames(req, done=f"Proposed. {sentence(second(hub.ask_rule(AGENTS)[0]))} reads the text and approves it.")
 
 
 def re_split(v) -> list[str]:

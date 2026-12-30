@@ -4,7 +4,7 @@ rule in words, and which workflow says it, or that Nova's own code does. Setup s
 It tells of rules, never of who is in a group or what a record holds."""
 from __future__ import annotations
 
-from .setup_flow import ALONE_WORDS, IN_FORCE, PEOPLE, RETIRED, SECOND_WORDS, Flow, rule
+from .setup_flow import AGENTS, ALONE_WORDS, IN_FORCE, PEOPLE, RETIRED, SECOND_WORDS, Flow, rule
 
 NOVA = None   # said by Nova's own code, by no workflow
 
@@ -13,7 +13,7 @@ def listed(hub) -> list[tuple[str, str, Flow | None]]:
     """Each rule as ``(what it is about, the rule in words, the workflow that says it or NOVA)``, as each reads in force."""
     two = "Approved by a policy owner other than the one who asked"
     alone = " The organization's owner may approve alone what they asked for, with a reason that is kept."
-    flow, people = hub.setup_flow(), hub.ask_flow(PEOPLE)
+    flow, people, agents = hub.setup_flow(), hub.ask_flow(PEOPLE), hub.ask_flow(AGENTS)
 
     def asked(f, but: str = "", own: str = "") -> str:
         """Of a workflow of what is asked for. ``but``: who doesn't approve it besides; ``own``: what else the owner approves alone."""
@@ -26,7 +26,7 @@ def listed(hub) -> list[tuple[str, str, Flow | None]]:
         ("A change of a definition", "Approved and signed by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == IN_FORCE]), flow),
         ("Taking a definition out of use", "Approved by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == RETIRED]), flow),
         ("Adding an agent or a service", "Its sponsor is a person in Agent sponsors, who may be the one who adds it.", NOVA),
-        ("What an agent may do", two + "." + alone, NOVA),
+        ("What an agent may do", asked(agents), agents),
         ("Giving someone a group that approves or manages", asked(people, ", and who it isn't for"), people),
         ("Switching someone off", asked(people, ", and who it isn't about"), people),
         ("A way in for a member who owns policy or manages members", asked(people, ", and who it isn't for", ", or a way in of their own"), people),

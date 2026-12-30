@@ -238,3 +238,72 @@ def test_the_groups_of_the_move(yard):  # noqa: F811
         yard.approve_roles(M(yard, "amara"), "jo")
     assert "Jo Tremblay" not in str(yard.waiting_approvals(M(yard, "amara"))) and "/team/jo/approve-roles" not in _get(yard, "amara", "/team/jo")
     yard.approve_roles(M(yard, "rana"), "jo", "nobody else is in today")
+
+
+# ------------------------------------------------------------------------------------------ agents
+def propose_profile(hub, who: str) -> int:
+    if (hub.member(AGENT)["profile"] or {}).get("max_risk") == "high":   # (taking away is in force at once)
+        hub.propose_agent_profile(M(hub, who), AGENT, {"max_risk": "low"}, "less")
+    return hub.propose_agent_profile(M(hub, who), AGENT, {"max_risk": "high"}, "more")["version"]
+
+
+def profile(hub, who: str, version: int, alone: str = "") -> None:
+    hub.approve_agent_profile(M(hub, who), AGENT, version, alone=alone)
+
+
+def propose_frames(hub, who: str) -> int:
+    return hub._policy_propose(M(hub, who), "frames", "everyone", {"was": [], "frames": []}, "", "Frames", "Frames", "/settings/frames")["version"]
+
+
+def frames(hub, who: str, version: int, alone: str = "") -> None:
+    hub.approve_policy(M(hub, who), "frames", "everyone", version, alone=alone)
+
+
+@pytest.mark.parametrize("propose, approve, author", [(propose_profile, profile, "whoever proposed"), (propose_frames, frames, "whoever proposed")])
+def test_who_approves_what_an_agent_may_do_as_before(yard, propose, approve, author):  # noqa: F811
+    sponsor = yard.member(AGENT)["sponsor"]
+    v = propose(yard, "amara" if sponsor != "amara" else "rana")
+    who = "amara" if sponsor != "amara" else "rana"
+    refused(lambda x, alone: approve(yard, x, v, alone), (who, author, ""), ("liam", "may not", ""), (AGENT, "never an agent", ""))
+    if who == "amara":
+        refused(lambda x, alone: approve(yard, x, v, alone), ("amara", "only the organization's owner", "in a hurry"))
+    approve(yard, "rana" if who == "amara" else "amara", v)
+    v = propose(yard, "rana")
+    with pytest.raises(Denied, match=author):
+        approve(yard, "rana", v)
+    approve(yard, "rana", v, "nobody else is in today")
+
+
+def test_the_sponsor_of_an_agent_may_approve_its_profile_as_before(yard):  # noqa: F811
+    yard.set_sponsor(M(yard, "rana"), AGENT, "amara")
+    profile(yard, "amara", propose_profile(yard, "rana"))
+
+
+def test_with_it_off_one_policy_owner_changes_what_an_agent_may_do(yard):  # noqa: F811
+    waits = propose_profile(yard, "rana")
+    say(yard, "agents", gates=[])
+    with pytest.raises(Denied, match="whoever proposed"):   # what waited keeps the rule it began with
+        profile(yard, "rana", waits)
+    mine = propose_profile(yard, "rana")   # in the place of that one: nothing of its rule is lost
+    with pytest.raises(Denied, match="whoever proposed"):
+        profile(yard, "rana", mine)
+    profile(yard, "amara", mine)
+    mine = propose_profile(yard, "rana")
+    with pytest.raises(Denied, match="never an agent"):
+        profile(yard, AGENT, mine)
+    page = _get(yard, "rana", f"/team/{AGENT}")
+    assert "Waiting for a policy owner:" in page and f"/team/{AGENT}/approve-profile" in page
+    profile(yard, "rana", mine)
+    ev = next(x for x in yard.track.list(subject=f"member:{AGENT}", limit=5) if x["action"] == "agent.profile_approved")
+    assert ev["actor"] == "rana" and ev["signature"]
+    frames(yard, "rana", propose_frames(yard, "rana"))
+    assert yard.verify()["ok"]
+
+
+def test_a_profile_from_before_asks_for_both(yard):  # noqa: F811
+    say(yard, "agents", gates=[])
+    mine = propose_profile(yard, "rana")
+    yard.db.agent_profile_versions.update({"agent_id": AGENT, "version": mine}, {"$unset": {"rule": ""}})
+    with pytest.raises(Denied, match="whoever proposed"):
+        profile(yard, "rana", mine)
+    profile(yard, "amara", mine)
