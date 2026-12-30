@@ -191,11 +191,18 @@ keeping it, a decline of the proposal, is not signed).
   is. What Collabora has saved but nobody has made a version of is made one before any move of the document (and the page asks
   Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
   (`office.save_refused`) so it can be found.
-  The same goes for a draft that somebody has open when a limit keeps them out of it (*Who may see or change one record* in
-  [customizing.md](customizing.md)): their editor saves nothing more. What Collabora had already saved becomes a version by somebody else who
-  wrote in it and still may; where only they had, it is kept on the session and is no version. The page then says that
-  what they change is not saved any more. The lock Collabora held for them goes with the save that was not taken, so whoever opens the
-  document next may write in it.
+  **Whoever loses the document while they have it open** is out of it within a minute, usually within seconds: by a limit (*Who may see or
+  change one record* in [customizing.md](customizing.md)), a group, the permission specification of its space, or being switched off. Nothing
+  more of it is saved in their name or sent to them, and their page says so and closes the document. What they had typed since it was last saved is
+  offered there as a text file, their own words and nothing else, kept by the page alone. A page is shown what is typed only where
+  Collabora runs under Nova's own address; elsewhere it says whether what was typed is still in the document, with the others who
+  have it open. Whoever loses only the right to change it goes on reading, in the same page. The others go on without a break: what was typed
+  stays in the document they share, and is in the next version, by whoever saves it. What Collabora had already saved becomes a version by somebody
+  else who wrote in it and still may; where only they had, it is kept on the session and is no version. The lock Collabora held for them goes
+  with the save that was not taken, so whoever opens the document next may write in it.
+  Under Nova's own address Nova ends their connection. Where Collabora has an address of its own (`NOVA_COLLABORA_URL`) Nova joins the
+  document for a moment and takes their view out; the others may see *Nova* among those who read it for as long as that takes. That needs no
+  administrator's rights in Collabora.
   It is not sent for review while a tracked change an agent made is still open in it (see **No approval while an agent's change is open**).
 - **Comments in the file.** Anyone who opens a document to edit may add, answer, resolve and delete comments in Collabora
   itself, and a reader sees them; Collabora's CODE build has no comment-only mode, so a reader comments on the record
@@ -794,6 +801,7 @@ Collabora comes after Nova's own, with the other modules' checks.
 The code is in `lib/`: `editor.py` registers it (`ROUTES`, `VIEWERS`, `EDITING`, `SELFCHECKS`, `ENV`, see
 [overlays.md](overlays.md)), `wopi.py` serves files to Collabora and keeps what it saves, `coedit.py` and `coolws.py` are an
 agent's seat in an open file, `office_pages.py` the pages, `coolpass.py` the way through to a Collabora in Nova's own pod,
+`doorkeeper.py` what takes somebody out of a document in a Collabora elsewhere,
 `collabora.py` what Collabora can do, `filecomments.py` the comments in a file, `pptx_blank.py` an empty presentation.
 
 ## Lessons for new people (version 111)

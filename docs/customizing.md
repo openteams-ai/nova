@@ -890,7 +890,8 @@ can fill it in or change it. A module that makes copies says so to `Hub.create_r
 **In files and exports it isn't there either.** The address of its file, typed by hand, answers as that of a file that never was: to open it, to
 see it in the editor, in an earlier version or attached to another record. An export has no row, no name and no count for it, not even for a
 policy owner who is kept out; an export by somebody who is on the limit has it, and a copy of the whole organization (`nova seed save`, a backup) is
-always whole.
+always whole. A document that somebody has open in the editor as they are kept out closes within a minute (*Whoever loses the document while
+they have it open* in [dms.md](dms.md)).
 
 **An export says that records may be missing.** Once anybody has set a limit, every export of a list, of a customer's file or of the whole
 organization, and the access report, has one line about it:
