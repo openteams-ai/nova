@@ -4,6 +4,7 @@ is approved.
 
 * **Lines** (the field ``lines``): each names the types it is about and, for each of :data:`ACTS`, the groups on that list, or, in one
   word, the list it goes by (``"comment": "view"``: whoever may view). Types share a line.
+* **A field** may be read and changed by fewer (``fields``, ``nova/field_lines.py``).
 * **A type that no line names is closed:** nobody may do anything with its records, a policy owner no more than others
   (:data:`NOBODY`). A kind of a type follows the line of the nearest type above it that is named.
 * **The lists themselves** are entries of the authorizer (``nova/authz.py``), as every list of groups is; a line says under which id
@@ -29,7 +30,7 @@ from __future__ import annotations
 import functools
 import logging
 
-from . import acting, approved, schema
+from . import acting, approved, field_lines, schema
 from .authz import LINE_RELATIONS, SCHEME_RELATIONS
 
 log = logging.getLogger(__name__)
@@ -90,7 +91,7 @@ def copy_of(hub, ref: str) -> list[dict]:
     """The lines of the specification ``ref`` as it is in force, to begin another with: of what a space holds, and no more."""
     from . import specifications
     may = nameable(hub)
-    lines = [{**{k: v for k, v in line.items() if k in ("types", *ACTS)}, "types": [t for t in line["types"] if t in may]}
+    lines = [{**{k: v for k, v in line.items() if k in ("types", "fields", *ACTS)}, "types": [t for t in line["types"] if t in may]}
              for line in (specifications.says(hub, ref) or {}).get("lines") or []]
     return [line for line in lines if line["types"]]
 
@@ -122,7 +123,7 @@ def problems(hub, rec: dict) -> list[str]:
     out += [f"{label(t)} is named twice" for t in dict.fromkeys(map(str, named_)) if named_.count(t) > 1]
     for line in lines:
         what = " and ".join(label(t) for t in line["types"][:2])
-        out += [f"{what}: {k!r} is nothing a line says" for k in line if k not in ("types", *ACTS)]
+        out += [f"{what}: {k!r} is nothing a line says" for k in line if k not in ("types", "fields", *ACTS)]
         for a in ACTS:
             said = line.get(a, [])
             if a == "comment" and said == AS_VIEW or a == "limit" and said == "edit":
@@ -131,6 +132,7 @@ def problems(hub, rec: dict) -> list[str]:
                 out.append(f"{what}: say which groups may {VERBS[a]} them")
             else:
                 out += [f"{what}: there is no group {g}" for g in said if g not in groups]
+    out += field_lines.problems(hub, lines)
     if not out and rec.get(approved.STATUS) not in (None, approved.DRAFT, approved.RETIRED):   # (whoever looks at it, in whatever state)
         named_by = by_type_of(lines)
         if not any(reads(line) for t in hub.space_types() if (line := named_by(hub.record_type(t))) is not None):
@@ -148,8 +150,24 @@ def with_line(lines: list[dict], n: int | None, line: dict | None) -> list[dict]
     else:
         out[n] = {**out[n], **line} if line is not None else {"types": []}
     at = len(out) - 1 if n is None else n
-    out = [x if i == at else {**x, "types": [t for t in x["types"] if t not in taken]} for i, x in enumerate(out)]
+    gone = {t for i, x in enumerate(lines) if i == n for t in x["types"]} - taken if line is not None and "types" in line else set()
+    moved: dict = {}
+    for i, x in enumerate(out):
+        if i != at:
+            moved |= {t: v for t, v in (x.get("fields") or {}).items() if t in taken}
+            out[i] = _without({**x, "types": [t for t in x["types"] if t not in taken]}, taken)
+    out[at] = _without(out[at], gone)
+    if moved:   # what was said of a type's fields goes with it
+        out[at] = {**out[at], "fields": {**moved, **(out[at].get("fields") or {})}}
     return [x for x in out if x["types"]]
+
+
+def _without(line: dict, types: set) -> dict:
+    """``line`` without what it says of the fields of ``types``."""
+    if not types & (line.get("fields") or {}).keys():
+        return line
+    left = {t: v for t, v in line["fields"].items() if t not in types}
+    return {**{k: v for k, v in line.items() if k != "fields"}, **({"fields": left} if left else {})}
 
 
 VERBS = {"view": "view", "create": "create", "edit": "edit", "move": "move", "comment": "comment on", "delete": "delete", "limit": "limit"}
@@ -493,12 +511,11 @@ def counts_whole(move):
 def _keep_lists(hub) -> None:
     """The lists of every other specification are, with the authorizer, what its lines say now: where who is on one is asked. Those of a line
     that is no longer there are taken away."""
-    for kept in ("permission specifications", "lists said in a word"):
+    for kept in ("permission specifications", "lists said in a word", "field lines", "fields limited"):
         hub._defs.pop((kept,), None)
-    if not others(hub):
-        return
     want = {(f"scheme:{sid}", rel, f"group:{g}#member") for sid, (_, line) in named_lists(hub).items()
             for a, rel in LINE_RELATIONS.items() if isinstance(line.get(a), list) for g in line[a]}
+    want |= field_lines.lists(hub)
     have = {tuple(t) for t in hub.authz.read() if t[0].startswith(f"scheme:{TYPE}/")}
     if want != have:
         hub.authz.delete(sorted(have - want))

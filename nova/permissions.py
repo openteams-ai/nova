@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from . import acting, limits, permission_lines, schema
+from . import acting, field_lines, limits, permission_lines, schema
 from . import reach as reachmod
 from .authz import LINE_RELATIONS, SCHEME_RELATIONS
 from .permission_lines import relation_in
@@ -223,6 +223,8 @@ class PermissionsMixin:
     def reads_class(self, member: dict, cls: str, where=None, reach=None, *, under: str | None = None) -> bool:
         """Whether the member may read words kept in the access class ``cls`` that were taken from the record ``where``, or from what is
         kept with it: what a step of the work on it read, a message about it (:meth:`class_lists`)."""
+        if cls.startswith(field_lines.PREFIX):
+            return field_lines.reads_class(self, member, cls, where, reach, under)
         return all(self.can(member, SCHEME_RELATIONS["view"], x) for x in self.class_lists(cls, where, reach, under=under))
 
     def reads_given(self, member: dict, cls: str, of) -> bool:

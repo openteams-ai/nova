@@ -1,0 +1,253 @@
+"""Which fields of a record fewer people read or change, as the permission specification of its space says (#782).
+
+The line of a type in a specification (``nova/permission_lines.py``) may hold ``fields``: ``{type: {field name: {"view": groups, "change":
+groups}}}``. It only narrows. Whoever may not read the record doesn't read its field; whoever changes the field reads it too and edits the
+record. A field that is not said, or a list that is not, is as the record is. What the type's text says of the field (``scheme``,
+``change_by``) holds as well: both must allow. A limit said for a type holds for its kinds.
+
+**The specification is that of the space the record is in** (``Reach.follows``), so the answer belongs to a record. ``visibility.hidden_fields``
+is the one place that asks: every reader goes through it. Where it is given no record, a field is closed if any specification that holds for
+records the member may view closes it; with :data:`SOMEWHERE` (is there a column for it at all?), only if every one does.
+
+A limited field has an access class of its own, ``field:<type>.<name>``, so that whatever keeps words by the classes they were taken from
+(a run's steps, a message, a search's words) keeps these too."""
+from __future__ import annotations
+
+PREFIX = "field:"
+SOMEWHERE = "somewhere"   # in place of a record: is it open in any space of theirs?
+
+
+class Under(str):
+    """In place of a record: the specification itself, by reference."""
+
+
+def class_of(rtype: str, name: str) -> str:
+    return f"{PREFIX}{rtype}.{name}"
+
+
+def lines(hub) -> dict[str, list[dict]]:
+    """The lines in force of every specification there is, by its reference, for those that say something of a field somewhere."""
+    from . import permission_lines
+    from . import specifications
+
+    def work():
+        if not hub.pack or hub.record_type_for_reading(permission_lines.TYPE) is None:
+            return {}
+        said = {ref: (specifications.says(hub, ref) or {}).get("lines") or []
+                for ref in (permission_lines.STANDARD, *permission_lines.others(hub))}
+        return {ref: x for ref, x in said.items() if any(line.get("fields") for line in x)}
+    return hub._worked_out(("field lines",), work)
+
+
+def said_fields(line: dict):
+    """``(type, field name, what is said)`` for each field a line limits."""
+    return ((t, name, entry) for t, names in (line.get("fields") or {}).items() for name, entry in names.items())
+
+
+def limited(hub) -> dict[str, frozenset]:
+    """The names of the fields that some specification limits, by the type they are said of."""
+    def work():
+        out: dict[str, set] = {}
+        for found in lines(hub).values():
+            for line in found:
+                for t, name, _ in said_fields(line):
+                    out.setdefault(t, set()).add(name)
+        return {t: frozenset(v) for t, v in out.items()}
+    return hub._worked_out(("fields limited",), work)
+
+
+def of_type(hub, rt) -> list[dict]:
+    """The fields of ``rt`` that some specification limits, each with its access class."""
+    found = limited(hub)
+    if rt is None or not found:
+        return []
+    names = frozenset().union(*(found.get(t, ()) for t in (rt.id, *rt.ancestors)))
+    return [{**f, "data_class": class_of(rt.id, f["name"]), "limited": True} for f in rt.fields if f["name"] in names] if names else []
+
+
+def guarded(hub, rt) -> list[dict]:
+    """Every field of ``rt`` that not everyone who reads a record may read, once for each class that guards it: the type's own
+    (``rt.classed_fields``), and the one a specification's limit gives it."""
+    return [*rt.classed_fields, *of_type(hub, rt)] if rt is not None else []
+
+
+def classes(hub, rt, f: dict) -> set[str]:
+    """The access classes that guard words taken from the field ``f``."""
+    return {rt.field_class(f), *(x["data_class"] for x in of_type(hub, rt) if x["name"] == f["name"])}
+
+
+def admits(hub, member: dict | None, ref: str, rt, name: str, write: bool = False) -> bool:
+    """Whether the specification ``ref`` lets the member read (``write``: change) the field, as far as it says anything of it."""
+    from . import permission_lines
+    found = lines(hub).get(ref)
+    if not found:
+        return True
+    at = {t: (n, line) for n, line in enumerate(found) for t in line["types"]}
+    for t in (rt.id, *rt.ancestors):
+        above = hub.record_type_for_reading(t)
+        held = next((at[x] for x in (t, *(above.ancestors if above else ())) if x in at), None)
+        if held is None or not (entry := ((held[1].get("fields") or {}).get(t) or {}).get(name)):
+            continue
+        obj = f"scheme:{permission_lines.lists_id(ref, held[0])}/{t}.{name}"
+        for act, relation in (("view", "viewer"), *((("change", "editor"),) if write else ())):
+            if act in entry and not (member and hub.can(member, relation, obj)):
+                return False
+    return True
+
+
+def _theirs(hub, member: dict | None, rt) -> list[str]:
+    """The specifications that hold for records of the type the member may view; all that are in use, where they may view none."""
+    from . import permission_lines
+    held = rt.id in permission_lines.held(hub)
+    refs = list(dict.fromkeys([permission_lines.usual_for(hub, rt.id), *(sorted(set(permission_lines.elsewhere(hub).values())) if held else [])]))
+    return [r for r in refs if member and hub.can(member, "viewer", hub.lists_in(rt, r))] or refs
+
+
+def open_to(hub, member: dict | None, rt, name: str, *, write: bool = False, where=None, reach=None) -> bool:
+    """Whether the specifications let the member read (``write``: read and change) the field ``name`` of ``rt``. ``where``: the record or its
+    ``Type/id``, whose space says which holds; :class:`Under`, the specification; :data:`SOMEWHERE`; None, no record is known."""
+    if isinstance(where, Under):
+        return admits(hub, member, str(where), rt, name, write)
+    if where is not None and where != SOMEWHERE:
+        ref = where if isinstance(where, str) else f"{where.get('resourceType')}/{where['id']}" if where.get("id") else None
+        there = ref is not None and hub.row_of(ref) is not None   # where it is kept now, whatever an earlier version of it says
+        if there or not isinstance(where, str):
+            return admits(hub, member, (reach or hub.reach(member)).follows(ref if there else where), rt, name, write)
+        where = None
+    found = (admits(hub, member, ref, rt, name, write) for ref in _theirs(hub, member, rt))
+    return any(found) if where == SOMEWHERE else all(found)
+
+
+def hidden(hub, member: dict | None, rt, *, write: bool = False, where=None, reach=None) -> list[dict]:
+    """The fields of ``rt`` that a specification keeps from the member (``write``: from being changed by them), as ``rt`` holds them."""
+    shut = {f["name"] for f in of_type(hub, rt) if not open_to(hub, member, rt, f["name"], write=write, where=where, reach=reach)}
+    return [f for f in rt.fields if f["name"] in shut] if shut else []
+
+
+def reads_class(hub, member: dict | None, cls: str, where=None, reach=None, under: str | None = None, *, write: bool = False) -> bool:
+    """:func:`open_to`, for words kept in a field's access class. ``under``: the specification, where that is what is known."""
+    rtype, _, name = cls[len(PREFIX):].partition(".")
+    rt = hub.record_type_for_reading(rtype)
+    if rt is None:
+        return False
+    at = Under(under) if under and under != "*" else where
+    return open_to(hub, member, rt, name, write=write, where=at, reach=reach)
+
+
+def label(hub, cls: str) -> str:
+    """A field's access class in words."""
+    rtype, _, name = cls[len(PREFIX):].partition(".")
+    rt = hub.record_type_for_reading(rtype)
+    f = rt.field(name) if rt is not None else None
+    return f"{f['label']} of {rt.plural.lower()}" if f else cls
+
+
+def lists(hub) -> set[tuple[str, str, str]]:
+    """What the authorizer holds for the fields: who is on each list a line says."""
+    from . import permission_lines
+    from . import specifications
+    out = set()
+    for ref in (permission_lines.STANDARD, *permission_lines.others(hub)):
+        for n, line in enumerate((specifications.says(hub, ref) or {}).get("lines") or []):
+            for t, name, entry in said_fields(line):
+                obj = f"scheme:{permission_lines.lists_id(ref, n)}/{t}.{name}"
+                out |= {(obj, relation, f"group:{g}#member") for act, relation in (("view", "viewer"), ("change", "editor"))
+                        for g in entry.get(act) or []}
+    return out
+
+
+def limits_here(found: list[dict], rt) -> bool:
+    """Whether these lines say anything of the fields of ``rt``, or of those it takes from a type above it."""
+    return any(t in (rt.id, *rt.ancestors) for line in found for t, _, _ in said_fields(line))
+
+
+def compare(hub, was: list[dict], now: list[dict]) -> list[tuple[str, str, tuple, tuple, object]]:
+    """Who reads and who changes a limited field more, and who less, by the lines ``now`` than by ``was``: ``(act, field name, who gains, who
+    loses, type)``, members by id; ``act`` is "view" or "change"."""
+    from . import permission_lines
+    said = {(t, name) for found in (was, now) for line in found for t, name, _ in said_fields(line)}
+    if not said:
+        return []
+    gone = hub.undefined_role_ids()
+    members = {m["id"] for m in hub.members() if m.get("status") == "active" and m["kind"] != "automation"}
+    ours: dict[str, set[str]] = {}
+
+    def of(groups) -> set[str]:
+        for g in set(groups) - ours.keys():
+            ours[g] = set() if g in gone else {m["id"] for m in hub.group_members(g)} & members
+        return set().union(set(), *(ours[g] for g in groups))
+
+    def who(found: list[dict], rt, name: str, act: str) -> set[str]:
+        by = permission_lines.by_type_of(found)
+        line = by(rt)
+        ok = of(permission_lines.on(line, "view"))
+        if act == "change":
+            ok = {m for m in ok & of(permission_lines.on(line, "edit")) if not hub.is_answer_only(hub.member(m))}
+        for t in (rt.id, *rt.ancestors):
+            above = hub.record_type(t)
+            entry = (((by(above) if above else None) or {}).get("fields") or {}).get(t, {}).get(name) or {}
+            for a in ("view", "change") if act == "change" else ("view",):
+                if a in entry:
+                    ok = ok & of(entry[a])
+        return ok
+    out = []
+    for rt in permission_lines.in_spaces(hub):
+        for name in sorted({name for t, name in said if t in (rt.id, *rt.ancestors) and rt.field(name)}):
+            for act in ("view", "change"):
+                a, b = who(was, rt, name, act), who(now, rt, name, act)
+                if a != b:
+                    out.append((act, name, tuple(sorted(b - a)), tuple(sorted(a - b)), rt))
+    return out
+
+
+def with_field(line: dict, rtype: str, name: str, entry: dict | None) -> dict:
+    """``line`` saying ``entry`` of a field (None, or nothing in it: the field is as the record)."""
+    said = {t: dict(v) for t, v in (line.get("fields") or {}).items()}
+    said.setdefault(rtype, {}).pop(name, None)
+    if entry:
+        said[rtype][name] = entry
+    said = {t: v for t, v in said.items() if v}
+    return {**{k: v for k, v in line.items() if k != "fields"}, **({"fields": said} if said else {})}
+
+
+FIXED = "it says which record this is (its state, owner, parent or subject): it is read by whoever reads the record"
+
+
+def may_limit(rt, f: dict) -> bool:
+    """Whether fewer people than read the record can read this field: not what says which record it is."""
+    keep = {(rt.lifecycle or {}).get("path"), (rt.part_of or {}).get("path"), (rt.owner or {}).get("path"), rt.parent}
+    subj = (rt.base_map.get("subject") or {}).get("fields") or []
+    return not (f["path"] in keep or f["name"] in subj or (f["rel"] == "subject" and f["type"] == "reference"))
+
+
+def problems(hub, found: list[dict]) -> list[str]:
+    """What is wrong with what the lines say of fields, in words."""
+    groups, out, seen = set(hub.group_names()), [], set()
+    for line in found:
+        said = line.get("fields") or {}
+        if not isinstance(said, dict) or any(not isinstance(v, dict) or any(not isinstance(x, dict) for x in v.values()) for v in said.values()):
+            out.append("say each field by its type: who may view it, and who may change it")
+            continue
+        for t, name, entry in said_fields(line):
+            rt = hub.record_type(t)
+            if rt is None or not {rt.id, *rt.ancestors} & set(line.get("types") or []):
+                out.append(f"{rt.label if rt else t} is not on the line that says who reads its fields")
+                continue
+            what = f"{rt.label} {name}"
+            f = rt.field(name)
+            if f is None:
+                out.append(f"{rt.label} has no field {name!r}")
+                continue
+            what = f"{rt.label} {f['label']}"
+            if (t, name) in seen:
+                out.append(f"{what} is said twice")
+            seen.add((t, name))
+            if not may_limit(rt, f):
+                out.append(f"{what}: {FIXED}")
+            out += [f"{what}: {k!r} is nothing a line says of a field" for k in entry if k not in ("view", "change")]
+            for act in ("view", "change"):
+                if act in entry and not isinstance(entry[act], list):
+                    out.append(f"{what}: say which groups may {act} it")
+                else:
+                    out += [f"{what}: there is no group {g}" for g in entry.get(act) or [] if g not in groups]
+    return out

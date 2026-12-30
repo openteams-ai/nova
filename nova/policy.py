@@ -22,6 +22,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
+from . import field_lines
 from . import permission_lines
 from .credentials import CODE
 from .db import utcnow
@@ -284,6 +285,8 @@ class PolicyMixin:
     def _class_label(self, cid: str) -> str:
         """What the lists ``cid`` are of, by name: an access scheme, or the types that a line of a permission specification names (never which
         specification that is: not everybody may open one)."""
+        if cid.startswith(field_lines.PREFIX):
+            return field_lines.label(self, cid)
         if (of := permission_lines.named_lists(self).get(cid)) is not None:
             return ", ".join(self.records_words(t) for t in of[1]["types"])
         row = self.db.data_classes.get(cid)

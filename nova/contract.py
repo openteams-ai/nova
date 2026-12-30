@@ -405,6 +405,8 @@ CORE_CONTRACT = "1.297"  # 1.1: a decimal field (exact text) and a table field (
 # 1.294: a record type has no ``reverses``, ``consent``, ``period``, ``closing``, ``covers`` or ``booking`` (#783). A new or changed type, module or
 #        overlay that says one is refused; an organization that has such a type in force is not opened, and a seed that holds one is not loaded
 #        (``type_keys.GONE``). A commercial message is refused, since no record holds consent; a booking is never made over another one.
+# 1.295: a line of a permission specification may say, for a field of a type, which groups read it and which change it (#782,
+#        ``nova/field_lines.py``): ``"fields": {"<type>": {"<field>": {"view": [...], "change": [...]}}}``. It only narrows.
 # 1.296: a module's ``[module]`` may say ``connectors``: connectors that come with Nova and are installed with it, by the same
 #        review and approval, on an install, an upgrade or a new organization; one the organization removed is not brought back
 #        (#771). It takes the place of 1.288's ``editor_for``, and a connector's ``editor`` no longer names ``in_use_env``.
