@@ -78,11 +78,12 @@ def test_a_record_is_named_to_who_may_open_it_as_they_read_it(package_work, monk
     hub, p, item = package_work
     says, whole, less = about(hub, p)[kind]
     told = tell(hub, hub.engine.run(hub.engine.item(item)["run_id"]), says, "noor", about=p)
+    hub.db.items.set(told, {"given": p})                  # as one that says a record was given to them has it
     assert (reads(hub, "noor", told)["title"], reads(hub, "noor", told)["output"]) == (whole, {"about": p})
     with monkeypatch.context() as m:
         off_the_list(hub, m, ("DocumentPackage",), "noor")
         assert (reads(hub, "noor", told)["title"], reads(hub, "noor", told)["output"]) == (less, None)   # nor by its address
-        assert reads(hub, "sam", told)["title"] == whole
+        assert "given" not in reads(hub, "noor", told) and reads(hub, "sam", told)["title"] == whole
     assert reads(hub, "noor", told)["title"] == whole     # and again once they may
 
 
@@ -147,19 +148,23 @@ def test_a_list_of_work_or_of_runs_names_the_kind_of_a_record_only_to_who_may_op
     app, head = App(hub, dev=False), {"authorization": f"Bearer {token(hub, 'rana')}"}
     runs, wrong = viewmod.widget({"kind": "table", "source": "runs", "columns": [{"path": "row.title"}]}, 0)
     assert not wrong, wrong
+    work, wrong = viewmod.widget({"kind": "table", "source": "items", "type": "DocumentPackage", "columns": [{"path": "row.work"}]}, 0)
+    assert not wrong, wrong
     names = ("Document package", "Package Quarry", "DocumentPackage", "Quarry purchase", hub.key_of(p))
 
     def said() -> dict[str, str]:
-        out = {k: v or "" for k, v in lists(hub, "rana", item).items() if k != "a view"}
+        out = {k: v or "" for k, v in lists(hub, "rana", item).items()}
         for path in ("/api/runs", "/runs", "/board", "/"):
             page = app.handle("GET", path, head, b"")[2].decode()
             out[path] = page[max(page.find(f'id="{at}"') for at in ("runs", "board", "your-work")):]   # (beside it, the left panel says what may be made)
-        out["a view of runs"] = json.dumps([r["title"] for r in viewmod.compute(hub, M(hub, "rana"), viewmod.View(id="t", title="T", widgets=[runs]))[0]["rows"]])
+        out["a view of runs"], out["a view of the work of a type"] = (json.dumps(viewmod.rows_for(hub, M(hub, "rana"), w)[0], default=str) for w in (runs, work))
         return out
     before = said()
     assert "Quarry purchase" in before["/api/inbox"] and "Quarry purchase" in before["/runs"] and "Quarry purchase" in before["a view of runs"]
+    assert "Quarry purchase" in before["a view of the work of a type"]
     off_the_list(hub, monkeypatch, ("DocumentPackage",), "rana")
     after = said()
+    assert after["a view of the work of a type"] == "[]" and item in after["a view"]   # which would say what kind it is
     assert not {k: [n for n in names if n in v] for k, v in after.items() if any(n in v for n in names)}
     assert hub.run_title(M(hub, "rana"), hub.engine.run(hub.engine.item(item)["run_id"])) == hub.workflow("dms-package")[0].title
 

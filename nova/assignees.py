@@ -248,7 +248,7 @@ class AssigneesMixin:
         fits, why = self.engine.eligibility(self.member(to), {**item, "status": "open", "claimed_by": None, "assignee": None})
         if has and not (may and fits):
             why = self.engine.reassign_refusal(member, item) if not may else f"{self.member(to)['name']} cannot do it: {why}"
-            raise Invalid(f"{self.member(has)['name']} has the work on it now, \u201c{self.engine.what(item)}\u201d, and it goes with "
+            raise Invalid(f"{self.member(has)['name']} has the work on it now, \u201c{self.engine.what(self.engine.item_told(member, item))}\u201d, and it goes with "
                           f"the record. {why}.")
         if may and fits:
             self.engine.take_over(member, item["id"], f"the record is with {self.member(to)['name']} now", to=to, with_record=True)

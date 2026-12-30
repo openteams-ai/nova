@@ -154,7 +154,7 @@ def told(viewer, item: dict) -> dict:
     title, out = said.pop("title"), item.get("output")
     if said or out:   # what is said in no words is left out
         out = {k: v for k, v in {**(out or {}), **said}.items() if said.get(k) != "" and (k not in NAMES or not shut(viewer, v))} or None
-    return {**{k: v for k, v in item.items() if k != "says"}, "title": title, "output": out}
+    return {**{k: v for k, v in item.items() if k != "says" and (k != "given" or not shut(viewer, v))}, "title": title, "output": out}
 
 
 def _worded(viewer, item: dict, pieces) -> str:
