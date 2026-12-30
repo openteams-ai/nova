@@ -10,7 +10,6 @@ import pytest
 
 from conftest import M
 from nova import expr, fields, schema
-from nova.hub import Invalid
 from nova.schema import DefinitionError
 
 HEAD = 'id = "Part"\nscheme = "workshop-service"\n'
@@ -207,12 +206,6 @@ def _type(hub, src, tid):
     hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
-def _refused(hub, src):
-    with pytest.raises(Invalid) as e:
-        hub.propose("type", M(hub, "rana"), src)
-    return e.value.problems
-
-
 TICKET = '''id = "Ticket"
 key = "TKT"
 scheme = "workshop-service"
@@ -256,15 +249,3 @@ def test_a_record_s_short_title_and_facts_are_made_without_the_fields_its_reader
     assert hub.short_title(rec) == "Pump: Ay, Bee"  # the billing field is left out of the words
     assert hub.facts(rec) == {"Secret": None, "Pinned": "p"}
     assert hub.labelled(None) == "" and hub.labelled({}) == ""
-
-
-# ------------------------------------------------------------------------------------- the parts a type covers
-def test_a_type_a_packet_covers_stays_part_of_it_when_it_is_changed_and_is_refused_when_it_is_not(hub):
-    from test_rules import ENTRY, _packet
-    _packet(hub)  # Packet covers Entry, which is part of it
-    amara = M(hub, "amara")
-    _type(hub, ENTRY.replace('[[field]]\nname = "amount"', '[[field]]\nname = "note"\n[[field]]\nname = "amount"'), "Entry")
-    assert hub.record_type("Entry").field("note") is not None  # changed, and still part of the packet
-    loose = ENTRY.replace('part_of = "packet"\n', "").replace("required = true\n", "")
-    assert _refused(hub, loose) == ['part_of: Packet covers it ("covers": ["Entry"]): it stays part of a packet']
-    assert hub.record_type("Entry").part_of["target"] == ["Packet"] and amara

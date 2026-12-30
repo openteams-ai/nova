@@ -237,8 +237,6 @@ class DeletionMixin:
             raise Invalid(self.package_lock_words(pkg, member) if pkg.governs else
                           f"{name} is {state}: what it holds is deleted only while it is a draft." if self.package_told(pkg, member) else
                           f"What {name} holds is deleted only while that is a draft.")
-        changed = {**rec, "\x00edit": True}   # any change at all: a part of a locked record
-        self._check_part_lock(rt, rec, changed, member, None)
         if rt.is_a("Restriction") and self.project(rec).get("active") is not False:
             raise Invalid("It limits who sees a file, and it is in force: end it first.")
         signed = next((s for s in self._signatures_of(ref, rec) if s["valid"] and s["current"]), None)   # it covers what it says now

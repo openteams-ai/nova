@@ -190,7 +190,7 @@ def _alone(hub, rt, state, fields: list[dict]) -> set[str]:
 
 def _signed(hub) -> set[str]:
     """The records a signature covers as they stand now: each record signed, and what its digest reads (the records it holds
-    to their version, its covered parts, what a package governs)."""
+    to their version, what a package governs)."""
     db = hub.db
     refs = set(db.events.distinct("subject", {"action": {"$in": ["record.signed", "record.attested"]}}))
     refs |= set(db.events.distinct("data.signed.record", {"action": {"$in": ["gate.decided", "hold.decided"]}}))
@@ -203,8 +203,6 @@ def _signed(hub) -> set[str]:
         rt = hub.record_type_for_reading(rec["resourceType"])
         out.add(here)
         out |= {r for f in schema.pins(rt) for r in hub._pin_refs(f, rec)}
-        out |= {f"{p['resourceType']}/{p['id']}" for t in rt.covers if (prt := hub.record_type_for_reading(t))
-                for p in hub._part_records(here, prt)}
         out |= set(hub._content_digests(here)) if rt.package else set()
     return out
 

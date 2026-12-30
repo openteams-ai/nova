@@ -2359,25 +2359,13 @@ class CatalogMixin:
         return list(dict.fromkeys(out))
 
     def _part_problems(self, rt: schema.RecordType, known: set) -> list[str]:
-        """What ``covers`` names must be so: a covered type is part of this one (its ``part_of``
-        points here), a move's check reads parts that are part of it and records whose reference field points at it
-        (``linked.<type>.<field>``). A type named but not readable yet (a pack installing its types one by one) is checked when it is."""
+        """What a type says of other types must be so: a move's check reads parts that are part of it and records
+        whose reference field points at it (``linked.<type>.<field>``). A type named but not readable yet (a pack
+        installing its types one by one) is checked when it is."""
         out = []
         if rt.part_of and rt.slug in hooks.segments(self.pack):
             out.append(f"slug: {rt.slug!r} already follows a record's address here (pages a module answers): give this part "
                        f"another one")
-        for t in rt.covers:
-            prt = self.record_type(t) if t != rt.id else None
-            if t not in known:
-                out.append(f"covers: there is no record type {t!r}")
-            elif prt is not None and not (prt.part_of and any(x == rt.id or rt.is_a(x) for x in prt.part_of["target"])):
-                out.append(f"covers: {schema.a_an(schema.mid_sentence(prt.label))} is not part of {schema.a_an(schema.mid_sentence(rt.label))} (its part_of says "
-                           f"{(prt.part_of or {}).get('field') or 'nothing'})")
-        for o in self.record_types().values():  # a part a type covers stays part of it
-            if o.id != rt.id and any(rt.is_a(c) for c in o.covers) and not (
-                    rt.part_of and any(o.is_a(x) for x in rt.part_of["target"])):
-                out.append(f"part_of: {o.label} covers it (\"covers\": [\"{rt.id}\"]): it stays part of a "
-                           f"{schema.mid_sentence(o.label)}")
         for t in (rt.lifecycle or {}).get("transition", []):  # a move's check reads parts of this type
             for c in t.get("check") or []:
                 for pid in c["parts"]:

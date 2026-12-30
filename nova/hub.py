@@ -12082,32 +12082,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _record_digest(self, rec: dict, *, notes: bool = False, listed: bool = False) -> str:
         """What a signature covers: the record's own contents (its notes aside, unless ``notes``: how a signature
-        given before its type marked them was hashed; ``listed``: with its rank, as one given before that was left out), and, for a type that pins records (``pin = true``) or
-        covers its parts (``covers``), what each of those says now: a change to a pinned record (a move included) or
-        a covered part leaves the signature not current. A record that pins and covers nothing is covered by its own
-        digest."""
+        given before its type marked them was hashed; ``listed``: with its rank, as one given before that was left out), and, for a type that pins records (``pin = true``),
+        what each of those says now: a change to a pinned record (a move included) leaves the signature not current. A
+        record that pins nothing and is no package is covered by its own digest."""
         from .track import canonical
         own = self._own_digest(rec, notes=notes, listed=listed)
         rt = self.record_type_for_reading(rec.get("resourceType", "")) if rec.get("resourceType") else None
-        if not rt or not (schema.pins(rt) or rt.covers or rt.package):
+        if not rt or not (schema.pins(rt) or rt.package):
             return own
         pins = {}
         for f in schema.pins(rt):
             for ref in self._pin_refs(f, rec):
                 there = self.records.read(*ref.split("/", 1))
                 pins[ref] = self._own_digest(there, state=True, listed=listed) if there else None
-        parts = {}
-        for t in rt.covers:
-            prt = self.record_type_for_reading(t)
-            if prt and rec.get("id"):
-                for p in self._part_records(f"{rec['resourceType']}/{rec['id']}", prt):
-                    parts[f"{p['resourceType']}/{p['id']}"] = self._own_digest(p, notes=notes, listed=listed)
         contents = {}
         if rt.package and rec.get("id"):  # a package: what each record it governs says (not where it is in its lifecycle)
             contents = self._content_digests(f"{rec['resourceType']}/{rec['id']}", notes=notes, listed=listed)
-        if not pins and not parts and not contents:
+        if not pins and not contents:
             return own
-        whole = {"own": own, "pins": pins, "parts": parts, **({"contents": contents} if rt.package else {})}
+        # ("parts", always empty, is in what the signatures already given were hashed over)
+        whole = {"own": own, "pins": pins, "parts": {}, **({"contents": contents} if rt.package else {})}
         return hashlib.sha256(canonical(self._first_named(whole)).encode()).hexdigest()
 
     def _content_digests(self, ref: str, *, notes: bool = False, listed: bool = False) -> dict[str, str]:
@@ -12322,24 +12316,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [r for r in (self.records.read(*x["from_ref"].split("/", 1)) for x in rows)
                 if r and schema.ref_of(schema.first(r, prt.part_of["path"])) == ref]
 
-    def _check_part_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
-        """A part that its record covers (``covers``) is not added or changed while that record is locked, unless by
-        its workflow, and by no one while it is final."""
-        if not rt.part_of:
-            return
-        if before is not None and {k: v for k, v in before.items() if k != "meta"} == \
-                {k: v for k, v in after.items() if k != "meta"}:
-            return
-        owner = schema.ref_of(schema.first(after, rt.part_of["path"]))
-        ort = self.record_type_for_reading(owner.split("/", 1)[0]) if owner else None
-        if not ort or not any(rt.is_a(c) for c in ort.covers) or not ort.lifecycle:
-            return
-        rec = self.records.read(*owner.split("/", 1))
-        st = schema.first(rec, ort.lifecycle["path"]) if rec else None
-        if schema.sealed(ort, st) or (self.marked(rec, "locked") and not self._by_workflow(member, run_id)):
-            raise Invalid(f"{self.key_of(owner) or owner} is {schema.mid_sentence(ort.state_label(st))}: its {schema.mid_sentence(rt.plural)} "
-                          f"are not added or changed while it is")
-
     def _governed(self, rt, rec: dict) -> bool:
         """Whether the package the record is below governs it now: its own workflow is suspended (it starts nothing, and
         picks nothing up) until the package lets go."""
@@ -12465,9 +12441,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (released: ``package_closed_words``). While the package governs (``package_governs``), the contents' own
         state is moved only by the package's run, never by hand (but to a state its lifecycle
         puts aside, ``gone``, by a person while the package is editable), and a record with a run
-        open of its own does not move into one. A package is never made inside another. A part a record covers keeps
-        its own lock (``_check_part_lock``)."""
-        self._check_part_lock(rt, before, after, member, run_id)
+        open of its own does not move into one. A package is never made inside another."""
         if not self.package_types():
             return
         if before is not None and {k: v for k, v in before.items() if k != "meta"} == \
@@ -12970,7 +12944,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         if pkg is not None:
             return self._manifest_diff(f"{rtype}/{rid}", manifest, run) == ([], [], [])
-        if not rt or not (schema.pins(rt) or rt.covers):
+        if not rt or not schema.pins(rt):
             return True
         at = carried if last == version else whole(version)
         return bool(at) and signed in self._record_digests(at) | {self._record_digest(at, notes=True)}
@@ -12993,9 +12967,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rows = self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gte": ver}},
                                             sort=[("version", ASC)], fields=["version", "run_id", "data"]) \
             if ver and rt else []
-        # what else it covers (``_record_digest``): the records it pins and the parts its type covers
-        around = [f["label"] for f in schema.pins(rt)] + [
-            (self.record_type(t).label if self.record_type(t) else t) for t in rt.covers] if rt else []
+        # what else it covers (``_record_digest``): the records it pins
+        around = [f["label"] for f in schema.pins(rt)] if rt else []
         elsewhere = f"{said}, before what it covers changed ({_and(around)})" if around else said
         if len(rows) < 2 or rows[0]["version"] != ver:
             return f"{said}, before {_and(below)}" if below else elsewhere

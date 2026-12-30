@@ -1783,7 +1783,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   form). Its id, label,
   plural, slug and `abstract` are its own.
 - **It may change its scheme, and nothing else of its parent's.** A kind names its own `scheme` when its records are read by other lists (a change of kind then changes who reads the record). Its `base`, lifecycle, `number`, `reverses`,
-  `covers`, `package`, `members`, `access`, `part_of`, `hidden`, `parent`, `booking`, `strict`,
+  `package`, `members`, `access`, `part_of`, `hidden`, `parent`, `booking`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused. A kind that never signs one of its parent's meanings drops it by that meaning
   alone (`{"meaning": "I have read and understood this document", "drop": true}`): the SBIR batch is not read and
@@ -1868,7 +1868,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 
 | Where it is named | What counts |
 |---|---|
-| a reference's `target`, a `link`'s `to`, `parent`, `part_of`, `covers` | a record of any type in the family |
+| a reference's `target`, a `link`'s `to`, `parent`, `part_of` | a record of any type in the family |
 | its list, search and search words; an export of its list | the family's records, each saying its own type |
 | a view's `type` (and a reference a view follows) | the family's records, read by the named type's fields |
 | a workflow's `record`, its `record.<change>:<Type>` trigger, `for_each` | a record of any type in the family: an event about a record is about its own type and each type above it |
@@ -2134,12 +2134,9 @@ The page names the version a pin keeps as its readers know it: where the pinned 
 versions by (`"version": "revision"`, a document's revision), by that field as the version held it ("revision 4");
 else by Nova's count of the record's writes ("version 1"). A later write keeps the pin whatever it says; only
 "Use revision 5" ("Use version M"; "Use it as it is now" where the number is the same) on the record page
-(`Hub.repin`) moves it on. A signature on the record covers what it pins, and the parts its type **covers**
-(`"covers": ["Line"]`, part types whose `part_of` points here): a change to either leaves the signature not current. A
+(`Hub.repin`) moves it on. A signature on the record covers what it pins: a change leaves the signature not current. A
 pinned record is covered where it was in its lifecycle too, so moving it (a document sent back to be read again) is
-such a change. The record is not signed while a pin is behind. While the record is locked people do not add or
-change the parts it covers (its workflow still does); while it is final no one does. A type with no pins and no
-`covers` is signed exactly as before.
+such a change. The record is not signed while a pin is behind. A type with no pins is signed by its own contents.
 
 What a workflow writes on a record as its **note** (`"note": true`, on a field `"by": "workflow"`: the survey that
 last passed on a job, a document's next review date) is not what the record says, so a signature does not cover it:

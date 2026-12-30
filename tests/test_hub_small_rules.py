@@ -62,7 +62,7 @@ def test_a_table_s_member_column_names_a_person_unless_it_says_an_agent_may_be_c
 # ------------------------------------------------------------------------------------------------ a pin not yet given
 def test_a_record_with_nothing_in_its_pinned_field_pins_nothing_and_pins_what_is_given_later(hub):
     _type(hub, CHIT, "Chit")
-    _type(hub, FILE.replace('covers = ["Entry"]\n', ''), "Packet")
+    _type(hub, FILE, "Packet")
     amara = M(hub, "amara")
     empty = hub.create_record(amara, "Packet", {"title": "none yet"})
     ref = f"Packet/{empty['id']}"

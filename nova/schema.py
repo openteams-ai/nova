@@ -38,10 +38,6 @@ answer that becomes a record, an engine calling the API.
     scope = "account"             #   optional: a required reference to one type; each record it names has a series of
                                   #   its own, counting from 1. A numbered record keeps it. A number is then unique only
                                   #   within its scope, so a record is found by its key, not by its number alone
-    covers = ["Line"]             # part types (each ``part_of`` this one) its signatures and locks also cover: a part
-                                  #   changed leaves a signature on this record not current; while this record is
-                                  #   locked people do not add or change its parts (its workflow still does), and while
-                                  #   it is final no one does
     [package]                     # optional, on a type under the core Folder: a folder that governs what is below it. Each
                                   #   lifecycle state of the folder is in one of four holds: ``editable`` (the usual grants),
                                   #   ``locked`` (what is below changes only by a run about the folder itself), ``frozen`` (by
@@ -444,7 +440,7 @@ definition is its parent's as in force, with what it says itself merged in.
     name = "email"
     required = true
 
-- Fixed, the parent's: [base], lifecycle, [number], covers, [package],
+- Fixed, the parent's: [base], lifecycle, [number], [package],
   part_of, hidden, parent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
@@ -700,7 +696,6 @@ class RecordType:
     unique: list[list[str]] = field(default_factory=list)  # keys (field names) no two of its records share (_check_unique)
     number: dict | None = None  # [number]: {field, path, pattern, date (a field's name, or None), when, scope,
     #   scope_path}: _check_number
-    covers: list[str] = field(default_factory=list)  # part types a signature on it covers, and its lock reaches
     package: dict | None = None  # [package]: {contents, editable, locked, frozen, let_go, own_workflows, signed, sign_before, hold}: _check_package
     members: Members | None = None  # [members]: it is a scope: its records list who is in them (_check_members)
     access: str | None = None  # [access] scope: the reference field naming the scope record its records fall under
@@ -972,7 +967,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "screens",
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
-         "navigator", "layout", "booking", "workflow", "unique", "number", "covers",
+         "navigator", "layout", "booking", "workflow", "unique", "number",
          "package", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "format", "min",
@@ -2241,8 +2236,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     problems += _check_unsearched(rt)
     if doc.get("number") is not None:
         problems += _check_number(rt, doc["number"])
-    if doc.get("covers") is not None:
-        problems += _check_covers(rt, doc["covers"])
     if doc.get("package") is not None:
         problems += _check_package(rt, doc["package"])
     if doc.get("check") is not None:
@@ -2811,18 +2804,6 @@ def _one_field(rt: RecordType, name, what: str, types: tuple, key: str) -> tuple
         return None, f"{key}: {f['name']} is {'a list of ' if f.get('list') else ''}{f['type']}; it is {what}"
     return f, None
 
-
-def _check_covers(rt: RecordType, raw) -> list[str]:
-    """``covers = ["<part type>"]``: the types of the records that are part of this one (their ``part_of`` points
-    here) that a signature on it covers, besides its own contents and the records it pins: a change to one leaves
-    the signature not current. While the record is locked people do not add or change them; while it is final, no
-    one does. The catalog checks each is such a part (``CatalogMixin.check_type``)."""
-    if not _strings(raw) or not raw or len(set(raw)) != len(raw):
-        return ['covers: a list of the record types that are part of it, each once, e.g. ["Line"]']
-    if rt.id in raw:
-        return ["covers: a record is not part of itself"]
-    rt.covers = list(raw)
-    return []
 
 
 HOLDS = ("editable", "locked", "frozen", "let_go")
@@ -3970,7 +3951,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()
 
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
-FIXED_KEYS = ("base", "lifecycle", "number", "covers", "package",
+FIXED_KEYS = ("base", "lifecycle", "number", "package",
               "part_of", "hidden", "parent", "booking", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
               "version", "members", "access", "dropped_notes")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")

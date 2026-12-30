@@ -718,7 +718,7 @@ def test_a_pin_names_its_record_s_own_version_number(hub, server):
     from test_rules import CHIT, FILE, _type
     _type(hub, CHIT.replace('key = "CHT"\n', 'key = "CHT"\nversion = "edition"\n')
           + '[[field]]\nname = "edition"\ntype = "number"\n', "Chit")
-    _type(hub, FILE.replace('covers = ["Entry"]\n', ''), "Packet")
+    _type(hub, FILE, "Packet")
     amara_m = M(hub, "amara")
     chit = f"Chit/{hub.create_record(amara_m, 'Chit', {'amount': 10, 'edition': 3})['id']}"
     hub.update_record(amara_m, chit, {"amount": 11})  # the hub's count is 2

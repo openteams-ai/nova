@@ -330,8 +330,8 @@ def test_a_number_is_counted_in_its_series():
     assert schema.number_series("C-{seq:05}", None) == "C-{seq}" and schema.render_number("C-{seq:05}", None, 7) == "C-00007"
 
 
-def test_final_states_pins_and_covers_are_declared_soundly():
-    """``final`` names states (locked too); ``pin`` is for one reference field; ``covers`` names other types."""
+def test_final_states_and_pins_are_declared_soundly():
+    """``final`` names states (locked too); ``pin`` is for one reference field."""
     rt = ok(HEAD + STATUS.replace('initial = "draft"\n', 'initial = "draft"\nfinal = ["final"]\n'))
     assert rt.is_final("final") and "final" in rt.lifecycle["locked"] and not rt.is_final("draft")
     assert any("lifecycle.final: 'done' is not one of its states" in p for p in
@@ -341,9 +341,6 @@ def test_final_states_pins_and_covers_are_declared_soundly():
     assert any("pin" in p and "reference" in p for p in problems(HEAD + pin.format(t="string").replace('target = ["Part"]\n', '')))
     assert any("not a path through a list" in p for p in problems(
         HEAD + '[[field]]\nname = "ref"\npath = "rows.*.ref"\ntype = "reference"\ntarget = ["Part"]\npin = true\n'))
-    for bad, want in (('covers = ["Part"]\n', "not part of itself"), ('covers = "Line"\n', "each once"),
-                      ('covers = ["Line", "Line"]\n', "each once")):
-        assert any(want in p for p in problems(HEAD + bad)), (bad, problems(HEAD + bad))
 
 
 def test_an_exact_number_is_declared_with_its_places_and_a_unit_only_beside_a_number():

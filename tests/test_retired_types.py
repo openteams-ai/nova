@@ -51,7 +51,7 @@ KINDS = [
     kind("Boat", "BOT", extends="Subject", title="{name}") | {"field": []},
     kind("BoatNote", "BTN", about("boat", "Boat", rel="subject")),
     kind("Hush", "HSH", extends="Restriction", title="Hush") | {"field": []},
-    kind("Job", "JOB", status("open", "filed"), covers=["Line"], lifecycle=states("open", "filed", locked=["filed"])),
+    kind("Job", "JOB", status("open", "filed"), lifecycle=states("open", "filed", locked=["filed"])),
     kind("Line", "LNE", about("job", "Job", required=True), part_of="job"),
 ]
 AUTO = {"id": "workflow:rounds", "kind": "automation", "name": "Rounds"}
@@ -61,7 +61,7 @@ AUTO = {"id": "workflow:rounds", "kind": "automation", "name": "Rounds"}
 def kept(hub, frozen_clock):
     """``(hub, {name: ref})``: a record of each kind of limit."""
     tree_org(hub)
-    alone = [{k: v for k, v in x.items() if k not in ("covers", "package")} for x in KINDS]   # (what one holds is of a type that names it)
+    alone = [{k: v for k, v in x.items() if k != "package"} for x in KINDS]   # (what one holds is of a type that names it)
     in_force(hub, *alone, *(x for x in KINDS if x not in alone))
     hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing", "agent-sponsor"])
     hub.approve_roles(M(hub, "amara"), "sam")
@@ -168,7 +168,7 @@ def test_every_limit_there_is_is_met_by_somebody(kept):
     assert of("tally", "an answer")[1:] == [{ANSWER: {"margin": "Fiftyfold"}}, {ANSWER: {}}]
     assert "Mend the hull" in of("round", "opens")[0] and "Mend the hull" not in of("round", "opens")[1] + of("round", "opens")[2]
     assert "withheld" not in of("note", "opens")[0] and all("withheld" in x for x in of("note", "opens")[1:])
-    assert all("its slips are not changed while it is" in x for x in of("slip", "changed")) and all("is filed" in x for x in of("line", "changed"))
+    assert all("its slips are not changed while it is" in x for x in of("slip", "changed"))
     assert of("round", "approved by")[1].startswith("you wrote or changed") and of("round", "approved by")[2] is None
     assert got["", "old rule", "its file"] == "OBSOLETE - issued.txt" and "no work is started on it" in got["", "slip", "work"]
 

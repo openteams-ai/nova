@@ -4411,28 +4411,21 @@ def test_a_folder_never_sits_under_itself(docs):
                      'target = ["Y"]\n')
 
 
-def test_a_decision_noted_on_since_covers_its_pins_and_parts_only_as_they_were_signed(hub):
-    """Rule (``Hub._covered_since``): another run's note on a record that pins records and covers parts leaves a
-    decision signed on it covering it only while those pins and parts say what they did when it was signed."""
+def test_a_decision_noted_on_since_covers_its_pins_only_as_they_were_signed(hub):
+    """Rule (``Hub._covered_since``): another run's note on a record that pins records leaves a
+    decision signed on it covering it only while those pins say what they did when it was signed."""
     noted = FILE.replace('[[field]]\nname = "status"', '[[field]]\nname = "seen"\nby = "workflow"\nnote = true\n'
                                                         '[[field]]\nname = "status"')
     _type(hub, CHIT, "Chit")
-    _type(hub, noted.replace('covers = ["Entry"]\n', ''), "Packet")
-    _type(hub, ENTRY, "Entry")
     _type(hub, noted, "Packet")
     amara = M(hub, "amara")
     chit = f"Chit/{hub.create_record(amara, 'Chit', {'amount': 10})['id']}"
     ref = f"Packet/{hub.create_record(amara, 'Packet', {'title': '2025', 'counted': [chit]})['id']}"
-    line = f"Entry/{hub.create_record(amara, 'Entry', {'packet': ref, 'amount': 5})['id']}"
     rec = hub.records.read(*ref.split("/"))
     version, signed = hub.db.record_versions.max("version", {"type": "Packet", "id": rec["id"]}), hub._record_digest(rec)
     hub.update_record(amara, ref, {"seen": "by the count"}, run_id="another-run")
     covered = lambda: hub._covered_since(hub.records.read(*ref.split("/")), version, "its-run", signed)  # noqa: E731
     assert covered()                        # a note alone
-    hub.update_record(amara, line, {"amount": 6})
-    assert not covered()                    # a part it covers changed
-    hub.update_record(amara, line, {"amount": 5})
-    assert covered()
     hub.update_record(amara, chit, {"amount": 11})
     assert not covered()                    # a record it pins changed
 
@@ -10967,7 +10960,6 @@ CHIT = 'id = "Chit"\nkey = "CHT"\nscheme = "workshop-service"\n[[field]]\nname =
 FILE = '''id = "Packet"
 key = "PKT"
 scheme = "workshop-service"
-covers = ["Entry"]
 [[field]]
 name = "title"
 [[field]]
@@ -11013,9 +11005,8 @@ type = "number"
 
 def _packet(hub):
     _type(hub, CHIT, "Chit")
-    _type(hub, FILE.replace('covers = ["Entry"]\n', ''), "Packet")
-    _type(hub, ENTRY, "Entry")
     _type(hub, FILE, "Packet")
+    _type(hub, ENTRY, "Entry")
     amara = M(hub, "amara")
     chit = f"Chit/{hub.create_record(amara, 'Chit', {'amount': 10})['id']}"
     pk = hub.create_record(amara, "Packet", {"title": "2025", "counted": [chit]})
@@ -11037,16 +11028,19 @@ def test_a_pin_keeps_the_version_and_hash_of_the_record_it_points_at(hub):
     assert hub.read_record(amara, ref)["counted"][0]["version"] == 2
 
 
-def test_a_signature_goes_stale_when_a_pinned_record_or_a_covered_part_changes(hub):
-    """A signature covers what the record pins and the parts its type covers (covers): a change to either leaves it
-    not current. A part its type does not cover leaves it alone."""
+def test_a_signature_goes_stale_when_a_pinned_record_changes(hub):
+    """A signature covers what the record pins: a change to it leaves it not current. What it is hashed over keeps the
+    shape it had, so that signatures already given stay current."""
+    import hashlib
+
+    from nova.track import canonical
     amara, chit, ref = _packet(hub)
-    line = hub.create_record(amara, "Entry", {"packet": ref, "amount": 5})
+    rec = hub.records.read(*ref.split("/"))
+    pinned = hub._own_digest(hub.records.read(*chit.split("/")), state=True)
+    whole = {"own": hub._own_digest(rec), "pins": {chit: pinned}, "parts": {}}
+    assert hub._record_digest(rec) == hashlib.sha256(canonical(hub._first_named(whole)).encode()).hexdigest()
     hub.sign_record(amara, ref, "I reviewed it")
     assert hub.signatures(amara, ref)[0]["current"]
-    hub.update_record(amara, f"Entry/{line['id']}", {"amount": 6})
-    assert not hub.signatures(amara, ref)[0]["current"]
-    hub.sign_record(amara, ref, "I reviewed it")
     hub.update_record(amara, chit, {"amount": 12})
     assert not hub.signatures(amara, ref)[0]["current"]
 
@@ -11057,7 +11051,7 @@ def test_a_pinned_record_s_move_leaves_the_signature_that_covers_it_not_current(
     _type(hub, CHIT.replace('type = "number"\n', 'type = "number"\n[[field]]\nname = "status"\ntype = "choice"\n'
                             'choices = ["read", "unread"]\n[lifecycle]\nfield = "status"\ninitial = "read"\nterminal = ["unread"]\n'
                             '[[lifecycle.transition]]\nfrom = ["read"]\nto = "unread"\n'), "Chit")
-    _type(hub, FILE.replace('covers = ["Entry"]\n', ''), "Packet")
+    _type(hub, FILE, "Packet")
     amara = M(hub, "amara")
     chit = f"Chit/{hub.create_record(amara, 'Chit', {'amount': 10})['id']}"
     ref = f"Packet/{hub.create_record(amara, 'Packet', {'title': '2025', 'counted': [chit]})['id']}"
@@ -11085,7 +11079,7 @@ def test_a_pin_names_the_version_it_keeps_as_its_record_s_type_numbers_them(hub)
     or the type names none, it is the hub's count."""
     _type(hub, CHIT.replace('key = "CHT"\n', 'key = "CHT"\nversion = "edition"\n')
           + '[[field]]\nname = "edition"\ntype = "number"\nscheme = "workshop-billing"\n', "Chit")
-    _type(hub, FILE.replace('covers = ["Entry"]\n', ''), "Packet")
+    _type(hub, FILE, "Packet")
     amara = M(hub, "amara")  # a technician: writes the chits, reads their billing class
     chit = f"Chit/{hub.create_record(HUB_ITSELF, 'Chit', {'amount': 10, 'edition': 3})['id']}"
     hub.update_record(HUB_ITSELF, chit, {"amount": 11})  # the hub's count is 2, its edition still 3
@@ -11118,22 +11112,6 @@ def test_a_signed_move_is_refused_while_a_pin_is_behind(hub):
     hub.repin(amara, ref, "counted", chit)
     hub.move_record(amara, ref, "reviewed", signature="I reviewed it")
     assert hub.records.read(*ref.split("/"))["status"] == "reviewed"
-
-
-def test_a_covered_part_is_not_added_or_changed_while_its_record_is_locked(hub):
-    """While a record is locked, people do not add or change the parts it covers (its workflow still does); while it
-    is final, no one does."""
-    amara, chit, ref = _packet(hub)
-    line = f"Entry/{hub.create_record(amara, 'Entry', {'packet': ref, 'amount': 5})['id']}"
-    hub.update_record(amara, ref, {"status": "reviewed"})
-    with pytest.raises(Invalid, match="PKT-1 is reviewed: its entries are not added or changed while it is"):
-        hub.update_record(amara, line, {"amount": 6})
-    with pytest.raises(Invalid, match="its entries are not added"):
-        hub.create_record(amara, "Entry", {"packet": ref, "amount": 1})
-    hub.update_record(HUB_ITSELF, line, {"amount": 6})  # a workflow's step still writes it
-    hub.update_record(amara, ref, {"status": "filed"})
-    with pytest.raises(Invalid, match="PKT-1 is filed: its entries"):
-        hub.update_record(HUB_ITSELF, line, {"amount": 7})
 
 
 # ------------------------------------------------------------------ exact numbers, tables and checks (phase C)
