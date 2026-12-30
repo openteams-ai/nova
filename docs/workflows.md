@@ -128,6 +128,11 @@ A workflow's text names no groups. The organization's overlay says who may do wh
   exits out of the state. They are also who can be picked for it.
 - Nova warns, in plain words, about a Start list nobody is in when nothing else starts the workflow, and about an exit nobody may
   take. A change to these lists is proposed and approved by a second policy owner (or by the organization's owner alone), apart from a change to the workflow's own text.
+- **Open work goes by the lists as they are.** When a list changes, the open work of its state waits for the groups that may take it now. Whoever
+  has some and may take none of its ways out any more no longer has it, and is told; what was written so far stays with the work. Whoever approves the
+  change reads first how much open work goes to others, and how much nobody could do any more, which refuses nothing: such work waits, and the policy
+  owners are told. An upgrade of the organization's overlay that changes a list does the same, and says afterwards what nobody may do. A new version of the workflow's text
+  changes no list, and work that is open goes on by the version it began with.
 - A scope, `not_by`, `only_by`, a signature's groups and the rules for agents still limit who may take an exit; they are extra
   limits and never give anyone more than the lists do.
 

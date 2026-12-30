@@ -132,6 +132,8 @@ What follows from them:
   - Work that nobody may do now stays with whoever has it, and the policy owners are told.
   - Everyone it concerns gets one notice, and so does each group, however much it is. What is finished stays as it is.
   - Whoever proposes the change and whoever approves it is told first how much open work would go to others, and how much nobody could do.
+  - An exit of a workflow with a list of its own is taken by that list in every space, whatever its permission specification says. A change of that list
+    moves open work [in the same way](workflows.md).
 - **Records in no space, and who makes spaces**, go by one specification that the organization chooses: Standard at first. A policy owner chooses
   **Choose another for records in no space** on the page of the one in use, and another policy owner approves it, as for a space. A type that is never
   kept in a space stays with its own **Access** tab.
