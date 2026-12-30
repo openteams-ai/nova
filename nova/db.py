@@ -118,8 +118,9 @@ SHAPES = {
     "data_classes": ("id", "id name description module made_by changed_by pack_text copy_of restricted in_step usual"),
     # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
     # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted, internet, frames or code; key says which
-    # (the class or role id, the setting's key, "agent|model", "allow_domains", "everyone", the member's id); payload is what it would put in force
-    "policy_changes": ('"kind|key@version"', "kind key version status payload author note created_at approved_by approved_at"),
+    # (the class or role id, the setting's key, "agent|model", "allow_domains", "everyone", the member's id); payload is what it would put in force.
+    # rule: [a second person is asked, the owner may approve alone], as the workflow said when it was asked for (Hub.kept_rule)
+    "policy_changes": ('"kind|key@version"', "kind key version status payload author note created_at approved_by approved_at rule"),
     "tuples": ('"object#relation@subject"', "object relation subject"),
     "tokens": ("token_hash", "token_hash member label created_at revoked issued_by scope servers client"),
     # issued_by, approved_by: who gave the code it was set with, and the second policy owner who approved that code (nova/credentials.py)

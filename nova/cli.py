@@ -66,6 +66,7 @@ from pathlib import Path
 
 from .anchors import SetupError
 from .credentials import CODE
+from .setup_flow import PEOPLE, another, second
 from .store import Shut
 from .hub import Hub, HubError, LockOutNeeded
 from .store import LOAD_MARK
@@ -608,12 +609,12 @@ def cmd_member(args):
         if args.id == args.as_member:  # the first member admin, before anyone else can issue them one
             actor = {"id": f"cli:{args.as_member}", "kind": "installer", "name": f"{actor['name']} (command line)"}
         out = hub.issue_setup_code(actor, args.id)
-        works = "does nothing until a second policy owner approves it" if out["waits"] else f"works once, until {out['expires_at']}"
+        works = f"does nothing until {second(hub.ask_rule(PEOPLE)[0])} approves it" if out["waits"] else f"works once, until {out['expires_at']}"
         print(f"one-time passphrase setup code for {args.id} ({works}; give it to them "
               f"in person or by phone, not by email):\n  {out['code']}\n"
               f"they open /setup in Nova, enter their member id, this code and a passphrase of their own")
         if out["waits"]:
-            print(f"another policy owner approves it on their page, or with nova member approve-code {args.id} --as <policy owner>; {OR_ALONE}")
+            print(f"{another(hub.ask_rule(PEOPLE)[0])} approves it on their page, or with nova member approve-code {args.id} --as <policy owner>; {OR_ALONE}")
     elif args.sub in ("approve-code", "withdraw-code"):
         row = hub.policy_pending(CODE, args.id)
         if not row:
@@ -659,8 +660,9 @@ def cmd_member(args):
                 print(f"nobody switched on now holds: {', '.join(out['roles_left_empty'])}")
         else:
             hub.request_switch_off(actor, args.id, args.reason, hand_over=hand, stop=stop)
-            print(f"asked: a second policy owner approves with nova member approve-disable {args.id} "
-                  f"--as <another policy owner>; {OR_ALONE}")
+            two = hub.ask_rule(PEOPLE)[0]
+            print(f"asked: {second(two)} approves with nova member approve-disable {args.id} "
+                  f"--as <{'another ' if two else ''}policy owner>; {OR_ALONE}")
     elif args.sub == "approve-disable":
         out = hub.approve_switch_off(actor, args.id, _alone(hub, args))
         print(f"{out['name']} is switched off")
@@ -712,13 +714,14 @@ def cmd_member(args):
         target = hub.member(args.id)
         reasons = hub.role_wait_reasons(actor, target["kind"], hub.db.members.get(target["sponsor"] or "")
                                         if target["kind"] != "person" else None)
+        two = hub.asked_two(req)[0]
         waiting = [r for r in req.get("roles") or [] if r in reasons and r not in target["roles"]]
         for r in waiting:   # the same reasons the Team page gives, one for each group that waits
             why = reasons[r].split(": ", 1)[1] if ": " in reasons[r] else ""
-            print(f"{hub.group_words(r)} waits for a second policy owner" + (f": {why}" if why else ""))
+            print(f"{hub.group_words(r)} waits for {second(two)}" + (f": {why}" if why else ""))
         if not waiting:
-            print("this change waits for a second policy owner")
-        print(f"nova member approve-groups {args.id} --as <another policy owner>; {OR_ALONE}")
+            print(f"this change waits for {second(two)}")
+        print(f"nova member approve-groups {args.id} --as <{'another ' if two else ''}policy owner>; {OR_ALONE}")
 
 
 def cmd_selfcheck(args):

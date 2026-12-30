@@ -211,8 +211,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
 
     def approval_rules_section(self) -> str:
         """Who approves what, and which workflow says it (``nova/approval_rules.py``)."""
-        said = lambda flow: f'<a href="{setup_flow_pages.PAGE}">{e(flow)}\'s workflow</a>' if flow else "Nova"   # noqa: E731
-        rows = "".join(f'<tr><th scope="row">{e(what)}</th><td>{e(rule)}</td><td>{said(flow)}</td></tr>' for what, rule, flow in approval_rules.listed(self.hub.setup_flow()))
+        said = lambda flow: f'<a href="/define/setup/{e(flow.id)}">{e(setup_flow.name_of(flow.id))}</a>' if flow else "Nova"   # noqa: E731
+        rows = "".join(f'<tr><th scope="row">{e(what)}</th><td>{e(rule)}</td><td>{said(flow)}</td></tr>' for what, rule, flow in approval_rules.listed(self.hub))
         return ('<section class="children contents" id="approvals" aria-labelledby="approvals-h"><h2 id="approvals-h">Who approves</h2>'
                 '<div class="tablewrap"><table class="approval-rules"><thead><tr><th scope="col">What</th><th scope="col">The rule</th>'
                 f'<th scope="col">Said by</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
@@ -284,7 +284,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                     '<th scope="col">Note</th><th scope="col">Approved by</th><th scope="col">'
                     '<span class="visually-hidden">Actions</span></th></tr></thead><tbody>' + "".join(rows)
                     + f'</tbody></table></div>{"".join(proposals)}</div>')
-        main.append(self.retire_section(req, kinds, did, bool(active)) if kind != setup_flow.KIND else self.restore_section(me))
+        main.append(self.retire_section(req, kinds, did, bool(active)) if kind != setup_flow.KIND else
+                    self.restore_section(me) if did == setup_flow.FLOW else "")
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
@@ -786,7 +787,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         """What a definition is called on its page: a record type's label (the newest text's when none is in force),
         else its id."""
         if kind != "type":
-            return "Setup's workflow" if kind == setup_flow.KIND else did
+            return setup_flow.name_of(did) if kind == setup_flow.KIND else did
         rt = self.hub.record_types().get(did)
         if rt is not None and rt.label:
             return str(rt.label)
@@ -835,9 +836,9 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         what the organization owns is edited; what modules added is shown beside it, read only."""
         kind, title, noun = KINDS[kinds]
         if kind == setup_flow.KIND:
-            did = setup_flow.FLOW
+            did = did or setup_flow.FLOW
             if source is None and req["query"].get("as") != "json":
-                return self.page_setup_flow_edit(req)
+                return self.page_setup_flow_edit(req, did)
         space = None
         if kind == "view":
             space = self.view_space_asked(req, did)

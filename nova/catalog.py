@@ -2863,11 +2863,11 @@ class CatalogMixin:
             if kind == "type":
                 self.give_workflows(did)  # what is there keeps the workflow it follows, whatever this version names
             was = self.setup_flow()
-            if kind == setup_flow.KIND:
+            if kind == setup_flow.KIND and d.id == setup_flow.FLOW:
                 self._setup_flow_leaves(d, version)
             self._activate(kind, actor, did, version, row, meaning)
             self._defs_reset()
-            if kind == setup_flow.KIND:
+            if kind == setup_flow.KIND and d.id == setup_flow.FLOW:
                 self._setup_flow_taken_up(was)
             broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
             if broken:
@@ -3587,7 +3587,7 @@ class CatalogMixin:
         if kind == "type" and did in self.fixed_types():
             users.append((f"Nova keeps its records of the {'modules' if did == MODULE_TYPE else 'connectors' if did == CONNECTOR_TYPE else 'definitions'} as it", None))
         if kind == setup_flow.KIND:
-            users.append(("everything in Setup goes by it", None))
+            users.append(("everything in Setup goes by it" if did == setup_flow.FLOW else "what it approves goes by it", None))
         if kind == "type" and did == self.view_type():
             users.append(("Nova keeps the organization's views in it", None))
         if kind == "type" and did == permission_lines.TYPE:

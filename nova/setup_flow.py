@@ -1,5 +1,5 @@
-"""Setup's workflow: the one way everything in Setup goes from a draft into force (issue #623, phase 8). A definition of its own kind, of which
-there is one, and which can say very little: states, moves between them, which groups make each move, whether it asks for a comment or a
+"""Setup's workflow: the one way everything in Setup goes from a draft into force (issue #623, phase 8), and beside it one workflow of the
+same small kind for each sort of thing that is asked for and approved (``ASKS``, #772). A definition of its own kind, which can say very little: states, moves between them, which groups make each move, whether it asks for a comment or a
 signature, and gates of the library.
 
 It is no workflow of the engine's (``nova/workflows.py``). Nothing runs by it: no automation, action, code, agent or schedule has a word in
@@ -20,6 +20,11 @@ proposed. A text without ``approvals`` was written before they were said, and is
 
 So a change of this workflow goes through it as it stands, like any other. Where nobody can go it any more, because people left, the
 organization's owner puts the one Nova came with back from Settings (``restore_setup_flow``).
+
+A workflow of what is asked for (``ASKS``) has two states that are always there, ``asked`` and ``in-force``, and one move, ``Approve``. What an
+organization changes is that move: its groups and its two gates (and ``a-person``, which holds anyway). The change of such a workflow is
+approved by Setup's own. What waits keeps the gates it was asked under (``Hub.kept_rule``). Nova's code keeps, whatever one says: an approver
+is a person, active, and a policy owner; an approval is signed; an agent approves nothing.
 """
 from __future__ import annotations
 
@@ -33,6 +38,10 @@ from .workflows import ID, DefinitionError
 KIND = "setup"
 FLOW = "setup"                     # the id of the one there is
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
+ASKED = "asked"                    # where what is asked for waits, in the workflows of ``ASKS``
+PEOPLE = "people"
+# the workflows of what is asked for, each by its id: what it is called, and what it is about
+ASKS = {PEOPLE: ("People and groups", "giving somebody a group that approves or manages, switching somebody off, and a way in for a member")}
 ALWAYS = {DRAFT: "a change is written in it", IN_FORCE: "what is in it is what the organization runs by", RETIRED: "what is no longer used is in it"}
 KEYS, STATE_KEYS = {"id", "state", "move", "approvals"}, {"id", "label"}
 MOVE_KEYS = {"from", "to", "label", "groups", "comment", "sign", "gates"}
@@ -61,6 +70,46 @@ SHIPPED = remarks.dumps({
         {"from": IN_FORCE, "to": RETIRED, "label": "Retire", "gates": [EXCUSED]},
         {"from": RETIRED, "to": DRAFT, "label": "Bring back"},
     ]})
+
+
+def shipped(fid: str) -> str:
+    """The text Nova comes with for Setup's workflow (``FLOW``) or one of ``ASKS``: a second person, whom the owner may stand in for."""
+    if fid == FLOW:
+        return SHIPPED
+    title, about = ASKS[fid]
+    return remarks.dumps({
+        "remark": [f"{title}: who approves {about} (nova/setup_flow.py)."],
+        "id": fid,
+        "approvals": "gates",
+        "state": [{"id": ASKED, "label": "Asked for"}, {"id": IN_FORCE, "label": "In force"}],
+        "move": [{"from": ASKED, "to": IN_FORCE, "label": "Approve", "sign": True, "gates": [EXCUSED]}]})
+
+
+def title_of(fid: str) -> str:
+    """What the workflow of the id is called."""
+    return ASKS[fid][0] if fid in ASKS else "Setup"
+
+
+def name_of(fid: str) -> str:
+    """The same as its record and page are headed."""
+    return ASKS[fid][0] if fid in ASKS else "Setup's workflow"
+
+
+def second(two: bool) -> str:
+    """Who approves what is asked for, in words."""
+    return "a second policy owner" if two else "a policy owner"
+
+
+def another(two: bool) -> str:
+    """The same, of whoever isn't the one reading."""
+    return "another policy owner" if two else "a policy owner"
+
+
+def strictest(rules) -> list[bool]:
+    """Of several ``(a second person is asked, the owner may approve alone)``, the one that asks most."""
+    rules = [list(r) for r in rules]
+    two = any(two for two, _ in rules)
+    return [two, two and all(alone for asked, alone in rules if asked)]
 
 
 @dataclass
@@ -151,6 +200,8 @@ def parse(source: str, hub=None) -> Flow:
         raise DefinitionError([f"Setup's workflow is {exc}"]) from None
     if not isinstance(doc, dict):
         raise DefinitionError(["Setup's workflow is an object with state and move"])
+    if isinstance(doc.get("id"), str) and doc["id"] in ASKS:
+        return _parse_ask(doc, source, hub)
     doc = explicit(doc)
     out = _strangers(doc, KEYS, "")
     if doc.get("approvals") != "gates":
@@ -164,6 +215,32 @@ def parse(source: str, hub=None) -> Flow:
     flow = Flow(states=states, moves=moves, source=source)
     if not out:
         out = _always_kept(flow) or (hub.setup_flow_problems(flow) if hub is not None else [])
+    if out:
+        raise DefinitionError(list(dict.fromkeys(out)))
+    return flow
+
+
+def _parse_ask(doc: dict, source: str, hub) -> Flow:
+    """A workflow of what is asked for: the two states Nova comes with, one move between them, and nothing else."""
+    fid = doc["id"]
+    fixed = remarks.meaning(shipped(fid))
+    states = fixed["state"]
+    out = _strangers(doc, KEYS, "")
+    if doc.get("approvals") != "gates":
+        out.append('approvals: "gates", for its gates say who approves')
+    if doc.get("state") != states:
+        out.append("state: what is asked for is Asked for or In force: what waits here has no place to stand in another state yet")
+    raw = doc.get("move")
+    if not isinstance(raw, list) or len(raw) != 1 or not isinstance(raw[0], dict) or (raw[0].get("from"), raw[0].get("to")) != (ASKED, IN_FORCE):
+        out.append(f"move: one, from {ASKED} to {IN_FORCE}: what waits here has no place to stand in another state yet")
+        raise DefinitionError(out)
+    moves, wrong = _moves(raw, {x["id"]: x["label"] for x in states})
+    out += wrong
+    if moves and moves[0]["comment"]:
+        out.append("move asked to in-force: comment: the approval of what is asked for has nowhere to take one yet")
+    flow = Flow(states=list(states), moves=moves, source=source, id=fid, title=title_of(fid))
+    if not out and hub is not None:
+        out = hub.setup_flow_problems(flow)
     if out:
         raise DefinitionError(list(dict.fromkeys(out)))
     return flow
@@ -478,6 +555,44 @@ class SetupFlowMixin:
             return got or parse(SHIPPED)
         return self._worked_out(("setup flow",), work)
 
+    # ------------------------------------------------------------------ the workflows of what is asked for (``ASKS``)
+    def ask_flow(self, fid: str) -> Flow:
+        """The one in force for what is asked for under the id; where there is none yet, or its text no longer reads, Nova's own."""
+        from .hub import Invalid
+
+        def work():
+            try:
+                got = self._def_get(KIND, fid) if getattr(self, "pack", None) else None
+            except (Invalid, DefinitionError):
+                got = None
+            return got or parse(shipped(fid))
+        return self._worked_out(("ask flow", fid), work)
+
+    def flows_in_force(self) -> list[Flow]:
+        """Setup's workflow and those of what is asked for."""
+        return [self.setup_flow(), *(self.ask_flow(f) for f in ASKS)]
+
+    def ask_rule(self, fid: str) -> list[bool]:
+        """``[a second person is asked, the owner may approve alone]`` of what is asked for now."""
+        return list(rule(self.ask_flow(fid).moves[0]))
+
+    def kept_rule(self, fid: str, waiting: dict | None) -> list[bool]:
+        """What a request made now keeps: the rule in force, and never less than the request it takes the place of kept."""
+        return strictest([self.ask_rule(fid), *([waiting.get("rule") or [True, True]] if waiting else [])])
+
+    def asked_two(self, request: dict) -> tuple[bool, bool]:
+        """``second_person_asked`` of a request that waits, by the rule it keeps (one from before it kept any asks for both)."""
+        return self.second_person_asked({"rule": request.get("rule")})
+
+    def ask_refusal(self, actor: dict, fid: str) -> str | None:
+        """Why this policy owner doesn't approve what is asked for, by the groups of the move in force, or None. Its gates are done by
+        the approval itself, as the request keeps them."""
+        from .hub import EVERYONE
+        move = self.ask_flow(fid).moves[0]
+        if move["groups"] and not set(move["groups"]) & {EVERYONE, *self.roles_of(actor["id"])} and not self.key_for(actor, move["groups"]):
+            return f"this is approved by the {self.role_name(move['groups'])}"
+        return None
+
     def _by_setup_flow(self, kind: str, row: dict | None = None) -> bool:
         """Whether definitions of the kind go by it: all that Setup keeps a record of. Not a version a module's upgrade proposed, which is
         decided with the module."""
@@ -519,8 +634,14 @@ class SetupFlowMixin:
         return list(rule(move)) if move else [True, True]
 
     def owner_may_stand_in(self) -> bool:
-        """Whether every move that asks for a second person lets the organization's owner approve alone."""
-        return all(alone for two, alone in (rule(m) for m in self.setup_flow().moves if m["to"] in (IN_FORCE, RETIRED)) if two)
+        """Whether every move that asks for a second person, in Setup's workflow and those of what is asked for, lets the organization's
+        owner approve alone."""
+        return not self.flows_without_owner()
+
+    def flows_without_owner(self) -> list[Flow]:
+        """The workflows with a move that asks for a second person whom the organization's owner doesn't stand in for."""
+        return [f for f in self.flows_in_force() if any(two and not alone for two, alone in (rule(m) for m in f.moves
+                                                                                            if m["to"] in (IN_FORCE, RETIRED)))]
 
     def use_again_rule(self) -> list[bool]:
         """Bringing back into use has no state to wait in: the strictest of the moves that approve."""
@@ -677,7 +798,7 @@ class SetupFlowMixin:
             if lost := [g for g in m["groups"] if g not in known]:
                 out.append(f"{where}: there is no group {', '.join(map(repr, lost))}")
                 continue
-            out += [f"{where}: {w}" for w in self._setup_gate_problems(m)]
+            out += [f"{where}: {w}" for w in self._setup_gate_problems(m, flow.id)]
             able = [p for p in people if not m["groups"] or set(m["groups"]) & {EVERYONE, *self.roles_of(p["id"])}]
             who = f"the {self.role_name(m['groups'])}" if m["groups"] else "the organization"
             if not able:
@@ -687,17 +808,20 @@ class SetupFlowMixin:
                 two, alone = rule(m)
                 if len(policy) < (2 if two else 1) and not (alone and any(self.is_organization_owner(p) for p in policy)):
                     add = f'. Add "{ALONE_WORDS}" to this move, or a second policy owner' if any(map(self.is_organization_owner, policy)) else ""
+                    does = "approve what is asked for" if flow.id != FLOW else "approve what they write" if m["to"] == IN_FORCE and policy else "make it"
                     out.append(f"{where}: {'one policy owner is' if policy else 'no policy owner is'} in {who}, and it takes "
-                               f"{'a second one than who asks for it' if two else 'one'}: "
-                               f"nobody could {'approve what they write' if m['to'] == IN_FORCE and policy else 'make it'}{add}")
+                               f"{'a second one than who asks for it' if two else 'one'}: nobody could {does}{add}")
         return out
 
-    def _setup_gate_problems(self, move: dict) -> list[str]:
+    def _setup_gate_problems(self, move: dict, fid: str = FLOW) -> list[str]:
         """What is wrong with the gates of the organization's own that a move names: each is in force, says a condition (never code), and
         reads what every record in Setup has."""
         out = []
         for x in gates.each(asked_of(move["gates"])):
             if x["gate"] in GATES or x["gate"] == ALONE["gate"]:
+                continue
+            if fid != FLOW:
+                out.append(f"gate {x['gate']}: what waits here is no record, so there is nothing for it to read")
                 continue
             g = self.gate(x["gate"])
             if g is None:
@@ -768,21 +892,23 @@ class SetupFlowMixin:
         return {"setup_id": FLOW, "version": n}
 
     def _setup_flow_ready(self, actor: dict) -> None:
-        """The one Nova comes with, in force: made once, and its text kept in step with Nova's own until the organization changes it. One
-        the organization changed, from before the gates said who approves, gets those gates, once, as a version of its own."""
-        row, (table, col) = self._active_row(KIND, FLOW), self.KINDS[KIND]
-        if row is None and not self.db[table].exists({col: FLOW}):
-            self._install_put(actor, "", None, KIND, FLOW, SHIPPED, "Setup", new=True)
-            self._defs_reset()
-        elif row is not None and row["source"] != SHIPPED and row.get("author") == actor["id"] and not row.get("theirs"):
-            self._put_version(actor, KIND, FLOW, SHIPPED, "Kept in step with Nova", "", None, f"{KIND}.upgraded")
-            self._defs_reset()
-        elif row is not None and "approvals" not in (doc := remarks.raw(row["source"])):
-            n = self._put_version(actor, KIND, FLOW, remarks.dumps(explicit(doc)),
-                                  f"Added to your workflow, on each move that approves or retires: {SECOND_WORDS}, {ALONE_WORDS}. "
-                                  "Who approves is as before", "", None, f"{KIND}.upgraded")
-            self.db[table].update({"_id": f"{FLOW}@{n}"}, {"$set": {"theirs": True}})   # (not one to keep in step with Nova's)
-            self._defs_reset()
+        """Those Nova comes with, in force: each made once, and its text kept in step with Nova's own until the organization changes it.
+        Setup's, where the organization changed it before the gates said who approves, gets those gates, once, as a version of its own."""
+        table, col = self.KINDS[KIND]
+        for fid in (FLOW, *ASKS):
+            row, own = self._active_row(KIND, fid), shipped(fid)
+            if row is None and not self.db[table].exists({col: fid}):
+                self._install_put(actor, "", None, KIND, fid, own, name_of(fid), new=True)
+                self._defs_reset()
+            elif row is not None and row["source"] != own and row.get("author") == actor["id"] and not row.get("theirs"):
+                self._put_version(actor, KIND, fid, own, "Kept in step with Nova", "", None, f"{KIND}.upgraded")
+                self._defs_reset()
+            elif row is not None and fid == FLOW and "approvals" not in (doc := remarks.raw(row["source"])):
+                n = self._put_version(actor, KIND, FLOW, remarks.dumps(explicit(doc)),
+                                      f"Added to your workflow, on each move that approves or retires: {SECOND_WORDS}, {ALONE_WORDS}. "
+                                      "Who approves is as before", "", None, f"{KIND}.upgraded")
+                self.db[table].update({"_id": f"{FLOW}@{n}"}, {"$set": {"theirs": True}})   # (not one to keep in step with Nova's)
+                self._defs_reset()
 
 
 def _say_why(move: dict) -> str:

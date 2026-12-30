@@ -25,8 +25,11 @@ from urllib.parse import urlsplit
 from . import permission_lines
 from .credentials import CODE
 from .db import utcnow
+from .setup_flow import PEOPLE
 from .store import DESC
 
+# which workflow of what is asked for says who approves a change of each kind (``nova/setup_flow.py``); a kind not named asks for both
+ASK_OF = {CODE: PEOPLE}
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
          "frames": "Frames every agent is given", "sign_in": "groups people get by signing in", "group": "groups",
@@ -86,12 +89,15 @@ class PolicyMixin:
         if kind != CODE:   # (a member admin asks for one: ``setup_code_refusal`` has said that they may)
             self._may_propose(actor, kind)
         with self.db:
+            waited = self.policy_pending(kind, key)
             for old in self.db.policy_changes.find({"kind": kind, "key": key, "status": "proposed"}):
                 self._withdraw_policy(actor, old, "a newer proposal replaces it")
             version = (self.db.policy_changes.max("version", {"kind": kind, "key": key}) or 0) + 1
             row = {"_id": f"{kind}|{key}@{version}", "kind": kind, "key": key, "version": version, "status": "proposed",
                    "payload": payload, "author": actor["id"], "note": str(note or "")[:300], "created_at": utcnow(),
                    "approved_by": None, "approved_at": None}
+            if fid := ASK_OF.get(kind):   # it keeps the rule it was asked under
+                row["rule"] = self.kept_rule(fid, waited)
             self.db.policy_changes.insert(row)
             seq = self.track.append(actor, "policy.proposed", f"policy:{kind}:{key}",
                                     data={"kind": kind, "key": key, "version": version, "note": row["note"],
@@ -110,11 +116,15 @@ class PolicyMixin:
         self.require(actor, "policy_owner", "organization:main", what)
         return self._approval_alone(actor, row or {"author": author}, alone)   # {} or what the owner approving alone carries
 
+    def policy_ask_refusal(self, actor: dict, kind: str) -> str | None:
+        """``ask_refusal`` for a change of the kind."""
+        return self.ask_refusal(actor, ASK_OF[kind]) if kind in ASK_OF else None
+
     def approve_policy(self, actor: dict, kind: str, key: str, version: int, meaning: str = "", alone: str = "",
                        frames_read=()) -> dict:
         """A policy owner other than the proposer puts a proposed change in force, signing what it says (the organization's
         owner alone, with a reason in ``alone``). ``frames_read``: as :meth:`Hub.approve_agent_profile` takes it."""
-        from .hub import Invalid
+        from .hub import Denied, Invalid
         row = self.db.policy_changes.get(f"{kind}|{key}@{int(version)}")
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed change can be approved")
@@ -127,6 +137,8 @@ class PolicyMixin:
         extra = self._second_person(actor, row["author"], alone=alone, row=row,
                                     **({"what": "approve a change to " + title.removeprefix("Change ")}
                                        if kind == "access" and title.startswith("Change ") else {}))
+        if why := self.policy_ask_refusal(actor, kind):
+            raise Denied(why)
         if kind == "frames":
             self._frames_were_read(self.frame_changes(row["payload"].get("was") or [], row["payload"]["frames"]), frames_read)
         digest = hashlib.sha256(json.dumps(row["payload"], sort_keys=True).encode()).hexdigest()

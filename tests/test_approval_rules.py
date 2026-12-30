@@ -18,15 +18,15 @@ from test_specifications import yard  # noqa: F401  (a workshop that lends equip
 def test_setup_lists_each_rule_and_who_says_it(yard):  # noqa: F811
     page = _get(yard, "amara", "/records/Setup/setup")
     table = page[page.index('class="approval-rules"'):]
-    for what, _, flow in approval_rules.listed(yard.setup_flow()):
-        assert what.replace("'", "&#x27;") in table and (flow or "Nova") in table
+    for what, _, flow in approval_rules.listed(yard):
+        assert what.replace("'", "&#x27;") in table and (f'href="/define/setup/{flow.id}"' if flow else "Nova") in table
 
 
 def test_what_setup_says_follows_the_gates(yard):  # noqa: F811
-    said = dict((what, rule) for what, rule, _ in approval_rules.listed(yard.setup_flow()))
+    said = dict((what, rule) for what, rule, _ in approval_rules.listed(yard))
     assert said["A change of a definition"].endswith(f", {setup_flow.SECOND_WORDS}, {setup_flow.ALONE_WORDS}.")
     off(yard)
-    said = dict((what, rule) for what, rule, _ in approval_rules.listed(yard.setup_flow()))
+    said = dict((what, rule) for what, rule, _ in approval_rules.listed(yard))
     assert said["A change of a definition"].endswith("also the one who asked for it.") and setup_flow.ALONE_WORDS in said["Taking a definition out of use"]
 
 

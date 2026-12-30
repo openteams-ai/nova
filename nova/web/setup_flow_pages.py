@@ -10,7 +10,7 @@ from __future__ import annotations
 from html import escape as e
 
 from .. import gates, remarks, schema, setup_flow
-from ..setup_flow import ALWAYS, DRAFT, FLOW, IN_FORCE, KIND, RETIRED
+from ..setup_flow import ALWAYS, ASKS, DRAFT, FLOW, IN_FORCE, KIND, RETIRED
 from ..workflows import DefinitionError
 
 PAGE = f"/define/setup/{FLOW}"
@@ -92,42 +92,54 @@ class SetupFlowPages:
             return ""
 
     # ------------------------------------------------------------------------------------------ changing it
-    def page_setup_flow_edit(self, req):
+    def _flow_now(self, fid: str) -> setup_flow.Flow:
+        return self.hub.setup_flow() if fid == FLOW else self.hub.ask_flow(fid)
+
+    def page_setup_flow_edit(self, req, fid: str = FLOW):
         """The editor: the reader's own draft, else what is in force, with a button for each thing that can be changed."""
         me, hub = req["me"], self.hub
-        mine = next(iter(hub.drafts(KIND, FLOW, me["id"])), None)
-        if begun := self._begun(req, KIND, FLOW):   # somebody else's draft: this reader's begins as it stands, and then they change it
-            theirs = hub.db[hub.KINDS[KIND][0]].get(f"{FLOW}@{begun}")
-            body = (f'{self._draft_said(me, KIND, FLOW, begun)}{self.flow_text_said(theirs["source"])}<form method="post" action="/define/setup/change">'
-                    f'<input type="hidden" name="op" value="begin">{self._begun_field(begun)}<button class="primary">Begin your own from it</button></form>')
-            return self.layout(req, "Propose a change: Setup's workflow", body, crumbs=[(PAGE, "Setup's workflow")])
-        doc = remarks.raw(mine["source"] if mine else hub.setup_flow().source or setup_flow.SHIPPED)
+        name, page = setup_flow.name_of(fid), f"/define/setup/{fid}"
+        mine = next(iter(hub.drafts(KIND, fid, me["id"])), None)
+        if begun := self._begun(req, KIND, fid):   # somebody else's draft: this reader's begins as it stands, and then they change it
+            theirs = hub.db[hub.KINDS[KIND][0]].get(f"{fid}@{begun}")
+            body = (f'{self._draft_said(me, KIND, fid, begun)}{self.flow_text_said(theirs["source"])}<form method="post" action="/define/setup/change">'
+                    f'<input type="hidden" name="op" value="begin"><input type="hidden" name="flow" value="{e(fid)}">{self._begun_field(begun)}<button class="primary">Begin your own from it</button></form>')
+            return self.layout(req, f"Propose a change: {name}", body, crumbs=[(page, name)])
+        doc = remarks.raw(mine["source"] if mine else self._flow_now(fid).source or setup_flow.shipped(fid))
         states, moves = (doc.get(k) if isinstance(doc.get(k), list) else [] for k in ("state", "move"))
         words = {s.get("id"): str(s.get("label") or s.get("id")) for s in states if isinstance(s, dict)}
+        if fid != FLOW:   # one move between two states: what is changed is that move
+            title, about = ASKS[fid]
+            body = (f'<p class="muted">{e(title)}: who approves {e(about)}. It has one move. What you change here is kept as your draft, and '
+                    'holds once it is sent and approved, by Setup\'s workflow.</p>'
+                    f'{self._flow_draft(me, mine, fid)}<section class="section"><h2>Moves</h2>'
+                    f'{"".join(self._move_card(m, words, fid) for m in moves if m.get("from") in words and m.get("to") in words)}</section>'
+                    f'<p><a href="{page}/edit?as=json">Edit it as text</a></p>')
+            return self.layout(req, f"Propose a change: {name}", body, crumbs=[(page, name)])
         body = ('<p class="muted">Everything in Setup goes from a draft into force by this workflow, changes of it too: what you change here is kept as '
                 'your draft, and holds once it is sent and approved. One approval, signed, is always asked. Whether it takes a second person '
                 'is said by the moves that approve and retire.</p>'
-                f'{self._flow_draft(me, mine)}<section class="section"><h2>States</h2>{"".join(self._state_card(s, i, states, words) for i, s in enumerate(states))}'
+                f'{self._flow_draft(me, mine, fid)}<section class="section"><h2>States</h2>{"".join(self._state_card(s, i, states, words) for i, s in enumerate(states))}'
                 f'{self._add_state(states, words)}</section><section class="section"><h2>Moves</h2>'
                 f'{"".join(self._move_card(m, words) for m in moves if m.get("from") in words and m.get("to") in words)}{self._add_move(words)}</section>'
                 f'<p><a href="{PAGE}/edit?as=json">Edit it as text</a></p>')
         return self.layout(req, "Propose a change: Setup's workflow", body, crumbs=[(PAGE, "Setup's workflow")])
 
-    def _flow_draft(self, me: dict, mine: dict | None) -> str:
+    def _flow_draft(self, me: dict, mine: dict | None, fid: str) -> str:
         """The draft being written: what is still wrong with it, and sending or dropping it."""
         if mine is None:
             return ""
         try:
             flow = self.hub.check_definition(KIND, mine["source"])
-            wrong, now = [], setup_flow.changes(self.hub, self.hub.setup_flow(), flow)
+            wrong, now = [], setup_flow.changes(self.hub, self._flow_now(fid), flow)
         except DefinitionError as exc:
             wrong, now = exc.problems, []
         said = ('<div class="flash error" role="alert"><p>It can\'t be sent yet:</p><ul>' + "".join(f"<li>{e(p)}</li>" for p in wrong) + "</ul></div>") if wrong else \
             ("<ul>" + "".join(f"<li>{e(n)}</li>" for n in now) + "</ul>" if now else '<p class="muted">It says what is in force.</p>')
-        send = "" if wrong or not now else (f'<form method="post" action="{PAGE}/{mine["version"]}/send"><label>What changes, and why * '
+        send = "" if wrong or not now else (f'<form method="post" action="/define/setup/{fid}/{mine["version"]}/send"><label>What changes, and why * '
                                             f'<input name="note" value="{e(mine["note"])}" required></label> <button class="primary">Send it</button></form>')
-        return (f'<section class="card" id="draft" aria-label="Your draft"><h2>Your draft</h2>{self._draft_said(me, KIND, FLOW)}{said}{send}'
-                f'<form method="post" action="{PAGE}/{mine["version"]}/drop" class="inline"><button class="secondary">Drop it</button></form></section>')
+        return (f'<section class="card" id="draft" aria-label="Your draft"><h2>Your draft</h2>{self._draft_said(me, KIND, fid)}{said}{send}'
+                f'<form method="post" action="/define/setup/{fid}/{mine["version"]}/drop" class="inline"><button class="secondary">Drop it</button></form></section>')
 
     @staticmethod
     def _op(op: str, inner: str, button: str, cls: str = "secondary", **says: str) -> str:
@@ -155,7 +167,7 @@ class SetupFlowPages:
         return ('<div class="card"><h3>Add a move</h3>'
                 + self._op("add_move", f'{pick("from", ())}{pick("to", ())}<label>What it is called * <input name="label" required maxlength="60"></label> ', "Add") + "</div>")
 
-    def _move_card(self, m: dict, words: dict) -> str:
+    def _move_card(self, m: dict, words: dict, fid: str = FLOW) -> str:
         """A move: its name, who makes it, what it asks; and taking it out."""
         frm, to = str(m["from"]), str(m["to"])
         named, has = set(m.get("groups") or []), [x for x in m.get("gates") or [] if isinstance(x, dict)]
@@ -164,7 +176,7 @@ class SetupFlowPages:
         two, alone = setup_flow.rule(m)
         signed = f'<p class="muted">It is always signed{", by a second person" if two else ""}.</p><input type="hidden" name="sign" value="1">' if to in (IN_FORCE, RETIRED) else \
             f'<label class="check"><input type="checkbox" name="sign" value="1"{" checked" if m.get("sign") else ""}> Whoever makes it signs</label>'
-        offered = self._gates_offered(frm, to)
+        offered = self._gates_offered(frm, to, fid)
         rest = setup_flow.asked_of(has)
         if to in (IN_FORCE, RETIRED):   # the two that say who approves are a box each
             rest = [x for x in rest if x != setup_flow.SECOND]
@@ -176,27 +188,32 @@ class SetupFlowPages:
             asks = f'<p class="muted">It is made only if {e(" and ".join(setup_flow.gate_words(self.hub, has)))}. This is changed in the text.</p>'
         inner = (f'<label>Name <input name="label" value="{e(str(m.get("label") or words[m["to"]]))}" required maxlength="60"></label>'
                  f'<fieldset><legend>Who makes it</legend>{groups}<p class="muted">None: whoever may do it today.</p></fieldset>'
-                 f'<label class="check"><input type="checkbox" name="comment" value="1"{" checked" if m.get("comment") else ""}> It asks for a comment</label>{signed}{asks}')
+                 + (f'<label class="check"><input type="checkbox" name="comment" value="1"{" checked" if m.get("comment") else ""}> It asks for a comment</label>'
+                    if fid == FLOW else "") + f'{signed}{asks}')
         name = f'{m.get("label") or words[m["to"]]}: {words[m["from"]]} to {words[m["to"]]}'
         return (f'<details class="card" id="move-{e(frm)}-{e(to)}"><summary>{e(name)}</summary>'
-                f'<form method="post" action="/define/setup/change"><input type="hidden" name="op" value="set_move"><input type="hidden" name="from" value="{e(frm)}">'
+                f'<form method="post" action="/define/setup/change"><input type="hidden" name="flow" value="{e(fid)}"><input type="hidden" name="op" value="set_move"><input type="hidden" name="from" value="{e(frm)}">'
                 f'<input type="hidden" name="to" value="{e(to)}">{inner}<button>Keep it so</button></form>'
-                + self._op("remove_move", "", f"Remove this move: {name}", from_=frm, to=to) + "</details>")
+                + (self._op("remove_move", "", f"Remove this move: {name}", from_=frm, to=to) if fid == FLOW else "") + "</details>")
 
-    def _gates_offered(self, frm: str, to: str) -> dict[str, str]:
+    def _gates_offered(self, frm: str, to: str, fid: str = FLOW) -> dict[str, str]:
         """The gates of the library that a move may name here, each in words; where a move approves or retires, the two that say who."""
         if to in (IN_FORCE, RETIRED):
             out = {"not-earlier": setup_flow.SECOND_WORDS, "owner-alone": setup_flow.ALONE_WORDS}
         else:
             out = {"not-earlier": "whoever makes it did not write it"} if frm not in ALWAYS else {}
         return {**out, **{g.id: g.title for g in self.hub.gates_now().values()
-                          if g.id not in gates.stock() and not self.hub._setup_gate_problems({"gates": [{"gate": g.id}]})}}
+                          if g.id not in gates.stock() and not self.hub._setup_gate_problems({"gates": [{"gate": g.id}]}, fid)}}
 
     def post_setup_flow_change(self, req):
         """One of the editor's buttons: made on the reader's own draft, or on what is in force, and kept as their draft."""
         from ..hub import Invalid
         hub, me, f = self.hub, req["me"], self.form(req)
         said = {k: str(v[0] if isinstance(v, list) else v) for k, v in f.items()}
+        fid = said.pop("flow", FLOW)
+        if fid != FLOW and fid not in ASKS:
+            raise Invalid(f"there is no workflow of Setup called {fid!r}")
+        page = f"/define/setup/{fid}"
         op, says = said.pop("op", ""), {k: v for k, v in said.items() if k in ("state", "label", "after", "from", "to")}
         if op == "set_move":
             says.update(groups=[k[6:] for k in said if k.startswith("group.")], comment="comment" in said, sign="sign" in said)
@@ -205,19 +222,19 @@ class SetupFlowPages:
                 says["gates"] = [{"gate": g, **({"wrote": True} if g == "not-earlier" else {})} for g in on if g != "owner-alone"]
                 if "owner-alone" in on and "not-earlier" in on:   # the owner stands in only where a second person is asked
                     says["gates"] = [setup_flow.EXCUSED, *(x for x in says["gates"] if x != setup_flow.SECOND)]
-        mine, begun = next(iter(hub.drafts(KIND, FLOW, me["id"])), None), self._begun(req, KIND, FLOW)
+        mine, begun = next(iter(hub.drafts(KIND, fid, me["id"])), None), self._begun(req, KIND, fid)
         if op == "begin" and begun and not mine:
-            theirs = next((v for v in hub.drafts(KIND, FLOW) if v["version"] == begun), None)
+            theirs = next((v for v in hub.drafts(KIND, fid) if v["version"] == begun), None)
             if theirs is None:
                 raise Invalid("that draft is no longer being written")
             hub.keep_draft(me, KIND, theirs["source"], "", begun_from=begun)
-            raise self._redirect(f"{PAGE}/edit")
+            raise self._redirect(f"{page}/edit")
         try:
-            source = setup_flow.changed(mine["source"] if mine else hub.setup_flow().source or setup_flow.SHIPPED, op, says)
+            source = setup_flow.changed(mine["source"] if mine else self._flow_now(fid).source or setup_flow.shipped(fid), op, says)
         except setup_flow.NotDone as exc:
             raise Invalid(str(exc)) from None
         hub.keep_draft(me, KIND, source, mine["note"] if mine else "", version=mine and mine["version"])
-        raise self._redirect(f"{PAGE}/edit")
+        raise self._redirect(f"{page}/edit")
 
     # ------------------------------------------------------------------------------------------ putting it back at once
     def restore_section(self, me: dict) -> str:

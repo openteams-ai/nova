@@ -384,8 +384,26 @@ A change that was already waiting keeps what was said when it was proposed, and 
 itself approved under what was said before. A text written before the gates said this (it has no `"approvals": "gates"`) is read with
 both. An organization that had changed its own copy gets them added to it once, as a new version with a note.
 
-Setup lists, under **Who approves**, each rule about a second person and whether this workflow says it or Nova's code does: people, groups,
-agents, outside connections, settings and module reviews are still said by Nova.
+Setup lists, under **Who approves**, each rule about a second person and the workflow that says it, with a link, or that Nova's code does.
+
+#### What is asked for
+
+Beside Setup's workflow there are workflows of the same small kind for what is asked for and then approved, each a record in Setup with its
+versions and approval:
+
+| Workflow | id | What it approves |
+|---|---|---|
+| People and groups | `people` | giving somebody a group that approves or manages, switching somebody off, a way in for a member who decides here |
+
+Each has two states that are always there, *Asked for* (`asked`) and *In force* (`in-force`), and one move, *Approve*. An organization changes
+that move: its `groups` (only they approve) and its two gates. It takes no other state or move, no comment and no gate of the
+organization's own, for what waits is no record. Its change is proposed like any definition's and approved by Setup's workflow.
+
+As Nova comes, both gates are on. With *not whoever asked for it* taken off, one policy owner asks and approves, and the history names them
+as both. A request keeps the gates it was asked under; one asked in the place of a waiting one keeps the stricter of the two, and one from
+before an upgrade has both. Whatever a workflow says: whoever approves is a person, active, and a policy owner; an approval is signed; an
+agent approves nothing; a group or a switch-off is not approved by the member it is about, nor a way in by the member it is for (the
+organization's owner may approve their own alone, with a reason, where the move lets the owner stand in).
 
 **It goes by itself.** A change of this workflow goes through the workflow as it stands, and is proposed on its own, not together with others.
 Once it is in force, all that waits goes on by the new one.

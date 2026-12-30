@@ -4,26 +4,36 @@ rule in words, and which workflow says it, or that Nova's own code does. Setup s
 It tells of rules, never of who is in a group or what a record holds."""
 from __future__ import annotations
 
-from .setup_flow import ALONE_WORDS, IN_FORCE, RETIRED, SECOND_WORDS, rule
+from .setup_flow import ALONE_WORDS, IN_FORCE, PEOPLE, RETIRED, SECOND_WORDS, Flow, rule
 
-NOVA = ""   # said by Nova's own code, by no workflow
+NOVA = None   # said by Nova's own code, by no workflow
 
 
-def listed(flow) -> list[tuple[str, str, str]]:
-    """Each rule as ``(what it is about, the rule in words, the workflow that says it or NOVA)``."""
+def listed(hub) -> list[tuple[str, str, Flow | None]]:
+    """Each rule as ``(what it is about, the rule in words, the workflow that says it or NOVA)``, as each reads in force."""
     two = "Approved by a policy owner other than the one who asked"
     alone = " The organization's owner may approve alone what they asked for, with a reason that is kept."
+    flow, people = hub.setup_flow(), hub.ask_flow(PEOPLE)
+
+    def asked(f, but: str = "", own: str = "") -> str:
+        """Of a workflow of what is asked for. ``but``: who doesn't approve it besides; ``own``: what else the owner approves alone."""
+        move = f.moves[0]
+        second, may = rule(move)
+        said = f"{two}{but}." if second else f"Approved by a policy owner, also the one who asked{but}."
+        said += alone.replace(", with a reason", f"{own}, with a reason") if may else ""
+        return said + (f" Whoever approves it is in {hub.role_name(move['groups'])}." if move["groups"] else "")
     return [
-        ("A change of a definition", "Approved and signed by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == IN_FORCE]), flow.title),
-        ("Taking a definition out of use", "Approved by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == RETIRED]), flow.title),
+        ("A change of a definition", "Approved and signed by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == IN_FORCE]), flow),
+        ("Taking a definition out of use", "Approved by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == RETIRED]), flow),
         ("Adding an agent or a service", "Its sponsor is a person in Agent sponsors, who may be the one who adds it.", NOVA),
         ("What an agent may do", two + "." + alone, NOVA),
-        ("Giving someone a group that approves or manages", two + ", and who it isn't for." + alone, NOVA),
-        ("Switching someone off", two + ", and who it isn't about." + alone, NOVA),
+        ("Giving someone a group that approves or manages", asked(people, ", and who it isn't for"), people),
+        ("Switching someone off", asked(people, ", and who it isn't about"), people),
+        ("A way in for a member who owns policy or manages members", asked(people, ", and who it isn't for", ", or a way in of their own"), people),
         ("Connecting to an outside service", two + "." + alone, NOVA),
         ("Access lists, settings, models and internet access", two + "." + alone, NOVA),
-        ("Installing or upgrading a module, an overlay or a connector", "Reviewed by a policy owner other than the one who puts it "
-         "into force." + " The organization's owner may do both, with a reason that is kept.", NOVA),
+        ("Installing or upgrading a module, an overlay or a connector", "Reviewed by a policy owner other than the one who puts "
+         "it into force." + " The organization's owner may do both, with a reason that is kept.", NOVA),
         ("Removing a module", two + "." + alone, NOVA),
     ]
 

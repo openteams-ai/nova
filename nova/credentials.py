@@ -17,8 +17,9 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from . import clock, notices
+from . import clock, notices, schema
 from .db import utcnow
+from .setup_flow import PEOPLE, second
 from .integrations import gateway
 from .workflows import acts_only_source
 
@@ -289,8 +290,8 @@ class CredentialsMixin:
         row = self.db.passphrases.get(mid)
         if row is None or not self._by_one(row) or not old and "approved_by" not in row:
             return False
-        self._clear_passphrase(actor, mid, "set with a setup code that one person gave, and they own policy or manage members now: a second policy "
-                                           "owner approves their next code")
+        self._clear_passphrase(actor, mid, "set with a setup code that one person gave, and they own policy or manage members now: "
+                                           f"{second(self.ask_rule(PEOPLE)[0])} approves their next code")
         return True
 
     # ------------------------------------------------------------------ giving a code
@@ -403,7 +404,7 @@ class CredentialsMixin:
         """The proposal a second policy owner approves before the code for ``target`` works."""
         name = notices.who(target)
         return self._policy_propose(actor, CODE, target["id"], {"member": target["id"]}, "", ["A setup code for ", name, " waits for your approval"],
-                                    [notices.who(actor), " asked for a code that sets ", name, "'s passphrase. A second policy owner approves it, or "
+                                    [notices.who(actor), " asked for a code that sets ", name, f"'s passphrase. {schema.sentence(second(self.ask_rule(PEOPLE)[0]))} approves it, or "
                                      "declines it, on ", name, "'s page in the team."], f"/team/{target['id']}", exclude={target["id"]})
 
     def _code_words(self, row: dict) -> dict:
@@ -444,8 +445,8 @@ class CredentialsMixin:
         who, begins = (THE_SERVER, _sentence(THE_SERVER)) if actor.get("kind") == "installer" else [notices.who(actor)] * 2
         if waits:
             title = ["A setup code for your account was asked for by ", who]
-            said = [begins, f" asked for a code that sets your passphrase, on {self._day_and_time(given)}. It does nothing until a second "
-                    "policy owner approves it."]
+            said = [begins, f" asked for a code that sets your passphrase, on {self._day_and_time(given)}. It does nothing until {second(self.ask_rule(PEOPLE)[0])} "
+                    "approves it."]
         else:
             title = ["A setup code for your account was given by ", who]
             by = [] if not approved else [", and approved it alone"] if approved["id"] == actor["id"] else ["; ", notices.who(approved), " approved it"]
@@ -502,7 +503,8 @@ class CredentialsMixin:
         if row and not row["used_at"] and row.get("waits"):   # (only whoever holds the very code is told)
             self.db.surviving(lambda: self.track.append(SIGN_IN, "signin.refused", f"member:{mid}",
                                                         data={"what": "use a setup code that waits for approval"}))
-            raise Denied("that setup code does nothing yet: it waits for a second policy owner to approve it")
+            two = self.asked_two(self.policy_pending(CODE, mid) or {})[0]
+            raise Denied(f"that setup code does nothing yet: it waits for {second(two)} to approve it")
         if (not row or row["used_at"] or _parse(row["expires_at"]) <= clock.real() or not member
                 or member["status"] != "active" or member["kind"] != "person"
                 or self._by_one(row) and self.decides_here(member)):   # (they came to decide here since)

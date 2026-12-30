@@ -37,8 +37,8 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view or setup (Setup's own workflow, whose id is setup: how a definition "
-                                                "goes from a draft into force)"}
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+                                                "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
 
@@ -189,7 +189,9 @@ def _normal(source: str) -> str:
 
 def _called(x: dict) -> str:
     """A definition as the chat's answers name it: ``workflow equipment-loan``."""
-    return KIND_WORDS[x["kind"]] + (f" {x['id']}" if x["kind"] != setup_flow.KIND else "")
+    if x["kind"] == setup_flow.KIND:
+        return f"the {setup_flow.title_of(x['id'])} workflow" if x.get("id") in setup_flow.ASKS else KIND_WORDS[x["kind"]]
+    return f"{KIND_WORDS[x['kind']]} {x['id']}"
 
 
 def _worked_out(hub, member: dict, a: dict) -> dict:

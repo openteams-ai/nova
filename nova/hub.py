@@ -95,7 +95,7 @@ from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
-from .setup_flow import SetupFlowMixin
+from .setup_flow import PEOPLE, SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
@@ -5839,8 +5839,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for row in self.db.settings.find({"_id": {"$regex": "^role_request:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("role_request:")
             target = self.db.members.get(mid)
-            if (not target or target["status"] != "active" or actor["id"] == mid and not (alone and self.holds_key(actor))
-                    or skip(actor["id"] in {mid, req.get("by"), *req.get("asked_by", [])})):
+            if not target or target["status"] != "active" or actor["id"] == mid and not (alone and self.holds_key(actor)) \
+                    or self.ask_refusal(actor, PEOPLE):
+                continue
+            two, may = self.asked_two(req)
+            own = actor["id"] == mid or two and actor["id"] in {req.get("by"), *req.get("asked_by", [])}
+            if skip(own) or alone and not may and actor["id"] != mid:
                 continue
             roles = ", ".join(self._role_name(r) for r in req.get("roles") or []) or "no groups"
             out.append({"what": f"{target['name']} to hold {roles}", "by": req.get("by"), "at": req.get("at") or "",
@@ -5870,7 +5874,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 + (f": {req['reason']}" if req.get("reason") else ""),
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
         out += self.leave_out_waiting(actor, alone)
-        out += self._people_waiting(actor, skip)
+        out += self._people_waiting(actor, skip, alone)
         out += self._records_waiting(actor, skip)
         sets = set()   # those proposed together are one entry: they are approved once, on a page of their own
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
@@ -5892,7 +5896,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out.append({"what": f"A change to the {name} {self.PAGES.get(kind, (None, kind))[1]}",
                             "by": row["author"], "at": row["created_at"], "href": href})
         for row in self.policy_waiting():
-            if skip(bool(self.approval_refusal(actor, row))):
+            if self.policy_ask_refusal(actor, row["kind"]) or skip(bool(self.approval_refusal(actor, row))) \
+                    or alone and not self.second_person_asked(row)[1]:
                 continue
             out.append({"what": self.policy_words(row)["title"], "by": row["author"], "at": row["created_at"],
                         "href": self.policy_href(row)})
@@ -5932,14 +5937,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (FileNotFoundError, ValueError):
             return True
 
-    def _people_waiting(self, actor: dict, skip) -> list[dict]:
+    def _people_waiting(self, actor: dict, skip, alone: bool) -> list[dict]:
         """For ``_waiting_approvals``: the switch-offs policy owners asked for, and who may connect to an MCP server."""
         from . import mcp
         out = []
         for row in self.db.settings.find({"_id": {"$regex": "^off_request:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("off_request:")
             target = self.db.members.get(mid)
-            if not target or target["status"] != "active" or actor["id"] == mid or skip(actor["id"] == req.get("by")):
+            if not target or target["status"] != "active" or actor["id"] == mid or self.ask_refusal(actor, PEOPLE):
+                continue
+            two, may = self.asked_two(req)
+            own = two and actor["id"] == req.get("by")
+            if skip(own) or alone and not may:
                 continue
             out.append({"what": f"Switching {target['name']} off: {req.get('reason') or ''}", "by": req.get("by"),
                         "at": req.get("at") or "", "href": f"/team/{mid}"})
@@ -6004,19 +6013,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         or a service, the groups its sponsor does not reach (giving one would be refused). Groups not named are given
         at once."""
         hub = self
+        one = setup_flow.second(self.ask_rule(PEOPLE)[0])
         if me is None:
-            return {r: "a second policy owner approves" for r in hub.privileged_roles()}
+            return {r: f"{one} approves" for r in hub.privileged_roles()}
         priv, beyond = hub.privileged_roles(), hub.beyond_roles(me)
         data = hub.data_roles() if kind != "person" else set()
         out: dict[str, str] = {}
         mine = self.role_reach(beyond, me)
         for r in beyond:
-            out[r] = f"a second policy owner approves: it {mine.get(r, 'reaches information')}, which you do not"
+            out[r] = f"{one} approves: it {mine.get(r, 'reaches information')}, which you do not"
         for r in priv - beyond:
-            out[r] = "a second policy owner approves: it approves changes or manages members"
+            out[r] = f"{one} approves: it approves changes or manages members"
         reach = self.role_reach(data - beyond - priv, None)
         for r in data - beyond - priv:
-            out[r] = (f"a second policy owner approves: it {reach.get(r, 'reaches restricted information')}, "
+            out[r] = (f"{one} approves: it {reach.get(r, 'reaches restricted information')}, "
                       f"for an {kind}")
         if sponsor is not None:
             sp_beyond = hub.beyond_roles(sponsor)
@@ -6196,7 +6206,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         it."""
         req = self.role_request(mid) or {}
         asked = list(dict.fromkeys([*req.get("asked_by", [req["by"]] if req.get("by") else []), actor["id"]]))
-        req = {**req, **change, "by": actor["id"], "asked_by": asked, "at": utcnow()}
+        req = {**req, **change, "by": actor["id"], "asked_by": asked, "at": utcnow(), "rule": self.kept_rule(PEOPLE, self.role_request(mid))}
         if "roles" not in req:
             req["roles"] = sorted(self.member(mid)["roles"])
         self.db.set_setting(f"role_request:{mid}", req)
@@ -6247,10 +6257,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 seq = self.track.append(actor, "member.roles_requested", member_ref(mid),
                                         data={"roles": sorted(wanted), "needs_approval": sorted(raised),
                                               **({} if admin else {"by_policy_owners": True})})
-                self._tell_approvers(actor, seq, {mid, *req.get("asked_by", [])},
+                two = self.asked_two(req)[0]
+                self._tell_approvers(actor, seq, {mid, *(req.get("asked_by", []) if two else ())},
                                      ["Groups for ", notices.who(target), " wait for your approval"],
                                      [notices.who(actor), " asked that ", notices.who(target), " hold "
-                                      f"{', '.join(self._role_name(r) for r in sorted(wanted)) or 'no groups'}. A second policy owner approves it, "
+                                      f"{', '.join(self._role_name(r) for r in sorted(wanted)) or 'no groups'}. {schema.sentence(setup_flow.second(two))} approves it, "
                                       "or declines it, on ", notices.who(target), "'s page in the team."], f"/team/{mid}", waits=f"roles:{mid}")
                 if not admin:
                     return self.member(mid)
@@ -6270,13 +6281,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         req = self.role_request(mid)
         if not req:
             raise Invalid("there is no group change waiting for approval")
+        if why := self.ask_refusal(actor, PEOPLE):
+            raise Denied(why)
+        two, may = self.asked_two(req)
         asked, target, own = {req["by"], *req.get("asked_by", [])}, self.member(mid), actor["id"] == mid
+        excused = own or two and actor["id"] in asked
         if own and (shut := (set(req["roles"]) - set(target["roles"])) & self.shut_groups(actor)):
             raise Denied(f"another policy owner puts you in {_and(sorted(map(self._role_name, shut)))}: it opens what somebody limited, or made private")
-        extra = self._alone_data(actor, alone, own or actor["id"] in asked) if not own or self.with_key(actor, "member", member_ref(mid)) else {}
-        if (own or actor["id"] in asked) and not extra:
+        extra = self._alone_data(actor, alone, excused and (may or not two)) if not own or self.with_key(actor, "member", member_ref(mid)) else {}
+        if excused and not extra:
             raise Denied("a group change is approved by a policy owner other than the one who asked, and not by the "
-                         "member it is for")
+                         "member it is for" if two else "a group change is not approved by the member it is for")
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is switched off")
         with self.db:
@@ -6329,8 +6344,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     **({"asked_by": approved_from} if approved_from else {}), **(alone or {}),
                                     **(why or {})},
                               signed=({"member": mid, "added": sorted(after - before), "removed": sorted(before - after),
-                                       "meaning": self._alone_meaning(f"I give {target['name']} these groups")}
-                                      if alone else None))
+                                       "meaning": (self._alone_meaning if alone else str)(f"I give {target['name']} these groups")}
+                                      if alone or approved_from and actor.get("kind") == "person" else None))
             self.left_groups(actor, mid, before - after, seq)
 
     def _held_through(self, mid: str, rel: str, roles: set) -> bool:
@@ -6467,7 +6482,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return  # the owner approves everything alone
             named = f" ({' and '.join(m['name'] for m in owners)} is the owner but would not be left)" if owners else ""
             if sole:
-                raise Invalid(f"that would leave {left[0]['name']} the only policy owner, and Setup's workflow asks for a second person "
+                asks = " and ".join(f"{f.title}'s" for f in self.flows_without_owner())
+                raise Invalid(f"that would leave {left[0]['name']} the only policy owner, and {asks} workflow asks for a second person "
                               f"without letting the organization's owner approve alone. Add \"{setup_flow.ALONE_WORDS}\" to that "
                               f"workflow, or give another person a policy owner's group first")
             raise Invalid(f"that would leave the organization with {now} active policy owner; changes need a second one "
@@ -6711,8 +6727,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data.update(alone or {})
         said = self.track.append(actor, "member.disabled" if status == "disabled" else "member.enabled", member_ref(mid),
                           data=data,
-                          signed=({"member": mid, "meaning": self._alone_meaning(f"I switch {target['name']} off")}
-                                  if alone else None))
+                          signed=({"member": mid, "meaning": (self._alone_meaning if alone else str)(f"I switch {target['name']} off")}
+                                  if alone or asked_by and actor.get("kind") == "person" else None))
         self._keep_member_record(mid, said)
         released: list[str] = []
         if status == "disabled":
@@ -6756,7 +6772,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         plan = self._dependents_plan(target, hand_over, stop)
         self._not_handed_to_asker(plan, actor["id"])
         plan["work"] = self._work_plan(target, work, actor=actor)
-        req = {"by": actor["id"], "reason": reason.strip(), **plan, "at": utcnow()}
+        req = {"by": actor["id"], "reason": reason.strip(), **plan, "at": utcnow(), "rule": self.kept_rule(PEOPLE, self.off_request(mid))}
         with self.db:
             self.db.set_setting(f"off_request:{mid}", req)
             self.track.append(actor, "member.off_requested", member_ref(mid),
@@ -6772,10 +6788,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         req = self.off_request(mid)
         if not req:
             raise Invalid("nobody has asked to switch them off")
-        extra = self._alone_data(actor, alone, actor["id"] == req["by"]) if actor["id"] != mid else {}
-        if actor["id"] == mid or actor["id"] == req["by"] and not extra:
+        if why := self.ask_refusal(actor, PEOPLE):
+            raise Denied(why)
+        two, may = self.asked_two(req)
+        asker = two and actor["id"] == req["by"]
+        extra = self._alone_data(actor, alone, asker and may) if actor["id"] != mid else {}
+        if actor["id"] == mid or asker and not extra:
             raise Denied("switching someone off is approved by a policy owner other than the one who asked, and not "
-                         "by the member it is for")
+                         "by the member it is for" if two else "switching someone off is not approved by the member it is for")
         target = self.member(mid)
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is already switched off")
@@ -13376,7 +13396,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _definition_name(self, kind: str, did: str, source: str) -> str:
         """What a definition is called in words: a record type by its label, the rest by their title."""
         if kind == setup_flow.KIND:
-            return "Setup"
+            return setup_flow.title_of(did)
         rt = self.record_type(did) if kind == "type" else None
         if rt is not None:
             return rt.label
@@ -13466,8 +13486,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         wrote any version in that chain is no second person for it; and one proposed together with others is approved
         with them, so whoever may not approve one of them may approve none. Where Setup's workflow asked for no second person
         when it was proposed (``second_person_asked``), nobody is refused here."""
-        if not self.second_person_asked(row)[0]:
-            return None
+        own_way = "another policy owner approves a setup code for your own account"
+        if not self.second_person_asked(row)[0]:   # (nobody approves a way in to their own account, whatever a workflow says)
+            return own_way if row.get("kind") == CODE and row.get("key") == actor["id"] else None
         rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
         for i, proposal in [(i, p) for r in rows for i, p in enumerate(self._proposal_chain(r))]:
             mine = "" if i == 0 else " in the change it builds on"
@@ -13488,7 +13509,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                    "used_at": None})):
                 return f"you gave whoever proposed this change{mine} a setup code, so another policy owner approves it"
         if row.get("kind") == CODE and row.get("key") == actor["id"]:
-            return "another policy owner approves a setup code for your own account"
+            return own_way
         return None
 
     def stale_by(self, row: dict) -> int | None:

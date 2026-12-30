@@ -34,7 +34,7 @@ class BackToDefaultMixin:
         if first is None or first.get("module") or by and by["kind"] == "person":
             return None
         if kind == setup_flow.KIND:
-            return setup_flow.SHIPPED
+            return setup_flow.shipped(did)
         if kind == "skill":
             return drawing_agent.skill_source() if did == drawing_agent.SKILL else None
         rt = self.record_type(did) if kind == "type" else None

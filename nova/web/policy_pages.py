@@ -59,7 +59,10 @@ class PolicyPages:
             words = hub.policy_words(r)
             lines = "".join(f"<li>{e(x)}</li>" for x in words["lines"])
             mine = r["author"] == me["id"]
-            refused = "" if mine else hub.approval_refusal(me, r)   # the same check as the approval itself
+            two, may = hub.second_person_asked(r)
+            barred = two and mine   # theirs, and a second person is asked
+            groups = hub.policy_ask_refusal(me, r["kind"])
+            refused = "" if barred else hub.approval_refusal(me, r) or groups   # the same check as the approval itself
             buttons, texts = "", ""
             if kind == "frames":
                 texts, read = self._frames_to_read(me, hub.frame_changes(r["payload"].get("was") or [], r["payload"]["frames"]))
@@ -70,10 +73,10 @@ class PolicyPages:
                           f'value="{e(r["key"])}"><input type="hidden" name="version" value="{r["version"]}">')
                 if kind == "frames":
                     hidden += read
-                if not refused and not mine:
+                if not refused and not barred:
                     buttons += (f'<form method="post" action="/settings/policy/approve" class="inline">{hidden}'
                                 f'<button class="primary">Approve and sign</button></form> ')
-                elif hub.may_approve_alone(me, refused or ("you proposed it" if mine else "")):
+                elif may and not groups and hub.may_approve_alone(me, refused or ("you proposed it" if barred else "")):
                     buttons += self._alone_form(me, "/settings/policy/approve", hidden)
                 buttons += (f'<form method="post" action="/settings/policy/withdraw" class="inline">{hidden}'
                             f'<button>{"Withdraw it" if mine else "Decline it"}</button></form>')
@@ -83,8 +86,8 @@ class PolicyPages:
                 texts = self._work_of_the_list(r["payload"])
             note = f'<p class="muted">{e(r["note"])}</p>' if r.get("note") else ""
             who = ("You proposed it: another policy owner approves it"
-                   + (", or you alone, as the organization's owner, with a reason." if hub.may_approve_alone(me, "you proposed it")
-                      else ".") if mine else
+                   + (", or you alone, as the organization's owner, with a reason." if may and hub.may_approve_alone(me, "you proposed it")
+                      else ".") if barred else
                    f"{refused[:1].upper()}{refused[1:]}." if refused and self._owner(me) else
                    f"Proposed by {e(self.member_name(r['author']))}.")
             out.append(f'<div class="card"><h3>{e(words["title"])}</h3><ul>{lines}</ul>{note}{texts}'

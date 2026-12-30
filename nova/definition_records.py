@@ -100,7 +100,7 @@ def called(kind: str, did: str, source: str) -> dict:
     """What a definition's text calls itself, and says it is for."""
     said = remarks.meaning(source)
     said = said if isinstance(said, dict) else {}
-    name = said.get("label") or schema.human(did) if kind == "type" else "Setup's workflow" if kind == setup_flow.KIND else \
+    name = said.get("label") or schema.human(did) if kind == "type" else setup_flow.name_of(did) if kind == setup_flow.KIND else \
         said.get("title") or said.get("label") or did
     return {"name": str(name), "about": str(said.get("summary") or said.get("description") or "").strip()}
 

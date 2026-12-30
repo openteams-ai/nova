@@ -52,6 +52,7 @@ from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
 from .. import schema
+from ..setup_flow import PEOPLE, second
 from ..setup_space import SETUP_REF
 from .. import screens as screensmod
 from .. import shown as shownmod
@@ -6647,7 +6648,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         where the kind is not known yet (the form that adds a member) each is marked, and the page's script hides it while
         the other kind is chosen."""
         if reasons is None:
-            reasons = {r: "a second policy owner approves"
+            reasons = {r: f"{second(self.hub.ask_rule(PEOPLE)[0])} approves"
                        for r in (self.hub.privileged_roles() if held is None else held)}
         reasons = {r: why for r, why in reasons.items() if r not in (fixed or {})}   # nothing of those waits
         roles = sorted(self.hub.roles(), key=lambda r: r["id"] in reasons)  # stable: the organization's order within
@@ -6663,7 +6664,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            f'{e(" (" + ", ".join(fixed[r["id"]]) + ")") if fixed[r["id"]] else ""}</small></label>')
                 continue
             if waiting and r["id"] in reasons and (i == 0 or roles[i - 1]["id"] not in reasons):
-                out.append('<p class="muted role-wait-head">These wait for a second policy owner'
+                out.append(f'<p class="muted role-wait-head">These wait for {second(self.hub.ask_rule(PEOPLE)[0])}'
                            + (" (or you, as the organization's owner, may approve alone)"
                               if me and self.hub.may_approve_alone(me, "you asked for it") else "") + ':</p>')
             why = reasons.get(r["id"])
@@ -6797,7 +6798,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             token += (f'<div class="card"><p>The new token, shown once (only its hash is stored). Copy it now:</p>'
                      f'<pre>{e(new_token)}</pre></div>')
         if setup:  # shown in this response only, like a new token; only its hash is stored
-            works = ("It does nothing until a second policy owner approves it, below; then it works once" if setup["waits"] else
+            works = (f"It does nothing until {second(hub.ask_rule(PEOPLE)[0])} approves it, below; then it works once" if setup["waits"] else
                      f'It works once, until {self._at(setup["expires_at"])}')
             token += (f'<div class="card" role="status"><p>A one-time setup code for {e(m["name"])}, shown once. Give it to them in '
                       f'person or by phone, not by email. {works}, '
@@ -6944,15 +6945,17 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                  + ", ".join(f'{"back to the queue" if v == "queue" else "to " + self.member_name(v)}'
                              for v in sorted(set(req["work"].values()), key=str))] if req.get("work") else []
         btns = ""
-        if hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] not in (req["by"], mid):
+        two, may = hub.asked_two(req)
+        groups = hub.ask_refusal(me, PEOPLE)
+        if not groups and hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] != mid and not (two and me["id"] == req["by"]):
             btns += (f'<form method="post" action="/team/{e(mid)}/approve-disable" class="inline">'
                      f'<button class="danger">Approve: switch {e(m["name"])} off</button></form>')
-        elif me["id"] == req["by"] and me["id"] != mid and hub.may_approve_alone(me, "you asked for it"):
+        elif not groups and may and me["id"] == req["by"] and me["id"] != mid and hub.may_approve_alone(me, "you asked for it"):
             btns += self._alone_form(me, f"/team/{e(mid)}/approve-disable")
         if me["id"] != mid and (me["id"] == req["by"] or hub.is_policy_owner(me)):  # never the one it is about
             btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-disable" class="inline">'
                      f'<button class="secondary">{"Withdraw" if me["id"] == req["by"] else "Decline"}</button></form>')
-        return [f'<div class="card"><p><b>Waiting for a second policy owner:</b> {self.member_name(req["by"])} asked '
+        return [f'<div class="card"><p><b>Waiting for {second(two)}:</b> {self.member_name(req["by"])} asked '
                 f'to switch {e(m["name"])} off: {e(req["reason"])}.' + (f' {e("; ".join(what))}.' if what else "")
                 + f'</p>{btns}</div>']
 
@@ -7228,16 +7231,19 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             names = {r["id"]: r["name"] for r in hub.roles()}
             asked = ", ".join(e(names.get(r, r)) for r in pending["roles"]) or "no groups"
             btns = ""
-            if hub.is_policy_owner(me) and me["id"] not in {pending["by"], mid, *pending.get("asked_by", [])}:
+            two, may = hub.asked_two(pending)
+            groups = hub.ask_refusal(me, PEOPLE)
+            asker = two and me["id"] in {pending["by"], *pending.get("asked_by", [])}
+            if not groups and hub.is_policy_owner(me) and me["id"] != mid and not asker:
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-roles" class="inline">'
                          f'<button>Approve these groups</button></form>')
-            elif (hub.is_policy_owner(me) and (mid != me["id"] or hub.holds_key(me)) and me["id"] in {mid, pending["by"], *pending.get("asked_by", [])}
-                  and hub.may_approve_alone(me, "you asked for it")):
+            elif (not groups and hub.is_policy_owner(me) and (mid != me["id"] or hub.holds_key(me)) and (mid == me["id"] or asker)
+                  and (may or not two) and hub.may_approve_alone(me, "you asked for it")):
                 btns += self._alone_form(me, f"/team/{e(mid)}/approve-roles")
             if admin or hub.is_policy_owner(me):
                 btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-roles" class="inline">'
                          f'<button class="secondary">Withdraw the request</button></form>')
-            out.append(f'<div class="card"><p><b>Waiting for a second policy owner:</b> {self.member_name(pending["by"])} '
+            out.append(f'<div class="card"><p><b>Waiting for {second(two)}:</b> {self.member_name(pending["by"])} '
                        f'asked that {e(m["name"])} be in {asked}.</p>{self._account_history(m)}{btns}</div>')
         if (admin or owner_path) and (mid != me["id"] or hub.holds_key(me)) and m["status"] == "active":
             note = ('<p class="muted">You do not manage members, so any change you ask for waits for a second policy '
@@ -7280,12 +7286,14 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            f'<p>{todo}</p></div>')
             elif not refusal:
                 two = hub.decides_here(m, coming=True)
-                others = [p["name"] for p in hub.policy_owners() if p["id"] not in (me["id"], mid)] if two else []
-                alone = two and hub.may_approve_alone(me, "you asked for it")
+                asked_two, may = hub.ask_rule(PEOPLE)
+                others = [p["name"] for p in hub.policy_owners() if p["id"] != mid and not (asked_two and p["id"] == me["id"])
+                          and not hub.ask_refusal(p, PEOPLE)] if two else []
+                alone = two and asked_two and may and hub.may_approve_alone(me, "you asked for it")
                 who = (f'{", ".join(e(n) for n in others)} may approve it.' if others else
                        'Nobody else here owns policy: you may approve it alone, giving a reason.' if alone else
                        f'Nobody else here owns policy, so whoever runs the server makes one with <code>{e(hub.holder_setup_command(mid))}</code>.')
-                wait = (f'<p>{e(m["name"])} owns policy or manages members (or is to), so the code does nothing until a second policy owner '
+                wait = (f'<p>{e(m["name"])} owns policy or manages members (or is to), so the code does nothing until {second(asked_two)} '
                         f'approves it. {who}</p>' if two else "")
                 out.append(f'<h2>Passphrase</h2><div class="card">{said}{wait}<p class="muted">The code is for {e(m["name"])} alone. It ends their other '
                            f'sessions and old passphrase once they use it. They are told who gave it and when, and it goes on the track.</p>'

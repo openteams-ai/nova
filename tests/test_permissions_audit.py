@@ -185,6 +185,7 @@ KEYED = {
     ("nova/hub.py", "takes_exit"): "the groups that take one way out of it",
     ("nova/gates.py", "_in_group"): "a gate that names groups",
     ("nova/setup_flow.py", "setup_move_refusal"): "a move of Setup's workflow that names groups",
+    ("nova/setup_flow.py", "ask_refusal"): "the move that approves what is asked for, which may name groups",
     ("nova/moves.py", "move_refusal"): "a move that a group signs",
     ("nova/hub.py", "sign_record"): "a signature that a group gives",
     ("nova/web/records_pages.py", "_signs_now"): "and where a page offers it",
