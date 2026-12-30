@@ -557,7 +557,7 @@ nor offered it, so nobody holds what they could not finish. Any other gate goes 
 | `only_by` on a move a record type lists: `fields`, `roles` | `named-in` or `in-group` (an `any`), of that move made by hand |
 | `check` on such a move | a condition with a message, as your own gate is, of that move alone |
 
-**Your own gate** is a condition with a message, written in the form in Setup, Gates, and approved by a second policy owner like any
+**Your own gate** is a condition or an action, with a message, written in the form in Setup, Gates, and approved by a second policy owner like any
 definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>.json`):
 
 ```json
@@ -580,11 +580,46 @@ definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>
   `must`, and lists its `settings` ([overlays.md](overlays.md#a-modules-code-packpy)). Document control brings one,
   `dms-agent-changes-settled`: no tracked change an agent made is still open in the file ([dms.md](dms.md#no-approval-while-an-agents-change-is-open-version-95)).
 
+**An action as a gate.** When a condition cannot say it, a gate may ask one of your own actions, approved and in force, by its id:
+`"action": "has-estimate"` in place of `must` (an overlay's or a module's gate may name one of the organization's too). Such an action
+only answers:
+
+```python
+def run(input):
+    if input["record"]["fields"].get("hours") is None:
+        return {"ok": False, "message": "Say how long it takes."}
+    return {"ok": True}
+```
+
+- **It is given** `record` (as the move would write it) and `before` (as it was; `None` for one being made), each as any action has
+  its record, with the fields its `reads` names; `gate` (the gate's settings), `today`, `now`, its own `settings`; and, for a gate
+  about the person, `me` (`{"id", "groups"}`). A field whoever moves may not read is in neither record, and `left_out` names it, so
+  the action can say so. A move nobody makes leaves out every field kept in a scheme of its own.
+- **It answers** `{"ok": true}` or `{"ok": false, "message": "..."}`. Anything else, an error, running out of time (the sandbox's limits
+  for any action) or an action that is not in force refuses the move with "This check could not be made: ...", and the record stays
+  where it is.
+- **It does nothing else.** An action that writes, asks Nova for records (`asks`, `def run(input, nova)`) or takes a required
+  parameter can't be named by a gate; while a gate names it, a new version that does so is refused and the action is not retired.
+- **Its message** is told to the person who makes the move. Where the refusal is kept for others (work Nova carries on, an import) and to
+  an agent, the gate's own `message` is said instead.
+- **It is asked once a move**, before anything is written, and never to draw a page or a list, or by an import's dry run: a move with
+  such a gate is offered, and says it is asked when you move it.
+
 **What is checked when a workflow is proposed.** The gate exists and is for the workflow's record type. Its settings are complete
 and name what the workflow has: a field of the type, and the right kind of field, a group, a state, earlier work. A gate about a
 person is refused on a way out that Nova takes by itself (out of an automated state, or after the last piece of an ordered one when
-that piece is Nova's), also inside an `any`: nobody would be there to ask about. The start has no gates. A gate in use is not
+that piece is Nova's), also inside an `any`: nobody would be there to ask about. A gate in use is not
 retired, and a new version of it, or of the record type, that would break a workflow in force is refused.
+
+**The start takes gates too**, written as an edge's: `"start": {"to": "asked", "gates": [{"gate": "field-value", "field": "due",
+"is": "filled"}]}`. They are asked of a record being made, however it is made (its page, the API, an import, the chat, an
+automation), before anything is written; a record that is there is never asked. A gate about a person is for a record a person makes,
+so it is refused on a workflow that makes its own record. The start takes none that reads what a new record does not have:
+`not-earlier`, `been-in`, `signed`, `may`, `only-nova`, `under-finished`, or `field-value` with `changed`.
+
+**What the approver is told.** A field a gate checked can still be edited where the state after the way out is not locked. The proposal
+says so for each gate about the record: the fields a condition or Nova's own gate reads, and for an action or code that what it reads
+isn't known.
 
 **When they are asked.** As the way out is taken, before anything else of the move is done: when a gate refuses, nothing is
 written, signed or sent, and the work stays open for whoever may do it. Every way a record is moved is asked the same

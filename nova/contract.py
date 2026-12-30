@@ -17,13 +17,16 @@ a test (or another system reading the export) holds the core to it. Standard lib
 from __future__ import annotations
 
 import json
+# 1.284: checks become gates (#768). A gate may say ``action``, one of the organization's own actions, in place of ``must`` or ``code``: it
+#        answers ``{"ok": true}`` or ``{"ok": false, "message": "..."}`` and does nothing else. A workflow's ``start`` takes ``gates``, asked of a
+#        record being made. ``gates.gates_of_checks`` writes a record type's ``check`` as gates.
 import re
 from datetime import date, datetime
 
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.282"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.284"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

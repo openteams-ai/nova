@@ -1263,6 +1263,8 @@ paragraph of the function's docstring), what it is given (`ACTION_PARAMS`), ever
 changed there. Whoever may read the organization's action definitions reads these, and a workflow they may not open isn't named. A function
 that stands in for another says which with `functools.wraps`, so that the page shows the code that does the work.
 
+**An action can be what a gate asks**: one that only answers `{"ok": true}` or `{"ok": false, "message": "..."}`, writes nothing and asks Nova for nothing ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)).
+
 ### A view
 
 ```json

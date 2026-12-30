@@ -53,7 +53,7 @@ SETTING, CODE = {"name": "fields", "type": "field"}, {"must": None, "code": "yar
 @pytest.mark.parametrize("over, word", [
     ({"id": "Keeper Only"}, "id:"), ({"id": "new"}, "id:"), ({"title": " "}, "title:"), ({"message": None}, "message:"),
     ({"about": "agent"}, "about:"), ({"types": []}, "types:"), ({"types": "Job"}, "types:"), ({"mesage": "x"}, 'did you mean "message"'),
-    ({"must": None}, "must or code:"), ({"code": "yard.x"}, "must or code:"), ({"must": "record.keeper =="}, "must:"), ({"must": ""}, "must:"),
+    ({"must": None}, "must, code or action:"), ({"code": "yard.x"}, "must, code or action:"), ({"must": "record.keeper =="}, "must:"), ({"must": ""}, "must:"),
     ({"must": "record.due != null"}, "says nothing of the person"), ({"about": "record"}, "me is who makes the move"),
     ({"must": "me.groups != [] and me.name == 'Bo'"}, "it reads 'me.name'"), ({"must": "run.started_by == me"}, "it reads 'run.started_by'"),
     ({"must": "record.keeper == me and record.keeper under 'WEB-1'"}, "is asked by a view's widget"),
@@ -218,12 +218,14 @@ def test_a_gate_about_a_person_is_never_on_a_way_out_nova_takes_by_itself(yard):
     assert len(found) == 1 and word in found[0], found
 
 
-def test_the_start_asks_no_gates(yard):
+def test_the_start_takes_gates_as_an_edge_does(yard):
     flow = job_flow()
     flow["start"]["gates"] = [{"gate": "in-group", "groups": ["yard-lead"]}]
+    assert yard.check_workflow(json.dumps(flow)).shape["start"]["gates"] == flow["start"]["gates"]
+    flow["start"]["gates"] = [{"gate": "nothing"}]
     with pytest.raises(DefinitionError) as e:
         yard.check_workflow(json.dumps(flow))
-    assert any('start: unknown key "gates"' in p for p in e.value.problems)
+    assert any("there is no gate 'nothing'" in p for p in e.value.problems)
 
 
 def test_me_is_still_refused_in_a_workflows_own_conditions(yard):
