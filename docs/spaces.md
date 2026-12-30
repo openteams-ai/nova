@@ -114,6 +114,11 @@ What follows from them:
   edit the record. A field that isn't said is as the record is. It holds in the spaces that follow that specification, so one field can be read
   in one space and not in another; what a type's own text says of the field (`scheme`, `change_by`) holds as well. What says which record it is
   (its state, its owner, its parent, its subject) is not limited.
+  - A workflow and an action are checked as for a field with a scheme of its own: what takes its value where others read it is refused when it
+    is proposed or approved, a prompt step that reads it names `record:field:<type>.<name>` in its context, and whoever approves a specification
+    that limits a field is told which actions, blocks and workflows in force take it there. What a step answers is read by those who read the
+    limited fields it was given.
+  - Limiting a field leaves open work assigned as it was; whoever has it reads what they may.
   - Where it is closed, the field is on no page, form, history or export of that record, and is empty in its row of a list.
   - What reads many records at once without a record to go by (a filter, a sort, a group, a number, a chart, a search by words, a record's
     title, a workflow's editor) takes the stricter answer: a field that any space of yours closes is closed there.

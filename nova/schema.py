@@ -3287,10 +3287,15 @@ def _inside(path: str, outer: str) -> bool:
                                    for x, y in zip(a, b))
 
 
-def _check_field_classes(rt: RecordType) -> list[str]:
+def _check_field_classes(rt: RecordType, limited: dict[str, str] | None = None) -> list[str]:
     """A field's own data class must make sense in the record: what says which record it is (its state, its owner,
     its parent, its base fields' subject) stays with the type's class, and a field inside another holds no less
-    guarded data than the one around it (a reader would see it there)."""
+    guarded data than the one around it (a reader would see it there). ``limited``: the fields a permission
+    specification limits for readers, by name, each with who reads it; only what that asks is said then."""
+    if limited is not None:
+        return [f"field {f['name']}: it is inside {g['name']}, which is limited: give it the same limit"
+                for f in rt.fields for g in rt.fields
+                if f is not g and g["name"] in limited and _inside(f["path"], g["path"]) and limited.get(f["name"]) != limited[g["name"]]]
     problems = []
     keep = {(rt.lifecycle or {}).get("path"), (rt.part_of or {}).get("path"), rt.parent}
     subj = (rt.base_map.get("subject") or {}).get("fields") or []

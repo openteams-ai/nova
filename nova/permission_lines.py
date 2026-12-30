@@ -511,8 +511,10 @@ def counts_whole(move):
 def _keep_lists(hub) -> None:
     """The lists of every other specification are, with the authorizer, what its lines say now: where who is on one is asked. Those of a line
     that is no longer there are taken away."""
-    for kept in ("permission specifications", "lists said in a word", "field lines", "fields limited"):
+    for kept in ("permission specifications", "lists said in a word", "field lines"):
         hub._defs.pop((kept,), None)
+    for write in (False, True):
+        hub._defs.pop(("fields limited", write), None)
     want = {(f"scheme:{sid}", rel, f"group:{g}#member") for sid, (_, line) in named_lists(hub).items()
             for a, rel in LINE_RELATIONS.items() if isinstance(line.get(a), list) for g in line[a]}
     want |= field_lines.lists(hub)

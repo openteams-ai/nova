@@ -62,6 +62,7 @@ import types
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import field_lines
 from . import definitions, hooks, prompts, remarks
 from . import overlay_scripts
 from .fields import check_spec, normalize
@@ -470,13 +471,14 @@ class Pack:
             problems += self._param_problems(s, f"step {s.id}")
             for c in s.context:
                 if c.startswith("record:"):
-                    if c[7:] not in classes:
+                    if c[7:] not in classes and not (c[7:].startswith(field_lines.PREFIX)   # (a field's own class: the hub
+                                                     and c[7:].removeprefix(field_lines.PREFIX).partition(".")[0] in types):   # asks for the field)
                         problems.append(f"step {s.id}: context {c!r}: there is no scheme {c[7:]!r}")
                 elif c.startswith("file:"):
                     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", c[5:]):
                         problems.append(f"step {s.id}: context {c!r}: file: names an attachment field of the run's "
                                         f"record, e.g. file:document")
-                    elif not any(x.startswith("record:") for x in s.context):
+                    elif not any(x.startswith("record:") and not x[7:].startswith(field_lines.PREFIX) for x in s.context):
                         problems.append(f"step {s.id}: context {c!r}: say the scheme the run's record is read in "
                                         f"too (record:<scheme>): the file is that record's")
                 elif c.startswith("input."):   # else whoever does the work is shown an empty line for it

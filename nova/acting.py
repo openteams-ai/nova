@@ -194,7 +194,7 @@ def hides_item(hub, member: dict, item: dict, run: dict | None = None) -> bool:
         takers = hub.work_takers(step)
         if any(hub.role_people_only(g) for g in takers) and not hub.takes_work(member, step, item.get("role")):
             return True
-        return not Viewer(hub, member).step_visible(wf, item["step_id"])[0]
+        return not Viewer(hub, member).step_visible(wf, item["step_id"], unanswered=item.get("status") in ("open", "claimed"))[0]
     except Exception:  # noqa: BLE001 - what cannot be read is not shown
         return True
 

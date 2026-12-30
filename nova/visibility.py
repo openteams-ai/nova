@@ -44,6 +44,7 @@ import contextlib
 import contextvars
 import copy
 import difflib
+import json
 import re
 
 from . import acting
@@ -889,7 +890,7 @@ def guard_write(hub, member: dict, rt, before: dict | None, after: dict) -> dict
     left it out, and is refused (Denied, naming it) when they set or changed it."""
     from .hub import Denied
     hidden = hidden_fields(hub, member, rt, write=True, where=before or after)
-    if before and field_lines.of_type(hub, rt):   # one that goes to another space keeps to what that space says, too
+    if before and field_lines.of_type(hub, rt, write=True):   # one that goes to another space keeps to what that space says, too
         there = field_lines.Under(hub.reach(member).follows(after))
         hidden = hidden + [f for f in hidden_fields(hub, member, rt, write=True, where=there) if f not in hidden]
     # what a restriction withholds from them is not theirs to change (adding to the file is: it is withheld too)
@@ -946,7 +947,7 @@ def step_classes(wf: Workflow, step: Step, held: dict[str, set[str]], _seen: set
     seen.add(step.id)
     if step.kind == "automation":
         return workflow_classes(wf)
-    out = step_classes_own(step) | given_classes(wf, step, held)
+    out = step_classes_own(step) | given_classes(wf, step, held) | set((held or {}).get(f"@{step.id}", ()))
     if step.review_of:
         try:
             out |= step_classes(wf, wf.step(step.review_of), held, seen)
@@ -991,7 +992,7 @@ def input_classes(hub, wf: Workflow) -> dict[str, set[str]]:
     reads the field, a change of the record fills it from the field (``Engine.on_record``), or ``new_record`` or a step writes
     it there. Read from the workflow as written, so it holds for runs already stored; what someone types into any other input
     can't be told apart. A name the record type no longer has counts as every scheme of the type."""
-    out: dict[str, set[str]] = {}
+    out: dict[str, set[str]] = step_given(hub, wf)
     if not wf.inputs:
         return out
 
@@ -1030,6 +1031,70 @@ def input_classes(hub, wf: Workflow) -> dict[str, set[str]]:
     return out
 
 
+def step_given(hub, wf: Workflow) -> dict[str, set[str]]:
+    """:func:`_step_given`, worked out once while the definitions stay as they are, by what it is worked out from."""
+    if field_lines.supposed():
+        return _step_given(hub, wf)
+    from_ = repr((wf.record, sorted((t, sorted(v)) for t, v in field_lines.limited(hub).items()), [(s.id, s.kind, sorted(s.schemes), s.context, s.params, [f.get("default") for f in s.fields], s.instructions,
+                               s.at, s.for_each, s.screen, s.block, s.outcomes, s.on_edge) for s in wf.steps],
+                  [(e.get("id"), e.get("screen")) for e in (wf.shape or {}).get("edges") or []]))
+    kept = hub._worked_out(("steps given",), dict)
+    if (got := kept.get(from_)) is None:
+        with hub.definitions_read_once():
+            got = kept[from_] = _step_given(hub, wf)
+    return got
+
+
+def _step_given(hub, wf: Workflow) -> dict[str, set[str]]:
+    """Under ``@<step>``, the classes of the fields kept from some who read their record that the work of a task or a gate is given: the
+    records its context names, what its words and starting values read of the record, what its block takes, the record's screens, and what
+    an earlier step it reads whole was given. What it answers is read by those who read them (``step_classes``)."""
+    every = list(hub.record_types_for_reading().values())
+    if not field_lines.limited(hub) and not any(rt.classed_fields for rt in every):
+        return {}
+    types = [rt for t in hub.of_base(str(wf.record or "")) if (rt := hub.record_type_for_reading(t)) is not None] if wf.record else []
+
+    def kept(rt, fields=None) -> set[str]:
+        """The classes of those of ``fields`` (all the type's, unless said) that are kept from some who read its records."""
+        names = None if fields is None else {f["name"] for f in fields}
+        return {f["data_class"] for f in field_lines.guarded(hub, rt) if f["data_class"] != rt.scheme and (names is None or f["name"] in names)}
+    ids, out, reads = {s.id for s in wf.steps}, {}, {}
+    edges = (wf.shape or {}).get("edges") or []
+    for s in wf.steps:
+        if s.kind == "automation":
+            continue
+        found = {c for rt in every if s.schemes and rt.scheme in s.schemes for c in kept(rt)}
+        said = json.dumps([s.params, [f.get("default") for f in s.fields], s.instructions, s.at, s.for_each], default=str)
+        paths = [m.group(1) for m in TEMPLATE.finditer(said)]
+        for path in paths:
+            head, _, rest = path.partition(".")
+            if head == "run" and rest.partition(".")[0] == "before":
+                head, rest = "record", rest.partition(".")[2]
+            if head == "record" and rest:
+                found |= {c for rt in types for c in kept(rt, fields_at(rt, rest))}
+        if s.screen or any(e.get("screen") for e in edges if e.get("id") in (*s.outcomes, s.on_edge)):
+            found |= {c for rt in types for c in kept(rt)}
+        if s.block and any(kept(rt) for rt in types):
+            try:
+                block = hub.block(s.block)[0]
+            except Exception:  # noqa: BLE001 - not there, or not as it was approved: all it could take
+                found |= {c for rt in types for c in kept(rt)}
+            else:
+                if block.protocol is not None:
+                    found |= {c for rt in types for w in block.protocol.fields if (f := rt.field(w.name)) for c in kept(rt, fields_at(rt, f["path"]))}
+        out[s.id] = found
+        reads[s.id] = {x for x in (*s.context, *(p.partition(".")[0] for p in paths)) if x in ids}
+    grew = True
+    while grew:
+        grew = False
+        for sid, earlier in reads.items():
+            more = set().union(set(), *(out.get(x, ()) for x in earlier)) - out[sid]
+            if more:
+                out[sid] |= more
+                grew = True
+    return {f"@{sid}": found for sid, found in out.items() if found}
+
+
 # what the engine itself writes beside a person's answer, over anything the form gave: who did the step and when, never what
 # they read
 ANSWERED = frozenset({"by", "by_kind", "by_name", "approved_by", "event"})
@@ -1065,7 +1130,7 @@ def param_reads(wf: Workflow, step: Step, rt, held=None, hub=None) -> tuple[list
                 if not found:
                     unknown.append(path)
                     continue
-                classes = {c for f in found for c in (field_lines.classes(hub, rt, f) if hub else {rt.field_class(f)})}
+                classes = {c for f in found for c in (field_lines.guards(hub, rt, f) if hub else {rt.field_class(f)})}
             elif (s := ids.get(head)) is not None:
                 if s.kind in ("task", "gate") and rest in ANSWERED:
                     continue
@@ -1101,9 +1166,10 @@ def own_action_classes(hub, run: dict, wf: Workflow | None, step: Step | None, v
     return {rt.scheme, *(c for f in fields for c in field_lines.classes(hub, rt, f)), *(c for _, _, classes in given for c in classes), *asked_schemes(hub, a)}
 
 
-def taken_classes(rt, protocol) -> dict[str, set[str]]:
+def taken_classes(rt, protocol, hub=None) -> dict[str, set[str]]:
     """The schemes that guard each field a block takes of a record of type ``rt`` (``protocols``), by the field's name."""
-    return {w.name: {rt.field_class(g) for g in fields_at(rt, f["path"])} for w in protocol.fields if (f := rt.field(w.name))}
+    of = (lambda g: field_lines.guards(hub, rt, g)) if hub else (lambda g: {rt.field_class(g)})
+    return {w.name: {c for g in fields_at(rt, f["path"]) for c in of(g)} for w in protocol.fields if (f := rt.field(w.name))}
 
 
 def block_classes(hub, run: dict | None, step: Step | None) -> set[str] | None:
@@ -1327,7 +1393,7 @@ class Viewer:
         ref = str(ev.get("subject") or "")
         own = self.hub.lists_or_none(ref.split("/")[0])
         return [*([own] if own and self.hub.closed_type(self.me, ref.split("/")[0]) else ()),
-                *self.missing({c for cs in self.held(wf).values() for c in cs}, self.under(ref))]
+                *self.missing({c for n, cs in self.held(wf).items() if not n.startswith("@") for c in cs}, self.under(ref))]
 
     def held(self, wf: Workflow) -> dict[str, set[str]]:
         """``input_classes`` of the workflow, worked out once for this Viewer."""
@@ -1369,14 +1435,17 @@ class Viewer:
                 self._runs[run_id] = None
         return self._runs[run_id]
 
-    def step_visible(self, wf: Workflow, step_id: str) -> tuple[bool, list[str]]:
+    def step_visible(self, wf: Workflow, step_id: str, *, unanswered: bool = False) -> tuple[bool, list[str]]:
         """Whether the member may see the step, and the classes they lack for it, in a run about a record that is kept where ``wf`` says
         (``Hub.workflow_of``): read by itself, it says nothing of where, and only what every space lets them see is shown."""
         try:
             step = wf.step(step_id)
         except KeyError:
             return False, ["unknown step"]
-        classes = step_classes(wf, step, self.held(wf))
+        held = self.held(wf)
+        if unanswered:   # work that is still to be done holds no answer: what it will be given keeps nobody from opening it
+            held = {n: c for n, c in held.items() if not n.startswith("@")}
+        classes = step_classes(wf, step, held)
         if self.me and self.me.get("kind") == "agent" and step_id not in self._agent_steps(wf):
             return False, [*self.missing(classes, wf.under), self.NOT_ITS_WORK]
         missing = self.missing(classes, wf.under)

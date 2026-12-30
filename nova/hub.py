@@ -14056,6 +14056,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems += [f"{where}: {s.action}: {p}" for p in actionsmod.param_flows(self, a, wf, s, rt)]
         return problems
 
+    def copy_problems(self) -> dict[str, set[str]]:
+        """What the checks of a publication say of each action, block and workflow in force, by what it is called, in words
+        (``field_lines.copies``, which compares what they say with a field limited and without)."""
+        out: dict[str, set[str]] = {}
+        for aid in self.db.action_versions.distinct("action_id", {"status": "active"}):
+            try:
+                a = self.action(aid)[0]
+            except (NotFound, wfmod.DefinitionError):
+                continue
+            out[f"the action {a.title}"] = set(actionsmod.class_flows(self, a)["refused"])
+        for row in self.workflows():
+            wf = row["workflow"]
+            out[f"the workflow {wf.title}"] = {*self._own_action_problems(wf), *self._block_problems(wf, approving=True),
+                                              *self._taken_problems(wf)}
+            for s in wf.steps:
+                block = self._block_to_check(s.block, True) if s.block and wf.record else None
+                if block is None or block.protocol is None or block.runtime == "prompt":
+                    continue
+                said = out.setdefault(f"the block {block.title}", set())
+                said |= {p for rt in filter(None, map(self.record_type, self.of_base(wf.record))) for p in self.block_carries(block, rt)}
+        return out
+
     def _block_to_check(self, bid: str, approving: bool) -> blockmod.Block | None:
         """The block a workflow being checked names: its version in force, else (not when ``approving``) the newest one
         proposed; None when there is neither."""
@@ -14090,7 +14112,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out += [f"{where}: {p}" for p in lacks]
                 if b.runtime == "prompt" and not lacks:
                     # what an agent is shown is in what the step says it reads: who may do the work follows from that
-                    need = {c for classes in visibility.taken_classes(rt, b.protocol).values() for c in classes}
+                    need = {c for classes in visibility.taken_classes(rt, b.protocol, self).values() for c in classes}
                     out += [f"{where} takes fields of {schema.a_an(schema.mid_sentence(rt.label))} kept in scheme {c}; add 'record:{c}' to the "
                             f"step's context, so the rules about who may read them apply"
                             for c in sorted(need - s.schemes)]
@@ -14108,14 +14130,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def block_carries(self, block: blockmod.Block, rt) -> list[str]:
         """The fields a block takes that the type keeps in a scheme of their own, in words. What code or an engine answers is
         the run's, read by whoever reads the record: a value kept from some of them never goes in (as ``actions.class_flows``)."""
-        return [f"{schema.a_an(schema.mid_sentence(rt.label))} keeps {name!r} in scheme {c}, and what the block answers is read in scheme "
-                f"{rt.scheme}: a value kept in scheme {c} goes only to {c}"
-                for name, classes in visibility.taken_classes(rt, block.protocol).items() for c in sorted(classes - {rt.scheme})]
+        word = lambda c: field_lines.label(self, c) if c.startswith(field_lines.PREFIX) else c   # noqa: E731
+        return [f"{schema.a_an(schema.mid_sentence(rt.label))} keeps {name!r} in scheme {word(c)}, and what the block answers is read in scheme "
+                f"{rt.scheme}: a value kept in scheme {word(c)} goes only to {word(c)}"
+                for name, classes in visibility.taken_classes(rt, block.protocol, self).items() for c in sorted(classes - {rt.scheme})]
 
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
         problems = []
         ids = {s.id for s in wf.steps}
         for s in wf.steps:
+            for c in s.context:
+                rtype, _, name = c.removeprefix(f"record:{field_lines.PREFIX}").partition(".")
+                if c.startswith(f"record:{field_lines.PREFIX}") and ((t := self.record_type(rtype)) is None or t.field(name) is None):
+                    problems.append(f"step {s.id}: context {c!r}: there is no scheme {c[7:]!r}")
             if not s.block:
                 continue
             where = f"step {s.id}"
@@ -14155,9 +14182,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 problems.append(f"{where}: params read {{{{{path}}}}}, but "
                                                 + (f"{rt.label} has no field {name!r}" if rt is not None and name else
                                                    "the workflow names no record type with that field"))
-                            elif f"record:{rt.field_class(f)}" not in covered:
-                                problems.append(f"{where}: params read {{{{{path}}}}}; add 'record:{rt.field_class(f)}' "
-                                                f"to the step's context, so the rules about who may read it apply")
+                            else:
+                                problems += [f"{where}: params read {{{{{path}}}}}; add 'record:{c}' to the step's context, so the rules "
+                                             f"about who may read it apply" for c in sorted(field_lines.guards(self, rt, f))
+                                             if f"record:{c}" not in covered]
                         elif head in ids or head == "input":
                             problems.append(f"{where}: params read {{{{{path}}}}}; add {path!r} (or {head!r}) to the "
                                             f"step's context, so the rules about who may read it apply")

@@ -32,6 +32,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 
+from . import field_lines
 from . import actions as actionsmod
 from . import asks as asksmod
 from . import acting
@@ -251,7 +252,7 @@ def message_classes(hub, run, step) -> set[str]:
         if src is None:
             continue
         shown = src.schemes
-        out |= shown | visibility.given_classes(wf, src, held)
+        out |= shown | visibility.given_classes(wf, src, held) | set(held.get(f"@{src.id}", ()))
         if src.kind in ("task", "gate") and not shown:
             out.add(sensitive)
         todo += [c.split(".", 1)[0] for c in src.context if not c.startswith("record:")]
@@ -5572,7 +5573,7 @@ class Engine:
         held = visibility.input_classes(hub, wf)
         for dc in dict.fromkeys([*sorted(step.schemes), *sorted(visibility.given_classes(wf, step, held))]):
             if not hub.reads_given(member, dc, step):
-                yield f"it needs to read {dc} records"
+                yield f"it needs to read {hub._class_label(dc) if dc.startswith(field_lines.PREFIX) else dc} records"
         # an earlier step's whole output carries the data classes that step read (a draft note is restricted); naming
         # one field of it (``edit.diagnosis_codes``) is a deliberate disclosure, written in the approved workflow
         from .visibility import step_classes
@@ -7058,6 +7059,8 @@ class Engine:
         data: dict = {}
         per_visit: list[str] = []  # the providers whose answer is new at each visit of the step (a loop's next piece)
         for c in step.context:
+            if c.startswith(f"record:{field_lines.PREFIX}"):
+                continue   # gives no record: it says that whoever does the step reads that field (``Step.schemes``)
             if c.startswith("record:"):
                 given = step.gives(c[7:])
                 recs, seen = [], set()

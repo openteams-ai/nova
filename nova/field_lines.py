@@ -9,9 +9,15 @@ record. A field that is not said, or a list that is not, is as the record is. Wh
 is the one place that asks: every reader goes through it. Where it is given no record, a field is closed if any specification that holds for
 records the member may view closes it; with :data:`SOMEWHERE` (is there a column for it at all?), only if every one does.
 
-A limited field has an access class of its own, ``field:<type>.<name>``, so that whatever keeps words by the classes they were taken from
-(a run's steps, a message, a search's words) keeps these too."""
+A field whose readers are limited has an access class of its own, ``field:<type>.<name>``, so that whatever keeps words by the classes they
+were taken from (a run's steps, a message, a search's words) keeps these too, and a workflow or an action is checked as for a field with a
+scheme of its own (:func:`guards`). A limit on who changes it gives it no such class."""
 from __future__ import annotations
+
+import contextlib
+import contextvars
+
+from . import schema
 
 PREFIX = "field:"
 SOMEWHERE = "somewhere"   # in place of a record: is it open in any space of theirs?
@@ -44,21 +50,44 @@ def said_fields(line: dict):
     return ((t, name, entry) for t, names in (line.get("fields") or {}).items() for name, entry in names.items())
 
 
-def limited(hub) -> dict[str, frozenset]:
-    """The names of the fields that some specification limits, by the type they are said of."""
+_SUPPOSED: contextvars.ContextVar = contextvars.ContextVar("fields supposed limited", default=None)
+
+
+@contextlib.contextmanager
+def supposing(found: dict[str, set]):
+    """Within it, the fields limited for readers are ``found`` (names by type) and no other: what a check would say if they were."""
+    token = _SUPPOSED.set(found)
+    try:
+        yield
+    finally:
+        _SUPPOSED.reset(token)
+
+
+def supposed() -> bool:
+    """Whether a check is being made as if other fields were limited (:func:`supposing`): what it works out is not kept."""
+    return _SUPPOSED.get() is not None
+
+
+def limited(hub, write: bool = False) -> dict[str, frozenset]:
+    """The names of the fields that some specification limits for readers (``write``: for readers or for who changes), by the type they are
+    said of."""
+    supposed = _SUPPOSED.get()
+    if supposed is not None:
+        return supposed
     def work():
         out: dict[str, set] = {}
         for found in lines(hub).values():
             for line in found:
-                for t, name, _ in said_fields(line):
-                    out.setdefault(t, set()).add(name)
+                for t, name, entry in said_fields(line):
+                    if write or "view" in entry:
+                        out.setdefault(t, set()).add(name)
         return {t: frozenset(v) for t, v in out.items()}
-    return hub._worked_out(("fields limited",), work)
+    return hub._worked_out(("fields limited", write), work)
 
 
-def of_type(hub, rt) -> list[dict]:
-    """The fields of ``rt`` that some specification limits, each with its access class."""
-    found = limited(hub)
+def of_type(hub, rt, write: bool = False) -> list[dict]:
+    """The fields of ``rt`` that some specification limits (:func:`limited`), each with its access class."""
+    found = limited(hub, write)
     if rt is None or not found:
         return []
     names = frozenset().union(*(found.get(t, ()) for t in (rt.id, *rt.ancestors)))
@@ -74,6 +103,29 @@ def guarded(hub, rt) -> list[dict]:
 def classes(hub, rt, f: dict) -> set[str]:
     """The access classes that guard words taken from the field ``f``."""
     return {rt.field_class(f), *(x["data_class"] for x in of_type(hub, rt) if x["name"] == f["name"])}
+
+
+def guards(hub, rt, f: dict) -> set[str]:
+    """The classes that a value of the field ``f`` goes with where it is copied: those that keep it from some who read the record, else
+    the record's own."""
+    return classes(hub, rt, f) - {rt.scheme} or {rt.scheme}
+
+
+def copies(hub, was: list[dict], now: list[dict]) -> list[tuple[str, list[str]]]:
+    """For each field whose readers the lines ``now`` limit otherwise than ``was`` did, what is in force that takes its value where fewer
+    or other people are kept out: ``(the field in words, the actions, blocks and workflows)``."""
+    old = {(t, name): entry.get("view") for line in was for t, name, entry in said_fields(line)}
+    new = [(t, name) for line in now for t, name, entry in said_fields(line) if "view" in entry and entry["view"] != old.get((t, name))]
+    out = []
+    if new:
+        with supposing({}):
+            before = hub.copy_problems()
+        for t, name in dict.fromkeys(new):
+            with supposing({t: {name}}):
+                after = hub.copy_problems()
+            if found := [who for who, said in after.items() if said - before.get(who, set())]:
+                out.append((label(hub, class_of(t, name)), found))
+    return out
 
 
 def admits(hub, member: dict | None, ref: str, rt, name: str, write: bool = False) -> bool:
@@ -120,7 +172,7 @@ def open_to(hub, member: dict | None, rt, name: str, *, write: bool = False, whe
 
 def hidden(hub, member: dict | None, rt, *, write: bool = False, where=None, reach=None) -> list[dict]:
     """The fields of ``rt`` that a specification keeps from the member (``write``: from being changed by them), as ``rt`` holds them."""
-    shut = {f["name"] for f in of_type(hub, rt) if not open_to(hub, member, rt, f["name"], write=write, where=where, reach=reach)}
+    shut = {f["name"] for f in of_type(hub, rt, write) if not open_to(hub, member, rt, f["name"], write=write, where=where, reach=reach)}
     return [f for f in rt.fields if f["name"] in shut] if shut else []
 
 
@@ -250,4 +302,12 @@ def problems(hub, found: list[dict]) -> list[str]:
                     out.append(f"{what}: say which groups may {act} it")
                 else:
                     out += [f"{what}: there is no group {g}" for g in entry.get(act) or [] if g not in groups]
+    kept: dict[str, dict] = {}   # what stands around a field whose readers are limited holds it: it is limited the same way
+    for line in found:
+        for t, name, entry in said_fields(line) if isinstance(line.get("fields"), dict) else ():
+            if isinstance(entry, dict) and isinstance(entry.get("view"), list):
+                kept.setdefault(t, {})[name] = ",".join(sorted(map(str, entry["view"])))
+    for t, names in kept.items():
+        if (rt := hub.record_type(t)) is not None:
+            out += schema._check_field_classes(rt, names)
     return out

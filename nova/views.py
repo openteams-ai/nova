@@ -1773,7 +1773,8 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
                 ok = it.get("assignee") == member.get("id") or it.get("role") in (member.get("roles") or [])
             else:
                 wf = viewer.workflow_of_run(run["id"])
-                ok = bool(wf) and (viewer.step_visible(wf, it["step_id"])[0] if it.get("step_id") else True)
+                ok = bool(wf) and (viewer.step_visible(wf, it["step_id"], unanswered=it.get("status") in ("open", "claimed"))[0]
+                                   if it.get("step_id") else True)
             if ok and not (it["kind"] == "notice" and it.get("assignee") == member.get("id")) \
                     and hub.kept_from(member, run.get("record"), reach=reach):
                 ok = False

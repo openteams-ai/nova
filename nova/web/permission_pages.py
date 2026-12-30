@@ -340,6 +340,8 @@ class PermissionPages:
             said = [f"{self._people(who)} {words}." for who, words in ((gains, "may from then on"), (loses, "no longer may")) if who]
             what = f"{'Read' if act == 'view' else 'Change'} the field {rt.field(name)['label']} of {schema.mid_sentence(rt.plural)}"
             out.append(f"<b>{e(what)}:</b> {' '.join(said)}")
+        for what, who in field_lines.copies(self.hub, was, now):
+            out.append(f"<b>{e(what)} is copied where other people read it:</b> by {e(', '.join(who))}. Change them: approving this does not.")
         return out
 
     def _people(self, ids: tuple) -> str:
