@@ -51,7 +51,8 @@ tries its failed step again; a wait ending, a scheduled sweep or work a later wr
 into force (``nova/acting.py``).
 ``records.number`` is a numbered type's number (INV-2026-0012), the same as in its data, unique within its series'
 types (``records.number_of``, the type that numbers them). ``outbox.status`` is queued,
-sending, sent, delivered, failed, refused or withdrawn; ``outbox.address`` is where a message to an outside party's
+sending, sent, delivered, failed, refused, withdrawn, held or dropped; ``outbox.names`` the records its words name or were read from besides
+those its work says, ``outbox.held_for`` those it is held for, and ``outbox.again_at`` when it was sent after that; ``outbox.address`` is where a message to an outside party's
 record went (its type's ``contact`` field, as it was when the message was queued; None otherwise), and
 ``outbox.files`` the files it carries, ``[{blob, name, contentType, size}]``.
 ``records.words`` is every word of the record's values, folded (a search matches the start of one, by index), but those of a
@@ -247,7 +248,7 @@ SHAPES = {
     # not the organization's, so no seed carries it
     "agent_workers": ("agent", "agent seen_at where interval"),
     "outbox": ("id", "id at channel recipient subject body run_id sent_by status classes purpose claimed_by "
-                     "claimed_at done_at done_by note escalated address files"),
+                     "claimed_at done_at done_by note escalated address files names held_for again_at"),
     # the portal
     "portal_codes": ("a hash of the sign-in's token", "record code_hash identifier outbox attempts created_at "
                                                       "expires_at used_at"),

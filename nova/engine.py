@@ -45,6 +45,7 @@ from . import gates
 from . import person_paths
 from . import hooks
 from . import limits
+from . import outbox
 from . import schema
 from . import agent_screens
 from . import screens as screensmod
@@ -116,17 +117,23 @@ def act_message_send(engine, run, step, params, actor):
         body = f"{body.rstrip()}\n\n{gap}"
     subject = str(params.get("subject", ""))
 
+    names = _records_read(engine, run, step, [to, subject, body])
+
     def put(recipient, subject, body, classes, files=()):
         oid = hub.db.next_seq("outbox")
-        hub.db.outbox.insert({"_id": oid, "id": oid, "at": utcnow(), "channel": channel,
-                              "recipient": str(recipient), "subject": subject,
-                              "body": body, "run_id": run["id"], "sent_by": actor["id"],
-                              "status": "queued", "classes": sorted(classes), "claimed_by": None,
-                              "claimed_at": None, "done_at": None, "done_by": None, "note": "", "escalated": 0,
-                              "purpose": purpose, "address": to_address["address"] if to_address else None,
-                              "files": [{k: f[k] for k in ("blob", "name", "contentType", "size")} for f in files]})
+        row = {"_id": oid, "id": oid, "at": utcnow(), "channel": channel,
+               "recipient": str(recipient), "subject": subject,
+               "body": body, "run_id": run["id"], "sent_by": actor["id"],
+               "status": "queued", "classes": sorted(classes), "claimed_by": None,
+               "claimed_at": None, "done_at": None, "done_by": None, "note": "", "escalated": 0,
+               "purpose": purpose, "address": to_address["address"] if to_address else None, "names": names,
+               "files": [{k: f[k] for k in ("blob", "name", "contentType", "size")} for f in files]}
+        limited = hub.messages_limited([row], {run["id"]: run}).get(oid)   # (asked again when it is sent)
+        hub.db.outbox.insert({**row, **(outbox.held(limited) if limited else {})})
+        if limited:
+            hub._outbox_event(actor, "outbox.held", row)
         return oid
-    split = _split_for_directive(hub, run, str(to))
+    split = _split_for_directive(hub, run, str(to), names)
     if split is None:
         out = {"message_id": put(to, subject, body, classes, files), "to": to}
         return {**out, "address": to_address["address"]} if to_address else out
@@ -160,12 +167,25 @@ NEUTRAL_SCOPE_BODY = "A message for you about a record you may not open. It is n
 NEUTRAL_WORDS_BODY = "A message for you about a record in Nova. What it says is not sent here: open the record there."
 
 
-def _split_for_directive(hub, run, to: str):
+def _records_read(engine, run, step, words) -> list[str]:
+    """The records that the words of a message name, or were read from, besides those its run says by itself: the one its step went through
+    (``for_each``), and those that the fields it quotes of that one and of the run's record refer to."""
+    hub, each = engine.hub, engine.each_now()
+    told, read = [words, each], {"record": run.get("record"), "each_record": each}
+    for m in wfmod.TEMPLATE.finditer(json.dumps((step.params if step else None) or {}, default=decimals.jsonable)):
+        head, _, rest = m.group(1).partition(".")
+        ref = read.get(head)
+        if isinstance(ref, str) and "/" in ref and (rec := hub.records.read(*ref.split("/", 1))) is not None:
+            told.append(rec.get(rest.split(".")[0]) if rest else rec)
+    return visibility.refs_named(hub, told, True)
+
+
+def _split_for_directive(hub, run, to: str, read=()):
     """For a message to ``role:<id>`` about a file that some of the role's holders are kept from, by a subject's
     directive or because the record is out of their reach: [(holder, kept)], one per person on duty who holds it, ``kept`` being None,
     ``"directive"``, ``"reach"`` (its space does not let them read its type) or ``"limit"`` (a limit keeps them from the record, which for them is not
     there: they are sent nothing), or ``"words"`` (they may open it, and a limit keeps from them another record that the work names, which its
-    words may quote). A message to one ``member:<id>`` is the same, for that one. None when nothing needs splitting."""
+    words may quote, or one of ``read``: :func:`_records_read`). A message to one ``member:<id>`` is the same, for that one. None when nothing needs splitting."""
     if not to.startswith(("role:", "member:")) or not run.get("record"):
         return None
     subject = hub.restrictions.subject_of_ref(run["record"])
@@ -189,7 +209,7 @@ def _split_for_directive(hub, run, to: str):
         elif directive and hub.kept_from(m, ref, reaching=True):
             marks.append((m, "directive"))
         else:
-            named = visibility.refs_named(hub, run.get("ctx"), True) if reach.limited_somewhere() else ()
+            named = [*visibility.refs_named(hub, run.get("ctx"), True), *read] if reach.limited_somewhere() else ()
             marks.append((m, "words" if any(reach.kept_by(r) == "limit" for r in named) else None))
     if not any(k for _, k in marks):
         return None
@@ -3964,6 +3984,10 @@ class Engine:
         finally:
             self._via = before
 
+    def each_now(self):
+        """What a step that is done for each of several (``for_each``) is doing now, or None."""
+        return getattr(self._local, "each", None)
+
     def _for_each(self, run, step, fn, actor, live, cause=None):
         items = self._each_of(step, live)
         if items is None or items == "":
@@ -3986,7 +4010,11 @@ class Engine:
                 continue
             params = self._render(step.params, ctx)
             rendered.append(params)
-            outputs.append(self._act(fn, run, step, params, actor, cause))
+            self._local.each = each
+            try:
+                outputs.append(self._act(fn, run, step, params, actor, cause))
+            finally:
+                self._local.each = None
         return {"each": outputs, "passed_over": passed_over}, rendered
 
     def cancel(self, actor: dict, run_id: str, reason: str) -> None:

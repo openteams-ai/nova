@@ -196,7 +196,8 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   and claims only messages whose every scheme it may view. Each claim, send, failure and hand delivery is on the
   track. A message about a file that a subject's directive keeps from someone is kept from them too, on the Outbox
   page and everywhere else it is listed: neither its words nor its subject line are shown. Whoever it is addressed
-  to by name reads it, and the connector granted its channel still carries it. A message still queued past its channel's deadline goes to the escalation group. On an urgent channel (a
+  to by name reads it, and the connector granted its channel still carries it. A message to anybody outside the organization about a
+  record that is limited to some people is held: it is there only for whoever may open that record, to send once the limit is off or to drop. A message still queued past its channel's deadline goes to the escalation group. On an urgent channel (a
   page), and after any failure, a person is also given the work of delivering it. A person who reads
   the message marks it delivered by hand, saying how.
 - **Separation of duties.** `not_by` stops whoever did an earlier step from also doing this one. An agent that

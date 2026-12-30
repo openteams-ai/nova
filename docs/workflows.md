@@ -2079,6 +2079,18 @@ In the workflow, `files` is an attachment field's value: one file or a list:
   read by whoever may open both: a private space, or a limit on who may see that record, keeps the message from
   everyone it keeps the record from. The connector that carries it on its channel still delivers it.
 
+- **A message about a limited record is held.** Nobody outside the organization is on a
+  [limit](customizing.md#who-may-see-or-change-one-record-a-limit), so a message to a client, an outside party or an address goes only
+  where no limit on who may see it holds for the record it is about, nor for another its words or its files may come from: one the work
+  names, one the step goes through (`for_each`), one a quoted field refers to. That is asked when the message is written and again
+  when it is sent, whichever way. The step that sent it is done all the same, and the workflow goes on.
+  - A message that is held is in the outbox, with the reason, for whoever may open that record. For anybody else, the connector
+    too, it isn't there.
+  - Whoever may open the record and reads the message can send it once the limit is off, and nobody can before; or drop it.
+    Lifting the limit sends nothing by itself: what the message says may be out of date by then.
+  - Whose *own* record is limited still gets messages about what is not kept in it, as they still see that in the portal; and a
+    sign-in code says nothing of a record, and always goes.
+
 ### An agent that reads outside words
 
 A step an agent does that reads words from outside the organization (it names `internet`, is for a group a web agent is in, or

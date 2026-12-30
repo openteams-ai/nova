@@ -17,8 +17,8 @@ from .states import ARRIVE, FAILED, moved_by
 from .store import ASC, RUNS_OLDEST
 
 # the worst of several messages first: one refused, one not delivered, then one still waiting, ...
-_MESSAGE_ORDER = {"refused": -1, "failed": 0, "queued": 1, "sending": 2, "sent": 3, "delivered": 4}
-_UNSENT = ("failed", "queued", "sending")
+_MESSAGE_ORDER = {s: i for i, s in enumerate(("refused", "failed", "held", "dropped", "queued", "sending", "sent", "delivered"))}
+_UNSENT = ("failed", "held", "queued", "sending")
 
 
 def laps_of(run: dict) -> list[dict]:
@@ -121,7 +121,7 @@ class ActivityMixin:
         ended later (a record changed, its time came), what ended it (``_set_off``); the move is then the hub's own
         (``who`` the automation), heading its cascade; else None. ``message`` is the
         status of what the automation queued (the worst, if several): queued, sending, sent, delivered, failed or
-        refused; ``message_id`` that message's outbox number, and ``message_why`` why it failed or was refused, for a
+        refused, held or dropped; ``message_id`` that message's outbox number, and ``message_why`` why it failed, was refused or is held, for a
         viewer who may read the message. A run whose workflow version cannot be read gives no moves."""
         rtype = ref.split("/", 1)[0]
         self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
@@ -438,8 +438,8 @@ class ActivityMixin:
 
     def _message_of(self, viewer, output) -> dict | None:
         """The worst of the messages an automation queued (``message_id``, ``message_ids``): ``{"status", "id",
-        "why"}``, its outbox status and number, and why it failed or was refused (the outbox's note), only for a
-        ``viewer`` who may read the message. None when it queued none."""
+        "why"}``, its outbox status and number, and why it failed, was refused or is held (the outbox's note), only for a
+        ``viewer`` who may read the message. None when it queued none that is there for them (``Hub.messages_there``)."""
         if not isinstance(output, dict):
             return None
         outs = output.get("each") if isinstance(output.get("each"), list) else [output]
@@ -450,7 +450,7 @@ class ActivityMixin:
         worst = None
         for oid in dict.fromkeys(i for i in ids if i is not None):
             row = self.db.outbox.get(oid)
-            if row is None:
+            if row is None or viewer is not None and not self.messages_there(viewer, [row]):
                 continue
             st = row.get("status")
             if st in _MESSAGE_ORDER and (worst is None or _MESSAGE_ORDER[st] < _MESSAGE_ORDER[worst["status"]]):
@@ -458,7 +458,7 @@ class ActivityMixin:
         if worst is None:
             return None
         row = worst.pop("row")
-        why = row.get("note") if worst["status"] in ("failed", "refused") else None
+        why = row.get("note") if worst["status"] in ("failed", "refused", "held") else None
         worst["why"] = (str(why) if why and viewer is not None and self.may_read_message(viewer, row) else None)
         return worst
 

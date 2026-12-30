@@ -365,6 +365,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         R("GET", r"/track/(?P<seq>\d+)", self.page_chain)
         R("GET", r"/outbox", self.page_outbox)
         R("POST", r"/outbox/(?P<oid>\d+)/delivered", self.post_outbox_delivered)
+        R("POST", r"/outbox/(?P<oid>\d+)/(?P<verb>send|drop)", self.post_outbox_held)
         R("GET", r"/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})", self.get_outbox_file)
         self.search_routes(R)
         self.calendar_routes(R)
@@ -7574,7 +7575,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     OUTBOX_STATUS = {"queued": "Waiting for the connector", "sending": "Being sent", "sent": "Sent",
                      "failed": "Failed", "delivered": "Delivered by hand",
-                     "refused": "Refused: no consent",
+                     "refused": "Refused: no consent", "held": "Held: not sent", "dropped": "Dropped: not sent",
                      "withdrawn": "Withdrawn (a sign-in code, used or expired)"}
 
     def _recipient_html(self, me, r) -> str:
@@ -7601,8 +7602,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return e(to)
 
     def _message_status(self, r) -> str:
-        cls = {"sent": "done", "delivered": "done", "withdrawn": "done", "failed": "overdue",
-               "refused": "overdue"}.get(r["status"], "due")
+        cls = {"sent": "done", "delivered": "done", "withdrawn": "done", "dropped": "done", "failed": "overdue",
+               "refused": "overdue", "held": "overdue"}.get(r["status"], "due")
         out = f'<span class="badge {cls}">{e(self.OUTBOX_STATUS.get(r["status"], r["status"]))}</span>'
         if r["status"] in ("queued", "sending") and r.get("escalated"):
             out += ' <span class="badge overdue">Late</span>'
@@ -7612,11 +7613,22 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return out
 
     def _deliver_form(self, me, r) -> str:
+        if r["status"] == "held":
+            return self._held_form(me, r)
         if not self.hub.may_deliver_by_hand(me, r):
             return ""
         return (f'<form method="post" action="/outbox/{r["id"]}/delivered" class="inline deliver">'
                 f'<input name="note" required maxlength="2000" placeholder="how: who you reached, and when" '
                 f'aria-label="How it was delivered"><button class="secondary">Mark delivered by hand</button></form>')
+
+    def _held_form(self, me, r) -> str:
+        """The way on for a message that is held: to send it, once no limit holds for what it is about, or to drop it."""
+        if not self.hub.may_decide_held(me, r):
+            return ""
+        send = ('<p class="muted">Once that record is not limited any more, it can be sent here.</p>' if self.hub.messages_limited([r]) else
+                f'<form method="post" action="/outbox/{r["id"]}/send" class="inline"><button>Send it</button></form>')
+        return (f'{send}<form method="post" action="/outbox/{r["id"]}/drop" class="inline"><button class="secondary">Drop it</button>'
+                f'</form>')
 
     def _message_carries(self, me, r, readable: bool) -> str:
         """Where a message to an outside party goes (the address copied onto it), and the files it carries, linked
@@ -7673,12 +7685,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if asked and not any(r["id"] == asked for r in rows):
             rows += there([r for r in [self.hub.db.outbox.get(asked)] if r is not None])
         refused = next(iter(there([r for r in [self.hub.db.outbox.get(gone) if gone else None] if r is not None])), None)
-        if refused is not None and refused.get("status") == "refused":
+        if refused is not None and refused.get("status") in ("refused", "held"):
             # the stored refusal, never words from the address: who may read the message reads why it was refused
             why = (f': {e(refused["note"])}' if refused.get("note") and self.hub.may_read_message(me, refused)
                    else "")
             flash = (f'<div class="flash error" role="alert"><p>Message #{refused["id"]} was not delivered: it is '
-                     f'refused{why}.</p></div>')
+                     f'{refused["status"]}{why.rstrip(".")}.</p></div>')
         body = []
         for r in rows:
             readable = self.hub.may_read_message(me, r)
@@ -7692,7 +7704,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                      f'<div class="muted">Not shown: it holds '
                      f'{e(", ".join(self._class_name(c) for c in self.hub.message_missing(me, r)))} '
                      f'information you do not read.</div>')
-            note = (f'<div class="muted">{"Why" if r["status"] in ("failed", "refused") else "Note"}: {e(r["note"])}</div>'
+            note = (f'<div class="muted">{"Why" if r["status"] in ("failed", "refused", "held", "dropped") else "Note"}: {e(r["note"])}</div>'
                     if r.get("note") and readable else "")
             body.append(f'<tr id="msg-{r["id"]}"><td class="muted">{self._at(r["at"])}</td>'
                         f'<td>{e(r["channel"])}</td><td>{self._recipient_html(me, r)}</td><td>{words}</td>'
@@ -7703,7 +7715,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            "fax, pages). A delivery connector sends each one and reports it sent or failed; one still "
                            "waiting past its channel's deadline is escalated, and a page is given to a person to phone. "
                            "Whoever reads a message may mark it delivered by hand, saying how. A commercial message "
-                           "whose consent no longer holds is refused, not delivered.</p>"
+                           "whose consent no longer holds is refused, not delivered. One to somebody outside the organization "
+                           "about a record that is limited to some people is held, and is here for whoever may open that record.</p>"
                            f"<table><tr><th>When</th><th>Channel</th><th>To</th><th>Message</th><th></th>"
                            f"<th>Status</th></tr>{body}</table>")
 
@@ -7715,10 +7728,18 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             self.hub.outbox_delivered_by_hand(me, oid, str(self.form(req).get("note", "")))
         except Invalid:
             row = self.hub.db.outbox.get(int(oid))
-            if row is None or row.get("status") != "refused":
+            if row is None or row.get("status") not in ("refused", "held"):
                 raise  # not said how, or no longer open: the form's own refusal
-            # refused at delivery (consent no longer holds): the outbox again at that row, saying so
+            # refused or held at delivery (consent no longer holds, or its record is limited since): the outbox again at that row, saying so
             raise Redirect(f"/outbox?refused={int(oid)}#msg-{int(oid)}")
+        raise Redirect(f"/outbox#msg-{int(oid)}")
+
+    def post_outbox_held(self, req, oid, verb):
+        """Send a message that was held, or drop it."""
+        me = req["me"]
+        if not self._may_open_outbox(me):
+            raise Denied(f"the outbox is read by members who read {self._class_name(self.hub.message_class)}")
+        (self.hub.outbox_send_held if verb == "send" else self.hub.outbox_drop)(me, oid)
         raise Redirect(f"/outbox#msg-{int(oid)}")
 
     # ---- the delivery connector's API

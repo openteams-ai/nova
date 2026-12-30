@@ -2222,11 +2222,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 **({"comment": comment} if comment else {})})
 
     # work still under way, whatever stage it is at: a run that has not finished (completed or cancelled), an item that
-    # is open, claimed, held or waiting, a message not delivered yet (queued, sending or failed, for a retry)
+    # is open, claimed, held or waiting, a message not delivered yet (queued, sending, failed, for a retry, or held)
     OPEN_RUN = {"$nin": ["completed", "cancelled"]}
     REPOINT = (("runs", {"status": OPEN_RUN}),
                ("items", {"status": {"$in": ["open", "claimed", "held", "waiting"]}}),
-               ("outbox", {"status": {"$in": ["queued", "sending", "failed"]}}))
+               ("outbox", {"status": {"$in": ["queued", "sending", "failed", "held"]}}))
 
     def repoint_work(self, refs: dict[str, str]) -> int:
         """Work still under way that names a record by a ref in ``refs`` (a run's record and context, an item's

@@ -22,6 +22,12 @@ files (``files``: a signed letter), read by the connector that claimed it while 
 deliver it by hand; each read is on the track. Such a message is about the client its work was about, not the
 outside party, so the client's directives still keep it from whom they keep the client's file.
 
+A message to anybody outside the organization about a record that is limited to some people (``nova/limits.py``) is *held*: whoever is on a
+limit is a member, so nobody else may see that record, in the portal or anywhere. ``Hub.messages_limited`` is the rule; it is asked when the
+message is written and again when it is sent, and what is held then stays held until a person who may open the record sends it, which they can
+once no limit holds for it any more, or drops it. For everybody else, the connector too, it isn't there. A sign-in code says nothing of a
+record, and goes.
+
 Deadlines and who delivers by hand come from the organization's ``[organization.outbox.<channel>]`` settings:
 ``deadline_minutes``, ``urgent``, ``deliver_role``, ``task`` (the work's wording; ``{to}`` is the recipient).
 """
@@ -32,6 +38,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from . import clock
+from . import limits
 from . import schema
 from . import views_access
 from . import visibility
@@ -44,6 +51,9 @@ DEFAULTS = {
 }
 LEASE = timedelta(minutes=10)  # a claim not finished in this time may be claimed again
 OPEN = ("queued", "sending", "failed")  # not delivered yet
+HELD = "held"   # written, and not to be sent: it is about a record that is limited (:meth:`OutboxMixin.messages_limited`)
+DROPPED = "dropped"   # it was held, and a person said that it is not to go
+WHY_HELD = "It is about a record that is limited to some people, and whoever it is to is not one of them."
 PURPOSES = ("commercial", "transactional")  # commercial: consent is checked; transactional: what they asked for, or owe
 SHA256 = re.compile(r"[0-9a-f]{64}")  # a kept file's name
 
@@ -54,6 +64,11 @@ def _parse(stamp: str) -> datetime:
 
 def _stamp(t: datetime) -> str:
     return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def held(refs: list[str]) -> dict:
+    """What the row of a message says that is held for these records."""
+    return {"status": HELD, "note": WHY_HELD, "held_for": refs}
 
 
 class OutboxMixin:
@@ -196,6 +211,73 @@ class OutboxMixin:
             self._close_delivery_work(row, member, seq)
         raise Invalid(f"message {row['id']} is refused: {why}")
 
+    # ------------------------------------------------------------------ what is about a limited record
+    def _message_records(self, rows: list[dict], runs: dict[str, dict] | None = None) -> dict[int, list[str]]:
+        """The records each of these messages has to do with, by its number: the one it is about, the one it is to, the one the work that sent it
+        is about, and those its words may come from: the others this work names, those read as it was written (``names``), those that alone have a
+        file it carries, and those it was held for. ``runs``: the work, where it is not written yet as it is now."""
+        ids = sorted({r["run_id"] for r in rows if r.get("run_id")} - (runs or {}).keys())
+        runs = {**{r["_id"]: r for r in (self.db.runs.find({"_id": {"$in": ids}}, fields=["record", "ctx"]) if ids else ())}, **(runs or {})}
+        out = {}
+        for row in rows:
+            run = runs.get(row.get("run_id")) or {}
+            refs = [self.message_about(row), row.get("recipient"), run.get("record"), *visibility.refs_named(self, run.get("ctx"), True),
+                    *(row.get("names") or ()), *(row.get("held_for") or ())]
+            for f in row.get("files") or ():
+                has = (self.db.file_meta(f["blob"]) or {}).get("records") or []
+                refs += has if limits.limited(self, has).issuperset(has) else []
+            out[row["id"]] = [r for r in dict.fromkeys(filter(None, refs)) if "/" in r]
+        return out
+
+    def messages_limited(self, rows: list[dict], runs: dict[str, dict] | None = None) -> dict[int, list[str]]:
+        """Which of these messages may not go as things are now, by number, each with the limited records it is about or its words may come from:
+        those to somebody outside the organization. Whose own record is limited is told of the rest of what is theirs, as in the portal
+        (``nova/portal.py``): it counts only where the message is about that one."""
+        rows = [r for r in rows if not str(r.get("recipient") or "").startswith(("role:", "member:")) and r.get("purpose") != "sign-in"]
+        if not rows or not limits.in_use(self):
+            return {}
+        named = self._message_records(rows, runs)
+        refs = sorted({ref for of in named.values() for ref in of})
+        here = {r["_id"] for r in self.db.records.find({"_id": {"$in": refs}}, fields=["_id"])}
+        now = {ref: ref if ref in here else self.resolve_ref(ref) for ref in refs}
+        shut = limits.limited(self, now.values())
+        out = {}
+        for row in rows:
+            to, held = now.get(row.get("recipient")), row.get("held_for") or ()
+            about = self._work_about(row, runs)
+            theirs = to if about and (now.get(about) or about) != to else None   # (it is about something else: their own record says nothing)
+            if on := [ref for ref in named[row["id"]] if now[ref] in shut and now[ref] != theirs or now[ref] is None and ref in held]:
+                out[row["id"]] = on
+        return out
+
+    def _work_about(self, row: dict, runs: dict[str, dict] | None = None) -> str | None:
+        """The record that the work which sent a message is about, or None."""
+        rid = row.get("run_id")
+        run = (runs or {}).get(rid) or (self.db.runs.find_one({"_id": rid}, fields=["record"]) if rid else None)
+        return (run or {}).get("record")
+
+    def hold_limited(self, rows: list[dict]) -> list[dict]:
+        """Those of these messages that may go. One that may not (:meth:`messages_limited`) and still waits is held from now on; one that a
+        connector is sending at this moment is left to it."""
+        rows = [r for r in rows if r["status"] in OPEN]
+        shut = self.messages_limited(rows)
+        for row in rows:
+            if row["id"] in shut:
+                self._hold(row, shut[row["id"]])
+        return [r for r in rows if r["id"] not in shut]
+
+    def _hold(self, row: dict, refs: list[str]) -> None:
+        with self.db:
+            if self.db.outbox.update({"_id": row["id"], "$or": [{"status": {"$in": ["queued", "failed"]}}, self._stale()]},
+                                     {"$set": {**held(refs), "claimed_by": None, "claimed_at": None, "done_at": None, "done_by": None}}):
+                seq = self._outbox_event(limits.NOVA, "outbox.held", row)
+                self._close_delivery_work(row, limits.NOVA, seq, why=f"message {row['id']} is not waiting to be delivered any more")
+
+    @staticmethod
+    def _stale() -> dict:
+        """The rows a connector claimed and did not finish in time, as a condition."""
+        return {"status": "sending", "$or": [{"claimed_at": None}, {"claimed_at": {"$lt": _stamp(clock.real() - LEASE)}}]}
+
     # ------------------------------------------------------------------ configuration
     def channel_settings(self, channel: str) -> dict:
         conf = (self.organization.get("outbox") or {}) if isinstance(self.organization.get("outbox"), dict) else {}
@@ -262,22 +344,20 @@ class OutboxMixin:
 
     def messages_there(self, member: dict, rows: list[dict], reach=None) -> list[dict]:
         """Those of the messages that are there for the member. One is not where a limit keeps from them the record it is about, the one it is
-        to, the one the work that sent it is about, or another that this work names, which its words may quote: it is in no list then, and
+        to, the one the work that sent it is about, or another that its words may quote (:meth:`_message_records`): it is in no list then, and
         answers as one that isn't there.
-        All are there for the connector that carries them (:meth:`message_restricted`)."""
+        All are there for the connector that carries them (:meth:`message_restricted`), but those that are held."""
         reach = reach or self.reach(member)
         if not reach.limited_somewhere():
             return rows
-        runs = {r["_id"]: r for r in self.db.runs.find({"_id": {"$in": sorted({r["run_id"] for r in rows if r.get("run_id")})}}, fields=["record", "ctx"])}
+        named = self._message_records(rows)
         carries: dict[str, bool] = {}
 
         def there(row: dict) -> bool:
             channel = row["channel"]
             if member.get("kind") == "service" and carries.setdefault(channel, self.can(member, "sender", f"channel:{channel}")):
-                return True
-            run = runs.get(row.get("run_id")) or {}
-            refs = [self.message_about(row), row.get("recipient"), run.get("record"), *visibility.refs_named(self, run.get("ctx"), True)]
-            return not any("/" in r and visibility.not_there(reach, r) for r in dict.fromkeys(filter(None, refs)))
+                return row["status"] not in (HELD, DROPPED)
+            return not any(visibility.not_there(reach, r) for r in named[row["id"]])
         return [r for r in rows if there(r)]
 
     def message_kept_note(self, row: dict, member: dict | None = None) -> str:
@@ -352,7 +432,7 @@ class OutboxMixin:
         rows = self.db.outbox.find({"channel": {"$in": chans},
                                     "$or": [{"status": "queued"}, {"status": "sending", "claimed_by": member["id"]}]},
                                    sort="id", limit=200)
-        return [self._as_seen(member, r) for r in rows]
+        return [self._as_seen(member, r) for r in self.hold_limited(rows)]
 
     def _as_seen(self, member: dict, r: dict) -> dict:
         """The message as the connector may see it: one it may not read is listed without its words (subject line and body), and
@@ -380,7 +460,7 @@ class OutboxMixin:
             self.require(member, "sender", f"channel:{row['channel']}", what)
 
     def outbox_claim(self, member: dict, oid) -> dict:
-        from .hub import Denied, Invalid
+        from .hub import Denied, Invalid, NotFound
         row = self._message(oid)
         self._require_channel(member, row, f"deliver {row['channel']} messages")
         if not self.may_read_message(member, row):
@@ -389,15 +469,14 @@ class OutboxMixin:
                               data={"what": "claim a message it may not read", "classes": missing})
             raise Denied(f"{member['name']} may not deliver this message: it holds {', '.join(missing)} information "
                          f"it does not read")
+        if row["status"] in (HELD, DROPPED) or row["status"] in OPEN and not self.hold_limited([row]):
+            raise NotFound(f"there is no message {oid}")   # (a connector is told of none that is held)
         if row["status"] in OPEN:
             self._refuse_if_no_consent(member, row)
-        now = clock.real()
-        stale = _stamp(now - LEASE)
         with self.db:
             # compare-and-set: only one claimer finds it queued (or its lease run out)
             n = self.db.outbox.update(
-                {"_id": row["id"], "$or": [{"status": "queued"},
-                                           {"status": "sending", "$or": [{"claimed_at": None}, {"claimed_at": {"$lt": stale}}]}]},
+                {"_id": row["id"], "$or": [{"status": "queued"}, self._stale()]},
                 {"$set": {"status": "sending", "claimed_by": member["id"], "claimed_at": utcnow()}})
             if n != 1:
                 raise Invalid(f"message {row['id']} is {row['status']}: it is not waiting to be sent")
@@ -418,7 +497,7 @@ class OutboxMixin:
             seq = self._outbox_event(member, f"outbox.{status}", row, **({field: note[:2000]} if note else {}))
             if status == "sent":
                 self._close_delivery_work(row, member, seq)
-            else:
+            elif self.hold_limited([row]):
                 self._escalate_message(row, seq, why=f"the {row['channel']} connector could not deliver it")
         return self._as_seen(member, row)
 
@@ -434,7 +513,7 @@ class OutboxMixin:
     # ------------------------------------------------------------------ people
     def may_deliver_by_hand(self, member: dict, row: dict) -> bool:
         return (member.get("kind") == "person" and member.get("status") == "active" and row["status"] in OPEN
-                and self.may_read_message(member, row))
+                and self.may_read_message(member, row) and not self.messages_limited([row]))
 
     def outbox_delivered_by_hand(self, member: dict, oid, note: str) -> dict:
         """A person who reads the message delivered it themselves (phoned, faxed): it is marked delivered."""
@@ -442,6 +521,8 @@ class OutboxMixin:
         row = self._message(oid, member)
         if member.get("kind") != "person":
             raise Denied("a message is marked delivered by hand by a person")
+        if row["status"] == HELD:
+            raise Invalid(f"message {row['id']} is held: {WHY_HELD}")
         if row["status"] not in OPEN:
             raise Invalid(f"message {row['id']} is already {row['status']}")
         if not self.may_read_message(member, row):
@@ -451,6 +532,8 @@ class OutboxMixin:
         note = str(note or "").strip()
         if not note:
             raise Invalid("say how it was delivered (who you reached, and when)")
+        if not self.hold_limited([row]):
+            raise Invalid(f"message {row['id']} is held: {WHY_HELD}")
         self._refuse_if_no_consent(member, row)
         with self.db:
             self.db.outbox.set(row["id"], {"status": "delivered", "done_at": utcnow(), "done_by": member["id"],
@@ -458,6 +541,43 @@ class OutboxMixin:
             row = self._message(row["id"])
             seq = self._outbox_event(member, "outbox.delivered", row, how="by hand", note=note[:2000])
             self._close_delivery_work(row, member, seq)
+        return row
+
+    def may_decide_held(self, member: dict, row: dict) -> bool:
+        """Whether the member may send or drop a message that is held: a person who may open what it is about and reads it."""
+        return (member.get("kind") == "person" and member.get("status") == "active" and row["status"] == HELD
+                and self.may_read_message(member, row) and bool(self.messages_there(member, [row])))
+
+    def outbox_send_held(self, member: dict, oid) -> dict:
+        """A person sends a message that was held: it waits for its connector again, as one written now. Only once no limit holds for what it is
+        about: nobody sends it against one."""
+        from .hub import Invalid
+        row = self._held_one(member, oid, "send")
+        if self.messages_limited([row]):
+            raise Invalid(f"message {row['id']} is still held: {WHY_HELD}")
+        return self._decided(member, row, "outbox.released", status="queued", note="", again_at=utcnow(), escalated=0)
+
+    def outbox_drop(self, member: dict, oid) -> dict:
+        """A person says that a message that was held is not to go."""
+        return self._decided(member, self._held_one(member, oid, "drop"), "outbox.dropped", status=DROPPED, done_at=utcnow(), done_by=member["id"])
+
+    def _held_one(self, member: dict, oid, what: str) -> dict:
+        from .hub import Denied, Invalid
+        row = self._message(oid, member)
+        if row["status"] != HELD:
+            raise Invalid(f"message {row['id']} is not held")
+        if not self.may_decide_held(member, row):
+            self.track.append(member, "access.denied", f"outbox:{row['id']}", data={"what": f"{what} a message that is held"})
+            raise Denied("a message that is held is sent or dropped by a person who may open what it is about, and reads what it says")
+        return row
+
+    def _decided(self, member: dict, row: dict, event: str, **now) -> dict:
+        from .hub import Invalid
+        with self.db:
+            if self.db.outbox.update({"_id": row["id"], "status": HELD}, {"$set": now}) != 1:
+                raise Invalid(f"message {row['id']} is not held")
+            row = self._message(row["id"])
+            self._outbox_event(member, event, row)
         return row
 
     # ------------------------------------------------------------------ escalation
@@ -500,23 +620,25 @@ class OutboxMixin:
                                      cause=cause, priority="urgent", about=f"outbox:{row['id']}")
         return out
 
-    def _close_delivery_work(self, row: dict, actor: dict, cause: int) -> list[str]:
-        """The notices about a message (late, failed, deliver it by hand) are done once it is delivered."""
+    def _close_delivery_work(self, row: dict, actor: dict, cause: int, why: str = "") -> list[str]:
+        """The notices about a message (late, failed, deliver it by hand) are done once it is delivered, or is not to be."""
         ids = [r["id"] for r in self.db.items.find({"kind": "notice", "status": {"$in": ["open", "claimed"]},
                                                     "output.about": f"outbox:{row['id']}"}, fields=["id"])]
         for iid in ids:
             self.db.items.set(iid, {"status": "done", "updated_at": utcnow()})
             self.track.append(actor, "notice.closed", f"item:{iid}", run_id=row.get("run_id"), cause=cause,
-                              data={"why": f"message {row['id']} was delivered"})
+                              data={"why": why or f"message {row['id']} was delivered"})
         return ids
 
     def outbox_tick(self, now: datetime | None = None) -> list[int]:
         """Escalate every message still undelivered past its channel's deadline, once."""
         now = (now or clock.real()).astimezone(timezone.utc)
         late = []
+        if limits.in_use(self):
+            self.hold_limited(self.db.outbox.find({"status": {"$in": list(OPEN)}}))
         for row in self.db.outbox.find({"status": {"$in": ["queued", "sending"]}, "escalated": 0}):
             conf = self.channel_settings(row["channel"])
-            if _parse(row["at"]) + timedelta(minutes=conf["deadline_minutes"]) > now:
+            if _parse(row.get("again_at") or row["at"]) + timedelta(minutes=conf["deadline_minutes"]) > now:
                 continue
             with self.db:
                 self.db.outbox.set(row["id"], {"escalated": 1})

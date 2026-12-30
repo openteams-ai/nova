@@ -763,8 +763,9 @@ class RecordWork:
 
     # ------------------------------------------------------------------------------- what a move set going
     MESSAGE_WORDS = {"queued": "waiting to be sent", "sending": "being sent", "sent": "sent",
-                     "delivered": "delivered", "failed": "not delivered", "refused": "refused, not delivered"}
-    MESSAGE_BAD = ("failed", "refused")
+                     "delivered": "delivered", "failed": "not delivered", "refused": "refused, not delivered",
+                     "held": "held, not sent", "dropped": "dropped, not sent"}
+    MESSAGE_BAD = ("failed", "refused", "held", "dropped")
     RECENT = 600  # seconds: a settled move this recent still shows its list open
 
     def activity_of(self, me, ref: str) -> list[dict]:

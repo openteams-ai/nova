@@ -969,6 +969,7 @@ class Viewer:
         self._tells: dict[int | None, bool] = {}
         self._works: dict[str, bool] = {}
         self._items: dict[str, bool] = {}
+        self._messages: dict[str, bool] = {}
         self._own: dict[tuple, list[str] | None] = {}
         self._keyed: dict[str, list[str]] = {}   # a key or a number in an event's words -> the records that have or had it
         self._actors: dict[str, bool] = {}
@@ -1610,8 +1611,18 @@ class Viewer:
             return any(not reach.keeps_from(ref) for ref in held)
         if any(reach.keeps_from(ref) for ref in self.event_refs(ev)):
             return False
+        if str(ev.get("action")).startswith("outbox.") and not self._message_there(ev):
+            return False
         return not reach.limited_somewhere() or not any(not_there(reach, v) for v in (ev.get("data") or {}).values()
                                                         if self._a_ref(v) and self.hub.record_type(v.split("/", 1)[0]) is not None)
+
+    def _message_there(self, ev: dict) -> bool:
+        """Whether the message an event is of is there for the member (``Hub.messages_there``)."""
+        oid = str(ev.get("subject") or "").removeprefix("outbox:")
+        if oid not in self._messages:
+            row = self.hub.db.outbox.get(int(oid)) if oid.isdigit() else None
+            self._messages[oid] = row is None or bool(self.hub.messages_there(self.me, [row], self.reach()))
+        return self._messages[oid]
 
     def _of_a_type_not_read(self, ref: str) -> bool:
         """Whether ``ref`` is a record's, of a type whose records the member may not read (a member's is told by their account)."""
