@@ -71,19 +71,17 @@ def _web(hub):
     return httpd, get
 
 
-def _nav(page):
-    """The words of the sidebar's links, and their addresses."""
-    side = page.split('<nav', 1)[-1]
-    return dict((href, re.sub(r"<[^>]+>|\s+", " ", words).strip())
-                for href, words in re.findall(r'<a [^>]*href="(/[a-z-]+)"[^>]*>(.*?)</a>', side, flags=re.S))
+def _heading(page):
+    """What a page is called, in its heading."""
+    return re.search(r"<h1[^>]*>(.*?)</h1>", page, re.S)[1].strip()
 
 
 @pytest.mark.parametrize("name, subject, path", PACKS)
 def test_a_hub_installed_before_shows_its_real_subject_and_an_upgrade_pins_the_new_setting(tmp_path, monkeypatch,
                                                                                          name, subject, path):
     """Rule: a hub installed before ``[[subjects]]`` keeps its pinned subject (what its policy owners put into force)
-    as ``subjects`` when the pack on disk has changed and not yet been upgraded to: the sidebar says its subject, its
-    pages are at its path. It does not take the subject from the files on disk, and it does not wait to show one.
+    as ``subjects`` when the pack on disk has changed and not yet been upgraded to: its pages are at its path, called
+    what it is called. It does not take the subject from the files on disk, and it does not wait to show one.
     After the review and upgrade, ``subjects`` is pinned from the reviewed files (their own words) and ``subject`` is
     gone."""
     state, copy, old = _earlier(tmp_path, monkeypatch, name)
@@ -95,9 +93,8 @@ def test_a_hub_installed_before_shows_its_real_subject_and_an_upgrade_pins_the_n
     assert cfg["subjects"] == hub.pack.subjects and "subject" not in cfg
     httpd, get = _web(hub)
     try:
-        code, page = get("/")
-        assert code == 200 and _nav(page).get(f"/{path}") == old["plural"] and "/subjects" not in _nav(page)
-        assert get(f"/{path}")[0] == 200
+        code, page = get(f"/{path}")
+        assert code == 200 and _heading(page) == old["plural"] and get("/subjects")[0] == 404
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -118,20 +115,20 @@ def test_a_hub_installed_before_shows_its_real_subject_and_an_upgrade_pins_the_n
 @pytest.mark.parametrize("carry", [True, False], ids=["with the carry", "without it (what an old hub showed)"])
 def test_without_carrying_the_pinned_subject_an_old_hub_shows_no_subject(tmp_path, monkeypatch, carry):
     """What an old hub shows when the pinned subject is not carried over: no subject (``hub.pack.subjects`` empty, which an
-    organization may now have), no subject entry in the sidebar (it once showed a placeholder "Subjects" at ``/subjects``), and
-    the address of its customers' pages, ``/customers``, not found."""
+    organization may now have), no placeholder at ``/subjects`` (it once showed one), and the address of its customers' pages,
+    ``/customers``, not found."""
     if not carry:
         monkeypatch.setattr(Hub, "PACK_CONFIG_CARRIED", {})
     state, copy, old = _earlier(tmp_path, monkeypatch, "workshop")
     hub = Hub(state)
     httpd, get = _web(hub)
     try:
-        nav = _nav(get("/")[1])
+        code, page = get("/customers")
+        assert get("/subjects")[0] == 404
         if carry:
-            assert nav.get("/customers") == "Customers" and "/subjects" not in nav and get("/customers")[0] == 200
+            assert code == 200 and _heading(page) == "Customers"
         else:
-            assert hub.pack.subjects == [] and "/subjects" not in nav and "/customers" not in nav
-            assert get("/customers")[0] == 404 and get("/subjects")[0] == 404
+            assert hub.pack.subjects == [] and code == 404
     finally:
         httpd.shutdown()
         httpd.server_close()

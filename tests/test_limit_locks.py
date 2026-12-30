@@ -50,7 +50,7 @@ def tree(hub):
 
 def test_the_tree_has_a_lock_where_a_limit_begins(hub, tree, asked):
     website, contracts, leases, lease, _ = tree
-    page = ask(hub, "GET", "/records/Space", who="rana")[2].split('class="otree', 1)[1].split("</main>", 1)[0]
+    page = ask(hub, "GET", "/records/Space", who="rana")[2].split("<main", 1)[1].split('class="otree', 1)[1].split("</main>", 1)[0]
     assert locked(page) == ["DFOLD-2 Contracts"] and len(asked) == 1
     assert "Limited" in words(page.split(LOCK, 1)[1].split("</a>", 1)[0])   # said to a screen reader
     hub.set_limit(M(hub, "rana"), lease, SEE, ["rana"])   # one further down begins there

@@ -35,9 +35,9 @@ class Hand(Driven):
         return super().at(selector, dx, dy)
 
     def row(self, title: str) -> str:
-        self.run("(() => { for (const a of document.querySelectorAll('.otree a.ot-name')) a.closest('.ot-row').dataset.t = "
+        self.run("(() => { for (const a of document.querySelectorAll('main .otree a.ot-name')) a.closest('.ot-row').dataset.t = "
                  "a.querySelector('.ot-title').textContent; })()")
-        return f".otree .ot-row[data-t={json.dumps(title)}]"
+        return f"main .otree .ot-row[data-t={json.dumps(title)}]"
 
     def drop(self, title: str, onto: str, part: float) -> str:
         """The row dragged onto another, at ``part`` of its height, and let go. Returns where the page drew its line just before."""
@@ -62,7 +62,7 @@ class Hand(Driven):
 
     def titles(self, parent: str) -> list[str]:
         """The rows under ``parent``, as the page has them now."""
-        return self.run("Array.from(document.querySelector('.otree details[data-id=\"" + parent + "\"] > ul').children)"
+        return self.run("Array.from(document.querySelector('main .otree details[data-id=\"" + parent + "\"] > ul').children)"
                         ".map((li) => li.querySelector('.ot-title').textContent)")
 
     def said(self, words: str) -> None:
@@ -76,11 +76,11 @@ def outline(h, window, who="rana", path="/records/Space"):
     try:
         with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", who), window=window) as (chrome, tab, _):
             d = Hand(chrome, tab)
-            d.until("document.querySelector('.otree a.ot-name')")
+            d.until("document.querySelector('main .otree a.ot-name')")
             if d.run("document.documentElement.classList.contains('nav-hidden')"):   # a phone starts with the tree folded
                 d.click(".pane-toggle[data-col=nav]")
-            d.until("document.querySelector('.otree a.ot-name').getBoundingClientRect().height")
-            d.run("document.querySelectorAll('.otree details[data-id]').forEach((x) => { x.open = true; })")
+            d.until("document.querySelector('main .otree a.ot-name').getBoundingClientRect().height")
+            d.run("document.querySelectorAll('main .otree details[data-id]').forEach((x) => { x.open = true; })")
             yield d
     finally:
         httpd.shutdown()

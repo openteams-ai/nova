@@ -172,7 +172,7 @@ def test_a_record_chosen_is_kept_in_the_agent_s_profile_and_the_form_takes_it_aw
     go(firm, "POST", TEAM + "/profile", {**form, "answer_type": ["Document"], "answer_source": [f"tree:{ref}"]})
     assert firm.agent_profile_proposal(AGENT)["profile"]["answer_sources"] == ["type:Document", f"tree:{ref}"]
     approve()
-    page = go(firm, "GET", TEAM)[1]
+    page = go(firm, "GET", TEAM)[1].split("<main", 1)[1]
     assert f'data-pick-row="Everything in {COMPANY}"' in page and ref not in page   # in words: never the record's reference
     token = re.search(r'name="answer_keep" value="(\w+)" checked', page)[1]
     listed = {**form, "answer_type": ["Document"], "answer_listed": [token]}
@@ -344,7 +344,7 @@ def test_a_decision_is_offered_no_records_and_a_problem_in_what_it_searches_lead
 
 
 @pytest.mark.integration   # a browser
-@pytest.mark.parametrize("path, shows, who", [(lambda h: "/records/" + space(h), ".otree .ot-pick", "priya"),   # a side tree's rows to select
+@pytest.mark.parametrize("path, shows, who", [(lambda h: "/records/Space", "main .otree .ot-pick", "priya"),   # an outline's rows to select
                                               (lambda h: "/workflows/dms-document", ".ng [data-pick]", "sophie")])   # a diagram's parts
 def test_what_else_a_page_lets_a_person_pick_is_not_made_a_search(firm, path, shows, who):
     """A tree's rows and a diagram's parts have a ``data-pick`` of their own: only a ``data-pick-list`` is made a search."""

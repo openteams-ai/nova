@@ -28,7 +28,7 @@ def tree_html(server, who: str, h) -> str:
     """The outline of the spaces as the server draws it for ``who``."""
     code, page = call(server, "GET", "/records/Space", token(h, who))
     assert code == 200
-    start = page.index('<div class="otree')
+    start = page.index('<div class="otree', page.index("<main"))   # (the left panel is a tree too)
     return page[start:page.index("</ul></div>", start) + len("</ul></div>")]
 
 

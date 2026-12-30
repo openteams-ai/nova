@@ -21,7 +21,7 @@ from .. import defaults, ranks, schema, specifications
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
 from ..hub import Invalid, NotFound
-from ..panel import ELSEWHERE, Here, Node, asked, view_line
+from ..panel import ELSEWHERE, Here, Node, asked
 from ..people import MEMBER_TYPE
 from ..places import moves_by_place, not_a_place
 from ..setup_space import SETUP_REF, SETUP_TYPE
@@ -143,7 +143,7 @@ class PanelTree(Tree):
         """The button beside a line that pins it to the top, or takes it down: shown on hover and focus, as the "+" is."""
         on = n.id in self.pinned
         said = e(f"Unpin {name}" if on else f"Pin {name} to the top")
-        return (f'<span class="ot-tools ot-pinner">'
+        return ('<span class="ot-tools ot-pinner">'
                 + self.pages.pin_form(n.id, on, f'<button class="ot-pin{" on" if on else ""}" title="{said}" aria-label="{said}">{PIN}</button>') + '</span>')
 
     def said(self, n: Node) -> tuple[str, str, str]:

@@ -121,7 +121,7 @@ def test_a_job_kept_in_a_space_or_under_another_job_is_made_in_the_form_and_drag
         sand = make("Sand the door", paint)
         page.go("/records/Space")
         page.click('[data-ot="expand"]')
-        assert page.seen(f'.otree a.ot-name[href$="{sand}"][draggable="true"]')
-        page.drop(f'.otree a.ot-name[href$="{sand}"]', f'.otree [data-place="{yard}"]')
+        assert page.seen(f'main .otree a.ot-name[href$="{sand}"][draggable="true"]')
+        page.drop(f'main .otree a.ot-name[href$="{sand}"]', f'main .otree [data-place="{yard}"]')
         page.until('document.querySelector(".ot-note .ot-undo")')
         assert target(hub.records.read(*sand.split("/"))["owned_by"]) == yard

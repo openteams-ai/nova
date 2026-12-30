@@ -34,13 +34,14 @@ def test_a_task_is_sent_to_another_space_once_the_question_is_agreed_to(tmp_path
     task(hub, sign, "Dig the post in")
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    row = f"document.querySelector('.otree a.ot-name[data-move=\"{sign}\"]')"
+    row = f"document.querySelector('main .otree a.ot-name[data-move=\"{sign}\"]')"          # in the outline of the spaces
+    beside = f"document.querySelector('.ot-panel a.ot-name[data-move=\"{sign}\"]')"           # in the left panel of its own page
 
-    def send(d, answer):
+    def send(d, answer, row=row):
         """*Move to…* of the task's row, by the keyboard: the other space is picked, and the question answered."""
         d.run(f"for (let n = {row}.closest('details'); n; n = n.parentElement.closest('details')) n.open = true; {row}.focus()")
         d.run(f"{row}.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'm', bubbles: true, cancelable: true }}))")
-        d.until("document.querySelector('dialog.ot-picker[open]')")
+        d.until(f"document.querySelector('dialog.ot-picker[open] option[value={json.dumps(other)}]')")   # (the left panel's asks the server for the places)
         d.run(f"(() => {{ const s = document.querySelector('dialog.ot-picker select'); s.value = {json.dumps(other)}; "
               f"document.querySelector('dialog.ot-picker .ot-ok').click(); }})()")
         answer(d)
@@ -79,14 +80,14 @@ def test_a_task_is_sent_to_another_space_once_the_question_is_agreed_to(tmp_path
             d.click("dialog.ot-confirm .ot-ok")
             d.until("(document.querySelector('.ot-note') || {}).textContent.includes('back to Website')")
             assert hub.key_of(sign) == "WEB-1"
-            # on its own page, that says where it is now too, beside the tree, and the notice is there to undo it
+            # on its own page, that says where it is now too, from the left panel, and the notice is there to undo it
             d.call("Page.navigate", url=f"http://127.0.0.1:{httpd.server_port}/records/{sign}")
-            d.until(f"document.readyState === 'complete' && window.PH && {row}")
-            if d.run("document.documentElement.classList.contains('nav-hidden')"):
-                d.click(".pane-toggle[data-col=nav]")
+            d.until(f"document.readyState === 'complete' && window.PH && {beside}")
+            if window[0] < 600:   # behind its button on a phone
+                d.click(".menu-toggle")
             says = "[...document.querySelectorAll('#main .crumbs, #main .rec-tab')].map((n) => n.textContent)"
             assert d.run(f"{says}.map((x) => x.includes('Winter storage')).join()") == "false,false"
-            send(d, yes)
+            send(d, yes, beside)
             assert d.run(f"{says}.map((x) => x.includes('Winter storage')).join()") == "true,true"
             assert d.run("[...document.querySelectorAll('#under .key')].map((n) => n.textContent.trim()).join()") == "WS-2"   # what is under it too
     finally:
