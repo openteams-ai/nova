@@ -319,7 +319,7 @@ window.PH.canvas = function (root, make) {
     const what = `${kind.label(w)}: ${titleOf(w) || "untitled"}.`, g = w.grid;
     if (!grid) {
       const list = peers(w), of = `${what} ${list.indexOf(w) + 1} of ${list.length}`;
-      const wide = kind.widths ? ` ${w.width || 12} of 12 columns.` : "";
+      const wide = kind.widths && w.width ? ` ${w.width} of 12 columns.` : "";
       return (kind.tabs ? `${of} on ${tabName(w.tab)}.` : `${of}.`) + wide + (w.locked ? " Locked." : "");
     }
     return `${what} Column ${g.x + 1}, row ${g.y + 1}, ${g.w} wide, ${g.h} high.`;
