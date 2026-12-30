@@ -330,7 +330,7 @@ def test_a_record_whose_place_is_kept_as_its_text_is_there_as_any_other(hub, y):
 def test_the_page_of_a_record_that_is_kept_nowhere_is_not_in_a_space(hub, y):
     hub.db.records.update({"_id": y["Notes"]}, {"$unset": {"data.owned_by": ""}})
     hub.panel_fold(M(hub, "una"), [y["Harbour project"]])   # (what is in a space is read, and the page's own record with it)
-    assert hub.panel(M(hub, "una"), Here(ref=y["Notes"])).current == panels.ELSEWHERE
+    assert hub.panel(M(hub, "una"), Here(ref=y["Notes"])).current == ""   # (documents are a space's: Setup has no line of them)
 
 
 def test_reading_a_page_keeps_nothing_and_opening_a_line_does(hub, y):

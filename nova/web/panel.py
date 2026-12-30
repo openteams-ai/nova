@@ -178,8 +178,7 @@ class PanelTree(Tree):
         if n.view is not None:
             return self.pages.space_tab_href(up, n.view.id) if up != SETUP_REF else f"/views/{n.view.id}"
         if up == SETUP_REF:
-            sc = self.pages.subject_cfg(n.type)
-            return f'/{sc["path"]}' if sc else f"/records/{n.type}"
+            return self.pages.type_href(n.type)
         return f"/records/{n.type}?in={urllib.parse.quote(up, safe='')}"
 
     def more(self, n: Node) -> str:
@@ -192,6 +191,11 @@ EMPTY = '<li class="ot-empty">Nothing here yet</li>'
 
 class PanelPages:
     """Mixed into the web App."""
+
+    def type_href(self, t: str) -> str:
+        """The page of a type's line in Setup, in the panel and on Setup's page: the list of its records, or the address the type has of its own."""
+        sc = self.subject_cfg(t)
+        return f'/{sc["path"]}' if sc else f"/records/{t}"
 
     def panel_routes(self, R):
         R("GET", r"/panel/in", self.page_panel_part)

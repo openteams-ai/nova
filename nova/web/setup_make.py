@@ -170,7 +170,7 @@ class SetupMake:
                 if x.shows == space_panel.PAGE:
                     lines += [Line(p["label"], p["href"], p["about"], icon=p["icon"]) for p in [pages.get(x.page)] if p]
                 elif x.shows == space_panel.RECORDS:
-                    lines += [Line(rt.plural, f"/records/{t}", rt.summary, type=t) for t in hub.topmost_readable(me, apart) for rt in [hub.record_type(t)]]
+                    lines += [Line(rt.plural, self.type_href(t), rt.summary, type=t) for t in hub.topmost_readable(me, apart) for rt in [hub.record_type(t)]]
                 elif x.type == MEMBER_BASE:
                     lines += [Line(w.words, f"/records/{w.type}", type=w.type) for w in hub.who_works_here(me) if w.kind]
                 else:
