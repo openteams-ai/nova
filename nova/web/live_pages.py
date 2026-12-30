@@ -632,7 +632,6 @@ class LivePages:
         me, hub = req["me"], self.hub
         q = " ".join(str(req["query"].get("q") or "").split())[:100]
         asked = str(req["query"].get("of") or "")
-        apart = set(hub.types_kept_apart())   # people and definitions: found only where their type is asked for
         types = [t for t in hub.concrete(asked.split(",")) if hub.record_type(t) and hub.may_read(me, t)] if asked else []
         out, shown = [], []
         for rec, _ in self._found(me, q, types if asked else None) if len(q) >= 2 and (types or not asked) else ():
@@ -640,7 +639,7 @@ class LivePages:
             rt = hub.record_type(t)
             if len(out) >= self.LINK_SUGGESTIONS:
                 break
-            if rt is None or (t not in types if asked else t in apart) or not hub.may_read(me, t) or not hub.reachable([rec]) \
+            if rt is None or (asked and t not in types) or not hub.may_read(me, t) or not hub.reachable([rec]) \
                     or hub.is_gone(rec) or not self.offered_of(me, t, [rec]):
                 continue
             out.append({"target": self.ref_text(rec, not asked), "words": hub.labelled(rec, seen=True, key_last=not asked),

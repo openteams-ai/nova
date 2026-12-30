@@ -1579,7 +1579,7 @@ def test_the_type_builder_says_what_a_type_is_a_kind_of_and_whether_it_is_abstra
     form = _BuilderForm(page).pairs
     assert ("t.extends", "Errand") in form and not any(k == "t.abstract" for k, _ in form)
     kinds = re.search(r'<select name="t.extends".*?</select>', page, re.S).group(0)
-    assert '<option value="Customer">' in kinds and '"Courier"' not in kinds, "any type but itself"
+    assert '<option value="Customer"' in kinds and '"Courier"' not in kinds, "any type but itself"
     page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "check")])[1]
     assert "Nova accepts this" in page
     form = [(k, v) for k, v in _BuilderForm(call(server, "GET", "/define/types/Errand/edit", rana)[1]).pairs]

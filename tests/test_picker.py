@@ -43,6 +43,7 @@ def test_a_list_says_it_is_searched_only_when_it_is_asked_to_and_the_script_know
 
 def test_an_option_says_its_name_its_line_and_why_it_cannot_be_chosen():
     assert option(Choice("a", "A & B")) == '<option value="a">A &amp; B</option>'
+    assert option(Choice("a", "A, in B", whole="B › A")) == '<option value="a" title="B › A">A, in B</option>'
     told = option(Choice("a", "A", "Says what it is.\n\nAnd much more"))
     assert told == '<option value="a" data-line="Says what it is.">A</option>'
     assert line("word " * 60) == ("word " * 28).strip() + "…"   # cut at a word

@@ -220,7 +220,7 @@ def test_a_reference_inside_a_list_is_edited_in_place_and_read_as_a_link(worksho
     noor = token(hub, "noor")
     form = call(base, "GET", f"{url}?edit=1", noor)[1].split('id="edit"', 1)[1].split("</form>", 1)[0]
     pick = form.split('name="participant.0.individual"', 1)[1].split("</select>", 1)[0]
-    assert '<option value="Practitioner/amara" selected>' in pick and "Practitioner/liam" in pick
+    assert '<option value="Practitioner/amara" selected' in pick and "Practitioner/liam" in pick
     code, body = call(base, "POST", f"{url}/edit", noor, form={"_version": str(rec["meta"]["versionId"]),
                                                                "participant.0.individual": "Practitioner/liam"})
     assert code == 303, body

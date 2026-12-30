@@ -140,7 +140,7 @@ def test_the_page_says_who_asked_and_only_who_manages_members_is_offered_the_cha
     assert f'<th>Reporter</th><td><a href="/records/Person/noor">{M(hub, "noor")["name"]}</a></td>' in seen
     assert f'href="/records/{r}/reporter"' in page(hub, boss, f"/records/{r}")[2]
     assert page(hub, "liam", f"/records/{r}/reporter", "to=liam")[0] == 403 and asked(hub, r) == "noor"
-    assert '<option value="noor" selected>' in page(hub, boss, f"/records/{r}/reporter")[2]
+    assert '<option value="noor" selected' in page(hub, boss, f"/records/{r}/reporter")[2]
     assert page(hub, boss, f"/records/{r}/reporter", "to=liam")[0] == 303 and asked(hub, r) == "liam"
 
 

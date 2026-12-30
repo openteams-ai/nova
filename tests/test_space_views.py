@@ -117,7 +117,7 @@ def test_a_search_is_saved_as_a_tab_of_a_space_with_no_approval(spaces):  # noqa
     make_doc(h, rana, {"title": "Older", "owned_by": {"reference": manual}})
     q = 'type = Document AND text ~ "older" ORDER BY title DESC'
     found = page(app, "/search/advanced?" + urllib.parse.urlencode({"q": q, "cols": "updated"}), "rana")
-    assert "Save as a view" in found and f'<option value="{manual}">Manual</option>' in found
+    assert "Save as a view" in found and re.search(rf'<option value="{manual}"[^>]*>Manual</option>', found)
     code, _ = post(app, "/views/from-search", "rana", q=q, cols="updated", name="Oh, these", space=manual)
     [v] = [v for v in h.views_of_space(rana, manual) if v.title == "Oh, these"]
     assert code == 303 and v.id == "oh-these" and [c["path"] for c in v.widgets[0]["columns"]] == ["title", "state", "updated"]
@@ -192,7 +192,7 @@ def test_who_makes_none_for_the_organization_is_asked_for_a_space(spaces):  # no
     h, manual, hidden = spaces
     h.set_roles(M(h, "rana"), "sam", ["document-controller", "agent-sponsor"])
     app, words = App(h, dev=True), "views for the whole organization: the Create list of the type View says who. You may make one in a space you may edit."
-    offered = lambda text: re.findall(r'<option value="([^"]+)">', text.split('id="view-where"')[1].split("</form>")[0])  # noqa: E731
+    offered = lambda text: re.findall(r'<option value="([^"]+)"', text.split('id="view-where"')[1].split("</form>")[0])  # noqa: E731
     assert 'href="/define/views/new"' in page(app, "/records/View", "sam") and "/define/views/from-file" not in page(app, "/records/View", "sam")
     asked = page(app, "/define/views/new", "sam")
     assert words in html.unescape(asked) and manual in offered(asked) and hidden not in offered(asked)

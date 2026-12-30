@@ -2,6 +2,7 @@
 beside the record's place and not in its fields, so changing it writes no version (``nova/assignees.py``)."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -408,7 +409,7 @@ def test_the_page_says_who_has_it_and_gives_it_to_someone_else(desk):
     _, _, html = page(hub, "liam", f"/records/{r}")
     assert f'<th>Assignee</th><td><a href="/records/Person/amara">{M(hub, "amara")["name"]}</a>' in html and f'href="/records/{r}/assign"' in html
     _, _, dialog = page(hub, "liam", f"/records/{r}/assign")
-    assert '<option value="amara" selected>' in dialog and f'<option value="noor">{noor}</option>' in dialog and 'value="sam"' not in dialog
+    assert '<option value="amara" selected' in dialog and re.search(f'<option value="noor"[^>]*>{noor}</option>', dialog) and 'value="sam"' not in dialog
     code, headers, _ = page(hub, "liam", f"/records/{r}/assign", "to=noor")
     assert code == 303 and has(hub, r) == "noor"
     code, _, html = page(hub, "liam", f"/records/{r}/assign", "to=sam")

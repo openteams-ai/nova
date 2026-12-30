@@ -7001,7 +7001,7 @@ ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
 .pick-in::after{content:"\25BE";position:absolute;right:10px;top:6px;line-height:20px;color:var(--subtle);pointer-events:none}
 /* a form's drop-down as a box that searches (pickers): the control itself lies under the box, and the list is over the page */
 .picker{display:block;position:relative;min-width:0;margin-top:4px}
-.picker>input[type=text]{margin:0;padding-right:28px;text-overflow:ellipsis}
+.picker>input[type=text],form.inline .picker>input[type=text]{width:100%;min-width:0;margin:0;padding-right:28px;text-overflow:ellipsis}
 .picker>[data-picked]{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;margin:0;opacity:0;pointer-events:none}
 .picker::after{content:"\25BE";content:"\25BE" / "";position:absolute;right:10px;top:50%;line-height:20px;margin-top:-10px;color:var(--subtle);pointer-events:none}
 :is(.filters,form.inline)>.picker{margin:0;flex:0 1 240px}form.inline>.picker{flex:1;min-width:140px}

@@ -204,8 +204,9 @@ class ViewPages:
                 f'<label>Space {self._space_select(to)}</label><button class="secondary">Copy it there</button></form></details>')
 
     def _space_select(self, spaces: list[dict], first: str = "") -> str:
+        kinds = {t: self.hub.record_type(t).label for t in {r["resourceType"] for r in spaces}}   # said where there are several
         return ('<select name="space" required>' + first + "".join(option(Choice(
-            f'{r["resourceType"]}/{r["id"]}', self.hub.short_title(r), self.hub.record_type(r["resourceType"]).label)) for r in spaces) + "</select>")
+            f'{r["resourceType"]}/{r["id"]}', self.hub.short_title(r), kinds[r["resourceType"]] if len(kinds) > 1 else "")) for r in spaces) + "</select>")
 
     def post_space_view(self, req, vid, verb):
         me, hub = req["me"], self.hub

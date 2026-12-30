@@ -193,8 +193,8 @@ def test_a_new_record_asks_what_is_known_and_a_reference_to_any_type_picks_by_na
     became = school.record_type("LessonRequest").field("became")
     app._local.me = ruth
     out = app._input(became, None, ruth)
-    assert 'list="dl-' in out and "Avery Boudreau (Sailor) · " in out and "Type/id" not in out
-    picked = next(o for o in re.findall(r'<option value="([^"]+)">', out) if o.startswith("Avery Boudreau"))
+    assert 'data-find="/api/choices"' in out and "Avery Boudreau (Sailor) · " in out and "Type/id" not in out
+    picked = next(o for o in re.findall(r'<option value="([^"]+)"', out) if o.startswith("Avery Boudreau"))
     assert app._coerce(became, picked) == app._coerce(became, ref) == app._coerce(became, "Avery Boudreau")
     assert schema.ref_of(app._coerce(became, school.key_of(ref))) == ref
     with pytest.raises(Invalid, match="no record is called"):

@@ -26,6 +26,7 @@ class Choice(NamedTuple):
     words: str        # its name
     line: str = ""    # what it is, of which its first line is shown
     off: str = ""     # why it cannot be chosen: it is shown, saying so, and not taken ("already in")
+    whole: str = ""   # its name in full (a place's path), where ``words`` says it another way
 
 
 LINE = 140   # characters of a line
@@ -41,7 +42,7 @@ def option(c: Choice, chosen: bool = False) -> str:
     """One choice as an ``<option>``. What the script reads of it is in ``data-line`` and ``data-off``; without the script one that
     cannot be chosen says why after its name."""
     said = line(c.line)
-    more = (f' data-line="{e(said)}"' if said else "") + (f' data-off="{e(c.off)}" disabled' if c.off else "")
+    more = (f' title="{e(c.whole)}"' if c.whole else "") + (f' data-line="{e(said)}"' if said else "") + (f' data-off="{e(c.off)}" disabled' if c.off else "")
     return (f'<option value="{e(c.value)}"{" selected" if chosen else ""}{more}>{e(c.words)}'
             f'{f" ({e(c.off)})" if c.off else ""}</option>')
 
@@ -50,7 +51,7 @@ def picker(name: str, choices: Iterable, value=None, *, attrs: str = "", blank: 
            several: bool = False, find: str = "", typed: bool = False, hint: str = "", search: bool = False, size: int = 6) -> str:
     """The control of a field ``name``, to be put in its label (or given its name in ``attrs``).
 
-    ``choices``: what may be chosen, each a ``Choice``, or ``(value, words[, line[, off]])``. ``value``: what is chosen, one or (with
+    ``choices``: what may be chosen, each a ``Choice``, or ``(value, words[, line[, off[, whole]]])``. ``value``: what is chosen, one or (with
     ``several``) a list; one that is not among the choices is the caller's to add, or it is lost when the form is saved.
     ``attrs``: more attributes, as written (`` id="…" aria-describedby="…"``, `` aria-label="…"``).
     ``blank``: the words for nothing chosen, first in the list; None for no such choice (one is always chosen).

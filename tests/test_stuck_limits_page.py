@@ -70,7 +70,7 @@ def test_a_refusal_is_said_in_its_own_form_and_keeps_what_was_typed(hub, shut, s
     card = page.split('class="card stack limit-stuck"', 1)[1].split("</section>", 1)[0]
     assert code == 422 and says in words(card.split('role="alert"', 1)[1].split("</div>", 1)[0]) and hub.stuck_limits(M(hub, "rana"))
     if "why" in sent:
-        assert '<option value="jo" selected>' in card
+        assert '<option value="jo" selected' in card
     else:
         assert 'value="Both have left"' in card
 

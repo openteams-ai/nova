@@ -14,7 +14,6 @@ import json
 import re
 import zipfile
 from datetime import date, datetime, timedelta, timezone
-from types import SimpleNamespace
 
 import pytest
 
@@ -959,10 +958,11 @@ def test_sending_it_to_management_again_offers_the_manager_who_sent_it_back_chos
     # the record page's move dialog says the same, and the picker starts on her
     (n,) = firm.move_assignments(ref, "review", firm.member("ethan"))
     assert n["last"] == "sophie"
-    html = App._assign_selects(SimpleNamespace(hub=firm, human=App.human), [n], {}, here=WF)
+    app = App(firm, dev=False)
+    html = app._assign_selects([n], {}, here=WF)
     assert re.search(r'<option value="sophie" selected>', html) and html.count(" selected") == 1
     # what was typed wins over the earlier manager
-    typed = App._assign_selects(SimpleNamespace(hub=firm, human=App.human), [n], {f"assign:{MANAGE}": "daniel"}, here=WF)
+    typed = app._assign_selects([n], {f"assign:{MANAGE}": "daniel"}, here=WF)
     assert '<option value="daniel" selected>' in typed and 'value="sophie" selected' not in typed
     # the first time it goes to management, no one has held that work: nobody is preselected
     (m,) = firm.move_assignments(fielded["DEMO-N02-01"], "review", firm.member("chloe"))

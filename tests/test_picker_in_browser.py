@@ -162,7 +162,8 @@ def test_what_a_screen_reader_is_told():
         told = heard_by_a_reader(d)
         assert told["combobox"][0]["expanded"] is True and [x["name"] for x in told["listbox"]] == ["Tool"]
         assert told["option"][0]["name"].split() == ["Saw", "cuts", "along", "the", "grain"]   # required: nothing is no choice
-        assert told["option"][2] == {"name": "Lathe already in", "disabled": True} or told["option"][2]["name"].replace(" ", "") == "Lathealreadyin"
+        assert told["option"][2]["name"].split() == ["Lathe", "already", "in"]
+        assert [bool(x.get("disabled")) for x in told["option"]] == [n == 2 for n in range(len(told["option"]))]
         assert d.run("document.querySelector('[role=status], [aria-live]') && [...document.querySelectorAll('[aria-live=polite]')].map((x) => x.textContent)") == ["8 choices"]
         d.type("pla")
         assert d.run("[...document.querySelectorAll('[aria-live=polite]')].map((x) => x.textContent)") == ["2 choices"]

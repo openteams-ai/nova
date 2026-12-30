@@ -1466,11 +1466,12 @@ class RecordPages:
 
     def _refs_to_choose(self, options: list[tuple[str, str]], places: bool = False) -> list[Choice]:
         """The records a field offers (``(ref, words)``), each with its type where they are of several, or, of a member, what they are.
-        ``places``: named by their paths, so what tells one apart is said first."""
+        ``places``: named by their paths, so what tells one apart is said first, and the whole path is kept."""
         types, called = {v.partition("/")[0] for v, _ in options}, self.hub.member_types()
         people = {c.value: c.line for c in self.people_to_choose(self.hub.members())} if types & called else {}
         kinds = {t: rt.label for t in types if len(types) > 1 and (rt := self.hub.record_type(t))}
-        return [Choice(v, self._tail_last(lbl) if places else lbl, people.get(v.partition("/")[2]) or kinds.get(v.partition("/")[0], ""))
+        return [Choice(v, self._tail_last(lbl) if places else lbl, people.get(v.partition("/")[2]) or kinds.get(v.partition("/")[0], ""),
+                       whole=lbl if places else "")
                 for v, lbl in options]
 
     def _sits_below(self, rt, ref: str) -> set[str]:
