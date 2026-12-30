@@ -133,7 +133,7 @@ def test_a_press_beside_the_lit_part_does_nothing_and_says_where(hub):
     with taking(hub, "find-your-way", "amara") as person:
         person.do({"do": "read"})
         assert person.step("0") == "1"   # write in the search
-        for beside in ("a.btn.create", "#side a[href='/records/Job']"):
+        for beside in ("a.btn.create", "#side .ot-panel a.ot-name"):   # a button, and the first line of the left panel
             person.press_in_frame(beside)
             person.run("new Promise((go) => { const look = () => document.getElementById('lesson-aside').textContent.trim() ? go(1) : setTimeout(look, 20); look(); })")
         assert "Not there: use the part that is lit." in person.words()

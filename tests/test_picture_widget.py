@@ -9,7 +9,8 @@ import pytest
 from conftest import M
 from mcp_yard import call, ok
 from nova import views as viewmod
-from nova.hub import Invalid
+from nova.hub import Invalid, NotFound
+from nova.panel import view_line
 from nova.web.server import App
 from nova.workflows import DefinitionError
 from test_pictures import CODE, Plans
@@ -61,7 +62,12 @@ def test_who_may_not_open_a_picture_has_no_box_no_gap_and_no_line_in_the_log(boa
     seen = {who: boards.get(who, "/views/mixed")[1] for who in ("amara", "liam")}
     assert "Load" in seen["amara"] and seen["amara"].count("dash-cell k-") == 2
     assert plan not in seen["liam"] and "k-picture" not in seen["liam"] and "grid-row:1/span 1" in seen["liam"] and seen["liam"].count("dash-cell k-") == 1
-    assert 'href="/views/only"' in seen["amara"] and 'href="/views/only"' not in seen["liam"] and 'href="/views/mixed"' in seen["liam"]
+    theirs = {who: {v.id for v in hub.views_for(M(hub, who))} for who in seen}
+    assert "only" in theirs["amara"] and "only" not in theirs["liam"] and "mixed" in theirs["liam"]
+    hub.panel_pin(M(hub, "amara"), view_line("only"))   # a line of the left panel to who is shown something there, and to nobody else
+    assert 'href="/views/only"' in boards.get("amara", "/views/mixed")[1]
+    with pytest.raises(NotFound, match="That is not there."):
+        hub.panel_pin(M(hub, "liam"), view_line("only"))
     _, page = boards.get("liam", "/views/only")   # by its address
     assert "There is nothing here that you may see." in page and plan not in page
     told = [ev for ev in hub.db.events.find({"subject": plan}) if ev["actor"] == M(hub, "liam")["id"]]

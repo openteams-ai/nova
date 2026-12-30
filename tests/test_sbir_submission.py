@@ -1337,7 +1337,7 @@ def test_the_dialogs_of_the_answer_and_of_a_withdrawal_list_the_telling_in_the_a
     ref = to_stage(firm, fielded["DEMO-C01-01"], "with-agency")
     iid = item_for(firm, running(firm, ref), "answer")
     tok = token(firm, "priya")
-    lis = lambda o: re.findall(r"<li>(.*?)</li>", call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1])   # noqa: E731
+    lis = lambda o: re.findall(r"<li>(.*?)</li>", call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1].split("<main", 1)[1])   # noqa: E731
     assert lis("accept") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Selected for award"]
     assert lis("reject") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Not selected"]
     assert lis("withdraw-agency") == ["Say why it was withdrawn", "Tell the lead and managers it was withdrawn", "Move to Withdrawn after it was submitted"]
@@ -1347,7 +1347,7 @@ def test_the_submit_dialog_asks_the_confirmation_and_says_what_follows(fielded, 
     ref = to_stage(firm, fielded["DEMO-C01-01"], "released")
     iid = item_for(firm, running(firm, ref), "submit")
     tok = token(firm, "priya")
-    page = lambda o: call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1]   # noqa: E731
+    page = lambda o: call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1].split("<main", 1)[1]   # noqa: E731
     dlg = page("submitted")
     assert 'name="confirmation"' in dlg and 'name="reason"' not in dlg
     assert re.findall(r"<li>(.*?)</li>", dlg)[0] == "Write down the portal&#x27;s confirmation and the day it was submitted"

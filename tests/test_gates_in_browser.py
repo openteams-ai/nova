@@ -65,7 +65,7 @@ def propose(page, why):
 
 # ------------------------------------------------------------------------------------------------ the owner's two examples
 def test_one_move_is_for_the_assignee_and_another_for_a_director_by_picking_alone(hub):
-    with editing(hub, EDIT, who="una") as page:
+    with editing(hub, EDIT, who="una", window=(1600, 900)) as page:   # wide enough for the whole diagram beside the left panel: nothing to pan to
         typed = []
         page.type, keys = (lambda text, had=page.type: (typed.append(text), had(text))[1]), page.key
         page.key = lambda key, modifiers=0: (typed.append(key), keys(key, modifiers))[1]

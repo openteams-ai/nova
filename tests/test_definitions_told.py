@@ -8,7 +8,9 @@ import pytest
 
 from conftest import M
 from nova import mcp, query, query_help, remarks
+from nova.setup_space import SETUP_REF
 from nova.web.server import App
+from panel_lines import lines, said as panel_says
 from test_listing import chores  # noqa: F401 - a fixture
 from test_mcp import call as asked
 
@@ -81,7 +83,10 @@ def test_a_list_or_a_query_of_everything_has_no_definition_in_it(sealed, get):
     assert everything and not {r["resourceType"] for r in [*everything, *h.search_records(jo, None, limit=None)]} & {*novas, "Dossier"}
     assert not {i.put.strip() for i in query_help.suggest(h, jo, "key = D", 7).items if i.put.strip().startswith("DEF")}
     page = get("jo", "/records")[1]
-    assert "Chores" in page and "ossier" not in page and not [t for t in novas if f"/records/{t}" in page]   # the counts by name, too
+    main = page.split("<main", 1)[1]
+    assert "Chores" in main and "ossier" not in page and not [t for t in novas if f"/records/{t}" in main]   # the counts by name, too
+    beside = lines(h, jo)   # in the left panel Nova's own kinds are lines of Setup and of nothing else, and no line at any depth says there are dossiers
+    assert {beside[x] for x in beside if x.rpartition("#")[2] in novas} == {SETUP_REF} and "ossier" not in panel_says(h, jo, SETUP_REF)
     assert not [r["uri"] for r in mcp.resources(h, mcp.ORGANIZATION, jo) if r["uri"].rpartition("/")[2] in {*novas, "Dossier"}]
 
 

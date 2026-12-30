@@ -44,7 +44,7 @@ def _menu(server, hub, who, ref) -> dict:
     """What the menu of ``ref`` says to ``who``, each line by its words: what it sends, where it leads, or why it is refused."""
     code, page = call(server, "GET", f"/records/{ref}/moves?_back=/views/yard", token(hub, who))
     assert code == 200, page
-    out = {}
+    page, out = page.split("<main", 1)[1], {}   # (the left panel's "+" are menus too)
     for row in re.findall(r'<li role="none">(.*?)</li>', page.split('role="menu"', 1)[1].split("</ul>", 1)[0], re.S) if 'role="menu"' in page else []:
         if "aria-disabled" in row:
             label, why = re.search(r"<span>(.*?)</span> <small>(.*?)</small>", row).groups()
