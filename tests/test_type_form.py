@@ -310,7 +310,8 @@ def test_a_kind_of_page_gets_a_create_screen_in_the_form_alone(hub, server):
     page = _build(server, rana, _BuilderForm(_shown(server, rana, ENTRY)).pairs, "add-screen")
     assert _ticks(page, "s.0.t.0.fields") == [
         ("title", "title (from Page)", True), ("due", "due", False), ("body", "body (from Page)", False),
-        ("parent", "parent (from Page)", False), ("keeper", "keeper (from Page)", False)]
+        ("parent", "parent (from Page)", False), ("keeper", "keeper (from Page)", False),
+        ("made_from", "made_from (from Page)", False)]
     form = _BuilderForm(page).pairs + [("s.0.t.0.fields", "due")]
     assert "Nova accepts this" in _build(server, rana, form, "check")
     text = _build(server, rana, form, "json")
@@ -334,7 +335,8 @@ def test_a_required_field_left_off_a_screen_has_its_tick_wherever_it_comes_from(
     page = _shown(server, rana, doc)
     assert _ticks(page, "s.0.t.0.fields") == [
         ("due", "due", True), ("owned_by", "owned_by (its owner)", False), ("title", "title (from Page)", False),
-        ("body", "body (from Page)", False), ("parent", "parent (from Page)", False), ("keeper", "keeper (from Page)", False)]
+        ("body", "body (from Page)", False), ("parent", "parent (from Page)", False), ("keeper", "keeper (from Page)", False),
+        ("made_from", "made_from (from Page)", False)]
     form = _BuilderForm(page).pairs
     said = html.unescape(_build(server, rana, form, "check"))
     for name in ("title", "owned_by"):
@@ -353,8 +355,9 @@ def test_a_kind_of_page_lists_page_s_fields_apart_from_its_own(hub, server):
     page = _shown(server, token(hub, "rana"), ENTRY)
     assert _from(page) == [
         ("Title", "title", "Short text, required · from Page"), ("Page", "body", "Formatted text · from Page"),
-        ("Under", "parent", "A link to a record · from Page"), ("Owner", "keeper", "A person · from Page")]
-    assert "<b>Fields from Page</b> <span class=\"muted\">4: Page comes with Nova</span>" in page
+        ("Under", "parent", "A link to a record · from Page"), ("Owner", "keeper", "A person · from Page"),
+        ("Copied from", "made_from", "A link to a record · from Page")]
+    assert "<b>Fields from Page</b> <span class=\"muted\">5: Page comes with Nova</span>" in page
     assert "/define/types/Page" not in page, "a core base type has no page"
     assert [v for k, v in _BuilderForm(page).pairs if re.fullmatch(r"f\.\d+\.name", k)] == ["due"]
 
@@ -369,9 +372,10 @@ def test_a_base_field_the_type_repeats_is_its_own_once_and_one_it_dropped_is_off
     page = _shown(server, rana, doc)
     form = _BuilderForm(page).pairs
     assert _ticks(page, "s.0.t.0.fields") == [
-        ("subject_line", "subject_line", True), ("parent", "parent", True), ("keeper", "keeper (from Page)", False)]
+        ("subject_line", "subject_line", True), ("parent", "parent", True), ("keeper", "keeper (from Page)", False),
+        ("made_from", "made_from (from Page)", False)]
     assert [v for k, v in form if re.fullmatch(r"f\.\d+\.name", k)] == ["subject_line", "parent"]
-    assert [name for _, name, _ in _from(page)] == ["keeper"]
+    assert [name for _, name, _ in _from(page)] == ["keeper", "made_from"]
     assert "Nova accepts this" in _build(server, rana, form, "check")
     text = _build(server, rana, form, "json")
     assert _own(text) == doc
@@ -383,9 +387,9 @@ def test_a_field_no_form_draws_is_listed_and_not_offered_for_a_screen(hub, serve
     rana = token(hub, "rana")
     binder = {"id": "Binder", "extends": "Folder", "scheme": "workshop-service", "unique": ["title"]}
     page = _build(server, rana, _BuilderForm(_shown(server, rana, binder)).pairs, "add-screen")
-    assert [name for _, name, _ in _from(page)] == ["title", "body", "parent", "keeper"]
-    assert [n for n, _, _ in _ticks(page, "s.0.t.0.fields")] == ["title", "parent", "keeper"]
-    assert [n for n, _, _ in _ticks(page, "u.0.fields")] == ["title", "body", "parent", "keeper"]
+    assert [name for _, name, _ in _from(page)] == ["title", "body", "parent", "keeper", "made_from"]
+    assert [n for n, _, _ in _ticks(page, "s.0.t.0.fields")] == ["title", "parent", "keeper", "made_from"]
+    assert [n for n, _, _ in _ticks(page, "u.0.fields")] == ["title", "body", "parent", "keeper", "made_from"]
 
 
 KINDS = {

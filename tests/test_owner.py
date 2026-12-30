@@ -550,7 +550,7 @@ def test_moving_an_epic_to_another_project_hands_over_the_stories_below_it(owned
 # ------------------------------------------------------------------------------------------------ the keeper of a page
 def test_the_member_field_of_a_page_is_its_keeper_and_owner_is_the_core_s_alone():
     page = schema.bases()["Page"]
-    assert [f["name"] for f in page.fields] == ["title", "body", "parent", "keeper"]
+    assert [f["name"] for f in page.fields] == ["title", "body", "parent", "keeper", "made_from"]
     assert page.field("keeper")["type"] == "member" and page.field("owner") is None
     assert "owner" in schema.KEYS[""] and "hidden" in schema.KEYS[""]
 

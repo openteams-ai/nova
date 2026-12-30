@@ -59,7 +59,7 @@ def test_use_makes_the_tree_again_in_the_same_order_as_new_drafts_with_the_same_
     assert target(tech["made_from"]) == t["tech"] and "version" not in tech["made_from"]
     assert tech["made_from_version"] == h.record_version(t["tech"])
     assert target(made[("Volume 1", "Annexes")]["made_from"]) == t["deep"]
-    assert "TPL-" in tech["change_summary"] and "revision 1" in tech["change_summary"]
+    assert tech["change_summary"] == "First version, made as a copy."   # stored for everybody who opens it, so it names no original
     # the package knows which revision it was made from; the template is untouched
     rec = read(h, pkg)
     assert target(rec["made_from"]) == t["template"] and rec["made_from_revision"] == 1 and rec["keeper"] == "sam"
@@ -395,7 +395,7 @@ def test_no_document_number_is_made_and_the_template_s_own_numbers_are_not_carri
     assert read(h, ref(numbered))["number"] == "FRM-7"
 
 
-def test_what_is_made_never_says_copy_in_its_words_comments_or_labels(dms, monkeypatch):
+def test_what_is_made_says_copy_only_of_its_first_version_and_where_it_was_copied_from(dms, monkeypatch):
     h = dms
     t = proposal_template(h)
     broken = doc(h, "sam", "Broken", t["vol2"], ("Broken.xltx", office("xltx", "broken")))
@@ -423,7 +423,8 @@ def test_what_is_made_never_says_copy_in_its_words_comments_or_labels(dms, monke
         texts += [f.get(k, "") for f in data["field"] if f["name"].startswith("made_from")
                   for k in ("label", "help")]
     texts.append(h.package_words(M(h, "sam"), t["cover"], read(h, t["cover"]), h.record_type("Document")) or "")
-    assert len(texts) > 40 and not [x for x in texts if re.search(r"\bcop(y|ies|ied|ying)\b", x, re.I)]
+    said = {"First version, made as a copy.", "Revision it was copied from"}
+    assert len(texts) > 40 and not [x for x in texts if x not in said and re.search(r"\bcop(y|ies|ied|ying)\b", x, re.I)]
 
 
 def test_nothing_is_made_from_a_withdrawn_template_though_it_was_released(dms):

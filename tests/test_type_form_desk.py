@@ -35,7 +35,7 @@ def test_page_s_title_and_keeper_are_relabelled_in_the_form_and_the_text_holds_o
     keeper = row(page, 2)
     assert "Left blank: Owner, as Page has it." in keeper and "Page requires it." not in keeper
     form = filled(controls(page), f_2_label="Assignee")
-    assert [name for _, name, _ in _from(desk.press(form, "form"))] == ["body", "parent"]
+    assert [name for _, name, _ in _from(desk.press(form, "form"))] == ["body", "parent", "made_from"]
     doc = {**ENTRY, "field": [*ENTRY["field"], {"name": "title", "label": "Subject"}, {"name": "keeper", "label": "Assignee"}]}
     assert ACCEPTED in desk.press(form, "check") and desk.text(form) == doc
     rt = Desk(doc).types["LogEntry"]
