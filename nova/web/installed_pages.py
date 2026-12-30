@@ -3,12 +3,34 @@ puts the module into force, reviews it and takes it out (``RecordPages._module_s
 record. What only policy owners were ever told of a module, that somebody asked to remove it and what was given as a reason, is said to them alone."""
 from __future__ import annotations
 
+import ast
 import html
+import os
 
+from .. import connectors, remarks
 from ..definition_records import type_of
+from ..module_records import CONNECTOR_TYPE, MODULE_TYPE
 from .draft_pages import Says
 
 e = html.escape
+
+
+def _declared_of(look, table: str, key: str) -> dict:
+    """``{id: its <key>}`` of a table a connector's pack.py writes out (PAGES, PANELS), read as text and never run; an entry
+    that is built rather than written is said by its id."""
+    path, out = look.dir / "pack.py", {}
+    if not path.is_file():
+        return out
+    for node in ast.parse(path.read_bytes()).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == table for t in node.targets) \
+                and isinstance(node.value, ast.Dict):
+            for k, v in zip(node.value.keys, node.value.values):
+                if not isinstance(k, ast.Constant):
+                    continue
+                said = next((x.value for kk, x in zip(v.keys, v.values) if isinstance(kk, ast.Constant) and kk.value == key
+                             and isinstance(x, ast.Constant)), k.value) if isinstance(v, ast.Dict) else k.value
+                out[k.value] = str(said)
+    return out
 
 
 class InstalledPages:
@@ -20,9 +42,101 @@ class InstalledPages:
         if mid is None:
             return None
         owner, about = self._owner(me), str((self._seen(me, ref) or {}).get("about") or "")
-        said = self._module_says(req, mid, recorded=True) if owner else Says("", "", ("/modules", "Modules"))
+        attached = self.hub.attached_connectors().get(mid)
+        among = self.installed_among(mid)
+        if attached:
+            said = Says(str(attached.organization.get("name") or mid),
+                        '<p class="flash info" role="note">Attached by the organization\'s overlay (pack.json): it is upgraded and '
+                        'removed with the overlay, not here.</p>', among)
+        else:
+            said = self._module_says(req, mid, recorded=True) if owner else Says("", "", among)
         return said._replace(body=(f"<p>{e(about)}</p>" if about else "") + said.body + self.asks_section(mid) + self.brings_section(me, mid)
-                             + (self._module_removal_html(me, mid) if owner and mid in self.hub.installed_modules() else ""))
+                             + (self._module_removal_html(me, mid) if owner and not attached and mid in self.hub.installed_modules() else ""))
+
+    def installed_among(self, mid: str) -> tuple[str, str]:
+        """The list a module's or a connector's page is one of."""
+        return ("/connectors", "Connectors") if self.hub.part_kind(mid) == "connector" else ("/modules", "Modules")
+
+    # ------------------------------------------------------------------------------------------ a connector's page
+    def connector_told(self, look) -> str:
+        """What a connector is, in plain words, before it is installed and after: what its code may do, the addresses it says
+        it reaches, what it adds and to what, and the groups it brings. None of its code is run for this."""
+        reaches = [f"the address in its setting <b>{e(self._setting_label(look, r['setting']))}</b>" if isinstance(r, dict)
+                   else f"<code>{e(r)}</code>" for r in look.reaches]
+        out = [f'<div class="section" id="reaches"><h2>What its code may do</h2><p>Its code runs with Nova\'s own rights and may '
+               f'talk to the outside.</p>' + (f'<p>It says it reaches:</p><ul>{"".join(f"<li>{x}</li>" for x in reaches)}</ul>'
+                                             '<p class="muted">The pages that show it may load from, connect to and frame these, '
+                                             'and no others.</p>' if reaches else "<p>It says it reaches no address.</p>") + "</div>"]
+        adds = []
+        for (kind, did), text in look.extensions.items():
+            fields = [str(f.get("label") or f.get("name")) for f in remarks.loads(text).get("fields") or [] if isinstance(f, dict)] \
+                if kind == "type" else []
+            adds.append(f"<li>{e('fields ' + ', '.join(fields) + ' to' if fields else 'to')} the {kind} <b>{e(did)}</b></li>")
+        pages, panels = _declared_of(look, "PAGES", "title"), _declared_of(look, "PANELS", "of")
+        adds += [f"<li>the page <b>{e(t)}</b></li>" for t in pages.values()]
+        adds += [f"<li>a panel on the pages of <b>{e(t)}</b></li>" for t in panels.values()]
+        adds += [f"<li>the record type <b>{e(t)}</b></li>" for t in look.type_sources]
+        adds += [f"<li>the view <b>{e(v)}</b></li>" for v in look.view_sources]
+        if adds:
+            out.append(f'<div class="section" id="adds"><h2>Fields and pages it adds</h2><ul>{"".join(adds)}</ul></div>')
+        if look.roles:
+            out.append('<div class="section" id="groups-brought"><h2>Groups it brings</h2><ul>'
+                       + "".join(f"<li>{e(str(r.get('name') or r['id']))}</li>" for r in look.roles) + "</ul></div>")
+        return "".join(out)
+
+    @staticmethod
+    def _setting_label(look, name: str) -> str:
+        return next((s["label"] for s in look.asked_settings if s["name"] == name), name)
+
+    def connector_settings_html(self, me: dict, mid: str, look) -> str:
+        """The settings a connector declares: given by a policy owner after its review and changed here later. A secret is
+        said as the variable that holds it, and whether it is set; nothing of its value."""
+        hub = self.hub
+        if not look.asked_settings:
+            return ""
+        installed = mid in hub.installed_modules()
+        kept, asked = hub.connector_values(mid), hub.connector_values_asked(mid)
+        secrets = "".join(
+            f'<li><b>{e(s["label"])}</b>: the environment variable <code>{e(s["env"])}</code>, '
+            f'{"set" if os.environ.get(s["env"]) else "not set"}. Whoever runs Nova sets it.</li>'
+            for s in look.asked_settings if s["secret"])
+        out = ['<div class="section" id="settings"><h2>Settings</h2>']
+        if asked:
+            mine = asked["by"] == me["id"]
+            said = "".join(f"<li>{e(self._setting_label(look, k))}: {e(str(v))}</li>" for k, v in asked["values"].items())
+            out.append(f'<div class="flash warning" role="status"><p>{self.who(asked["by"])} asked to change them. A second policy '
+                       f'owner approves it.</p><ul>{said}</ul>'
+                       + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-settings" class="inline">'
+                          '<button class="primary" data-confirm="Approve the new settings?">Approve them</button></form> ')
+                       + (self._alone_form(me, f"/modules/{e(mid)}/approve-settings") if mine and hub.may_approve_alone(me, "you asked for it") else "")
+                       + f'<form method="post" action="/modules/{e(mid)}/withdraw-settings" class="inline">'
+                         '<button class="secondary">Withdraw the ask</button></form></div>')
+        if secrets:
+            out.append(f"<ul>{secrets}</ul>")
+        fields = [s for s in look.asked_settings if not s["secret"]]
+        if not fields:
+            return "".join(out) + "</div>"
+        if not installed and not hub.module_code_reviewers(mid, look):
+            return "".join(out) + ('<p class="muted">Asked once it has been reviewed: ' + e(", ".join(s["label"] for s in fields)) + ".</p></div>")
+        inputs = []
+        for s in fields:
+            name, value = e(s["name"]), kept.get(s["name"], "")
+            req = " required" if s.get("required") else ""
+            if s["type"] == "boolean":
+                control = f'<label class="radio"><input type="checkbox" name="{name}" value="1"{" checked" if value else ""}> {e(s["label"])}</label>'
+            else:
+                if s["type"] == "choice":
+                    box = f'<select name="{name}"{req}>' + "".join(
+                        f'<option{" selected" if c == value else ""}>{e(str(c))}</option>' for c in s.get("choices") or []) + "</select>"
+                else:
+                    kind = {"url": "url", "number": "number"}.get(s["type"], "text")
+                    box = f'<input type="{kind}" name="{name}" value="{e(str(value))}"{req}>'
+                control = f'<label>{e(s["label"])}{" *" if req else ""}{box}</label>'
+            inputs.append(f'<div class="field">{control}' + (f'<small class="help">{e(s["help"])}</small>' if s.get("help") else "") + "</div>")
+        note = ('<p class="muted">A new address takes a second policy owner before it is used.</p>'
+                if installed and connectors.address_settings(look) else "")
+        return "".join(out) + (f'<form method="post" action="/modules/{e(mid)}/settings" class="stack">{note}{"".join(inputs)}'
+                               '<button class="secondary">Save the settings</button></form></div>')
 
     def asks_section(self, mid: str) -> str:
         """What a module that runs here asks to reach outside, and whether the organization approved it: what Where data goes tells everybody, where
@@ -79,14 +193,22 @@ class InstalledPages:
         return " ".join(said), bool(yours)
 
     def modules_section(self, me: dict) -> str:
-        """The modules in Setup's own page: each with its version and where it stands."""
-        hub, rt = self.hub, self.hub.module_record_type()
+        """What is installed, in Setup's own page: the modules, and the connectors beside them, each with its version and where it stands."""
+        return (self._installed_section(me, MODULE_TYPE, "installed", "Nothing is installed yet.")
+                + self._installed_section(me, CONNECTOR_TYPE, "connectors", "No connector is installed."))
+
+    def _installed_section(self, me: dict, tid: str, anchor: str, none: str) -> str:
+        hub = self.hub
+        rt = hub.module_record_type(tid)
         if rt is None or not self._may_read(me, rt.id):
             return ""
+        attached = hub.attached_connectors() if tid == CONNECTOR_TYPE else {}
         recs = sorted(hub.search_records(me, rt.id, limit=None), key=lambda r: str(r.get("name") or r["id"]).lower())
         rows = "".join(f'<tr><th scope="row"><a href="/records/{e(rt.id)}/{e(r["id"])}">{e(str(r.get("name") or r["id"]))}</a></th>'
-                       f'<td>{e(str(r.get("version") or ""))}</td><td>{self._status_of(rt, r)}</td><td>{e(str(r.get("brings") or ""))}</td></tr>' for r in recs)
+                       f'<td>{e(str(r.get("version") or ""))}</td><td>{self._status_of(rt, r)}'
+                       + (' <span class="muted">(attached by the overlay)</span>' if r["id"] in attached else "")
+                       + f'</td><td>{e(str(r.get("brings") or ""))}</td></tr>' for r in recs)
         table = (f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(rt.label)}</th><th scope="col">Version in force</th><th scope="col">Status</th>'
-                 f'<th scope="col">What it brings</th></tr></thead><tbody>{rows}</tbody></table></div>') if rows else '<p class="muted">Nothing is installed yet.</p>'
-        return (f'<section class="children contents" id="installed" aria-labelledby="installed-h"><h2 id="installed-h"><a href="/records/{e(rt.id)}">{e(rt.plural)}</a> '
+                 f'<th scope="col">What it brings</th></tr></thead><tbody>{rows}</tbody></table></div>') if rows else f'<p class="muted">{e(none)}</p>'
+        return (f'<section class="children contents" id="{anchor}" aria-labelledby="{anchor}-h"><h2 id="{anchor}-h"><a href="/records/{e(rt.id)}">{e(rt.plural)}</a> '
                 f'<span class="count">{len(recs)}</span></h2>{table}{f"<p>{more}</p>" if (more := self.setup_new(me, rt.id, "btn secondary")) else ""}</section>')

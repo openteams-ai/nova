@@ -21,7 +21,7 @@ from .. import defaults, ranks, schema, specifications
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
 from ..hub import Invalid, NotFound
-from ..module_records import MODULE_TYPE
+from ..module_records import CONNECTOR_TYPE, MODULE_TYPE
 from ..panel import Here, Node, asked
 from ..people import MEMBER_TYPE
 from ..places import moves_by_place, not_a_place
@@ -36,7 +36,7 @@ OF_KIND = {f"/{'' if at in OWN_PAGES else 'define/'}{at}": type_of(kind) for at,
 PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5h7M10 3.5v6l-3 3.5v2h10v-2l-3-3.5v-6M12 15v5.5"/></svg>'
 KIND_ICONS = {type_of(k): i for k, i in (("workflow", "flow"), ("type", "type"), ("block", "block"), ("action", "code"), ("gate", "gate"), ("skill", "skill"),
                                          ("screen", "screen"))}
-KIND_ICONS |= {GROUP_TYPE: "people", MODULE_TYPE: "module"}
+KIND_ICONS |= {GROUP_TYPE: "people", MODULE_TYPE: "module", CONNECTOR_TYPE: "module"}
 
 
 def type_icon(hub, tid: str) -> str:

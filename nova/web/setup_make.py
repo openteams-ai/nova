@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from .. import query, schema, setup_flow, space_panel
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
-from ..module_records import MODULE_TYPE
+from ..module_records import CONNECTOR_TYPE, MODULE_TYPES
 from ..people import MEMBER_BASE, MEMBER_KINDS, MEMBER_TYPE, kind_of_type
 from ..setup_space import SETUP_REF, SETUP_TYPE
 from .definitions_pages import KINDS, OWN_PAGES
@@ -75,6 +75,9 @@ class SetupMake:
         if self._owner(me) and (modules := hub.module_record_type()) is not None:
             out.append({"name": "module", "href": f"/records/{modules.id}#add-module", "of": modules.id, "page": True,
                         "summary": "What the organization works with, such as tasks or documents: one this Nova comes with, or a file."})
+        if self._owner(me) and (connectors := hub.module_record_type(CONNECTOR_TYPE)) is not None:
+            out.append({"name": "connector", "href": f"/records/{connectors.id}#add-connector", "of": connectors.id, "page": True,
+                        "summary": "What connects Nova to something outside it: a signed file."})
         if hub.view_change_refusal(me, None, "create") is None:
             out.append({"name": "view", "href": "/define/views/new", "of": hub.view_type() or "", "summary": f"{ABOUT['view']}.", "page": True})
         return out
@@ -228,7 +231,7 @@ class SetupMake:
         if t in self.hub.types_of_members():
             waits = self.changes_of_members()
             return [waits.get(r["id"], 0) for r in rows]
-        if t == MODULE_TYPE:
+        if t in MODULE_TYPES:
             owner = self._owner(me)
             return [bool(r.get("waiting")) + bool(owner and self.hub.module_removal_request(r["id"])) for r in rows]
         between = self.hub.setup_flow().between if self.hub.ruled_by_setup(f"{t}/") else ()
@@ -239,6 +242,8 @@ class SetupMake:
         lists = {OWN_PAGES.get(at) or f"/define/{at}": t for at, (kind, _, _) in KINDS.items() if (t := self.list_type(kind))}
         if (modules := self.hub.module_record_type()) is not None:
             lists["/modules"] = modules.id
+        if (connectors := self.hub.module_record_type(CONNECTOR_TYPE)) is not None:
+            lists["/connectors"] = connectors.id
         first, rest = crumbs[0], list(crumbs[1:])
         if first[0] in lists:
             return [(HOME, "Setup"), (f"/records/{lists[first[0]]}", first[1]), *rest]

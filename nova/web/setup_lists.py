@@ -12,11 +12,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .. import actions, gates, schema, setup_flow
+from .. import module_package
 from .. import pack as packmod
 from .. import views as viewmod
 from ..backends import engines
+from ..hub import NotFound
 from ..definition_records import type_of
-from ..module_records import MODULE_TYPE
+from ..module_records import CONNECTOR_TYPE, MODULE_TYPE, MODULE_TYPES
 from . import setup_flow_pages
 from .definitions_pages import KINDS, OWN_PAGES
 
@@ -48,6 +50,7 @@ class SetupLists:
 
     def setup_list_routes(self, R) -> None:
         R("GET", r"/modules", self.page_modules)
+        R("GET", r"/connectors", self.page_connectors)
         R("GET", SETUP_ALONE, self.page_setup_alone)
         for at in OWN_PAGES:
             R("GET", OWN_PAGES[at], lambda req, kinds=at: self.page_of_kind(req, kinds))
@@ -87,6 +90,8 @@ class SetupLists:
         """What the list of ``rtype`` has beside its records, or None: most have nothing. ``refused``: what was just sent from it and not taken."""
         if (kind := self.kind_listed(rtype)) is not None:
             return self.beside_list(me, kind) if kind != setup_flow.KIND else None
+        if rtype == CONNECTOR_TYPE and self.hub.module_record_type(rtype) is not None:
+            return self.beside_connectors(me, refused)
         return self.beside_modules(me, refused) if rtype == MODULE_TYPE and self.hub.module_record_type() is not None else None
 
     def beside_list(self, me: dict, kind: str) -> Beside:
@@ -235,7 +240,7 @@ class SetupLists:
         """What the list of the modules has beside their records: over it, what a policy owner has to know or decide; in it, what each builds on
         and how it stands; under it, those that nobody has put in yet, and the way to add one."""
         hub, may = self.hub, me["kind"] == "person" and self.hub.is_policy_owner(me)
-        kept = {r["id"] for r in hub.db.records.find({"type": MODULE_TYPE}, fields=["id"])} if hub.module_record_type() is not None else set()
+        kept = {r["id"] for t in MODULE_TYPES if hub.module_record_type(t) is not None for r in hub.db.records.find({"type": t}, fields=["id"])}
         reasons, installed = self.module_reasons(), hub.installed_modules()   # why each installed one is here: the pack, its overlay, another module
         found: dict[str, object] = {}
 
@@ -296,6 +301,29 @@ class SetupLists:
                       + self._left_out_html(hub.shipped_waiting(), "Records that came with a module or the organization's files and could not be written yet"))
         return Beside(above, offered + (self.ADD_MODULE if may else ""),
                       columns=(("Builds on", lambda rec: needs(rec["id"])), ("How it stands", lambda rec: stands(rec["id"]))))
+
+    # ------------------------------------------------------------------------------------------ the connectors
+    ADD_CONNECTOR = (
+        '<section class="card settings stack" id="add-connector" style="max-width:760px"><h2>Add a connector</h2>'
+        '<p class="muted">A connector file (.nova-module) from a publisher this Nova trusts. Its code runs with Nova\'s own '
+        'rights and may talk to the outside. Nothing of it runs until one policy owner has reviewed it and another installs it.</p>'
+        '<form method="post" action="/modules/add" enctype="multipart/form-data" class="stack">'
+        '<input type="hidden" name="from" value="connectors">'
+        '<div class="field"><label>Connector file<input type="file" name="file" required accept=".nova-module" '
+        f'data-max-bytes="{module_package.MAX_PACKAGE}"></label></div>'
+        '<div class="filters"><button class="primary">Add the connector</button></div></form></section>')
+
+    def page_connectors(self, req):
+        rt = self.hub.module_record_type(CONNECTOR_TYPE)
+        if rt is None:
+            raise NotFound("there is no such page")
+        raise self._redirect(self._list_href(rt.id, req["query"]))
+
+    def beside_connectors(self, me: dict, error=None) -> Beside:
+        """What the list of the connectors has beside their records: a refusal over it and, for a policy owner, the way to add one."""
+        may = me["kind"] == "person" and self.hub.is_policy_owner(me)
+        above = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
+        return Beside(above, self.ADD_CONNECTOR if may else "")
 
     def _pack_says_html(self) -> str:
         """What is wrong with the organization's own files, or lacks a name or a list of who may do what, for its policy owners."""
