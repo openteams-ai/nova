@@ -560,7 +560,7 @@ def test_it_is_changed_by_whoever_may_edit_the_space_and_by_nobody_else(spaces):
 
 def test_who_edits_a_space_and_is_no_policy_owner_makes_views_there_and_none_for_the_organization(spaces):
     h, manual, _ = spaces
-    h.set_roles(M(h, "rana"), "sam", ["document-controller"])
+    h.set_roles(M(h, "rana"), "sam", ["document-controller", "agent-sponsor"])
     h.save_view(M(h, "rana"), json.dumps({"id": "whole", "title": "Everyone's", "widget": [{"kind": "count", "title": "n", "type": "Document"}]}))
     sam, app, kind = M(h, "sam"), App(h, dev=True), manual.split("/")[0]
     assert h.may_write(sam, kind) and not h.is_policy_owner(sam) and not any(

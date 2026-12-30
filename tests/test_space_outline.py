@@ -166,7 +166,7 @@ def test_the_panel_holds_every_kind_kept_in_a_space_whichever_module_keeps_it(dm
     space, other, procedures, nested, doc, top = _tree(hub)
     for t in (JOB, QUOTE):
         in_force(hub, t)
-    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing"])
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing", "agent-sponsor"])
     sam, rana, sref = M(hub, "sam"), M(hub, "rana"), ref_of(space)
     monkeypatch.setattr("nova.restrictions._TTL", 3600)
     hub.restrictions._load()

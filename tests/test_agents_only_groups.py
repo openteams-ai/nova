@@ -166,7 +166,7 @@ def test_a_group_for_people_only_is_not_offered_to_an_agent_on_its_page_and_is_r
     with pytest.raises(Denied, match=r"for people only"):
         hub.set_roles(M(hub, "una"), "yard-agent", ["shipwright", "harbour-master"])
     code, _, page = app.handle("GET", "/team/new", {"cookie": "nova_as=una"}, b"")
-    assert page.count(b"data-people-only") == 1 and page.count(b"data-agents-only") == 1
+    assert page.count(b"data-people-only") == 2 and page.count(b"data-agents-only") == 1   # Harbour master, and Nova's own Agent sponsors
 
 
 def test_the_access_of_an_agents_only_group_gets_nothing_a_list_names_for_everyone_even_with_no_members_yet(tmp_path, monkeypatch):

@@ -3035,7 +3035,7 @@ def test_the_sign_in_page_names_the_member_admins(hub, server):
 
 
 def test_your_work_lists_what_waits_for_a_second_policy_owner(hub, server):
-    hub.set_roles(M(hub, "rana"), "jo", ["workshop-front-desk", "workshop-technician"])
+    hub.set_roles(M(hub, "rana"), "jo", ["workshop-front-desk", "workshop-technician", "agent-sponsor"])
     page = html.unescape(call(server, "GET", "/", token(hub, "amara"))[1])
     assert "Waiting for a second policy owner (1)" in page and 'href="/team/jo"' in page
     assert "Rana Haddad" in page.split("Waiting for a second policy owner", 1)[1]

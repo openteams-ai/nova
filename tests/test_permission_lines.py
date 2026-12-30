@@ -170,7 +170,7 @@ def _a_list_changed(h):
 def _type_taken_out(h):
     in_force(h, QUOTE)
     home = h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "The yard"})
-    h.set_roles(M(h, "rana"), "sam", ["document-author", "workshop-billing"])
+    h.set_roles(M(h, "rana"), "sam", ["document-author", "workshop-billing", "agent-sponsor"])
     h.approve_roles(M(h, "amara"), "sam")
     kept = ref(h.create_record(M(h, "sam"), "Quote", {"title": "Zephyr", "owned_by": link(home)}))
     h.retire(M(h, "rana"), "type", "Quote", "no longer")

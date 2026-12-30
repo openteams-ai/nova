@@ -818,13 +818,13 @@
       "id": "liam",
       "name": "Liam Fraser",
       "title": "Technician",
-      "groups": ["workshop-technician", "agent-sponsor"]
+      "groups": ["workshop-technician"]
     },
     {
       "id": "noor",
       "name": "Noor Siddiqui",
       "title": "Technician's assistant",
-      "groups": ["workshop-assistant", "agent-sponsor"]
+      "groups": ["workshop-assistant"]
     },
     {
       "id": "jo",

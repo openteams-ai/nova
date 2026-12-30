@@ -250,7 +250,7 @@ def test_the_seeds_people_are_off_sign_in_nowhere_and_their_history_reads_as_bef
     rec = hub.records.read(*org["released"].split("/", 1))
     (signed,) = [s for s in hub._signatures_of(org["released"], rec) if s["meaning"] != READ]
     assert signed["by"] == "amara" and signed["name"] == "Amara Okafor" and signed["current"] and signed["valid"]
-    assert hub.member("jo")["roles"] == ["document-author", "workshop-front-desk", "workshop-intake-coordinator",
+    assert hub.member("jo")["roles"] == ["agent-sponsor", "document-author", "workshop-front-desk", "workshop-intake-coordinator",
                                          "workshop-scheduler"]
 
 
@@ -414,7 +414,7 @@ def test_a_field_that_keeps_someone_from_approving_is_left_unless_it_is_all_that
 def test_whoever_came_in_by_themselves_stays_as_they_were(org, tapas_env):  # noqa: F811
     hub = org["load"]()
     grace = M(hub, GRACE)
-    assert grace["status"] == "active" and set(grace["roles"]) == {"document-author", "document-controller"}
+    assert grace["status"] == "active" and set(grace["roles"]) == {"agent-sponsor", "document-author", "document-controller"}
     assert _event(hub)["data"]["stayed"] == [GRACE] and GRACE not in _event(hub)["data"]["switched_off"]
     assert Viewer(App(hub), who=GRACE).get("/api/me")[0] == 200
     assert hub.records.read(*org["graces"].split("/", 1))["keeper"] == GRACE

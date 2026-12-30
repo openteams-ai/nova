@@ -75,7 +75,7 @@ def test_an_agent_is_told_a_group_change_is_not_for_agents_even_one_with_a_polic
 # ------------------------------------------------------------------------------------------- the minimum of two
 def test_with_the_owner_and_one_other_director_the_other_may_lose_the_group_and_the_owner_stays_alone(hub):
     assert hub.policy_owner_count() == 2
-    hub.set_roles(M(hub, "rana"), "amara", ["workshop-technician"])   # takes the director group away
+    hub.set_roles(M(hub, "rana"), "amara", ["workshop-technician", "agent-sponsor"])   # takes the director group away
     assert hub.policy_owner_count() == 1 and hub.is_policy_owner(M(hub, "rana"))
     assert hub.track.verify()["ok"]
 
@@ -84,7 +84,7 @@ def test_without_an_owner_one_policy_owner_left_is_refused_and_none_is_always_re
     hub.authz.delete([("organization:main", "owner", "member:rana")])
     assert hub.organization_owners() == [] and hub.policy_owner_count() == 2
     with pytest.raises(Invalid, match="1 active policy owner; changes need a second one"):
-        hub.set_roles(M(hub, "rana"), "amara", ["workshop-technician"])
+        hub.set_roles(M(hub, "rana"), "amara", ["workshop-technician", "agent-sponsor"])
     assert hub.is_policy_owner(M(hub, "amara"))   # nothing was applied
     with pytest.raises(Invalid, match="no active policy owner"):
         hub._keep_a_policy_owner(2, now=0)

@@ -11,7 +11,7 @@ from nova import acting, limits, visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.limits import SEE
 from nova.mentions import mentions_of
-from tests.conftest import M, item_for, give_workflow_to, set_access
+from tests.conftest import M, may_sponsor, item_for, give_workflow_to, set_access
 from test_limits import may_limit
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -378,6 +378,7 @@ def test_an_agent_not_in_the_scope_gets_a_stub_and_no_work_and_one_in_it_gets_th
     assert not ok and why == "Service admin agent may not open it"
     assert theirs["id"] not in [i["id"] for i in hub.engine.inbox(agent)]
     # the override role, held by an agent, opens it like a person's
+    may_sponsor(hub, "noor")
     hub.add_member(M(hub, "rana"), {"id": "sweeper", "kind": "agent", "name": "Sweeper", "sponsor": "noor",
                                     "roles": ["workshop-assistant"]})
     hub.approve_roles(amara, "sweeper")

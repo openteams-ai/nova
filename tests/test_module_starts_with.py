@@ -75,7 +75,7 @@ def test_whoever_installs_it_is_put_in_no_group_while_somebody_else_manages_memb
     with hub.db:
         hub._create_member(INSTALLER, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
         hub.authz.write([("organization:main", "member_admin", "member:sam")])
-    assert _install(hub, "dms")["roles"] == []
+    assert _install(hub, "dms")["roles"] == ["agent-sponsor"]   # Nova's own, from the start
 
 
 def test_the_groups_and_the_lists_are_told_before_the_install(hub):

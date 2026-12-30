@@ -9,7 +9,7 @@ import types
 
 import pytest
 
-from conftest import M
+from conftest import M, may_sponsor
 from nova import portal, schema
 from nova.hub import Denied, Invalid
 from nova.reach import Reach, plan_of
@@ -394,6 +394,7 @@ def test_an_agent_not_in_the_list_gets_a_stub_and_one_in_it_the_record(hub):
     rec = hub.records.read(*refs["audit_acme"].split("/"))
     assert hub.redact(scribe, rec)["title"] == "Audit of acme"
     assert hub.redact(admin, rec)["meta"]["withheld"]["scope"] is True
+    may_sponsor(hub, "noor")
     hub.add_member(M(hub, "rana"), {"id": "sweeper", "kind": "agent", "name": "Sweeper", "sponsor": "noor",
                                     "roles": ["workshop-assistant"]})
     hub.approve_roles(M(hub, "amara"), "sweeper")

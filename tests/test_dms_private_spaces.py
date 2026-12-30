@@ -27,7 +27,7 @@ def org(hub):
     """The test organization with document control: Rana and Amara are document controllers, Sam a document author who does the
     billing, Liam and Noor only read documents (as everyone does)."""
     dms_org(hub)
-    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing"])
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing", "agent-sponsor"])
     return hub
 
 

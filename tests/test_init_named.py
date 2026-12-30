@@ -25,12 +25,12 @@ def test_it_holds_setup_and_its_first_owner_and_nothing_else(run, tmp_path):
     assert (hub.organization["name"], hub.organization["timezone"], hub.organization["id"]) == \
         ("Northside Station", "America/Halifax", "northside-station")
     (owner,) = hub.members()
-    assert owner["id"] == "olivia-owner" and owner["roles"] == [] and hub.roles() == []
+    assert owner["id"] == "olivia-owner" and owner["roles"] == ["agent-sponsor"] == [r["id"] for r in hub.roles()]
     assert hub.is_policy_owner(owner) and hub.is_organization_owner(owner) and hub.can(owner, "member_admin", "organization:main")
     assert hub.installed_modules() == ["spaces"] and hub.workflows() == []   # what the base organization itself needs
     made = Counter(r["type"] for r in hub.db.records.find({}))
     assert {t: n for t, n in made.items() if t in hub.space_types()} == {} and made["Setup"] == 1 and made["Person"] == 1
-    assert not set(made) - {"Setup", "Person"} - hub.definition_types().keys() - hub.types_ruled_by_setup().keys()
+    assert not set(made) - {"Setup", "Person"} - hub.definition_types().keys() - hub.types_ruled_by_setup().keys() - {"UserGroup"}
     assert hub.track.verify()["ok"]
 
 

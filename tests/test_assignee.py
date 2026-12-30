@@ -68,7 +68,7 @@ def given(hub, r) -> list[tuple]:
 
 def who_only_reads(hub) -> dict:
     """Amara, no technician any more: a director reads the errands and writes none."""
-    hub.set_roles(M(hub, "rana"), "amara", ["workshop-director"])
+    hub.set_roles(M(hub, "rana"), "amara", ["workshop-director", "agent-sponsor"])
     assert hub.may_read(M(hub, "amara"), "Errand") and not hub.may_write(M(hub, "amara"), "Errand")
     return M(hub, "amara")
 

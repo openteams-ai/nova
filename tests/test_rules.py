@@ -13,7 +13,7 @@ from bson import json_util
 import defs
 
 import station
-from conftest import M, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, dms_org, visit_run, a_document_space, remove_module
+from conftest import M, may_sponsor, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, dms_org, visit_run, a_document_space, remove_module
 from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -3273,6 +3273,7 @@ def test_when_someone_leaves_their_work_and_their_agents_approvals_are_not_stran
     moved = hub.engine.item(hold)
     assert moved["assignee"] != "amara"
     assert hub.engine.eligibility(M(hub, "rana"), moved)[0] or moved["role"]
+    may_sponsor(hub, "liam")
     hub.set_sponsor(M(hub, "rana"), "service-admin-agent", "liam")
     assert hub.engine.item(hold)["assignee"] == "liam"
     assert hub.engine.eligibility(M(hub, "liam"), hub.engine.item(hold))[0]
@@ -3308,6 +3309,7 @@ def test_an_organization_takes_on_and_replaces_people_without_code(hub):
     assert "workshop-director" in hub.member("dr-chen")["roles"] and hub.is_policy_owner(hub.member("dr-chen"))
     agent = next(m["id"] for m in hub.members("agent") if m["sponsor"] == "amara")
     hub.set_status(rana, "amara", "disabled", "left the organization", stop="all")
+    may_sponsor(hub, "dr-chen")
     hub.set_sponsor(rana, agent, "dr-chen")
     assert hub.set_status(rana, agent, "active")["status"] == "active"
 
@@ -3653,7 +3655,7 @@ def test_the_organization_keeps_two_policy_owners_or_the_owner_alone(hub):
     with pytest.raises(Invalid):
         hub.set_status(rana, "amara", "disabled", "leaving", stop="all")
     with pytest.raises(Invalid):
-        hub.set_roles(rana, "amara", ["workshop-technician"])
+        hub.set_roles(rana, "amara", ["workshop-technician", "agent-sponsor"])
     assert hub.policy_owner_count() == 2
     with pytest.raises(Denied):
         hub.recover_policy_owner("liam", "nobody missing")  # two owners: the ordinary way applies
@@ -3735,7 +3737,7 @@ def test_the_organization_always_keeps_someone_who_manages_members(hub):
     assert not ev["data"].get("handed_over")  # the pack has her sponsor nothing: the feeds stay with who reaches them
     assert "Jo" in hub.member_admin_warning()
     # taking the role from the last one who manages members is refused, whoever asks
-    hub.set_roles(amara, "jo", ["workshop-front-desk"])  # asked by a policy owner: it waits
+    hub.set_roles(amara, "jo", ["workshop-front-desk", "agent-sponsor"])  # asked by a policy owner: it waits
     assert "workshop-manager" in M(hub, "jo")["roles"]
     with pytest.raises(Invalid, match="nobody who manages members"):
         hub.approve_roles(deputy, "jo")
@@ -3751,6 +3753,7 @@ def test_switching_off_a_sponsor_asks_what_becomes_of_their_agents(hub):
     someone chose that, and the track says which."""
     _a_third_policy_owner(hub)
     rana, amara = M(hub, "rana"), M(hub, "amara")
+    may_sponsor(hub, "liam")
     token = hub.issue_token(amara, "scribe-agent", "dictation")
     deps = {d["id"]: d for d in hub.dependents("amara")}
     assert set(deps) == {"scribe-agent", "service-admin-agent", "meter-feed"} and deps["scribe-agent"]["credentials"] == 1
@@ -3837,6 +3840,7 @@ def test_nobody_makes_themselves_the_sponsor_of_an_agent_that_reaches_what_they_
     assert M(hub, "scribe-agent")["sponsor"] != "rana"
     with pytest.raises(Denied):
         hub.issue_token(rana, "scribe-agent", "puppet")
+    may_sponsor(hub, "liam")
     hub.set_sponsor(rana, "scribe-agent", "liam")  # naming someone else is still the member admin's to do
     assert M(hub, "scribe-agent")["sponsor"] == "liam"
 
@@ -6831,7 +6835,7 @@ def test_a_member_admin_gives_nobody_more_than_they_reach_on_their_own(hub):
     """The workshop manager reads no service information: giving anyone (a person too) a service role, or one that
     may break the glass, waits for a second policy owner; so does a setup code for a technician's account."""
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    hub.set_roles(rana, "jo", ["workshop-front-desk", "workshop-technician"])
+    hub.set_roles(rana, "jo", ["workshop-front-desk", "workshop-technician", "agent-sponsor"])
     assert "workshop-technician" not in M(hub, "jo")["roles"] and "workshop-technician" in hub.role_request("jo")["roles"]
     hub.add_member(rana, {"id": "locum", "name": "Dr. Locum", "roles": ["workshop-technician"]})
     assert M(hub, "locum")["roles"] == [] and hub.role_request("locum")
@@ -6873,7 +6877,7 @@ def test_a_sponsor_who_loses_roles_loses_the_tokens_of_what_they_no_longer_reach
     rana, jo = M(hub, "rana"), M(hub, "jo")
     tok = hub.issue_token(jo, "portal")
     assert hub.authenticate(tok)["id"] == "portal"
-    hub.set_roles(rana, "jo", ["workshop-billing"])  # she moves to billing: the portal writes what she no longer reaches
+    hub.set_roles(rana, "jo", ["workshop-billing", "agent-sponsor"])  # she moves to billing: the portal writes what she no longer reaches
     assert hub.authenticate(tok) is None
     assert hub.db.events.find_one({"action": "credential.revoked", "subject": "member:portal"})
 
@@ -7271,7 +7275,7 @@ def test_a_change_waiting_for_a_second_policy_owner_tells_those_who_may_approve_
     _a_third_policy_owner(hub)
     rana = M(hub, "rana")
     before = {m: len(_notices_for(hub, m)) for m in ("rana", "amara", "deputy", "jo")}
-    hub.set_roles(rana, "jo", ["workshop-front-desk", "workshop-technician"])
+    hub.set_roles(rana, "jo", ["workshop-front-desk", "workshop-technician", "agent-sponsor"])
     after = {m: len(_notices_for(hub, m)) for m in before}
     assert after["amara"] == before["amara"] + 1 and after["deputy"] == before["deputy"] + 1
     assert after["rana"] == before["rana"] and after["jo"] == before["jo"]  # never the one who asked, nor the subject
@@ -7294,7 +7298,7 @@ def _open_waiting_notices(hub, mid):
 def test_an_approval_notice_is_closed_for_every_approver_when_it_is_decided_or_replaced(hub):
     _a_third_policy_owner(hub)
     rana = M(hub, "rana")
-    hub.set_roles(rana, "jo", ["workshop-front-desk", "workshop-technician"])
+    hub.set_roles(rana, "jo", ["workshop-front-desk", "workshop-technician", "agent-sponsor"])
     assert len(_open_waiting_notices(hub, "amara")) == len(_open_waiting_notices(hub, "deputy")) == 1
     hub.approve_roles(M(hub, "deputy"), "jo")  # approved by one approver: the other's notice is answered too
     assert _open_waiting_notices(hub, "amara") == [] and _open_waiting_notices(hub, "deputy") == []
@@ -7389,7 +7393,8 @@ def test_the_member_command_issues_a_setup_code_moves_a_sponsor_and_revokes_a_cr
     assert hub.has_passphrase(who)
     agent = hub.member("scribe-agent")
     assert agent["sponsor"] == "amara"
-    other = "noor"   # reaches as far as the agent does; rana, who runs the command, may not name themselves
+    other = "noor"   # reaches as far as the agent does, as rana, who runs the command, does not
+    may_sponsor(hub, other)
     cli.main(["member", "sponsor", "scribe-agent", other, "--as", "rana"])
     assert hub.member("scribe-agent")["sponsor"] == other
     token = hub.issue_token(M(hub, other), "scribe-agent", "cli")

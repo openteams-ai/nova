@@ -1,6 +1,6 @@
 """Agent sponsors, the one group Nova makes itself (#773, ``nova/groups.py``): who answers for an agent or a service is somebody in it, and
-nobody else, by themselves or named by somebody; how they leave it; and an organization from before it. The boatyard: Una is its owner,
-Finn is the other policy owner and in the group, Mel and Bo are not. Sarah and David are added here."""
+nobody else, by themselves or named by somebody; how they leave it; and an organization from before it. The boatyard: Una and Finn are its
+owners and in the group, Mel and Bo are not. Sarah and David are added here."""
 
 import json
 
@@ -164,7 +164,7 @@ def _overlay(tmp_path, monkeypatch, groups):
     def edit(doc):
         doc["members"] += [{"id": "sarah", "name": "Sarah Martin", "groups": groups},
                            {"id": "helper", "kind": "agent", "name": "Helper", "sponsor": "sarah", "groups": [], "profile": {"model": "standin"}}]
-    return a_yard(tmp_path, monkeypatch, edit)[0]
+    return a_yard(tmp_path, monkeypatch, edit, types=())[0]
 
 
 def test_an_overlay_names_a_sponsor_who_is_in_the_group_and_its_owner_is(tmp_path, monkeypatch):
@@ -191,12 +191,12 @@ def test_an_organization_from_before_gets_the_group_with_whoever_sponsors_now_an
                              "agents_only": 0, "made_by": "una"})
         hub.authz.write([(f"group:{SPONSORS}", "member", f"member:{m}") for m in ("bo", "yard-agent")])
     hub = Hub(None, database=hub.db)
-    assert holders(hub) == {"una", "sarah"} | ({"bo"} if own else set())   # not David: what he sponsored is off
+    assert holders(hub) == {"una", "finn", "sarah"} | ({"bo"} if own else set())   # Una and Finn own it; not David: what they sponsored is off
     assert hub.role(SPONSORS)["name"] == "Agent sponsors" and hub.role_people_only(SPONSORS)
     assert hub.read_record(M(hub, "una"), f"UserGroup/{SPONSORS}")["name"] == "Agent sponsors"
     assert {m["id"]: (m["sponsor"], m["status"]) for m in hub.members() if m["kind"] != "person"} == was
     assert hub.authenticate(hub.issue_token(M(hub, "sarah"), "helper", "its key"))
-    put(hub, "finn"), hub.set_sponsor(M(hub, "una"), "helper", "finn"), put(hub, "sarah", on=False)
+    hub.set_sponsor(M(hub, "una"), "helper", "finn"), put(hub, "sarah", on=False)
     events = hub.db.events.count({"action": {"$in": ["group.made", "member.roles_changed"]}})
     again = Hub(None, database=hub.db)   # the second time changes nothing: nobody taken out since is put back
     assert again.keep_sponsors_group() == [] and "sarah" not in holders(again)

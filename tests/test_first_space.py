@@ -25,7 +25,7 @@ from test_page_tree import NOTICE
 from test_tapas_auth import ALICE, Viewer, tapas_env  # noqa: F401 - tapas_env is a fixture
 
 INSTALLER = {"id": "test", "kind": "installer"}
-EVERY_GROUP = ["director", "document-author", "document-controller", station.LEAD, station.MANAGER, station.MEMBER]
+EVERY_GROUP = ["agent-sponsor", "director", "document-author", "document-controller", station.LEAD, station.MANAGER, station.MEMBER]
 SUMMARY = "What an organization keeps its work in"
 NEW = '<a class="btn primary" href="/records/Space/new" data-modal>New space</a>'
 WHO = "<p>Only the Document controller group may make a space."

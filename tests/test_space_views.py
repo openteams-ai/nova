@@ -190,7 +190,7 @@ def test_two_people_changing_one_at_once_lose_nothing(spaces):  # noqa: F811
 
 def test_who_makes_none_for_the_organization_is_asked_for_a_space(spaces):  # noqa: F811
     h, manual, hidden = spaces
-    h.set_roles(M(h, "rana"), "sam", ["document-controller"])
+    h.set_roles(M(h, "rana"), "sam", ["document-controller", "agent-sponsor"])
     app, words = App(h, dev=True), "views for the whole organization: the Create list of the type View says who. You may make one in a space you may edit."
     offered = lambda text: re.findall(r'<option value="([^"]+)">', text.split('id="view-where"')[1].split("</form>")[0])  # noqa: E731
     assert 'href="/define/views/new"' in page(app, "/define/views", "sam") and "/define/views/from-file" not in page(app, "/define/views", "sam")
@@ -373,7 +373,7 @@ def test_a_changed_one_takes_the_place_of_its_own_only(spaces):  # noqa: F811
 
 def test_the_id_of_one_is_of_its_space_alone(spaces):  # noqa: F811
     h, manual, hidden = spaces
-    h.set_roles(M(h, "rana"), "sam", ["document-controller"])
+    h.set_roles(M(h, "rana"), "sam", ["document-controller", "agent-sponsor"])
     said = []
     for who, vid, space in (("rana", tabs(hidden)[0], manual), ("sam", tabs(hidden)[0], manual), ("sam", "base-space-list-none", manual)):   # sam may not open it
         with pytest.raises(Invalid) as no:
@@ -388,7 +388,7 @@ def test_the_id_of_one_is_of_its_space_alone(spaces):  # noqa: F811
 def test_a_refused_save_of_a_new_one_opens_the_editor_again_for_the_same_space(spaces):  # noqa: F811
     """Sam makes views in a space and none for the whole organization: what is wrong is said over what was written, in both editors."""
     h, manual, _ = spaces
-    h.set_roles(M(h, "rana"), "sam", ["document-controller"])
+    h.set_roles(M(h, "rana"), "sam", ["document-controller", "agent-sponsor"])
     app, space = App(h, dev=True), f'name="space" value="{manual}"'
     bad = json.dumps({"id": "more", "title": "More", "widget": [{**TABLE, "columns": ["nothing"]}]})
     for path in ("/define/views/design", "/define/views/propose"):

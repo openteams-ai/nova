@@ -103,7 +103,7 @@ def test_a_document_in_a_package_someone_else_has_is_listed_on_its_own(dms):
 # ------------------------------------------------------------------------------------------------- who is told, and when it is due
 @pytest.fixture
 def office(dms):
-    dms.set_roles(M(dms, "rana"), "sam", ["document-author"])
+    dms.set_roles(M(dms, "rana"), "sam", ["document-author", "agent-sponsor"])
     return dms
 
 

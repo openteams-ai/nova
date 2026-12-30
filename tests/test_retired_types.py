@@ -66,7 +66,7 @@ def kept(hub, frozen_clock):
     tree_org(hub)
     alone = [{k: v for k, v in x.items() if k not in ("covers", "package")} for x in KINDS]   # (what one holds is of a type that names it)
     in_force(hub, *alone, *(x for x in KINDS if x not in alone))
-    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing"])
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing", "agent-sponsor"])
     hub.approve_roles(M(hub, "amara"), "sam")
     rana, yard = M(hub, "rana"), space(hub, "The yard")
     made = {"yard": ref(yard)}

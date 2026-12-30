@@ -31,7 +31,7 @@ def places(hub, frozen_clock):
     """``(hub, {kind of place: its ref})``: each with a document that everybody reads in it. Jo reads documents and no quote; Rana reads both."""
     tree_org(hub)
     in_force(hub, QUOTE)
-    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing"])
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing", "agent-sponsor"])
     hub.approve_roles(M(hub, "amara"), "sam")   # whoever reaches further than they did waits for a second policy owner
     top = space(hub, "The yard")
     inside = folder(hub, "sam", "Plans of the yard", top)
@@ -153,7 +153,7 @@ def test_a_message_to_a_record_does_not_name_it_to_who_may_not_open_it(places, s
     hub.db.outbox.insert({"_id": n, "id": n, "at": "2026-01-05T09:00:00Z", "channel": "fax", "recipient": kept, "subject": f"About {WORDS}", "body": "It is 40 dollars",
                           "run_id": None, "sent_by": "sam", "status": "failed", "classes": [hub.message_class, "workshop-billing"], "claimed_by": None,
                           "claimed_at": None, "done_at": None, "done_by": None, "note": f"No answer about {WORDS}", "escalated": 0, "purpose": None, "address": None, "files": []})
-    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing", "workshop-front-desk"])
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing", "workshop-front-desk", "agent-sponsor"])
     hub.approve_roles(M(hub, "amara"), "sam")
     pages = {who: call(server, "GET", "/outbox", token(hub, who)) for who in ("jo", "sam")}
     assert [p[0] for p in pages.values()] == [200, 200]

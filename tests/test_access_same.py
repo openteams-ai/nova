@@ -20,7 +20,7 @@ def world(hub) -> tuple[dict, dict]:
     levels and a view of its own; and, of every other type, its first record. ``(records by name, what is made in each place)``."""
     dms_org(hub)
     rana = M(hub, "rana")
-    hub.set_roles(rana, "sam", ["document-author", "workshop-billing"])
+    hub.set_roles(rana, "sam", ["document-author", "workshop-billing", "agent-sponsor"])
     first: dict[str, str] = {}
     # but what says who may do what: that is open to policy owners and to who manages members, which nobody could ask before (test_permission_pages.py)
     for event in hub.db.events.find({"action": "record.created"}, sort=[("seq", 1)], fields=["subject"]):

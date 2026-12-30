@@ -1016,7 +1016,7 @@ def dms_org(h):
 def tree_org(h):
     """``dms_org`` with sam, an author who is no controller (the document tree tests: sam builds, the controllers release)."""
     dms_org(h)
-    h.set_roles(M(h, "rana"), "sam", ["document-author"])
+    h.set_roles(M(h, "rana"), "sam", ["document-author", "agent-sponsor"])
 
 
 def _workshop(h):
@@ -1116,6 +1116,11 @@ def at_a_page(monkeypatch):
     """Each person a test calls the hub as does it from a page of Nova's, signed in there, as whoever limits a record has to (``acting.is_at_a_page``):
     for a file whose tests set limits by ``Hub.set_limit``. What goes through the web, a tool or a workflow is still told apart there."""
     monkeypatch.setattr(acting._HERE, "ids", _Whoever(), raising=False)
+
+
+def may_sponsor(hub, *mids) -> None:
+    """Put these people in Agent sponsors, the group whoever answers for an agent or a service is in (``nova/groups.py``)."""
+    hub.authz.write([("group:agent-sponsor", "member", f"member:{m}") for m in mids])
 
 
 def private(hub, space, people=(), groups=()):

@@ -23,6 +23,7 @@ from nova import pack as packmod
 from nova import permission_lines, schema, setup_space, specifications
 from nova.authz import AUTHZ_MODEL_DSL, IMPLIED, LocalAuthorizer, model_json, newer
 from nova.drawings import DRAWING_SCHEME
+from nova.groups import SPONSORS
 from nova.hub import Denied, Hub, Invalid
 from test_core_is_neutral import NEUTRAL
 
@@ -533,7 +534,7 @@ def table(hub) -> dict:
                    and rt.data_class not in {*LATER, "spaces", "views", setup_space.SCHEME, permission_lines.SCHEME})
     flows = sorted(w["workflow"].id for w in hub.workflows())
     for m in sorted(hub.members(), key=lambda x: x["id"]):
-        row = {"roles": sorted(m["roles"]), "status": m["status"], "kind": m["kind"]}
+        row = {"roles": sorted({*m["roles"]} - {SPONSORS}), "status": m["status"], "kind": m["kind"]}   # (Nova's own group came later, and gives no access)
         row["read"] = [t for t in types if hub.may_read(m, t)]
         row["write"] = [t for t in types if hub.may_write(m, t)]
         row["create"] = [t for t in types if hub.may_create(m, t)]

@@ -32,7 +32,7 @@ def may_limit(h, tid: str, *groups: str) -> None:
 
 def _build(h) -> dict:
     build_dms(h)
-    h.set_roles(M(h, "rana"), "sam", [AUTHORS])
+    h.set_roles(M(h, "rana"), "sam", [AUTHORS, "agent-sponsor"])
     in_force(h, SLIP, {**LEAF, "field": [{**LEAF["field"][0], "target": ["Leaf"]}]}, BRACT, LEAF)
     may_limit(h, "Document", AUTHORS, "document-controller")
     at = {"space": ref(space(h, "The yard"))}
@@ -88,7 +88,7 @@ def leaf(h, name: str, owner: str, up: str | None = None) -> str:
 
 
 def groups(h, who: str, *ids: str) -> None:
-    h.set_roles(M(h, "rana"), who, list(ids))
+    h.set_roles(M(h, "rana"), who, [*ids, *({"agent-sponsor"} & {*h.roles_of(who)})])   # (who sponsors an agent there stays in that group)
     if h.role_request(who):   # whoever reaches further than they did waits for a second policy owner
         h.approve_roles(M(h, "amara"), who)
 
