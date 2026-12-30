@@ -2235,6 +2235,8 @@ class RecordPages:
             return self._tree_page(req, rt, navdata)
         if outline is not None:
             return self._outline_page(req, rt, outline)
+        if not (recs or q or lst.active or linked or place or req["query"].get("as") == "list") and (first := hub.spaces_first(me, rtype)):
+            return self.layout(req, rt.plural, f'<div class="tree-empty">{empty_tree(self, me, first)}</div>', crumbs=[("/records", "Records"), (None, rt.plural)])
         # Nova writes the records of these: one is made in its definition's editor, or on the Team's form
         novas = rtype in hub.definition_types() or hub.found_in_setup(f"{rtype}/") and rtype in hub.types_of_who_works_here()
         may_create = not novas and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of

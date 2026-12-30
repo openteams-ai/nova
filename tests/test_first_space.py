@@ -150,8 +150,9 @@ def test_whoever_may_make_a_space_sees_the_button_and_what_one_is_for_in_the_con
         assert "<p>No spaces yet.</p>" in said and SUMMARY in said and NEW in said, path
         assert "Only the" not in said and "Pick something" not in said and "New document folder" not in said, path
     org.create_record(org.member("cara"), "Space", {**org.space_defaults("Space"), "name": "Field manual"})
-    said = content(page(org, "cara"))   # with one in it the page is as it was
-    assert "Pick something in the tree." in said and NEW not in said and SUMMARY not in said
+    for path, there in (("/records/Space", "Field manual"), ("/records/DocumentFolder", "No document folders yet.")):   # with one, the page is what there is
+        main = page(org, "cara", path).split("<main", 1)[1]
+        assert there in main and "tree-empty" not in main and SUMMARY not in main, path
 
 
 def test_whoever_may_not_make_one_is_told_the_group_that_may_and_the_people_who_can_put_them_in_it(org):
@@ -204,7 +205,7 @@ def test_spaces_that_are_private_to_others_read_exactly_as_none(org):
     space = private(org, org.create_record(cara, "Space", {**org.space_defaults("Space"), "name": "Salvage plans"}), ["cara"])
     owner = {"reference": f"Space/{space['id']}"}
     org.create_record(cara, "DocumentFolder", {"title": "Wrecks", "owned_by": owner})
-    assert "Salvage plans" in page(org, "cara") and "Pick something in the tree." in page(org, "cara")
+    assert "Salvage plans" in page(org, "cara").split("<main", 1)[1] and "Wrecks" in page(org, "cara", "/records/DocumentFolder")
     for (who, p), was in before.items():
         assert drawn(who, p) == was, (who, p)
     assert "<p>No spaces yet.</p>" in content(page(org, "noor"))

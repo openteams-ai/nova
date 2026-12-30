@@ -331,6 +331,13 @@ class PanelMixin:
         return (sorted((r for ref, r in recs.items() if ref in refs), key=lambda r: natural_key(self.title(r))), len(rows) > len(refs),
                 {ref: recs[ref] for ref in named if ref in recs})
 
+    def spaces_first(self, member: dict, rtype: str) -> list[str]:
+        """The types of space that come before the first record of ``rtype``: those that hold the tree it is in, while the member has no space of
+        any type to put one in. As the left panel lists them, so that spaces private to others read as none."""
+        host = self._tree_host(member, rtype, None)
+        types = [t for t in self._navigator_spaces(*host) if self.may_read(member, t)] if host and hasattr(self.records, "reindex") else []
+        return types if types and not self._panel_spaces(member, ())[0] else []
+
     def _panel_pins(self, member: dict, pins: list[str], spaces: dict[str, Node], homes: dict[str, dict], views: dict[str, list]) -> list[Node]:
         """The lines of these pins, in their order, without those of what the member may not open: of a space its own, one of ``spaces``; of a view
         one that leads to it, where it is among ``views``, by the space, and the space among ``homes``, or one of the whole organization's."""
