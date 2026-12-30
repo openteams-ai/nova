@@ -97,6 +97,8 @@ def check_ids(c: packmod.Pack, pack_dir: Path, workflows: dict, blocks: dict) ->
         bad = [i for i in ids if not i.startswith(prefix)]
         if bad:
             raise ValueError(f"connector {cid}: {what} ids start with {prefix!r}: {', '.join(bad)}")
+    if bad := [i for i in c.action_sources if not i.startswith(cid + ".")]:
+        raise ValueError(f"connector {cid}: action ids start with {cid + '.'!r}: {', '.join(bad)}")
     squashed = cid.replace("-", "")
     bad = [t for t in c.type_sources if not re.sub(r"[^a-z0-9]", "", t.lower()).startswith(squashed)]
     if bad:

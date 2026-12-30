@@ -4728,7 +4728,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def _action_catalog(self) -> list[dict]:
         """Every action a step may name, for the editor: ``{id, title, source, params, open}``. ``source`` says where it comes
-        from (``core``, ``module``: a module's, a connector's or an overlay's, ``own``: one written in the web); ``params``
+        from (``core``, ``module``: a module's, a connector's or an overlay's, ``own``: one of the organization's own); ``params``
         are the declared parameters (field specs), ``None`` when it declares none (the editor keeps its JSON box);
         ``open``: it keeps any name it is given."""
         from ..engine import CORE_ACTION_OPEN, CORE_ACTION_WORDS
@@ -4736,12 +4736,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         out = []
         own = self.hub.own_action_keys()
         for aid in sorted(self._actions()):
-            if aid in own:  # written in the web: its title and declared parameters are its own
+            if aid in own:  # a record: its title and declared parameters are its own
                 try:
-                    a = self.hub.action(aid[len(actionsmod.PREFIX):])[0]
+                    a = self.hub.action(actionsmod.id_of(aid))[0]
                 except NotFound:
                     continue
-                out.append({"id": aid, "title": a.title, "source": "own", "open": False,
+                out.append({"id": aid, "title": a.title, "source": "own" if aid.startswith(actionsmod.PREFIX) else "module", "open": False,
                             "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in a.params] or None})
                 continue
             specs, is_open = pack.action_param_specs(aid) if pack else (None, False)

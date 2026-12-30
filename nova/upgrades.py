@@ -25,7 +25,7 @@ import hashlib
 import threading
 from graphlib import TopologicalSorter
 
-from . import ids, remarks, specifications
+from . import actions, ids, remarks, specifications
 from .authz import LocalAuthorizer
 from .definition_records import type_of
 from . import workflows as wfmod
@@ -292,6 +292,8 @@ class UpgradesMixin:
             try:
                 if kind == "workflow":
                     out[f"{kind} {did}"] = self.agent_impact_of(self._workflow_in_force(did), self._parsed_workflow(src))
+                elif kind == "action":
+                    out[f"{kind} {did}"] = self.action_impact_of(self.action(did)[0] if self._active_row(kind, did) else None, actions.parse(src))
                 elif kind != "block":
                     out[f"{kind} {did}"] = self.impact_of(kind, did, self._def_get(kind, did), self._def_parse(kind, src))
             except wfmod.DefinitionError as exc:   # it needs something else of the version: said when it is put into force

@@ -160,9 +160,9 @@ def _block() -> dict:
 
 
 def _action() -> dict:
-    """An own action (``nova/actions.py``): written in Nova's editor, kept as a definition of the ``action`` kind (not as a
-    file of a unit). ``actions.parse`` refuses a key in ``writes`` it does not know and ignores one at the top, so the top
-    is left open and ``writes`` is closed."""
+    """An action (``nova/actions.py``): written in Nova's editor, or brought by a module as a file (``actions/<name>.json``, whose Python is in
+    ``<name>.py`` beside it, so it has no ``code``). ``actions.parse`` refuses a key in ``writes`` it does not know and ignores one at the
+    top, so the top is left open and ``writes`` is closed."""
     names = _list({"type": "string"})
     spec = _table(SPEC_KEYS, {"name": {"type": "string"}, "label": {"type": "string"},
                               "type": {"enum": sorted(fields.TYPES)}, "required": {"type": "boolean"},
@@ -170,9 +170,9 @@ def _action() -> dict:
     writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}}, closed=True,
                     title="What the action may write")
     out = _table({"id", "title", "record", "summary", "params", "reads", "writes", "output", "code"},
-                 {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^{actions.ID.pattern}$"},
+                 {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},
                   "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec), "reads": names,
-                  "writes": writes, "output": _list(spec)}, closed=False, top=True, title="A Nova own action")
+                  "writes": writes, "output": _list(spec)}, closed=False, top=True, title="A Nova action")
     out["required"] = ["id", "title", "record"]
     return out
 
@@ -276,11 +276,11 @@ def schema_for(path: Path) -> str | None:
     if path.suffix != ".json":
         return None
     if path.stem in ("pack", "module", "connector", "base") and "extends" not in parts \
-            and path.parent.name not in ("types", "workflows", "skills", "blocks", "views", "prompts", "gates", "screens"):
+            and path.parent.name not in ("types", "workflows", "skills", "blocks", "actions", "views", "prompts", "gates", "screens"):
         return f"{path.stem}.json"
     if path.parent.parent.name == "extends" or (len(parts) > 2 and parts[-3] == "extends"):
         return "extension.json"
-    return {"types": "type.json", "workflows": "workflow.json", "skills": "skill.json", "blocks": "block.json",
+    return {"types": "type.json", "workflows": "workflow.json", "skills": "skill.json", "blocks": "block.json", "actions": "action.json",
             "views": "view.json", "prompts": "prompt.json", "gates": "gate.json", "screens": "screen.json", "base": "type.json"}.get(path.parent.name)
 
 

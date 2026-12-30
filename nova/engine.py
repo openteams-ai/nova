@@ -1651,10 +1651,10 @@ class Engine:
                 except Exception:  # noqa: BLE001 - reported when the step runs
                     pass
         action_pins = {}
-        for s in wf.steps:  # and the own actions' versions
-            if s.action and s.action.startswith(actionsmod.PREFIX) and s.action not in action_pins:
+        for s in wf.steps:  # and the versions of the actions that are records
+            if s.action not in action_pins and self._is_own(s):
                 try:
-                    action_pins[s.action] = hub.action(s.action[len(actionsmod.PREFIX):])[1]["version"]
+                    action_pins[s.action] = hub.action(actionsmod.id_of(s.action))[1]["version"]
                 except Exception:  # noqa: BLE001 - reported when the step runs
                     pass
         skills = {}
@@ -4202,15 +4202,14 @@ class Engine:
             return self._block_result(run, block, engine, engine.run(block, inputs, meta), step=step, actor=actor,
                                       cause=cause)
 
-    # ------------------------------------------------------------------ own actions
-    @staticmethod
-    def _is_own(step) -> bool:
-        return bool(step.action) and step.action.startswith(actionsmod.PREFIX)
+    # ------------------------------------------------------------------ actions that are records: the organization's own, and a module's
+    def _is_own(self, step) -> bool:
+        return self.hub.action_is_written(step.action)
 
     def _own_block(self, run: dict, step):
-        """The own action a step names, at the version pinned when the run started (as the track sealed it)."""
+        """The action a step names, at the version pinned when the run started (as the track sealed it)."""
         version = ((run["ctx"].get("run") or {}).get("actions") or {}).get(step.action)
-        a, row = self.hub.action(step.action[len(actionsmod.PREFIX):], version)
+        a, row = self.hub.action(actionsmod.id_of(step.action), version)
         return actionsmod.OwnBlock(a, row["version"])
 
     def _own_call(self, run: dict, step, params: dict) -> tuple:

@@ -29,8 +29,8 @@ MODULE_TYPE = "NovaModule"         # the type the records are of, under it
 WAITS, INSTALLED, OUT = "waiting", "installed", "not-installed"
 KEPT = ("status", "name", "about", "version", "waiting", "brings")
 KEYS = ("MODU", "NMOD", "MODL", *(f"MOD{n}" for n in range(2, 10)))   # what they are keyed by, which is said nowhere (``key_shown``): the first that nobody has
-# what a module brings, in the order it is said: a table of the module as read, and one of them in words
-BRINGS = (("type_sources", "record type"), ("workflow_sources", "workflow"), ("gate_sources", "gate"), ("actions", "action"), ("block_sources", "block"),
+# what a module brings, in the order it is said: a table of the module as read (its actions: those in its code, and those that are records), and one of them in words
+BRINGS = (("type_sources", "record type"), ("workflow_sources", "workflow"), ("gate_sources", "gate"), ("actions action_sources", "action"), ("block_sources", "block"),
           ("skills", "skill"), ("view_sources", "view"), ("screen_sources", "screen"))
 log = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ def standing(installed: bool, waits: bool) -> str:
 
 def brings(m) -> str:
     """What a module brings, counted, in words: ``6 record types, 2 workflows``."""
-    parts = [schema.counted(n, word) for table, word in BRINGS if (n := len(getattr(m, table, None) or ()))]
+    parts = [schema.counted(n, word) for tables, word in BRINGS if (n := sum(len(getattr(m, t, None) or ()) for t in tables.split()))]
     if n := len(getattr(m, "extensions", None) or ()):
         parts.append(f"additions to {schema.counted(n, 'other definition')}")
     return ", ".join(parts)

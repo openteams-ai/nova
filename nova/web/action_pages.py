@@ -1,5 +1,5 @@
-"""The own-action pages (docs/plans/actions-editor.md, Phase C2): the list, the create form that opens a skeleton, the code
-editor and the review page, under the admin area beside the block pages.
+"""The pages of the actions that are records, whoever brought them (docs/plans/actions-editor.md, Phase C2): the list, the create form that opens a
+skeleton, the code editor and the review page, under the admin area beside the block pages.
 
 The editor is CodeMirror (``nova/web/vendor``, loaded only by these two pages) over a plain textarea: without the script
 the textarea saves the same text. Autocomplete words and "Check" come from Nova (``/api/actions/words``, ``/api/actions/check``);
@@ -28,6 +28,7 @@ WRITE_WORDS = actionsmod.WRITE_WORDS  # the keys an action's code returns
 INPUT_KEYS = ("params", "record", "today", "now")  # what ``actions.sandbox_input`` gives the code
 RECORD_KEYS = ("ref", "type", "state", "fields")
 LINE = re.compile(r"\bline (\d+)\b")
+AID = r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?"   # an id in an address: the organization's own, or a module's
 
 
 def skeleton(title: str, rt, fields: list[str]) -> str:
@@ -105,9 +106,9 @@ class ActionPages:
         R("POST", r"/api/actions/check", self.api_action_check)
         R("GET", r"/actions/new", self.page_action_new)
         R("POST", r"/actions/propose", self.post_action_propose)
-        R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)", self.page_action)
-        R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/edit", self.page_action_edit)
-        R("POST", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/(?P<ver>\d+)/(?P<verb>approve|withdraw|rollback|send|drop)",
+        R("GET", rf"/actions/(?P<aid>{AID})", self.page_action)
+        R("GET", rf"/actions/(?P<aid>{AID})/edit", self.page_action_edit)
+        R("POST", rf"/actions/(?P<aid>{AID})/(?P<ver>\d+)/(?P<verb>approve|withdraw|rollback|send|drop)",
           self.post_action_verb)
 
     # ------------------------------------------------------------------------------------------ what a person may name
@@ -266,7 +267,7 @@ class ActionPages:
                 f'<form method="post" action="/actions/propose" class="card" id="ac-form">'
                 f'<input type="hidden" name="id" value="{e(aid)}"><input type="hidden" name="record" value="{e(v["record"])}">'
                 f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">{self._begun_field(begun)}'
-                f'<p>Works on <b>{e(rt.label if rt else v["record"])}</b> records. In a step: <code>own.{e(aid)}</code></p>'
+                f'<p>Works on <b>{e(rt.label if rt else v["record"])}</b> records. In a step: <code>{e(actionsmod.key_of(aid))}</code></p>'
                 f'{text("title", "Title")}{text("summary", "What it does")}'
                 f'{text("reads", "Fields it reads", "separated by commas; the code is given these")}'
                 f'{text("set", "Fields it may set", "separated by commas")}'

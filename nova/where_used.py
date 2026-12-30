@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from . import gates, schema, specifications
+from .actions import key_of
 
 Holds = Callable[[str, "str | None", "str | None"], bool]   # of a record's type, workflow and space
 
@@ -26,9 +27,9 @@ class Reach:
 class WhereUsedMixin:
     # ------------------------------------------------------------------ what names it
     def workflows_using(self, kind: str, did: str) -> list:
-        """The workflows in force with a step that uses a block, an own action or a skill, with a way out behind a gate, or about a record
+        """The workflows in force with a step that uses a block, an action or a skill, with a way out behind a gate, or about a record
         type."""
-        uses = {"block": lambda wf: any(s.block == did for s in wf.steps), "action": lambda wf: any(s.action == f"own.{did}" for s in wf.steps),
+        uses = {"block": lambda wf: any(s.block == did for s in wf.steps), "action": lambda wf: any(s.action == key_of(did) for s in wf.steps),
                 "skill": lambda wf: any(s.skill == did for s in wf.steps), "gate": lambda wf: did in gates.named_in(wf),
                 "type": lambda wf: wf.record == did}.get(kind)
         return [w["workflow"] for w in self.workflows() if uses(w["workflow"])] if uses else []

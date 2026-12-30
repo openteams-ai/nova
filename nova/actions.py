@@ -1,9 +1,10 @@
-"""Own actions: an action an organization writes in Nova, reviewed and approved like a Python block.
+"""Actions: Python that a workflow's step runs, whoever brought it: a module, a connector or the organization itself (#770).
 
-An own action is a JSON document (``kind`` "action" in ``Hub.KINDS``): an id, a title, the record type it works on, the
-parameters it takes, the fields it ``reads`` and what it may ``writes``, and Python code, ``def run(input) -> dict``, that
-runs in the sandbox (``nova/sandbox.py``). The code is given its parameters and the declared fields of the record as data
-and *returns* the writes it wants; it never writes anything itself. A workflow step names it as ``own.<id>``.
+One thing. An action is a definition (``kind`` "action" in ``Hub.KINDS``: what it is called, the type of record it works on, what it reads,
+what it may write, what it gives back) and its Python text, ``def run(input) -> dict``. A module brings it as two files, ``actions/<name>.json``
+and ``actions/<name>.py``; the organization writes its own in Nova. Once installed both are records of one kind, read, proposed, approved, kept
+over an upgrade and set back the same way, in one list that says who brought each. A step names a module's by its id (``tasks.tell-overdue``)
+and the organization's own as ``own.<id>`` (:func:`key_of`). A run keeps the version it started with.
 
     {"id": "flag-overdue", "title": "Flag an overdue story", "record": "Story",
      "params": [{"name": "by", "type": "member", "required": true}],
@@ -12,10 +13,17 @@ and *returns* the writes it wants; it never writes anything itself. A workflow s
      "output": [{"name": "flagged", "type": "boolean"}],
      "code": "def run(input):\\n    return {\\"set\\": {}, \\"comment\\": None}\\n"}
 
-Only a person proposes one and a different policy owner approves it (``Hub.propose_action``, ``approve_action``); what the
-approver signs names the version, the code's hash and the writes it declares. This module holds what is checked when it
-is proposed (``check_definition``). Running one is in the engine (``run_sandboxed`` and ``check_writes`` here are the
-one seam it goes through, so another runner can stand behind it).
+Apart from Nova. The code runs in a process of its own (``nova/sandbox.py``: limits on time and memory), and is given its parameters and the
+declared fields of the step's record as data. It has no way to the database: it says what it wants, and Nova checks that and does it, in the
+transaction of the step, all of it or none, through the same writing, history and events as anything else.
+
+No power of its own. What it reads and writes is what its definition names, which is what its approver signed, and a value goes only where
+the people who read it may read (``class_flows``, ``Engine._own_writes_kept``). It never moves a record, signs, approves or decides.
+
+Only a person proposes one and a different policy owner approves it (``Hub.propose_action``, ``approve_action``); what the approver signs
+names the version, the code's hash and the writes it declares. A module's comes with the approval of the module. This module holds what is
+checked when one is proposed (``check_definition``); running one is in the engine (``run_sandboxed`` and ``check_writes`` here are the one seam
+it goes through, so another runner, sealed further, can stand behind it with no change to an action).
 """
 
 from __future__ import annotations
@@ -32,6 +40,7 @@ from .sandbox import check_code
 from .workflows import DefinitionError
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
+BROUGHT = re.compile(r"[a-z][a-z0-9-]*\.[a-z][a-z0-9-]{0,47}")   # the id of one a module or a connector brings: ``<module>.<name>``
 PREFIX = "own."
 WRITE_KEYS = ("set", "create", "comment")  # what ``writes`` may say
 MAX_CREATES = 20
@@ -39,6 +48,16 @@ MAX_COMMENT = 4000
 # how long an action's text and its code may be: checking costs grow with them, and any member may ask for a check
 MAX_SOURCE = 256 * 1024
 MAX_CODE = 64 * 1024
+
+
+def key_of(aid: str) -> str:
+    """What a workflow step names the action by: a module's by its id, the organization's own by ``own.<id>``."""
+    return aid if "." in aid else PREFIX + aid
+
+
+def id_of(key: str) -> str:
+    """The id of the action a step names: :func:`key_of`, the other way round."""
+    return key.removeprefix(PREFIX)
 
 
 @dataclass
@@ -58,8 +77,8 @@ class Action:
 
     @property
     def key(self) -> str:
-        """What a workflow step names: ``own.<id>``."""
-        return PREFIX + self.id
+        """What a workflow step names (:func:`key_of`)."""
+        return key_of(self.id)
 
     @property
     def code_sha256(self) -> str:
@@ -105,7 +124,7 @@ def parse(source: str) -> Action:
         raise DefinitionError([f"The action is {exc}"]) from None
     problems: list[str] = []
     aid = str(doc.get("id", ""))
-    if not ID.fullmatch(aid):
+    if not (ID.fullmatch(aid) or BROUGHT.fullmatch(aid)) or aid.startswith(PREFIX):
         problems.append("id: give the action an id of lower-case letters, digits and dashes, up to 48 long "
                         "(a workflow step names it own.<id>)")
     if not doc.get("title"):
@@ -275,12 +294,15 @@ def undeclared_access(a: Action) -> list[str]:
     return problems
 
 
-def check_definition(hub, source: str) -> Action:
+def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     """Parse an action and check it against this organization: its record type, the fields it reads and sets, the types
     it creates, a ``by`` parameter if it comments, and how data flows between access schemes. Raises DefinitionError
-    with every problem."""
+    with every problem. ``brought``: a module (or a connector) brings it now, so its id may be one that is not here yet."""
     a = parse(source)
     problems: list[str] = []
+    if "." in a.id and not brought and not hub.action_versions(a.id):
+        problems.append(f"id: an id with a dot in it is a module's, and no module brought {a.id}: give yours one of lower-case letters, "
+                        f"digits and dashes")
     rt = hub.record_type(a.record)
     if rt is None:
         raise DefinitionError([f"record: there is no record type {a.record!r}"])

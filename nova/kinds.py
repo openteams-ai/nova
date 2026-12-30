@@ -178,9 +178,9 @@ def answers(wf, *, block_of, skills: dict) -> dict[str, list[dict] | None]:
     return out
 
 
-def problems(wf, *, rt, skills: dict, block_of, params_of) -> list[str]:
+def problems(wf, *, rt, skills: dict, block_of, params_of, written=lambda name: str(name).startswith("own.")) -> list[str]:
     """What the steps of a workflow give their blocks and actions that is of the wrong kind for the input it goes to; or, for
-    a block or an own action, whose inputs the run checks, a value that may be empty for one it needs. A literal is judged
+    a block or an action that is a record (``written``), whose inputs the run checks, a value that may be empty for one it needs. A literal is judged
     here for a block, as the run judges it; an action's is, where its parameters are (``Pack._param_problems``).
 
     ``rt``: the type of the workflow's record; ``block_of(id)`` and ``params_of(action)``: the block, and the parameters the
@@ -200,7 +200,7 @@ def problems(wf, *, rt, skills: dict, block_of, params_of) -> list[str]:
             if known is None:
                 known = {"inputs": wf.inputs, "rt": rt, "answers": answers(wf, block_of=block_of, skills=skills)}
             why = problem(spec, value, given(value, **known), when=s.when,
-                          checked=bool(s.block) or str(s.action).startswith("own."))
+                          checked=bool(s.block) or written(s.action))
             why = why or (given_problem(spec, value) if s.block else None)
             if why:
                 out.append(f"step {s.id}: {f'the block {s.block!r}' if s.block else s.action}: {why}")

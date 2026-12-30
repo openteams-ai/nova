@@ -145,7 +145,7 @@ def say_new_names(pack: packmod.Pack, doc: dict | None = None) -> None:
                                          "portal", "calendar", "events", "left_out")}
     for k, v in renamed_settings(cfg, types, schemes).items():
         setattr(pack, k, v)
-    for attr in ("type_sources", "workflow_sources", "block_sources", "view_sources", "gate_sources", "screen_sources"):
+    for attr in ("type_sources", "workflow_sources", "block_sources", "action_sources", "view_sources", "gate_sources", "screen_sources"):
         setattr(pack, attr, {(types.get(k, k) if attr == "type_sources" else k): renamed_text(v, types, schemes)
                              for k, v in getattr(pack, attr).items()})
     pack.type_words = _keys(pack.type_words, types)

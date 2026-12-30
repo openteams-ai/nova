@@ -18,7 +18,7 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,47}$"
+      "pattern": "^(?!own\\.)([a-z][a-z0-9-]{0,47}|[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]{0,47})$"
     },
     "output": {
       "type": "array",
@@ -257,7 +257,7 @@
       "type": "string"
     }
   },
-  "title": "A Nova own action",
+  "title": "A Nova action",
   "required": [
     "id",
     "title",

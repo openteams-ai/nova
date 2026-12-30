@@ -27,7 +27,7 @@ ABOUT = {   # what each kind is for: over its list, in the search, and to whoeve
     "type": "What the organization keeps records of, such as a contract or a customer: its fields and its statuses",
     "workflow": "The steps a kind of work goes through, who takes each, and what Nova does by itself",
     "gate": "What has to hold before a record moves on, such as a field that is filled in",
-    "action": "Code of the organization's own that does one thing to a record when a workflow asks for it",
+    "action": "Code that does one thing to a record when a workflow asks for it: a module's, or the organization's own",
     "block": "Steps made once, to put into any workflow: a program, a question to an agent, a job on an engine",
     "skill": "What an agent reads before it does a kind of work: how it is done here",
     "view": "Boards, tables and numbers of what the organization keeps",
@@ -198,7 +198,7 @@ class SetupLists:
                 a = rows.get(rec["id"])
                 return says(a) if a is not None else '<span class="muted">Nova can no longer read its text</span>' if rec["id"] in rows else ""
             return cell
-        return Beside(columns=(("Name in a step", lambda rec: f'<code>{e(actions.PREFIX + rec["id"])}</code>'),
+        return Beside(columns=(("Name in a step", lambda rec: f'<code>{e(actions.key_of(rec["id"]))}</code>'),
                                ("Works on", of(lambda a: e(a.record))), ("Writes", of(lambda a: e(a.writes_in_words())))))
 
     def _beside_views(self, me) -> Beside:

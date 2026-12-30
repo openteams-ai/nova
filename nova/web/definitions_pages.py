@@ -118,10 +118,10 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         R("POST", r"/define/together", self.post_join)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
         R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
-        R("POST", r"/define/(?P<kinds>types|screens|skills|gates|workflows|blocks|actions)/(?P<did>[\w-]+)/"
+        R("POST", r"/define/(?P<kinds>types|screens|skills|gates|workflows|blocks|actions)/(?P<did>[\w.-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
-        R("POST", r"/define/default/(?P<what>[A-Za-z]+)/(?P<did>[\w-]+)", self.post_default)
+        R("POST", r"/define/default/(?P<what>[A-Za-z]+)/(?P<did>[\w.-]+)", self.post_default)
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
           self.post_not_used)
 

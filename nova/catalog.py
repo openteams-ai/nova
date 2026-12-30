@@ -31,6 +31,7 @@ from . import permission_lines, setup_flow, specifications
 from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access, who_changes
+from .actions import key_of
 from .drawings import DRAWING_TYPE
 from .pack import Pack, forked, parse_skill
 from .module_records import MODULE_TYPE
@@ -3031,7 +3032,7 @@ class CatalogMixin:
                     (kind == "type" and wf.record and any(s.block for s in wf.steps) and self.is_a(did, wf.record)) or
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "gate" and did in gates.named_in(wf)) or
-                    (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)))
+                    (kind == "action" and any(s.action == key_of(did) for s in wf.steps)))
             if not uses:
                 continue
             try:

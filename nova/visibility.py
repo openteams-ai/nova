@@ -42,6 +42,7 @@ import re
 from . import acting
 from . import schema
 from .actions import PREFIX as OWN
+from .actions import id_of
 from .notices import STEP as HIDDEN_STEP   # how a step is named to somebody it is kept from
 from .people import MEMBER_SCHEME
 from .permissions import EVERYWHERE
@@ -841,7 +842,7 @@ def own_action_classes(hub, run: dict, wf: Workflow | None, step: Step | None, v
     if not version:
         return None
     try:
-        a, _ = hub.action(step.action[len(OWN):], version)
+        a, _ = hub.action(id_of(step.action), version)
     except Exception:  # noqa: BLE001 - not there, or not as it was approved
         return None
     ref = str(run.get("record") or "")
@@ -880,7 +881,8 @@ def block_classes(hub, run: dict | None, step: Step | None) -> set[str] | None:
 
 
 def own_pins(run: dict | None) -> dict[str, int]:
-    """The version of each own action the run's workflow names (``own.<id>``), as pinned when the run started."""
+    """The version of each action that is a record (``nova/actions.py``) and that the run's workflow names, by that name, as pinned when the
+    run started."""
     return (((run or {}).get("ctx") or {}).get("run") or {}).get("actions") or {}
 
 
@@ -1256,7 +1258,7 @@ class Viewer:
             return None
         step = next((s for s in wf.steps if s.id == sid), None) if wf else None
         name = step.action if step else data.get("action") or data.get("block")
-        if not (str(name).startswith(OWN) if name or step else bool(own_pins(run))):
+        if not ((str(name).startswith(OWN) or name in own_pins(run)) if name or step else bool(own_pins(run))):
             return given
         version = data.get("action_version") or data.get("block_version")   # (a job's start names it as a block's)
         key = ((run or {}).get("id"), sid, name, version)

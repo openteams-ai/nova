@@ -1775,7 +1775,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return {}
         return {(kind, did): word(src) for kind, ids in (
             ("screen", p.screen_sources), ("type", p.type_sources), ("skill", p.skills), ("gate", p.gate_sources),
-            ("block", p.block_sources), ("workflow", p.workflow_sources), ("view", p.view_sources))
+            ("block", p.block_sources), ("action", p.action_sources), ("workflow", p.workflow_sources), ("view", p.view_sources))
             for did in ids if (src := cls._module_text_of(p, kind, did)) is not None}
 
     def _overlay_says(self, p: packmod.Pack, shipped: dict[tuple[str, str], str]) -> tuple[dict, dict]:
@@ -3742,7 +3742,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if kind == "skill":
             sk = m.skills.get(did)
             return sk.source if sk is not None else None
-        return {"type": m.type_sources, "block": m.block_sources, "workflow": m.workflow_sources,
+        return {"type": m.type_sources, "block": m.block_sources, "action": m.action_sources, "workflow": m.workflow_sources,
                 "view": m.view_sources, "gate": m.gate_sources, "screen": m.screen_sources, setup_flow.KIND: {}}[kind].get(did)   # (none ships Setup's)
 
     @staticmethod
@@ -3962,6 +3962,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             yield "gate", gid, src
         for bid, src in m.block_sources.items():
             yield "block", bid, src
+        for aid, src in m.action_sources.items():
+            yield "action", aid, src
         for wid, src in m.workflow_sources.items():
             yield "workflow", wid, self._with_others_additions("workflow", wid, src, m.id)
         for (kind, did), fragment in m.extensions.items():   # (its views, and what it adds to others', are records: nova/shipped.py)
@@ -4266,7 +4268,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
-            for kind in ("workflow", "gate", "block", "skill", "type", "screen"):
+            for kind in ("workflow", "gate", "block", "action", "skill", "type", "screen"):
                 table, col = self.KINDS[kind]
                 for did in owned[kind]:
                     if self.db[table].exists({col: did, "status": "active"}):
@@ -4441,7 +4443,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _install_definitions(self, installer: dict, p: packmod.Pack, module: str, root: int, *,
                              types: bool = True) -> None:
         """Version 1 of each definition, active, in dependency order: screens and types (unless ``types=False``: they are in
-        already), skills, gates, blocks, workflows. (Its views are records: ``keep_shipped``.)"""
+        already), skills, gates, blocks, actions, workflows. (Its views are records: ``keep_shipped``.)"""
         def put(kind, did, src, title, extra=None):
             self._install_put(installer, module, root, kind, did, src, title, extra)
 
@@ -4465,6 +4467,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             except wfmod.DefinitionError as exc:
                 raise problems_of("block", bid, exc) from None
             put("block", bid, src, b.title, {"runtime": b.runtime, "code_sha256": b.code_sha256})
+        for aid, src in p.action_sources.items():
+            try:
+                a = actionsmod.check_definition(self, src, brought=True)
+            except wfmod.DefinitionError as exc:
+                raise problems_of("action", aid, exc) from None
+            put("action", aid, src, a.title, {"code_sha256": a.code_sha256, "writes": a.declared_writes()})
         walked, read = [], {}  # the record types this part's workflows are about; the workflows
         for wid, src in p.workflow_sources.items():
             try:
@@ -13731,34 +13739,43 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return problems
 
     def own_action_keys(self) -> set[str]:
-        """The own actions in force, as a workflow step names them (``own.<id>``)."""
-        return {actionsmod.PREFIX + aid for aid in self.db.action_versions.distinct("action_id", {"status": "active"})}
+        """The actions in force that are records, whoever brought them, as a workflow step names them (``actions.key_of``)."""
+        return {actionsmod.key_of(aid) for aid in self.db.action_versions.distinct("action_id", {"status": "active"})}
+
+    def action_is_written(self, name: str | None) -> bool:
+        """Whether a step that names this action names one that is a record, in force or not any more, and not one in the code of the core or of a
+        part of the organization."""
+        from .engine import CORE_ACTIONS
+        return bool(name) and (name.startswith(actionsmod.PREFIX) or name not in CORE_ACTIONS and name not in (self.pack.actions if self.pack else {})
+                               and self.db.action_versions.exists({"action_id": name}))
 
     def own_action_params(self, key: str) -> list[dict] | None:
-        """The parameters the own action ``own.<id>`` declares (its version in force), or None when none is in force."""
+        """The parameters that the action a step names by ``key`` declares (its version in force), or None when none is in force."""
         try:
-            return self.action(key[len(actionsmod.PREFIX):])[0].params
+            return self.action(actionsmod.id_of(key))[0].params
         except NotFound:
             return None
 
     def _own_action_problems(self, wf: wfmod.Workflow) -> list[str]:
-        """A step that names an own action: the action is in force (``Pack.knows_action`` says it is not), it works on the
+        """A step that names an action that is a record: the action is in force (``Pack.knows_action`` says it is not), it works on the
         workflow's record type, the step is not run once per person or on cancel (not in this version), and what it gives
         the action does not carry a value out of its access scheme (``actions.param_flows``)."""
         problems = []
         cancel = list(getattr(wf, "on_cancel", None) or [])
         for s in [*wf.steps, *cancel]:
-            if not (s.action and s.action.startswith(actionsmod.PREFIX)):
+            if not self.action_is_written(s.action):
                 continue
             where = f"step {s.id}"
             if any(s is c for c in cancel):
-                problems.append(f"on_cancel {s.id}: an own action does not run when a run is cancelled")
+                problems.append(f"on_cancel {s.id}: {s.action} does not run when a run is cancelled")
             if getattr(s, "for_each", None):
-                problems.append(f"{where}: an own action does not run once per item (for_each) yet")
+                problems.append(f"{where}: {s.action} does not run once per item (for_each) yet")
             if getattr(s, "refuses", False):
-                problems.append(f"{where}: an own action runs after the answer is taken, so it cannot refuse it (refuses)")
+                problems.append(f"{where}: {s.action} runs after the answer is taken, so it cannot refuse it (refuses)")
+            if s.answers:   # a worker runs it, outside the transaction that says what is left (``states._save`` says so of ``own.<id>``)
+                problems.append(f"{where}: {s.action} runs after the answer is taken, so it cannot keep it (save): name an action in a module's code")
             try:
-                a = self.action(s.action[len(actionsmod.PREFIX):])[0]
+                a = self.action(actionsmod.id_of(s.action))[0]
             except NotFound:
                 continue  # said by the pack's check: there is no such action in force
             if wf.record and not self.is_a(wf.record, a.record):
@@ -13781,7 +13798,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _value_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
         """What a step gives a block or an action that is of the wrong kind for it (``kinds.problems``)."""
-        return kinds.problems(wf, rt=self.record_type(wf.record) if wf.record else None, skills=self.skills_now(),
+        return kinds.problems(wf, written=self.pack.is_written, rt=self.record_type(wf.record) if wf.record else None, skills=self.skills_now(),
                               block_of=lambda bid: self._block_to_check(bid, approving),
                               params_of=lambda action: self.pack.action_param_specs(action)[0])
 

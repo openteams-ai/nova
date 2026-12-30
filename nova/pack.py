@@ -142,6 +142,7 @@ class Pack:
     built: list = field(default_factory=list)
     action_params: dict = field(default_factory=dict)  # ACTION_PARAMS: action id -> its parameters (field specs), read from the pack.py's bytes
     block_sources: dict = field(default_factory=dict)
+    action_sources: dict = field(default_factory=dict)   # actions/<name>.json with its Python in <name>.py: id -> the two as one text (``_action_sources``)
     type_sources: dict = field(default_factory=dict)
     screen_sources: dict = field(default_factory=dict)
     view_sources: dict = field(default_factory=dict)
@@ -156,8 +157,8 @@ class Pack:
     module_sha256: str = ""          # of the code (a module's pack.py and lib/, an overlay's scripts/): written to the track at install and upgrade
     digest: str = ""                 # of every file in the module (a definition by what it says, other files by their bytes): what a second policy owner reviews
     byte_digest: str = ""            # the digest as it was taken before definitions were JSON: every file by its bytes
-    actions_fn: object = None        # set by the hub: the ``own.<id>`` actions in force (written in Nova, under change control)
-    own_params_fn: object = None     # set by the hub: an own action's declared parameters (None: it is not in force)
+    actions_fn: object = None        # set by the hub: the actions in force that are records, as a step names them (``own.<id>``, or a module's ``<module>.<name>``)
+    own_params_fn: object = None     # set by the hub: the parameters such an action declares (None: it is not in force)
     skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
     types_fn: object = None          # set by the hub: the record types the organization has now
     requires: list = field(default_factory=list)  # modules this one builds on (a type of its points at a Document)
@@ -338,11 +339,18 @@ class Pack:
         return list((((self.access or {}).get("schemes") or {}).get(scheme) or {}).get("move") or [])
 
     def knows_action(self, name: str) -> bool:
-        """Whether a workflow step may name this action: a core action, a part's, or an own action in force."""
+        """Whether a workflow step may name this action: a core action, one in a part's code, or one in force that is a record."""
         from .engine import core_actions
         if name in core_actions(self) or name in self.actions:
             return True
-        return name.startswith("own.") and bool(self.actions_fn) and name in self.actions_fn()
+        return bool(self.actions_fn) and name in self.actions_fn()
+
+    def is_written(self, name: str | None) -> bool:
+        """Whether a step that names this action names one that is a record (``nova/actions.py``), not one in the code of the core or of a part:
+        the organization's own by how it begins, a module's by its being in force. (``Hub.action_is_written``: or having been.)"""
+        from .engine import CORE_ACTIONS
+        return bool(name) and (name.startswith("own.") or name not in CORE_ACTIONS and name not in self.actions
+                               and bool(self.actions_fn) and name in self.actions_fn())
 
     def knows_provider(self, name: str) -> bool:
         """Whether a step may read or warn with this data provider: a core one or a part's."""
@@ -372,7 +380,7 @@ class Pack:
         from .engine import CORE_ACTION_OPEN, CORE_ACTION_PARAMS
         if action in CORE_ACTION_PARAMS:
             return CORE_ACTION_PARAMS[action], action in CORE_ACTION_OPEN
-        if action.startswith("own.") and self.own_params_fn:
+        if self.own_params_fn and self.is_written(action):
             return self.own_params_fn(action), False
         got = self.action_params.get(action)
         return (got, False) if isinstance(got, list) else (None, False)
@@ -382,7 +390,7 @@ class Pack:
         needs and is not given, a literal of the wrong type. A value that holds ``{{...}}`` is filled in when the step runs
         and passes. An action that declares nothing is not checked."""
         from .fields import given_problem, param_literal_problem
-        literal_problem = given_problem if (step.action or "").startswith("own.") else param_literal_problem
+        literal_problem = given_problem if self.is_written(step.action) else param_literal_problem
         specs, is_open = self.action_param_specs(step.action) if step.action else (None, False)
         if specs is None:
             return []
@@ -404,7 +412,7 @@ class Pack:
         return problems
 
     def known_actions(self) -> str:
-        """Every action a step may name, in a list for a message: the core's, the parts' and the own ones in force."""
+        """Every action a step may name, in a list for a message: the core's, those in the parts' code and those in force that are records."""
         from .engine import core_actions
         return ", ".join(sorted({*core_actions(self), *self.actions, *(self.actions_fn() if self.actions_fn else ())}))
 
@@ -726,6 +734,22 @@ def _sources(d: Path) -> dict[str, str]:
     for p in definitions.files(d):
         src = remarks.read(p)
         out[str(remarks.loads(src)["id"])] = src
+    return out
+
+
+def _action_sources(d: Path) -> dict[str, str]:
+    """The actions a directory holds, each as the one text it is kept and approved as: ``<name>.json`` says what the action is, and
+    ``<name>.py`` beside it is its Python (``nova/actions.py``)."""
+    out, code = {}, {p.stem: p for p in sorted(d.glob("*.py"))} if d.is_dir() else {}
+    for p in definitions.files(d):
+        doc = remarks.raw(remarks.read(p))
+        if "code" in doc or p.stem not in code:
+            raise ValueError(f"actions/{p.name}: its Python is written in {p.stem}.py beside it" + (
+                ", not under code" if "code" in doc else ", and there is no such file"))
+        out[str(doc.get("id"))] = remarks.dumps({**doc, "code": code.pop(p.stem).read_text(encoding="utf-8")})
+    if code:
+        raise ValueError(f"actions/{next(iter(code))}.py: what the action is called, reads and changes is written in {next(iter(code))}.json "
+                         f"beside it, and there is no such file")
     return out
 
 
@@ -1062,7 +1086,7 @@ def check_access(pack: Pack, modules_at: dict[str, Path] | None = None, in_force
     return problems
 
 
-BASE_NO = ("types", "screens", "pack.py", "lib", "scripts", "blocks")  # what the base organization never carries
+BASE_NO = ("types", "screens", "pack.py", "lib", "scripts", "blocks", "actions")  # what the base organization never carries
 BASE_KEYS = {"version", "base", "requires", "groups", "members", "schemes", "access", "events", "calendar",
              "record_labels", "portal", "models", "internet", "shortcuts"}
 
@@ -1380,7 +1404,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 access=copy.deepcopy(doc.get("access") or {}),
                 calendar=doc.get("calendar", {}), skills=skills, workflow_sources=workflows,
                 record_labels=doc.get("record_labels", {}), module=mod, subjects=_subjects(doc, kind),
-                block_sources=blocks, type_sources={k: v for d in layers for k, v in _sources(d / "types").items()},
+                block_sources=blocks, action_sources={k: v for d in layers for k, v in _action_sources(d / "actions").items()},
+                type_sources={k: v for d in layers for k, v in _sources(d / "types").items()},
                 screen_sources={k: v for d in layers for k, v in _sources(d / "screens").items()},
                 view_sources={k: v for d in layers for k, v in _sources(d / "views").items()},
                 gate_sources={k: v for d in layers for k, v in _sources(d / "gates").items()},
@@ -1425,6 +1450,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
             bad = [i for i in ids if not i.startswith(prefix)]
             if bad:
                 raise ValueError(f"module {pack_id}: {what} ids start with {prefix!r}: {', '.join(bad)}")
+        if bad := [i for i in pack.action_sources if not i.startswith(pack_id + ".")]:
+            raise ValueError(f"module {pack_id}: action ids start with {pack_id + '.'!r}: {', '.join(bad)}")
     else:
         # ``run_modules=False``: the modules it lists are read, not run; the hub runs each one's code only if it is
         # the code that was signed in
@@ -1440,6 +1467,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         if old:
             raise ValueError(f"the organization {pack_dir.name} builds on {', '.join(old)}")
         from .type_handover import say_new_names
+        if odd := sorted(i for i in pack.action_sources if "." in i and not any(i in m.action_sources for m in pack.modules)):
+            raise ValueError(f"the organization {pack_dir.name}: an action of its own has an id with no dot in it (a workflow step names it "
+                             f"own.<id>), and no module it requires brings {', '.join(odd)}")
         say_new_names(pack, doc)   # a type one of its modules handed over is read by its new name, whatever the overlay calls it
         _apply_type_words(pack, doc.get("types"), f"the organization {pack_dir.name}")
     from .web_access import agree, check_action_params, read_action_params, read_actions, read_tables, unread_not_own
@@ -1465,6 +1495,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         if sneaky:
             raise ValueError(f"the {kind} {pack_dir.name}: own is reserved for the actions people write in the web: "
                              f"{', '.join(sneaky)} cannot be given by code")
+        if twice := sorted(set(pack.actions) & set(pack.action_sources)):
+            raise ValueError(f"the {kind} {pack_dir.name}: {', '.join(twice)} is in actions/ and in the code of its pack.py: an action is written once")
         pack.providers = dict(getattr(mod, "PROVIDERS", {}))
         pack.standins = dict(getattr(mod, "STANDINS", {}))
         pack.guards = dict(getattr(mod, "GUARDS", {}))
@@ -2319,6 +2351,9 @@ def add_module(pack: Pack, m: Pack) -> None:
         clash = sorted(k for k in set(mine) & set(theirs) if mine[k] is not theirs[k])
         if clash:
             raise ValueError(f"module {m.id}: {what} {', '.join(clash)} already exist in this organization")
+    others = [p for p in pack.all_parts() if p is not m]
+    if twice := sorted({a for p in others for a in {*m.actions, *m.action_sources} & {*(p.actions if p is not pack else ()), *p.action_sources}}):
+        raise ValueError(f"module {m.id}: actions {', '.join(twice)} already exist in this organization")
     if m.id == "own" or any(str(a).startswith("own.") for a in m.actions):
         raise ValueError(f"module {m.id}: own is reserved for the actions people write in the web (own.<name>)")
     from .web_access import check_action_params, same_server
