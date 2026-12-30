@@ -156,7 +156,9 @@ EDITOR_JS = r"""(() => {
   };
   // Whether whoever has this page open may go on: Nova is asked every ten seconds, with the token their editor was opened with, so that
   // somebody who can't sign in any more is told too (``Wopi.ask``). It answers what they may do now, and how long ago the file was last
-  // saved: what was typed before that is in it (but for the last seconds before, which may not have been). True when it is not as it was.
+  // saved: what was typed before that is in it (but for the last seconds before, which may not have been). Of a file that is not theirs any
+  // more it says no such thing, so the page goes by what it last heard: a few words that were saved since are given back too. True when it
+  // is not as it was.
   const look = async () => {
     let got;
     try {

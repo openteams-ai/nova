@@ -193,8 +193,8 @@ keeping it, a decline of the proposal, is not signed).
   (`office.save_refused`) so it can be found.
   **Whoever loses the document while they have it open** is out of it within a minute, usually within seconds: by a limit (*Who may see or
   change one record* in [customizing.md](customizing.md)), a group, the permission specification of its space, or being switched off. Nothing
-  more of it is saved in their name or sent to them, and their page says so and closes the document. What they had typed since it was last saved is
-  offered there as a text file, their own words and nothing else, kept by the page alone. A page is shown what is typed only where
+  more of it is saved in their name or sent to them, and their page says so and closes the document. What they had typed since it was last saved, as
+  far as the page had heard of that, is offered there as a text file, their own words and nothing else, kept by the page alone. A page is shown what is typed only where
   Collabora runs under Nova's own address; elsewhere it says whether what was typed is still in the document, with the others who
   have it open. Whoever loses only the right to change it goes on reading, in the same page. The others go on without a break: what was typed
   stays in the document they share, and is in the next version, by whoever saves it. What Collabora had already saved becomes a version by somebody

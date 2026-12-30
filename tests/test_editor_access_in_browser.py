@@ -171,6 +171,7 @@ def test_what_is_in_a_version_is_not_given_back(served):
         assert _call(h.editor, "POST", fid, sams, _odt("By Jo"))[0] == 200   # saved with what Sam wrote, a while after
         page.run("const was = Date.now; Date.now = () => was() + 60000; true")
         h.db.office_drafts.update({"_id": fid}, {"$set": {"saved_at": "2999-01-01T00:00:00.000Z"}})
+        page.asks(), page.asks()   # it has heard of that by the time it asks again, while the document is theirs
         keep_out(h, r)
         page.asks()
         page.until("document.getElementById('office-over')")

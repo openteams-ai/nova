@@ -388,14 +388,18 @@ class Wopi:
     def ask(self, token: str) -> dict | None:
         """What a page that has a file open asks every few seconds, with the token its editor was opened with: ``may``
         (:meth:`standing`), and ``saved``, how many seconds ago the file was last made a version of the record, or None. It says no more than
-        that, also to somebody who can't sign in any more: their page has to tell them. None: no such token."""
+        that, also to somebody who can't sign in any more: their page has to tell them. Whoever may do nothing is told that alone, the same
+        each time, whatever becomes of the file. None: no such token."""
         claims = self._claims(token)
-        sess = self.db.get(claims["f"]) if claims and not claims.get("a") and not claims.get("k") else None
-        if not sess:
+        if not claims or claims.get("a") or claims.get("k"):
             return None
-        may, at = self.standing(claims["m"], sess), sess.get("saved_at")
+        sess = self.db.get(claims["f"])
+        may = self.standing(claims["m"], sess) if sess else ""
+        if not may:
+            return {"may": "", "saved": None}
+        at = sess.get("saved_at")
         ago = max(0, (_now() - datetime.fromisoformat(at.replace("Z", "+00:00"))).total_seconds()) if at else None
-        return {"may": may if claims.get("w") or not may else "read", "saved": ago}
+        return {"may": may if claims.get("w") else "read", "saved": ago}
 
     def edit_by_refusal(self, member: dict, rec: dict) -> str | None:
         """Why the member may not edit the record while it is as it is (a draft only its keeper, authors and a document

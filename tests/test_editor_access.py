@@ -191,14 +191,29 @@ def test_the_page_is_told_when_the_file_was_last_made_a_version_and_nothing_else
     assert ask(jos)["saved"] > 600
 
 
+def test_whoever_may_do_nothing_is_told_nothing_that_happens_to_it_after(desk):
+    w, h, r, fid, sams, jos, ask = desk
+    nobodys, _ = w.issue({"id": "nobody"}, fid, write=True, origin="")   # a member who is gone
+    _call(w, "POST", fid, sams, _odt("By Sam"))
+    assert ask(jos)["saved"] is not None
+    keep_out(h, r)
+    told = {"may": "", "saved": None}
+    assert ask(jos) == ask(nobodys) == told
+    before = versions(h, r)
+    _call(w, "POST", fid, sams, _odt("By Sam again"))
+    assert versions(h, r) == before + 1 and ask(sams)["saved"] is not None
+    assert ask(jos) == ask(nobodys) == told
+    h.db.office_drafts.delete({"_id": fid})   # nor that the file is gone
+    assert ask(jos) == ask(nobodys) == told
+
+
 def test_the_page_is_answered_for_the_token_of_its_editor_alone(desk):
     w, h, r, fid, sams, jos, ask = desk
     reads, _ = w.issue(M(h, "jo"), fid, write=False, origin="")
     assert ask(reads)["may"] == "read"   # opened to read, and told of no more than that
     old, _ = w.issue(M(h, "jo"), fid, write=True, origin="", ttl=-1)
-    of_none, _ = w.issue(M(h, "jo"), "0" * 40, write=True, origin="")
     agents, _ = w.issue(M(h, "jo"), fid, write=True, origin="", mention="m-1", edit="e-1")
-    for token in ("", "nonsense", jos[:-4] + "AAAA", old, of_none, agents):
+    for token in ("", "nonsense", jos[:-4] + "AAAA", old, agents):
         assert ask(token) == {"code": 404}, token
     h.editor = None   # (Collabora is not set up any more)
     assert ask(jos) == {"code": 404}
