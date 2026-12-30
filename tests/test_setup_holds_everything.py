@@ -96,7 +96,8 @@ def test_settings_has_no_page_of_a_record_and_setup_has_no_setting(org):
     for x in lines:
         code, at, page = opened(org, "una", x.href)
         assert code == 200 and re.search(rf'<div class="crumbs"><a href="{HOME}">Setup</a>', page), x.href
-        assert at.startswith("/records/") if x.type else at in AUDIT, x.href
+        own = {f"/{s['path']}" for s in org.subjects}   # a type may have an address of its own
+        assert at.startswith("/records/") or at in own if x.type else at in AUDIT, x.href
     assert "Nothing filled in yet" in main(opened(org, "emily", "/settings")[2])   # (how a group of its own settings stands)
     # nor does the page of the settings list any record, or a kind of them
     assert not [x for x in links(main(opened(org, "una", "/settings")[2])) if x.startswith("/records/") and x != HOME]

@@ -6092,7 +6092,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                    f"key to find any other.</p>" if more else "")
                 + ("<p class='muted'>Nothing matches. Check the spelling, or search by another detail.</p>"
                    if q and not subs else "") + reg)
-        return self.layout(req, sc["plural"], body)
+        return self.layout(req, sc["plural"], body,
+                           crumbs=[("/records", "Records"), (None, sc["plural"])] if self.of_setup(me, f"/{sp}") else ())   # (there begun at Setup)
 
     def _fact(self, v) -> str:
         if isinstance(v, str) and v.startswith("member:"):

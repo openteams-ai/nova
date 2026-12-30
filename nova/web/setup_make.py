@@ -241,4 +241,6 @@ class SetupMake:
         first, rest = crumbs[0], list(crumbs[1:])
         if first[0] in lists:
             return [(HOME, "Setup"), (f"/records/{lists[first[0]]}", first[1]), *rest]
+        if first[0] in {f"/{s['path']}" for s in self.subjects}:   # the list of a type that has an address of its own
+            return [(HOME, "Setup"), *crumbs]
         return [(HOME, "Setup"), *rest] if first[0] in ("/records", "/settings", "/team") else list(crumbs)

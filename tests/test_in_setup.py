@@ -9,6 +9,7 @@ from nova import query
 from nova.hub import NotFound
 from nova.panel import Here
 from nova.setup_space import SETUP_REF
+from nova.web.server import App
 from test_module_added_pages import _get
 from yard_world import approved
 
@@ -89,3 +90,12 @@ def test_the_page_of_one_opens_where_its_type_has_no_name_and_nothing_is_listed_
     for path in (f"/records/{ref}", "/records/Sounding", f"/records/{watched(hub)}"):
         page = _get(hub, "rana", path)
         assert "Something went wrong" not in page and 'data-cols="settings"' not in page
+
+
+def test_a_type_with_an_address_of_its_own_leads_back_to_setup_from_its_list_and_its_page(hub):
+    [own] = [s for s in App(hub, dev=True).subjects if s["type"] in hub.types_in_no_space()][:1]
+    at = f"/{own['path']}"
+    one = f"{at}/{hub.db.records.find_one({'type': own['type']})['data']['id']}"
+    for path in (at, one):
+        way = re.search(r'<div class="crumbs">(.*?)</div>', _get(hub, "rana", path), re.S)[1]
+        assert re.findall(r'href="([^"]+)"', way) == [f"/records/{SETUP_REF}", *([at] if path == one else [])], path
