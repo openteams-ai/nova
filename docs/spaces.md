@@ -109,6 +109,16 @@ What follows from them:
   one's at once, with all it holds, and whoever moves it must be allowed to make it there. A record in no space goes by the one the organization chose for those (below), Standard until then. An action the
   organization wrote makes records only where the same permission specification holds as for the record it read.
 
+- **A field may be read or changed by fewer** (core contract 1.295). Under a type's line, **Limit a field** names which groups read a field,
+  and which change it. It only narrows: whoever may not read the record doesn't read its field, and whoever changes the field reads it and may
+  edit the record. A field that isn't said is as the record is. It holds in the spaces that follow that specification, so one field can be read
+  in one space and not in another; what a type's own text says of the field (`scheme`, `change_by`) holds as well. What says which record it is
+  (its state, its owner, its parent, its subject) is not limited.
+  - Where it is closed, the field is on no page, form, history or export of that record, and is empty in its row of a list.
+  - What reads many records at once without a record to go by (a filter, a sort, a group, a number, a chart, a search by words, a record's
+    title, a workflow's editor) takes the stricter answer: a field that any space of yours closes is closed there.
+  - The page of a specification says what another one limits and it doesn't, and whoever approves a change is told who reads and changes each
+    limited field more, or less, by name.
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no
   types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
   specifications was given it, so it works as it did. The organization may change it like any other; **Back to the default**, on its page, sends

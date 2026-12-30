@@ -7,7 +7,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import approved, permission_lines, schema, space_choice, specifications
+from .. import approved, field_lines, permission_lines, schema, space_choice, specifications
 from ..reach import Reach
 from ..setup_flow import RULES, another
 from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP
@@ -33,6 +33,8 @@ class PermissionPages:
         R("POST", HOME, self.post_permissions_new)
         R("GET", rf"{HOME}/(?P<rid>[\w-]+)/line", self.page_permission_line)
         R("POST", rf"{HOME}/(?P<rid>[\w-]+)/line", self.post_permission_line)
+        R("GET", rf"{HOME}/(?P<rid>[\w-]+)/field", self.page_permission_field)
+        R("POST", rf"{HOME}/(?P<rid>[\w-]+)/field", self.post_permission_field)
         R("POST", rf"{HOME}/(?P<rid>[\w-]+)/earlier", self.post_permission_earlier)
         R("GET", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.page_space_permissions)
         R("POST", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.post_space_permissions)
@@ -51,7 +53,7 @@ class PermissionPages:
                         f'aria-label="Change {e(self._types_words(line["types"]))}">Change</a>')
             rows += (f'<li class="spec-may"><div class="spec-may-of"><h3>{e(self._types_words(line["types"]))}</h3>{last}</div><dl>'
                      + "".join(f'<div><dt>{e(LABELS[a])}</dt><dd>{self._line_cell(line, a, me)}{self._unlike_mark(any((t, a) in unlike for t in of), may=False)}</dd></div>' for a in ACTS)
-                     + "</dl></li>")
+                     + "</dl>" + self._line_fields(me, rec, lines, n, at if writes and not own else "") + "</li>")   # (the line's own lists, then its fields)
         table = f'<ul class="spec-lines permission-lines">{rows}</ul>' if rows else "<p>It names no type yet.</p>"
         said = ('<p class="muted">These are the lists on the Access tab of each record type: a change made here is made there too. They hold '
                 + f'{self._where_standard_holds()}.</p><p class="muted">{e(BY_VIEW)}</p>'
@@ -62,6 +64,122 @@ class PermissionPages:
         return (f'<section class="children who-may" aria-labelledby="who-may-h"><h2 id="who-may-h">Who may do what</h2>{said}{table}{made}'
                 f'{self._closed_types(lines)}{add}{self._earlier(ref, lines) if writes else ""}</section>' + self._what_it_changes(ref, rec)
                 + self._permissions_waiting(me, lambda r: r["payload"]["to"] == ref))
+
+    # ------------------------------------------------------------------------------------------ fields fewer people read or change
+    def _fields_of_line(self, line: dict) -> list:
+        """The types whose fields a line may limit: those it names, and every kind of them that follows it."""
+        may = permission_lines.nameable(self.hub)
+        return sorted((rt for rt in may.values() if {rt.id, *rt.ancestors} & set(line["types"])), key=lambda rt: rt.label.casefold())
+
+    def _line_fields(self, me: dict, rec: dict, lines: list[dict], n: int, at: str) -> str:
+        """Under a type's line: the fields it limits, and those another specification limits and this one doesn't. ``at``: the address
+        of the line's dialog, on a draft that is changed there."""
+        hub, line, rows = self.hub, lines[n], ""
+        mine = self._fields_of_line(line)
+        here = f"{at.rpartition('/')[0]}/field?n={n}"
+        for t, name, entry in field_lines.said_fields(line):
+            rt = hub.record_type(t)
+            f = rt.field(name) if rt is not None else None
+            if f is None:
+                continue
+            label = f["label"] + (f" ({schema.mid_sentence(rt.plural)})" if len(mine) > 1 else "")
+            change = (f'<a class="btn subtle" href="{e(here)}&amp;field={e(urllib.parse.quote(f"{t}.{name}"))}" data-modal '
+                      f'aria-label="Change who reads {e(label)}">Change</a>') if at else ""
+            cells = "".join(f'<div><dt>{word}</dt><dd>{self._group_tags(me, entry[act]) if act in entry else chr(60) + "span class=muted>" + other + "</span>"}</dd></div>'
+                            for act, word, other in (("view", "Read", "as the record"), ("change", "Change", "whoever may edit it and read this field")))
+            rows += f'<li><div class="spec-may-of"><h5>{e(label)}</h5>{change}</div><dl>{cells}</dl></li>'
+        unlike = self._limited_elsewhere(rec, lines, line, mine)
+        add = f'<p><a class="btn subtle" href="{e(here)}" data-modal>Limit a field</a></p>' if at else ""
+        if not rows and not unlike and not add:
+            return ""
+        head = f'<h4>Fields fewer people read or change</h4><ul class="spec-field-list">{rows}</ul>' if rows else ""
+        return f'<div class="spec-fields">{head}{unlike}{add}</div>'
+
+    def _limited_elsewhere(self, rec: dict, lines: list[dict], line: dict, mine: list) -> str:
+        """What another specification limits of the fields of a line's types, and this one doesn't."""
+        hub, out = self.hub, ""
+        here = permission_lines.by_type_of(lines)
+        for ref in specifications.in_force_of(hub, permission_lines.TYPE):
+            if ref == f"{permission_lines.TYPE}/{rec.get('id')}":
+                continue
+            said = specifications.says(hub, ref) or {}
+            there = permission_lines.by_type_of(said.get("lines") or [])
+            names = []
+            for rt in mine:
+                theirs, ours = there(rt), here(rt)
+                for t, name, _ in field_lines.said_fields(theirs or {}):
+                    f = rt.field(name)
+                    if f is not None and t in (rt.id, *rt.ancestors) and name not in ((ours or {}).get("fields") or {}).get(t, {}):
+                        names.append(f"{f['label']} of {schema.mid_sentence(rt.plural)}")
+            if names:
+                out += f'<p class="muted spec-unlike-field">{e(str(said.get("name")))} limits {e(", ".join(dict.fromkeys(names)))}; this one doesn\'t.</p>'
+        return out
+
+    def page_permission_field(self, req, rid, error: str = "", kept: dict | None = None):
+        hub, me = self.hub, req["me"]
+        ref, rec = self._draft_of(me, rid)
+        kept = kept or {}
+        n, line = self._line_asked(rec, kept.get("n", req["query"].get("n")))
+        if n is None:
+            raise NotFound("there is no such line: somebody may have changed it since. Open the page again")
+        asked = str(kept.get("field") or req["query"].get("field") or "")
+        t, _, name = asked.partition(".")
+        entry = kept.get("entry") if "entry" in kept else ((line.get("fields") or {}).get(t) or {}).get(name)
+        entry = entry or {}
+        said = {(a, b) for a, b, _ in field_lines.said_fields(line)}
+        types = self._fields_of_line(line)
+        choices = [Choice(f"{rt.id}.{f['name']}", f["label"], schema.mid_sentence(rt.plural)) for rt in types for f in rt.fields
+                   if field_lines.may_limit(rt, f) and ((rt.id, f["name"]) not in said or f"{rt.id}.{f['name']}" == asked)]
+        word = lambda act, says: (f'<label class="radio multi by-word"><input type="checkbox" class="opt-input" name="{act}_as" value="1"'   # noqa: E731
+                                  f'{"" if act in entry else " checked"}> {says}</label>')
+        lists = (self._tag_block(me, "view", "Of those who may read the record.", entry.get("view") or [], word("view", "As the record"), "Who reads it")
+                 + self._tag_block(me, "edit", "Of those who may read it and edit the record.", entry.get("change") or [],
+                                   word("change", "Whoever may edit the record"), "Who changes it"))
+        drop = '<button name="remove" value="1" class="danger" formnovalidate>Remove this limit</button>' if (t, name) in said else ""
+        ver = str(kept.get("_version") or (rec.get("meta") or {}).get("versionId", ""))
+        body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}/{e(urllib.parse.quote(rid))}/field" class="card stack access-form">'
+                f'<input type="hidden" name="_version" value="{e(ver)}"><input type="hidden" name="n" value="{n}">'
+                f'<input type="hidden" name="was" value="{e(asked)}">'
+                f'<label>Field{picker("field", choices, asked, blank=None)}</label>{lists}'
+                f'<p class="muted">Whoever may not read the record doesn\'t read its field.</p>'
+                f'<div class="filters"><button class="primary">Save</button>'
+                f'<a class="btn secondary" href="{e(self.record_href(ref))}" data-modal-close>Cancel</a>{drop}</div></form></div>')
+        return self.layout(req, "Fields fewer people read or change", body,
+                           crumbs=[(self.record_href(ref), hub.short_title(rec)), (None, "Who may do what")])
+
+    def post_permission_field(self, req, rid):
+        f, hub, me = self.form(req), self.hub, req["me"]
+        ref, rec = self._draft_of(me, rid)
+        asked, was = str(f.get("field") or ""), str(f.get("was") or "")
+        entry = None
+        try:
+            n, line = self._line_asked(rec, f.get("n"))
+            if n is None:
+                raise NotFound("there is no such line: somebody may have changed it since. Open the page again")
+            if f.get("remove"):
+                t, _, name = was.partition(".")
+                line = field_lines.with_field(line, t, name, None)
+            else:
+                t, _, name = asked.partition(".")
+                had = ((line.get("fields") or {}).get(t) or {}).get(name) or {}
+                entry = {}
+                for act, sent in (("view", "view"), ("change", "edit")):
+                    if not f.get(f"{act}_as"):   # (a group its reader was not told of stays)
+                        given = _many(f.get(sent))
+                        entry[act] = [*(g for g in had.get(act) or [] if self._shut_group(me, g)), *given]
+                if not name or not entry:
+                    raise Invalid("choose the field, and who reads it or who changes it")
+                if was and was != asked:
+                    line = field_lines.with_field(line, *was.partition(".")[::2], None)
+                line = field_lines.with_field(line, t, name, entry)
+            now = [line if i == n else x for i, x in enumerate(rec.get("lines") or [])]
+            if now != rec.get("lines"):
+                hub.update_record(me, ref, {**rec, "lines": now}, expected_version=f.get("_version") or None)
+        except Invalid as exc:
+            self._render(req, self.page_permission_field, rid=rid, error=self._why(exc),
+                         kept={"n": f.get("n"), "field": asked, "entry": entry, "_version": f.get("_version")})
+        from .server import Redirect
+        raise Redirect(f"{self.record_href(ref)}#who-may-h")
 
     def _earlier(self, ref: str, lines: list[dict]) -> str:
         """The way to put back what an earlier version said: into a draft, which is approved again; of Standard, by a proposal for each list."""
@@ -218,6 +336,10 @@ class PermissionPages:
         for act, gains, loses, types in permission_lines.compare(self.hub, was, now):
             said = [f"{self._people(who)} {words}." for who, words in ((gains, "may from then on"), (loses, "no longer may")) if who]
             out.append(f"<b>{e(schema.sentence(permission_lines.VERBS[act]))} {e(', '.join(schema.mid_sentence(rt.plural) for rt in types))}:</b> {' '.join(said)}")
+        for act, name, gains, loses, rt in field_lines.compare(self.hub, was, now):
+            said = [f"{self._people(who)} {words}." for who, words in ((gains, "may from then on"), (loses, "no longer may")) if who]
+            what = f"{'Read' if act == 'view' else 'Change'} the field {rt.field(name)['label']} of {schema.mid_sentence(rt.plural)}"
+            out.append(f"<b>{e(what)}:</b> {' '.join(said)}")
         return out
 
     def _people(self, ids: tuple) -> str:
@@ -373,7 +495,7 @@ class PermissionPages:
         return self.layout(req, "Add types" if n is None else "Change who may do what", body,
                            crumbs=[(self.record_href(ref), hub.short_title(rec)), (None, "Who may do what")])
 
-    def _tag_block(self, me: dict, act: str, help_: str, had: list[str], word: str = "") -> str:
+    def _tag_block(self, me: dict, act: str, help_: str, had: list[str], word: str = "", label_: str = "") -> str:
         """One list of a line's dialog: the groups on it as tags, with a search that adds one; without the script a box to tick for each.
         ``word``: what it may say instead, a box of its own."""
         shut = [g for g in had if self._shut_group(me, g)]
@@ -382,8 +504,9 @@ class PermissionPages:
         boxes = "".join(f'<label class="radio multi" data-pick-row="{e(label)}"><input type="checkbox" class="opt-input" name="{e(act)}" value="{e(g)}"'
                         f'{" checked" if g in had else ""}> {e(label)}</label>' for g, label in names.items())
         more = f'<p class="muted">{e(schema.counted(len(shut), "group"))} you may not open: kept as said.</p>' if shut else ""
-        return (f'<fieldset class="choices options spec-who"><legend>{e(LABELS[act])}</legend><p class="muted">{e(help_)}</p>{word}'
-                f'<div class="pick-from" data-pick-list="{e(LABELS[act])}: groups" data-pick-hint="Add a group">{boxes}</div>{more}</fieldset>')
+        said = label_ or LABELS[act]
+        return (f'<fieldset class="choices options spec-who"><legend>{e(said)}</legend><p class="muted">{e(help_)}</p>{word}'
+                f'<div class="pick-from" data-pick-list="{e(said)}: groups" data-pick-hint="Add a group">{boxes}</div>{more}</fieldset>')
 
     def _line_list(self, me: dict, line: dict, act: str) -> str:
         said = line.get(act) if isinstance(line.get(act), list) else []
