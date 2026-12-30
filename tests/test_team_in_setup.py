@@ -305,7 +305,9 @@ def test_an_agent_is_added_from_setup_with_the_keyboard_alone_and_no_page_runs_o
                         return True
                 return False
             off = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-            assert run(off) == 0
+            assert run(off) == 0 and run("(t => t.scrollWidth - t.clientWidth)(document.querySelector('.setup-holds table'))") == 0
+            if wide == 1440:   # (the left panel is folded away on a phone)
+                assert tab_to(".ot-panel a.ot-plus") and run("getComputedStyle(document.activeElement).boxShadow") != "none"
             assert tab_to(".rec-add > summary")
             press("Enter")
             assert run("document.querySelector('.rec-add').open") and tab_to('.rec-add a[href="/team/new?kind=agent"]')

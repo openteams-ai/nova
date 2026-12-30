@@ -17,6 +17,8 @@ SETTINGS_CSS = r"""
   background:var(--overlay);border-radius:var(--radius-md);box-shadow:var(--shadow-overlay)}
 .set-found .sec{margin:12px 0 4px;padding:0}
 .setup-holds tbody+tbody .rows-of th{padding-top:20px}
+/* on a phone every column is there without scrolling sideways: a long name takes two lines */
+@media (max-width:640px){main .setup-holds table:not(.kv):not(.stacked){white-space:normal}.setup-holds :is(th,td):not(:first-child){padding-inline:4px}}
 .set-found ul{list-style:none;margin:0 -8px;padding:0}
 .set-found a{display:block;padding:4px 8px;border-radius:var(--radius-md);color:var(--fg)}
 .set-found a:hover{background:var(--neutral);text-decoration:none}

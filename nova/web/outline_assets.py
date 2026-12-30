@@ -186,7 +186,7 @@ color:var(--subtle);cursor:pointer}
 .ot-panel .ot-space>details>summary.ot-row{min-height:32px}
 .ot-panel .ot-name{padding:3px 4px;flex:1 1 auto}
 .ot-panel .ot-grip{display:none}.ot-panel .ot-plus,.ot-panel .ot-moveto,.ot-panel .ot-away{background:none;box-shadow:none}
-.ot-panel :is(.ot-plus,.ot-moveto,.ot-away):hover{background:var(--neutral);color:var(--fg)}.ot-panel .ot-tools{gap:2px;right:28px}
+.ot-panel .ot-plus:focus-visible{box-shadow:inset 0 0 0 2px var(--focus);color:var(--fg)}.ot-panel :is(.ot-plus,.ot-moveto,.ot-away):hover{background:var(--neutral);color:var(--fg)}.ot-panel .ot-tools{gap:2px;right:28px}
 /* a name has the whole line until the pointer or the keyboard is on it: then it is shortened to the buttons, never under them */
 .ot-panel .ot-node:has(>.ot-tools>*){--ot-move:56px}.ot-panel .ot-node:has(>.ot-tools>.ot-moveto~.ot-away){--ot-move:82px}.ot-panel .ot-node:has(>.ot-add){--ot-plus:28px}
 .ot-panel .ot-row::after{display:none;--room:max(var(--ot-plus),var(--ot-move))}

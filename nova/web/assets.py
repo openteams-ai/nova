@@ -292,7 +292,7 @@ main{padding:24px 32px 32px;min-width:0}main:focus{outline:none}
 .pagehead{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 16px}
 .pagehead h1{flex:1;min-width:min(420px,100%)}
 .pagehead .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-@media (max-width:640px){.pagehead+:is(section,.card){margin-top:16px}}   /* the actions wrap below the heading there, and a card has no room of its own above it */
+@media (max-width:640px){.pagehead+:is(section,.card,form,nav){margin-top:16px}}   /* the actions wrap below the heading there, and none of these has room of its own above it */
 /* its menu hangs from the heading's right edge, not from its button, which is at the left where the actions wrap (a phone) */
 .pagehead{position:relative}.pagehead .actions details.menu-pop{position:static}.pagehead .actions details.menu-pop>ul{top:auto;margin-top:4px}
 #proposed-profile .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}

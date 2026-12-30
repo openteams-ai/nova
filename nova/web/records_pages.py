@@ -6379,7 +6379,7 @@ class RecordPages:
                 f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
                 f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their groups, and '
                 f'have them again if it is installed again. A second policy owner approves the removal.</p>'
-                f'<form method="post" action="/modules/{e(mid)}/remove"><label>Why *<input name="reason" '
+                f'<form method="post" action="/modules/{e(mid)}/remove" class="stack"><label>Why *<input name="reason" '
                 f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
                 f'remove the module</button></form></div>')
 
