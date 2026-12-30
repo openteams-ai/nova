@@ -162,6 +162,9 @@ def test_an_unsigned_connector_is_refused_and_so_is_one_that_says_no_address(tmp
     _, hub = _organization(tmp_path, mods)
     with pytest.raises(Invalid, match="not signed"):
         _add(hub, mp.build(_files(tmp_path / "made"))[1])
+    changed = mp._unzip(mp.build(_files(tmp_path / "made"), key=keys["acme"].file, publisher="acme")[1])
+    with pytest.raises(Invalid, match="signature does not fit"):   # what was signed is what arrives
+        _add(hub, mp._zip(changed[0] + b" ", changed[1], changed[2]))
     with pytest.raises(mp.Refused, match="says no address it reaches"):
         mp.build(_files(tmp_path / "made", says={"reaches": []}), key=keys["acme"].file, publisher="acme")
     for bad in (["*.example.com"], ["http://relay.example.com"], [{"setting": "token"}]):
