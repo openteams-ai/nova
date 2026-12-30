@@ -15,6 +15,7 @@ import urllib.parse
 from .. import export as exportmod
 from .. import keep, query, query_help, schema
 from ..hub import HubError
+from .picker import Choice, option
 
 e = html.escape
 
@@ -370,23 +371,23 @@ class SearchPages:
         types = [t for t in (query.find_type(hub, me, x) for x in rows.types) if t is not None]
         types = types if len(types) == len(rows.types) else []
 
-        def select(name: str, label: str, options, chosen: str, blank: str | None = None) -> str:
+        def select(name: str, label: str, options, chosen: str, blank: str | None = None, lines: dict | None = None) -> str:
             options = list(options)
             if chosen and chosen not in [v for v, _ in options]:  # said in the text, and not one of the list: kept as it is
                 options.append((chosen, chosen))
             return (f'<label><span>{e(label)}</span><select name="{name}">' + (f'<option value="">{e(blank)}</option>' if blank is not None else "")
-                    + "".join(f'<option value="{e(v)}"{" selected" if v == chosen else ""}>{e(w)}</option>' for v, w in options)
+                    + "".join(option(Choice(v, w, (lines or {}).get(v, "")), v == chosen) for v, w in options)
                     + "</select></label>")
         fields = [(f["name"], f["label"]) for f in query_help.shared_fields(hub, me, types)]
         fields += [(n, w) for n, w in (("state", "State"), ("due", "Due"), ("finished", "Finished"), ("updated", "Updated"), ("key", "Key")) if n not in dict(fields)]
         sorts = [(n, w) for n, w in fields if n in ("state", "due", "finished", "updated", "key")
                  or (query_help._field(hub, me, types, n) or {}).get("type") in query_help.listing.SORT_TYPES
                  and not query_help._field(hub, me, types, n).get("list")]
-        kinds = [(rt.label if query.find_type(hub, me, rt.label) is rt else rt.id, rt.label) for rt in query_help.readable(hub, me)]
+        kinds = {rt.label if query.find_type(hub, me, rt.label) is rt else rt.id: rt for rt in query_help.readable(hub, me)}
         said = ", ".join(rt.label if query.find_type(hub, me, rt.label) is rt else rt.id for rt in types) or ", ".join(rows.types)
         out = [f'<form class="q-rows" action="/search/advanced/build" method="get" data-q-build data-q="{e(src)}">',
                f'<input type="hidden" name="cols" value="{e(",".join(names))}">' if names else "",
-               '<div class="q-row">', select("type", "Type", kinds, said, "Any type"),
+               '<div class="q-row">', select("type", "Type", [(v, rt.label) for v, rt in kinds.items()], said, "Any type", {v: rt.summary for v, rt in kinds.items()}),
                f'<label><span>Has the words</span><input name="words" maxlength="200" value="{e(rows.words)}"></label>',
                select("join", "Conditions", [("all", "All must hold"), ("any", "Any may hold")], "any" if rows.any else "all"), "</div>"]
         for i, r in enumerate([*rows.rows, query_help.Row()][:query_help.MAX_ROWS]):

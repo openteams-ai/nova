@@ -70,7 +70,7 @@ def test_a_new_record_s_table_has_no_row_and_says_what_it_is_for(crates, server)
     parts, trips = _grid(form, "parts"), _grid(form, "trips")
     for grid in (parts, trips):
         assert _rows(grid) == [] and grid.count("data-grid-new=") == 1 and 'class="grid none"' in grid
-        assert '<button type="button" class="btn subtle" data-grid-add hidden>Add a row</button>' in grid
+        assert '<button type="button" class="btn secondary" data-grid-add hidden>Add a row</button>' in grid
     assert '<small class="help">What is packed in it. A row with no part is dropped.</small>' in parts and "grid-none" not in parts
     assert '<p class="grid-none">Nothing here yet. A row holds: Arrived, Where to.</p>' in trips   # no help: what a row holds
 

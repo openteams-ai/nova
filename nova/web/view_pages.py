@@ -15,6 +15,7 @@ from ..hub import Conflict, Denied, Invalid, NotFound
 from ..panel import view_line
 from ..view_records import NOT_ON_IT, is_view_type, text_of
 from .limit_pages import TITLE as LIMIT_TITLE
+from .picker import Choice, option
 from .records_pages import REQ, Download, multipart
 
 e = html.escape
@@ -203,8 +204,8 @@ class ViewPages:
                 f'<label>Space {self._space_select(to)}</label><button class="secondary">Copy it there</button></form></details>')
 
     def _space_select(self, spaces: list[dict], first: str = "") -> str:
-        return ('<select name="space" required>' + first + "".join(
-            f'<option value="{e(r["resourceType"])}/{e(r["id"])}">{e(self.hub.short_title(r))}</option>' for r in spaces) + "</select>")
+        return ('<select name="space" required>' + first + "".join(option(Choice(
+            f'{r["resourceType"]}/{r["id"]}', self.hub.short_title(r), self.hub.record_type(r["resourceType"]).label)) for r in spaces) + "</select>")
 
     def post_space_view(self, req, vid, verb):
         me, hub = req["me"], self.hub

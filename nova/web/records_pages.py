@@ -35,6 +35,7 @@ from .record_held import Held, to_add
 from .under_pages import Beneath
 from .sidebar_types import SidebarTypes
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
+from .picker import Choice, picker
 
 e = html.escape
 log = logging.getLogger(__name__)
@@ -934,6 +935,8 @@ class RecordPages:
         if fixed and not (rows and cols):
             return ""
 
+        lists = {c["name"]: self.choices_of(c) for c in cols if c["type"] == "choice"}   # (the same in every row)
+
         def cell(c, i, row):
             n = f"{name}.{i}.{c['name']}"
             v = row.get(c["name"])
@@ -942,17 +945,18 @@ class RecordPages:
                 return (f'<input type="hidden" name="{e(n)}" value="false">'
                         f'<input type="checkbox" name="{e(n)}" value="true"{lab}{" checked" if v is True else ""}>')
             if c["type"] in ("choice", "member"):
-                opts = ([(str(x), self._choice_label(c, x)) for x in c["choices"]] if c["type"] == "choice" else
-                        [(m["id"], m["name"]) for m in self.member_choices(c, v)])
                 cur = "" if v is None else str(v).removeprefix("member:")
-                if cur and c.get("choices_from") and cur not in [o for o, _ in opts]:   # one the list no longer gives: kept as it is
-                    opts.append((cur, cur))
-                return (f'<select name="{e(n)}"{lab}><option value=""></option>' + "".join(
-                    f'<option value="{e(o)}"{" selected" if o == cur else ""}>{e(lbl)}</option>' for o, lbl in opts)
-                        + "</select>")
+                opts = [*lists[c["name"]]] if c["type"] == "choice" else self.people_to_choose(self.member_choices(c, v))
+                if cur and c.get("choices_from") and cur not in [o.value for o in opts]:   # one the list no longer gives: kept as it is
+                    opts.append(Choice(cur, cur))
+                return picker(n, opts, cur, attrs=lab)
             if c["type"] == "reference":
                 shown = schema.ref_of(v) or ""
-                return f'<input name="{e(n)}"{lab} value="{e(shown)}" placeholder="a name or key">'
+                now = [Choice(shown, self.ref_called(me, shown))] if shown else []
+                if set(self.hub.concrete(c["target"])) <= self.hub.member_types():   # people, by name
+                    offered = [x for x in self._refs_to_choose(self.hub.members_offered(c)) if x.value != shown]
+                    return picker(n, offered + now, shown, attrs=lab)
+                return picker(n, now, shown, attrs=lab, find="" if preview else self._find_for(c), typed=True, hint="a name or key")
             if c["type"] == "decimal":
                 shown = decimals.text(v) if isinstance(v, decimals.Decimal) else "" if v is None else str(v)
                 return (f'<input name="{e(n)}"{lab} inputmode="decimal" value="{e(shown)}" '
@@ -990,7 +994,7 @@ class RecordPages:
         if not (fixed or preview):
             grows = f' data-grid="{e(name)}" data-wide data-max="{most}"'   # data-wide: a row of inputs side by side asks the dialog it opens in for room, as a broad map does
             add = ("" if f.get("help") else f'<p class="grid-none">Nothing here yet. A row holds: {e(", ".join(c["label"] for c in cols))}.</p>') + (
-                '<button type="button" class="btn subtle" data-grid-add hidden>Add a row</button>'
+                '<button type="button" class="btn secondary" data-grid-add hidden>Add a row</button>'
                 '<small class="help no-script">A row left blank is dropped. Save, then edit again, to add another.</small>')
         return (f'<fieldset class="grid{" none" if grows and not rows else ""}"{grows}><legend>{self._label_words(f)}</legend>'
                 f'<input type="hidden" name="{e(name)}" value="rows">'
@@ -1372,10 +1376,7 @@ class RecordPages:
                              if f"{t}/{r['id']}" == top or top in self.hub.owner_chain(r)]
                 else:
                     found = self.hub.records.search(t, limit=PICK + 1, **self.hub._reach_arg(me, [t]))
-                if t in specifications.KINDS:   # a space follows one that was approved: no other is offered
-                    found = [r for r in found if specifications.says(self.hub, f"{t}/{r['id']}")]
-                elif t == drawings.DRAWING_TYPE:
-                    found = drawings.offered(self.hub, me, found)
+                found = self.offered_of(me, t, found)
                 many = many or len(found) > PICK
                 # no scope yet: every one, each with the record it is of, to tell them apart
                 options += [(f"{t}/{r['id']}", self._path_label(r) if home or (within and pathed) else
@@ -1402,6 +1403,75 @@ class RecordPages:
             names[lbl] = names.get(lbl, 0) + 1
         # records that still share a name are told apart by the end of their address
         return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
+
+    def offered_of(self, me, t: str, recs: list[dict]) -> list[dict]:
+        """Of these records of the type ``t``, those a field may be set to anew: a space follows a specification that was approved, and a
+        picture is drawn with a drawing in force."""
+        if t in specifications.KINDS:
+            return [r for r in recs if specifications.says(self.hub, f"{t}/{r['id']}")]
+        return drawings.offered(self.hub, me, recs) if t == drawings.DRAWING_TYPE else recs
+
+    def ref_text(self, rec: dict, any_type: bool = False) -> str:
+        """What the box of a field that names a record holds for it, read back by ``_resolve_ref``: its name and its id; where it may be
+        of ``any_type``, its title, its type and its key (or address)."""
+        if not any_type:
+            return f"{self.hub.labelled(rec, seen=True)} · {rec['id']}"
+        ref, rt = f"{rec['resourceType']}/{rec['id']}", self.hub.record_type(rec["resourceType"])
+        return f"{self.hub.title(rec, seen=True) or ref}" + (f" ({rt.label})" if rt else "") + f" · {self.hub.key_shown(rec, seen=True) or ref}"
+
+    def ref_called(self, me, ref: str) -> str:
+        """What a record is called, for a reader who may open it; else its address, which the form holds already."""
+        if ref.partition("/")[0] in self.hub.member_types():
+            return self.member_name(ref.partition("/")[2]) or ref
+        rec = self._seen_by(me, ref)
+        return self.hub.labelled(rec, seen=True) if rec else ref
+
+    def _seen_by(self, me, ref: str) -> dict | None:
+        """A record as ``me`` may see it, or None where they may not open it."""
+        t, _, rid = ref.partition("/")
+        if not self.hub.record_type(t) or not self._may_read(me, t) or self.reach_of(me).keeps_from(ref):
+            return None
+        return self.hub.face_of(me, self.hub.records.read(t, rid))
+
+    @staticmethod
+    def _find_for(f: dict) -> str:
+        """The address that finds the records a reference field may be set to, by its types (``api_choices``)."""
+        return "/api/choices" + ("" if "*" in f["target"] else f"?of={urllib.parse.quote(','.join(f['target']), safe=',')}")
+
+    def choices_of(self, f: dict) -> list[Choice]:
+        """The choices of a choice field, each by its words, with the line its provider gives it (``choices_from``)."""
+        lines = f.get("lines") or {}
+        return [Choice(str(x), self._choice_label(f, x), lines.get(str(x), "")) for x in f["choices"]]
+
+    def people_to_choose(self, members: list[dict]) -> list[Choice]:
+        """These members, by name, each with what they are: an agent, a service, or a person's title."""
+        kinds, titles = {"agent": "An agent", "service": "A service"}, self._titles()
+        return [Choice(m["id"], m["name"], kinds.get(m.get("kind") or "") or titles.get(m["id"], "")) for m in members]
+
+    def person_picker(self, name: str, members: list[dict], value=None, **more) -> str:
+        """A picker of one of these members (``picker``, which ``more`` is for)."""
+        return picker(name, self.people_to_choose(members), value, **more)
+
+    def types_to_choose(self, types) -> list[Choice]:
+        """These record types, each by its label, with its summary."""
+        return [Choice(rt.id, rt.label, rt.summary) for rt in types]
+
+    def _titles(self) -> dict[str, str]:
+        """The people's titles, by id, as whoever the page is for reads them in the people's records: none for one who doesn't."""
+        me, rtype = self.reader(), self.hub.member_kind_types().get("person", "")
+        if me is None or not self._shows_member_record(me) or not self.hub.record_type(rtype):
+            return {}
+        return self.hub._row_once(("people's titles", me["id"]), lambda: {
+            r["id"]: str(r["title"]) for r in self.hub.search_records(me, rtype, limit=None) if r.get("title")})
+
+    def _refs_to_choose(self, options: list[tuple[str, str]], places: bool = False) -> list[Choice]:
+        """The records a field offers (``(ref, words)``), each with its type where they are of several, or, of a member, what they are.
+        ``places``: named by their paths, so what tells one apart is said first."""
+        types, called = {v.partition("/")[0] for v, _ in options}, self.hub.member_types()
+        people = {c.value: c.line for c in self.people_to_choose(self.hub.members())} if types & called else {}
+        kinds = {t: rt.label for t in types if len(types) > 1 and (rt := self.hub.record_type(t))}
+        return [Choice(v, self._tail_last(lbl) if places else lbl, people.get(v.partition("/")[2]) or kinds.get(v.partition("/")[0], ""))
+                for v, lbl in options]
 
     def _sits_below(self, rt, ref: str) -> set[str]:
         """Every record that sits under ``ref`` in the tree of the type ``rt``, at any depth: one search for each type of it."""
@@ -1572,25 +1642,18 @@ class RecordPages:
         """A reference to one record of any type (what an enquiry became): a search box suggesting the records the
         member reads, each as its title, its type and its key (or address). Saving finds the one picked, a key typed
         (CLI-3), an address (Type/id) or a name that only one record has."""
-        def tag(r: dict) -> str:
-            ref = f"{r['resourceType']}/{r['id']}"
+        def pick(r: dict) -> Choice:
             rt = self.hub.record_type(r["resourceType"])
-            return (f"{self.hub.title(r) or ref}" + (f" ({rt.label})" if rt else "")
-                    + f" · {self.hub.key_of(ref) or ref}")
+            return Choice(self.ref_text(r, True), self.hub.labelled(r, seen=True, key_last=True), rt.label if rt else "")
         found = [r for r in self.hub.search_records(me, None, limit=PICK)
                  if r.get("resourceType") and r.get("id")]
         cur = ""
         if refs:
-            t, _, rid = refs[0].partition("/")
-            rec = self.hub.records.read(t, rid) if self.hub.record_type(t) and self._may_read(me, t) \
-                and not self.reach_of(me).keeps_from(refs[0]) else None
-            cur = tag(rec) if rec else refs[0]
-        dl = f"dl-{abs(hash(name)) % 10**8}"
-        req = " required" if f.get("required") else ""
+            rec = self._seen_by(me, refs[0])
+            cur = self.ref_text(rec, True) if rec else refs[0]
+            found = [r for r in found if f"{r['resourceType']}/{r['id']}" != refs[0]] + ([rec] if rec else [])
         cid, ids = self._control_id(name, True)
-        ctl = (f'<input name="{e(name)}"{ids} list="{dl}" value="{e(cur)}" autocomplete="off"{req} '
-               f'placeholder="type a name or key"><datalist id="{dl}">'
-               + "".join(f'<option value="{e(tag(r))}">' for r in found) + '</datalist>')
+        ctl = picker(name, map(pick, found), cur, attrs=ids, find="/api/choices", hint="type a name or key", required=bool(f.get("required")))
         helps = ([f["help"]] if f.get("help") else []) + [
             "Type a name or key; recent records are suggested, and any record you read can be found."]
         return self._labelled(f, ctl, cid, helps)
@@ -1644,29 +1707,24 @@ class RecordPages:
                     below = self._sits_below(own, f"{own.id}/{rec['id']}")
                     options = [(v, lbl) for v, lbl in options if v in refs or v not in below]
             if many and not multi:  # too many to list: type a name; the store is searched when the form is saved
-                dl = f"dl-{abs(hash(name)) % 10**8}"
                 cur = refs[0] if refs else ""
                 tag = lambda v, l: f"{l} · {v.split('/', 1)[1]}"  # a name and its id: two people may share a name
-                lbl = tag(cur, dict(options).get(cur, cur)) if cur else ""
-                req = " required" if f.get("required") else ""
                 cid, ids = self._control_id(name, True)
-                ctl = (f'<input name="{e(name)}"{ids} list="{dl}" value="{e(lbl)}" autocomplete="off"{req} '
-                       f'placeholder="type a name or number"><datalist id="{dl}">'
-                       + "".join(f'<option value="{e(tag(v, l))}">' for v, l in options) + '</datalist>')
+                # one limited to a place, to the records of the same scope or to where it may sit is not looked for among all the rest
+                limited = f.get("same") or self._is_place_field(f) or (own and own.parent == f["path"]) or (
+                    rec and (self._within_owner(f, rec) or self._home_root(f, rec)))
+                find = "" if limited else self._find_for(f)
+                ctl = picker(name, [Choice(tag(v, l), l) for v, l in options], tag(cur, dict(options).get(cur, cur)) if cur else "", attrs=ids,
+                             find=find, typed=True, hint="type a name or number", required=bool(f.get("required")))
                 helps = ([f["help"]] if f.get("help") else []) + [
                     "Type a name; the closest few are suggested, and any record can be found."]
                 return self._labelled(f, ctl, cid, helps)
             if multi and len(options) <= self.CHIPS and options:  # a few to choose several of: chips to tick
                 return self._option_cards({**f, "name": name}, options, refs, multi=True)
             where = self._is_place_field(f) or bool(rec and (self._within_owner(f, rec) or self._home_root(f, rec)))
-            opts = "".join(f'<option value="{e(v)}"{" selected" if v in refs else ""}'
-                           + (f' title="{e(lbl)}">{e(self._tail_last(lbl))}' if where else f'>{e(lbl)}') + '</option>'
-                           for v, lbl in options)
-            req = " required" if f.get("required") else ""
             cid, ids = self._control_id(name, bool(f.get("help")))
-            ctl = (self._sent(name) if multi else "") + (
-                f'<select name="{e(name)}"{ids}{" multiple size=4" if multi else ""}{req}>'
-                f'{"" if multi else "<option value=></option>"}{opts}</select>')
+            ctl = (self._sent(name) if multi else "") + picker(
+                name, self._refs_to_choose(options, where), refs, attrs=ids, several=multi, size=4, required=bool(f.get("required")))
             return self._labelled(f, ctl, cid, [f["help"]] if f.get("help") else [])
         val = vals[0] if vals else None
         if self._as_json(f, val):  # structured values are edited as JSON, never as Python's repr
@@ -1690,11 +1748,10 @@ class RecordPages:
             cid, ids = self._control_id(name, bool(f.get("help")))
             return self._labelled(f, f'<select name="{e(name)}"{ids}>{opts}</select>', cid,
                                   [f["help"]] if f.get("help") else [])
-        choices = ([{"value": c, "label": self._choice_label(f, c)} for c in f["choices"]]
-                   if f["type"] == "choice" else None)
+        choices = [{"value": c.value, "label": c.words, "about": c.line} for c in self.choices_of(f)] if f["type"] == "choice" else None
         if people:
-            choices = [{"value": m["id"], "label": m["name"]} for m in self.member_choices({})] \
-                + [{"value": r["id"], "label": f"{r['name']} (group)"} for r in self.hub.roles()]
+            choices = [{"value": c.value, "label": c.words, "about": c.line} for c in self.people_to_choose(self.member_choices({}))] \
+                + [{"value": r["id"], "label": f"{r['name']} (group)", "about": r.get("description") or ""} for r in self.hub.roles()]
         if choices is not None and f.get("choices_from") and val not in (None, "") and \
                 str(val) not in [str(c["value"]) for c in choices]:  # one the list no longer gives: kept as it is
             choices.append({"value": val, "label": str(val)})
@@ -6339,12 +6396,11 @@ class RecordPages:
             {"id": r["id"], "name": r.get("name")} for r in look.roles])
         if unheld:
             people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != me["id"]]
-            opts = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>' for m in people)
             if installed:
                 rows_ = "".join(
                     f'<li><b>{e(r["name"])}</b>: no one holds it. <form method="post" action="/modules/{e(mid)}/give-role" '
-                    f'class="inline"><input type="hidden" name="role" value="{e(r["id"])}"><select name="member" '
-                    f'aria-label="Give {e(r["name"])} to">{opts}</select> <button class="secondary">Give the group</button>'
+                    f'class="inline"><input type="hidden" name="role" value="{e(r["id"])}">{self.person_picker("member", people, attrs=f' aria-label="Give {e(r["name"])} to"', blank=None)} '
+                    f'<button class="secondary">Give the group</button>'
                     f'</form></li>' for r in unheld)
                 out.append(f"<div class='section'><h2>Groups no one is in</h2><p class='muted'>The module's work is given to "
                            f"these groups. Giving one may wait for a second policy owner.</p><ul>{rows_}</ul></div>"

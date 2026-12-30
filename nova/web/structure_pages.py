@@ -16,6 +16,7 @@ from .. import remarks
 from .. import schema
 from ..hub import _and
 from .definitions_pages import json_dumps
+from .picker import Choice, picker
 
 e = html.escape
 
@@ -251,17 +252,16 @@ class StructurePages:
         if several:  # the ones it has first, in their order: a browser posts them in this order
             offered = said + [t for t in offered if t not in said]
         known = {**schema.bases(), **rts}
-        opts = '<option value="">Nothing (top level)</option>' + "".join(
-            f'<option value="{e(t)}"{" selected" if t in said else ""}>{e(known[t].plural if t in known else t)}</option>'
-            for t in offered)
+        which = picker("owner", [Choice(t, known[t].plural, known[t].summary) if t in known else Choice(t, t) for t in offered], said,
+                       blank="Nothing (top level)", several=several)   # (several, and none chosen: nothing)
         hidden = f'<input type="hidden" name="type" value="{e(sel)}">'
         note = ('<label>Why <input name="note" maxlength="500" placeholder="for the approver"></label>')
         if editable:
             out.append(f'<form method="post" action="/define/structure" class="card stack">{hidden}'
                        f'<input type="hidden" name="op" value="owner">'
-                       f'<label>Part of <select name="owner"{" multiple size=6 required" if several else ""}>{opts}</select></label>'
-                       + ('<small class="muted">Each record is part of one record, of any of the types picked (Ctrl or ⌘ to pick '
-                          'several).</small>' if several else
+                       f'<label>Part of {which}</label>'
+                       + ('<small class="muted">Each record is part of one record, of any of the types picked<span class="by-ctrl"> (Ctrl or ⌘ to pick '
+                          'several)</span>. With none it is at the top level.</small>' if several else
                           '<small class="muted">A part never exists without its owner and is shown on its owner\'s page.</small>')
                        + f'{note}<button>Propose</button></form>')
         else:
@@ -289,13 +289,12 @@ class StructurePages:
                 + (" <span class=muted>(its owner)</span>" if rt.owner and f["name"] == rt.owner["field"] else "")
                 + "</li>" for f in refs) + "</ul></details>")
         if editable:
-            targets = "".join(f'<option value="{e(t)}"{" selected" if t in (k.get("to") or []) else ""}>'
-                              f'{e(r.plural)}</option>' for t, r in rts.items())
+            targets = picker("to", [Choice(t, r.plural, r.summary) for t, r in rts.items()], k.get("to") or [], several=True, required=True)
             out.append(f'<form method="post" action="/define/structure" class="card stack" id="st-add-link">{hidden}'
                        f'<input type="hidden" name="op" value="add-link"><h3>Add a link</h3>'
                        f'<label>Name <input name="label" required maxlength="80" value="{e(str(k.get("label") or ""))}" '
                        f'placeholder="e.g. Specialist\'s report"></label>'
-                       f'<label>To <select name="to" multiple size="6" required>{targets}</select></label>'
+                       f'<label>To {targets}</label>'
                        f'<label class="check"><input type="checkbox" name="many" value="1"'
                        f'{"" if k and not k.get("many") else " checked"}> more than one may be linked</label>'
                        f'<label>Help <input name="help" maxlength="200" value="{e(str(k.get("help") or ""))}" '

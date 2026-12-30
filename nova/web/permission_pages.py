@@ -12,6 +12,7 @@ from ..reach import Reach
 from ..access_edit import ACTION_LABELS, ACTIONS, HELP
 from ..hub import Denied, Invalid, NotFound
 from .access_pages import NOTE, _many
+from .picker import Choice, picker
 
 e = html.escape
 ACTS = permission_lines.ACTS
@@ -280,12 +281,12 @@ class PermissionPages:
         """The form for a new one: its name, and which one it starts as a copy of. Then its own page, a draft."""
         hub, kept = self.hub, kept or {}
         like = kept.get("like") or req["query"].get("like") or permission_lines.STANDARD
-        opts = "".join(f'<option value="{e(r)}"{" selected" if r == like else ""}>{e(str(specifications.says(hub, r).get("name")))}</option>'
-                       for r in specifications.in_force_of(hub, permission_lines.TYPE))
+        said = {r: specifications.says(hub, r) for r in specifications.in_force_of(hub, permission_lines.TYPE)}
+        which = picker("like", [Choice(r, str(x.get("name")), str(x.get("about") or "")) for r, x in said.items()], like, blank=None)
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}" class="card stack" id="new">'
                 f'<label>Name<input name="name" required maxlength="100" value="{e(str(kept.get("name", "")))}"></label>'
                 f'<label>What it is for<textarea name="about" maxlength="1000" rows="3">{e(str(kept.get("about", "")))}</textarea></label>'
-                f'<label>Start with a copy of<select name="like">{opts}</select></label>'
+                f'<label>Start with a copy of{which}</label>'
                 f'<p class="muted">It is a draft. It counts once another policy owner has approved it'
                 f'{f", or you alone, {e(hub.alone_as(req["me"]))}, with a reason" if hub.may_approve_alone(req["me"], "you wrote it") else ""}, and for the spaces that follow it.</p>'
                 f'<div class="filters"><button class="primary">Create</button>'

@@ -1092,13 +1092,14 @@ def prov_groups(engine, run, step, member):
 
     def read():
         gone = hub.undefined_role_ids()
-        return [{"value": g["id"], "label": g["name"]} for g in hub._group_rows() if g["id"] not in gone]
+        return [{"value": g["id"], "label": g["name"], "about": g.get("description") or ""} for g in hub._group_rows() if g["id"] not in gone]
     return hub._row_once(("groups provided",), read)
 
 
 def prov_kept_types(engine, run, step, member):
     """The types of record a space may hold, each by its label."""
-    return [{"value": t, "label": label} for t, label in engine.hub.kept_in_spaces().items()]
+    hub = engine.hub
+    return [{"value": t, "label": label, "about": getattr(hub.record_type(t), "summary", "")} for t, label in hub.kept_in_spaces().items()]
 
 
 def prov_kept_workflows(engine, run, step, member):

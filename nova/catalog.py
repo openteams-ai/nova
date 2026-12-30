@@ -1068,7 +1068,7 @@ class CatalogMixin:
 
     def _with_provided_choices(self, rt):
         """A choice field, or a table's column, whose choices a provider of the pack's gives (``choices_from``): its choices and their words
-        are the provider's list (``[{value, label}]``) as the organization has it now, asked with no run, step or member.
+        are the provider's list (``[{value, label, about}]``, ``about`` one line on what it is, or none) as the organization has it now, asked with no run, step or member.
         So a form offers them, a new value outside them is refused (``schema.provided_problems``: one kept from before
         stays), and every page says a value by its words. A provider that is not there (its code not running) or
         fails gives none: the field then takes what it is given, and the log says why.
@@ -1090,8 +1090,8 @@ class CatalogMixin:
                 items = []
             finally:
                 asking.now = False
-            got[name] = tuple((str(c["value"]), str(c.get("label") or c["value"])) if isinstance(c, dict)
-                              else (str(c), str(c)) for c in items if c not in (None, ""))
+            got[name] = tuple((str(c["value"]), str(c.get("label") or c["value"]), str(c.get("about") or "")) if isinstance(c, dict)
+                              else (str(c), str(c), "") for c in items if c not in (None, ""))
 
         def given(f):
             if f.get("columns"):
@@ -1099,7 +1099,8 @@ class CatalogMixin:
             if not f.get("choices_from"):
                 return f
             offered = got[f["choices_from"]]
-            return {**f, "choices": [v for v, _ in offered], "labels": {v: w for v, w in offered if w != v}}
+            return {**f, "choices": [v for v, *_ in offered], "labels": {v: w for v, w, _ in offered if w != v},
+                    "lines": {v: x for v, _, x in offered if x}}
         def work():  # the type it was made from is kept beside it: its id is never another's
             merged = copy.copy(rt)
             merged.fields = [given(f) for f in rt.fields]
@@ -1906,7 +1907,7 @@ class CatalogMixin:
                 if wf is not None and wf.record and any(self.is_a(t, wf.record) and not self.other_workflow_problems(t, wid)
                                                         for t in self.kept_in_spaces()):
                     about = self.record_type(wf.record)
-                    out.append({"value": wid, "label": f"{wf.title} ({about.label if about else wf.record})"})
+                    out.append({"value": wid, "label": f"{wf.title} ({about.label if about else wf.record})", "about": wf.summary})
             return sorted(out, key=lambda c: c["label"].casefold())
         return self._worked_out(("kept workflows",), work)
 
@@ -2251,7 +2252,7 @@ class CatalogMixin:
         """The shared screens in force, as choices (``{value, label}``), by title."""
         def work():
             got = [sc for sid in self._def_ids("screen") if (sc := self.screen(sid)) is not None]
-            return [{"value": sc.id, "label": sc.title} for sc in sorted(got, key=lambda sc: (sc.title.casefold(), sc.id))]
+            return [{"value": sc.id, "label": sc.title, "about": sc.summary} for sc in sorted(got, key=lambda sc: (sc.title.casefold(), sc.id))]
         return self._worked_out(("kept screens",), work)
 
     def kept_screen_names(self) -> list[dict]:

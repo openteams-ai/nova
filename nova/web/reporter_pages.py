@@ -41,11 +41,10 @@ class ReporterPages:
             return self.layout(req, "Reporter", body, crumbs=crumbs)
         err = f'<div class="flash error" role="alert">{self.refusal_html(problem)}</div>' if problem else ""
         folk = [m for m in hub.members("person") if m["status"] == "active"]
-        gone = "" if any(m["id"] == now for m in folk) else '<option value="">Choose a person</option>'
-        people = gone + "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == (chosen or now) else ""}>{e(m["name"])}</option>'
-                                for m in folk)
+        gone = None if any(m["id"] == now for m in folk) else "Choose a person"
+        people = self.person_picker("to", folk, chosen or now, blank=gone, required=True)
         body = (f'<div data-modal-body>{err}<form method="post" action="/records/{e(ref)}/reporter" class="card stack">'
-                f'<label>Who asked for {e(name)}<select name="to" required>{people}</select>'
+                f'<label>Who asked for {e(name)}{people}'
                 f'<small>What the record says does not change, and it stays signed as it is.</small></label>'
                 f'<div class="filters"><button class="primary">Save</button>'
                 f'<a class="btn secondary" href="{e(href)}" data-modal-close>Cancel</a></div></form></div>')

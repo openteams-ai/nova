@@ -20,6 +20,7 @@ from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
 from ..people import names_all
 from .draft_pages import Says
+from .picker import picker
 
 e = html.escape
 
@@ -203,14 +204,14 @@ class ActionPages:
     def _action_new_form(self, req, problems):
         me = req["me"]
         types = [rt for rt in self.hub.record_types().values() if (not rt.abstract or names_all(rt)) and self.hub.may_read(me, rt.id)]
-        opts = "".join(f'<option value="{e(rt.id)}">{e(rt.label)}</option>' for rt in sorted(types, key=lambda t: t.label))
+        which = picker("record", self.types_to_choose(sorted(types, key=lambda t: t.label)), blank=None, required=True)
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         note = ("<div class='warn'>Code is written by a person: an agent does not propose an action.</div>"
                 if me["kind"] != "person" else "")
         body = (f'{note}{probs}<form method="get" action="/actions/new" class="card">'
                 f'<label>Name (an id)<input name="id" required pattern="[a-z][a-z0-9\\-]*" maxlength="48" '
                 f'placeholder="flag-overdue"></label><label>Title<input name="title" required></label>'
-                f'<label>Record type it works on<select name="record" required>{opts}</select></label>'
+                f'<label>Record type it works on{which}</label>'
                 f'<button>Start writing</button></form>')
         return self.layout(req, "New action", body, crumbs=[("/actions", "Actions")])
 

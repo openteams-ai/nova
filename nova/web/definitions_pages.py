@@ -28,6 +28,7 @@ from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
 from . import setup_flow_pages
 from .draft_pages import DraftPages, Says, as_written
+from .picker import Choice, option
 from .records_pages import Download, multipart
 from .setup_flow_pages import SetupFlowPages
 
@@ -1094,6 +1095,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         in_force = list((under.lifecycle or {}).get("transition", [])) if parent is not None and parent.lifecycle \
             and under is not None else []
         body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
+                              summaries={t: rt.summary for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None},
                               problems=self.told(problems or []), note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force, finished=finished,
                               above=schema.fields_above(doc, parent), spaces=hub.space_types(),
@@ -1935,13 +1937,14 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
 
 
 def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
-                   parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None, spaces=(), finished=None) -> str:
+                   parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None, spaces=(), finished=None,
+                   summaries=None) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
     it extends, when that is one of the organization's (its lifecycle is its own: the form edits only the moves it
     narrows). ``above``: the fields it has without writing them (``schema.fields_above``), which are listed, each with a
     button to change it for this type, and may be ticked wherever a field is named. ``kinds_of``: which of ``types`` stand where
-    one of some types is asked for. ``spaces``: those of ``types`` whose records are spaces. ``finished``: for each state its
-    workflow in force has, whether that says the work is finished there."""
+    one of some types is asked for. ``summaries``: what each of ``types`` is, in a line. ``spaces``: those of ``types`` whose
+    records are spaces. ``finished``: for each state its workflow in force has, whether that says the work is finished there."""
     fields = [x for x in doc.get("field") or [] if isinstance(x, dict)]
     names = [str(x.get("name", "")) for x in fields]
     parent_words = str((labels or {}).get(parent.id) or parent.id) if parent is not None else ""
@@ -2008,15 +2011,14 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         return (f'<div class="field"><label>{e(label)}{" *" if req else ""}{ctl}</label>'
                 + (f'<small class="help" id="{hid}">{help_}</small>' if help_ else "") + f'{err(a)}</div>')
 
-    def select(a, name, label, options, chosen, *, blank=None, multiple=False, help_=""):
+    def select(a, name, label, options, chosen, *, blank=None, multiple=False, lines=None, help_=""):
         chosen = [chosen] if isinstance(chosen, str) else [str(c) for c in chosen or []]
         opts = list(options) + [(c, c) for c in chosen if c and c not in [v for v, _ in options]]
         if multiple:  # the ones picked first, in the order they were saved: a browser posts them in this order
             words = dict(opts)
             opts = [(c, words[c]) for c in chosen if c in words] + [(v, t) for v, t in opts if v not in chosen]
         html_ = ((f'<option value="">{e(blank)}</option>' if blank is not None else "")
-                 + "".join(f'<option value="{e(v)}"{" selected" if v in chosen else ""}>{e(t)}</option>'
-                           for v, t in opts))
+                 + "".join(option(Choice(v, t, (lines or {}).get(v, "")), v in chosen) for v, t in opts))
         hid = f"{a}-help" if help_ else ""
         size = f' size="{min(max(len(opts), 2), 6)}"' if multiple else ""
         return (f'<div class="field"><label>{e(label)}<select name="{name}"{at(a, hid)}'
@@ -2092,7 +2094,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                      + ('<label class="switch-row"><input type="checkbox" class="switch" name="t.hidden" value="1" checked> Reached only through '
                         'the record it is kept in: not listed on its own</label>' if "hidden" in in_keys else ""))
             + answer("part", "Only as a part of another record", '<div class="fb-grid">'
-                     + select("b-owner", "t.owner", "Part of", _type_options(types, labels), owner, blank="Choose…",
+                     + select("b-owner", "t.owner", "Part of", _type_options(types, labels), owner, blank="Choose…", lines=summaries,
                               help_="A record that exists only inside one record of this type, and is reached through it.")
                      + text("b-part-field", "t.part_field", "Through the field", po or "",
                             help_="A required reference to that record; added if it has none.") + '</div>')
@@ -2136,7 +2138,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     tid = str(doc.get("id") or did or "")
     form.append('<fieldset class="fb-part"><legend>Based on</legend><div class="fb-grid">'
                 + select("b-extends", "t.extends", "Based on", _type_options([t for t in types if t != tid], labels),
-                         str(doc.get("extends") or ""), blank="Nothing: a type of its own",
+                         str(doc.get("extends") or ""), blank="Nothing: a type of its own", lines=summaries,
                          help_="Its records are records of that type too: it has that type&#39;s fields, access class, "
                                "key and lifecycle, and adds its own fields or narrows that type&#39;s (a field it "
                                "repeats gives only what it changes).")
@@ -2310,10 +2312,10 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + when("choice", show_ch, ch)
             + when("reference", show_tg, (
                 f'<input type="hidden" name="{p}target_list" value="1">' if isinstance(fd.get("target"), list) else "")
-                + select(f"{a}-target", p + "target", "Points at", points, [SELF if t == tid else t for t in tg], multiple=True,
+                + select(f"{a}-target", p + "target", "Points at", points, [SELF if t == tid else t for t in tg], multiple=True, lines=summaries,
                          help_=(f"Left alone: {e(', '.join(w for _, w in _type_options(under['target'], labels)))}, as {e(whose)} has it. Or some of "
                                 "these" if under.get("target") else "The record types it may refer to")
-                         + " (Ctrl or ⌘ to pick several)."))
+                         + '<span class="by-ctrl"> (Ctrl or ⌘ to pick several)</span>.'))
             + extras
             + text(f"{a}-help", p + "help", "Help", fd.get("help", ""), help_=blank("help"))
             + more(p + "more", fd, (*FIELD_FORM, *holds)) + '</div></details>'

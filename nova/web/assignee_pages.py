@@ -54,13 +54,12 @@ class AssigneePages:
             return ""
         now, sent = hub.draft_agent(rec), sent or {}
         pick = sent.get("agent") or (now or {}).get("id")
-        options = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == pick else ""}>{e(m["name"])}</option>' for m in agents)
-        if len(agents) > 1 and not pick:   # nobody's choice is made for them
-            options = f'<option value=""></option>{options}'
+        # nobody's choice is made for them
+        which = self.person_picker("agent", agents, pick, blank="" if len(agents) > 1 and not pick else None, required=True)
         off = (f'<button class="btn secondary" name="do" value="drop" formnovalidate>Take {e(now["name"])} off</button>' if now else "")
         return (f'<form method="post" action="/records/{e(ref)}/assign/agent" class="card stack"><h3>An agent writes a draft</h3>'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") +
-                f'<label>Agent<select name="agent" required>{options}</select>'
+                f'<label>Agent{which}'
                 f'<small>It answers in the comments. Whoever has the record keeps it and finishes it.</small></label>'
                 f'<label>What it should write<textarea name="ask" rows="2">{e(str(sent.get("ask") or ASK))}</textarea></label>'
                 f'<div class="filters"><button class="btn secondary" name="do" value="ask">Ask for a draft</button>{off}</div></form>')
@@ -83,11 +82,10 @@ class AssigneePages:
         err = f'<div class="flash error" role="alert">{self.refusal_html(problem)}</div>' if problem else ""
         field = next((f["label"] for f in rt.fields if rt.assignee and f["path"] == rt.assignee), "")
         kept = f"It is saved as the record’s {field}: a new version." if field else "Nothing it says changes, and it stays signed as it is."
-        people = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == (chosen or has) else ""}>{e(m["name"])}</option>'
-                         for m in hub.assignable_people(ref))
+        people = self.person_picker("to", hub.assignable_people(ref), chosen or has, blank=None, required=True)
         body = (f'<div data-modal-body>{err}<form method="post" action="/records/{e(ref)}/assign" class="card stack">'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") +
-                f'<label>Who has {e(name)}<select name="to" required>{people}</select>'
+                f'<label>Who has {e(name)}{people}'
                 f'<small>The people who can open it. {e(kept)}</small></label>'
                 f'<div class="filters"><button class="primary">Assign</button>'
                 f'<a class="btn secondary" href="{e(back or href)}" data-modal-close>Cancel</a></div></form>'

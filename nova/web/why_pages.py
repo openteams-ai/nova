@@ -69,12 +69,12 @@ class WhyPages:
                     f'<div class="filters"><a class="btn secondary" href="{e(href)}" data-modal-close>Close</a></div></div>')
         else:
             people = [*hub.members("person")]
-            choice = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == picked else ""}>{e(m["name"])}'
-                             f'{"" if m["status"] == "active" else " (not switched on)"}</option>' for m in people)
+            choice = self.person_picker("person", [m if m["status"] == "active" else {**m, "name": f'{m["name"]} (not switched on)'} for m in people],
+                                        picked, blank=None if picked else "", required=True)
             said = self._why_said(me, rt, rec, ref, picked) if picked else ""
             body = (f'<div data-modal-body><div class="why-said"><p class="muted">{self.key_tag_of(rec)}{e(title)}</p>{said}'
                     f'<form method="get" action="{e(self.why_href(ref))}" class="card stack"><label>{"Someone else" if picked else "Who"}'
-                    f'<select name="person" required>{"" if picked else "<option value=\"\"></option>"}{choice}</select></label>'
+                    f'{choice}</label>'
                     f'<div class="filters"><button class="{"btn secondary" if picked else "primary"}">Say why</button>'
                     f'<a class="btn secondary" href="{e(href)}" data-modal-close>Close</a></div></form></div></div>')
         return self.layout(req, TITLE, body, crumbs=[*self.location_crumbs(me, rt, ref), (href, title), (None, TITLE)])

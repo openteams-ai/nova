@@ -120,6 +120,7 @@ from .type_preview import TypePreview
 from . import lesson_player, viewport
 from .search_pages import SearchPages
 from .settings_pages import SettingsPages
+from .picker import Choice, picker
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .assignee_pages import AssigneePages
@@ -2955,7 +2956,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return (f'<div class="tile movable{cls}" data-card="{e(key)}" data-moves="{e(json.dumps(moves, default=decimals.jsonable))}" '
                 f'draggable="true"{own}><a class="tile-link" href="{e(href)}" draggable="false">{inner}</a>'
                 f'<form method="post" action="{e(action)}" class="move-to">{fields}'
-                f'<select name="to" aria-label="Move {e(title)} to" required><option value="">Move to…</option>'
+                f'<select name="to" aria-label="Move {e(title)} to" required data-plain><option value="">Move to…</option>'
                 f'{opts}</select><button class="secondary">Move</button></form></div>')
 
     def refused_move(self, req, what: str, exc: Exception, back: str):
@@ -3818,16 +3819,15 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         for n in needed:
             name = f"assign:{n['key']}"
             chosen = str(kept.get(name) or n.get("default") or n.get("last") or "")  # what was typed, else the step's default (default_to), else whoever did it last
-            opts = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == chosen else ""}>{e(m["name"])}</option>'
-                           for m in sorted(n["people"], key=lambda m: m["name"]))
             where = ("" if here and n["key"].startswith(f"{here}/")  # in a record it starts: which
                      else f' <span class="muted">({e(n["workflow"])})</span>')
             barred = "".join(f' <span class="not-offered">Not {e(b["name"])}: {e(b["why"])}.</span>'
                              for b in n.get("barred") or [])
             hid = "assign-help-" + re.sub(r"[^A-Za-z0-9_-]", "-", f'{uid}-{n["key"]}' if uid else n["key"])
             # the notes sit under the choice and are read with it (aria-describedby); in the label they were its name
-            out.append(f'<div class="field"><label>Who does “{e(n["title"])}”{where} *<select name="{e(name)}" required '
-                       f'aria-describedby="{hid}"><option value="">Choose a person…</option>{opts}</select></label>'
+            out.append(f'<div class="field"><label>Who does “{e(n["title"])}”{where} *'
+                       f'{self.person_picker(name, sorted(n["people"], key=lambda m: m["name"]), chosen, attrs=f' aria-describedby="{hid}"',
+                                            blank="Choose a person…", required=True)}</label>'
                        f'<small class="help" id="{hid}">It goes to this person, not to everyone in '
                        f'{e(self.hub.group_words(n.get("groups") or n["role"]))}.{barred}</small></div>')
         return "".join(out)
@@ -5697,12 +5697,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                                       [] if val is None else [str(x) for x in val] if isinstance(val, list)
                                       else [str(val)], multi=typ == "list")
         if choices is not None or typ == "member":
-            if typ == "member":
-                choices = [{"value": m["id"], "label": m["name"]} for m in self.member_choices(f, val)]
-            opts = "".join(f'<option value="{e(str(c["value"]))}"{" selected" if str(c["value"]) == str(val) else ""}>'
-                           f'{e(self.human(c["label"]) if str(c["label"]) == str(c["value"]) else str(c["label"]))}'
-                           f'</option>' for c in choices)
-            ctl = f'<select name="{e(name)}"{ids}{req}><option value=""></option>{opts}</select>'
+            offered = self.people_to_choose(self.member_choices(f, val)) if typ == "member" else [self._to_choose(c) for c in choices]
+            ctl = picker(name, offered, val, attrs=ids, required=bool(req))
         elif typ == "text":
             code = (f' class="mono" spellcheck="false" data-code="{e(f["language"])}" data-code-src="{e(vendor_url("codemirror.js"))}"'
                     if f.get("language") else "")   # the script puts the code editor in its place (``codeEditors``)
@@ -5755,6 +5751,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         """An input with its unit (h, %) on the same line, just after the box, not under it."""
         return f'<span class="with-unit">{control}<span class="unit">{e(unit)}</span></span>' if unit else control
 
+    def _to_choose(self, c: dict) -> Choice:
+        """A choice of a form (``{"value", "label"}``, and ``about``: one line on what it is) by its words: a code alone, said as words."""
+        return Choice(str(c["value"]), self.human(c["label"]) if str(c["label"]) == str(c["value"]) else str(c["label"]), str(c.get("about") or ""))
+
     def _several(self, f, choices, val, cid, ids, req, helps) -> str:
         """A list field (``list = true``, or a step's ``list`` of choices) of members or choices: every one it holds
         ticked (chips, for a few) or picked (a list to pick several in); of other values, a line each. The form sends
@@ -5763,22 +5763,20 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         held = [str(x).removeprefix("member:") for x in (val if isinstance(val, list) else [val])
                 if x not in (None, "")]
         if typ == "member":  # as a single member field offers: active people (agents only when it says agents = true)
-            choices = [{"value": m["id"], "label": m["name"]} for m in self.member_choices(f, val)]
+            choices = [{"value": c.value, "label": c.words, "about": c.line} for c in self.people_to_choose(self.member_choices(f, val))]
         if choices is None:
             shown = "\n".join(decimals.text(x) if isinstance(x, decimals.Decimal) else str(x)
                               for x in (val if isinstance(val, list) else [val]) if x not in (None, ""))
             ctl = (f'<textarea name="{e(name)}"{ids} rows="3" placeholder="one per line"{req}>{e(shown)}</textarea>')
             return self._labelled(f, ctl, cid, helps + ["One per line."])
-        options = [(str(c["value"]), self.human(c["label"]) if str(c["label"]) == str(c["value"]) else str(c["label"]))
-                   for c in choices]
-        have = {v for v, _ in options}
+        given = [self._to_choose(c) for c in choices]
+        options, have = [(c.value, c.words) for c in given], {c.value for c in given}
         options = [(v, self.member_name(v) if typ == "member" else self.hub.named_by(v)[1] if f.get("people") else self._choice_label(f, v))
                    for v in held if v not in have] + options  # what it holds now is never dropped by saving
         if len(options) <= self.CHIPS:
             return self._option_cards(f, options, held, multi=True)
-        opts = "".join(f'<option value="{e(v)}"{" selected" if v in held else ""}>{e(lbl)}</option>'
-                       for v, lbl in options)
-        ctl = f'{self._sent(name)}<select name="{e(name)}"{ids} multiple size="6"{req}>{opts}</select>'
+        lines = {c.value: c.line for c in given}
+        ctl = self._sent(name) + picker(name, [Choice(v, lbl, lines.get(v, "")) for v, lbl in options], held, attrs=ids, several=True, required=bool(req))
         return self._labelled(f, ctl, cid, helps)
 
     def _slot_picker(self, f, choices, val, cid, ids, req, helps) -> str:
@@ -5800,7 +5798,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         pick = (f'<div class="slot-filters"><label>Day<select data-slot-day><option value="">Any day</option>{day_opts}'
                 f'</select></label><label>With<select data-slot-with><option value="">Anyone</option>{who_opts}'
                 f'</select></label></div>')
-        ctl = f'<select name="{e(f["name"])}"{ids}{req} data-slot-time><option value=""></option>{groups}</select>'
+        ctl = f'<select name="{e(f["name"])}"{ids}{req} data-slot-time data-plain><option value=""></option>{groups}</select>'
         count = (f'{schema.counted(len(choices), "free slot")} over {schema.counted(len(days), "day")} with {len(whom)} '
                  f'{"person" if len(whom) == 1 else "people"}')
         return (f'<fieldset class="slot-picker" data-slots><legend>{self._label_words(f)}</legend>{pick}'
@@ -6629,10 +6627,6 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 f'</label>')
         return "".join(out)
 
-    def _person_options(self, selected: str | None = None) -> str:
-        return "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == selected else ""}>{e(m["name"])}</option>'
-                       for m in self.hub.members("person") if m["status"] == "active")
-
     def _add_member_form(self, kept: dict, me: dict | None = None, only: bool = False) -> str:
         """The form that adds a member. ``only``: of the kind ``kept`` says, which it does not ask."""
         k = lambda n: e(str(kept.get(n, "") or ""))
@@ -6662,8 +6656,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 f'<label>Title<input name="title" value="{k("title")}"></label>'
                 f'<label>Email<input name="email" type="email" value="{k("email")}"></label>'
                 f'<div class="field" data-kinds="agent service"><label>Owner{"" if only else '<span class="kind-hint"> (agents and services)</span>'}'
-                f'<span class="req" aria-hidden="true" hidden> *</span><select name="sponsor"{sids}>'
-                f'<option value=""></option>{"".join(f'<option value="{e(p["id"])}"{" selected" if p["id"] == owner else ""}>{e(p["name"])}</option>' for p in able)}</select></label>'
+                f'<span class="req" aria-hidden="true" hidden> *</span>'
+                f'{self.person_picker("sponsor", able, owner, attrs=sids)}</label>'
                 f'<small id="{sid}-help" class="help">{self._sponsors_said(bool(able))}</small></div>'
                 f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me), me=me)}</fieldset>'
                 '<div class="filters"><button class="primary">Add</button>'

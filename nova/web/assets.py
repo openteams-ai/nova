@@ -664,6 +664,7 @@ fieldset.grid td.grid-label{padding:2px 12px 2px 4px;vertical-align:middle;white
 fieldset.grid td.grid-label:first-child{white-space:nowrap}
 /* no row yet: what it is for, in place of a head over nothing. Without the script the row to fill in is there instead */
 .grid-none{display:none;margin:4px 0;font-size:14px;line-height:20px;color:var(--subtle)}
+label:has(.picker)~small .by-ctrl{display:none}   /* several are picked one by one, not with a key held down */
 @media (scripting:enabled){[data-grid-new],.no-script{display:none!important}[data-grid].none>.tablewrap{display:none}
 [data-grid].none>.grid-none{display:block}}
 fieldset.grid>small.help{display:block;font-size:12px;line-height:16px;color:var(--subtlest);margin-top:4px}
@@ -2117,7 +2118,7 @@ function pickers(root) {
 function pickerFor(from) {
   from.dataset.picked = "1";
   const list = from.tagName === "SELECT", several = list ? from.multiple : "several" in from.dataset;
-  const given = list ? from : document.getElementById(from.getAttribute("list") || ""), label = from.labels && from.labels[0];
+  const given = list ? from : from.nextElementSibling, label = from.labels && from.labels[0];
   const words = label ? label.cloneNode(true) : null, found = {};   // found: what the address gave, by value
   if (words) words.querySelectorAll("select, input, textarea, button, datalist, small, [aria-hidden=true]").forEach((x) => x.remove());
   const called = from.getAttribute("aria-label") || (words ? words.textContent.replace(/\s+/g, " ").trim() : "");
@@ -4116,8 +4117,8 @@ function grids(root) {
       row.querySelectorAll("[name]").forEach((c) => { c.name = c.name.replace(at, "$1" + n); });
       out(row);
       body.append(row);
-      pickers(row);
       say();
+      pickers(row);
       const cell = row.querySelector("input:not([type=hidden]), select, textarea");
       if (cell) cell.focus();
     });
@@ -5222,9 +5223,10 @@ function queryBox(root) {
         if (r.ok) html = await r.text();
       } catch (_) { /* the form still searches */ }
       if (!html || n !== asked) return null;
-      const had = panel.contains(document.activeElement) ? document.activeElement.name : "";
+      const at = document.activeElement, had = panel.contains(at) ? (at.closest(".picker")?.querySelector("[name]") || at).name : "";
       panel.replaceChildren(panel.querySelector("summary"));
       panel.insertAdjacentHTML("beforeend", html);  // the server's own markup: the text in it escaped
+      pickers(panel);
       const again = had && panel.querySelector('[name="' + had + '"]');
       if (again) again.focus();
       return panel.querySelector("[data-q-build]");
@@ -7002,6 +7004,7 @@ ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
 .picker>input[type=text]{margin:0;padding-right:28px;text-overflow:ellipsis}
 .picker>[data-picked]{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;margin:0;opacity:0;pointer-events:none}
 .picker::after{content:"\25BE";content:"\25BE" / "";position:absolute;right:10px;top:50%;line-height:20px;margin-top:-10px;color:var(--subtle);pointer-events:none}
+:is(.filters,form.inline)>.picker{margin:0;flex:0 1 240px}form.inline>.picker{flex:1;min-width:140px}
 .picker+.pick-chips,label+.pick-chips{margin-top:4px}
 .live-menu.over{position:fixed;inset:auto;margin:0;border:0;max-width:none;overflow:auto;box-sizing:border-box;color:var(--fg);font-size:14px;line-height:20px;font-weight:400;text-align:left;white-space:normal;z-index:60}
 .live-menu.over li{padding-right:32px;position:relative;overflow-wrap:anywhere}.live-menu.over b{font-weight:500}

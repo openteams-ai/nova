@@ -62,7 +62,7 @@ def everything(hub, base, who: str, at: str) -> dict[str, tuple[int, str]]:
     out = {f"page {x}": call(base, "GET", f"/records/{at}{x}", tk) for x in TABS}
     for x in (f"/records/Quote?linked={at}", f"/search?q={WORDS.split()[0]}", "/records", f"/api/records/{at}", f"/api/records/{at}/links",
               f"/api/records/{at}/%24everything", "/api/records/Quote/%24export", f"/api/places?q={WORDS.split()[0]}", f"/api/places?ref={at}",
-              f"/api/links/suggest?type=Document&q={WORDS.split()[0]}", f"/panel/in?node={at}", f"/panel/in?node={at}%23Quote"):
+              f"/api/links/suggest?type=Document&q={WORDS.split()[0]}", f"/api/choices?q={WORDS.split()[0]}", f"/panel/in?node={at}", f"/panel/in?node={at}%23Quote"):
         out[x] = call(base, "GET", x, tk)
     status, got = call(base, "GET", "/api/events?limit=500", tk)   # (their own calls say what they asked for: the key looked for)
     out["/api/events"] = (status, json.dumps([x for x in json.loads(got)["events"] if x["actor"] != who]))

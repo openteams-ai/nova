@@ -136,8 +136,8 @@ class PolicyPages:
         elif kind == "url":
             ctl = f'<input name="{n}" type="url" value="{e("" if value is None else str(value))}" maxlength="300" placeholder="https://"{hid}{req}>'
         elif kind == "person":
-            opts = '<option value=""></option>' + self._person_options(value if isinstance(value, str) else None)
-            ctl = f'<select name="{n}"{hid}{req}>{opts}</select>'
+            on = [m for m in self.hub.members("person") if m["status"] == "active"]
+            ctl = self.person_picker(n, on, value if isinstance(value, str) else None, attrs=hid, required=bool(req))
         elif kind == "choice":
             opts = "".join(f'<option value="{e(c)}"{" selected" if c == value else ""}>{e(c)}</option>' for c in f["choices"])
             blank = "" if f.get("required") else '<option value=""></option>'
@@ -212,7 +212,7 @@ class PolicyPages:
         return (f'<div{"" if rows else ' class="none"'} data-grid="groups"{lone}><div data-grid-rows>{"".join(out)}</div>'
                 f'<p class="grid-none"{"" if rows else f' id="{gives_.id}"'}>The list is empty: add a group people are in where they sign in, '
                 f'and say what it gives them here.</p>'
-                f'<button type="button" class="btn subtle" data-grid-add hidden>Add a group</button></div>')
+                f'<button type="button" class="btn secondary" data-grid-add hidden>Add a group</button></div>')
 
     def page_sign_in_groups(self, req, error: str = "", done: str = "", kept: list | None = None):
         me, hub = req["me"], self.hub

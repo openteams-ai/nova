@@ -51,6 +51,7 @@ class LivePages:
                   r"(?P<verb>accept|reject)", self.post_suggestion)
         R("GET", r"/api/mentions/candidates", self.api_mention_candidates)
         R("GET", r"/api/links/suggest", self.api_link_suggest)
+        R("GET", r"/api/choices", self.api_choices)
         R("GET", r"/api/sources/suggest", self.api_source_suggest)
         R("GET", r"/api/mentions/(?P<mid>mn-[0-9a-f]+)", self.api_mention)
         R("POST", r"/api/mentions/(?P<mid>mn-[0-9a-f]+)/(?P<verb>reply|suggest)", self.api_mention_verb)
@@ -623,9 +624,35 @@ class LivePages:
         hub.note_list(me, shown, how="search", what="links", text=q)
         return {"records": out}
 
-    def _found(self, me: dict, q: str) -> list[tuple[dict, str | None]]:
-        """The records the words ``q`` find, best first, each as the member may see it and with the name it was found by (its
-        key, number or identifier) or None: the record the words name exactly (its key, number or identifier), then the
+    def api_choices(self, req):
+        """``GET /api/choices?of=Crate,Parcel&q=...``: the records a field may be set to, for its picker (``picker``'s ``find``), of these
+        types and those under them (``of`` left out: any), found as the link box finds them. Each is ``{"target", "words", "about"}``:
+        what the field's box is given (``ref_text``), what it is called, and its type where there may be several. Only records the member may
+        read, and the list is on the track as any search is. What a field's own rule leaves out is refused when it is saved."""
+        me, hub = req["me"], self.hub
+        q = " ".join(str(req["query"].get("q") or "").split())[:100]
+        asked = str(req["query"].get("of") or "")
+        apart = set(hub.types_kept_apart())   # people and definitions: found only where their type is asked for
+        types = [t for t in hub.concrete(asked.split(",")) if hub.record_type(t) and hub.may_read(me, t)] if asked else []
+        out, shown = [], []
+        for rec, _ in self._found(me, q, types if asked else None) if len(q) >= 2 and (types or not asked) else ():
+            t = rec.get("resourceType") or ""
+            rt = hub.record_type(t)
+            if len(out) >= self.LINK_SUGGESTIONS:
+                break
+            if rt is None or (t not in types if asked else t in apart) or not hub.may_read(me, t) or not hub.reachable([rec]) \
+                    or hub.is_gone(rec) or not self.offered_of(me, t, [rec]):
+                continue
+            out.append({"target": self.ref_text(rec, not asked), "words": hub.labelled(rec, seen=True, key_last=not asked),
+                        "about": rt.label if len(types) != 1 else ""})
+            shown.append(rec)
+        hub.note_list(me, shown, how="search", what="choices", text=q)
+        return {"records": out}
+
+    def _found(self, me: dict, q: str, types: list[str] | None = None) -> list[tuple[dict, str | None]]:
+        """The records the words ``q`` find (``types``: those with the words in them are looked for among these alone), best first,
+        each as the member may see it and with the name it was found by (its key, number or identifier) or None: the
+        record the words name exactly (its key, number or identifier), then the
         records whose title starts with the words, then those with the words elsewhere in the title, then those whose
         key, number or identifier starts with them, then the records with the words in their body. The order inside
         each is the order found."""
@@ -654,7 +681,7 @@ class LivePages:
             rec = hub.face_of(me, hub.records.read(*got["ref"].split("/", 1)))
             if rec:
                 want(rec, 3, got["name"])
-        for rec in hub.search_records(me, None, text=q, limit=10 * self.LINK_SUGGESTIONS):
+        for rec in hub.search_records(me, types, text=q, limit=10 * self.LINK_SUGGESTIONS):
             want(rec, 4)
         return [(rec, target) for _, rec, target in sorted(cands.values(), key=lambda c: c[0])]  # stable: the order found within a rank
 

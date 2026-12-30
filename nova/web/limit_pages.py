@@ -458,8 +458,8 @@ class LimitPages:
             what = f"{x.label} {x.key}".strip()
             can = "see" if x.limit.kind == SEE else "change"
             err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if f and error is not None else ""
-            chosen = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == f.get("person") else ""}>{e(m["name"])}{" (you)" if m["id"] == me["id"] else ""}'
-                             "</option>" for m in people)
+            chosen = self.person_picker("person", [{**m, "name": f'{m["name"]} (you)'} if m["id"] == me["id"] else m for m in people], f.get("person"),
+                                        blank="Choose one person", required=True)
             cards.append(
                 f'<section class="card stack limit-stuck" aria-labelledby="stuck-{n}"><h2 id="stuck-{n}">{e(schema.sentence(what))}</h2>'
                 f'<p>Only {self.limit_who(x.limit, links=True)} may {can} it, and nobody there can sign in any more'
@@ -467,7 +467,7 @@ class LimitPages:
                 f'<p class="muted limit-by">Set by {e(self.member_name(x.limit.by))}, {self._at(x.limit.at)}</p>{err}'
                 f'<form method="post" action="/settings/limits" class="stack"><input type="hidden" name="ref" value="{e(x.limit.on)}">'
                 f'<input type="hidden" name="kind" value="{x.limit.kind}">'
-                f'<label>Who is to {can} it<select name="person" required><option value="">Choose one person</option>{chosen}</select></label>'
+                f'<label>Who is to {can} it{chosen}</label>'
                 f'<label>Why<span class="req" aria-hidden="true"> *</span><input name="why" required maxlength="300" value="{e(str(f.get("why") or ""))}">'
                 f'<small>It is in the record’s History, and the policy owners are told.</small></label>'
                 f'<div class="filters"><button class="primary">Put them on the limit</button></div></form></section>')

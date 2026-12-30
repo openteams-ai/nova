@@ -4,7 +4,7 @@ each choice beside it. What the script makes of it is in tests/test_picker_in_br
 import re
 
 from nova.web import assets
-from nova.web.picker import MANY, Choice, option, picker
+from nova.web.picker import MANY, Choice, line, option, picker
 
 TOOLS = [("saw", "Saw"), Choice("plane", "Plane", "takes the <rough> off"), Choice("lathe", "Lathe", "turns", "already in")]
 
@@ -31,6 +31,8 @@ def test_a_search_is_a_text_box_that_takes_what_is_typed():
     assert 'value="Saw · 7"' in box and 'placeholder="a name or key"' in box and "data-several" not in box
     assert re.search(r'list="([^"]+)"', box).group(1) == re.search(r'^ id="([^"]+)"', rest).group(1)
     assert "Saw" in rest and "Lathe" not in rest   # one that cannot be chosen is not suggested where its reason cannot be read
+    alone = picker("tool", [], "Saw", typed=True)   # what is typed, with no address to ask
+    assert alone.startswith('<input name="tool" data-picker list=') and "data-find" not in alone
     assert 'value="a, b"' in picker("tools", [], ["a", "b"], several=True, find="/x") and "data-several" in picker("t", [], several=True, find="/x")
 
 
@@ -41,4 +43,7 @@ def test_a_list_says_it_is_searched_only_when_it_is_asked_to_and_the_script_know
 
 def test_an_option_says_its_name_its_line_and_why_it_cannot_be_chosen():
     assert option(Choice("a", "A & B")) == '<option value="a">A &amp; B</option>'
+    told = option(Choice("a", "A", "Says what it is.\n\nAnd much more"))
+    assert told == '<option value="a" data-line="Says what it is.">A</option>'
+    assert line("word " * 60) == ("word " * 28).strip() + "…"   # cut at a word
     assert option(Choice("a", "A", off='not "yet"')) == '<option value="a" data-off="not &quot;yet&quot;" disabled>A (not &quot;yet&quot;)</option>'

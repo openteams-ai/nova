@@ -544,7 +544,7 @@ def test_a_yes_or_no_a_form_sends_is_saved_as_yes_or_no_and_a_table_of_choices_a
     result = grid.split('<select name="checks.0.result"', 1)[1].split("</select>", 1)[0]
     assert '<option value="fail" selected>Failed</option>' in result and '<option value="pass">Pass</option>' in result
     by = grid.split('<select name="checks.0.by"', 1)[1].split("</select>", 1)[0]
-    assert '<option value="liam" selected>Liam Fraser</option>' in by and '<option value="amara">Amara Okafor</option>' in by
+    assert re.search(r'<option value="liam" selected[^>]*>Liam Fraser</option>', by) and re.search(r'<option value="amara"[^>]*>Amara Okafor</option>', by)
     assert 'aria-label="Result, row 1"' in grid and '<select name="checks.1.result"' in grid  # the new row
     cust, _ = _customer(hub)
     code, _ = call(server, "POST", f"/records/{ref}/edit", token(hub, "amara"), form=[

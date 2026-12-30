@@ -58,6 +58,7 @@ FINDS = {   # every way in that looks among the records people work with, for so
     "the search box": lambda h, get, who, q: get(who, f"/search/suggest?q={quote(q)}"),
     "all records": lambda h, get, who, q: get(who, f"/records?q={quote(q)}"),
     "a link": lambda h, get, who, q: get(who, f"/api/links/suggest?q={quote(q)}"),
+    "a field's picker": lambda h, get, who, q: get(who, f"/api/choices?q={quote(q)}"),
     "a source": lambda h, get, who, q: get(who, f"/api/sources/suggest?q={quote(q)}"),
     "a query": lambda h, get, who, q: get(who, "/search/advanced?q=" + quote(written(q))),
     "the help with a query": lambda h, get, who, q: get(who, "/search/advanced/suggest?q=" + quote(f"key = {q}")),

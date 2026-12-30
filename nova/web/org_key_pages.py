@@ -26,12 +26,11 @@ class OrgKeyPages:
         out.append(f'<p>{self.holds_the_key(me, who)}. Whoever holds it may see, make and change everything here while they are signed in, whatever the '
                    'lists say, and the history says what was done with it. A private space, or a record somebody limited, stays shut to them.</p>')
         if who["id"] == me["id"]:
-            others = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>' for m in
-                             sorted(hub.members("person"), key=lambda m: m["name"].casefold()) if m["status"] == "active" and m["id"] != me["id"])
+            others = [m for m in sorted(hub.members("person"), key=lambda m: m["name"].casefold()) if m["status"] == "active" and m["id"] != me["id"]]
             if others:
                 out.append('<form method="post" action="/settings/key/hand-over" class="card stack" data-confirm="Hand the organization’s key over? You will '
-                           'not have it any more." data-confirm-label="Hand it over"><label>To<select name="to" required><option value="">Choose a person'
-                           f'</option>{others}</select></label>'
+                           'not have it any more." data-confirm-label="Hand it over"><label>To'
+                           f'{self.person_picker("to", others, blank="Choose a person", required=True)}</label>'
                            + ("" if self.signed_in_by else '<p class="muted">If one person alone gave them the code they set their passphrase with, that '
                               'passphrase ends: they get another code, which a second policy owner approves.</p>')
                            + '<div class="filters"><button class="secondary">Hand it over</button></div></form>')

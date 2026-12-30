@@ -10514,8 +10514,8 @@ def test_a_key_typed_in_a_reference_box_names_its_record_not_one_whose_words_hol
     head = {"authorization": f"Bearer {hub.issue_token(amara, 'amara', 'test')}",
             "content-type": "application/x-www-form-urlencoded"}
     code, _, page = app.handle("GET", "/records/Crate/new", head, b"")
-    assert code == 200 and 'name="lines.0.widget" aria-label="Widget, row 1" value="" placeholder="a name or key"' \
-        in page.decode()
+    assert code == 200 and re.search(r'<input name="lines.0.widget" aria-label="Widget, row 1" data-picker [^>]* value="" [^>]*placeholder="a name or key"',
+                                     page.decode())
 
     def crate(cell):  # the create form, its first row's Widget cell as typed: the widget the saved row names
         body = urllib.parse.urlencode([("lines", "rows"), ("lines.0.widget", cell), ("lines.0.count", "3")])

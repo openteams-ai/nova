@@ -136,6 +136,7 @@ def queries(y: Yard, refs, names) -> list[str]:
     for w in names:
         q = urllib.parse.quote(w, safe="")
         out += [f"/search?q={q}", f"/search/suggest?q={q}", f"/records/Document?q={q}", f"/records?q={q}", f"/api/places?q={q}", f"/api/links/suggest?type=Document&q={q}",
+                f"/api/choices?q={q}", f"/api/choices?of=Document,Slip&q={q}",
                 f"/api/sources/suggest?q={q}", f"/settings/search?q={q}", f"/search/advanced?q=text+~+%22{q}%22", f"/search/advanced/export?q=text+~+%22{q}%22",
                 f"/api/mentions/candidates?q={q}", f"/search/advanced/suggest?q={q}", f"/board?q={q}", f"/runs?q={q}"]
     return out
