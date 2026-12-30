@@ -1294,6 +1294,21 @@ in **Setup, Screens**:
 }
 ```
 
+An entry of `fields` is a name, or a name with how it is laid out (core 1.279), in a shared screen and in a type's own:
+
+```json
+{"label": "Case", "fields": [{"field": "title", "width": 8}, {"field": "client", "width": 4}, "notes"]}
+```
+
+- `width` is 1 to 12 columns; a plain name is the whole line. Fields go left to right and then down, in the order written; one
+  that doesn't fit begins the next line. In a narrow dialog and on a phone there is one column.
+- On a screen shown only to view, `"at": {"x": 0, "y": 2, "w": 6, "h": 2}` places a field on the same grid as a view. A tab is
+  all placed or all in order, two fields don't share cells, and a screen used as a form (shown to create or edit, named by a
+  move, or under any name but `view`) is refused with them. It is read top to bottom, then left to right. A field a module or a
+  type under this one adds to a placed tab stands under the placed ones. A long text of the record that is shown above the
+  page's tabs stays there.
+- A field its reader may not see is not there: in an ordered tab it leaves no gap, among places the others stay where they are.
+
 It names no record type. Each type that uses it says which of its names mean it, beside the screens it draws itself:
 
 ```json

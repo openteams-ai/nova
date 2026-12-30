@@ -1059,6 +1059,12 @@ its `email` field is narrowed here: write only what changes):
   screen, the record's page) draws it; being required, its help and its choices are changed on the field itself. What a parent
   type or a module gives a screen is shown and locked. The **Code** side is the screen's JSON; a screen whose text names its
   fields with no tab (`"fields": [...]`) stays written so.
+- **Side by side.** A field's panel has **Width** (a quarter, a third, half, two thirds or the whole line), and Shift with the
+  arrow keys changes it. Fields go left to right and then down, in their order, which is also the order for the Tab key and a
+  screen reader; in a narrow dialog and on a phone they are one column.
+- **Placed freely.** A tab of a screen shown to `view`, and nothing else, can be switched from **In order** to **Placed
+  freely**: each field is then moved and sized on the grid as on a view, and read top to bottom, then left to right. Going back
+  keeps the fields and their widths and closes the gaps.
 - The canvas works on the type as you last kept it, so keep the builder's changes as a draft before you go there. It saves into
   that draft, changing nothing else of the type, and **Propose** there sends the type for approval. Nothing takes effect before it.
 - A screen drawn there is that type's own. One that several types use is a definition of its own, under **Screens**, edited as
