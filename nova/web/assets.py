@@ -7990,7 +7990,7 @@ ol.wfs-stages{margin:12px 0}
 .rec-toc{border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px;max-width:820px}.rec-toc>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .rec-files{display:flex;flex-direction:column;gap:16px}
 .rec-file{margin:0;position:relative}.rec-file-unread{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:8px}.rec-file-unread p{margin:0}
-.rec-file-head{margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;color:var(--subtle)}.rec-file-ways{display:flex;flex-wrap:wrap;gap:4px 16px;margin-left:auto}
+.rec-file-head{margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;color:var(--subtle);font-size:12px}.rec-file-ways{display:flex;flex-wrap:wrap;gap:4px 16px;margin-left:auto}
 .rec-file-head b{font-weight:400}.rec-file-ways a{color:var(--subtle);text-decoration:none}.rec-file-ways a:hover{color:var(--fg);text-decoration:underline}
 .doc-frame{display:block;width:100%;height:78vh;min-height:420px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
 .doc-image{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius-sm)}
