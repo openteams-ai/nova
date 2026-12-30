@@ -372,6 +372,18 @@ def test_a_screen_made_for_a_space_is_picked_there_once_it_is_approved_and_not_b
     assert hub.screen_for(hub.record_type("EquipmentLoan"), "create", rec).id == sid
 
 
+def test_nothing_is_picked_in_the_name_of_somebody_who_was_switched_off_since(lending):
+    hub = lending
+    ref = approve(hub, draft(hub, SCREENS, name="Shed"))
+    got = boot(_get(hub, "rana", f"/define/screens/new?for=EquipmentLoan&use=create&in={ref}"))
+    source = checked(hub, got["doc"], "", "EquipmentLoan", use="create")["source"]
+    assert saves(hub, screen="", use="create", **{"for": "EquipmentLoan", "in": ref}, source=source, note="for the shed")[0] == 303
+    hub.db.members.update({"_id": "rana"}, {"$set": {"status": "disabled"}})
+    sid = got["doc"]["screen"]["id"]
+    hub.approve(M(hub, "amara"), "screen", sid, 1)
+    assert in_force(hub, "screen", sid) and held(hub, ref)["status"] == "in-force" and not held(hub, ref).get("screens")
+
+
 # ------------------------------------------------------------------------------------------------ a screen written in a type
 OWN = {"owner": ["Space"], "screen": [{"id": "create", "on": ["create"], "tab": [
     {"label": "Main", "fields": [{"field": "name", "width": 6}, {"field": "depth", "width": 6}]},

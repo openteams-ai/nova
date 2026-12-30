@@ -2325,7 +2325,7 @@ class CatalogMixin:
         """The screen version that was made for a type's name in a screen specification is in force: the specification's change says
         so, written as whoever made the screen, under the same checks as any change of theirs. One in force becomes a change that
         is sent for approval; a draft gets the line and is left to whoever writes it; one that waits for approval stays as it is,
-        and the screen's page says where to pick it."""
+        and so does any where the screen was not made by a person who is still here: the screen's page says where to pick it."""
         from .hub import HubError
         row = self.db[self.KINDS["screen"][0]].get(f"{sid}@{version}")
         pick = (row or {}).get("pick")
@@ -2333,7 +2333,7 @@ class CatalogMixin:
             return
         spec, tid, name = pick["spec"], pick["type"], pick["name"]
         rec = self.records.read(*spec.split("/", 1))
-        who = next((m for m in self.members() if m["id"] == row["author"]), None)
+        who = next((m for m in self.members("person") if m["id"] == row["author"] and m["status"] == "active"), None)
         if not rec or not who or rec.get(approved.STATUS) not in (approved.DRAFT, approved.IN_FORCE):
             return
         rows = [r for r in rec.get("screens") or [] if (r["type"], r.get("action")) != (tid, name)]
