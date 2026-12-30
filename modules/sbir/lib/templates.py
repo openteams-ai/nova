@@ -191,16 +191,17 @@ def released(hub, title: str) -> dict | None:
 
 # ---------------------------------------------------------------------------------------------------------- using one
 def compose(hub, title: str, what: str, values: dict, places: dict, note, link=None, mark: bool = False,
-            doc_title: str = "") -> tuple[bytes | None, str]:
-    """``(file, said)``: the Word file made from the latest released revision of the template ``title``: each place of ``places``
+            doc_title: str = "") -> tuple[bytes | None, str, str | None]:
+    """``(file, said, template)``: the Word file made from the latest released revision of the template ``title``: each place of ``places``
     (``{tag: markdown}``) holding its body, each field of ``values`` (``{tag: words}``) filled, with ``mark`` each field still
-    unfilled holding ``{REQUIRES INPUT}`` in red (nobody could answer it), and ``note`` (lines) as the note at the start. ``said``
-    says which template and revision. ``(None, said)`` when it cannot be made, and ``said`` says why in words: the caller
+    unfilled holding ``{REQUIRES INPUT}`` in red (nobody could answer it), and ``note`` (lines) as the note at the start. ``template``
+    is what it is a copy of, for the write that keeps it (``copied_from``); ``said`` says of which revision, and names no template, for it is kept in the
+    history of the record, which more people may open. ``(None, said, None)`` when it cannot be made, and ``said`` says why in words: the caller
     writes the plain document (``what``: what it is, for the sentence). Never raises."""
     plain = f"so the {what} was written as a plain document."
     found = released(hub, title)
     if found is None:
-        return None, f"No released {title}, {plain}"
+        return None, f"No released {title}, {plain}", None
     lib = _lib(hub)
     name = f"{found['title']}, revision {found['revision']}" if found.get("revision") is not None else found["title"]
     try:
@@ -214,8 +215,8 @@ def compose(hub, title: str, what: str, values: dict, places: dict, note, link=N
         data = _titled(lib, data, doc_title)
     except Exception as exc:  # noqa: BLE001 - never stops a batch: the plain document is written
         why = _one(" ".join(getattr(exc, "problems", None) or [str(exc)]))[:300]
-        return None, f"{name} could not be used ({why}), {plain}"
-    return data, f"Made from {name}."
+        return None, f"{name} could not be used ({why}), {plain}", None
+    return data, "Made as a copy" + (f", of revision {found['revision']}." if found.get("revision") is not None else "."), found["ref"]
 
 
 def _titled(lib, data: bytes, title: str) -> bytes:

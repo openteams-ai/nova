@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.272",
+    "requires_core": "1.276",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "36",
+    "version": "37",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -123,6 +123,7 @@
       }
     },
     "changes": [
+      "37: a submission, a batch's document and a new template say \"Copied from\", with a link to the template they were made from, for whoever may open that (#758); the batch's history says of which revision, and names no template. No stored data changes. Needs core 1.276.",
       "36: its notices name the submission, the document and the person in words for whoever reads them, as they read them (#760). No stored data changes. Needs core 1.272.",
       "35: its eight skills are Markdown files (#770), with the words they had: an agent is told what it was told before, and the upgrade counts none of them as changed. No stored data changes. Needs core 1.271.",
       "34: the lead and whoever keeps a batch stand in the documents by their name also since a person's record is of the type Person (#753). No stored data changes.",

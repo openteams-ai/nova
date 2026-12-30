@@ -178,7 +178,7 @@ def act_write_summary(engine, run, step, params, actor):
         fields = {**values, "date": pages._today(engine), "lead": t.lead_of(hub, batch)}
         batch, data = pages._now_file(hub, ref, batch)
         title = " ".join(str(batch.get("title") or "").split()) or "SBIR batch"
-        comment, said = "The month's summary, written when the batch closed.", ""
+        comment, said, tpl = "The month's summary, written when the batch closed.", "", None
         if data is not None and t.has_places(hub, data, "summary"):
             data = t.fill(hub, data, fields)   # the template's own fields: what a person wrote in one stays
         elif data is not None:
@@ -187,14 +187,14 @@ def act_write_summary(engine, run, step, params, actor):
             note = [f"Written by Nova on {pages._today(engine)} when the batch closed."]
             body = (f"No topics were reviewed {'in this batch' if batch.get('run') else 'this month'}." if not int(batch.get("topic_count") or 0)
                     else "No review of the month's topics is kept in this document.")
-            data, said = t.compose(hub, t.titles(hub)["summary"], "summary", fields, {"review": body}, note, link=pages._link(hub),
-                                   doc_title=title)
+            data, said, tpl = t.compose(hub, t.titles(hub)["summary"], "summary", fields, {"review": body}, note, link=pages._link(hub),
+                                        doc_title=title)
             if data is None:
                 data = word.document(f"# {title}\n\n{section(values)}", title=title, note=note)
             comment += f" {said}"
         att = hub.add_file(actor, "SbirBatch", data, pages.file_name(title), word.DOCX)
         with hub.db:   # a write refused halfway leaves nothing behind
-            hub.update_record(actor, ref, {"file": att, "programs": values["programs"][:120]}, run_id=run.get("id"), comment=comment)
+            hub.update_record(actor, ref, {"file": att, "programs": values["programs"][:120]}, run_id=run.get("id"), comment=comment, copied_from=tpl)
         return {"written": True, "summary": f"Wrote the month's summary into the batch's Word document: {values['topic_count']} new "
                                             f"topics, programs {values['programs']}." + (f" {said}" if said else "")}
     except Exception as exc:  # noqa: BLE001 - the batch closes whatever happens here

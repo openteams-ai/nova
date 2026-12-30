@@ -234,11 +234,12 @@ def save_open_edits(hub, ref: str) -> None:
             pass
 
 
-def _put(engine, run, actor, ref: str, data: bytes, title: str, comment: str, extra: dict | None = None) -> dict:
-    """The record's ``file`` is now ``data`` (its earlier file stays in the History), through the hub's own write."""
+def _put(engine, run, actor, ref: str, data: bytes, title: str, comment: str, extra: dict | None = None, copied_from: str | None = None) -> dict:
+    """The record's ``file`` is now ``data`` (its earlier file stays in the History), through the hub's own write. ``copied_from``: the template it was
+    made from."""
     hub = engine.hub
     att = hub.add_file(actor, ref.split("/", 1)[0], data, file_name(title), _word(hub).DOCX)
-    return hub.update_record(actor, ref, {**(extra or {}), "file": att}, run_id=run.get("id"), comment=comment)
+    return hub.update_record(actor, ref, {**(extra or {}), "file": att}, run_id=run.get("id"), comment=comment, copied_from=copied_from)
 
 
 def _draft_note(agent: str, date: str, mark, keeper: str, by_person: bool = False) -> list[str]:
@@ -433,15 +434,15 @@ def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: di
     save_open_edits(hub, ref)
     by_person = str(params.get("by_kind") or "") == "person"   # a person did the step: the note does not say no person has checked it
     note = _draft_note(agent, _today(engine), mark, keeper, by_person)
-    data, said = None, ""
+    data, said, tpl = None, "", None
     if shape is not None:
-        data, said = _lb().templates.compose(hub, shape["template"], what, shape["values"], shape["places"], note, link=_link(hub),
-                                             mark=shape.get("mark", False), doc_title=title)
+        data, said, tpl = _lb().templates.compose(hub, shape["template"], what, shape["values"], shape["places"], note, link=_link(hub),
+                                                  mark=shape.get("mark", False), doc_title=title)
     if data is None:
         data = _word(hub).document(text, title=title, note=note, link=_link(hub))
     said = f" {said}" if said else ""
     _put(engine, run, actor, ref, data, title,
-         f"{agent}'s {what}, as written." if by_person else f"The analyst agent's {what}, as it wrote it: no person has checked it yet.{said}")
+         f"{agent}'s {what}, as written." if by_person else f"The analyst agent's {what}, as it wrote it: no person has checked it yet.{said}", copied_from=tpl)
     if _outside(mark):
         keep.mark_kept(hub, ref, by=agent, outside=True)
     return {"summary": (f"Wrote {agent}'s {what} into the record's Word document.{said}" if by_person else
@@ -550,10 +551,10 @@ def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> d
     note = [f"Written by Nova on {today} when {person} dropped the analyst agent's review; the review is in this document's History."]
     save_open_edits(hub, ref)
     t = _lb().templates
-    data, said = t.compose(hub, t.titles(hub)["summary"], "review", t.batch_values(hub, batch), {"review": body}, note, link=_link(hub),
-                           doc_title=title)
+    data, said, tpl = t.compose(hub, t.titles(hub)["summary"], "review", t.batch_values(hub, batch), {"review": body}, note, link=_link(hub),
+                                doc_title=title)
     _put(engine, run, actor, ref, data if data is not None else _word(hub).document(f"# {title}\n\n{body}", title=title, note=note, link=_link(hub)),
-         title, f"{person} dropped the analyst agent's review.")
+         title, f"{person} dropped the analyst agent's review.", copied_from=tpl)
     return {"summary": "Wrote the month's topics as the batch's Word document, in place of the review that was dropped."
                        + (f" {said}" if data is not None else "")}
 

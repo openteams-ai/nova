@@ -156,10 +156,6 @@
       "show": false
     },
     {
-      "name": "made_from",
-      "show": false
-    },
-    {
       "name": "made_from_version",
       "show": false
     },

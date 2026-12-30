@@ -340,9 +340,8 @@ def act_use_template(engine, run, step, params, actor):
     lead = str(pkg.get("lead") or "")
     with hub.db:   # a package made halfway is undone
         result = dms.folders.copy_tree(hub, actor, tpl, ref, keeper=sme, mode="use", run_id=run.get("id"), reader=reader, released=info)
-        data = {"made_from": {"reference": tpl}, **({"made_from_revision": info["revision"]} if info.get("revision") is not None else {}),
-                **({"gaps": " ".join(result["gaps"])[:2000]} if result["gaps"] else {})}
-        hub.update_record(actor, ref, data, run_id=run.get("id"))
+        data = {**({"made_from_revision": info["revision"]} if info.get("revision") is not None else {}), **({"gaps": " ".join(result["gaps"])[:2000]} if result["gaps"] else {})}
+        hub.update_record(actor, ref, data, run_id=run.get("id"), copied_from=tpl)
         batch_ref = schema.ref_of(pkg.get("batch")) if pkg.get("batch") else ""
         batch_key = "" if not batch_ref or hub.kept_closer([batch_ref], ref) else hub.key_of(batch_ref) or ""
         fields = dms.package_fields
@@ -415,7 +414,8 @@ def act_new_template(engine, run, step, params, actor):
     title = f"{_name(hub, agency)} Phase {phase} submission template"
     with hub.db:
         made = hub.create_record(actor, "SbirTemplate", {"title": title, "owned_by": {"reference": f"Space/{space['id']}"}, "keeper": lead,
-                                                         "agency": {"reference": agency}, "phase": phase}, run_id=run.get("id"))
+                                                         "agency": {"reference": agency}, "phase": phase}, run_id=run.get("id"),
+                                 copied_from=start if info is not None else None)
         tref = f"SbirTemplate/{made['id']}"
         if info is not None:
             dms.folders.copy_tree(hub, actor, start, tref, keeper=lead, mode="use", run_id=run.get("id"), reader=reader, released=info)
