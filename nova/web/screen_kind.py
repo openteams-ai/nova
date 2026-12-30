@@ -440,7 +440,7 @@ class ScreenPages:
             if pick := row.get("pick"):
                 use, spec = use or pick["name"], spec or pick["spec"]
             if not tid:
-                return self.page_screen_type(req, did, users)
+                return self.page_screen_type(req, did, users, begun)
         elif tid not in types:
             return self.page_screen_type(req, "", [])
         kind = self._screen_kind(req, did, tid, use, begun)
@@ -471,15 +471,16 @@ class ScreenPages:
         crumbs = [(ADDRESS, "Screens")] + ([(f"{ADDRESS}/{did}", name)] if did else [])
         return self.layout(req, f"Screen: {name}" if did else "New screen", body, crumbs=crumbs, room="closed")
 
-    def page_screen_type(self, req, did: str, users: list):
+    def page_screen_type(self, req, did: str, users: list, begun: int | None = None):
         """Which type a screen is for, asked before the canvas opens: a new one, or one written before it said."""
         offered = users or self.screen_types()
         options = "".join(f'<option value="{e(rt.id)}">{e(rt.label)}</option>' for rt in offered)
         words = ("Several types of record use this screen. Choose the one whose fields to make it with." if len(users) > 1 else
                  "A screen is for one type of record: its fields are what the screen can show.")
         at = f"{ADDRESS}/{urllib.parse.quote(did)}/edit" if did else f"{ADDRESS}/new"
-        text = f"{at}?as=json"
-        body = (f'<p class="muted">{words}</p><form method="get" action="{at}" class="card"><label>Type of record '
+        text = f"{at}?as=json" + (f"&draft={begun}" if begun else "")
+        kept = f'<input type="hidden" name="draft" value="{begun}">' if begun else ""
+        body = (f'<p class="muted">{words}</p><form method="get" action="{at}" class="card">{kept}<label>Type of record '
                 f'<select name="for" required>{options}</select></label><div class="actions"><button class="primary">Continue</button>'
                 f'<a class="btn subtle" href="{text}">Edit as text instead</a></div></form>')
         return self.layout(req, "Screen: which type of record" if did else "New screen", body, crumbs=[(ADDRESS, "Screens")])

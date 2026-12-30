@@ -7682,7 +7682,6 @@ padding:6px;background:var(--sunken);border-radius:var(--radius-md)}
 @container dzpage (max-width:1099px){.dz-main{grid-template-columns:minmax(0,1fr) 300px}
   .dz-palette{grid-column:1/-1;position:static;max-height:none;min-width:0}.dz-kinds{flex-direction:row;overflow-x:auto;padding:2px}
   button.dz-kind{flex:0 0 auto}}
-.spec-acts{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px}
 @media (max-width:760px){.dz-main{grid-template-columns:minmax(0,1fr)}.dz-panel{position:static;max-height:none}
   .dz-kl small{display:none}button.dz-kind{flex:1 1 96px;padding:6px}.dz-glyph{flex-basis:24px;height:24px}
   .dz-kinds{gap:4px}}

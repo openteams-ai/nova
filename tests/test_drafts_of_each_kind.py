@@ -128,7 +128,7 @@ def test_the_editor_keeps_it_and_its_page_sends_it(yard, pages, kind):  # noqa: 
     hub, _ = yard
     (doc, change), at, listed = NEW[kind], AT[kind], f"/records/{type_of(kind)}"
     approved(hub, kind, doc)
-    page, plain = f"{at}/{doc['id']}", "?as=json" if kind == "type" else ""
+    page, plain = f"{at}/{doc['id']}", "?as=json" if kind in ("type", "screen") else ""   # (their editor is a form or the canvas)
     assert 'name="keep"' in pages("bo", f"{page}/edit{plain}")[2]
     assert pages("bo", f"{at}/propose", source=json.dumps({**doc, **change}), keep="1", note="")[:2] == (303, f"{page}#v2")
     said = next(iter(change.values()))
@@ -146,7 +146,7 @@ def test_where_a_draft_is_all_there_is_whoever_opens_it_begins_from_it(yard, pag
     hub, _ = yard
     (doc, change), at = NEW[kind], AT[kind]
     hub.keep_draft(M(hub, "una"), kind, json.dumps({**doc, **change}))
-    editor = pages("finn", f"{at}/{doc['id']}/edit{'?as=json' if kind == 'type' else ''}")[2]
+    editor = pages("finn", f"{at}/{doc['id']}/edit{'?as=json' if kind in ('type', 'screen') else ''}")[2]
     assert 'name="begun_from" value="1"' in editor and next(iter(change.values())) in editor
     assert pages("finn", f"{at}/propose", source=json.dumps(doc), note="x", begun_from="1")[0] == 303
     with pytest.raises(Denied, match="you proposed a change this one builds on"):

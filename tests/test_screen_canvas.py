@@ -121,6 +121,18 @@ def test_a_save_goes_into_the_screen_leaves_the_type_as_it_is_and_changes_nothin
     assert hub.screen("berth-create").tabs[1]["fields"] == ["depth", "since"]
 
 
+def test_a_draft_is_carried_on_from_the_canvas(hub):
+    yard_of(hub)
+    held_ = opened(hub)["doc"]
+    held_["screen"]["title"] = "Berth, at the desk"
+    assert saves(hub, screen="berth-create", **{"for": "Berth"}, source=checked(hub, held_)["source"], keep="1")[0] == 303
+    page = _get(hub, "rana", "/define/screens/berth-create/edit")
+    assert "This is your draft, version 2" in page and boot(page)["doc"]["screen"]["title"] == "Berth, at the desk"
+    page = _get(hub, "amara", "/define/screens/berth-create/edit?draft=2")
+    assert 'name="begun_from" value="2"' in page and "neither of you is the second person" in page
+    assert boot(page)["extra"]["begun_from"] == 2 and boot(page)["doc"]["screen"]["title"] == "Berth, at the desk"
+
+
 def test_a_required_field_left_off_is_named_and_each_field_drawn_as_the_form_draws_it(hub):
     yard_of(hub)
     held_ = opened(hub)["doc"]
