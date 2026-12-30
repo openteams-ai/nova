@@ -10,7 +10,7 @@ from html import escape as e
 
 from .. import expr, gates, person_paths, schema, visibility
 from ..bpmn import slug
-from ..states import ways
+from ..workflows import DefinitionError
 
 ASKS_OF = {"filled": "is filled in", "empty": "is empty", "equals": "is", "not": "is not", "above": "is above", "below": "is below",
            "at-least": "is at least", "at-most": "is at most", "matches": "looks like", "one": "holds exactly one",
@@ -117,7 +117,7 @@ class GatePages:
         out: dict[str, list] = {}
         for w in self.hub.workflows():
             wf = w["workflow"]
-            on = [(x["gate"], e["label"]) for e in ways(wf.shape or {}) for x in gates.each(e.get("gates"))]
+            on = [(x["gate"], e["label"]) for e in gates.entered(wf.shape or {}) for x in gates.each(e.get("gates"))]
             on += [(x["gate"], s.title) for s in wf.steps for x in s.gates]
             for gid, where in dict.fromkeys(on):
                 out.setdefault(gid, []).append((f"{wf.title}: {where}", f"/workflows/{wf.id}"))
@@ -143,6 +143,8 @@ class GatePages:
                 + f'<table class="kv"><tr><th scope="row">Asks about</th><td>{"who makes the move" if g.about == "person" else "the record"}</td></tr>'
                 f'<tr><th scope="row">For</th><td>{e(on)}</td></tr>'
                 + (f'<tr><th scope="row">Holds when</th><td>{e(expr.words(g.must))}<br><code>{e(g.must)}</code></td></tr>' if g.must else "")
+                + (f'<tr><th scope="row">Holds when</th><td>The action <a href="/actions/{e(g.action)}">{e(self._action_title(g.action))}</a> '
+                   f'answers yes. It is asked when a record is moved, not before.</td></tr>' if g.action else "")
                 + (f'<tr><th scope="row">Is set to</th><td>{set_}</td></tr>' if set_ else "")
                 + f'<tr><th scope="row">Otherwise it says</th><td>{e(g.message)}</td></tr>'
                 f'<tr><th scope="row">Used on</th><td>{self.gate_used_html(g.id)}</td></tr></table></div>')
@@ -150,11 +152,36 @@ class GatePages:
     def page_stock_gate(self, req, g) -> str:
         return self.layout(req, g.title, self.gate_summary(g), crumbs=[("/define/gates", "Gates")])
 
+    def _action_title(self, aid: str) -> str:
+        from ..hub import NotFound
+        try:
+            return self.hub.action(aid)[0].title
+        except (NotFound, DefinitionError):
+            return f"{aid} (not in force)"
+
+    def gate_actions(self) -> list[tuple[str, str]]:
+        """The organization's own actions in force that a gate may name, each ``(id, title)``."""
+        out = []
+        for x in self.hub.actions():
+            a = x["action"]
+            if a is not None and x["row"]["status"] == "active" and "." not in a.id and not gates.unfit(a):
+                out.append((a.id, a.title))
+        return sorted(out, key=lambda x: x[1].lower())
+
+    def action_gates_html(self, aid: str) -> str:
+        """On an action's page: the gates that ask it."""
+        asking = self.hub.gates_asking(aid)
+        if not asking:
+            return ""
+        rows = "".join(f'<li><a href="/define/gates/{e(g.id)}">{e(g.title)}</a></li>' for g in asking)
+        return (f'<div class="section"><h2>Gates that ask it</h2><ul>{rows}</ul><p class="muted">While one does, a new version may '
+                f'only answer, and the action is not retired.</p></div>')
+
     # the keys of an own gate the form has a control for; any other it was given is kept as it is
-    OWN = ("title", "id", "summary", "types", "about", "must", "message")
+    OWN = ("title", "id", "summary", "types", "about", "must", "action", "message")
 
     def gate_form(self, req, did: str | None, doc: dict, *, note: str = "", problems=None) -> str:
-        """The form an organization writes its own gate in: a condition, and what a refusal says."""
+        """The form an organization writes its own gate in: what it asks (a condition, or an action) and what a refusal says."""
         val = lambda k: str(doc.get(k) or "")  # noqa: E731
         listed = doc.get("types") if isinstance(doc.get("types"), list) else []
         types = [(schema.ROOT, "Any record"), *((t["id"], t["label"]) for t in self._workflow_types(req["me"]))]
@@ -167,6 +194,16 @@ class GatePages:
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in self.told(problems)) + "</ul></div>") if problems else ""
         kept = {k: v for k, v in doc.items() if k not in self.OWN}
+        asked = val("action")
+        actions = self.gate_actions()
+        if asked and asked not in dict(actions):
+            actions.append((asked, self._action_title(asked)))
+        asks = "".join(f'<label class="radio"><input type="radio" name="ask" value="{k}"{" checked" if (k == "action") == bool(asked) else ""}>{w}</label>'
+                       for k, w in (("must", "A condition"), ("action", "An action"))) if actions else ""
+        pick = (f'<label>The action<select name="action"><option value="">Choose one</option>'
+                + "".join(f'<option value="{e(i)}"{" selected" if i == asked else ""}>{e(t)}</option>' for i, t in actions)
+                + f'</select><small>One of your own actions that only answers: <code>{{"ok": true}}</code>, or '
+                  f'<code>{{"ok": false, "message": "..."}}</code>. It is asked when a record is moved.</small></label>') if actions else ""
         begun = self._begun(req, "gate", did)
         body = (f'<p class="muted">{self.then_approved(req["me"])}</p>{self._draft_said(req["me"], "gate", did, begun)}{probs}'
                 f'<form method="post" action="/define/gates/propose" class="card">{self._begun_field(begun)}'
@@ -177,7 +214,8 @@ class GatePages:
                 + f'<fieldset class="choices options"><legend>Records it is for</legend><div class="pick-from" data-pick-list="Types *" '
                 f'data-pick-hint="Search types">{rows}</div></fieldset>'
                 f'<fieldset class="choices"><legend>It asks about *</legend>{about}</fieldset>'
-                f'<label>It holds when *<textarea name="must" rows="2" class="code" spellcheck="false" required aria-describedby="gate-must">'
+                + (f'<fieldset class="choices"><legend>What it asks *</legend>{asks}</fieldset>{pick}' if actions else "")
+                + f'<label>The condition it holds when<textarea name="must" rows="2" class="code" spellcheck="false"{"" if actions else " required"} aria-describedby="gate-must">'
                 f'{e(val("must"))}</textarea>{says}<small id="gate-must">A condition over the record, as <code>record.keeper == me</code>. '
                 f'<code>me</code> is who makes the move and <code>me.groups</code> their groups (<code>\'yard-lead\' in me.groups</code>), only in a gate '
                 f'about who makes it; <code>run.today</code> is today.</small></label>'
@@ -203,7 +241,8 @@ class GatePages:
             kept = {}
         types = f.get("types") or []
         said = {"id": one("did") or one("id") or slug(one("title")), "title": one("title"), "summary": one("summary"), "about": one("about"),
-                "types": [str(t) for t in (types if isinstance(types, list) else [types])], "must": one("must"), "message": one("message")}
+                "types": [str(t) for t in (types if isinstance(types, list) else [types])], "must": "" if one("ask") == "action" else one("must"),
+                "action": one("action") if one("ask") == "action" else "", "message": one("message")}
         return {**{k: v for k, v in said.items() if v or k == "types"}, **{k: v for k, v in (kept.items() if isinstance(kept, dict) else ()) if k not in self.OWN}}
 
     # -------------------------------------------------------------------------------------------- what the editor offers

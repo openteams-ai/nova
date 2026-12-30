@@ -3803,6 +3803,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         buttons = [{**b, "shut": shut[b["outcome"]]} if b["outcome"] in shut else b
                    for b in buttons if b["outcome"] not in shut or not shut[b["outcome"]].never]
         said = [(o, f"{self.outcome_word(step, o) if o else step.edge_label or 'Done'}: {no.words}.", no) for o, no in shut.items()]
+        offered = {b["outcome"] for b in buttons if not b.get("shut")}
+        said += [(o, f"{self.outcome_word(step, o) if o else step.edge_label or 'Done'}: {', '.join(titles)}, asked when you move it.", None)
+                 for o, titles in eng.asked_at_move(run, step).items() if o in offered]
         return {"buttons": buttons, "gates": said, "kind": "gate" if st["kind"] == "gate" else "task", "outcomes": any(b["outcome"] for b in buttons),
                 "about": st.get("instructions") or "", "up": up, "head": "".join(head), "tail": "".join(tail)}
 

@@ -492,7 +492,7 @@ class RecordWork:
                                 acts.append({"title": named, "own": own,  # own: it walks the record's own status (its moves are the record's)
                                        "about": w["about"],
                                        "shut": [(b["label"], why) for b, why in shut],  # in sight, greyed, each with why
-                                       "not_yours": [words for o, words, _ in w["gates"] if o not in drawn],
+                                       "not_yours": [words for o, words, no in w["gates"] if o not in drawn or no is None],   # (None: asked when taken)
                                        "leads": {self._outcome_state(wf, step, o) for o in [b["outcome"] for b in w["buttons"]] + [o for o, *_ in w["gates"]]}
                                        if own else set(),  # every state a way of the step leads to, offered or refused here
                                        "ways": [(self._outcome_state(wf, step, b["outcome"]) if own else None, b)

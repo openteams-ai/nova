@@ -5915,6 +5915,17 @@ class Engine:
                 out[e["id"] if step.outcomes else ""] = no
         return out
 
+    def asked_at_move(self, run: dict | None, step) -> dict:
+        """The ways out of the step's state with a gate that names an action, which no page asks: ``{outcome: [its title]}``."""
+        if run is None or not step.at_state:
+            return {}
+        out = {}
+        for e in (self.hub.workflow_of(run)[0].shape or {}).get("edges") or []:
+            if e["from"] == step.at_state and (titles := [g.title for x in gates.each(e.get("gates"))
+                                                          if (g := self.hub.gate(x["gate"])) is not None and g.action]):
+                out[e["id"] if step.outcomes else ""] = titles
+        return out
+
     def _require_eligible(self, member: dict, item: dict) -> None:
         from .hub import Denied
         ok, why = self.eligibility(member, item)

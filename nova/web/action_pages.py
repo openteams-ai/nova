@@ -407,6 +407,7 @@ class ActionPages:
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
                     f'<th>Approved by</th><th><span class="visually-hidden">Actions</span></th></tr>{"".join(rows)}</table>'
                     f'</div>')
+        main.append(self.action_gates_html(aid))
         main.append(self.retire_section(req, "actions", aid, act is not None))
         return Says(act.title if act else aid, "".join(main), ("/actions", "Actions"),
                     f'<a class="btn" href="/actions/{e(aid)}/edit">Edit action</a>')
