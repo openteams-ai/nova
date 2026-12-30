@@ -205,6 +205,7 @@ class Lines:
         row = next((r for r in rows if r["version"] == version), None)
         if row is None:
             return None
+        rt = hub.as_held(rt, row["data"])
         lc = rt.lifecycle if rt else None
         if lc and lc.get("in_use") and self.drafted(lc, row["data"]) and not hub.sees_draft(viewer, ref):
             return None   # a draft, to someone who is not shown drafts (a released revision later made obsolete is not one)
@@ -254,6 +255,7 @@ class Lines:
             page = next((m.group(1) for p in passages if (m := _PAGE.match(p.get("where") or ""))), None)
             return f"{base}/files/{blob}" + (f"#page={page}" if page else "")
         latest = rows[-1]["version"]
+        rt = self.hub.as_held(rt, rows[-1]["data"])
         lc = rt.lifecycle if rt else None
         if lc and lc.get("in_use"):
             states = [(r["version"], schema.first(r["data"], lc["path"]) == lc["in_use"]) for r in rows]

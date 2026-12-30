@@ -5006,6 +5006,7 @@ class Engine:
         """Whether this run moved its record into its lifecycle's ``in_use`` state (a step landing there ran)."""
         ref = run.get("record") or ""
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0]) if "/" in ref else None
+        rt = self.hub.type_at(rt, ref) if rt is not None else None
         in_use = ((rt.lifecycle or {}).get("in_use") if rt is not None else None)
         if not in_use:
             return False

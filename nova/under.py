@@ -122,7 +122,7 @@ class UnderMixin:
         """Those of ``recs`` ({ref: record}) that are being revised."""
         out = []
         for r, rec in recs.items():
-            lc = self.record_type(r.partition("/")[0]).lifecycle or {}
+            lc = self.as_held(self.record_type(r.partition("/")[0]), rec).lifecycle or {}
             if lc.get("in_use") and schema.first(rec, lc["path"]) in lc.get("revising", []):
                 out.append(r)
         return out

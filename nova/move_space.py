@@ -267,6 +267,9 @@ class MoveSpaceMixin:
             return None
         wf, old = self._active_workflow(g.flow), self._active_workflow(g.follows)
         there = self._as_followed(g.base, {**g.rec, "meta": {**(g.rec.get("meta") or {}), "workflow": g.flow}})
+        if there.states_by or g.rt.states_by:   # a state of one workflow is no state of another's: nothing matches them yet
+            return (f"{self._called(member, g)} is “{self._state_said(g.rt, old, g.stop or g.rt.state_of(g.rec))}”, and “{wf.title}”, which "
+                    f"{schema.mid_sentence(g.base.plural)} follow there, has other states: finish it where it is.")
         where, revised = g.stop or g.rt.state_of(g.rec), self._was_in_force(g)
         begins = set() if revised else self._first_states(g, old)
         if where in begins:
@@ -638,7 +641,7 @@ class MoveSpaceMixin:
             return None
         there = self._as_followed(rt.as_named or rt, {**after, "meta": {**(before.get("meta") or {}), "workflow": then}})
         st = there.state_of(after)
-        if st not in {s["id"] for s in (wf.shape or {}).get("states", [])}:
+        if there.states_by or self.type_for(rt, before).states_by or st not in {s["id"] for s in (wf.shape or {}).get("states", [])}:
             return None
         return (old, then) if self._rests(there, st) or st in begins_at.free_states(self, there, wf) else None
 

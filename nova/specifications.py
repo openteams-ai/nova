@@ -465,7 +465,7 @@ def in_order(hub, space: dict | None, kinds: list[str]) -> list[str]:
 def workflow_of(hub, rt, rec: dict) -> str | None:
     """The workflow the specification that holds for ``rec`` gives a new record of ``rt``, or None: its usual one. A type whose workflow
     a scope record chooses keeps to that choice."""
-    if not rt.owner or not rt.lifecycle or schema.scope_of(rt):
+    if not rt.owner or schema.scope_of(rt):
         return None
     said = says(hub, followed(hub, WORKFLOWS, rec)) or {}
     given = next((r.get("workflow") for r in _rows(said, "workflows") if r["type"] == rt.id), None)

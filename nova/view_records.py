@@ -197,6 +197,7 @@ class ViewRecordsMixin:
         rt = self.record_type_for_reading(rec["resourceType"])
         if rt is None or self.is_gone(rec, rt):
             return None
+        rt = self.as_held(rt, rec)
         lc = rt.lifecycle if rt.lifecycle and rt.lifecycle.get("in_use") else None
         state = schema.first(rec, lc["path"]) if lc else None
         if state is None or state == lc["in_use"]:

@@ -387,6 +387,7 @@ def resolve(hub, specs: list[dict], memo: dict | None = None, *, cut: list | Non
         for ref in refs:
             rec = _record(hub, ref, memo)
             rt = hub.record_type(ref.split("/", 1)[0])
+            rt = hub.as_held(rt, rec)
             if rec is None or rt is None or _retired(rt, rec) or (spec.get("in_use") and not _in_force(rt, rec)):
                 continue
             for d in _docs_of(hub, ref, rec, text=spec["kind"] != "files", files=True):

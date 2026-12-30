@@ -715,6 +715,9 @@ class RecordType:
     #   run finishes on the version it started on (``Hub.type_for``)
     as_named: RecordType | None = field(default=None, repr=False, compare=False)  # for the type as a record that carries another
     #   workflow has it (``Hub.type_for``): the type itself, with the workflow it names
+    states_by: str | None = None  # the workflow whose states it has, all and only, in place of its own (``catalog.takes_states``);
+    #   then nothing it says of a state is in it, and ``written`` is the type as it was before
+    written: RecordType | None = field(default=None, repr=False, compare=False)
     unique: list[list[str]] = field(default_factory=list)  # keys (field names) no two of its records share (_check_unique)
     number: dict | None = None  # [number]: {field, path, pattern, date (a field's name, or None), when, scope,
     #   scope_path}: _check_number
@@ -849,7 +852,8 @@ class RecordType:
         return list(out.values())
 
     def top_keys(self) -> set[str]:
-        return {f["path"].split(".")[0] for f in self.fields} | RESERVED
+        kept = {self.lifecycle["path"].split(".")[0]} if self.states_by else set()   # (the core's own, where no field holds it)
+        return {f["path"].split(".")[0] for f in self.fields} | RESERVED | kept
 
     def states(self) -> list[str]:
         return list((self.lifecycle or {}).get("states") or [])
@@ -965,6 +969,9 @@ class RecordType:
         lc = self.lifecycle or {}
         out = [s for s in lc.get("terminal") or [] if s != lc.get("in_use")] if lc.get("in_use") else []
         return [s for s in out if any(leaves(lc, t, s) and self.pulls_back(s, t["to"]) and not t.get("entry") for t in lc["transition"])]
+
+
+STATE_KEY = "status"   # where the state of a record is kept when its type keeps none and its workflow has states
 
 
 # The marks a state carries, few and fixed (``RecordType.marked``), each by where a lifecycle keeps its states

@@ -1395,7 +1395,8 @@ def resources(hub, sid: str, member: dict) -> list[dict]:
         lc = rt.lifecycle or {}
         if lc.get("in_use") and any(f["type"] == "markdown" for f in rt.fields):
             for r in hub.search_records(member, rt.id, limit=MAX_LIMIT):  # as the member may read it, never raw
-                if schema.first(r, lc["path"]) == lc["in_use"]:
+                own = hub.as_held(rt, r).lifecycle   # one with another workflow's states is in use as that one says
+                if own.get("in_use") and schema.first(r, own["path"]) == own["in_use"]:
                     out.append({"uri": f"nova://{sid}/records/{rt.id}/{r['id']}",
                                 "name": f"{slug(rt.id)}-{r['id']}", "title": hub.title(r),
                                 "description": f"{rt.label}, {lc['in_use']}", "mimeType": "text/markdown"})
@@ -1434,8 +1435,10 @@ def read_resource(hub, sid: str, member: dict, uri: str) -> dict:
     if kind == "types":
         return {"contents": [{"uri": uri, "mimeType": "application/schema+json",
                               "text": json.dumps(record_schema(hub, rt), indent=1, default=decimals.jsonable)}]}
+    kept = hub.records.read(tid, rid)
+    rt = hub.as_held(rt, kept)
     lc = rt.lifecycle or {}
-    rec = hub.face_of(member, hub.records.read(tid, rid))
+    rec = hub.face_of(member, kept)
     if not rec or not hub.reachable([rec]) or not lc.get("in_use"):  # out of their reach: not found, as a key is
         raise RpcError(-32002, "Resource not found", {"uri": uri})
     hub.note_view(member, f"{tid}/{rid}", how=f"mcp {sid}/resource")
