@@ -172,7 +172,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
             return f'{this} waits in {e(flow.label(at))}{" for you to move it on" if yours else ""}.', yours
         yours = me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approve_refusal(me, kind, row) and (not no or hub.may_approve_alone(me, no))
         return (f'{this} waits for '
-                f'{"you" if yours else "a policy owner who did not write it"} to approve it.'), yours
+                f'{"you" if yours else "a policy owner who did not write it" if hub.second_person_asked(row)[0] else "a policy owner"} to approve it.'), yours
 
     def setup_contents(self, me) -> str:
         """What Setup holds, as its page's content: who works here, then each kind of definition under its heading, with how many are in each state
@@ -203,7 +203,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 f'<span class="count">{sum(sum(n.values()) for _, n in kinds.values())}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
                 + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states)
                 + f'<th scope="col"><span class="visually-hidden">Make one</span></th></tr></thead>{body}</table></div>'
-                '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '
+                f'<p class="muted">A definition changes by a version that somebody proposes and {"a second" if self.hub.use_again_rule()[0] else "a"} policy owner approves. '
                 f'Nothing the organization automates runs on one or changes one. <a href="{setup_flow_pages.PAGE}">How it works</a>'
                 f'{" (a change of it waits)" if waits else ""}.</p></section>' + self.approval_rules_section() + self.setup_records(me) + self.modules_section(me)
                 + (f'<section class="children contents" id="audit" aria-labelledby="audit-h"><h2 id="audit-h">Audit</h2><ul class="plain">{audit}</ul></section>' if audit else "")
@@ -211,8 +211,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
 
     def approval_rules_section(self) -> str:
         """Who approves what, and which workflow says it (``nova/approval_rules.py``)."""
-        said = lambda flow: f'<a href="{setup_flow_pages.PAGE}">{e(flow)}</a>' if flow else "Nova"   # noqa: E731
-        rows = "".join(f'<tr><th scope="row">{e(what)}</th><td>{e(rule)}</td><td>{said(flow)}</td></tr>' for what, rule, flow in approval_rules.listed())
+        said = lambda flow: f'<a href="{setup_flow_pages.PAGE}">{e(flow)}\'s workflow</a>' if flow else "Nova"   # noqa: E731
+        rows = "".join(f'<tr><th scope="row">{e(what)}</th><td>{e(rule)}</td><td>{said(flow)}</td></tr>' for what, rule, flow in approval_rules.listed(self.hub.setup_flow()))
         return ('<section class="children contents" id="approvals" aria-labelledby="approvals-h"><h2 id="approvals-h">Who approves</h2>'
                 '<div class="tablewrap"><table class="approval-rules"><thead><tr><th scope="col">What</th><th scope="col">The rule</th>'
                 f'<th scope="col">Said by</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
@@ -481,7 +481,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         kind, row = next(((k, r) for k, r in hub.rows_together(tid) if hub._by_setup_flow(k, r)), hub.rows_together(tid)[0])
         refused, said = hub.approval_refusal(me, row), ""
         if not stopped and not (me["kind"] == "person" and hub.is_policy_owner(me)):
-            said = f'<p class="muted">It waits for {e(hub.policy_owners_words())} who did not propose it.</p>'
+            said = f'<p class="muted">It waits for {e(hub.policy_owners_words())}{" who did not propose it" if hub.second_person_asked(row)[0] else ""}.</p>'
         elif not stopped and refused and not hub.may_approve_alone(me, refused) and not hub.approve_refusal(me, kind, row):
             said = f'<p class="muted">You may not approve this: {e(refused)}.</p>'
         return (f'<section class="card" id="decide"><h2>The decision</h2>{said}<div class="filters">'
@@ -626,16 +626,17 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         asked = hub.retire_request(kind, did)
         if asked:
             btns = ""
-            if owner and asked["by"] != me["id"]:
+            two, may = hub.second_person_asked({"rule": asked.get("rule")})
+            if owner and not (two and asked["by"] == me["id"]):
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/approve-retire" class="inline">'
                          f'<button class="danger" data-confirm="Retire {e(did)}?">Approve and retire</button></form>')
-            elif owner and hub.may_approve_alone(me, "you proposed it"):
+            elif owner and may and hub.may_approve_alone(me, "you proposed it"):
                 btns += self._alone_form(me, f"/define/{kinds}/{e(did)}/approve-retire")
             if owner or asked["by"] == me["id"]:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/withdraw-retire" class="inline">'
                          f'<button class="secondary">Withdraw the proposal</button></form>')
-            return (f'<div class="section" id="retire"><h2>Retire</h2><div class="card"><p><b>Waiting for a second policy '
-                    f'owner:</b> {self.who(asked["by"])} proposed stopping it: {e(asked["reason"])}</p>'
+            return (f'<div class="section" id="retire"><h2>Retire</h2><div class="card"><p><b>Waiting for '
+                    f'{"a second policy owner" if two else "a policy owner"}:</b> {self.who(asked["by"])} proposed stopping it: {e(asked["reason"])}</p>'
                     f'<div class="filters">{btns}</div></div></div>')
         if not owner:
             return ""
@@ -679,17 +680,18 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         names = ", ".join([ask["id"], *[d for _, d in ask.get("with") or []]])
         what = "not using" if ask["mode"] == "leave" else "using again"
         btns = ""
-        if owner and ask["by"] != me["id"]:
+        two, may = hub.second_person_asked({"rule": ask.get("rule")})
+        if owner and not (two and ask["by"] == me["id"]):
             btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/approve" class="inline">'
                      f'<input type="hidden" name="back" value="{e(back)}"><button class="primary">Approve and sign</button></form>')
-        elif owner and hub.may_approve_alone(me, "you proposed it"):
+        elif owner and may and hub.may_approve_alone(me, "you proposed it"):
             btns += self._alone_form(me, f"/define/not-used/{ask['kind']}/{e(ask['id'])}/approve",
                                      f'<input type="hidden" name="back" value="{e(back)}">')
         if owner or ask["by"] == me["id"]:
             btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/withdraw" class="inline">'
                      f'<input type="hidden" name="back" value="{e(back)}"><button class="secondary">Withdraw the proposal'
                      f'</button></form>')
-        return (f'<p><b>Waiting for a second policy owner:</b> {self.who(ask["by"])} proposed {what} {e(names)} here: '
+        return (f'<p><b>Waiting for {"a second policy owner" if two else "a policy owner"}:</b> {self.who(ask["by"])} proposed {what} {e(names)} here: '
                 f'{e(ask["reason"])}</p><div class="filters">{btns}</div>')
 
     def not_used_section(self, req, kind: str, did: str) -> str:

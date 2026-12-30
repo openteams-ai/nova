@@ -5699,7 +5699,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
-            if kind not in pages or skip(req.get("by") == actor["id"]):
+            two, may = self.second_person_asked({"rule": req.get("rule")})
+            own = two and req.get("by") == actor["id"]
+            if kind not in pages or (alone and own and not may) or skip(own):
                 continue
             try:
                 name = {"workflow": lambda: self.workflow(did)[0].title, "block": lambda: self.block(did)[0].title,
@@ -13191,7 +13193,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                    "source": source, "author": actor["id"], "note": note, "created_at": utcnow(),
                                    "approved_by": None, "approved_at": None, "module": module or "",
                                    **({"based_on": based_on} if based_on is not None else {}),
-                                   **({"together": together} if together else {})})
+                                   **({"together": together} if together else {}),
+                                   **({"rules": self.approve_rules()} if self._by_setup_flow(kind, {"module": module}) else {})})
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
                                     data={"version": version, "note": note, **(extra or {}),
                                           **({"together": together} if together else {})})
@@ -13233,7 +13236,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._tell_approvers(actor, seq, {author.get("sponsor") or ""} | refused,
                              f"A change to the {name} {noun} waits for your approval",
                              [notices.who(actor), f" proposed a new version of the {name} {noun}" + (f": {note}" if note else "")
-                              + ". A policy owner who did not write it approves it, or declines it, on its page."], href, waits=f"{kind}:{did}@{version}")
+                              + f". {schema.sentence(self.who_approves_words())} approves it, or declines it, on its page."], href, waits=f"{kind}:{did}@{version}")
 
     def _check_writer(self, kind: str, actor: dict, did: str, source: str) -> None:
         """Whether this member may write a text of this kind at all, alone or with others (``propose_together``): code is written by a
@@ -13290,7 +13293,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for every approval (a definition's version, a policy change, a module's removal: a row with its ``author``)
         and for the pages and lists that offer it (no one is shown a button that ends in a refusal). A version built on one still waiting (``based_on``) carries that one's text, so whoever
         wrote any version in that chain is no second person for it; and one proposed together with others is approved
-        with them, so whoever may not approve one of them may approve none."""
+        with them, so whoever may not approve one of them may approve none. Where Setup's workflow asked for no second person
+        when it was proposed (``second_person_asked``), nobody is refused here."""
+        if not self.second_person_asked(row)[0]:
+            return None
         rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
         for i, proposal in [(i, p) for r in rows for i, p in enumerate(self._proposal_chain(r))]:
             mine = "" if i == 0 else " in the change it builds on"
@@ -13341,7 +13347,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``approval_refusal``) would have refused them and they gave a reason (``_alone_data``). Raises ``Denied`` with the
         rule's words where it refuses and there is no alone."""
         why = self.approval_refusal(actor, row)
-        extra = self._alone_data(actor, alone, bool(why))
+        extra = self._alone_data(actor, alone, bool(why) and self.second_person_asked(row)[1])
         if why and not extra:
             raise Denied(why)
         return extra

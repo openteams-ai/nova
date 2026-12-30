@@ -3413,7 +3413,7 @@ class CatalogMixin:
         self._tell_approvers(actor, self.track.head()["seq"], {author.get("sponsor") or ""} | refused,
                              f"A change to {names} waits for your approval",
                              [notices.who(actor), f" proposed a change to {names}, to come into force together"
-                              + (f": {note}" if note else "") + ". A policy owner who did not write it approves it once, or "
+                              + (f": {note}" if note else "") + f". {schema.sentence(self.who_approves_words())} approves it once, or "
                               "declines it, on its page."], f"/define/together/{tid}", waits=self._waits(kind, row))
 
     def approve_together(self, actor: dict, tid: str, meaning: str = "", alone: str = "", comment: str = "") -> dict:
@@ -3489,7 +3489,8 @@ class CatalogMixin:
                           f"here instead (Not used here, on its page)")
         if self.retire_request(kind, did):
             raise Invalid(f"retiring the {kind} {did} is already proposed: another policy owner approves or withdraws it")
-        req = {"version": row["version"], "by": actor["id"], "reason": reason, "at": utcnow()}
+        req = {"version": row["version"], "by": actor["id"], "reason": reason, "at": utcnow(),
+               "rule": self.retire_rule() if self._by_setup_flow(kind) else None}
         with self.db:
             self.db.set_setting(f"retire_request:{kind}:{did}", req)
             self.track.append(actor, f"{kind}.retire_proposed", f"{kind}:{did}",
@@ -3501,8 +3502,8 @@ class CatalogMixin:
         return self.db.get_setting(f"retire_request:{kind}:{did}")
 
     def approve_retirement(self, actor: dict, kind: str, did: str, alone: str = "") -> None:
-        """A second policy owner, not the one who proposed it, retires the definition (the organization's owner alone, with a
-        reason, one they proposed themselves)."""
+        """A policy owner retires the definition: not the one who proposed it where Setup's workflow says so (the organization's
+        owner alone, with a reason, where it says that too)."""
         from .hub import Denied, Invalid
         if actor.get("kind") != "person":
             raise Denied("a definition is retired by a person, never an agent")
@@ -3510,8 +3511,10 @@ class CatalogMixin:
         req = self.retire_request(kind, did)
         if not req:
             raise Invalid(f"nobody has proposed retiring the {kind} {did}")
-        extra = self._alone_data(actor, alone, actor["id"] == req["by"])
-        if actor["id"] == req["by"] and not extra:
+        two, may = self.second_person_asked({"rule": req.get("rule")})   # as Setup's workflow said when it was proposed
+        own = two and actor["id"] == req["by"]
+        extra = self._alone_data(actor, alone, own and may)
+        if own and not extra:
             raise Denied("a retirement is approved by a policy owner other than the one who proposed it")
         row = self._retirable(kind, did)
         self._setup_retires(actor, kind, did)

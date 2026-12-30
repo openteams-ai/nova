@@ -10,15 +10,20 @@ their lifecycle (``nova/approved.py``).
 Three states are always there, by their ids: ``draft`` (a change is written), ``in-force`` and ``retired``. They may be called something else.
 Whatever is between draft and in force is a state in which somebody looks at the change. And this is always kept, whatever the text says:
 
-* what is in force came there from such a state, by an approval that a second policy owner signs, or the organization's owner alone
-  with a reason (``Hub.approval_refusal``, which knows nothing of this text). Groups and gates on that move only narrow who;
+* what is in force came there from such a state, by an approval that a policy owner signs;
 * there is such a way, somebody can go it, and what is in force can be changed again: a text without is refused.
+
+Whether a second person approves is said here, by two gates on a move that approves or retires (#772): ``not-earlier`` with
+``wrote`` (not whoever asked for it) and, beside it in an ``any``, ``owner-alone`` (or the organization's owner alone, with a reason that
+is kept). Nova's code asks for neither on its own: ``Hub.approval_refusal`` does what the gates say, as they were when the change was
+proposed. A text without ``approvals`` was written before they were said, and is read with both (``explicit``).
 
 So a change of this workflow goes through it as it stands, like any other. Where nobody can go it any more, because people left, the
 organization's owner puts the one Nova came with back from Settings (``restore_setup_flow``).
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from . import acting, gates, person_paths, remarks, schema
@@ -29,25 +34,31 @@ KIND = "setup"
 FLOW = "setup"                     # the id of the one there is
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 ALWAYS = {DRAFT: "a change is written in it", IN_FORCE: "what is in it is what the organization runs by", RETIRED: "what is no longer used is in it"}
-KEYS, STATE_KEYS = {"id", "state", "move"}, {"id", "label"}
+KEYS, STATE_KEYS = {"id", "state", "move", "approvals"}, {"id", "label"}
 MOVE_KEYS = {"from", "to", "label", "groups", "comment", "sign", "gates"}
 OUT_OF = {DRAFT: "to a state in which somebody looks at it", IN_FORCE: f"to {DRAFT} (a change of it) or to {RETIRED}", RETIRED: f"to {DRAFT}"}
 MOST = 12                          # states: more than anyone reads
 NOT_HERE = ("Setup's workflow holds states and moves, with the groups that make a move, a comment, a signature and gates: no automation, action, "
             "code, agent or schedule")
 GATES = {"a-person": set(), "not-earlier": {"wrote"}}   # of Nova's own, those that a version of a definition can be asked about, with the settings that can
+SECOND = {"gate": "not-earlier", "wrote": True}        # not whoever asked for it
+ALONE = {"gate": "owner-alone"}                        # or the organization's owner, alone, with a reason: only beside SECOND in an ``any``
+EXCUSED = {"any": [SECOND, ALONE]}
+SECOND_WORDS = "not whoever asked for it"
+ALONE_WORDS = "or the organization's owner, alone, with a reason that is kept"
 
 SHIPPED = remarks.dumps({
     "remark": ["The one way everything in Setup goes into force (nova/setup_flow.py)."],
     "id": FLOW,
+    "approvals": "gates",
     "state": [{"id": DRAFT, "label": "Draft"}, {"id": REVIEW, "label": "In review"}, {"id": IN_FORCE, "label": "In force"},
               {"id": RETIRED, "label": "Retired"}],
     "move": [
         {"from": DRAFT, "to": REVIEW, "label": "Send for review"},
-        {"from": REVIEW, "to": IN_FORCE, "label": "Approve", "sign": True},
+        {"from": REVIEW, "to": IN_FORCE, "label": "Approve", "sign": True, "gates": [EXCUSED]},
         {"from": REVIEW, "to": DRAFT, "label": "Send back"},
         {"from": IN_FORCE, "to": DRAFT, "label": "Change it"},
-        {"from": IN_FORCE, "to": RETIRED, "label": "Retire"},
+        {"from": IN_FORCE, "to": RETIRED, "label": "Retire", "gates": [EXCUSED]},
         {"from": RETIRED, "to": DRAFT, "label": "Bring back"},
     ]})
 
@@ -89,6 +100,48 @@ class Flow:
         return move["label"] if move["sign"] and move["to"] not in (IN_FORCE, RETIRED) else None
 
 
+# ------------------------------------------------------------------------------------------------ what a move says of a second person
+def flat(listed):
+    """The gates that all have to hold, ``all`` opened."""
+    for x in listed or []:
+        if isinstance(x, dict) and isinstance(x.get("all"), list):
+            yield from flat(x["all"])
+        else:
+            yield x
+
+
+def excused(x) -> bool:
+    """Whether it is "not whoever asked for it, or the organization's owner alone"."""
+    said = lambda xs: sorted(json.dumps(y, sort_keys=True) for y in xs)   # noqa: E731
+    return isinstance(x, dict) and set(x) == {"any"} and isinstance(x["any"], list) and said(x["any"]) == said(EXCUSED["any"])
+
+
+def asked_of(listed) -> list:
+    """The gates asked as any gate is: all but the excused one, which the approval itself does (``Hub.approval_refusal``)."""
+    return [x for x in flat(listed) if not excused(x)]
+
+
+def rule(move: dict) -> tuple[bool, bool]:
+    """``(a second person is asked, the organization's owner may approve alone)``, as the gates of the move say."""
+    listed = list(flat(move.get("gates")))
+    plain, or_alone = SECOND in listed, any(map(excused, listed))
+    return plain or or_alone, or_alone and not plain
+
+
+def explicit(doc: dict) -> dict:
+    """A text written before its gates said who approves, with the two gates on every move that approves or retires."""
+    if "approvals" in doc or not isinstance(doc.get("move"), list):
+        return doc
+    moves = []
+    for m in doc["move"]:
+        if isinstance(m, dict) and m.get("to") in (IN_FORCE, RETIRED):
+            had = m.get("gates") or []
+            if isinstance(had, list) and not any(map(excused, flat(had))):
+                m = {**m, "gates": [*had, EXCUSED]}
+        moves.append(m)
+    return {**doc, "approvals": "gates", "move": moves}
+
+
 # ------------------------------------------------------------------------------------------------ reading one
 def parse(source: str, hub=None) -> Flow:
     """Read the text. Raises DefinitionError with everything that is wrong with it by itself, and (``hub``) in that organization."""
@@ -98,7 +151,10 @@ def parse(source: str, hub=None) -> Flow:
         raise DefinitionError([f"Setup's workflow is {exc}"]) from None
     if not isinstance(doc, dict):
         raise DefinitionError(["Setup's workflow is an object with state and move"])
+    doc = explicit(doc)
     out = _strangers(doc, KEYS, "")
+    if doc.get("approvals") != "gates":
+        out.append('approvals: "gates", for its gates say who approves')
     if doc.get("id") != FLOW:
         out.append(f"id: there is one workflow of Setup, {FLOW!r}")
     states, wrong = _states(doc.get("state"))
@@ -165,9 +221,10 @@ def _moves(raw, labels: dict[str, str]) -> tuple[list[dict], list[str]]:
             if m.get(k) not in (None, True, False):
                 wrong.append(f"{where}: {k} is true or false")
         if to in (IN_FORCE, RETIRED) and m.get("sign") is False:
-            wrong.append(f"{where}: it is always signed, by a second person")
+            two = rule(m)[0] if isinstance(m.get("gates"), list) else False
+            wrong.append(f"{where}: it is always signed" + (", by a second person" if two else ""))
         if m.get("gates"):
-            wrong += _gates_wrong(m["gates"], frm, where)
+            wrong += _gates_wrong(m["gates"], frm, to, where)
         out.append({"from": frm, "to": to, "label": label.strip() if isinstance(label, str) and label.strip() else labels[to],
                     "groups": list(dict.fromkeys(groups)), "comment": m.get("comment") is True,
                     "sign": m.get("sign") is True or to in (IN_FORCE, RETIRED), "gates": m.get("gates") or []})
@@ -185,14 +242,19 @@ def _not_a_way(frm: str, to: str) -> str | None:
     return None
 
 
-def _gates_wrong(raw, frm: str, where: str) -> list[str]:
+def _gates_wrong(raw, frm: str, to: str, where: str) -> list[str]:
     """What is wrong with a move's gates that shows without the library."""
     wrong = gates.shape_problems(raw, f"{where}: gates")
-    for x in [] if wrong else gates.each(raw):
-        if x["gate"] in GATES:
+    approves = to == RETIRED or to == IN_FORCE and frm not in ALWAYS
+    if not wrong and not approves and any(map(excused, flat(raw))):
+        wrong.append(f"{where}: gate owner-alone: only on a move that approves or retires")
+    for x in [] if wrong else gates.each(asked_of(raw)):
+        if x["gate"] == ALONE["gate"]:
+            wrong.append(f'{where}: gate owner-alone: say it in "any", beside gate not-earlier with "wrote": true, and nothing else')
+        elif x["gate"] in GATES:
             if more := sorted(set(x) - {"gate"} - GATES[x["gate"]]):
                 wrong.append(f"{where}: gate {x['gate']}: {', '.join(more)}: there is no such thing to ask of a definition")
-            if x["gate"] == "not-earlier" and (x.get("wrote") is not True or frm in ALWAYS):
+            if x["gate"] == "not-earlier" and (x.get("wrote") is not True or frm in ALWAYS and to != RETIRED):
                 wrong.append(f"{where}: gate not-earlier: say \"wrote\": true (not whoever wrote it), on a move out of a state in which somebody "
                              f"looks at what was written")
         elif x["gate"] in gates.stock():
@@ -237,9 +299,15 @@ def move_words(hub, flow: Flow, m: dict) -> str:
     """Who makes a move and what it asks, in words: ``by the Reviewers, with a comment, signed``."""
     who = f"by the {hub.role_name(m['groups'])}" if m["groups"] else ("by a policy owner" if m["to"] in (IN_FORCE, RETIRED) or m["to"] == DRAFT and m["from"] in flow.between
                                                                     else "by anyone who may write one")
+    two, alone = rule(m)
     if m["to"] in (IN_FORCE, RETIRED):
-        who += " who is one of the policy owners, and not the one who asks for it" if m["groups"] else " who did not ask for it"
-    asks = [*(["with a comment"] if m["comment"] else []), *(["signed"] if m["sign"] else []), *(f"if {w}" for w in gate_words(hub, m["gates"]))]
+        if m["groups"]:
+            who += " who is one of the policy owners" + (", and not the one who asks for it" if two else "")
+        elif two:
+            who += " who did not ask for it"
+        if alone:
+            who += f", {ALONE_WORDS}"
+    asks = [*(["with a comment"] if m["comment"] else []), *(["signed"] if m["sign"] else []), *(f"if {w}" for w in gate_words(hub, asked_of(m["gates"])))]
     return ", ".join([who, *asks])
 
 
@@ -247,7 +315,9 @@ def gate_words(hub, listed: list) -> list[str]:
     """What the gates of a move ask, each in words."""
     out = []
     for x in listed or []:
-        if (inner := next((k for k in gates.GROUPS if k in x), None)) is not None:
+        if excused(x):
+            out.append(f"{SECOND_WORDS}, {ALONE_WORDS}")
+        elif (inner := next((k for k in gates.GROUPS if k in x), None)) is not None:
             out.append((" or " if inner == "any" else " and ").join(gate_words(hub, x[inner])))
         elif x["gate"] == "not-earlier":
             out.append("they did not write it")
@@ -297,7 +367,7 @@ def changed(source: str, op: str, says: dict) -> str:
         raise NotDone(f"{op}: {NOT_HERE}. What can be done: {', '.join(OPERATIONS)}")
     if more := [k for k in says if k not in OPERATIONS[op]]:
         raise NotDone(f"{op}: {', '.join(more)}: {NOT_HERE}")
-    doc = remarks.raw(source)
+    doc = explicit(remarks.raw(source))
     states, moves = doc.setdefault("state", []), doc.setdefault("move", [])
     names = [s.get("id") for s in states]
 
@@ -337,7 +407,7 @@ def changed(source: str, op: str, says: dict) -> str:
         if why := _not_a_way(frm["id"], to["id"]):
             raise NotDone(why)
         moves.append({"from": frm["id"], "to": to["id"], "label": str(says.get("label") or "").strip() or to["label"],
-                      **({"sign": True} if to["id"] in (IN_FORCE, RETIRED) else {})})
+                      **({"sign": True, "gates": [EXCUSED]} if to["id"] in (IN_FORCE, RETIRED) else {})})
     elif move is None:
         raise NotDone(f"there is no move from {says.get('from')!r} to {says.get('to')!r}")
     elif op == "remove_move":
@@ -420,15 +490,44 @@ class SetupFlowMixin:
             return f"Setup's workflow has no move from {flow.label(frm)} to {flow.label(to)}"
         if move["groups"] and not set(move["groups"]) & {EVERYONE, *self.roles_of(actor["id"])} and not self.key_for(actor, move["groups"]):
             return f"{move['label']} is a move the {self.role_name(move['groups'])} makes in Setup"
-        if move["gates"]:
+        if listed := asked_of(move["gates"]):
             ref, rec, wrote = asked()
             q = gates._Asked(self, None if actor.get("kind") == "automation" else actor, None, ref, self.record_type(ref.partition("/")[0]),
                              rec, rec, None, frozenset(), person_paths.People(self), frozenset(wrote))
-            if (no := self._all_hold(q, move["gates"])) is not None:
+            if (no := self._all_hold(q, listed)) is not None:
                 return no.words
         if comment is not None and move["comment"] and not comment.strip():
             return _say_why(move)
         return None
+
+    # ------------------------------------------------------------------ whether a second person approves, as the gates say
+    def approve_rules(self) -> dict[str, list[bool]]:
+        """For each state a change is approved from: ``[a second person is asked, the owner may approve alone]``."""
+        return {m["from"]: list(rule(m)) for m in self.setup_flow().moves if m["to"] == IN_FORCE}
+
+    def retire_rule(self) -> list[bool]:
+        move = self.setup_flow().move(IN_FORCE, RETIRED)
+        return list(rule(move)) if move else [True, True]
+
+    def use_again_rule(self) -> list[bool]:
+        """Bringing back into use has no state to wait in: the strictest of the moves that approve."""
+        rules = list(self.approve_rules().values())
+        return [any(two for two, _ in rules), all(alone for two, alone in rules if two)]
+
+    def who_approves_words(self) -> str:
+        """Who approves a definition proposed now, in words."""
+        return "a policy owner who did not write it" if self.use_again_rule()[0] else "a policy owner"
+
+    def second_person_asked(self, row: dict) -> tuple[bool, bool]:
+        """``(a second person is asked, the owner may approve alone)`` for what waits: as the gates said when it was proposed
+        (``rules``, by the state it waits in; ``rule``, of a request). What keeps none of that, a change that waited since before or one
+        that doesn't go by Setup's workflow, asks for a second person, whom the owner may stand in for. Of several proposed together,
+        the strictest."""
+        if "rule" in row:
+            return tuple(row["rule"] or (True, True))
+        rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
+        got = [tuple(r["rules"].get(self.setup_stage_of(r), (True, True))) if r.get("rules") else (True, True) for r in rows]
+        return any(two for two, _ in got), all(alone for two, alone in got if two)
 
     def _definition_authors(self, row: dict) -> set[str]:
         """Who wrote what a version says: its author, and those of the versions it was built on; of a set, of all of them."""
@@ -572,8 +671,10 @@ class SetupFlowMixin:
                 out.append(f"{where}: nobody is in {who}, so nobody could make it")
             elif m["to"] in (IN_FORCE, RETIRED):
                 policy = [p for p in able if self.is_listed(p, "policy_owner", "organization:main")]
-                if len(policy) < 2 and not any(self.is_organization_owner(p) for p in policy):
-                    out.append(f"{where}: {'one policy owner is' if policy else 'no policy owner is'} in {who}, and it takes a second one than who asks for it: "
+                two = rule(m)[0]
+                if len(policy) < (2 if two else 1) and not any(self.is_organization_owner(p) for p in policy):
+                    out.append(f"{where}: {'one policy owner is' if policy else 'no policy owner is'} in {who}, and it takes "
+                               f"{'a second one than who asks for it' if two else 'one'}: "
                                f"nobody could {'approve what they write' if m['to'] == IN_FORCE and policy else 'make it'}")
         return out
 
@@ -581,8 +682,8 @@ class SetupFlowMixin:
         """What is wrong with the gates of the organization's own that a move names: each is in force, says a condition (never code), and
         reads what every record in Setup has."""
         out = []
-        for x in gates.each(move["gates"]):
-            if x["gate"] in GATES:
+        for x in gates.each(asked_of(move["gates"])):
+            if x["gate"] in GATES or x["gate"] == ALONE["gate"]:
                 continue
             g = self.gate(x["gate"])
             if g is None:
@@ -653,13 +754,20 @@ class SetupFlowMixin:
         return {"setup_id": FLOW, "version": n}
 
     def _setup_flow_ready(self, actor: dict) -> None:
-        """The one Nova comes with, in force: made once, and its text kept in step with Nova's own until the organization changes it."""
+        """The one Nova comes with, in force: made once, and its text kept in step with Nova's own until the organization changes it. One
+        the organization changed, from before the gates said who approves, gets those gates, once, as a version of its own."""
         row, (table, col) = self._active_row(KIND, FLOW), self.KINDS[KIND]
         if row is None and not self.db[table].exists({col: FLOW}):
             self._install_put(actor, "", None, KIND, FLOW, SHIPPED, "Setup", new=True)
             self._defs_reset()
-        elif row is not None and row["source"] != SHIPPED and row.get("author") == actor["id"]:
+        elif row is not None and row["source"] != SHIPPED and row.get("author") == actor["id"] and not row.get("theirs"):
             self._put_version(actor, KIND, FLOW, SHIPPED, "Kept in step with Nova", "", None, f"{KIND}.upgraded")
+            self._defs_reset()
+        elif row is not None and "approvals" not in (doc := remarks.raw(row["source"])):
+            n = self._put_version(actor, KIND, FLOW, remarks.dumps(explicit(doc)),
+                                  f"Added to your workflow, on each move that approves or retires: {SECOND_WORDS}, {ALONE_WORDS}. "
+                                  "Who approves is as before", "", None, f"{KIND}.upgraded")
+            self.db[table].update({"_id": f"{FLOW}@{n}"}, {"$set": {"theirs": True}})   # (not one to keep in step with Nova's)
             self._defs_reset()
 
 

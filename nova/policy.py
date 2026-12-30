@@ -102,7 +102,8 @@ class PolicyMixin:
     def _second_person(self, actor: dict, author: str, what: str = "approve a change to the organization's settings",
                        alone: str = "", row: dict | None = None) -> dict:
         """Whoever approves a change is a policy owner other than who proposed it, and not their sponsor, nor someone who
-        issued them a credential still in use (the rule a record type's approval holds, ``_approvable``)."""
+        issued them a credential still in use (the rule a record type's approval holds, ``_approvable``); unless ``row`` is of
+        something whose second person Setup's workflow says, and it asked for none (``second_person_asked``)."""
         from .hub import Denied
         if actor.get("kind") != "person":
             raise Denied("a change to the organization's settings is approved by a person, never an agent")

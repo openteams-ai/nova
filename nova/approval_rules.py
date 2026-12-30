@@ -4,17 +4,18 @@ rule in words, and which workflow says it, or that Nova's own code does. Setup s
 It tells of rules, never of who is in a group or what a record holds."""
 from __future__ import annotations
 
+from .setup_flow import ALONE_WORDS, IN_FORCE, RETIRED, SECOND_WORDS, rule
+
 NOVA = ""   # said by Nova's own code, by no workflow
 
 
-def listed() -> list[tuple[str, str, str]]:
+def listed(flow) -> list[tuple[str, str, str]]:
     """Each rule as ``(what it is about, the rule in words, the workflow that says it or NOVA)``."""
     two = "Approved by a policy owner other than the one who asked"
     alone = " The organization's owner may approve alone what they asked for, with a reason that is kept."
     return [
-        ("A change of a definition", "Approved by a policy owner who isn't whoever proposed it, or by the organization's owner alone, "
-         "with a reason that is kept. Setup's workflow may ask for more.", NOVA),
-        ("Taking a definition out of use", two + "." + alone, NOVA),
+        ("A change of a definition", "Approved and signed by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == IN_FORCE]), flow.title),
+        ("Taking a definition out of use", "Approved by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == RETIRED]), flow.title),
         ("Adding an agent or a service", "Its sponsor is a person in Agent sponsors, who may be the one who adds it.", NOVA),
         ("What an agent may do", two + " it." + alone, NOVA),
         ("Giving someone a group that approves or manages", two + ", and who it isn't for." + alone, NOVA),
@@ -25,3 +26,12 @@ def listed() -> list[tuple[str, str, str]]:
          "into force." + " The organization's owner may do both, with a reason that is kept.", NOVA),
         ("Removing a module", two + "." + alone, NOVA),
     ]
+
+
+def _who(rules: list[tuple[bool, bool]]) -> str:
+    """The end of the sentence about who approves a definition, from the moves of the workflow in force that do."""
+    two = [alone for second, alone in rules if second]
+    if not two:
+        return ", also the one who asked for it."
+    said = f", {SECOND_WORDS}" + (f", {ALONE_WORDS}" if all(two) else "") + "."
+    return said if len(two) == len(rules) else f"{said[:-1]} (on some of its moves)."

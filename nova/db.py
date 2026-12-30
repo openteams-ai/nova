@@ -132,33 +132,34 @@ SHAPES = {
     # (nova/handover.py), what it was before: its id and its text as approved, where it was renamed, and whose it was. together: on a version
     # proposed with others, of whatever kind, the id they all share (``Hub.propose_together``): approved, declined and withdrawn as one.
     # based_on: the version whose text it carries on. kept_at, begun_on, drafted_at: on a draft (``nova/definition_drafts.py``), when it was
-    # last kept and the version in force then; and on one that was sent, when it was begun
+    # last kept and the version in force then; and on one that was sent, when it was begun. rules: who approves it, as Setup's
+    # workflow said when it was proposed (``Hub.second_person_asked``). theirs: the organization's own text, not one Nova keeps in step
     "workflow_versions": ('"workflow_id@version"', "workflow_id version status source author note created_at "
                                                    "approved_by approved_at module based_on replaced_by together was "
-                                                   "kept_at begun_on drafted_at stage"),
+                                                   "kept_at begun_on drafted_at stage rules"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was "
-                                             "kept_at begun_on drafted_at stage"),
+                                             "kept_at begun_on drafted_at stage rules"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "
                                            "approved_at module based_on replaced_by together was "
-                                           "kept_at begun_on drafted_at stage"),
+                                           "kept_at begun_on drafted_at stage rules"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
-                                           "approved_at module based_on replaced_by together was stage"),
+                                           "approved_at module based_on replaced_by together was stage rules"),
     "screen_versions": ('"screen_id@version"', "screen_id version status source author note created_at approved_by "
                                                "approved_at module based_on replaced_by together was "
-                                               "kept_at begun_on drafted_at stage"),
+                                               "kept_at begun_on drafted_at stage rules"),
     "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
                                                "approved_at module based_on replaced_by together was "
-                                               "kept_at begun_on drafted_at stage"),
+                                               "kept_at begun_on drafted_at stage rules"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was "
-                                             "kept_at begun_on drafted_at stage"),
+                                             "kept_at begun_on drafted_at stage rules"),
     "gate_versions": ('"gate_id@version"', "gate_id version status source author note created_at approved_by "
                                            "approved_at module based_on replaced_by together was "
-                                           "kept_at begun_on drafted_at stage"),
+                                           "kept_at begun_on drafted_at stage rules"),
     "setup_versions": ('"setup_id@version"', "setup_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was "
-                                             "kept_at begun_on drafted_at stage"),
+                                             "kept_at begun_on drafted_at stage rules theirs"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's

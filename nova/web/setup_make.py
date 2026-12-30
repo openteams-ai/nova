@@ -135,8 +135,9 @@ class SetupMake:
 
     def then_approved(self, me, before: str = "the organization uses it") -> str:
         """What happens with a definition once it is saved, in words: who approves it, the writer alone too where they may."""
-        alone = f", or you alone, {self.hub.alone_as(me)}, with a reason," if self.hub.may_approve_alone(me, "you wrote it") else ""
-        return f"Saving is a proposal: a policy owner who did not write it approves and signs it{e(alone)} before {before}."
+        two, may = self.hub.use_again_rule()
+        alone = f", or you alone, {self.hub.alone_as(me)}, with a reason," if two and may and self.hub.may_approve_alone(me, "you wrote it") else ""
+        return f"Saving is a proposal: {self.hub.who_approves_words()} approves and signs it{e(alone)} before {before}."
 
     # ------------------------------------------------------------------------------------------ what it lists
     def setup_pages(self, me) -> dict[str, dict]:

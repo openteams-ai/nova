@@ -4916,7 +4916,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                     '<a href="?plain=1">open the text editor</a>, or use the Text tab above.</p></div>') if old else ""
         body = (
             '<p class="muted">Lay out the states a record moves through, the work done in each, and the ways out. '
-            'Your change is a proposal: a policy owner who did not write it approves it before any new run uses it.</p>'
+            f'Your change is a proposal: {self.hub.who_approves_words()} approves it before any new run uses it.</p>'
             f'{self._draft_said(req["me"], "workflow", wid, begun)}{old_note}<div id="wf-editor"><div class="ed-tabs" role="tablist">'
             f'<button type="button" data-tab="visual" class="{"on" if visual else ""}">Diagram</button>'
             f'<button type="button" data-tab="toml" class="{"" if visual else "on"}">Text</button></div>'
@@ -6409,7 +6409,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             + HELP_REMARK + '</ul></details>')
         title = f"Edit block: {bid}" if bid else "Create block"
         crumbs = [("/blocks", "Blocks")] + ([(f"/blocks/{bid}", bid)] if bid else [])
-        head = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
+        head = (f'<p class="muted">Saving is a proposal: {self.hub.who_approves_words()} approves and signs it '
                 f'before any workflow uses it.</p>{self._draft_said(me, "block", bid, begun)}{agent_note}{probs}{help_}')
         if (v := values or self._block_values(source, base)) is not None:
             return self.layout(req, title, self._block_editor(req, v, new=not bid, head=head, note=note, begun=begun), crumbs=crumbs,

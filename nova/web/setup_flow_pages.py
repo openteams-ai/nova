@@ -105,7 +105,8 @@ class SetupFlowPages:
         states, moves = (doc.get(k) if isinstance(doc.get(k), list) else [] for k in ("state", "move"))
         words = {s.get("id"): str(s.get("label") or s.get("id")) for s in states if isinstance(s, dict)}
         body = ('<p class="muted">Everything in Setup goes from a draft into force by this workflow, changes of it too: what you change here is kept as '
-                'your draft, and holds once it is sent and approved. One approval signed by a second person is always asked.</p>'
+                'your draft, and holds once it is sent and approved. One approval, signed, is always asked. Whether it takes a second person '
+                'is said by the moves that approve and retire.</p>'
                 f'{self._flow_draft(me, mine)}<section class="section"><h2>States</h2>{"".join(self._state_card(s, i, states, words) for i, s in enumerate(states))}'
                 f'{self._add_state(states, words)}</section><section class="section"><h2>Moves</h2>'
                 f'{"".join(self._move_card(m, words) for m in moves if m.get("from") in words and m.get("to") in words)}{self._add_move(words)}</section>'
@@ -160,11 +161,15 @@ class SetupFlowPages:
         named, has = set(m.get("groups") or []), [x for x in m.get("gates") or [] if isinstance(x, dict)]
         groups = "".join(f'<label class="check"><input type="checkbox" name="group.{e(g)}"{" checked" if g in named else ""}> {e(n)}</label>'
                          for g, n in self.hub.group_names().items())
-        signed = '<p class="muted">It is always signed, by a second person.</p><input type="hidden" name="sign" value="1">' if to in (IN_FORCE, RETIRED) else \
+        two, alone = setup_flow.rule(m)
+        signed = f'<p class="muted">It is always signed{", by a second person" if two else ""}.</p><input type="hidden" name="sign" value="1">' if to in (IN_FORCE, RETIRED) else \
             f'<label class="check"><input type="checkbox" name="sign" value="1"{" checked" if m.get("sign") else ""}> Whoever makes it signs</label>'
         offered = self._gates_offered(frm, to)
-        if all(x.get("gate") in offered and len(x) == 1 + (x.get("gate") == "not-earlier") for x in has):
-            on = {x["gate"] for x in has}
+        rest = setup_flow.asked_of(has)
+        if to in (IN_FORCE, RETIRED):   # the two that say who approves are a box each
+            rest = [x for x in rest if x != setup_flow.SECOND]
+        if all(x.get("gate") in offered and len(x) == 1 + (x.get("gate") == "not-earlier") for x in rest):
+            on = {x["gate"] for x in rest} | ({"not-earlier"} if two and to in (IN_FORCE, RETIRED) else set()) | ({"owner-alone"} if alone else set())
             asks = "".join(f'<label class="check"><input type="checkbox" name="gate.{e(g)}"{" checked" if g in on else ""}> {e(w)}</label>' for g, w in offered.items())
             asks = f'<input type="hidden" name="gates" value="1"><fieldset><legend>It is made only if</legend>{asks}</fieldset>' if asks else ""
         else:
@@ -179,8 +184,11 @@ class SetupFlowPages:
                 + self._op("remove_move", "", f"Remove this move: {name}", from_=frm, to=to) + "</details>")
 
     def _gates_offered(self, frm: str, to: str) -> dict[str, str]:
-        """The gates of the library that a move may name here, each in words."""
-        out = {"not-earlier": "whoever makes it did not write it"} if frm not in ALWAYS else {}
+        """The gates of the library that a move may name here, each in words; where a move approves or retires, the two that say who."""
+        if to in (IN_FORCE, RETIRED):
+            out = {"not-earlier": setup_flow.SECOND_WORDS, "owner-alone": setup_flow.ALONE_WORDS}
+        else:
+            out = {"not-earlier": "whoever makes it did not write it"} if frm not in ALWAYS else {}
         return {**out, **{g.id: g.title for g in self.hub.gates_now().values()
                           if g.id not in gates.stock() and not self.hub._setup_gate_problems({"gates": [{"gate": g.id}]})}}
 
@@ -193,7 +201,10 @@ class SetupFlowPages:
         if op == "set_move":
             says.update(groups=[k[6:] for k in said if k.startswith("group.")], comment="comment" in said, sign="sign" in said)
             if "gates" in said:
-                says["gates"] = [{"gate": k[5:], **({"wrote": True} if k == "gate.not-earlier" else {})} for k in said if k.startswith("gate.")]
+                on = [k[5:] for k in said if k.startswith("gate.")]
+                says["gates"] = [{"gate": g, **({"wrote": True} if g == "not-earlier" else {})} for g in on if g != "owner-alone"]
+                if "owner-alone" in on and "not-earlier" in on:   # the owner stands in only where a second person is asked
+                    says["gates"] = [setup_flow.EXCUSED, *(x for x in says["gates"] if x != setup_flow.SECOND)]
         mine, begun = next(iter(hub.drafts(KIND, FLOW, me["id"])), None), self._begun(req, KIND, FLOW)
         if op == "begin" and begun and not mine:
             theirs = next((v for v in hub.drafts(KIND, FLOW) if v["version"] == begun), None)

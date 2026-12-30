@@ -210,7 +210,9 @@ class LeaveOutMixin:
         why = self.leave_out_refusal(items, mode)
         if why:
             raise Invalid(why)
-        req = {"mode": mode, "by": actor["id"], "reason": reason, "at": utcnow(), "with": [list(x) for x in items[1:]]}
+        kept = self._kinds_kept()   # by Setup's workflow only where all of it goes by that
+        rule = (self.retire_rule() if mode == "leave" else self.use_again_rule()) if all(k in kept for k, _ in items) else None
+        req = {"mode": mode, "by": actor["id"], "reason": reason, "at": utcnow(), "with": [list(x) for x in items[1:]], "rule": rule}
         with self.db:
             self.db.set_setting(f"{self.LEAVE_OUT_REQUEST}{kind}:{did}", req)
             self.track.append(actor, f"{kind}.{'left_out' if mode == 'leave' else 'used_again'}_proposed", f"{kind}:{did}",
@@ -238,7 +240,7 @@ class LeaveOutMixin:
         req = self.leave_out_request(kind, did)
         if not req:
             raise Invalid(f"nobody has proposed a change to the {NOUNS.get(kind, kind)} {did}")
-        extra = self._second_person(actor, req["by"], alone=alone)
+        extra = self._second_person(actor, req["by"], alone=alone, row={"author": req["by"], "rule": req.get("rule")})
         items = [(req["kind"], req["id"]), *[tuple(x) for x in req.get("with") or []]]
         mode = req["mode"]
         why = self.leave_out_refusal(items, mode)
@@ -372,11 +374,13 @@ class LeaveOutMixin:
         self._defs_reset()
 
     def leave_out_waiting(self, actor: dict, alone: bool = False) -> list[dict]:
-        """What waits for ``actor`` to approve (a policy owner other than who proposed it), for the list of approvals;
-        ``alone``: what they proposed themselves instead (the organization's owner may approve it alone)."""
+        """What waits for ``actor`` to approve (a policy owner; not who proposed it, where Setup's workflow says so), for the list of
+        approvals; ``alone``: what they proposed themselves and only approve alone instead (the organization's owner)."""
         out = []
         for r in self.leave_out_requests():
-            if (r["by"] != actor["id"]) == alone:
+            two, may = self.second_person_asked({"rule": r.get("rule")})
+            own = two and r["by"] == actor["id"]
+            if (not (own and may)) if alone else own:
                 continue
             names = ", ".join([r["id"], *[d for _, d in r.get("with") or []]])
             out.append({"what": (f"Not using {names} here" if r["mode"] == "leave" else f"Using {names} here again")
