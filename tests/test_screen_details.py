@@ -104,7 +104,7 @@ def kept_from_some(hub):
     scheme = "correspondence"
     assert not hub.allowed(M(hub, "rana"), "view", ("scheme", scheme)) and hub.allowed(M(hub, "amara"), "view", ("scheme", scheme))
     kept = {**BERTH, "scheme": "drawings",
-            "field": [*BERTH["field"], {"name": "mooring_fee", "label": "Mooring fee", "type": "number", "scheme": scheme},
+            "field": [*BERTH["field"], {"name": "mooring_fee", "label": "Mooring fee", "type": "number", "scheme": scheme, "empty": "No fee"},
                       {"name": "crane", "label": "Crane", "type": "string", "empty": "No crane"},
                       {"name": "note", "label": "Note", "type": "string"}]}
     put(hub, "type", kept)
