@@ -102,7 +102,6 @@ class ActionPages:
     def action_page_routes(self, R) -> None:
         R("GET", r"/api/actions/words", self.api_action_words)
         R("POST", r"/api/actions/check", self.api_action_check)
-        R("GET", r"/actions", self.page_actions)
         R("GET", r"/actions/new", self.page_action_new)
         R("POST", r"/actions/propose", self.post_action_propose)
         R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)", self.page_action)
@@ -182,33 +181,6 @@ class ActionPages:
         return {}
 
     # ------------------------------------------------------------------------------------------ the list
-    @staticmethod
-    def _action_row(a: dict) -> str:
-        act, row = a["action"], a["row"]
-        aid = row["action_id"]
-        prop = f' <span class="badge proposed">{a["proposed"]} proposed</span>' if a["proposed"] else ""
-        state = f'v{row["version"]}' if row.get("version") else "not approved yet"
-        what = (f'<td>{e(act.record)}</td><td>{e(act.writes_in_words())}</td>' if act else
-                '<td></td><td class="muted">Nova can no longer read its text</td>')
-        return (f'<tr><td><a href="/actions/{e(aid)}"><b>{e(act.title if act else aid)}</b></a>{prop}</td>'
-                f'<td><code>{e(actionsmod.PREFIX + aid)}</code></td>{what}<td>{e(state)}</td></tr>')
-
-    def page_actions(self, req):
-        head = '<tr><th>Action</th><th>Name in a step</th><th>Record</th><th>Writes</th><th>Version</th></tr>'
-        rows = [self._action_row(a) for a in self.hub.actions()]
-        gone = [self._action_row(a) for a in self.hub.actions(retired=True)]
-        unused = (f'<div class="section" id="unused"><h2>No longer used</h2><p class="muted">No workflow can use these. A '
-                  f'policy owner can bring one back from its page.</p><table>{head}{"".join(gone)}</table></div>'
-                  if gone else "")
-        empty = f'<tr><td colspan=5 class=muted>No actions {"in use" if gone else "yet"}.</td></tr>'
-        body = ('<p class="muted">An action is Python an organization writes to do one thing to a record: it reads the '
-                'record and returns the changes it wants, and Nova makes them. A workflow step names it as '
-                '<code>own.&lt;id&gt;</code>. Every action is approved and signed by a second policy owner, and its code '
-                'runs in a sandbox.</p>'
-                '<p><a class="btn" href="/actions/new">New action</a></p>'
-                f'<table>{head}{"".join(rows) or empty}</table>{self._drafts_list(req["me"], "action")}{unused}')
-        return self.layout(req, "Actions", body)
-
     # ------------------------------------------------------------------------------------------ create
     def page_action_new(self, req):
         q = req["query"]

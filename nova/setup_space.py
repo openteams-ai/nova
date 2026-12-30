@@ -152,6 +152,10 @@ class SetupSpaceMixin:
             out[at["t"]].off += row["n"] if at["off"] else 0
         return list(out.values())
 
+    def how_many(self, member: dict, rtype: str) -> int:
+        """How many records of a type the member's lists have."""
+        return sum(row["n"] for row in self._setup_tally(member, [rtype], {}))
+
     def _setup_tally(self, member: dict, types: list[str], by: dict) -> list[dict]:
         """How many records of the types the member's lists have, by type (``t``) and what else is asked."""
         here = {"$and": [{"type": {"$in": types}, "data.meta.deleted": None}, self._listed_where(member, types, None, False) or {}]}

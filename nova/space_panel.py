@@ -40,7 +40,22 @@ FIELD = {
         {"name": "view", "type": "string", "label": "View, by its name", "max_length": 100},
         {"name": "text", "type": "string", "label": "Words of the heading", "max_length": 40}]}
 STANDARD = ({"shows": HEADING, "text": "Views"}, {"shows": VIEWS}, {"shows": HEADING, "text": "Contents"}, {"shows": OUTLINE}, {"shows": KINDS})
-SETUP = ({"shows": KINDS},)
+# What Setup holds, under its headings (#755). A type or a page that isn't in the organization, or isn't this reader's, has no line; a base with
+# several types under it (who works here: people, agents, services) has a line for each. A kind that is kept in Setup one day and named by nobody
+# here comes under what the spaces use, so that it is found.
+SETUP = (
+    {"shows": HEADING, "text": "People"},
+    {"shows": KIND, "type": "OrganizationMember"}, {"shows": KIND, "type": "UserGroup"},
+    {"shows": HEADING, "text": "How work is done"},
+    *({"shows": KIND, "type": f"{k}Definition"} for k in ("Type", "Workflow", "Gate", "Action", "Block", "Skill")),
+    {"shows": HEADING, "text": "How it looks"},
+    {"shows": KIND, "type": "SavedView"}, {"shows": KIND, "type": "ScreenDefinition"},
+    {"shows": HEADING, "text": "What spaces use"},
+    *({"shows": KIND, "type": f"{k}Specification"} for k in ("Record", "Workflow", "Screen", "Permission")), {"shows": KINDS},
+    {"shows": HEADING, "text": "Installed"},
+    {"shows": KIND, "type": "InstalledModule"},
+    {"shows": HEADING, "text": "Audit"},
+    *({"shows": PAGE, "page": p} for p in ("track", "access", "rights", "analytics", "deleted", "limits", "outbox")))
 
 
 @dataclass(frozen=True)

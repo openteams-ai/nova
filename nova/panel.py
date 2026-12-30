@@ -18,7 +18,8 @@ import re
 import urllib.parse
 from dataclasses import dataclass, field
 
-from . import listing, schema, space_panel, specifications
+from . import listing, schema, setup_flow, space_panel, specifications
+from .definition_records import type_of
 from .drawings import DRAWING_TYPE
 from .natural import natural_key
 from .people import is_member_type
@@ -184,7 +185,7 @@ class PanelMixin:
         """The types of what Setup holds that the member may read, by name."""
         views = self.view_type()   # (the views of the whole organization are how it works too)
         kept = {t: rt for t, rt in {**self.types_found_in_setup(), **({views: self.record_type(views)} if views else {})}.items()
-                if not rt.abstract and self.may_read(member, t)}
+                if not rt.abstract and t != type_of(setup_flow.KIND) and self.may_read(member, t)}   # (its own workflow is one, linked on its page)
         return sorted((t for t, rt in kept.items() if not any(a in kept for a in rt.ancestors)), key=lambda t: natural_key(kept[t].plural))
 
     def panel_elsewhere(self, member: dict) -> list[str]:

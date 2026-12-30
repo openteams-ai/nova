@@ -17,7 +17,7 @@ from .. import hooks, markup
 from .. import pack as packmod
 from .. import module_package
 from .. import export as exportmod
-from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, specifications, visibility
+from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, setup_flow, specifications, visibility
 from .. import screens as screensmod
 from .. import query as querymod, query_help
 from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
@@ -27,6 +27,7 @@ from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, MoveAsks, 
 from .. import clock, decimals
 from ..people import MEMBER_KINDS, is_member_type, kind_of_type, names_all
 from ..records import fold
+from . import setup_flow_pages
 from .draft_pages import Says
 from .empty_tree import empty_tree
 from .record_head import unsaid
@@ -201,7 +202,6 @@ class RecordPages:
         R("POST", r"/api/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/signatures", self.api_sign)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/history", self.api_history)
         R("GET", r"/views/(?P<vid>[a-z][a-z0-9-]*)", self.page_view)
-        R("GET", r"/modules", self.page_modules)
         R("POST", r"/modules", self.post_module)
         R("POST", r"/modules/add", self.post_module_package)
         R("POST", r"/modules/upgrade", self.post_upgrade_waiting)
@@ -2173,10 +2173,13 @@ class RecordPages:
                     + body)
         return self.layout(req, "Records", body)
 
-    def page_records(self, req, rtype):
+    def page_records(self, req, rtype, refused=None):
+        """The list of a type's records. ``refused``: why what was just sent from this page was not taken."""
         me, hub = req["me"], self.hub
         if rtype == SETUP_TYPE and hub.setup_type() is not None:  # there is one
             raise self._redirect(f"/records/{SETUP_REF}")
+        if hub.definition_types().get(rtype) == setup_flow.KIND:  # one here too: how what is in Setup comes into force
+            raise self._redirect(setup_flow_pages.PAGE)
         rt = hub.record_type(rtype)
         people = is_member_type(rt)
         if hub.accounts_only(rtype):  # members with no records of their own: the team
@@ -2202,7 +2205,10 @@ class RecordPages:
             lst = listing.Listing(problems=["This organization keeps its records elsewhere, so a list cannot be filtered "
                                             "or sorted here."])
         place, kept = self._listed_in(me, rt, req["query"].get("in"))   # ?in=<space>: what is kept there, at any depth (a line of the left panel)
-        listed = {"match": {"$and": [lst.match, kept]} if lst.match and kept else kept or lst.match, "order": lst.order}
+        # what is in Setup is read by its name, and has more beside it than its records (``setup_lists.py``)
+        in_setup, beside = hub.found_in_setup(f"{rtype}/"), None if linked or place else self.beside(me, rtype, refused)
+        named_first = listing.parse(hub, me, rt, {"sort": "name"}).order if in_setup and hasattr(hub.records, "reindex") else None
+        listed = {"match": {"$and": [lst.match, kept]} if lst.match and kept else kept or lst.match, "order": lst.order or named_first}
         outline = None   # a space type's list is its spaces as a folded tree, unless searched, filtered or asked as a list
         navdata = None   # a tree type's page is its record page's layout: the navigator, and the content pane empty
         if not (q or lst.active or linked or place or req["query"].get("as") == "list"):
@@ -2239,15 +2245,18 @@ class RecordPages:
         if not (recs or q or lst.active or linked or place or req["query"].get("as") == "list") and (first := hub.spaces_first(me, rtype)):
             return self.layout(req, rt.plural, f'<div class="tree-empty">{empty_tree(self, me, first)}</div>', crumbs=[("/records", "Records"), (None, rt.plural)])
         # Nova writes the records of these: one is made in its definition's editor, or on the Team's form
-        novas = rtype in hub.definition_types() or hub.found_in_setup(f"{rtype}/") and rtype in hub.types_of_who_works_here()
+        novas = rtype in hub.fixed_types() or in_setup and rtype in hub.types_of_who_works_here()
         may_create = not novas and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
         said_q = req["query"].get("q", "").strip()  # what was searched for: an empty result then says nothing matches it
-        table = self.list_table(me, rt, recs) if recs else (
+        table = self.list_table(me, rt, recs, more=beside.columns if beside else ()) if recs else (
             f"<p class='muted'>No {e(self._lower(rt.plural))} "
             + (f"match '{e(said_q)}'. Check the spelling, or search by another word." if said_q else
                "match. Clear a filter to see more." if lst.chips else
                "yet. Use Create to add the first." if may_create else "yet.") + "</p>")
         made_here = self.setup_new(me, rtype, "btn primary") if novas else ""
+        if rtype == hub.view_type() and not place:   # begun in its editor; who makes none for the organization is asked for a space
+            may_create = False
+            made_here = '<a class="btn primary" href="/define/views/new">New view</a>' if hub.view_change_refusal(me, None, "create") is None or hub.spaces_to_edit(me) else ""
         if req["query"].get("parent"):  # the old way to add under a record: its create form now has its own page
             raise self._redirect(f"/records/{rtype}/new?parent={urllib.parse.quote(req['query']['parent'])}")
         there = f"?{schema.OWNER_FIELD}={urllib.parse.quote(place['resourceType'] + '/' + place['id'])}" if place and self._owned_in(rt, place) else ""
@@ -2271,8 +2280,8 @@ class RecordPages:
                        f'{"" if today else " aria-current=page"}>All, latest first</a>'
                        f'<a class="btn {"selected" if today else "secondary"}" href="/records/{e(rtype)}?when=today{e(qq)}"'
                        f'{" aria-current=page" if today else ""}>Today</a></nav>')
-        note = (f"<p class='muted'>The {SHOWN} most recently changed are shown: search to find any other.</p>"
-                if more else "")
+        note = (f"<p class='muted'>The {f'first {SHOWN}, by name,' if named_first and not lst.order else f'{SHOWN} most recently changed'} are shown: search to find any "
+                "other.</p>" if more else "")
         if today and not recs:
             table = f"<p class='muted'>No {e(self._lower(rt.plural))} today.</p>"
         qs = f"?q={urllib.parse.quote(q)}" if q else ""
@@ -2292,6 +2301,10 @@ class RecordPages:
                           for l in self.pack_page_links(me, list_of=rtype))   # a module's own page for this kind
         named = MEMBER_KINDS.get(kind_of_type(rt), rt.plural)
         first = (self.record_href(f"{place['resourceType']}/{place['id']}"), hub.title(place)) if place else ("/team", "Team") if people else ("/records", "Records")
+        if beside:   # (what is searched or filtered for is the list alone)
+            alone = bool(q or lst.chips)
+            search, note = ("" if alone else beside.above) + search, note + ("" if alone else beside.below)
+            export += beside.actions
         return self.layout(req, named, search + table + note, crumbs=[first, (None, named)], subnav=self.navigator(me, rtype),
                            actions=export + create)
 
@@ -2310,16 +2323,17 @@ class RecordPages:
             raise NotFound(f"There is no such place that {schema.mid_sentence(rt.plural)} are kept in.")
         return hub.face_of(me, rec), kept
 
-    def list_table(self, me, rt, recs: list[dict], columns=None) -> str:
+    def list_table(self, me, rt, recs: list[dict], columns=None, more=()) -> str:
         """Records as a table: their key, name, type (when they are of several) and status, then ``columns``
         (``nova.query.Column``; the fields a list of ``rt`` shows, when none are given). A type's list and what a query finds
-        are drawn here. ``rt``: the type they are listed as, or None for records of any type."""
+        are drawn here. ``rt``: the type they are listed as, or None for records of any type. ``more``: columns after those, each the
+        words over it and what it says of a record, as HTML (``setup_lists.Beside``)."""
         hub = self.hub
         rtype = rt.id if rt is not None else None
+        apart, novas = {*hub.types_kept_apart()}, {*hub.fixed_types()}   # a person, a definition and a module are named by their names: no key is told
         if columns is None:  # a part: which record it is part of, first; the export has the same
             columns = querymod.columns_of(hub, me, rt)
-        named = hub.types_of_members()
-        key = lambda r: "" if r.get("resourceType") in named else (r.get("meta") or {}).get("key") or ""  # noqa: E731  (a person's is their name)
+        key = lambda r: "" if (r.get("resourceType") or rtype) in apart else (r.get("meta") or {}).get("key") or ""  # noqa: E731
         keyed = any(key(r) for r in recs)  # a store that keeps keys: a Key column
         # a type with kinds under it lists theirs too: a Type column says which
         kinds = rt is None or len(hub.family(rtype)) > 1 or any(r.get("resourceType") not in (None, rtype) for r in recs)
@@ -2341,17 +2355,21 @@ class RecordPages:
         def cell(c, r):
             f = c.field_of(hub, r)
             return self._value_html(f, r) if f is not None and schema.shows(own(r), f, r) else ""
+
+        def about(r):   # what a definition or a module is for, under its name
+            said = r.get("about") if (r.get("resourceType") or rtype) in novas else None
+            return f'<div class="muted small">{e(schema.clip(str(said), 160))}</div>' if said else ""
         rows = "".join(
             "<tr>" + (f'<td class="key">{e(key(r))}</td>' if keyed else "")
-            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.lock_beside(on, ref_of(r))}</td>'
+            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.lock_beside(on, ref_of(r))}{about(r)}</td>'
             + (f"<td>{e(own(r).label if own(r) else r.get('resourceType') or '')}</td>" if kinds else "")
             + (f"<td>{status(r)}</td>" if staged else "")
-            + "".join(f"<td>{cell(c, r)}</td>" for c in columns)
+            + "".join(f"<td>{cell(c, r)}</td>" for c in columns) + "".join(f"<td>{says(r)}</td>" for _, says in more)
             + "</tr>" for r in recs)
         return (f'<div class="tablewrap"><table><tr>' + ("<th>Key</th>" if keyed else "")
                 + f'<th>{e(rt.label if rt is not None else "Record")}</th>'
                 + ("<th>Type</th>" if kinds else "") + ("<th>Status</th>" if staged else "")
-                + "".join(f"<th>{e(c.label)}</th>" for c in columns) + f"</tr>{rows}</table></div>")
+                + "".join(f"<th>{e(w)}</th>" for w in (*(c.label for c in columns), *(w for w, _ in more))) + f"</tr>{rows}</table></div>")
 
     def _tree_page(self, req, rt, navdata: dict) -> str:
         """A tree type's page (``/records/<Type>``): the layout of a record of the tree, so opening one only fills the content
@@ -4281,7 +4299,7 @@ class RecordPages:
                         if out_of_use.get("by") else "")
             notes.append(f'<div class="flash warning obsolete-note"><p><b>{e(out_of_use["label"])}{e(out_of_use["on"])}</b>{replaced}.'
                          f' Do not follow it. Its files are marked OBSOLETE when they are downloaded or printed.</p></div><div class="obsolete-mark" aria-hidden="true">OBSOLETE</div>')
-        read_only = "" if may_write or locked or editing or deleted or someone or says else (
+        read_only = "" if may_write or locked or editing or deleted or someone or says or ref == SETUP_REF else (   # (nobody writes Setup itself: things are made in it)
             f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
         files = [f for f in self._attachable(rt) if visibility.may_field(hub, me, f, write=True)   # a file they can write
@@ -6090,91 +6108,6 @@ class RecordPages:
         return rt if rt is not None and rt.lifecycle and self.hub.may(me, "edit", r, reach=self.reach_of(me)) else None
 
     # ------------------------------------------------------------------------------------------ modules
-    def page_modules(self, req, error=None):
-        """``error``: why the module file just sent was not taken."""
-        me, hub = req["me"], self.hub
-        installed = hub.installed_modules()
-        may = me["kind"] == "person" and hub.is_policy_owner(me)
-        reasons = self.module_reasons()  # why each installed one is here: the pack, its overlay, another module
-        rows = []
-        for mid in hub.modules_here():
-            st = hub.module_status(mid)
-            here = st["installed"]
-            try:  # read what it says it is (an installed one as it is in force); its code is not run to list it
-                m = hub.module_read(mid)
-            except FileNotFoundError:
-                m = None   # installed, and neither its copy nor its files are here
-            except Exception as exc:  # noqa: BLE001 - a broken module on disk is shown, not fatal
-                if not here:
-                    rows.append(f"<tr><td>{e(mid)}</td><td colspan=4 class='error'>{e(str(exc))}</td></tr>")
-                    continue
-                m = None
-            other = hub.module_other_version(mid)
-            about = (f'<br><span class="muted module-other">{e(other["words"][0].upper() + other["words"][1:])}.</span>'
-                     if other else "")
-            if m is None and not here:   # a package that cannot be read any more, and nothing else of the module
-                rows.append(f'<tr><td><b>{e(mid)}</b></td><td colspan=3>{about.removeprefix("<br>")}</td><td>'
-                            + (f'<a href="/modules/{e(mid)}">Manage</a>' if may else "") + '</td></tr>')
-                continue
-            if m is None:
-                rows.append(f'<tr><td><b>{e(mid)}</b><br><span class="muted">v{e(str(hub.module_version(mid)))}</span></td>'
-                            f'<td colspan=3 class="error">{e(st["why"])}: {e(st["next"])}.</td><td>'
-                            f'<span class="loz removed">installed, not running</span>'
-                            + (f' <a href="/modules/{e(mid)}">Manage</a>' if may else "") + '</td></tr>')
-                continue
-            missing = [r for r in m.requires if hub.module_status(r)["state"] != "running"]
-            if st["state"] == "not_running":
-                act = (f'<span class="loz removed">installed, not running</span><br><span class="muted">'
-                       f'{e(st["why"])}: {e(st["next"])}.</span>'
-                       + (f' <a href="/modules/{e(m.id)}">Review</a>' if may else ""))
-            elif st["state"] == "running":
-                act = ('<span class="loz success">installed, running</span>'
-                       + (f' <a href="/modules/{e(m.id)}">'
-                          + (f'{"Go back" if other.get("older") else "Upgrade"} to version {e(other["version"])}'
-                             if other and other["waits"] else "Manage") + "</a>" if may else ""))
-            elif not may:
-                act = '<span class="muted">a policy owner installs it</span>'
-            elif missing:
-                why = [f"{r} is installed but not running" if r in installed else f"install {r} first"
-                       for r in missing]
-                act = (f'<span class="muted">{e("; ".join(why))}</span>'
-                       + (f' <a href="/modules/{e(m.id)}">Manage</a>' if other else ""))
-            else:
-                act = f'<a class="btn" href="/modules/{e(m.id)}">Review and install</a>'
-            act += about
-            if m.id in reasons:
-                act += f'<br><span class="muted module-why">{e(reasons[m.id][1][0].upper() + reasons[m.id][1][1:])}</span>'
-            adds = sorted(m.type_sources) + [f"+ {did}" for (_, did) in m.extensions]
-            by, revs = hub.module_installed_by(m.id) if m.id in installed else None, hub.module_code_reviewers(m.id, m)
-            said = ([f"Installed by {self.who(by['by'])}, {self._at(by['at'])}"] if by else []) + (
-                ["Reviewed by " + ", ".join(self.who(r) for r in revs)] if revs else [])
-            rows.append(f'<tr><td><b>{e(m.organization.get("name", m.id))}</b><br><span class="muted">{e(m.id)} '
-                        f'v{e(str(hub.module_version(m.id) if here else m.version))}</span>'
-                        + (f'<br><span class="muted module-who">{". ".join(said)}.</span>' if said else "")
-                        + f'</td><td>{e(m.organization.get("summary", ""))}</td>'
-                        f'<td>{e(", ".join(adds))}</td><td>{e(", ".join(packmod.needs_words(m)) or "—")}</td><td>{act}</td></tr>')
-        warn = (f'<div class="card error" role="alert"><b>The organization pack</b>: {e(hub.pack_problem)}</div>'
-                if hub.pack_problem and may else "")
-        warn += "".join(f'<div class="card" role="status"><b>The organization pack</b>: {e(w)}</div>'
-                        for w in getattr(hub, "pack_warnings", []) if may)
-        missing = hub.names_not_given() if may else []
-        if missing:
-            warn += (f'<div class="card error" role="alert"><b>Workflows</b>: {e(hub.NAMES_NOT_GIVEN)}.<ul>'
-                     + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul></div>")
-        if types := hub.permissions_not_said() if may else []:
-            warn += f'<div class="card error" role="alert"><b>Permissions</b>: {e(hub.PERMISSIONS_NOT_SAID)}: {e(", ".join(types))}.</div>'
-        refused = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
-        if may:   # what an upgrade left out is said here too, where it ends
-            warn += self._left_out_html(hub.shipped_waiting(), "Records that came with a module or the organization's files and could not be written yet")
-        body = (refused + (self._upgrade_failed_html() + self._what_waits_html(me) if may else "") + warn + "<p class='muted'>A module adds groups, record types, workflows and views, and may add fields to "
-                "types another module owns (shown with +). Modules build on each other: one module's records can point "
-                "at another's, and its workflow can send them there for review.</p>"
-                "<div class='tablewrap'><table><thead><tr><th scope='col'>Module</th><th scope='col'>What it adds</th>"
-                "<th scope='col'>Types</th><th scope='col'>Builds on</th><th scope='col'><span class='visually-hidden'>"
-                "Status</span></th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
-                + (self.ADD_MODULE if may else ""))
-        return self.layout(req, "Modules", body)
-
     @staticmethod
     def _left_out_html(waits: list[tuple[str, str]], what: str) -> str:
         """The records a part ships that are not there, each with why (``Hub.shipped_waiting``)."""
@@ -6285,8 +6218,9 @@ class RecordPages:
             package, drop = None, ""
         if installed:
             out.append(self._left_out_html(hub.shipped_waiting(mid), "Records it ships that could not be written yet"))
+        name = look.organization.get("name", mid) if look is not None else f"Module {mid}"
         if look is None:   # nothing to say of it but that; an installed one can still be removed
-            return Says(f"Module {mid}", "".join(out) + (self._module_removal_html(me, mid) if installed and not recorded else ""), among)
+            return Says(name, "".join(out) + (self._module_removal_html(me, mid) if installed and not recorded else ""), among)
         plan = hub.module_plan(mid, look)
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
                 ("asks", "It asks to reach these. No agent does until the organization approves it, on Settings under Where data goes"),
@@ -6309,7 +6243,7 @@ class RecordPages:
         reviewers = [r for r in plan["reviewed_by"]]
         review = ("Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "." if reviewers else
                   "Not reviewed yet: a policy owner reviews the module (its code and definitions) before another one "
-                  "puts it into force.")
+                  "puts it into force." + (" As the organization's owner you may do both, with a reason." if hub.may_approve_alone(me, "you reviewed it") else ""))
         have = hub.module_version(mid) if installed else None
         same_version = installed and str(have) == str(plan["version"])
         older = bool(have) and packmod.version_key(plan["version"]) < packmod.version_key(have)
@@ -6351,8 +6285,9 @@ class RecordPages:
                 if arrives:
                     out.append("<h3>Arrive in force when you install</h3><ul>" + "".join(
                         f"<li>{e(x)}</li>" for x in arrives) + "</ul>")
-                out.append("<p class='muted'>Nothing waits for approval: another policy owner reviewed the module, and "
-                           "installing it is signed by you." + (" Records it left when it was removed open again, and "
+                out.append("<p class='muted'>" + ("Nothing waits for approval: another policy owner reviewed the module, and "
+                           "installing it is signed by you." if [r for r in reviewers if r != me["id"]] else
+                           "The review is the approval of all this: once it is installed, nothing of it waits for another.") + (" Records it left when it was removed open again, and "
                            "people who were in its groups are in them again." if again else "") + "</p>")
                 shown = [r for r in rows if r[0] in ("unread", "asks", "clashes", "records", "records_refused", "roles", "data_classes", "grants_added")]
             for key, label in shown:
@@ -6407,7 +6342,7 @@ class RecordPages:
                                f"<li>{e(r['name'])}</li>" for r in unheld) + "</ul></div>")
         if installed and not recorded:
             out.append(self._module_removal_html(me, mid))
-        return Says(f"Module {mid}", "".join(out), among)
+        return Says(name, "".join(out), among)
 
     def _module_other_html(self, mid: str) -> str:
         """Which version runs, and what became of the one that waits or came with Nova."""

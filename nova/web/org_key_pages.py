@@ -41,12 +41,12 @@ class OrgKeyPages:
         if not self.hub.holds_key(me) or self.hub.policy_owner_count() < 2:
             return ""
         return ('<p class="flash org-key-reminder">You hold the organization’s key. There is a second policy owner now, so you may '
-                '<a href="/settings#key">put it away</a>.</p>')
+                '<a href="/settings/organization#key">put it away</a>.</p>')
 
     def post_key_handed_over(self, req):
         self.hub.hand_over_key(req["me"], str(self.form(req).get("to") or ""))
-        raise self._redirect("/settings#key")
+        raise self._redirect("/settings/organization#key")
 
     def post_key_put_away(self, req):
         self.hub.put_key_away(req["me"])
-        raise self._redirect("/settings#key")
+        raise self._redirect("/settings/organization#key")

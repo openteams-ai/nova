@@ -21,6 +21,7 @@ from .. import defaults, ranks, schema, specifications
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
 from ..hub import Invalid, NotFound
+from ..module_records import MODULE_TYPE
 from ..panel import ELSEWHERE, Here, Node, asked
 from ..people import MEMBER_TYPE
 from ..places import moves_by_place, not_a_place
@@ -34,7 +35,8 @@ e = html.escape
 OF_KIND = {f"/{'' if at in OWN_PAGES else 'define/'}{at}": type_of(kind) for at, (kind, _, _) in KINDS.items()}   # a definition's own pages -> its type
 PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5h7M10 3.5v6l-3 3.5v2h10v-2l-3-3.5v-6M12 15v5.5"/></svg>'
 KIND_ICONS = {type_of(k): i for k, i in (("workflow", "flow"), ("type", "type"), ("block", "block"), ("action", "code"), ("gate", "gate"), ("skill", "skill"),
-                                         ("screen", "screen"), ("setup", "stages"))}
+                                         ("screen", "screen"))}
+KIND_ICONS |= {GROUP_TYPE: "people", MODULE_TYPE: "module"}
 
 
 class PanelTree(Tree):
@@ -197,15 +199,13 @@ class PanelPages:
         R("POST", r"/api/panel", self.api_panel_keep)
         R("POST", r"/panel/pin", self.post_panel_pin)
 
-    def setup_pages(self, me) -> dict[str, dict]:
-        """The pages of Nova's own that Setup lists for the member, by the key its structure names each with: ``{"label", "href", "icon"}``."""
-        return {}
-
     # ------------------------------------------------------------------ what a page is on
     def panel_here(self, req, me) -> Here:
         """What the page is of, as the panel's lines are told apart (``nova/panel.py``)."""
         path = self.flat_path(req.get("path") or "/").rstrip("/") or "/"
         q = req.get("query") or {}
+        if path == "/define/views/new" and not q.get("space") and self.hub.view_type():   # (one of a space is made among that space's)
+            return Here(type=self.hub.view_type())
         for at, tid in OF_KIND.items():
             if path == at or path.startswith(at + "/"):
                 return Here(type=tid)

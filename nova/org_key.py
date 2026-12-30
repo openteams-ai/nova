@@ -101,7 +101,7 @@ class OrgKeyMixin:
             seq = self._key_goes_to(actor, target, "key.handed_over", {})
             self._tell_approvers(actor, seq, set(), "You hold the organization's key", f"{actor['name']} handed it to you. While you are signed in, "
                                  "you may see, make and change what the lists here would not let you. You may put it away, or hand it on, under "
-                                 "Settings, Organization.", "/settings#key", to=[target])
+                                 "Settings, Organization.", "/settings/organization#key", to=[target])
         return self.member(to)
 
     def put_key_away(self, actor: dict) -> None:

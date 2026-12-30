@@ -50,7 +50,7 @@ from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
 from .. import schema
-from ..setup_space import SETUP_REF, SETUP_TYPE
+from ..setup_space import SETUP_REF
 from .. import screens as screensmod
 from .. import shown as shownmod
 from .. import sources
@@ -60,7 +60,6 @@ from .. import web_access
 from ..track import SIGNED_IN_THROUGH
 from ..integrations import oidc as oidc_mcp, tapas
 from .. import workflows as wfmod
-from ..backends import engines
 from ..engine import handed_at
 from ..live import COMMENT_WORKFLOW, comment_workflow
 from ..mentions import MENTION_WORKFLOW, mentions_of
@@ -151,7 +150,7 @@ from .org_key_pages import OrgKeyPages
 from .why_pages import WhyPages
 from .in_place import InPlace
 from .learn_pages import LearnPages
-from .limit_pages import STUCK, LimitPages
+from .limit_pages import LimitPages
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .draw_pages import DrawPages
@@ -168,6 +167,7 @@ from .record_head import RecordHead
 from .record_details import RecordDetails
 from .record_held import RecordHeld
 from .panel import PanelPages
+from .setup_lists import SetupLists
 from .setup_make import SetupMake
 from .state_menu import StateMenu
 from .record_work import RecordWork
@@ -222,7 +222,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
             'document.getElementById("side").scrollTop=t}catch(e){}})()</script>')
 
 
-class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -329,13 +329,11 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         R("POST", r"/runs/(?P<rid>[\w-]+)/cancel", self.post_cancel)
         R("POST", r"/runs/(?P<rid>[\w-]+)/steps/(?P<sid>[\w-]+)/retry", self.post_retry)
         R("POST", r"/runs/(?P<rid>[\w-]+)/move-to-version-in-force", self.post_move_to_version)
-        R("GET", r"/workflows", self.page_workflows)
         R("GET", r"/workflows/new", self.page_workflow_new)
         R("POST", r"/workflows/propose", self.post_propose)
         R("GET", r"/workflows/(?P<wid>[\w-]+)", self.page_workflow)
         R("GET", r"/workflows/(?P<wid>[\w-]+)/edit", self.page_workflow_edit)
         R("POST", r"/workflows/(?P<wid>[\w-]+)/(?P<ver>\d+)/(?P<verb>approve|withdraw|send|drop)", self.post_workflow_verb)
-        R("GET", r"/blocks", self.page_blocks)
         R("GET", r"/blocks/new", self.page_block_new)
         R("POST", r"/blocks/propose", self.post_block_propose)
         R("GET", r"/blocks/(?P<bid>[\w-]+)", self.page_block)
@@ -343,7 +341,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         R("POST", r"/blocks/(?P<bid>[\w-]+)/(?P<ver>\d+)/(?P<verb>approve|withdraw|send|drop)", self.post_block_verb)
         R("GET", r"/start/(?P<wid>[a-z][a-z0-9-]*)", self.page_start_one)
         R("GET", r"/team/new", self.page_team_new)
-        R("GET", r"/settings", self.page_organization)   # the settings open on the organization
+        R("GET", r"/settings", self.page_settings_all)
         R("GET", r"/settings/organization", self.page_organization)
         R("GET", r"/settings/search", self.page_settings_search)
         R("GET", r"/settings/practice", self.page_practice_moved)  # the older address of the organization's settings
@@ -393,6 +391,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         self.access_routes(R)
         self.permission_routes(R)
         self.definition_routes(R)
+        self.setup_list_routes(R)
         hooks.open_editor(self.hub)
         self.mcp_routes(R)
         self.analytics_routes(R)
@@ -1272,17 +1271,16 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         prefs = self.hub.preferences(me["id"]) if me else {}
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         mode = f' data-editor="{e(prefs["editor"])}"' if prefs.get("editor") else ""
-        # what is in Setup is beside the work, and has the others of its kind in the second column, as a setting has what it holds
-        admin = bool(me) and self._is_admin(req, me)
-        listed, noun = self.settings_column(req, me) if admin and not subnav else self.setup_column(req, me) if me and not subnav else ("", "")
-        place = ' data-cols="settings"' if admin or listed else ""   # the settings' columns keep widths of their own
+        # what is in Setup is beside the work, and has the others of its kind in the second column
+        listed, noun = self.setup_column(req, me) if me and not subnav else ("", "")
+        place = ' data-cols="settings"' if listed else ""   # these columns keep widths of their own
         head = (f'<!doctype html><html lang="en"{theme}{mode}{place}{" data-room" if room else ""}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
                 f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
                 + "".join(f'<script src="{e(vendor_url(s))}" defer></script>' for s in scripts) + '</head><body>')
         crumb = ""
-        if crumbs and self.of_setup(me, req.get("path") or "/"):
+        if crumbs and (self.of_setup(me, req.get("path") or "/") or crumbs[0][0] == "/define/views" and self.of_setup(me, f"/records/{self.hub.view_type()}")):
             crumbs = self.setup_crumbs(crumbs)
         if crumbs:
             crumb = ('<div class="crumbs">' + '<span class="sep">/</span>'.join(
@@ -1338,73 +1336,6 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}{tabs}'
                 f'<main id="main" tabindex="-1"{" class=bleed" if bleed else " class=record" if frame else ""}>{self._opens_now(me)}{page}{foot}</main></div></body></html>')
 
-    def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
-        """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with what it holds
-        and an icon. The sidebar of a settings page lists them; the work sidebar keeps to the work."""
-        owner = bool(me and self.hub.is_policy_owner(me))
-        setup = [("/settings", "Organization", "its name, code, contact details and time zone", "organization"),
-                 ("/team", "Team", "who works here, the groups they are in and their owners", "team"),
-                 *([(f"/records/{SETUP_REF}", "Setup", "how the organization works: every definition, who looks after it and what waits for approval",
-                     "setup")] if self.hub.setup_type() is not None else []),
-                 ("/modules", "Modules", "what the organization has installed", "module"),
-                 ("/workflows", "Workflows", "how work moves, step by step", "flow"),
-                 ("/define/types", "Record types", "what the organization keeps records of", "type"),
-                 ("/define/structure", "Record structure", "what is part of what, and the links between records",
-                  "structure"),
-                 *[(f"/records/{k.type}", self.hub.record_type(k.type).plural, schema.mid_sentence(k.summary).rstrip("."), k.icon)
-                   for k in specifications.used(self.hub) if self.hub.record_type(k.type) and self._may_read(me, k.type)],
-                 ("/define/screens", "Screens", "what the forms and pages of several record types show", "screen"),
-                 ("/define/views", "Views", "boards and tables of records", "view"),
-                 ("/blocks", "Blocks", "reusable steps", "block"),
-                 ("/actions", "Actions", "code that does one thing to a record", "code"),
-                 ("/define/gates", "Gates", "what has to hold before a record moves on", "gate"),
-                 ("/define/setup/setup", "Setup's workflow", "how a definition goes from a draft into force", "stages"),
-                 ("/define/skills", "Skills", "what agents know how to do", "skill"),
-                 ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
-                  "globe"),
-                 *([("/settings/frames", "Frames", "the context every agent is given, from the Frames registry", "skill")]
-                   if self.hub.frames_offered() else []),
-                 *([("/settings/sign-in-groups", "Groups from signing in", "what the groups people are in where they sign in "
-                     "give them here", "team")] if self.signed_in_by else []),
-                 *[(f"/settings/declared/{g['key']}", g["label"], g["description"] or "this organization's own settings",
-                    "sliders") for g in self.hub.declared_groups().values()],
-                 ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "plug")]
-        audit = ([("/track", "Track", "everything that happened, signed and chained", "track"),
-                  ("/access", "Access report", "who opened, changed or exported a file, and when", "access"),
-                  ("/settings/analytics", "Process analytics", "where time goes in each workflow", "chart")]
-                 if owner else [])
-        if self._may_review_access(me):   # the policy owners and the people who manage members
-            audit.insert(2 if owner else 0, ("/settings/access", "Who may do what",
-                                             "what each person and group may do, by person and by group", "rights"))
-        if me and self.hub.may_restore(me):
-            audit.append(("/settings/deleted", "Deleted", "what was deleted, by whom and why, to restore it", "deleted"))
-        if me and self.hub.is_organization_owner(me):
-            audit.append(("/settings/limits", STUCK, "limited records that nobody who can sign in is let into", "locked"))
-        if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
-            audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
-        # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
-        # listed apart, marked view only, so each page does not have to say so; the team stays readable to all, and the
-        # organization, which the settings open on, is first for everyone (its page says who changes it)
-        theirs = ("/settings", "/team", *(["/define/views"] if me and self.hub.view_change_refusal(me, None, "create") is None else []))
-        view = [] if owner else [x for x in setup if x[0] not in theirs]
-        setup = setup if owner else [x for x in setup if x[0] in theirs]
-        return [g for g in (("Set up", setup), ("View only", view), ("Audit", audit)) if g[1]]
-
-    # the settings pages: the sidebar lists the settings there, in place of the work
-    ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/actions", "/track", "/access",
-                      "/outbox")
-
-    def _is_admin(self, req, me) -> bool:
-        path = (req.get("path") or "/").rstrip("/") or "/"
-        own = f"/team/{me['id']}"
-        if path == own or path.startswith(own + "/"):  # a member's own profile is theirs, under the profile menu
-            return False
-        if self.of_setup(me, path):   # a space among the others: the work's sidebar has it, and what is kept in it is there too
-            return False
-        if self._in_setup(path):
-            return True
-        return any(path == p or path.startswith(p + "/") for p in self.ADMIN_PREFIXES)
-
     def _in_setup(self, path: str) -> bool:
         """Whether a page is of Setup or of what is found in it: a settings page, for how the organization works is not among its work."""
         m = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", path)
@@ -1419,17 +1350,9 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         return f'<span class="mark">{e(self._code())}</span>'
 
     def _organization_menu(self, me, mark: str) -> str:
-        """Top left: the organization, and the way to its settings and home."""
-        p = self.hub.organization
-        item = lambda href, words: f'<a role="menuitem" href="{e(href)}">{e(words)}</a>'
-        return (f'<div class="avatar-menu organization-menu"><button type="button" aria-haspopup="menu" aria-expanded="false" '
-                f'aria-controls="organization-menu" class="logo" aria-label="{e(p.get("name", "Nova"))}: settings">'
-                f'{mark}<span>{e(p.get("name", "Nova"))}</span><svg class="chev" width="12" height="12" '
-                f'viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5">'
-                f'<path d="M6 9l6 6 6-6"/></svg></button><div role="menu" id="organization-menu" aria-label="Organization" '
-                f'hidden><div class="menu-head"><b>{e(p.get("name", "Nova"))}</b>'
-                f'<span>{e(p.get("kind", "").replace("-", " "))}</span></div>' + item("/settings", "Organization settings")
-                + item("/", "Home") + '</div></div>')
+        """Top left: the organization, which leads home. Its settings are in the menu under the reader's name."""
+        name = self.hub.organization.get("name", "Nova")
+        return f'<a class="logo" href="/" aria-label="{e(name)}: home">{mark}<span>{e(name)}</span></a>'
 
     def _about_card(self) -> str:
         """What the organization is built from, read-only: the base, each module with its version and the overlay with its.
@@ -1477,7 +1400,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         raise Redirect("/settings/organization")
 
     def page_organization(self, req, error: str = "", done: bool | str = False, kept: dict | None = None):
-        """Where the settings open (``/settings``; ``/settings/organization`` is the same page): the organization's name and
+        """The organization among the settings: its name and
         contact details, who hears when work is stuck, and its shortcuts. A policy owner has them in a
         form, with the logo and the export; everyone else reads them. Who the organization is (its law, where data stays)
         and what it is built from are shown, fixed."""
@@ -1496,7 +1419,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                 f'<table class="kv">{rows}</table>'
                 + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
                    if mods else "") + '</section>' + self.org_key_section(req["me"]) + self._about_card())
-        return self.layout(req, "Organization", body, crumbs=[(None, "Settings"), (None, "Organization")])
+        return self.layout(req, "Organization", body, crumbs=[("/settings", "Settings"), (None, "Organization")])
 
     def _organization_facts(self, has: dict, p: dict) -> str:
         """What the form holds, as it is read by whoever may not change it."""
@@ -1513,8 +1436,8 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                 "shortcuts": ", ".join(x for x in shorts if x)}
         value = lambda s: e(str((said.get(s.key) if s.key in said else p.get(s.key)) or "")) or '<span class="muted">not set</span>'
         rows = "".join(f'<tr id="{s.id}"><th scope="row">{e(s.label)}</th><td>{value(s)}</td></tr>' for s in has.values())
-        return ('<section class="admin-group"><h2>The organization</h2><p class="muted">A policy owner changes these, and what is '
-                'listed under View only: you may read them, and propose a change where a page offers one.</p>'
+        return ('<section class="admin-group"><h2>The organization</h2><p class="muted">A policy owner changes these: you may '
+                'read them.</p>'
                 f'<table class="kv" id="organization-facts">{rows}</table></section>')
 
     def _organization_form(self, has: dict, p: dict, kept: dict | None, error: str, done: bool | str) -> str:
@@ -1689,7 +1612,8 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                 f'aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>'
                 f'</button><div role="menu" id="me-menu" aria-label="Your profile and settings" hidden>'
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
-                + item(self.member_href(me), "Your profile") + item("/me/settings", "Your settings") + item("/learn", "Learn Nova")
+                + item(self.member_href(me), "Your profile") + item("/me/settings", "Your settings") + item("/settings", "Organization settings")
+                + item("/learn", "Learn Nova")
                 + ('<div role="separator"></div>' + item(gateway.sign_out() if self.gateway else "/logout", "Sign out")
                    if not self.tapas else "")
                 + '</div></div>')
@@ -1722,7 +1646,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         notice = self._residency_notice()
         if notice:  # a whole sentence that links to where it is explained
             legal = f'{e(legal)}. ' if legal else ""   # two sentences: the line, then the notice
-            return f'{legal}{e(notice)} <a href="/settings">See Settings.</a>'
+            return f'{legal}{e(notice)} <a href="/settings/data-location">See Settings.</a>'
         return e(legal)
 
     @staticmethod
@@ -1733,22 +1657,6 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         return (f'<a class="nav{" on" if on else ""}" href="{e(href)}"{cur}><svg viewBox="0 0 24 24" aria-hidden="true">'
                 f'{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>'
                 f'\x00{icon}\x00{e(label)}\x00{count}</a>')
-
-    def _settings_sidebar(self, req, me) -> str:
-        """The sidebar of a settings page: the way back to the work, then every setting the person may open under its group's
-        heading, the closest one lit."""
-        path = (req.get("path") or "/").rstrip("/") or "/"
-        path = "/settings" if path == "/settings/organization" else path   # one page, two addresses
-        groups = self._settings(me)
-        # (Organization is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
-        hits = [h for _, links in groups for h, *_ in links if path == h or (h != "/settings" and path.startswith(h + "/"))]
-        best = max(hits, key=len) if hits else f"/records/{SETUP_REF}" if self._in_setup(path) else None
-        parts = [self._side_link("/", "Back to work", "back"),
-                 self.settings_search_box(str(req["query"].get("q") or "")[:200] if path == "/settings/search" else "", path == "/settings/search")]
-        for i, (g, links) in enumerate(groups):
-            parts.append(f'<div role="group" aria-labelledby="set-{i}"><div class="sec" id="set-{i}">{e(g)}</div>'
-                         + "".join(self._side_link(h, w, ic, h == best, tip=d) for h, w, d, ic in links) + "</div>")
-        return self._monograms(self._side_column("Settings", parts))
 
     def _side_column(self, name: str, parts: list[str]) -> str:
         """The first column of every page: its links (``name`` is said to a screen reader), then the law line."""
@@ -1766,8 +1674,6 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         return bool(hub.db.records.find({"type": {"$nin": novas}, "data.meta.deleted": None}, fields=["_id"], limit=1) or hub.db.runs.count({}))
 
     def _sidebar(self, req, me) -> str:
-        if me and self._is_admin(req, me):
-            return self._settings_sidebar(req, me)
         if not me:
             return self._side_column("Main", [])
         inbox = self.hub.engine.inbox(me, titles=False)   # counted and weighed here, never named
@@ -1781,7 +1687,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         home, path = next(iter(self.work_tabs(me))), self.flat_path(req["path"])
         on = path == home or any(path == h or path.startswith(h + "/") for h in ACROSS)   # one of its tabs
         parts = [self._side_link(home, "Your work", "inbox", on, count), self.panel_html(req, me)]
-        return self._monograms(self._side_column("Main", parts))   # (set up and audit are the settings' own sidebar)
+        return self._monograms(self._side_column("Main", parts))
 
     @staticmethod
     def _monograms(markup: str) -> str:
@@ -2795,7 +2701,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         if not self._modules_added():
             steps.append('<li><a href="/modules">Add a module</a>: what the organization works with, such as tasks or documents.</li>')
         if len([m for m in hub.members("person") if m["status"] == "active"]) < 2:
-            steps.append(f'<li><a href="{"/team" if self.signed_in_by else "/team/new"}">Add people</a>'
+            steps.append(f'<li><a href="{"/team" if self.signed_in_by else "/team/new?kind=person"}">Add people</a>'
                          f'{": whoever signs in is added, and you say here which groups they are in" if self.signed_in_by else " and say which groups they are in"}.</li>')
         makes = next((t for t in spaces if self._may_create(me, t)), None)
         if makes and not hub.db.records.find({"type": {"$in": spaces}, "data.meta.deleted": None}, fields=["_id"], limit=1):
@@ -2816,8 +2722,8 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
             return ""
         return ('<section class="card get-set-up" aria-labelledby="set-up-h"><h2 id="set-up-h">Get set up</h2>'
                 '<p>This organization is new. Start here:</p><ul class="plain">'
-                '<li><a href="/team/new">Add your people</a> and put each in the groups they work in.</li>'
-                '<li><a href="/settings">Check the organization\'s settings</a>: its name, time zone and who may approve changes.</li>'
+                '<li><a href="/team/new?kind=person">Add your people</a> and put each in the groups they work in.</li>'
+                '<li><a href="/settings/organization">Check the organization\'s settings</a>: its name, time zone and who may approve changes.</li>'
                 '<li><a href="/workflows">Look at the workflows it runs</a>, or <a href="/start">start some work</a>.</li>'
                 '</ul></section>')
 
@@ -4784,24 +4690,6 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         return f'<div class="card run-head"><dl class="run-now">{rows}</dl>{extra}</div>'
 
     # ------------------------------------------------------------------------------------------ workflows
-    def page_workflows(self, req):
-        rows = []
-        for w in self.hub.workflows():
-            wf = w["workflow"]
-            agents = len(self._agent_work(wf))
-            prop = f' <span class="badge proposed">{w["proposed"]} proposed</span>' if w["proposed"] else ""
-            rows.append(f'<tr><td><a href="/workflows/{e(wf.id)}"><b>{e(wf.title)}</b></a>{prop}'
-                        f'<div class="muted">{e(schema.clip(wf.summary, 160))}</div></td><td>v{w["row"]["version"]}</td>'
-                        f'<td>{len(wf.steps)}</td><td>{agents}</td><td>{e(self._role_words(self.hub.start_groups(wf.id)))}'
-                        f'{"<div class=muted>on " + e(wf.event) + "</div>" if wf.event else ""}</td>'
-                        f'<td><a href="/workflows/{e(wf.id)}/edit">Edit</a></td></tr>')
-        body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
-                f'did not write it approves it, and every approval is signed.</p><table class="list"><tr><th>Workflow</th>'
-                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>'
-                f'{self._drafts_list(req["me"], "workflow")}{self.not_used_list(req, "workflow")}')
-        return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
-                           actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
-
     def _propose_form(self, source, note="", problems=None, unnamed=None, begun=None) -> str:
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         actions = ", ".join(sorted(self._actions()))
@@ -6406,41 +6294,6 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
     def _rt(self, runtime: str) -> str:
         return f'<span class="badge rt-{e(runtime)}">{e(self.RUNTIME_LABEL.get(runtime, runtime))}</span>'
 
-    @staticmethod
-    def _io(fields) -> str:
-        return ", ".join(f'{f["name"]}{"*" if f.get("required") else ""}' for f in fields) or "—"
-
-    def page_blocks(self, req):
-        rows = []
-        for b in self.hub.blocks():
-            blk, row = b["block"], b["row"]
-            prop = f' <span class="badge proposed">{b["proposed"]} proposed</span>' if b["proposed"] else ""
-            used = ", ".join(w.title for w in self.hub.block_users(blk.id)) or "—"
-            where = {"python": "sandbox", "prompt": f"agents with {blk.capability}",
-                     "external": f"{blk.engine}: {blk.target}"}[blk.runtime]
-            rows.append(f'<tr><td><a href="/blocks/{e(blk.id)}"><b>{e(blk.title)}</b></a>{prop}'
-                        f'<div class="muted">{e(schema.clip(blk.summary, 160))}</div></td><td>{self._rt(blk.runtime)}'
-                        f'<div class="muted">{e(where)}</div></td>'
-                        f'<td>{"v" + str(row["version"]) if row["version"] else "—"}</td>'
-                        f'<td>{e(self._io(blk.inputs))}</td><td>{e(self._io(blk.outputs))}</td><td>{e(used)}</td></tr>')
-        engine_rows = "".join(
-            f'<tr><td><b>{e(x.label)}</b> <code>{e(x.name)}</code></td><td>'
-            f'{'<span class="badge active">ready</span>' if x.configured() else '<span class="badge">not set up</span>'}'
-            f'</td><td class="muted">{e(x.describe())}</td></tr>' for x in engines())
-        body = (
-            '<p class="muted">Blocks are steps the organization builds once and drops into any workflow, with parameters. '
-            'Python blocks are deterministic code run in a sandbox; prompt blocks are instructions an agent carries out; '
-            'engine blocks run on an automation engine under Nova. Every block is approved and signed like a '
-            'workflow, and runs keep the version they started with.</p>'
-            f'<table class="list"><tr><th>Block</th><th>Runs as</th><th>Version</th><th>Inputs</th><th>Outputs</th>'
-            f'<th>Used by</th></tr>{"".join(rows) or "<tr><td colspan=6 class=muted>No blocks yet.</td></tr>"}</table>{self._drafts_list(req["me"], "block")}'
-            '<h2>Engines</h2><p class="muted">What runs a block. Nova keeps the gates, eligibility and the track '
-            'whichever engine does the work. Engines are set up by the administrator, in the environment.</p>'
-            f'<table class="list"><tr><th>Engine</th><th>Status</th><th></th></tr>{engine_rows}</table>')
-        new = "".join(f'<a class="btn{" secondary" if i else ""}" href="/blocks/new?runtime={r}">New {lbl.lower()} block</a> '
-                      for i, (r, lbl) in enumerate(self.RUNTIME_LABEL.items()))
-        return self.layout(req, "Blocks", body, crumbs=[("/", "Organization"), ("", "Blocks")], actions=new)
-
     def page_block_new(self, req):
         runtime = req["query"].get("runtime", "python")
         return self.page_block_edit(req, None, source=NEW_BLOCKS.get(runtime, NEW_BLOCKS["python"]))
@@ -6699,12 +6552,10 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         if not self.hub.can(req["me"], "member_admin", "organization:main"):
             raise Denied(f"{req['me']['name']} may not add members")
         err = f'<div class="flash error" role="alert"><p>{e(str(error))}</p>{self._see(error)}</div>' if error else ""
-        asked = req["query"].get("kind")   # by its kind, from Setup
-        if asked in dict(self.member_kinds_added(req["me"])):
-            title, kept = f"Add {a_an(asked)}", kept or {"kind": asked}
-        else:
-            title = "Add an agent or service" if self.signed_in_by else "Add people"
-        return self.layout(req, title, f'<div data-modal-body>{err}{self._add_member_form(kept or {}, req["me"])}</div>',
+        asked = (kept or {}).get("only") or req["query"].get("kind")   # by its kind, from Setup
+        only = asked in dict(self.member_kinds_added(req["me"]))
+        title = f"Add {a_an(asked)}" if only else "Add an agent or service" if self.signed_in_by else "Add a person, an agent or a service"
+        return self.layout(req, title, f'<div data-modal-body>{err}{self._add_member_form({**(kept or {}), **({"kind": asked} if only else {})}, req["me"], only)}</div>',
                            crumbs=[("/team", "Team"), (None, title)])
 
     def _role_reach(self, roles: set[str], actor: dict | None, many: bool = False) -> dict[str, str]:
@@ -6758,7 +6609,8 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         return "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == selected else ""}>{e(m["name"])}</option>'
                        for m in self.hub.members("person") if m["status"] == "active")
 
-    def _add_member_form(self, kept: dict, me: dict | None = None) -> str:
+    def _add_member_form(self, kept: dict, me: dict | None = None, only: bool = False) -> str:
+        """The form that adds a member. ``only``: of the kind ``kept`` says, which it does not ask."""
         k = lambda n: e(str(kept.get(n, "") or ""))
         # where a gateway signs people in, a person comes by signing in: one added here could never open Nova
         offered = [x for x in (("person", "Person"), ("agent", "Agent"), ("service", "Service (a feed or connector)"))
@@ -6773,9 +6625,10 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         req = '<span class="req" aria-hidden="true"> *</span>'
         # the sponsor is for agents and services: the script shows it (and asks for it) only for those kinds
         able = [p for p in self.hub.members("person") if self.hub.sponsor_refusal(p) is None]
+        owner = kept.get("sponsor") or (able[0]["id"] if len(able) == 1 else None)   # while one person may answer for it, it is theirs
+        asks = f'<input type="hidden" name="kind" value="{e(asked)}"><input type="hidden" name="only" value="{e(asked)}">' if only else f'<fieldset class="choices options"><legend>Kind</legend>{kinds}</fieldset>'
         return ('<form method="post" action="/team" class="card stack" id="add">'
-                f'{self._req_note(req)}'
-                f'<fieldset class="choices options"><legend>Kind</legend>{kinds}</fieldset>'
+                f'{self._req_note(req)}{asks}'
                 f'<label>Name{req}<input name="name" required value="{k("name")}"></label>'
                 f'<div class="field"><label>Short id<input name="id"{ids} pattern="[a-z0-9][a-z0-9\\-]*" '
                 f'title="Lower-case letters, digits and dashes, starting with a letter or digit" '
@@ -6784,9 +6637,9 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                 f'</small></div>'
                 f'<label>Title<input name="title" value="{k("title")}"></label>'
                 f'<label>Email<input name="email" type="email" value="{k("email")}"></label>'
-                f'<div class="field" data-kinds="agent service"><label>Owner<span class="kind-hint"> (agents and '
-                f'services)</span><span class="req" aria-hidden="true" hidden> *</span><select name="sponsor"{sids}>'
-                f'<option value=""></option>{"".join(f'<option value="{e(p["id"])}"{" selected" if p["id"] == kept.get("sponsor") else ""}>{e(p["name"])}</option>' for p in able)}</select></label>'
+                f'<div class="field" data-kinds="agent service"><label>Owner{"" if only else '<span class="kind-hint"> (agents and services)</span>'}'
+                f'<span class="req" aria-hidden="true" hidden> *</span><select name="sponsor"{sids}>'
+                f'<option value=""></option>{"".join(f'<option value="{e(p["id"])}"{" selected" if p["id"] == owner else ""}>{e(p["name"])}</option>' for p in able)}</select></label>'
                 f'<small id="{sid}-help" class="help">{self._sponsors_said(bool(able))}</small></div>'
                 f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me), me=me)}</fieldset>'
                 '<div class="filters"><button class="primary">Add</button>'
@@ -6813,7 +6666,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
             out = self.hub.add_member(req["me"], {**m, "roles": roles})
         except (Invalid, Denied) as exc:
             raise Rendered(422, self.page_team_new(req, kept={**m, "roles": roles,
-                                                               "sponsor": f.get("sponsor")}, error=exc)) from None
+                                                               "sponsor": f.get("sponsor"), "only": f.get("only")}, error=exc)) from None
         raise Redirect(f"/team/{out['id']}")
 
     # what the Team page says once an approval, or a request withdrawn, has gone through (``?done=`` on the address)
@@ -7498,7 +7351,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
             nav.append(f'<a href="/track?{"actor=" + urllib.parse.quote(actor) + "&" if actor else ""}'
                        f'before={page[-1]["seq"]}">Older events</a>')
         nav_html = f'<p class="muted">{" · ".join(nav)}</p>' if nav else ""
-        return self.layout(req, "Track", banner + "<p class='muted'>Every action, by whom, and what caused it. Open an "
+        return self.layout(req, "Track", crumbs=[("/settings", "Settings"), (None, "Track")], body=banner + "<p class='muted'>Every action, by whom, and what caused it. Open an "
                            "event to see its whole chain of causes. <a href='/access'>Who accessed a file</a></p>"
                            + self._events(page, req["me"]) + nav_html)
 
@@ -7514,7 +7367,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
             raise Denied(f"who accessed a file is reported by {self.hub.policy_owners_words()}")
         sts = [sd["type"] for sd in self.subjects]
         whose = self.main["label"] if len(sts) == 1 else "Whose file" if sts else "Which record"
-        crumbs = [("/track", "Track"), (None, "Access report")]
+        crumbs = [("/settings", "Settings"), (None, "Access report")]
         # suggestions; any file is found by typing
         opts = "".join(f'<option value="{e(self._reported_name(r))}"></option>' for r in self._reported_recent(me, sts, SHOWN))
         subject, found = self._reported(me, typed) if typed else ("", [])
@@ -7650,7 +7503,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
             signed = last["data"].get("signed", {})
             sig = (f'<div class="{"ok" if okay else "error"}">Signed by {self.who(last["actor"])} at {e(last["at"])}: '
                    f'“{e(str(signed.get("meaning", "")))}” — signature {"valid" if okay else "INVALID"}</div>')
-        return self.layout(req, f"Event #{seq} and what caused it",
+        return self.layout(req, f"Event #{seq} and what caused it", crumbs=[("/settings", "Settings"), ("/track" if "track" in self.setup_pages(req["me"]) else None, "Track"), (None, f"#{seq}")], body=
                            sig + "<p class='muted'>From the first cause down to this event.</p>" + self._events(chain, req["me"]))
 
     def _class_name(self, cid: str) -> str:
@@ -7808,7 +7661,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                         f'<td>{"<a href=" + e(self.run_href(r["run_id"])) + ">the work</a>" if r["run_id"] and not kept else ""}</td>'
                         f'<td>{self._message_status(r)}{note}{self._deliver_form(me, r)}</td></tr>')
         body = "".join(body)
-        return self.layout(req, "Outbox", flash + "<p class='muted'>Messages the organization has queued to send (portal, "
+        return self.layout(req, "Outbox", crumbs=[("/settings", "Settings"), (None, "Outbox")], body=flash + "<p class='muted'>Messages the organization has queued to send (portal, "
                            "fax, pages). A delivery connector sends each one and reports it sent or failed; one still "
                            "waiting past its channel's deadline is escalated, and a page is given to a person to phone. "
                            "Whoever reads a message may mark it delivered by hand, saying how. A commercial message "

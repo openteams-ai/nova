@@ -207,9 +207,7 @@ color:var(--brand-fg);display:grid;place-items:center;font-size:11px;font-weight
 .me{display:flex;align-items:center;gap:8px;white-space:nowrap}
 /* avatar menu: <div class="avatar-menu"><button aria-haspopup="menu" aria-expanded="false">..</button><div role="menu" hidden>..</div></div> */
 .avatar-menu{position:relative}
-.organization-menu>button.logo{padding:4px 8px;height:auto;min-height:32px;font-weight:600}
-.organization-menu>button.logo span{max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.organization-menu [role=menu]{left:0;right:auto}
+.top>a.logo span:not(.mark){max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .avatar-menu .menu-sec{padding:8px 16px 2px;font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtlest)}
 h2.pick-head{font-size:14px;line-height:20px;margin:16px 0 2px}h2.pick-head:first-child{margin-top:0}
 .avatar-menu>button{display:inline-flex;align-items:center;gap:8px;background:transparent;color:var(--fg);padding:0 8px 0 4px;

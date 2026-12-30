@@ -215,7 +215,7 @@ class GroupsMixin:
         return self._policy_propose(actor, "group", self._new_group_id(name), payload, note,
                                     f"A new group waits for your approval: {name}",
                                     f"{actor.get('name') or actor['id']} proposed a new group, {name}. A second policy owner "
-                                    f"approves it, on Who may do what under Settings.", self.GROUPS_HREF)
+                                    f"approves it, on Who may do what, in Setup.", self.GROUPS_HREF)
 
     def _group_words(self, row: dict) -> dict:
         p = row["payload"]

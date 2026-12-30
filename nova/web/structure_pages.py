@@ -118,7 +118,7 @@ class StructurePages:
         sel = str((kept or {}).get("type") or req["query"].get("type") or "")
         sel = sel if sel in rts else ""
         notice = self.said_now(req["me"], "structure")  # kept by the change, not read from the address
-        out = []
+        out = [self.type_tabs(True)]
         if notice:
             t, ver = notice
             out.append(f'<div class="flash success" role="status"><p>Proposed version {e(ver)} of '
@@ -142,8 +142,7 @@ class StructurePages:
                    f'</aside></div>')
         out.append(self._structure_dialog(st))
         return self.layout(req, "Record structure", "".join(out),
-                           crumbs=[("/define/types", "Record types"), (None, "Structure")],
-                           actions='<a class="btn secondary" href="/define/types">List of types</a>')
+                           crumbs=[("/define/types", "Record types"), (None, "Structure")])
 
     def _structure_svg(self, st: dict, sel: str) -> str:
         rts, rows = st["types"], st["rows"]

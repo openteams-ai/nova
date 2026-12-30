@@ -464,7 +464,7 @@ class ViewRecordsMixin:
             return None
         return "roles: only a person says who may see a view, so nothing was saved. " + (
             "Ask them to say it on the view's page, under “Who may see this…”, and leave roles out" if rec else
-            "Without roles it would be for everyone: ask them to make it in the editor (Settings, Views) and to choose the groups there")
+            "Without roles it would be for everyone: ask them to make it in the editor (Setup, Views) and to choose the groups there")
 
     def _limited_to(self, ref: str) -> tuple | None:
         """Who is on the limit on seeing that a record itself has, to compare; None: it has none."""

@@ -7,31 +7,49 @@ decides it: the Create lists, ``view_change_refusal``, who owns policy, who mana
 the rest are dialogs. A person, an agent, a service and a group are added in the Team's own forms: where people come from the sign-in service,
 nobody adds one.
 
-A page of one thing found there (a record, a definition, its editor, a person, a group) is drawn beside the work, with Setup lit and Setup first
-in its path, and so is the page of the whole team (``/team``). The lists of Settings (``/workflows``, ``/define/types``) stay among the settings, and
-lead to the same pages."""
+A page of anything found there (a record, a definition, its editor, a person, a group, the list of one kind of them) is drawn beside the work, with
+Setup lit and Setup first in its path, and so are the page of the whole team (``/team``) and those of what the organization did
+(:meth:`SetupMake.setup_pages`), each for whoever may read it. What is under which heading is said once, in ``nova/space_panel.py``: Setup's
+page, the panel and the search read it there (:meth:`SetupMake.setup_sections`)."""
 
 from __future__ import annotations
 
 import html
 import re
+from dataclasses import dataclass
 
-from .. import query, schema
+from .. import query, schema, setup_flow, space_panel
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
-from ..people import MEMBER_KINDS, MEMBER_TYPE, kind_of_type
+from ..module_records import MODULE_TYPE
+from ..people import MEMBER_BASE, MEMBER_KINDS, MEMBER_TYPE, kind_of_type
 from ..setup_space import SETUP_REF, SETUP_TYPE
 from .definitions_pages import KINDS, OWN_PAGES
+from .limit_pages import STUCK
 from .record_held import to_add
 from .settings_pages import Held
+from .setup_lists import ABOUT
 
 e = html.escape
 HOME = f"/records/{SETUP_REF}"
-OF_ONE = re.compile(rf"/(?:define/)?(?:{'|'.join(k for k in KINDS if k != 'views')}|modules)/[\w-]+(?:/|$)")   # a definition, one of its pages, or a new one; or a module
-OF_RECORD = re.compile(r"/records/(\w+)/([\w-]+)(?:/|$)")   # one record, or one of its pages
-OF_TEAM = re.compile(r"/(?:team|settings/groups/new)(?:/|$)")   # everyone together, the forms that add one, and the older address of a person's page
+# the pages of what is found in Setup and of what was done here, by the start of their address, beside those of its records. A view is of a space or of the
+# whole organization, and is looked at among the work: only the list of them all is Setup's.
+PLACES = re.compile(r"/(?:define(?!/views)|workflows|blocks|actions|modules|track|access|outbox|settings/(?:access|analytics|deleted|limits|search))(?:/|$)")
+TEAM = re.compile(r"/(?:team|settings/groups/new)(?:/|$)")   # everyone together, the forms that add one, and the older address of a person's page
+OF_ONE = re.compile(r"/records/(\w+)/([\w.-]+)(?:/|$)")   # one record, or one of its pages
+GONE = ("retired", "not-installed")   # the states whose records the list beside one leaves out
 BESIDE = 300   # the most names in the list beside one of them
 PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+
+
+@dataclass(frozen=True)
+class Line:
+    """One thing that Setup lists: a kind of what is kept there, or a page of Nova's own."""
+    label: str
+    href: str
+    about: str = ""
+    type: str = ""   # of a kind: the type of its records
+    icon: str = ""
 
 
 class SetupMake:
@@ -49,13 +67,16 @@ class SetupMake:
         for at, (kind, _, noun) in KINDS.items():
             t = type_of(kind)
             if t in kinds and t in kept and kind != "setup" and self._may_read(me, t):   # (of Setup's own workflow there is one)
-                out.append({"name": noun, "href": f"{OWN_PAGES.get(at) or f'/define/{at}'}/new", "of": t, "summary": hub.record_type(t).summary, "page": True})
+                out.append({"name": noun, "href": f"{OWN_PAGES.get(at) or f'/define/{at}'}/new", "of": t, "summary": f"{ABOUT[kind]}.", "page": True})
         types = hub.member_kind_types()
         out += [{"name": k, "href": f"/team/new?kind={k}", "of": types.get(k, ""), "summary": words, "page": False} for k, words in self.member_kinds_added(me)]
         if self._owner(me):
             out.append({"name": "group", "href": "/settings/groups/new", "of": GROUP_TYPE, "summary": "Who works together, and so who may do what.", "page": False})
+        if self._owner(me) and (modules := hub.module_record_type()) is not None:
+            out.append({"name": "module", "href": f"/records/{modules.id}#add-module", "of": modules.id, "page": True,
+                        "summary": "What the organization works with, such as tasks or documents: one this Nova comes with, or a file."})
         if hub.view_change_refusal(me, None, "create") is None:
-            out.append({"name": "view", "href": "/define/views/new", "of": "", "summary": "A board, a table or numbers of what the organization keeps.", "page": True})
+            out.append({"name": "view", "href": "/define/views/new", "of": hub.view_type() or "", "summary": f"{ABOUT['view']}.", "page": True})
         return out
 
     def setup_adds(self, me) -> list[dict]:
@@ -99,37 +120,99 @@ class SetupMake:
         alone = f", or you alone, {self.hub.alone_as(me)}, with a reason," if self.hub.may_approve_alone(me, "you wrote it") else ""
         return f"Saving is a proposal: a policy owner who did not write it approves and signs it{e(alone)} before {before}."
 
+    # ------------------------------------------------------------------------------------------ what it lists
+    def setup_pages(self, me) -> dict[str, dict]:
+        """The pages of what the organization did, by the word a row of Setup's structure calls each by (``space_panel.PAGE``): ``{"label", "href",
+        "icon", "about"}``. Only those that ``me`` may read, each asked as its own page asks it."""
+        hub = self.hub
+        if not me:
+            return {}
+        owner = bool(hub.is_policy_owner(me))
+        pages = (("track", "/track", "Track", "everything that happened, signed and chained", owner),
+                 ("access", "/access", "Access report", "who opened, changed or exported a file, and when", owner),
+                 ("rights", "/settings/access", "Who may do what", "what each person and group may do, by person and by group", self._may_review_access(me)),
+                 ("analytics", "/settings/analytics", "Process analytics", "where time goes in each workflow", owner),
+                 ("deleted", "/settings/deleted", "Deleted", "what was deleted, by whom and why, to restore it", hub.may_restore(me)),
+                 ("limits", "/settings/limits", STUCK, "limited records that nobody who can sign in is let into", hub.is_organization_owner(me)),
+                 ("outbox", "/outbox", "Outbox", "messages waiting to go and those sent", owner or hub.allowed(me, "view", ("scheme", hub.message_class))))
+        icons = {"analytics": "chart", "limits": "locked"}
+        return {key: {"label": label, "href": href, "icon": icons.get(key, key), "about": about} for key, href, label, about, may in pages if may}
+
+    def setup_sections(self, me) -> list[tuple[str, list[Line]]]:
+        """What Setup lists for ``me``, under its headings and in the order ``space_panel.SETUP`` gives: each kind they may read, and each page
+        that is theirs. A heading with nothing under it isn't there."""
+        hub, pages, out = self.hub, self.setup_pages(me), []
+        named = {t for x in space_panel.every(space_panel.entries(space_panel.SETUP)) if x.shows == space_panel.KIND for t in self._types_named(x.type)}
+        rest = sorted((t for t, rt in hub.types_found_in_setup().items() if t not in named and not rt.abstract and hub.definition_types().get(t) != setup_flow.KIND),
+                      key=lambda t: hub.record_type(t).plural.lower())   # (Setup's own workflow is how it works, not one of a kind)
+        for heading in space_panel.entries(space_panel.SETUP):
+            lines: list[Line] = []
+            for x in heading.under:
+                if x.shows == space_panel.PAGE:
+                    lines += [Line(p["label"], p["href"], p["about"], icon=p["icon"]) for p in [pages.get(x.page)] if p]
+                elif x.type == MEMBER_BASE:
+                    lines += [Line(w.words, f"/records/{w.type}", type=w.type) for w in hub.who_works_here(me) if w.kind]
+                else:
+                    lines += [Line(rt.plural, f"/records/{t}", ABOUT.get(self.kind_listed(t), rt.summary), type=t) for t in (rest if x.shows == space_panel.KINDS else self._types_named(x.type))
+                              if self._may_read(me, t) for rt in [hub.record_type(t)]]
+            if lines:
+                out.append((heading.text, lines))
+        return out
+
+    def _types_named(self, named: str) -> list[str]:
+        """The types a row of Setup's structure names: a type here, or those under a base of the core. None for one the organization hasn't, or has as its own."""
+        hub = self.hub
+        kept = {*hub.types_found_in_setup(), *([hub.view_type()] if hub.view_type() else [])}
+        return [t for t in hub.concrete([named]) if t in kept]
+
     # ------------------------------------------------------------------------------------------ the frame
     def of_setup(self, me, path: str) -> bool:
-        """Whether a page is of one thing kept in Setup, or the list of one kind of them there: drawn beside the work, in Setup."""
-        return bool(me and (self._in_setup(path) or OF_ONE.match(path) or OF_TEAM.match(path) and self.hub.found_in_setup(f"{MEMBER_TYPE}/"))
-                    and self.hub.setup_type() is not None and self._may_read(me, SETUP_TYPE))
+        """Whether a page is of what is found in Setup, or of what was done here: drawn beside the work, in Setup."""
+        hub = self.hub
+        return bool(me and (self._in_setup(path) or PLACES.match(path) or path == f"/records/{hub.view_type()}"
+                            or TEAM.match(path) and hub.found_in_setup(f"{MEMBER_TYPE}/"))
+                    and hub.setup_type() is not None and self._may_read(me, SETUP_TYPE))
 
     def setup_column(self, req, me) -> tuple[str, str]:
-        """The second column of a page in Setup, as ``settings_column`` has it: beside a definition the others of its kind, and beside a person,
-        an agent, a service or a group the others of theirs, by name, each that ``me`` may read. The first :data:`BESIDE` where there are more,
-        with the way to all of them."""
+        """The second column of a page of one thing found in Setup: the others of its kind that ``me`` may read, by name, with the open one lit. The
+        first :data:`BESIDE` where there are more, with the way to all of them."""
         path = req.get("path") or "/"
         if not self.of_setup(me, path):
             return "", ""
         path = re.sub(r"^/team/(?!new(?:/|$))([\w-]+)", lambda m: self.member_href(m.group(1)), path)   # one page, two addresses
-        if (at := OF_RECORD.match(path)) is None or at.group(1) not in self.hub.types_of_who_works_here():
-            return self.settings_column(req, me)
+        if (mid := re.match(r"/modules/([\w-]+)", path)) and (ref := self.hub.module_ref(mid[1])):
+            path = f"/records/{ref}"
+        if (at := OF_ONE.match(path)) is None:
+            return self.settings_column(path, me)
         t, rid = at.groups()
-        here = self._seen(me, f"{t}/{rid}") if self.hub.found_in_setup(f"{t}/") and self._may_read(me, t) else None
+        if (kind := self.hub.definition_types().get(t)) is not None:
+            return self.settings_column(self._page_of(kind, rid), me)
+        here = self._seen(me, f"{t}/{rid}") if t != SETUP_TYPE and self.hub.found_in_setup(f"{t}/") and self._may_read(me, t) else None
         if here is None:
             return "", ""
         kind = kind_of_type(self.hub.record_type(t))
         words = MEMBER_KINDS.get(kind) or self.hub.record_type(t).plural
         got = query.run(self.hub, me, f"type = {t} ORDER BY name", limit=BESIDE, most=BESIDE)
-        rows, waits = {r["id"]: r for r in [here, *got.rows] if r["id"] == rid or not r.get("retired")}, self.changes_of_members() if kind else {}
-        held = self._by_name([Held(self.hub.title(r), f"/records/{t}/{i}", waits=waits.get(i, 0), off=r.get("status") == "disabled") for i, r in rows.items()])
+        rows = {r["id"]: r for r in [here, *got.rows] if r["id"] == rid or not (r.get("retired") or r.get("status") in GONE)}
+        held = self._by_name([Held(self.hub.title(r), f"/records/{t}/{i}", waits=n, off=r.get("status") == "disabled")
+                              for (i, r), n in zip(rows.items(), self._changes_waiting(me, t, list(rows.values())), strict=True)])
         everyone = f'<p class="set-all"><a href="/records/{e(t)}">All {got.total or ""} {e(self._lower(words))}</a></p>'
         return self.column_of(held, f"setup/{kind or t}", self._lower(words), path, everyone if len(got.rows) == BESIDE else "")
 
+    def _changes_waiting(self, me, t: str, rows: list[dict]) -> list[int]:
+        """How many changes of each of these records wait for approval. That somebody asked to remove a module is told to the policy owners alone."""
+        if t in self.hub.types_of_members():
+            waits = self.changes_of_members()
+            return [waits.get(r["id"], 0) for r in rows]
+        if t == MODULE_TYPE:
+            owner = self._owner(me)
+            return [bool(r.get("waiting")) + bool(owner and self.hub.module_removal_request(r["id"])) for r in rows]
+        between = self.hub.setup_flow().between if self.hub.ruled_by_setup(f"{t}/") else ()
+        return [int(r.get("status") in between) for r in rows]
+
     def setup_crumbs(self, crumbs) -> list:
-        """A page's path, begun at Setup: the list of its kind there, in place of the settings' list of them."""
-        lists = {OWN_PAGES.get(at) or f"/define/{at}": t for at, (kind, _, _) in KINDS.items() if (t := type_of(kind)) in self.hub.definition_types()}
+        """A page's path, begun at Setup: the list of its kind there, by its one address."""
+        lists = {OWN_PAGES.get(at) or f"/define/{at}": t for at, (kind, _, _) in KINDS.items() if (t := self.list_type(kind))}
         if (modules := self.hub.module_record_type()) is not None:
             lists["/modules"] = modules.id
         first, rest = crumbs[0], list(crumbs[1:])

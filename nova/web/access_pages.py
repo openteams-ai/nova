@@ -440,7 +440,7 @@ class AccessPages:
         if who is None or of and of["id"] != who["id"]:
             return ""
         return (f'<p class="org-key">{self.holds_the_key(me, who)}: signed in, {"you" if who["id"] == me["id"] else "they"} may see, make and change everything '
-                f'here, whatever the lists say. <a href="/settings#key">The key</a>.</p>')
+                f'here, whatever the lists say. <a href="/settings/organization#key">The key</a>.</p>')
 
     def _access_index(self, by: str) -> str:
         hub = self.hub

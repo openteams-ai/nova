@@ -16,12 +16,13 @@ from html import escape as e
 
 from .. import actions, blocks, remarks
 from .. import schema
-from .. import views as viewmod
 from .. import decimals
 from .. import gates
 from .. import setup_flow
 from .. import specifications
 from .. import type_changes
+from ..definition_records import type_of
+from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
 from . import setup_flow_pages
 from .draft_pages import DraftPages, Says
@@ -91,7 +92,6 @@ class DefinitionPages(DraftPages, SetupFlowPages):
     def definition_routes(self, R):
         k = "(?P<kinds>types|screens|views|skills|gates|setup)"
         self.setup_flow_routes(R)
-        R("GET", rf"/define/{k}", self.page_definitions)
         R("GET", rf"/define/{k}/new", self.page_definition_edit)
         R("POST", rf"/define/{k}/propose", self.post_definition_propose)
         R("POST", r"/define/(?P<kinds>types)/build", self.post_type_build)
@@ -109,78 +109,6 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         R("POST", r"/define/default/(?P<what>[A-Za-z]+)/(?P<did>[\w-]+)", self.post_default)
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
           self.post_not_used)
-
-    # ------------------------------------------------------------------------------------------ list
-    def page_definitions(self, req, kinds):
-        kind, title, noun = KINDS[kinds]
-        if kind == setup_flow.KIND:   # there is one
-            raise self._redirect(setup_flow_pages.PAGE)
-        hub, me = self.hub, req["me"]
-        rows, used = [], self.gates_used() if kind == "gate" else {}
-        novas = hub.fixed_types() if kind == "type" else ()   # the types of the definitions' own records: nobody's to change
-        found = hub.definitions(kind)
-        shown = {*hub.view_ids_in_sight(me, [d["id"] for d in found])} if kind == "view" else ()
-        for d in found:
-            if d["id"] in novas or kind == "view" and d["id"] not in shown:
-                continue
-            df, row = d["definition"], d["row"]
-            label = getattr(df, "label", None) or getattr(df, "title", None) or d["id"]
-            what = ""
-            if df is None:
-                what = "no longer passes the checks: " + (d.get("problem") or "")
-            elif kind == "type":
-                what = schema.counted(len(df.fields), "field") + (f", {schema.counted(len(df.lifecycle['states']), 'status', 'statuses')}" if df.lifecycle else "") \
-                    + (f", {schema.counted(len(df.signatures), 'signature')}" if df.signatures else "")
-            elif kind == "screen":
-                used = hub.shown_as(d["id"])
-                what = schema.counted(len(df.fields), "field") + f", {schema.counted(len(df.tabs), 'tab')}; " + (
-                    "shown on " + ", ".join(rt.label for rt, _ in used) if used else "shown in some spaces" if hub.given_as(d["id"])
-                    else "no record type uses it yet")
-            elif kind == "view":
-                n = len(getattr(df, "widgets", []))
-                what = f"{n} widget{'' if n == 1 else 's'}: " + ", ".join(
-                    sorted({viewmod.KINDS.get(w["kind"], {}).get("label", w["kind"]).lower() for w in df.widgets}))
-            elif kind == "gate":
-                what = df.title if not df.summary else df.summary
-            pending = f' <span class="loz moved">{d["proposed"]} proposed</span>' if d["proposed"] else ""
-            module = f'<span class="muted">{e(row.get("module") or "the organization")}</span>'
-            on = f"<td>{self.gate_used_html(d['id'], used)}</td>" if kind == "gate" else ""
-            rows.append(f'<tr><td><a href="/define/{kinds}/{e(d["id"])}">{e(label)}</a>{pending}<br>'
-                        f'<code class="muted">{e(d["id"])}</code></td><td>{e(what)}</td>{on}<td>'
-                        f'{"v" + str(row["version"]) if row["version"] else "not yet active"}</td><td>{module}</td></tr>')
-        if kind == "gate":  # Nova's own have no version: they come with it
-            rows += [f'<tr><td><a href="/define/gates/{e(g.id)}">{e(g.title)}</a><br><code class="muted">{e(g.id)}</code></td><td>{e(g.summary)}</td>'
-                     f'<td>{self.gate_used_html(g.id, used)}</td><td>always</td><td><span class="muted">Nova</span></td></tr>'
-                     for g in gates.stock().values()]
-        broken = ""
-        if kind == "type":
-            hub.record_types()
-            bad = getattr(hub, "broken_types", {})
-            if bad:  # stored before a check that now refuses them: hidden from the work until a fixed version is approved
-                broken = ('<div class="error" role="alert"><b>These record types no longer pass the checks, so the '
-                          'Nova hides them until a fixed version is proposed and approved:</b><ul>' + "".join(
-                              f'<li><a href="/define/types/{e(t)}"><code>{e(t)}</code></a>: {e(m)}</li>'
-                              for t, m in sorted(bad.items())) + '</ul></div>')
-        if kind == "view":
-            rows += [f'<tr><td><a href="/define/views/{e(v)}">{e(v)}</a> <span class="loz moved">waits</span></td><td>a new view that waited for approval</td>'
-                     f'<td>not yet in force</td><td></td></tr>' for v in hub.view_ids_in_sight(me, self.views_waiting_new())]
-        said = "Every view of the whole organization. A change is in force once it is saved, and every version is kept." if kind == "view" else (
-            f"Every {noun} the organization runs, under change control: a change is proposed, and a policy owner who did not write it "
-            f"approves and signs it.")
-        body = (f'{broken}<p class="muted">{said}</p>'
-                f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(noun.capitalize())}</th>'
-                f'<th scope="col">{"What it asks" if kind == "gate" else "What it has"}</th>'
-                f'{'<th scope="col">Used on</th>' if kind == "gate" else ""}<th scope="col">Active</th><th scope="col">From</th></tr></thead>'
-                f'<tbody>{"".join(rows)}</tbody></table></div>') if rows else (
-            f'{broken}<p class="muted">{said}</p><p class="muted">No {e(title.lower())} yet. Use New {e(noun)} to add the first.</p>')
-        body += self._drafts_list(me, kind) + (self.views_in_spaces(me) if kind == "view" else "")
-        body += self.not_used_list(req, kind) if kind in ("type", "view") else ""
-        structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""
-        whole = kind == "view" and hub.view_change_refusal(me, None, "create") is None
-        new = kind != "view" or whole or bool(hub.spaces_to_edit(me))   # (who makes none for the organization is asked for a space)
-        structure += self.view_file_form() if whole else ""
-        return self.layout(req, title, body, actions=structure + (f'<a class="btn primary" href="/define/{kinds}/new">'
-                                                                  f'New {e(noun)}</a>' if new else ""))
 
     def from_chat_note(self, kind: str, did: str, version: int, author: str) -> str:
         """One line above a proposed version's changes when a model wrote it from the chat (its ``<kind>.proposed`` event
@@ -232,24 +160,45 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 f'{"you" if yours else "a policy owner who did not write it"} to approve it.'), yours
 
     def setup_contents(self, me) -> str:
-        """What Setup holds, as its page's content: who works here, then each kind of definition, with how many are in each state and the way to
-        them."""
-        kinds = self.hub.setup_counts(me)
-        states = dict.fromkeys(s for rt, _ in kinds for s in rt.lifecycle["states"])
-        words = {s: next(rt.state_label(s) for rt, _ in kinds if s in rt.lifecycle["states"]) for s in states}
-        rows = ""
-        for rt, n in kinds:
-            of = lambda s: (f'<a href="/records/{e(rt.id)}?f.{e(rt.lifecycle["field"])}={e(s)}" aria-label="{n[s]} {e(rt.plural.lower())}: {e(words[s])}">'  # noqa: E731,B023
-                            f'{n[s]}</a>' if n.get(s) else '<span class="muted">0</span>')   # noqa: B023
-            rows += (f'<tr><th scope="row"><a href="/records/{e(rt.id)}">{e(rt.plural)}</a></th>'
-                     + "".join(f'<td class="num">{of(s)}</td>' for s in states) + f"<td>{self.setup_new(me, rt.id)}</td></tr>")
-        return (self.org_key_reminder(me) + self.next_steps(me) + self.setup_team(me)
-                + f'<section class="children contents setup-holds" aria-labelledby="contents-h"><h2 id="contents-h">Definitions '
-                f'<span class="count">{sum(sum(n.values()) for _, n in kinds)}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
+        """What Setup holds, as its page's content: who works here, then each kind of definition under its heading, with how many are in each state
+        and the way to them; the modules; and what was done here, for whoever may read it."""
+        kinds = {rt.id: (rt, n) for rt, n in self.hub.setup_counts(me)}
+        flow = kinds.pop(type_of(setup_flow.KIND), None)   # (there is one, and what it says is how the others come into force)
+        states = dict.fromkeys(s for rt, _ in kinds.values() for s in rt.lifecycle["states"])
+        words = {s: next(rt.state_label(s) for rt, _ in kinds.values() if s in rt.lifecycle["states"]) for s in states}
+        views, sections = self.hub.view_type(), self.setup_sections(me)
+        shown = {views: self.hub.how_many(me, views)} if views else {}
+
+        def row(x) -> str:
+            link = f'<tr><th scope="row"><a href="{e(x.href)}">{e(x.label)}</a></th>'
+            if x.type not in kinds:   # a view has no states: how many there are is said where those in force are
+                return link + "".join(f'<td class="num">{shown[x.type] if s == setup_flow.IN_FORCE else ""}</td>' for s in states) + f"<td>{self.setup_new(me, x.type)}</td></tr>"
+            rt, n = kinds[x.type]
+            of = lambda s: (f'<a href="{e(x.href)}?f.{e(rt.lifecycle["field"])}={e(s)}" aria-label="{n[s]} {e(rt.plural.lower())}: {e(words[s])}">'  # noqa: E731
+                            f'{n[s]}</a>' if n.get(s) else '<span class="muted">0</span>')
+            return link + "".join(f'<td class="num">{of(s)}</td>' for s in states) + f"<td>{self.setup_new(me, x.type)}</td></tr>"
+        groups = [(heading, mine) for heading, lines in sections if (mine := [x for x in lines if x.type in kinds or x.type in shown])]
+        body = "".join(f'<tbody><tr class="rows-of"><th scope="rowgroup" colspan="{len(states) + 2}">{e(heading)}</th></tr>{"".join(row(x) for x in mine)}</tbody>'
+                       for heading, mine in groups)
+        waits = flow is not None and any(k for s, k in flow[1].items() if s != setup_flow.IN_FORCE)
+        audit = "".join(f'<li><a href="{e(x.href)}">{e(x.label)}</a>: {e(x.about)}.</li>' for heading, lines in sections for x in lines
+                        if not x.type)
+        return (self.settings_search_box() + self.org_key_reminder(me) + self.next_steps(me) + self.setup_team(me)
+                + '<section class="children contents setup-holds" aria-labelledby="contents-h"><h2 id="contents-h">Definitions '
+                f'<span class="count">{sum(sum(n.values()) for _, n in kinds.values())}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
                 + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states)
-                + f'<th scope="col"><span class="visually-hidden">Make one</span></th></tr></thead><tbody>{rows}</tbody></table></div>'
+                + f'<th scope="col"><span class="visually-hidden">Make one</span></th></tr></thead>{body}</table></div>'
                 '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '
-                'Nothing the organization automates runs on one or changes one.</p></section>' + self.modules_section(me) + self.spaces_overview(me))
+                f'Nothing the organization automates runs on one or changes one. <a href="{setup_flow_pages.PAGE}">How it works</a>'
+                f'{" (a change of it waits)" if waits else ""}.</p></section>' + self.modules_section(me)
+                + (f'<section class="children contents" id="audit" aria-labelledby="audit-h"><h2 id="audit-h">Audit</h2><ul class="plain">{audit}</ul></section>' if audit else "")
+                + self.spaces_overview(me))
+
+    def page_setup_alone(self, req):
+        """What Setup's page says, in an organization that has a type of its own by the name of the space: its records and definitions are there without it."""
+        if self.hub.setup_type() is not None:
+            raise self._redirect(f"/records/{SETUP_REF}")
+        return self.layout(req, "Setup", self.setup_contents(req["me"]), crumbs=[("/settings", "Settings"), (None, "Setup")])
 
     # ------------------------------------------------------------------------------------------ one definition
     def page_definition(self, req, kinds, did):
@@ -754,11 +703,11 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 f'Another policy owner approves it before it stops.</p>'
                 + self._not_used_form(kind, did, back, False) + "</div>")
 
-    def not_used_list(self, req, kind: str) -> str:
+    def not_used_list(self, me: dict, kind: str) -> str:
         """What this organization does not use of its modules, of one kind, listed under that kind's page so it can be
         found and brought back: the id, where it was said (the organization's pack, or here), and a policy owner's button."""
         from ..leaveout import NOUNS, PAGES
-        hub, me = self.hub, req["me"]
+        hub = self.hub
         entries = hub.left_out_entries(kind)
         if kind == "view" and hub.view_type():   # (one that was limited while it was here is still named to nobody else)
             reach = self.reach_of(me)

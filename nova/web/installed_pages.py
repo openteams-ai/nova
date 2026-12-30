@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import html
 
-from .. import schema
 from ..definition_records import type_of
 from .draft_pages import Says
 
@@ -22,8 +21,19 @@ class InstalledPages:
             return None
         owner, about = self._owner(me), str((self._seen(me, ref) or {}).get("about") or "")
         said = self._module_says(req, mid, recorded=True) if owner else Says("", "", ("/modules", "Modules"))
-        return said._replace(body=(f"<p>{e(about)}</p>" if about else "") + said.body + self.brings_section(me, mid)
+        return said._replace(body=(f"<p>{e(about)}</p>" if about else "") + said.body + self.asks_section(mid) + self.brings_section(me, mid)
                              + (self._module_removal_html(me, mid) if owner and mid in self.hub.installed_modules() else ""))
+
+    def asks_section(self, mid: str) -> str:
+        """What a module that runs here asks to reach outside, and whether the organization approved it: what Where data goes tells everybody, where
+        it is decided."""
+        asks = next((m.asks for m in getattr(self.hub.pack, "modules", None) or () if m.id == mid), None) or {}
+        named = {*(["search"] if asks.get("search") else []), *(f"mcp:{s['id']}" for s in asks.get("mcp") or ())}
+        said = {"asked": "not approved: no agent reaches it", "approved": "approved: an agent may be given it", "overlay": "the overlay says it itself"}
+        rows = "".join(f'<li><b>{e(x["title"])}</b>: {e(x["about"])} <span class="muted">({said[x["state"]]})</span></li>'
+                       for x in self.hub.internet_asked() if x["name"] in named) if named else ""
+        return (f'<div class="section" id="asks"><h2>What it asks to reach</h2><ul>{rows}</ul><p class="muted">The organization approves each under '
+                '<a href="/settings/data-location#modules-ask">Where data goes</a>.</p></div>') if rows else ""
 
     def brings_section(self, me: dict, mid: str) -> str:
         """The definitions a module brought here, by kind, each a link to its record; those that are no longer in force say so."""
@@ -73,4 +83,4 @@ class InstalledPages:
         table = (f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(rt.label)}</th><th scope="col">Version in force</th><th scope="col">Status</th>'
                  f'<th scope="col">What it brings</th></tr></thead><tbody>{rows}</tbody></table></div>') if rows else '<p class="muted">Nothing is installed yet.</p>'
         return (f'<section class="children contents" id="installed" aria-labelledby="installed-h"><h2 id="installed-h"><a href="/records/{e(rt.id)}">{e(rt.plural)}</a> '
-                f'<span class="count">{len(recs)}</span></h2>{table}</section>')
+                f'<span class="count">{len(recs)}</span></h2>{table}{f"<p>{more}</p>" if (more := self.setup_new(me, rt.id, "btn secondary")) else ""}</section>')

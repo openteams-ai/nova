@@ -1,7 +1,7 @@
-"""The stylesheet and script of the settings' columns (``settings_pages.py``). Appended to the page's own (``assets.py``)."""
+"""The stylesheet and script of the second column in Setup, of its search and of the single settings (``settings_pages.py``). Appended to the page's own (``assets.py``)."""
 
 SETTINGS_CSS = r"""
-/* ---- the settings' second column: <nav class="subnav set-nav">, a box that filters it, then a list (or one under each heading) */
+/* ---- the second column in Setup: <nav class="subnav set-nav">, a box that filters it, then a list (or one under each heading) */
 .set-find{position:sticky;top:-16px;z-index:1;margin:-16px -8px 4px;padding:16px 16px 8px;background:var(--header)}
 .set-find input{width:100%;margin:0;box-sizing:border-box}
 .subnav.set-nav a{display:flex;align-items:baseline;gap:8px;white-space:normal}
@@ -10,23 +10,19 @@ SETTINGS_CSS = r"""
 .set-nav a>.loz,.set-nav a>.small{flex:none}
 .set-none{margin:8px 16px;font-size:12px;line-height:16px}
 .set-none:empty{display:none}
-/* the search of the settings, at the top of their sidebar: while it has words, its results are there in place of the list; the rail
-   of icons has a link to its page instead */
-.set-search{margin:4px 8px 8px}
+/* the search on Setup's page: while it has words, its first results are in a panel under it */
+.set-search{position:relative;max-width:480px;margin:0 0 16px}
 .set-search input{width:100%;margin:0;box-sizing:border-box}
-.set-rail{display:none}
-html.side-icons .set-search{display:none}
-html.side-icons .set-rail{display:block}
+.set-found{position:absolute;z-index:20;left:0;right:0;top:100%;margin-top:4px;max-height:60vh;overflow:auto;padding:4px 16px 12px;
+  background:var(--overlay);border-radius:var(--radius-md);box-shadow:var(--shadow-overlay)}
 .set-found .sec{margin:12px 0 4px;padding:0}
+.setup-holds tbody+tbody .rows-of th{padding-top:20px}
 .set-found ul{list-style:none;margin:0 -8px;padding:0}
 .set-found a{display:block;padding:4px 8px;border-radius:var(--radius-md);color:var(--fg)}
 .set-found a:hover{background:var(--neutral);text-decoration:none}
 .set-found li .small{display:block;font-size:12px;line-height:16px}
 .set-found a.all{margin:4px -8px 0;color:var(--selected-fg,var(--brand))}
-.side.finding [role=group]{display:none}
 .set-page-search input{flex:1 1 280px;max-width:480px;margin:0}
-/* (the page of the results has a box of its own where the sidebar's is not in sight: the rail, and the menu of a phone) */
-@media (min-width:901px){html:not(.side-icons) .set-page-search{display:none}}
 .set-results li{padding:8px 0;border-bottom:1px solid var(--border)}
 /* the setting a result opened at, its label clear of the top bar */
 [id^=setting-]{scroll-margin-top:120px}
@@ -34,16 +30,18 @@ html.side-icons .set-rail{display:block}
 """
 
 SETTINGS_JS = r"""
-// The settings' two columns: each is where the person left it when another setting, or another thing a setting holds, is opened
-// (kept for the tab); the second one's box filters it by name, by keyboard alone if wished.
+// The columns of a page in Setup: each is where the person left it when another thing there is opened (kept for the tab); the second one's box
+// filters it by name, by keyboard alone if wished. Then the search on Setup's page, and a setting that a result opens at.
 (function () {
-  const root = document.documentElement;
-  if (root.dataset.cols !== "settings") return;
   const side = document.getElementById("side"), nav = document.querySelector("nav.set-nav");
   const base = "nova.at." + ((window.NovaPrefix && window.NovaPrefix.prefix) || "/") + ".settings.";
   const kept = (k) => { try { return sessionStorage.getItem(base + k) || ""; } catch (e) { return ""; } };
   const keep = (k, v) => { try { if (v) sessionStorage.setItem(base + k, v); else sessionStorage.removeItem(base + k); } catch (e) { /* not kept */ } };
-  const cols = [[side, "side", "a.nav.on"], [nav, nav && nav.dataset.list, "a[aria-current]"]].filter((c) => c[0]);
+  // the organization's own settings were on the page that lists them all now: an address from then goes on to them
+  const moved = /^#(setting-|key$)/.test(location.hash) && !document.getElementById(location.hash.slice(1)) &&
+    document.querySelector('.settings-all a[href$="/settings/organization"]');
+  if (moved) { const to = moved.href + location.hash; history.replaceState(null, "", location.pathname); NovaPfx.go(to); return; }   // (Back leads to the settings, not on again)
+  const cols = nav ? [[side, "side", "a.nav.on"], [nav, nav.dataset.list, "a[aria-current]"]].filter((c) => c[0]) : [];
   if (nav) {
     const find = nav.querySelector(".set-find"), box = find.querySelector("input"), none = nav.querySelector(".set-none");
     const links = [...nav.querySelectorAll("li a")], plain = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -75,7 +73,7 @@ SETTINGS_JS = r"""
     });
     addEventListener("pagehide", () => keep(nav.dataset.list + ".find", from ? box.value.trim() : ""));
   }
-  const search = side && side.querySelector(".set-search");
+  const search = document.querySelector("#main .set-search");
   if (search) searching(search);
   // a result opens at a setting: the keyboard is on it (in its form, or its row for whoever only reads it)
   function openAt() {
@@ -114,7 +112,7 @@ SETTINGS_JS = r"""
   function searching(form) {
     const box = form.querySelector("input"), menu = form.querySelector(".set-found"), links = () => [...menu.querySelectorAll("a")];
     let timer = 0, asked = 0;
-    const show = (html) => { menu.innerHTML = html; menu.hidden = !html; side.classList.toggle("finding", !!html); };
+    const show = (html) => { menu.innerHTML = html; menu.hidden = !html; };
     const close = () => { clearTimeout(timer); asked++; show(""); };
     async function look() {
       const q = box.value.trim(), n = ++asked;
@@ -136,6 +134,10 @@ SETTINGS_JS = r"""
       else return;
       ev.preventDefault();
     });
+    // it is over the page: it goes when they turn to something else, and comes back with the box
+    addEventListener("pointerdown", (ev) => { if (!form.contains(ev.target)) close(); });
+    form.addEventListener("focusout", (ev) => { if (ev.relatedTarget && !form.contains(ev.relatedTarget)) close(); });
+    box.addEventListener("focus", () => { if (menu.hidden) look(); });
     menu.addEventListener("click", (ev) => {   // (one on this very page: nothing is loaded, so the list comes back here)
       const a = ev.target.closest("a");
       if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
