@@ -1595,7 +1595,7 @@ KEY_WORDS = {"title": "How a record is named", "short_title": "How a record is n
              "links": "Links to other records", "number": "How its records are numbered", "signature": "Signatures",
              "base": "What the rest of Nova reads of its records", "layout": "How its page is laid out", "workflow": "The workflow that walks its records",
              "assignee": "Who has a record", "due": "When a record is due", "order": "Where it sits in lists", "access": "Who reaches its records",
-             "members": "Who is in one of its records"}
+             "members": "Who is in one of its records", "active": "When a record counts as current", "flag_tones": "How its marks read"}
 FROM_ABOVE = ("lifecycle", "check", "screen", "screens", "scheme", "order", "owner", "assignee", "due", "signature", "workflow")
 
 
@@ -1625,6 +1625,12 @@ def also_written(doc: dict, parent, field_words, classes) -> list[tuple[str, str
             return f"{KEY_WORDS[key]}: the field {field_words(str(v))}"
         if key == "order":
             return f"{KEY_WORDS[key]}: {v}"
+        if key == "date":
+            return f"Its records are dated by {field_words(str(v))}"
+        if key == "flag":
+            return f"A record is marked out by {field_words(str(v))}"
+        if key == "strict":
+            return "Keeps values it has no field for" if v is False else "Holds only its fields"
         return KEY_WORDS.get(key) or key.replace("_", " ").capitalize()
 
     def lines(src: dict, keys, of: str) -> list[tuple[str, str, str]]:
