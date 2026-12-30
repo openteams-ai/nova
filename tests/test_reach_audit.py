@@ -1,6 +1,6 @@
 """Rule 13 (the audit test of access scoped to a record's members): no path to a member can forget reach.
 
-Two scans of the code in ``nova/`` and of the office editor in document control (``modules/dms/lib``: it serves files to
+Two scans of the code in ``nova/`` and of the office editor's connector (``connectors/collabora/lib``: it serves files to
 people and to Collabora, as the core's own pages do), by syntax, so a new call site fails the build until someone has said why it is
 right:
 
@@ -239,13 +239,13 @@ FUNCTIONS = {
     ("nova/sources.py", "_refs"): "the hub's own list of the records a source names (one, a tree of them, or all of "
                                   "a type), whoever may read them: only refs, never shown; each is filtered by "
                                   "readable at answer time before a passage is ranked or read",
-    ("modules/dms/lib/wopi.py", "edit_by_refusal"): "reads the record whole only to work out why the member may not "
+    ("connectors/collabora/lib/wopi.py", "edit_by_refusal"): "reads the record whole only to work out why the member may not "
                                                       "edit it (who a field names is not redacted); the answer is "
                                                       "a refusal, never a field of the record",
-    ("modules/dms/lib/wopi.py", "comment_state"): "reads the record whole only to tell whether its state is one its lifecycle's "
+    ("connectors/collabora/lib/wopi.py", "comment_state"): "reads the record whole only to tell whether its state is one its lifecycle's "
                                                     "comment_by names (the status is not redacted away); the answer is a "
                                                     "yes or no, never a field of the record",
-    ("modules/dms/lib/wopi.py", "may_comment"): "reads the record whole only to ask who holds its review work "
+    ("connectors/collabora/lib/wopi.py", "may_comment"): "reads the record whole only to ask who holds its review work "
                                                   "(Hub.may_comment); the answer is a yes or no, never a field of it",
     ("nova/places.py", "get"): "the places reader's read memo: reaches() answers whether the member may see a place "
                                "(the refs their reach lists), and a place is shown only after that",
@@ -367,8 +367,8 @@ def _functions(tree):
     return [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
 
 
-EDITOR = [ROOT.parent / "modules" / "dms" / "lib" / f"{name}.py" for name in (
-    "coedit", "collabora", "coolpass", "coolws", "doorkeeper", "editor", "filecomments", "office_pages", "pptx_blank", "wopi")]
+EDITOR = [ROOT.parent / "connectors" / "collabora" / "lib" / f"{name}.py" for name in (
+    "coedit", "collabora", "coolpass", "coolws", "doorkeeper", "editor", "office_pages", "pptx_blank", "wopi")]
 
 
 def _modules():

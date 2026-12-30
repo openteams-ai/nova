@@ -34,7 +34,7 @@ NONE_WORDS = "Not assigned"
 
 
 def dms(hub):
-    """The document control module's lib: the Word reading and writing, the office editor's save, the file checks."""
+    """The document control module's lib: the Word reading and writing, the file checks."""
     return next(m.module for m in hub.pack.modules if m.id == "dms").lib
 
 
@@ -103,15 +103,12 @@ def file_as_left(hub, ref: str, file_field: str) -> tuple[dict, bytes | None]:
 def current_file(hub, ref: str, rec: dict, file_field: str) -> bytes | None:
     """The record's Word file as people have it now, for a read that writes nothing: the copy open in the office editor that is
     not yet a version (what has been written but not saved), else the file the record holds; None when it holds none."""
-    wopi = dms(hub).wopi
     att = rec.get(file_field)
     blob = att.get("blob") if isinstance(att, dict) else None
     if not (isinstance(blob, str) and blob):
         return None
-    for sess in hub.db[wopi.DRAFTS].find({"ref": ref, "field": file_field, "base": blob}):
-        got = hub.db.get_file(sess["working"]) if sess.get("working") else None
-        if got:
-            return got[0]
+    if (typed := hooks.working_copy(hub, ref, file_field, blob)) is not None:
+        return typed
     got = hub.db.get_file(blob)
     return got[0] if got else None
 

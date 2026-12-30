@@ -1,4 +1,4 @@
-"""Collabora passed through Nova under the app's address (modules/dms/lib/coolpass.py): the refused paths in every spelling, the
+"""Collabora passed through Nova under the app's address (connectors/collabora/lib/coolpass.py): the refused paths in every spelling, the
 headers that are not sent on, the framing a request may have, the prefix, a websocket, and the one header changed."""
 
 import contextlib

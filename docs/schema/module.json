@@ -27,6 +27,12 @@
             }
           ]
         },
+        "editor_for": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "hand_over": {
           "type": "array",
           "items": {

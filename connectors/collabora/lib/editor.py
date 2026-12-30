@@ -113,6 +113,15 @@ def host(hub):
     return lib.wopi.Wopi(hub, collabora) if collabora else None
 
 
+def working(hub, ref: str, field: str, blob: str) -> bytes | None:
+    """The bytes an open copy of this file holds that are not a version yet, None where none does: a read, nothing is saved."""
+    for sess in hub.db[lib.wopi.DRAFTS].find({"ref": ref, "field": field, "base": blob}):
+        got = hub.db.get_file(sess["working"]) if sess.get("working") else None
+        if got:
+            return got[0]
+    return None
+
+
 def save(hub, ref: str | None = None) -> None:
     """What people are writing in an open file of ``ref`` (of every record, with none), saved as a version now, as the last of
     them to change it, so what writes next starts from it. It never fails: a copy that cannot be saved stays for the editor to
@@ -172,6 +181,7 @@ def threads(data: bytes, name: str, content_type: str) -> list[dict]:
 EDITING = {NAME: {
     "host": host,
     "without": "documents are not edited here: Collabora is not set up",
+    "working": working,
     "save": save,
     "let_go": let_go,
     "found": found,

@@ -7,6 +7,7 @@
   "version": "1",
   "base": "base",
   "requires": ["dms>=89", "sbir>=9"],
+  "connectors": ["collabora"],
   "leave_out": {
     "workflows": [
       "dms-training",

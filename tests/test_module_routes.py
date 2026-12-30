@@ -364,7 +364,7 @@ def test_a_modules_environment_is_listed_in_the_help(capsys):
         cli.main(["--help"])
     out = capsys.readouterr().out
     assert "NOVA_STAGE_URL  where the stage answers" in out
-    assert "NOVA_COLLABORA_CONVERT_URL" in out and "NOVA_COLLABORA_URL " not in out   # the core's converter; the editor is no module here
+    assert "NOVA_COLLABORA_CONVERT_URL" in out and "NOVA_COLLABORA_URL " in out   # the core's converter, and the editor's connector
 
 
 def test_an_edited_by_that_raises_is_left_out(pier, monkeypatch):

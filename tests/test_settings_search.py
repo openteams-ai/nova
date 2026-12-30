@@ -185,7 +185,7 @@ def test_the_organizations_settings_are_called_the_same_in_the_form_the_facts_an
     form = Labels(own.split('<main id="main"', 1)[1]).found
     for s in app._organization_settings(M(hub, "rana")).values():
         assert s.key == "export" or s.label in form or all(w in form for w in s.also or ["?"]), s.key
-    assert set(app._organization_settings(M(hub, "rana"))) == {s.key for s in settings_fields.ORGANIZATION} - {"ask_to_join", "blank_kinds"}
+    assert set(app._organization_settings(M(hub, "rana"))) == {s.key for s in settings_fields.ORGANIZATION} - {"ask_to_join", "blank_kinds", "file_editor"}   # (nothing here makes blanks, and one editor at most)
 
 
 # ---------------------------------------------------------------------------------------------------- in Chrome

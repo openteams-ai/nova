@@ -446,9 +446,9 @@ def _with_cool(env, port):
 
 @pytest.fixture
 def editor():
-    """The module whose check this is (document control's office editor), as the server names it to the self-check."""
-    from nova import pack as packmod
-    return [packmod.load_module("dms")]
+    """The part whose check this is (the office editor's connector), as the server names it to the self-check."""
+    from nova import connectors, pack as packmod
+    return [packmod.load_module(str(connectors.SHIPPED_DIR / "collabora"))]
 
 
 @pytest.mark.integration   # the check opens the database by itself

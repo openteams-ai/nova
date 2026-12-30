@@ -1,5 +1,5 @@
 """Whoever may not have a document open any more is taken out of it where Collabora runs at an address of its own (#759,
-modules/dms/lib/doorkeeper.py): by Nova's own view, which takes out theirs and no one else's. Collabora is a stand-in that keeps its rules
+connectors/collabora/lib/doorkeeper.py): by Nova's own view, which takes out theirs and no one else's. Collabora is a stand-in that keeps its rules
 of who may take a view out; the real one is in tests/test_coedit_limits.py (all invented)."""
 import json
 import types

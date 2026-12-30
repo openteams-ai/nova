@@ -11,7 +11,7 @@ import html
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .. import actions, gates, schema, setup_flow
+from .. import actions, connectors, gates, schema, setup_flow
 from .. import module_package
 from .. import pack as packmod
 from .. import views as viewmod
@@ -299,7 +299,7 @@ class SetupLists:
             named = f'<a href="/modules/{e(mid)}">{e(name)}</a>' if may else f"<b>{e(name)}</b>"   # (its page is a policy owner's until it has a record)
             return (f'<tr><td>{named}</td><td>{e(about)}</td><td>{"" if isinstance(m, Exception) else e(str(m.version))}</td>'
                     f'<td>{needs(mid)}</td><td>{stands(mid)}</td></tr>')
-        offered = self._not_installed(noun.title(), [m for m in hub.modules_here() if m not in kept and hub.part_kind(m) == noun], row,
+        offered = self._not_installed(noun.title(), [m for m in sorted({*hub.modules_here(), *connectors.shipped()}) if m not in kept and hub.part_kind(m) == noun], row,
                                       "A module adds groups, record types, workflows and views, and may add fields to a type that another module has."
                                       if noun == "module" else "A connector may talk to the outside: its page says what it reaches before it is installed.")
         if noun == "connector":

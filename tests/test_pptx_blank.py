@@ -1,4 +1,4 @@
-"""The blank .pptx (``modules/dms/lib/pptx_blank.py``, issue #120 phase 0): a valid package with the parts PowerPoint and
+"""The blank .pptx (``connectors/collabora/lib/pptx_blank.py``, issue #120 phase 0): a valid package with the parts PowerPoint and
 Impress need, the same bytes every time. The last test asks a real Collabora (NOVA_TEST_COLLABORA_URL) to open it and
 make a PDF, and is skipped without one."""
 

@@ -1852,13 +1852,18 @@ def cmd_mcp(args):
 
 
 def _env_help(argv) -> str:
-    """What ``nova --help`` ends with: the environment variables the core's converter and the shipped modules read
+    """What ``nova --help`` ends with: the environment variables the core's converter and the shipped modules and connectors read
     (``ENV`` in a pack.py, ``nova/hooks.py``). The modules are read only when help is asked for."""
     if not any(a in ("-h", "--help") for a in (sys.argv[1:] if argv is None else argv)):
         return ""
-    from . import hooks
+    from . import connectors, hooks
     from . import pack as packmod
     parts = []
+    for cid in connectors.shipped():
+        try:
+            parts.append(packmod.load_module(str(connectors.SHIPPED_DIR / cid)))
+        except Exception:  # noqa: BLE001 - help is never refused for a connector that does not load
+            continue
     for d in sorted(packmod.MODULES_DIR.iterdir()) if packmod.MODULES_DIR.is_dir() else []:
         try:
             parts.append(packmod.load_module(d.name))

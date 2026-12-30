@@ -11,6 +11,7 @@ import pytest
 
 from conftest import M
 from dmslib import collabora as cool
+from nova import filecomments
 from nova.integrations import convert
 from test_dms_fill_comments import comments, notes_of
 from test_dms_required_fields import MARK, dlib, dms, docs_of, file_of, fill, made, refusal, send  # noqa: F401 - dms is a fixture
@@ -124,7 +125,7 @@ def test_a_value_typed_into_a_marked_cell_fills_it_whatever_its_note_still_says(
 
 
 def test_a_value_nova_writes_takes_the_mark_out_of_the_note_and_leaves_whatever_else_it_says(lib):
-    fc = lib.filecomments
+    fc = filecomments
     data, _ = fc.add_cell_notes(book(NAMES), [(S1, "B4", "Ask the client for this.")], "Sam Tremblay")
     out = lib.xlsx_fill.fill(data, {}, mark=["rate", "start"])
     assert dict(notes_of(out, NOTES))["B4"] == f"{MARK} Start\nAsk the client for this."         # the template's own note is kept, under the mark
@@ -137,7 +138,7 @@ def test_a_value_nova_writes_takes_the_mark_out_of_the_note_and_leaves_whatever_
 
 
 def test_a_cell_whose_note_cannot_be_written_holds_the_mark_itself_so_it_is_never_lost(lib):
-    data, _ = lib.filecomments.add_cell_notes(book(NAMES), [(S1, "B2", "A note.")], "Sam Tremblay")
+    data, _ = filecomments.add_cell_notes(book(NAMES), [(S1, "B2", "A note.")], "Sam Tremblay")
     broken = lib.office_flip.rewrite(data, {NOTES: b"<comments"})
     out = lib.xlsx_fill.fill(broken, {}, mark=["rate"])
     assert MARK in cell(out, S1, "B3") and states(lib, out)["rate"] == "marked"

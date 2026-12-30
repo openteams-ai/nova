@@ -415,7 +415,7 @@ def test_filling_refuses_a_tag_the_template_does_not_have_and_every_value_blank(
     fake()
     with pytest.raises(ValueError, match=r"not fields of the template: colour \(its fields are owner, scope, theme\)"):
         lib.templates.fill_template(brief(), "dotx", {"colour": "red"})
-    with pytest.raises(lib.collabora.CollaboraError, match="nothing to put"):
+    with pytest.raises(lib.docfill.CollaboraError, match="nothing to put"):
         lib.templates.fill_template(brief(), "dotx", {"theme": " "})
 
 

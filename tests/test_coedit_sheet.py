@@ -1,4 +1,4 @@
-"""An agent edits a workbook live in Collabora (``modules/dms/lib/coedit.py``, issue #193 phase P5).
+"""An agent edits a workbook live in Collabora (``connectors/collabora/lib/coedit.py``, issue #193 phase P5).
 
 Calc has no change tracking over the socket (``docs/plans/coedit-workbooks.md``), so a cell the agent sets carries a comment
 that says what it held, what it holds now and why. These run against the test Collabora (``scripts/test-collabora.sh``) and

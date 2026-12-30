@@ -192,8 +192,8 @@ def test_between_novas_update_and_the_review_of_the_connector_nothing_is_edited_
     shipped, d = connectors.SHIPPED_DIR / "collabora", tmp_path / "connectors" / "collabora"
     shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
     defs.edit(d / "connector", lambda m: m["connector"].update(version="0"))
-    (d / "pack.py").write_text((d / "pack.py").read_text() + "\nfrom nova import filecomments  # noqa: E402, F401\n")
-    monkeypatch.setattr(nova, "filecomments", ModuleType("nova.filecomments"), raising=False)   # what the core had then
+    (d / "pack.py").write_text((d / "pack.py").read_text() + "\nfrom nova import not_there_yet  # noqa: E402, F401\n")
+    monkeypatch.setattr(nova, "not_there_yet", ModuleType("nova.not_there_yet"), raising=False)   # what the core had then
     monkeypatch.setattr(connectors, "SHIPPED_DIR", d.parent)
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
@@ -215,11 +215,11 @@ def test_between_novas_update_and_the_review_of_the_connector_nothing_is_edited_
 
     shutil.rmtree(d)                                               # Nova is updated: the newer files are on disk, and it starts
     shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
-    monkeypatch.delattr(nova, "filecomments")
+    monkeypatch.delattr(nova, "not_there_yet")
     h = Hub(tmp_path / "after")
     hooks.open_editor(h)
     app = App(h, dev=True)
-    assert "kept in the database does not load (cannot import name 'filecomments' from 'nova'" in h.module_problems["collabora"]
+    assert "kept in the database does not load (cannot import name 'not_there_yet' from 'nova'" in h.module_problems["collabora"]
     assert h.editor is None and h.module_other_version("collabora")["waits"]
     page = _page(app, f"/records/{ref}")[2].decode()
     assert "<b>Visitors.odt</b>" in page and "download>Download</a>" in page

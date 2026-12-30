@@ -392,22 +392,25 @@ def test_where_nothing_edits_files_no_blank_is_offered_nor_its_setting_shown(bar
 
 
 # ------------------------------------------------------------------------------------------- one entry alone
-def test_a_second_part_that_edits_files_is_refused_and_changes_nothing(quay):
+def test_a_second_part_that_edits_files_stands_beside_the_first_which_stays_the_one_used(quay):
     desk = next(m for m in quay.pack.modules if m.id == "desk")
-    before = {k: dict(getattr(quay.pack, k)) for k in packmod.CODE_TABLES}
     other = copy.copy(desk)
     other.id, other.editing = "desk2", {"desk2.files": desk.editing["desk.files"]}
-    with pytest.raises(ValueError, match="module desk2: EDITING desk2.files: office files are already edited by desk.files, and one part"):
-        packmod.add_module(quay.pack, other)
-    assert {k: dict(getattr(quay.pack, k)) for k in packmod.CODE_TABLES} == before
+    for table in packmod.CODE_TABLES:
+        if table != "editing":
+            setattr(other, table, {})
+    other.roles = []
+    packmod.add_module(quay.pack, other)
+    assert [k for k, _ in hooks.editors(quay.pack)] == ["desk.files", "desk2.files"]
 
 
-def test_the_core_has_no_entry_of_its_own_and_document_controls_is_one_like_any_other(quay):
+def test_the_core_has_no_editor_of_its_own_and_the_connector_is_one_like_any_other():
     assert hooks.editing(None) == {} and hooks.routes(None) == {} and hooks.viewers(None) == {}
     dms = packmod.load_module(str(MODULES / "dms"))
-    assert list(dms.editing) == ["dms.office"] and set(dms.editing["dms.office"]) == {*hooks._EDITING_FNS, "blanks", "without", "events"}
-    with pytest.raises(ValueError, match="module dms: EDITING dms.office: office files are already edited by desk.files, and one"):
-        hooks.check_clash(quay.pack, dms, "module dms")
+    assert not getattr(dms, "editing", None) and not getattr(dms, "routes", None)
+    office = packmod.load_module(str(MODULES.parent / "connectors" / "collabora"))
+    assert list(office.editing) == ["collabora.office"]
+    assert set(office.editing["collabora.office"]) == {*hooks._EDITING_FNS, *hooks._EDITING_MAY, "blanks", "without", "events"}
 
 
 @pytest.mark.parametrize("old, new, words", [

@@ -2,6 +2,7 @@
   "version": "60",
   "base": "base",
   "requires": ["dms>=100", "sbir>=16"],
+  "connectors": ["collabora"],
   "hand_over": [
     {
       "to": "dms",

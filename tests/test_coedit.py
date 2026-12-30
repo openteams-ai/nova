@@ -1,4 +1,4 @@
-"""An agent edits a document live in Collabora, as tracked changes (``modules/dms/lib/coedit.py``, issue #193 phase P1).
+"""An agent edits a document live in Collabora, as tracked changes (``connectors/collabora/lib/coedit.py``, issue #193 phase P1).
 
 These run against the test Collabora (``scripts/test-collabora.sh``, CODE on 127.0.0.1:19981) and real Mongo: the hub's own
 WOPI endpoint is served over HTTP on a port the container can reach (``coedit_host.py``), the agent joins over Collabora's

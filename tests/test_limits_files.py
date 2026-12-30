@@ -58,8 +58,8 @@ FILES = {  # every GET route with a file's hash in it, as it is asked for a reco
 OFFICE = ["/records/{ref}/office/file/{blob}", "/records/{ref}/office/file/{blob}?view=1", "/records/{ref}/office/file/{blob}?embed=1",
           "/records/{ref}/office/file/{blob}?view=1&revision=1", "/records/{ref}/office/file/{blob}/saves"]
 MODULES = {  # every address a module answers, and what stands for it here
-    "dms.office": "OFFICE, below", "dms.script": "a script, the same for everybody", "dms.cool": "Collabora's own pages, passed on",
-    "dms.wopi": "asked with a token that Nova gave (tests/test_limits_work.py)"}
+    "collabora.office": "OFFICE, below", "collabora.script": "a script, the same for everybody",
+    "collabora.cool": "Collabora's own pages, passed on", "collabora.wopi": "asked with a token that Nova gave (tests/test_limits_work.py)"}
 
 
 def test_a_file_under_a_limit_is_a_hash_of_nothing_at_every_address(yard, mock_cool):  # noqa: F811

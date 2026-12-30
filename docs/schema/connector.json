@@ -7,6 +7,7 @@
     "connector": {
       "type": "object",
       "properties": {
+        "editor": {},
         "id": {},
         "name": {},
         "needs": {},

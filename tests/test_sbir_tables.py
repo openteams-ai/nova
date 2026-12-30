@@ -25,6 +25,7 @@ DMS = {}   # the dms module's lib, set by the ``lib`` fixture: what the stand-in
 @pytest.fixture(scope="module")
 def lib():
     DMS["lib"] = packmod._load_module(ROOT / "modules" / "dms", "dms").lib
+    DMS["editor"] = packmod.load_module(str(ROOT / "connectors" / "collabora"))   # what edits the files, asked through the core
     return DMS["lib"]
 
 
@@ -50,7 +51,8 @@ class Stub:
         self.files, self.writes = {}, []
         self.rec = {"resourceType": "Plan", "id": "p1", "title": "A plan", "items": rows,
                     "file": self._keep(data, name) if data is not None else None}
-        self.pack = types.SimpleNamespace(modules=[types.SimpleNamespace(id="dms", module=types.SimpleNamespace(lib=DMS["lib"]))])
+        self.pack = types.SimpleNamespace(modules=[types.SimpleNamespace(id="dms", module=types.SimpleNamespace(lib=DMS["lib"]))],
+                                          editing=DMS["editor"].editing)
         self.records = types.SimpleNamespace(read=lambda t, i: self.rec if (t, i) == ("Plan", "p1") else None)
         self.db = types.SimpleNamespace(get_file=lambda b: (self.files[b], {}) if b in self.files else None,
                                         __getitem__=None)
@@ -401,7 +403,7 @@ def test_what_people_are_writing_is_saved_as_the_last_of_them_before_the_workflo
                 raise HubError("cannot be saved here")
             saved.append((member["id"], sess["working"], reason))
 
-    monkeypatch.setattr(DMS["lib"].wopi, "Wopi", Editor)
+    monkeypatch.setattr(DMS["editor"].module.lib.wopi, "Wopi", Editor)
     h = Stub(template(), [])
     sessions = [{"working": "w1", "editors": ["ana", "bo"]}, {"working": "w2", "joined": ["cy"]},   # cy is switched off
                 {"working": "w3", "editors": ["ana"]}, {"working": "w4"}, {"working": "w5", "joined": ["dee"]}]

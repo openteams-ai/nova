@@ -11,15 +11,45 @@
     "requires_core": "1.288",
     "needs": [],
     "editor": {
-      "extensions": ["docx", "dotx", "xlsx", "xltx", "pptx", "potx", "odt", "ott", "ods", "ots", "odp", "otp"],
+      "extensions": [
+        "docx",
+        "dotx",
+        "xlsx",
+        "xltx",
+        "pptx",
+        "potx",
+        "odt",
+        "ott",
+        "ods",
+        "ots",
+        "odp",
+        "otp"
+      ],
       "in_use_env": "NOVA_COLLABORA_URL"
     },
-    "reaches": [{"setting": "server"}, {"setting": "discovery"}],
+    "reaches": [
+      {
+        "setting": "server"
+      },
+      {
+        "setting": "discovery"
+      }
+    ],
     "settings": [
-      {"name": "server", "type": "url", "label": "Server address", "env": "NOVA_COLLABORA_URL",
-       "help": "Collabora as the browser reaches it."},
-      {"name": "discovery", "type": "url", "label": "Address Nova asks at", "env": "NOVA_COLLABORA_DISCOVERY_URL",
-       "help": "Only where Nova reaches Collabora by another address than the browser does."}
+      {
+        "name": "server",
+        "type": "url",
+        "label": "Server address",
+        "env": "NOVA_COLLABORA_URL",
+        "help": "Collabora as the browser reaches it."
+      },
+      {
+        "name": "discovery",
+        "type": "url",
+        "label": "Address Nova asks at",
+        "env": "NOVA_COLLABORA_DISCOVERY_URL",
+        "help": "Only where Nova reaches Collabora by another address than the browser does."
+      }
     ]
   }
 }

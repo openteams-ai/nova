@@ -1,6 +1,6 @@
 """PowerPoint templates in document control (dms 70): the ``fill_`` text shapes of a presentation are read, checked on upload
 and filled with the standard library alone (``modules/dms/lib/pptx_fill.py``, ``template_check.py``). The presentations here
-are built in the tests from the blank ``modules/dms/lib/pptx_blank.py`` makes, with named shapes added and invented words.
+are built in the tests from the blank ``connectors/collabora/lib/pptx_blank.py`` makes, with named shapes added and invented words.
 One test asks a real Collabora (NOVA_TEST_COLLABORA_URL) and is skipped without one."""
 import io
 import os

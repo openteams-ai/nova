@@ -21,8 +21,10 @@ def _kept(lib):
     return lib
 
 
-lib = _kept(packmod.load_module(str(connectors.SHIPPED_DIR / "collabora")).module.lib)
-docfill = packmod.load_module("dms").module.lib.docfill
+_editor = _kept(packmod.load_module(str(connectors.SHIPPED_DIR / "collabora")).module.lib)
+_documents = packmod.load_module("dms").module.lib
+lib = SimpleNamespace(**{**vars(_documents), **vars(_editor), "filecomments": filecomments})   # document control's code and the connector's, as one to call
+docfill = _documents.docfill
 wopi, coedit, coolws, collabora = lib.wopi, lib.coedit, lib.coolws, lib.collabora
 doorkeeper, coolpass, office_pages, pptx_blank = lib.doorkeeper, lib.coolpass, lib.office_pages, lib.pptx_blank
 Wopi, OfficePages = wopi.Wopi, office_pages.OfficePages

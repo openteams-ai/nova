@@ -83,7 +83,7 @@ class InstalledPages:
         adds += [f"<li>a panel on the pages of <b>{e(t)}</b></li>" for t in (panels or {}).values()]
         adds += [f"<li>the record type <b>{e(t)}</b></li>" for t in look.type_sources]
         adds += [f"<li>the view <b>{e(v)}</b></li>" for v in look.view_sources]
-        if editor := look.organization.get("editor"):
+        if editor := getattr(look, "organization", {}).get("editor"):
             adds.append(f"<li>editing of {e(', '.join('.' + x for x in editor['extensions']))} files in the browser</li>")
         if adds:
             out.append(f'<div class="section" id="adds"><h2>What it adds</h2><ul>{"".join(adds)}</ul></div>')

@@ -1,5 +1,5 @@
 """Comments a fill leaves in a file (dms 74, core 1.80): new comments at a Word file's fields and notes on a workbook's cells,
-by a member, written by Nova into the closed file (``modules/dms/lib/filecomments.py``, ``package_fields.fill_document`` with ``notes``).
+by a member, written by Nova into the closed file (``nova/filecomments.py``, ``package_fields.fill_document`` with ``notes``).
 Also that writing a field keeps the comments at it, and that the fill-in form says how long a field's words are against its
 limit. The files are built here from nothing, with invented words; one test asks a real Collabora
 (``NOVA_TEST_COLLABORA_URL``) and is skipped without one."""

@@ -1284,7 +1284,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         package waits for."""
         disk = {d.name for d in packmod.MODULES_DIR.iterdir() if definitions.has_unit_file(d, "module")} \
             if packmod.MODULES_DIR.is_dir() else set()
-        return sorted(disk | set(connectors.shipped()) | set(packmod.base_requires()) | set(self.installed_modules()) | set(self.packages_waiting()))
+        return sorted(disk | set(packmod.base_requires()) | set(self.installed_modules()) | set(self.packages_waiting()))
 
     def module_as_in_force(self, mid: str) -> packmod.Pack | None:
         """An installed module as it is in force, read in full (nothing the organization leaves out is left out) and not run:

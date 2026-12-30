@@ -12,6 +12,7 @@ import pytest
 import defs
 from conftest import M, make_doc, workshop_overlay
 from dmslib import collabora as cool, of
+from notes import everyone_writes
 from nova import connectors, hooks
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
@@ -34,11 +35,19 @@ def server(mock_cool, monkeypatch):
 def _install(hub, name):
     hub.approve_module_code(M(hub, "amara"), name)
     hub.install_module(M(hub, "rana"), name)
+    if name == "dms":
+        everyone_writes(hub)
 
 
 def _remove(hub, name):
     hub.uninstall_module(M(hub, "rana"), name, "done with it")
     hub.approve_module_removal(M(hub, "amara"), name)
+
+
+def _typed(hub) -> str:
+    """Bytes kept beside the records, as a save in the editor keeps them: the digest that names them."""
+    return hub.add_file(M(hub, "rana"), "Document", _words_file("typed before"), "Typed.odt",
+                        "application/vnd.oasis.opendocument.text")["blob"]
 
 
 def _document(hub, title="Visitors"):
@@ -85,7 +94,7 @@ def test_removing_it_with_a_file_open_saves_what_was_typed_and_ends_the_session(
     hooks.open_editor(hub)
     ref, blob = _document(hub)
     fid, _ = _open(hub.editor, hub, ref, blob, "rana")
-    typed = hub.db.put_file(_words_file("typed before"), "application/vnd.oasis.opendocument.text")
+    typed = _typed(hub)
     hub.db[of(hub).wopi.DRAFTS].update({"_id": fid}, {"$set": {"working": typed, "editors": [M(hub, "rana")["id"]]}})
     drafts = hub.db[of(hub).wopi.DRAFTS]
 
@@ -125,7 +134,8 @@ def _binder(mods: Path) -> None:
     d = mods / "binder"
     (d / "types").mkdir(parents=True)
     (d / "module.json").write_text(json.dumps({
-        "module": {"requires_core": "1.288", "id": "binder", "name": "Binder", "version": "1", "summary": "Binders."},
+        "module": {"requires_core": "1.288", "id": "binder", "name": "Binder", "version": "1", "summary": "Binders.",
+                   "starts_with": {"schemes": {"binder-data": {a: ["everyone"] for a in ("view", "create", "edit")}}}},
         "schemes": [{"id": "binder-data", "name": "Binder records", "record_types": ["Binder"]}]}))
     (d / "types" / "Binder.json").write_text(json.dumps({
         "id": "Binder", "key": "BND", "label": "Binder", "plural": "Binders", "scheme": "binder-data", "title": "{name}",
@@ -210,7 +220,10 @@ def _document_control_before(d: Path) -> None:
     editor.write_text(text.replace('SELFCHECKS = {"collabora"', 'SELFCHECKS = {"collabora-before"'))
     with (d / "pack.py").open("a") as out:
         out.write("\nROUTES, VIEWERS, EDITING = lib.editor.ROUTES, lib.editor.VIEWERS, lib.editor.EDITING\n")
-    defs.edit(d / "module", lambda m: (m["module"].update(version="118"), m["module"].pop("editor_for")))
+    def older(m):
+        m["module"].update(version="118")
+        del m["module"]["editor_for"]
+    defs.edit(d / "module", older)
 
 
 @pytest.fixture
@@ -232,7 +245,7 @@ def before(tmp_path, monkeypatch, own_modules):
         fid = typed = None
         if url:
             fid, _ = _open(hub.editor, hub, ref, blob, "rana")
-            typed = hub.db.put_file(_words_file("typed before"), "application/vnd.oasis.opendocument.text")
+            typed = _typed(hub)
             hub.db["office_drafts"].update({"_id": fid}, {"$set": {"working": typed, "editors": [M(hub, "rana")["id"]]}})
         shutil.rmtree(own_modules / "dms")
         shutil.copytree(SHIPPED / "dms", own_modules / "dms", ignore=shutil.ignore_patterns("__pycache__"))
@@ -264,7 +277,7 @@ def test_the_upgrade_installs_the_connector_with_one_approval_and_saves_what_was
     with pytest.raises((Invalid, Denied)):   # nothing of it is left to put into force
         h.approve_module_code(M(h, "amara"), "dms") and None or h.install_module(M(h, "rana"), "collabora")
     assert h.installed_modules() == installed
-    assert h.track.count({"action": "module.installed", "subject": "module:collabora"}) == 1
+    assert [e["action"] for e in h.track.list(subject="module:collabora")].count("module.installed") == 1
 
 
 def test_an_organization_with_no_collabora_set_gets_no_connector_and_is_not_told_of_one(before):

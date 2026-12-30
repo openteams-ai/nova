@@ -159,6 +159,8 @@ def open_editor(hub) -> None:
 
 def _prefer(hub) -> None:
     """The organization as it runs is told which editor it chose and in which order its parts were installed, read when asked."""
+    if hub.pack is None:   # (none installed yet)
+        return
     hub.pack.editor_prefs = lambda: (str(hub.organization.get("file_editor") or ""), hub.installed_modules())
 
 
@@ -202,6 +204,14 @@ def save_open(hub, ref: str | None = None) -> None:
     copy holds. Never fails."""
     for _, spec in editors(hub.pack):
         ask(spec, "save", None, hub, ref)
+
+
+def working_copy(hub, ref: str, field: str, blob: str) -> bytes | None:
+    """What an open copy of this file holds that is not a version yet, for a read that writes nothing: None where no editor holds any."""
+    for _, spec in editors(hub.pack):
+        if (got := ask(spec, "working", None, hub, ref, field, blob)) is not None:
+            return got
+    return None
 
 
 def let_go(hub, member: dict, part: str) -> None:
@@ -434,7 +444,7 @@ _EDITING_FNS = {"host": "fn(hub) giving what edits files here, or None", "refusa
                 "new_html": "fn(app, type, record, fields) giving html"}
 
 
-_EDITING_MAY = {"save": "fn(hub, ref)", "let_go": "fn(hub, member)", "found": "fn(hub) giving (found, words)"}
+_EDITING_MAY = {"working": "fn(hub, ref, field, blob) giving bytes or None", "save": "fn(hub, ref)", "let_go": "fn(hub, member)", "found": "fn(hub) giving (found, words)"}
 
 
 def read_editing(table, module: str | None, where: str) -> dict:
