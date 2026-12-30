@@ -34,8 +34,8 @@ EDITOR_JS = r"""(() => {
   const form = document.getElementById('office-form'), frame = document.getElementById('office-frame');
   const origin = document.body.dataset.origin, back = document.body.dataset.back;
   const users = document.getElementById('office-users');  // none in a page that frames only the document
-  const views = new Map();
-  let loaded = false;
+  const views = new Map(), reads = v => [true, 'true', '1', 1].includes(v.ReadOnly);
+  let loaded = false, may = document.body.dataset.may;   // what whoever has this page open may do in the document: "edit", "read", "" (nothing more)
   const tell = m => { if (window.parent !== window) window.parent.postMessage(m, location.origin); };
   const post = (id, values) => frame.contentWindow.postMessage(JSON.stringify(
     {MessageId: id, SendTime: Date.now(), Values: values || {}}), origin);
@@ -76,23 +76,123 @@ EDITOR_JS = r"""(() => {
           refused.hidden = !!s.ok;
         }
       } catch (_) { /* the next ask */ }
-      setTimeout(ask, 3000);
+      if (may === 'edit') setTimeout(ask, 3000);
     };
     ask();
   };
   if (refused && document.body.dataset.comments) watchRefusals();
+  const note = words => {
+    let say = document.getElementById('office-over');
+    if (!say) {
+      say = document.createElement('div');
+      say.id = 'office-over'; say.className = 'office-note'; say.setAttribute('role', 'alert');
+      document.querySelector('.office-main').before(say);
+    }
+    say.textContent = words;
+    return say;
+  };
+  // What is typed here since the file was last saved, to be given back to whoever typed it when nothing more of theirs is saved. It is
+  // kept in this page alone and sent nowhere. The page sees it only where Collabora is on Nova's own address (the pod): what happens in a
+  // frame of another address is not shown to it.
+  let typed = [], changed = 0;   // [{at, text}]; when the document was last seen to hold changes, anybody's
+  const type = text => { if (text) typed.push({at: Date.now(), text}); };
+  const apart = () => { if (typed.length && !typed[typed.length - 1].text.endsWith('\n')) type('\n'); };   // (written somewhere else)
+  const heard = {
+    beforeinput: ev => { if (/^insert(Replacement)?Text$/.test(ev.inputType)) type(ev.data); },
+    compositionend: ev => type(ev.data),
+    paste: ev => type(ev.clipboardData && ev.clipboardData.getData('text/plain')),
+    mousedown: apart,
+    keydown: ev => {
+      if (ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key === 'Enter' || ev.key === 'Tab') type(ev.key === 'Tab' ? '\t' : '\n');
+      else if (/^(Arrow|Page|Home|End)/.test(ev.key)) apart();
+      else if (ev.key === 'Backspace' && typed.length) {
+        const last = typed.pop(), text = [...last.text].slice(0, -1).join('');
+        if (text) typed.push({at: last.at, text});
+      }
+    },
+  };
+  const hear = ev => { if (may === 'edit' && !(ev.target && ev.target.type === 'password')) heard[ev.type](ev); };
+  frame.addEventListener('load', () => {
+    try { Object.keys(heard).forEach(name => frame.contentWindow.addEventListener(name, hear, true)); } catch (_) { /* another address */ }
+  });
+  const giveBack = say => {
+    const text = typed.map(x => x.text).join('').trim();
+    const others = [...views.values()].some(v => v.UserId !== document.body.dataset.me && !reads(v));
+    if (text) {
+      const a = document.createElement('a');
+      a.id = 'office-typed'; a.download = 'What you typed.txt'; a.textContent = 'Download what you typed and had not saved';
+      a.href = URL.createObjectURL(new Blob([text + '\n'], {type: 'text/plain;charset=utf-8'}));
+      say.append(' ', a);
+    } else if (changed) {
+      say.append(others ? ' What was typed since it was last saved is still in it, with the others who have it open.'
+        : ' What was typed since it was last saved was not kept.');
+    }
+    typed = []; changed = 0;
+  };
+  const state = words => document.querySelectorAll('.office-bar > .lozenge').forEach(x => { x.textContent = words; });
+  // their editor closes: its frame goes, and with it their place in the document
+  const stop = words => {
+    may = ''; loaded = false;
+    giveBack(note(words));
+    state('Closed');
+    frame.remove(); views.clear(); draw();
+  };
+  // they may read it and no longer change it: it is opened again in the same frame, to read
+  const readOn = async () => {
+    may = 'read'; loaded = false;
+    giveBack(note('You can read this document, and not change it any more. Nothing more you change in it is saved.'));
+    document.querySelectorAll('[data-office-comments-hint], [data-office-unread-hint], #office-refused').forEach(x => x.remove());
+    let next = null;
+    try {
+      const res = await fetch(location.pathname + '?view=1' + (document.body.classList.contains('embed') ? '&embed=1' : ''),
+                              {credentials: 'same-origin'});
+      if (res.ok) next = new DOMParser().parseFromString(await res.text(), 'text/html').getElementById('office-form');
+    } catch (_) { /* said below */ }
+    if (!next) return stop('You can\u2019t change this document any more, and nothing more is saved from this page. Open it again to read it.');
+    for (const x of ['access_token', 'access_token_ttl']) form.elements[x].value = next.elements[x].value;
+    views.clear(); draw(); state('Reading');
+    open(next.getAttribute('action'));
+  };
+  // Whether whoever has this page open may go on: Nova is asked every ten seconds, with the token their editor was opened with, so that
+  // somebody who can't sign in any more is told too (``Wopi.ask``). It answers what they may do now, and how long ago the file was last
+  // saved: what was typed before that is in it (but for the last seconds before, which may not have been). True when it is not as it was.
+  const look = async () => {
+    let got;
+    try {
+      const res = await fetch(pfx.url('/dms/open'), {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'text/plain'},
+                                                     body: form.elements.access_token.value});
+      if (!res.ok) return !may;
+      got = await res.json();
+    } catch (_) { return !may; }
+    if (got.saved !== null) {
+      const at = Date.now() - got.saved * 1000 - 3000;
+      typed = typed.filter(x => x.at > at);
+      if (changed <= at) changed = 0;
+    }
+    if (may && !got.may) {
+      stop('This document is not open to you any more, and nothing more is saved from this page.');
+      document.title = 'Nova';   // (its title goes too, and all else the page says of it)
+      document.querySelectorAll('.office-bar > :not(.lozenge, .btn:first-child)').forEach(x => x.remove());
+    }
+    else if (may === 'edit' && got.may === 'read') await readOn();
+    else return !may;
+    return true;
+  };
+  let standing = null;
+  const stand = () => standing || (standing = look().finally(() => { standing = null; }));   // (asked twice at once, it is answered once)
+  const again = () => setTimeout(async () => { await stand(); if (may) again(); }, 10000);
+  again();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && may) stand(); });   // (a hidden tab's timers are slow)
   // Nova takes no more saves of this page's, whatever the reason: Collabora then asks its page for another token, or says that it can't
   // open the document again, in words that send the person to an administrator. Said here (in a review the words above say it, as long
   // as there is a record to ask about).
   const over = async () => {
-    if (document.getElementById('office-over')) return;
+    if (await stand() || document.getElementById('office-over')) return;
     if (document.body.dataset.comments) {
       try { if ((await fetch(location.pathname.replace(/\/$/, '') + '/saves', {credentials: 'same-origin'})).ok) return; } catch (_) { return; }
     }
-    const say = document.createElement('div');
-    say.id = 'office-over'; say.className = 'office-note'; say.setAttribute('role', 'alert');
-    say.textContent = 'What you change here is not saved any more. Copy what you want to keep, then open the document again.';
-    document.querySelector('.office-main').before(say);
+    note('What you change here is not saved any more. Copy what you want to keep, then open the document again.');
   };
   const draw = () => {
     if (!users) return;
@@ -101,13 +201,13 @@ EDITOR_JS = r"""(() => {
     const who = new Map();
     views.forEach(v => {
       if (v.UserId === 'nova itself') return;   // (Nova, there for a moment to take somebody out: ``doorkeeper.py``)
-      const k = v.UserId || v.UserName, reads = [true, 'true', '1', 1].includes(v.ReadOnly), was = who.get(k);
-      who.set(k, {name: v.UserName, reads: was ? was.reads && reads : reads});
+      const k = v.UserId || v.UserName, was = who.get(k);
+      who.set(k, {name: v.UserName, reads: was ? was.reads && reads(v) : reads(v)});
     });
     users.textContent = who.size ? 'Open now: ' + [...who.values()].map(w => w.name + (w.reads ? ' (reading)' : '')).join(', ') : '';
   };
   window.addEventListener('message', ev => {
-    if (ev.origin !== origin || ev.source !== frame.contentWindow) return;
+    if (!may || ev.origin !== origin || ev.source !== frame.contentWindow) return;
     let msg; try { msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; } catch (_) { return; }
     const v = msg.Values || {};
     if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Frame_Ready') { post('Host_PostmessageReady'); }
@@ -119,7 +219,9 @@ EDITOR_JS = r"""(() => {
     if (msg.MessageId === 'Get_Views_Resp' && Array.isArray(v)) { views.clear(); v.forEach(x => views.set(x.ViewId, x)); draw(); }
     if (msg.MessageId === 'View_Added') { views.set(v.ViewId, v); draw(); }
     if (msg.MessageId === 'View_Removed') { views.delete(v.ViewId); draw(); }
-    if (msg.MessageId === 'UI_Close') location.href = back;
+    if (msg.MessageId === 'Doc_ModifiedStatus' && [true, 'true'].includes(v.Modified)) changed = Date.now();
+    // (Collabora closes a view the same way when Nova takes somebody out of the document: their page stays, to tell them)
+    if (msg.MessageId === 'UI_Close') stand().then(told => { if (!told) location.href = back; });
     if (msg.MessageId === 'App_TokenExpired' || (msg.MessageId === 'Action_Load_Resp' && loaded && v.success === false)) over();
     // Collabora answers an Action_Save only when it was asked with ``Notify: true``: ``{success: true}`` when it saved,
     // ``{success: false, result: 'unmodified'}`` when there was nothing to save (``DontSaveIfUnmodified``: also a good
@@ -157,12 +259,16 @@ EDITOR_JS = r"""(() => {
   }
   // Collabora opens in Nova's theme. A chosen theme is already in the form's address (the server put it there); with
   // none chosen Nova follows the system, so the frame is told what the system says now.
-  if (!/[?&]ui_defaults=/.test(form.action)) {
-    const dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    form.action += (dark ? '&darkTheme=true' : '') + '&ui_defaults=' + encodeURIComponent(
-      'UITheme=' + (dark ? 'dark' : 'light') + ';SavedUIState=false');
-  }
-  form.submit();
+  const open = action => {
+    form.action = action;
+    if (!/[?&]ui_defaults=/.test(form.action)) {
+      const dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      form.action += (dark ? '&darkTheme=true' : '') + '&ui_defaults=' + encodeURIComponent(
+        'UITheme=' + (dark ? 'dark' : 'light') + ';SavedUIState=false');
+    }
+    form.submit();
+  };
+  open(form.getAttribute('action'));
 })();
 """
 
@@ -455,7 +561,7 @@ class OfficePages:
                 '<span class="office-note" id="office-refused" role="alert" hidden></span>') if commenting else ""
         if write and not lib.filecomments.reads(ext):   # (.ppt, .doc, .xls and every other kind it does not read)
             said += f'<span class="muted" data-office-unread-hint>{e(UNREAD_HINT)}</span>'
-        mark = ' data-comments="1"' if commenting else ""
+        mark = f' data-may="{"edit" if write else "read"}" data-me="{e(me["id"])}"' + (' data-comments="1"' if commenting else "")
         if embed:
             page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'
                     f'<meta name="viewport" content="width=device-width, initial-scale=1">'
