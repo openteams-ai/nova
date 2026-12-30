@@ -128,10 +128,10 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.271",
+    "requires_core": "1.272",
     "id": "dms",
     "name": "Document control",
-    "version": "114",
+    "version": "115",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -234,6 +234,7 @@
       }
     },
     "changes": [
+      "115: its notices (overdue training, a form that could not be filled in) say what they are about in words for whoever reads them, as they read them (#760). No stored data changes. Needs core 1.272.",
       "114: its two skills are Markdown files (#770), with the words they had: an agent is told what it was told before, and the upgrade counts neither as changed. No stored data changes. Needs core 1.271.",
       "113: an organization that installs document control without groups or lists of its own for it gets two groups, Document author and Document controller, and who may do what with documents (#753), shown before the install. One that has its own keeps them. No stored data changes. Needs core 1.243.",
       "112: a document of a package that fewer people may see than the package, by a limit on it (#682), is left out of what is there for everybody who opens the package: the agents that fill, check and score a package are not given it, and the package's scores, suggestions, comments, counts and history say nothing of it. The people on its limit fill it in. The package still waits for it: it is not sent on while such a document has a field to fill, a change of an agent open or something over a limit, and whoever may not open it is told that only when nothing else holds the package, with no name and no number. No stored data changes. Needs core 1.234.",

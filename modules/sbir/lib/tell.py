@@ -1,10 +1,12 @@
 """Telling people about an SBIR submission: the SBIR lead, and with ``managers`` the managers too, when it is withdrawn or when the agency answers.
 
 Notices go to people only (``alert`` and the board never reach an agent). Each says the submission's key and title and, for a
-withdrawal, the reason the person typed (else the one written on the submission, ``withdrawn_reason``), or the agency's answer;
-nothing else of the record, because a notice's title may be shown where the record is not."""
+withdrawal, the reason the person typed (else the one written on the submission, ``withdrawn_reason``), or the agency's answer, to
+who may open it as they read it (``nova/notices.py``)."""
 
-MAX_TEXT = 200   # a notice's title
+from nova import notices
+
+MAX_TEXT = 160   # of a notice's title: the reason, or the agency's answer
 
 
 def _cap(text: str) -> str:
@@ -34,13 +36,6 @@ def manager_ids(hub) -> list[str]:
     return [m["id"] for m in hub.active_holders("sbir-manager", persons_only=True)]
 
 
-def _name(hub, ref: str) -> str:
-    rec = hub.records.read(*ref.split("/", 1)) or {}
-    key = hub.key_of(ref) or ""
-    title = " ".join(str(rec.get("title") or "").split())
-    return " ".join(x for x in (key, f"“{title}”" if title else "") if x) or "A submission"
-
-
 def act_tell(engine, run, step, params, actor):
     """``sbir.tell``: tells the SBIR lead, by a notice, that a submission was withdrawn and why, or what the agency answered; with
     ``managers`` it tells each active manager as well (every withdrawal and the agency's answer do). ``reason`` is the person's own words (the submission's ``withdrawn_reason`` when it is
@@ -48,25 +43,22 @@ def act_tell(engine, run, step, params, actor):
     hub = engine.hub
     from nova import schema
     ref = schema.ref_text(params.get("ref")) or str(run["record"])
-    what = _name(hub, ref)
     answer = " ".join(str(params.get("answer") or "").split())
     reason = " ".join(str(params.get("reason") or "").split())
     if not reason and not answer:
         rec = hub.records.read(*ref.split("/", 1)) or {}
         reason = " ".join(str(rec.get("withdrawn_reason") or "").split())
-    if answer:
-        text = f"{what}: {answer}"
-    else:
-        text = f"{what} was withdrawn" + (f": {reason}" if reason else "")
+    said = _cap(f": {answer}" if answer else f" was withdrawn: {reason}" if reason else " was withdrawn")
+    text = notices.when([notices.key(ref), " “", notices.named(ref), "”", said], f"Something about {notices.RECORD}", opens=[ref])
     who = lead_ids(hub)
     if params.get("managers"):
         who += [m for m in manager_ids(hub) if m not in who]
     who = [m for m in who if engine.may_be_given(hub.member(m), ref)]   # who may not open it is told nothing of it
     told = []
     for mid in who:
-        if engine.alert(run, step, _cap(text), assignee=mid):   # never ``about``: the record is final, which would close it
+        if engine.alert(run, step, text, assignee=mid):   # never ``about``: the record is final, which would close it
             told.append(hub.member(mid)["name"])
     if not who:   # nobody holds the lead's role on duty: the organization's escalation role, as for any late work
-        engine.alert(run, step, _cap(text), role="sbir-lead")
+        engine.alert(run, step, text, role="sbir-lead")
     names = told[0] if len(told) == 1 else ", ".join(told[:-1]) + " and " + told[-1] if told else ""
     return {"told": told, "summary": f"Sent a notice to {names}." if told else "No notice sent to a person: nobody on duty holds the SBIR lead's role."}

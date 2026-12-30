@@ -11,10 +11,10 @@
     "5: a task is the first kind a space's List and Board offer to add by its title (also.adds of Space)."
   ],
   "module": {
-    "requires_core": "1.243",
+    "requires_core": "1.272",
     "id": "tasks",
     "name": "Tasks",
-    "version": "6",
+    "version": "7",
     "starts_with": {
       "schemes": {
         "tasks": {

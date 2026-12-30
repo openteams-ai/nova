@@ -17,7 +17,7 @@ import time
 import zipfile
 from html import unescape
 
-from nova import filetext, keylinks, schema
+from nova import filetext, keylinks, notices, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -1094,7 +1094,8 @@ def act_fill_document(engine, run, step, params, actor):
             titles = {f["key"]: f["title"] for f in pf.file_fields(data, kind) or []}
             clashed = (f"Not written, because the file was changed after the form was opened: "
                        f"{', '.join(titles.get(t, t) for t in clashes)}.")
-            engine.alert(run, step, f"{hub.short_title(doc)}: {clashed} Open Fill in its fields again to see what each holds now.",
+            words = f"{clashed} Open Fill in its fields again to see what each holds now."
+            engine.alert(run, step, [notices.named(ref), ": ", notices.when(words, "not all that was given was written into it.", opens=[ref])],
                          assignee=str(answer.get("by") or run.get("started_by") or "") or None, about=ref)
         if not values and not figures:
             left = [f["key"] for f in pf.file_fields(data, kind) or [] if f["state"] != "filled"]

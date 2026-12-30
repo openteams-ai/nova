@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from nova import notices
+
 
 def act_tell_overdue(engine, run, step, params, actor):
     """tasks.tell-overdue: the run's task was due before today and is not over: whoever has it is told, with its number and the date and
@@ -17,7 +19,7 @@ def act_tell_overdue(engine, run, step, params, actor):
         return {"told": False, "summary": "Nothing to say: it is finished, has no due date, or they were told."}
     who = (rec.get("meta") or {}).get("assignee")
     opens = bool(who and hub.db.members.get(who)) and hub.following.may_read(hub.member(who), ref)
-    engine.alert(run, step, f"{hub.key_of(ref) or 'A task'} was due on {due}", assignee=who if opens else None, about=ref, priority="urgent")
+    engine.alert(run, step, [notices.key(ref), f" was due on {due}"], assignee=who if opens else None, about=ref, priority="urgent")
     hub.update_record(actor, ref, {"overdue_told": due}, run_id=run["id"], tell=False)
     return {"told": True, "summary": f"It was due on {due}: whoever has it was told."}
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from nova import schema
+from nova import notices, schema
 from nova import ids as newid
 from nova.store import utcnow
 
@@ -899,12 +899,13 @@ def act_training_overdue(engine, run, step, params, actor):
     what = f"{rec.get('document_title') or doc_ref}, revision {_revision(rec)}"
     who = rec.get("trainee_name") or rec.get("trainee")
     trainee = str(rec.get("trainee") or "")
-    engine.alert(run, step, f"Training overdue: {who} has not read {what} (due {rec['due_on']})",
+    named = [notices.named(doc_ref) if doc else str(rec.get("document_title") or doc_ref), f", revision {_revision(rec)}"]
+    engine.alert(run, step, ["Training overdue: ", notices.who({"id": trainee, "name": who}), " has not read ", *named, f" (due {rec['due_on']})"],
                  assignee=str(doc.get("keeper") or "") or None, role="document-controller", besides=trainee or None,
                  about=ref)
     m = hub.db.members.get(trainee) if trainee else None
     if m and m.get("kind") == "person" and m.get("status") == "active" and engine.may_be_given(m, ref):  # still theirs to read, and open to them: reminded
-        engine.alert(run, step, f"Overdue: read {what} and sign that you understood it (it was due {rec['due_on']})",
+        engine.alert(run, step, ["Overdue: read ", *named, f" and sign that you understood it (it was due {rec['due_on']})"],
                      assignee=trainee, about=ref)
     return {"overdue": True, "summary": f"{who} has not read {what}: overdue, and the document's owner was told."}
 
