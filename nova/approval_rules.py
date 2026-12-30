@@ -17,7 +17,7 @@ def listed(flow) -> list[tuple[str, str, str]]:
         ("A change of a definition", "Approved and signed by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == IN_FORCE]), flow.title),
         ("Taking a definition out of use", "Approved by a policy owner" + _who([rule(m) for m in flow.moves if m["to"] == RETIRED]), flow.title),
         ("Adding an agent or a service", "Its sponsor is a person in Agent sponsors, who may be the one who adds it.", NOVA),
-        ("What an agent may do", two + " it." + alone, NOVA),
+        ("What an agent may do", two + "." + alone, NOVA),
         ("Giving someone a group that approves or manages", two + ", and who it isn't for." + alone, NOVA),
         ("Switching someone off", two + ", and who it isn't about." + alone, NOVA),
         ("Connecting to an outside service", two + "." + alone, NOVA),
