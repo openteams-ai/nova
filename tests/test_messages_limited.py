@@ -260,8 +260,13 @@ def test_no_service_and_nobody_who_does_not_read_its_words_decides(desk):
             with pytest.raises(Denied, match="reads what it says"):
                 call(h.member(who), n)
     lift(h, desk.lesson)
-    with pytest.raises(Denied, match="by a person"):
-        h.outbox_drop(h.member("post"), n)
+    h.add_member(desk.ruth, {"id": "scan", "kind": "service", "name": "Scan", "sponsor": "ruth", "roles": []})   # it reads messages, and carries none
+    h.authz.write([(f"scheme:{c}", "viewer", "member:scan") for c in ("sailors", "sail-requests", h.message_class)])
+    h.db.outbox.set(n, {"classes": [h.message_class]})
+    assert desk.there("scan", n) and h.may_read_message(h.member("scan"), desk.row(n))
+    for call in (h.outbox_send_held, h.outbox_drop):
+        with pytest.raises(Denied, match="by a person"):
+            call(h.member("scan"), n)
     assert desk.row(n)["status"] == "held"
 
 

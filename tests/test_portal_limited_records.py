@@ -388,6 +388,18 @@ def test_a_record_made_under_the_one_a_form_s_work_is_about_starts_with_it_too(s
     assert on(school, make(p.member["id"])) == (["ruth"], []) and on(school, make("gus")) is None
 
 
+def test_a_visit_that_a_form_s_work_books_starts_with_it_too(hub):
+    from nova.engine import act_booking_book
+    p = shop._about(hub)
+    _, ref, _ = shop.signed_in(hub, p)
+    fault = shop._condition(hub, ref, "Rattle")
+    limit(hub, fault, ["jo"])
+    book = lambda who, at: act_booking_book(   # noqa: E731
+        hub.engine, {"id": None, "record": fault, "subject": ref, "started_by": who, "ctx": {}}, None,
+        {"slot": f"2027-03-02T{at}|liam", "subject": ref}, M(hub, "jo"))["reference"]
+    assert on(hub, book(p.member["id"], "09:00")) == (["jo"], []) and on(hub, book("jo", "09:30")) is None
+
+
 # ------------------------------------------------------------------ what came in that nobody may open
 def told(h, who: str) -> list[dict]:
     """The notices somebody has of it."""
