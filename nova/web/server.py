@@ -1366,6 +1366,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def _in_setup(self, path: str) -> bool:
         """Whether a page is of Setup or of what is found in it: a settings page, for how the organization works is not among its work."""
+        if sd := next((s for s in self.subjects if path == f'/{s["path"]}' or path.startswith(f'/{s["path"]}/')), None):
+            path = f'/records/{sd["type"]}'   # (a type with an address of its own is found by that one too)
         m = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", path)
         return bool(m) and (self.hub.ruled_by_setup(f"{m.group(1)}/") or self.hub.found_in_setup(f"{m.group(1)}/"))
 

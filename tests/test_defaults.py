@@ -74,7 +74,7 @@ def test_a_generated_list_is_a_view_of_everybody_s_and_no_line_of_the_left_panel
     assert {i: _get(app, f"/views/{i}")[0] for i in ids} == dict.fromkeys(ids, 200)
     page = _get(app, "/records/Haulout")[1]
     side = page.split('<aside class="side"', 1)[1].split("</aside>", 1)[0]
-    lines = re.findall(r'<a class="ot-name ot-line" href="([^"]+)"', side.split(">Records<", 1)[1])
+    lines = re.findall(r'<a class="ot-name ot-line" href="([^"]+)"', side.split(">Records<", 1)[1].split(">Installed<", 1)[0])
     assert lines == ["/holders", "/records/Haulout", "/vessels"] and marked(page) == ["/records/Haulout"]   # each kind once; a job and a survey are parts, on the page they are part of
     assert "/views/" not in side
 

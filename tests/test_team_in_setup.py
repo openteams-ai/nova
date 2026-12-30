@@ -251,7 +251,8 @@ def test_one_with_a_type_of_its_own_by_that_name_goes_on_with_it(team, own):
     hub._install_put(una, "", None, "type", own, remarks.dumps(theirs), own)
     hub._defs_reset()
     rest = {MEMBER_TYPE: ["Groups"], GROUP_TYPE: ["People", "Agents", "Services"], SETUP_TYPE: []}[own]
-    assert not hub.found_in_setup(f"{own}/x") and [x.words for x in hub.who_works_here(una)] == rest
+    # (a type no space holds: found there with the other records, not with who works here)
+    assert own in hub.types_in_no_space() and not hub.ruled_by_setup(f"{own}/x") and [x.words for x in hub.who_works_here(una)] == rest
     assert page(hub, "una", "/team")[0] == 200 and page(hub, "una", "/team/bo")[0] == 200
     code, text = page(hub, "una", f"/records/{own}")   # (of the organization's own Member that address leads to the team, as before)
     assert code == 303 if own == MEMBER_TYPE else code == 200 and "Club things" in text and "Who works here" not in text

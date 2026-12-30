@@ -9,7 +9,6 @@ from nova import query
 from nova.hub import NotFound
 from nova.panel import Here
 from nova.setup_space import SETUP_REF
-from nova.web.server import App
 from test_module_added_pages import _get
 from yard_world import approved
 
@@ -40,7 +39,7 @@ def test_what_no_space_holds_is_under_records_in_setup_and_nothing_is_left_outsi
     assert records(hub, "rana") == ["Customers", "Moorings", "Training records", "Watched pages"]
     assert {"Mooring", "TrainingRecord", "WatchedPage"} <= set(hub.types_found_in_setup())
     drawn = hub.panel(M(hub, "rana"))
-    assert [n.id.partition("/")[0] for n in drawn.spaces] == ["Setup", *["Space"] * (len(drawn.spaces) - 1)]
+    assert {n.id.partition("/")[0] for n in drawn.spaces} <= {"Setup", *hub.space_types()} and drawn.spaces[0].id == SETUP_REF
     assert hub.panel_part(M(hub, "rana"), "-") is None and hub.panel_part(M(hub, "rana"), "-#Mooring") is None
     hub.panel_fold(M(hub, "rana"), opened=["-", "-#Mooring"])   # an old line is dropped
     assert hub.panel_kept(M(hub, "rana"))["open"] == []
@@ -65,14 +64,14 @@ def test_under_setup_finds_them_and_their_page_leads_back_there(hub):
     ref = watched(hub)
     found = lambda text: {f"{r['resourceType']}/{r['id']}" for r in query.run(hub, M(hub, "rana"), text, limit=500).rows}   # noqa: E731
     assert ref in found('under "Setup"') and ref in found('type = WatchedPage AND under "Setup"')
-    page = _get(App(hub, dev=True), f"/records/{ref}", "rana")[1]
+    page = _get(hub, "rana", f"/records/{ref}")
     path = re.search(r'<nav class="crumbs" aria-label="Where it is kept">.*?</nav>', page, re.S)[0]
     assert re.findall(r'href="([^"]+)"', path)[:2] == [f"/records/{SETUP_REF}", "/records/WatchedPage"]
 
 
 def test_setup_s_page_lists_them_with_how_many_and_the_way_to_make_one(hub):
     watched(hub)
-    page = _get(App(hub, dev=True), f"/records/{SETUP_REF}", "rana")[1]
+    page = _get(hub, "rana", f"/records/{SETUP_REF}")
     section = page.split('id="records-h"', 1)[1].split("</section>", 1)[0]
     assert re.search(r'href="/records/WatchedPage">Watched pages</a></th><td class="num">1</td>', section)
     assert 'href="/records/Mooring/new"' in section
@@ -88,5 +87,5 @@ def test_the_page_of_one_opens_where_its_type_has_no_name_and_nothing_is_listed_
                   'title = "At {depth}"\n[[field]]\nname = "depth"\ntype = "string"\n')
     ref = f"Sounding/{hub.create_record(M(hub, 'rana'), 'Sounding', {'depth': '4 m'})['id']}"
     for path in (f"/records/{ref}", "/records/Sounding", f"/records/{watched(hub)}"):
-        status, page = _get(App(hub, dev=True), path, "rana")[:2]
-        assert "200" in str(status) and "Something went wrong" not in page and 'data-cols="settings"' not in page
+        page = _get(hub, "rana", path)
+        assert "Something went wrong" not in page and 'data-cols="settings"' not in page

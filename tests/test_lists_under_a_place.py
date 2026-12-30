@@ -38,7 +38,7 @@ def test_it_takes_in_what_is_kept_right_there_and_leaves_out_the_place_and_every
     assert set(names(shown(hub, "una", where="record.type == 'Chore' and not record.place under 'BSN-1'"))) == {"Prop the hull"}
     assert set(names(shown(hub, "una", where="record.place == 'BSN-1'"))) == {"Shelf", "Sweep the slip"}   # that very place
     assert set(names(shown(hub, "una", where="record.type == 'Chore' and record.place != 'BSN-1'"))) == {"Paint the bollards", "Prop the hull"}
-    assert set(names(shown(hub, "una", where="record.place == null"))) >= {"Harbour", "Dry dock"}
+    assert set(names(shown(hub, "una", where="record.place == 'Setup/setup'"))) >= {"Harbour", "Dry dock"}   # no space holds them: in Setup
 
 
 def test_a_record_moved_is_under_its_new_place_and_one_deleted_or_in_a_deleted_place_is_under_none(yard):
@@ -104,7 +104,7 @@ def test_a_place_with_more_below_it_than_are_walked_says_so_and_gives_no_number(
 
 @pytest.mark.parametrize("widget, words", [
     ({"type": "Chore", "where": "record.name under 'BSN-1'"}, "under asks where a record is kept: say record.owned_by under"),
-    ({"type": "Basin", "where": "record.name under 'BSN-1'"}, "a Basin is kept in nothing"),
+    ({"type": "Basin", "where": "record.name under 'BSN-1'"}, "Basins are all in Setup"),
     ({"where": "record.type under 'BSN-1'"}, "under asks where a record is kept: say record.place under"),
     ({"where": "record.place under record.key"}, "a place follows it, by its key or its address"),
     ({"where": "record.place under 7"}, "a place follows it"),

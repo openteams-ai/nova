@@ -27,7 +27,7 @@ def lines(hub, me: dict, here: Here | None = None) -> dict[str, str]:
             for _, rows in inside or ():
                 walk(rows, n.id)
     got = hub.panel(me, here)
-    walk([*got.spaces, *([got.elsewhere] if got.elsewhere else [])], "")
+    walk(got.spaces, "")
     return out
 
 
