@@ -7,6 +7,7 @@ import pytest
 from conftest import M, item_for, set_access, tree_org
 from dmstree import doc, pdf, ref
 from nova.hub import Denied, Invalid
+from nova.specification_effects import followers, lost
 from specs import WORKFLOWS, approve, draft, follows, held, space
 from test_check_together import in_force
 from test_module_workflows import open_run
@@ -91,3 +92,25 @@ def test_a_locked_state_is_edited_by_nobody(yard):
         with pytest.raises((Invalid, Denied)):
             hub.update_record(M(hub, who), one, {"title": "Another"})
     assert held(hub, one)["title"] == "Gate rota"
+
+
+def test_a_workflow_specification_offers_it_and_says_what_records_would_no_longer_have(yard):
+    hub, _, _ = yard
+    bare = {**OWN, "id": "yard-list", "title": "Keep a list", "state": [{"id": "open", "label": "Open", "work": [OWN["state"][0]["work"][0]]},
+                                                                      {"id": "shut", "label": "Shut", "terminal": True}],
+            "start": {"to": "open"}, "edge": [{"id": "shut", "from": "open", "to": "shut", "label": "Shut it"}]}
+    in_force(hub, ("workflow", bare))
+    assert hub.other_workflow_problems("Document", "yard-list") == []
+    assert lost(hub, "Document", "dms-document", "yard-list")[:4] == [
+        "Nothing in this workflow is marked in force, so no controlled document is ever in force here.",
+        "Nothing in this workflow is locked, so a controlled document can be edited in every state.",
+        "Nothing in this workflow puts a record aside, so no controlled document is discarded here.",
+        "None of its moves asks for an approval, so no controlled document is approved here."]
+    assert "so no controlled document is ever in force here" not in " ".join(lost(hub, "Document", "dms-document", "yard-flow"))
+    assert "Document" in followers(hub)
+    assert "has states of its own" in " ".join(packaged(hub))
+
+
+def packaged(hub) -> list[str]:
+    in_force(hub, ("workflow", {**OWN, "id": "yard-pack", "record": "DocumentPackage"}))
+    return hub.other_workflow_problems("DocumentPackage", "yard-pack")

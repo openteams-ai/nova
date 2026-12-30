@@ -41,7 +41,45 @@ def followers(hub) -> list[str]:
     """The types a workflow specification may say a workflow for, by label: they have states, and no record that owns one chooses its workflow;
     and there is a workflow about them, or they follow one."""
     kept = [hub.record_type(t) for t in hub.kept_in_spaces()]
-    return [rt.id for rt in kept if rt.lifecycle and not schema.scope_of(rt) and (usual_workflow(rt) or about(hub, rt.id))]
+    return [rt.id for rt in kept if not schema.scope_of(rt) and (rt.lifecycle and (usual_workflow(rt) or about(hub, rt.id))
+            or any((wf.shape or {}).get("states") for wf in about(hub, rt.id)))]
+
+
+def lost(hub, tid: str, was: str | None, now: str | None) -> list[str]:
+    """What records of the type ``tid`` that follow the workflow ``now`` no longer have of what those that follow ``was`` have, each as a
+    sentence. A workflow alone says what is in force, locked, put aside, approved and who edits where (``catalog.takes_states``), so whoever
+    approves the choice of one is told what goes with it."""
+    written = hub._def_get("type", tid)
+    if written is None:
+        return []
+
+    def held(wid):
+        wf = hub._active_workflow(wid) if wid else None
+        rt = hub.type_following(written, wf) if wf is not None else hub.record_type(tid)
+        asks = wf is not None and (any(s.kind == "gate" for s in wf.steps)
+                                   or any(g.get("gate") == "signed" for edge in (wf.shape or {}).get("edges") or [] for g in edge.get("gates") or []))
+        return rt, rt.lifecycle or {}, asks
+
+    (old, a, asked), (new, b, asks) = held(was), held(now)
+    if not now:
+        return []
+    one = schema.mid_sentence(written.label)
+    out = []
+    if old.marked("in_force") and not new.marked("in_force"):
+        out.append(f"Nothing in this workflow is marked in force, so no {one} is ever in force here.")
+    if old.marked("locked") and not new.marked("locked"):
+        out.append(f"Nothing in this workflow is locked, so {schema.a_an(one)} can be edited in every state.")
+    if old.marked("put_aside") and not new.marked("put_aside"):
+        out.append(f"Nothing in this workflow puts a record aside, so no {one} is discarded here.")
+    if asked and not asks:
+        out.append(f"None of its moves asks for an approval, so no {one} is approved here.")
+    if a.get("edit_by") and not b.get("edit_by"):
+        out.append(f"No state says who writes {schema.a_an(one)}: whoever may edit one in the space does, wherever it is not locked.")
+    if a.get("comment_by") and not b.get("comment_by"):
+        out.append(f"No state opens {schema.a_an(one)}’s file for comments only.")
+    gone = [g["meaning"] for g in new.signatures if g["states"] == [None]]
+    out += [f"“{meaning}” is not signed here: the workflow has no state it is signed in." for meaning in gone]
+    return out
 
 
 def names(rt) -> list[str]:

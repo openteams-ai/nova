@@ -58,7 +58,10 @@ class SpecificationChanges:
             rt = self.hub.record_type(t)
             those, one = self._those_there(me, [t], seen)
             goes = f" {those} {'keeps the workflow it' if one else 'keep the workflow they'} began with." if used else ""
-            return f"<b>{e(rt.plural if rt is not None else t)}:</b> a new one follows {self._flow_named(me, now)} instead of {self._flow_named(me, was)}.{goes}"
+            without = "" if now is None or self._shut_definition(me, "workflow", now) else "".join(
+                f'<br><span class="spec-without">{e(x)}</span>' for x in effects.lost(self.hub, t, was, now))
+            return (f"<b>{e(rt.plural if rt is not None else t)}:</b> a new one follows {self._flow_named(me, now)} instead of "
+                    f"{self._flow_named(me, was)}.{goes}{without}")
         if what == "screen":
             t, name, was, now = more
             rt = self.hub.record_type(t)
