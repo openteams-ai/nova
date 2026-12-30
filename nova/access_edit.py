@@ -331,6 +331,7 @@ class AccessEditMixin:
         with self._definitions_change():
             self.keep_access_lists()
         with self._definitions_change():   # (apart, where a hub opens: the lists stand when a record cannot be written)
+            self.keep_sponsors_group()   # Nova's own group, for an organization from before it (nova/groups.py)
             self.sync_group_records(actor)
         self.keep_own_types(actor)
         self.sync_member_records(actor)

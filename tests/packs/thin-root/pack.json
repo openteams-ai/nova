@@ -103,7 +103,7 @@
     {
       "id": "kai",
       "name": "Kai Murray",
-      "groups": ["kit-lead"],
+      "groups": ["kit-lead", "agent-sponsor"],
       "owner": true
     },
     {

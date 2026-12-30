@@ -144,7 +144,7 @@ alone, with a reason that is signed and marked on the track), and the rules belo
 
 These rules are enforced in code and each one has a test (`tests/test_rules.py`).
 
-- **Every agent has a sponsor**, an active person who is accountable for it. If the sponsor is switched off, their
+- **Every agent has a sponsor**, an active person in the group Agent sponsors who is accountable for it. If the sponsor is switched off, their
   agents are switched off too.
 - **Kill switch.** The sponsor or a member admin can switch an agent off. Its tokens stop working at once and its
   runner stops. Only a member admin can switch it back on.

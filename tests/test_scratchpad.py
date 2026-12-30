@@ -64,7 +64,7 @@ def _desk_dir() -> str:
                                             "delete": ["desk-lead"], "move": ["desk-lead"]}},
                        "workflows": {FLOW: {"start": ["desk-lead"], "exits": {"read-done": ["digester"], "checked": ["desk-lead"]}}},
                        "organization": {"policy_owner": ["desk-lead"], "member_admin": ["desk-lead"]}},
-            "members": [{"id": "lena", "name": "Lena Ross", "groups": ["desk-lead"]},
+            "members": [{"id": "lena", "name": "Lena Ross", "groups": ["desk-lead", "agent-sponsor"]},
                         {"id": "omar", "name": "Omar Haddad", "groups": ["desk-lead"]},
                         {"id": "nina", "name": "Nina Park", "groups": []},
                         {"id": BOT, "kind": "agent", "name": "Digest agent", "sponsor": "lena", "groups": ["digester"],

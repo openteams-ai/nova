@@ -206,7 +206,8 @@ then `nova overlay upgrade`.
 
 Writing `members` writes every member the organization has, so the overlay writes all of them:
 
-- **Give every agent a sponsor** from your people: an active person who reaches whatever the agent's groups reach.
+- **Give every agent a sponsor** from your people: an active person who reaches whatever the agent's
+  groups reach, with `agent-sponsor` (Nova's own group) among their `groups`.
 - **Keep two policy owners**: people in a group on `access.organization.policy_owner`. Every change is
   proposed by one and approved by another.
 - **Keep the `portal`'s `member`** if the overlay has a `portal` (a portal's service member, such as `client-portal`); the loader refuses a portal

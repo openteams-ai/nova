@@ -3828,10 +3828,11 @@ def test_only_its_sponsor_issues_an_agents_credentials(hub):
     assert hub.issue_token(M(hub, "jo"), "intake-agent", "t")
 
 
-def test_nobody_makes_themselves_an_agents_sponsor(hub):
-    """A member admin who named themselves sponsor could issue the agent's token and read what it reads, alone."""
+def test_nobody_makes_themselves_the_sponsor_of_an_agent_that_reaches_what_they_do_not(hub):
+    """A member admin who named themselves its sponsor could issue its token and read what it reads, alone. (Whoever reaches as far may
+    name themselves: tests/test_agent_sponsors.py.)"""
     rana = M(hub, "rana")
-    with pytest.raises(Denied):
+    with pytest.raises(Denied, match="does not reach"):
         hub.set_sponsor(rana, "scribe-agent", "rana")
     assert M(hub, "scribe-agent")["sponsor"] != "rana"
     with pytest.raises(Denied):

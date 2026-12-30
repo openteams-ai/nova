@@ -24,11 +24,12 @@ HANDBOOK = "Team handbook"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 PEOPLE = [
-    {"id": "sophie", "name": "Sophie Tremblay", "title": "Managing director", "groups": ["director", MANAGER], "owner": True},
+    {"id": "sophie", "name": "Sophie Tremblay", "title": "Managing director", "groups": ["director", MANAGER, "agent-sponsor"], "owner": True},
     {"id": "ethan", "name": "Ethan Bouchard", "title": "Senior engineer", "groups": [MEMBER, "document-author", "document-controller"]},
     {"id": "chloe", "name": "Chloe Campbell", "title": "Engineer", "groups": [MEMBER, "document-author"]},
     {"id": "daniel", "name": "Daniel MacDonald", "title": "Director of delivery", "groups": ["director", MANAGER]},
-    {"id": "priya", "name": "Priya Singh", "title": "Engagement lead", "groups": [LEAD, "document-author", "document-controller"]},
+    {"id": "priya", "name": "Priya Singh", "title": "Engagement lead",
+     "groups": [LEAD, "document-author", "document-controller", "agent-sponsor"]},
     # the agent the overlay names, made after the people, as the first owner's visit makes it
     {"id": AGENT, "kind": "agent", "name": "GIS scout agent", "title": "Drafts briefings and fills packs from the released documents",
      "sponsor": "sophie", "groups": [AGENT], "profile": {"model": "anthropic/claude-sonnet-5-5", "max_risk": "low",

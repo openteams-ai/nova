@@ -90,7 +90,7 @@ from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
 from . import permission_lines, setup_flow, specifications
-from .groups import GROUPS_SEEN, GroupsMixin
+from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
@@ -3152,9 +3152,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not (p.requires_by or p.access):   # an overlay that brings no module and no lists: it says nothing of what every organization has
                 for m in ordered:
                     self._start_with(installer, m, mroots[m.id])
+            self.keep_sponsors_group()
             for m in sorted(p.members, key=lambda m: m.get("kind", "person") != "person"):
                 if m.get("sponsor") == self.FIRST_OWNER:   # made with the first owner (``make_first_owner``)
                     continue
+                if m.get("owner"):   # in it from the start, as a first owner is
+                    m = {**m, "roles": list(dict.fromkeys([*m.get("roles", []), SPONSORS]))}
                 self._create_member(installer, m, cause=root)
                 if m.get("owner"):
                     self.authz.write([("organization:main", "owner", member_ref(m["id"]))])
@@ -5528,9 +5531,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if kind != "person":
             if not sponsor:
                 raise Invalid("an agent or service needs a sponsor: the person accountable for it")
-            sp = self.member(sponsor)
-            if sp["kind"] != "person" or sp["status"] != "active":
-                raise Invalid("an agent's sponsor is an active person")
+            if refused := self.sponsor_refusal(self.member(sponsor)):
+                raise Invalid(refused)
         profile = dict(m.get("profile", {}) or {})
         if kind == "agent":
             if profile.get("frames"):
@@ -5575,9 +5577,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A new member. A role that approves changes or manages members is only requested: another policy owner
         gives it (``approve_roles``)."""
         self.require(actor, "member_admin", "organization:main", "add members")
-        if m.get("kind", "person") != "person" and m.get("sponsor") == actor["id"]:
-            raise Denied(f"{actor['name']} may not add an agent or service sponsored by themselves: its sponsor issues "
-                         "its credentials, so another person sponsors it")
         roles = list(m.get("roles", []) or [])
         held_back = self.held_back_roles(actor, m.get("kind", "person"))
         plain = [r for r in roles if r not in held_back]
@@ -6030,6 +6029,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"group gives changes (Settings, Groups from signing in)")
         if wanted - before:
             self._refuse_web_roles(target, wanted)  # refused when asked, not only when approved
+        if SPONSORS in before - wanted:
+            self._sponsors_nothing(target)
         raised = (wanted - before) & self.privileged_roles()
         if raised and target["kind"] != "person":
             raise Invalid("only a person may hold a group that approves changes or manages members")
@@ -6106,6 +6107,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # every refusal before the first authz write: an external authorizer (OpenFGA) does not roll back with
             # the database, so a refusal after it would leave the roles granted there
             target = self.member(mid)
+            if SPONSORS in before - after:
+                self._sponsors_nothing(target)
             if after - before:
                 self._refuse_web_roles(target, after)  # an agent with internet access is given no role that writes
             if target["status"] == "active" and target["kind"] == "person":
@@ -6357,6 +6360,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             new = self.db.members.get(sp)
             if not new or new["kind"] != "person" or new["status"] != "active" or sp == target["id"]:
                 problems.append(f"{aid}: a new sponsor is a switched-on person other than {target['name']}")
+            elif refused := self.sponsor_refusal(new):
+                problems.append(f"{aid}: {refused}")
             elif aid in ids and self.reach_beyond(new, aid):
                 problems.append(f"{aid}: {new['name']} does not reach what it does "
                                 f"({', '.join(self.reach_beyond(new, aid))}): name a sponsor who does")
@@ -6452,6 +6457,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             sp = self.member(target["sponsor"])
             if sp["status"] != "active":
                 raise Invalid(f"{target['name']}'s sponsor {sp['name']} is not active: give it a new sponsor first")
+            if not self.may_sponsor(sp["id"]):   # left the group while it was off
+                raise Invalid(f"{target['name']}'s sponsor {sp['name']} is not in {self._role_name(SPONSORS)}: give it a new sponsor "
+                              f"first, or put them in that group")
         plan = self._dependents_plan(target, hand_over, stop) if status == "disabled" else None
         if plan is not None:
             plan["work"] = self._work_plan(target, work, actor=actor)
@@ -6630,13 +6638,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         target, sp = self.member(mid), self.member(sponsor)
         if target["kind"] == "person":
             raise Invalid("people do not have sponsors")
-        if sp["kind"] != "person" or sp["status"] != "active":
-            raise Invalid("a sponsor is an active person")
-        # whoever sponsors an agent issues its credentials, and so can act through it: nobody makes themselves one
-        # (a member admin who could would reach everything the agent reads with no second person involved)
-        if sponsor == actor["id"] and target["sponsor"] != sponsor:
-            raise Denied(f"{actor['name']} may not make themselves {target['name']}'s sponsor: another member admin "
-                         "names them, so no one gains what the agent may read on their own say")
+        if refused := self.sponsor_refusal(sp):
+            raise Invalid(refused)
+        # whoever sponsors an agent issues its credentials, and so can act through it: nobody gains by it what they do not reach themselves
         beyond = self.reach_beyond(sp, mid)
         if beyond:
             raise Denied(f"{sp['name']} does not reach what {target['name']} does ({', '.join(beyond)}): its sponsor "

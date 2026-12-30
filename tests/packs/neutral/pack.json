@@ -163,7 +163,7 @@
     {
       "id": "finn",
       "name": "Finn Corkum",
-      "groups": ["yard-lead"],
+      "groups": ["yard-lead", "agent-sponsor"],
       "owner": true
     },
     {

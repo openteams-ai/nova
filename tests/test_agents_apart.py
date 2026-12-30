@@ -71,7 +71,7 @@ def _house_dir() -> str:
                    "workflows": {FLOW: {"start": ["lead"], "exits": {"reviewed": ["reviewer"], "found": ["finder"],
                                                                      "again-done": ["reviewer"], "checked": ["lead"]}}},
                    "organization": {"policy_owner": ["lead"], "member_admin": ["lead"]}},
-        "members": [{"id": "lena", "name": "Lena Ross", "groups": ["lead"]}, bot(FIRST, "First agent", "reviewer"),
+        "members": [{"id": "lena", "name": "Lena Ross", "groups": ["lead", "agent-sponsor"]}, bot(FIRST, "First agent", "reviewer"),
                     bot(RELIEF, "Relief agent", "reviewer"), bot(SECOND, "Second agent", "finder")]}, indent=1))
     for sid in ("review", "find"):
         (d / "skills" / f"{sid}.json").write_text(json.dumps({

@@ -87,7 +87,7 @@ def _build(tmp: Path) -> dict:
         hub.set_roles(rana, mid, [*M(hub, mid)["roles"], *more])
     installer = {"id": "test", "kind": "installer"}
     hub._create_member(installer, {"id": GRACE, "kind": "person", "name": "Grace Roy", "external_id": GRACE,
-                                   "roles": ["document-author", "document-controller"]})
+                                   "roles": ["document-author", "document-controller", "agent-sponsor"]})
     hub.track.append(M(hub, GRACE), "member.joined", f"member:{GRACE}", data={"tapas_id": GRACE})
     hub._create_member(installer, {"id": "grace-agent", "kind": "agent", "name": "Grace's agent", "sponsor": GRACE})
     hub.db.members.set("jo", {"external_id": JO, "tapas_hash": "b" * 64})

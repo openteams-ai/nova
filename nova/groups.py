@@ -11,18 +11,24 @@ the type and one record for each group, and brings a record up to date when its 
 starts and after an install or an upgrade of the organization or a module (it does nothing when nothing changed).
 
 The records are found in Setup, beside the people (``nova/setup_space.py``), and go by none of the rules of what is defined there.
+
+**One group is Nova's own,** in every organization: Agent sponsors (``SPONSORS``, #773), for people only. Whoever answers for an agent or a
+service is in it (``sponsor_refusal``), and leaves it only once nothing they sponsor goes on (``_sponsors_nothing``). It gives no access.
 """
 from __future__ import annotations
 
 import re
 
-from . import remarks
+from . import acting, remarks
 
 GROUP_BASE = "Group"              # the core base type
 GROUP_TYPE = "UserGroup"          # the type the records are of, under it
 GROUP_SCHEME = "access-groups"    # who may view them: everyone; nobody writes one by hand
 GROUPS_SEEN = (f"scheme:{GROUP_SCHEME}", "viewer", "group:everyone#member")   # Nova's own entry: no overlay gives it or takes it away
 HUB = {"id": "hub", "kind": "automation", "name": "Nova"}
+SPONSORS = "agent-sponsor"        # the group Nova makes itself in every organization: who may answer for an agent or a service
+SPONSORS_ARE = {"name": "Agent sponsors", "description": "The people who may answer for an agent or a service, and give it its credentials.",
+                "people_only": 1, "agents_only": 0, "made_by": HUB["id"]}
 
 
 def group_type_source() -> str:
@@ -105,6 +111,59 @@ class GroupsMixin:
                     self.update_record(actor, ref, want)
                     done["changed"].append(gid)
         return done
+
+    # ------------------------------------------------------------------ Agent sponsors, the group Nova makes itself (#773)
+    def keep_sponsors_group(self) -> list[str]:
+        """The group, made where it is not there: as an organization is installed, and once when one from before it is opened. Then
+        whoever sponsors an agent or a service that is switched on, and the organization's owner, are put in it, so that nothing
+        stops. One of the same id that somebody else made is that group from now on, with the people it had. Returns who was put in it;
+        nothing the second time."""
+        row = self.db.roles.get(SPONSORS)
+        if row is not None and row.get("made_by") == HUB["id"]:
+            return []
+        with self.db:
+            if row is None:
+                self.db.roles.insert({"_id": SPONSORS, "id": SPONSORS, "module": "", **SPONSORS_ARE})
+            else:
+                self.db.roles.set(SPONSORS, SPONSORS_ARE)
+            self._defs_reset()
+            self._drop_non_people(HUB, SPONSORS, "the group is for people only")
+            stand = {m["sponsor"] for m in self.db.members.find({"status": "active", "kind": {"$ne": "person"}}, fields=["sponsor"])}
+            owners, there = {m["id"] for m in self.organization_owners()}, {m["id"] for m in self.group_members(SPONSORS)}
+            put = [m["id"] for m in self.members("person") if m["status"] == "active" and m["id"] in stand | owners and m["id"] not in there]
+            self.track.append(HUB, "group.made", self.group_ref(SPONSORS), data={"name": SPONSORS_ARE["name"], "people": put})
+            if put:
+                self.authz.write([(f"group:{SPONSORS}", "member", f"member:{mid}") for mid in put])
+            for mid in put:
+                self.track.append(HUB, "member.roles_changed", f"member:{mid}", data={
+                    "added": [SPONSORS], "removed": [], "why": "they sponsor an agent or a service" if mid in stand else "the organization's owner"})
+        return put
+
+    def may_sponsor(self, mid: str) -> bool:
+        """Whether the member is in Agent sponsors."""
+        return bool(self.authz.read(obj=f"group:{SPONSORS}", relation="member", subject=f"member:{mid}"))
+
+    def sponsor_refusal(self, who: dict | None) -> str | None:
+        """Why ``who`` may not be named the sponsor of an agent or a service, in words with what to do, or None: they may, by themselves too.
+        Whether they reach what it does is asked apart (``reach_beyond``)."""
+        if not who or who["kind"] != "person" or who["status"] != "active":
+            return "a sponsor is an active person"
+        if acting.is_model(who):   # the group is for people only: a model that acts for one of them holds nothing of it
+            return f"a model that works for {who['name']} does not make them a sponsor: they do that themselves, on a page"
+        if not self.may_sponsor(who["id"]):
+            return (f"{who['name']} is not in {self._role_name(SPONSORS)}: put them in that group first, or name somebody who is in it. "
+                    f"Only the people in it answer for an agent or a service")
+        return None
+
+    def _sponsors_nothing(self, target: dict) -> None:
+        """Refuses taking someone out of Agent sponsors while an agent or a service of theirs is switched on: each has a new sponsor
+        first, or stops, as when a person is switched off (``Hub._dependents_plan``)."""
+        from .hub import Invalid
+        deps = self.dependents(target["id"])
+        if deps:
+            raise Invalid(f"{target['name']} sponsors {', '.join(d['name'] for d in deps)}, so stays in {self._role_name(SPONSORS)} for now: "
+                          f"give each a new sponsor first, or switch it off, on its own page",
+                          [f"{d['name']} needs a new sponsor, or to be switched off" for d in deps])
 
     # ------------------------------------------------------------------ a new group, made here
     GROUPS_HREF = "/settings/access?by=group"   # where a proposed group is read and approved

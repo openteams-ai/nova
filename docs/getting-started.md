@@ -82,7 +82,7 @@ page.
 Things to try:
 
 1. Open **Workflows** and pick one. Its page says, in words and as a diagram, how the work moves.
-2. Open **Team** and pick an agent. It has a sponsor, groups, skills, a risk limit and a kill switch.
+2. Open **Team** and pick an agent. It has a sponsor (one of the people in the group **Agent sponsors**), groups, skills, a risk limit and a kill switch.
 3. Start a piece of work, open it, and read its History: every step and who did it, person or agent.
 4. Open **Track**. Every event names the event that caused it.
 5. Open **Edit workflow**, change something and save. Saving is a proposal: a change takes two policy owners, or the

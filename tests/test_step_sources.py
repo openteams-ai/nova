@@ -394,7 +394,7 @@ def _desk_dir() -> str:
                 workflows={"docdesk-digest": {"start": ["desk-lead"],
                                               "exits": {"read-done": ["digester"], "checked": ["desk-lead"]}}},
                 organization={"policy_owner": ["desk-lead"], "member_admin": ["desk-lead"]}),
-            "members": [{"id": "lena", "name": "Lena Ross", "groups": ["desk-lead", "document-author", "document-controller"]},
+            "members": [{"id": "lena", "name": "Lena Ross", "groups": ["desk-lead", "document-author", "document-controller", "agent-sponsor"]},
                         {"id": "omar", "name": "Omar Haddad", "groups": ["desk-lead", "document-author", "document-controller"]},
                         {"id": "nina", "name": "Nina Park", "groups": []},
                         {"id": "bot", "kind": "agent", "name": "Digest agent", "sponsor": "lena", "groups": ["digester"],

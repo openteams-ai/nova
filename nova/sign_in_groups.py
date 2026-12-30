@@ -14,12 +14,15 @@ gives it. ``sign_in`` of the member keeps what they are in there (``groups``) an
   the next visit, by what the sign-in says then.
 * The organization is never left without a policy owner or someone who manages members: such a group is kept, and said
   (``kept``), until someone else has it.
+* Whoever sponsors an agent or a service that is switched on stays in Agent sponsors (``nova/groups.py``) in the same way, until each has
+  another sponsor or is switched off: nobody can be asked at a sign-in, and no agent stops unasked. Whoever manages members is told.
 * A call by a model for a person carries the groups their token names. It takes away, and never gives.
 
 Mixed into Hub."""
 
 from __future__ import annotations
 
+from .groups import SPONSORS
 
 KEY = "sign_in_groups"
 NAME_MAX, ROWS_MAX = 150, 200
@@ -174,7 +177,8 @@ class SignInGroupsMixin:
                 now = self.member(member["id"])   # another request of theirs may have been here first
                 was = now.get("sign_in") or {}
                 lost, given = self._sign_in_change(now, seen, only_less)
-                kept = lost & self.privileged_roles() if keep else set()
+                kept, own = lost & self.privileged_roles() if keep else set(), self.dependents(now["id"]) if SPONSORS in lost else []
+                kept |= {SPONSORS} if own else set()
                 before = set(now["roles"])
                 self.db.members.set(now["id"], {"sign_in": {
                     "groups": seen, "gave": sorted((self.sign_in_gave(now) - lost) | given | kept),
@@ -182,10 +186,16 @@ class SignInGroupsMixin:
                 self._apply_roles(HUB, now["id"], before, (before - (lost - kept)) | given,
                                   why={"by": "their sign-in", "sign_in_groups": seen})
                 if kept and sorted(kept) != (was.get("kept") or []):
-                    self.track.append(HUB, "member.sign_in_group_kept", f"member:{now['id']}",
-                                      data={"kept": sorted(kept), "sign_in_groups": seen,
-                                            "why": "the organization would have nobody left to approve changes or to manage "
-                                                   "members"})
+                    why = (["the organization would have nobody left to approve changes or to manage members"] if kept - {SPONSORS} else []) + (
+                        [f"they sponsor {', '.join(d['name'] for d in own)}"] if own else [])
+                    seq = self.track.append(HUB, "member.sign_in_group_kept", f"member:{now['id']}",
+                                            data={"kept": sorted(kept), "sign_in_groups": seen, "why": "; ".join(why)})
+                    if own and SPONSORS not in (was.get("kept") or []):
+                        self._tell_approvers(HUB, seq, set(), f"{now['name']} still sponsors {len(own)} agent{'s' if len(own) > 1 else ''} or "
+                                             f"service{'s' if len(own) > 1 else ''}", f"Where they sign in, {now['name']} is no longer in a group that "
+                                             f"gives {self._role_name(SPONSORS)}. They stay in it here while they sponsor "
+                                             f"{', '.join(d['name'] for d in own)}: give each a new sponsor, or switch it off, on its own page.",
+                                             f"/team/{now['id']}", to=self.member_admins())
         try:
             settle(False)
         except Invalid:  # only the rules that keep a policy owner and a member admin refuse (``_apply_roles``)

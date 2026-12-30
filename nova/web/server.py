@@ -133,7 +133,7 @@ from .pull_back_pages import PullBackPages
 from .under_pages import UnderPages
 from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
-from ..groups import GROUP_TYPE
+from ..groups import GROUP_TYPE, SPONSORS
 from ..people import MEMBER_KINDS, kept_fields, names_all
 from .gate_pages import GatePages
 from .gateway_pages import GatewayPages
@@ -6771,6 +6771,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         sid, sids = self._control_id("sponsor", True)
         req = '<span class="req" aria-hidden="true"> *</span>'
         # the sponsor is for agents and services: the script shows it (and asks for it) only for those kinds
+        able = [p for p in self.hub.members("person") if self.hub.sponsor_refusal(p) is None]
         return ('<form method="post" action="/team" class="card stack" id="add">'
                 f'{self._req_note(req)}'
                 f'<fieldset class="choices options"><legend>Kind</legend>{kinds}</fieldset>'
@@ -6784,8 +6785,8 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                 f'<label>Email<input name="email" type="email" value="{k("email")}"></label>'
                 f'<div class="field" data-kinds="agent service"><label>Owner<span class="kind-hint"> (agents and '
                 f'services)</span><span class="req" aria-hidden="true" hidden> *</span><select name="sponsor"{sids}>'
-                f'<option value=""></option>{self._person_options(kept.get("sponsor"))}</select></label>'
-                f'<small id="{sid}-help" class="help">The person accountable for it.</small></div>'
+                f'<option value=""></option>{"".join(f'<option value="{e(p["id"])}"{" selected" if p["id"] == kept.get("sponsor") else ""}>{e(p["name"])}</option>' for p in able)}</select></label>'
+                f'<small id="{sid}-help" class="help">{self._sponsors_said(bool(able))}</small></div>'
                 f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me), me=me)}</fieldset>'
                 '<div class="filters"><button class="primary">Add</button>'
                 '<a class="btn secondary" href="/team" data-modal-close>Cancel</a></div></form>')
@@ -6937,13 +6938,15 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         rows = []
         for d in deps:
             # only someone who reaches all it reaches may take it on: say who could, or what a successor needs
-            people, _ = self._sponsor_candidates(hub.member(d["id"]), me, leaving=mid)
+            people, _ = self._sponsor_candidates(hub.member(d["id"]), leaving=mid)
+            if verb == "ask-disable" and me:   # whoever asks does not take them over (``Hub._not_handed_to_asker``)
+                people = [p for p in people if p["id"] != me["id"]]
             opts = ('<option value="">Choose…</option>'
                     + "".join(f'<option value="hand:{e(p["id"])}">Hand over to {e(p["name"])}</option>' for p in people)
                     + '<option value="stop">Let it stop (its credentials end for good)</option>')
             needs = self._successor_roles(d)
             who_can = (f'Could take it: {", ".join(e(p["name"]) for p in people)}' if people else
-                       "Nobody else reaches what it does, so it can only stop"
+                       f"Nobody else in {e(hub._role_name(SPONSORS))} reaches what it does, so it can only stop"
                        + (f": a successor first needs {e(needs)} (a second policy owner approves)" if needs else ""))
             stops = [f'{d["credentials"]} live credential{"s" if d["credentials"] != 1 else ""}' if d["credentials"]
                      else "", ("the only one switched on in " + ", ".join(e(rnames.get(r, r)) for r in d["only_holder_of"]))
@@ -7033,17 +7036,20 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                 f'to switch {e(m["name"])} off: {e(req["reason"])}.' + (f' {e("; ".join(what))}.' if what else "")
                 + f'</p>{btns}</div>']
 
-    def _sponsor_candidates(self, m: dict, me: dict | None = None, leaving: str | None = None) -> tuple[list, list]:
-        """Who may sponsor this agent or service: active people (not ``leaving``) who reach everything it reaches,
-        and not the viewer naming themselves. Returns (those, [(person, why not)]) so a page can say why others
-        are missing."""
+    def _sponsors_said(self, some: bool, who: str = "") -> str:
+        """Who may answer for an agent or a service, for a form that asks for one, with the way to the group (``who``: what else is asked
+        of them); where nobody (``some`` False) is in it, that somebody is put in it first."""
+        group = f'<a href="/records/{GROUP_TYPE}/{SPONSORS}">{e(self.hub._role_name(SPONSORS))}</a>'
+        return (f"The person accountable for it, one of the group {group}{who}." if some else
+                f"Nobody is in the group {group} yet, and the person accountable for it is one of them. Put somebody in it first, on that "
+                f"person's own page.")
+
+    def _sponsor_candidates(self, m: dict, leaving: str | None = None) -> tuple[list, list]:
+        """Who may sponsor this agent or service: the people in Agent sponsors (not ``leaving``) who reach everything it reaches.
+        Returns (those, [(person, why not)]) so a page can say why others of the group are missing."""
         hub, able, missing = self.hub, [], []
-        me = me or self.reader()
         for p in hub.members("person"):
-            if p["status"] != "active" or p["id"] == leaving:
-                continue
-            if me and p["id"] == me["id"] and m.get("sponsor") != p["id"]:
-                missing.append((p, "you may not name yourself; another member admin does"))
+            if p["id"] == leaving or hub.sponsor_refusal(p) is not None:
                 continue
             beyond = hub.reach_beyond(p, m["id"])
             if beyond:
@@ -7361,19 +7367,19 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                        f'member admin grants or revokes one with <code>nova member channel {e(mid)} '
                        f'&lt;channel&gt; [--revoke] --as &lt;member admin&gt;</code>.</p></div>')
         if admin and m["kind"] != "person":
-            able, missing = self._sponsor_candidates(m, me)
+            able, missing = self._sponsor_candidates(m)
             opts = "".join(f'<option value="{e(p["id"])}"{" selected" if p["id"] == m["sponsor"] else ""}>'
                            f'{e(p["name"])}</option>' for p in able)
             if m["sponsor"] and m["sponsor"] not in {p["id"] for p in able}:
-                opts = (f'<option value="" selected disabled>{e(self.member_name(m["sponsor"]))} (no longer reaches '
-                        f'as far)</option>' + opts)
+                why = "no longer reaches as far" if m["sponsor"] in {p["id"] for p, _ in missing} else "may not own it now"
+                opts = f'<option value="" selected disabled>{e(self.member_name(m["sponsor"]))} ({why})</option>' + opts
             left_out = ("" if not missing else '<details><summary>Not offered ' f'({len(missing)})</summary>'
                         '<ul class="plain">' + "".join(f'<li>{e(p["name"])}: {e(why)}</li>' for p, why in missing)
                         + '</ul></details>')
             out.append(f'<h2>Owner</h2><form method="post" action="/team/{e(mid)}/sponsor" class="card">'
                        f'<label>The person accountable for {e(m["name"])}<select name="sponsor" required>'
                        f'{opts}</select></label>'
-                       f'<small>Only people who reach everything {e(m["name"])} reaches may own it. Their open '
+                       f'<small>{self._sponsors_said(bool(able or missing), f" who reaches everything {e(m["name"])} reaches")} The open '
                        f'approvals and notices about it move to the new owner.</small>{left_out}'
                        f'<button>Change the owner</button></form>')
         if m["kind"] == "agent":

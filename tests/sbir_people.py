@@ -13,7 +13,8 @@ PEOPLE = json.loads(r'''[
   "title": "Managing director",
   "groups": [
    "director",
-   "sbir-manager"
+   "sbir-manager",
+   "agent-sponsor"
   ],
   "owner": true
  },
@@ -73,7 +74,8 @@ PEOPLE = json.loads(r'''[
   "groups": [
    "sbir-lead",
    "document-author",
-   "document-controller"
+   "document-controller",
+   "agent-sponsor"
   ]
  },
  {

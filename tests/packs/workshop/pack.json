@@ -812,31 +812,31 @@
       "id": "amara",
       "name": "Amara Okafor",
       "title": "Lead technician, workshop director",
-      "groups": ["workshop-technician", "workshop-director"]
+      "groups": ["workshop-technician", "workshop-director", "agent-sponsor"]
     },
     {
       "id": "liam",
       "name": "Liam Fraser",
       "title": "Technician",
-      "groups": ["workshop-technician"]
+      "groups": ["workshop-technician", "agent-sponsor"]
     },
     {
       "id": "noor",
       "name": "Noor Siddiqui",
       "title": "Technician's assistant",
-      "groups": ["workshop-assistant"]
+      "groups": ["workshop-assistant", "agent-sponsor"]
     },
     {
       "id": "jo",
       "name": "Jo Tremblay",
       "title": "Front desk",
-      "groups": ["workshop-front-desk", "workshop-scheduler", "workshop-intake-coordinator"]
+      "groups": ["workshop-front-desk", "workshop-scheduler", "workshop-intake-coordinator", "agent-sponsor"]
     },
     {
       "id": "sam",
       "name": "Sam Comeau",
       "title": "Billing clerk",
-      "groups": ["workshop-billing"]
+      "groups": ["workshop-billing", "agent-sponsor"]
     },
     {
       "id": "intake-agent",

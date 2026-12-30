@@ -302,7 +302,7 @@ def _hand_settings(hub, mid: str, people: set[str], cause: int) -> list[str]:
 # ------------------------------------------------------------------------------------------ their agents and their work
 def _hand_agents(hub, mid: str, people: set[str]) -> tuple[list[str], list[str]]:
     """Every agent and service of ``people`` has the owner as its sponsor, one switched off too (its sponsor must be here for it
-    to be switched on again, and nobody makes themselves a sponsor). One that reaches what the owner does not (a directive on a
+    to be switched on again). One that reaches what the owner does not (a directive on a
     file keeps it from them) is switched off instead: whoever sponsors an agent can act through it. Returns who has the new
     sponsor and who was switched off."""
     given, stopped = [], []

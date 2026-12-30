@@ -38,7 +38,7 @@
     {
       "id": "kai",
       "name": "Kai Murray",
-      "groups": ["desk-lead"],
+      "groups": ["desk-lead", "agent-sponsor"],
       "owner": true
     },
     {

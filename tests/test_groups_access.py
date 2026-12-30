@@ -509,7 +509,7 @@ def test_the_organization_lists_say_who_holds_each_power_and_who_may_give_it_wai
 def test_a_group_a_scheme_lists_for_writing_is_held_back_from_an_agent_as_a_role_was(tmp_path, monkeypatch):
     def edit(doc):
         new_keys(doc)
-        doc["members"].append({"id": "scribe", "kind": "agent", "name": "Scribe agent", "sponsor": "bo", "groups": [],
+        doc["members"].append({"id": "scribe", "kind": "agent", "name": "Scribe agent", "sponsor": "finn", "groups": [],
                                "profile": {"model": "standin", "max_risk": "low", "skills": ["job-estimate"]}})
     hub, _ = a_yard(tmp_path, monkeypatch, edit)
     assert {"can-create", "can-delete", "can-move", "can-all"} <= hub.data_roles()   # each reaches a restricted scheme

@@ -269,10 +269,10 @@ place to customize:
 | **Thinking** (`thinking`) | its profile | how hard its model thinks on every step it works (`low`, `medium`, `high` or `max`; left out, the model's own default). Claude is sent it as its effort (`max` is Claude's own top level, core contract 1.13); Ollama thinks at medium, high and max and not at low; a model behind LiteLLM is sent none |
 | **Settle** (`"settle": true`) | its profile | a profile key whose reading of a research list (a markdown task list: `- [ ] question`, `- [x]` settled, `- [-]` not settled) is in `nova/settle.py`; nothing applies it now that Nova's own chat is gone. It gives the agent no tool and no write. Turning it on is a change a second policy owner approves (core contract 1.13) |
 | **Answer sources** (`answer_sources`) | its profile | what it may search and read, besides the record it is asked on, when it answers an `@` mention: a list of sources in the form a workflow step's `sources` take (`record:Type/id`, `files:Type/id`, `tree:Type/id`, `type:Type`, each may end `@in_use`). Its page chooses them with a search over the types of record and the records, spaces and folders the person may read. Left out, it reads the record only. Whatever it finds is still read only as the agent and the person who asked may both read it. Adding a source is a change a second policy owner approves; taking one away is in force at once (core contract 1.64) |
-| **Sponsor** | the Team page | the person accountable for it, who issues its tokens and can switch it off |
+| **Sponsor** | the Team page | the person accountable for it, who issues its tokens and can switch it off: one of the group **Agent sponsors** (`agent-sponsor`), who reaches what its groups reach |
 
 Add an agent and give it a profile. In the browser, **Team → Add people** takes the kind **Agent**, a name, an owner
-(someone other than whoever adds it) and its groups; the agent's page then has **What it may do**, where the model, the
+(its sponsor, who may be whoever adds it) and its groups; the agent's page then has **What it may do**, where the model, the
 highest risk, the thinking level and the skills are proposed as a profile a second policy owner approves. On the command
 line:
 
@@ -281,6 +281,11 @@ nova member add filing-agent "Filing agent" --kind agent --sponsor daniel --as s
 nova member profile filing-agent --model ollama/qwen3.5:4b --max-risk low --skill client-brief --as sophie
 nova member approve-profile filing-agent 2 --as daniel
 ```
+
+Only somebody in the group **Agent sponsors** may be its sponsor. Nova makes that group itself, in every organization, for people only, and the
+first owner is in it from the start. Put somebody in it as in any group, on their page or with `nova member groups`; it gives no access by itself. Whoever
+sponsors an agent or a service that is switched on stays in the group until each has another sponsor or is switched off: taking them out is refused, with
+the agents named. Where their groups come from signing in, nobody can be asked, so they are kept in it and whoever manages members is told. (Core contract 1.255.)
 
 On the agent's page under **Team**, the model is picked from the models Nova can reach now, in groups:
 

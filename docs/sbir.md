@@ -602,7 +602,7 @@ What versions 47 to 49 need:
    skill, the web and model settings and the code. Then the group is added to the SBIR Documents space (`sbir-2-researcher-reach`), unless
    someone took the analyst's group off that space; then add it there by hand.
 3. Add the agent before its workflow: `nova member add sbir-researcher "SBIR researcher agent" --kind agent --sponsor <person> --group sbir-researcher --as <member admin>`
-   (the id must be `sbir-researcher`: the web and model settings name it). When it asks for a second approval: `nova member approve-groups sbir-researcher --as <another policy owner>`.
+   (the id must be `sbir-researcher`: the web and model settings name it). `<person>` is in the group Agent sponsors, here and below, and may be the member admin. When it asks for a second approval: `nova member approve-groups sbir-researcher --as <another policy owner>`.
 4. Its profile: `nova member profile sbir-researcher --model anthropic/claude-sonnet-5-5 --max-risk low --skill sbir-research --as <policy owner>`, approved
    with `nova member approve-profile sbir-researcher <version> --as <another policy owner>`. Set its thinking to high on its page.
 5. Give the analyst agent its new skill, for the deep research of a submission. The list replaces the one it has, so name every skill it keeps:
