@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 
 from nova import clock, outbox
-from nova.engine import act_message_send
+from nova.engine import NEUTRAL_WORDS_BODY, act_message_send
 from nova.hub import Denied, HubError, Invalid, NotFound, member_ref
 from nova.portal import Portal
 from nova.visibility import Viewer
@@ -201,6 +201,7 @@ def test_the_work_of_delivering_it_by_hand_is_over_once_it_is_held(desk):
     h.outbox_tick()
     assert not open_()
     lift(h, desk.lesson)
+    h.db.outbox.set(n, {"at": "2026-01-05T12:00:00+00:00"})   # written long ago
     h.outbox_send_held(desk.ruth, n)
     assert h.outbox_tick(clock.real() + timedelta(minutes=1)) == []   # its time runs from now
     assert h.outbox_tick(clock.real() + timedelta(days=1)) == [n]
@@ -233,6 +234,9 @@ def test_who_may_open_the_record_drops_it_and_that_is_the_end_of_it(desk):
         for call in (h.outbox_send_held, h.outbox_drop):
             with pytest.raises(said, match=f"^there is no message {n}$"):
                 call(h.member(who), n)
+    for call in (h.outbox_claim, h.outbox_sent, lambda post, n: h.outbox_failed(post, n, "no answer")):   # what a connector does with one
+        with pytest.raises(NotFound, match=f"^there is no message {n}$"):
+            call(desk.post, n)
     h.outbox_drop(desk.ruth, n)
     row = desk.row(n)
     assert (row["status"], row["done_by"], row["note"]) == ("dropped", "ruth", outbox.WHY_HELD) and h.db.outbox.count({}) == before
@@ -283,6 +287,26 @@ def test_work_says_that_its_message_is_held_only_to_whom_it_is_there_for(desk):
     assert (ruth["status"], ruth["why"]) == ("held", outbox.WHY_HELD) and gus is None
 
 
+def test_what_it_was_held_for_holds_it_also_once_the_work_names_that_no_more(desk):
+    send, about = of_what_a_step_named(desk)
+    limit(desk.h, about)
+    n = send()
+    desk.h.db.runs.set(desk.run["id"], {"ctx": desk.run["ctx"]})
+    assert desk.there("ruth", n) and not desk.there("gus", n)
+    with pytest.raises(Invalid, match="is still held"):
+        desk.h.outbox_send_held(desk.ruth, n)
+
+
+def test_staff_who_may_not_open_what_its_words_come_from_are_told_that_there_is_one(desk):
+    """A message to somebody here is never held: whom a limit keeps out gets it without its words."""
+    one = enrolled(desk.h, desk.ref)
+    assert desk.row(desk.send("member:gus", each=one))["body"] == "It is on Monday"
+    limit(desk.h, one)
+    for who, body in (("gus", NEUTRAL_WORDS_BODY), ("ruth", "It is on Monday")):
+        row = desk.row(desk.send(f"member:{who}", each=one))
+        assert (row["status"], row["body"]) == ("queued", body)
+
+
 def test_a_record_that_became_another_one_still_holds_it(desk):
     """What it is held for is named by the ref that the record has now."""
     limit(desk.h, desk.lesson)
@@ -318,7 +342,8 @@ def test_the_page_says_that_one_is_held_and_why_and_who_may_open_the_record_send
     assert "Drop it" in got and "Send it" not in got and "it can be sent here" in got and "Mark delivered by hand" not in got
     assert pressed(app, desk, "ruth", n, "send") == f"Invalid: message {n} is still held: {outbox.WHY_HELD}"
     lift(h, desk.lesson)
-    assert "Send it" in page(app, "ruth") and "it can be sent here" not in page(app, "ruth")
+    got = page(app, "ruth")
+    assert "Send it" in got and "Drop it" in got and "That record is not limited any more" in got and "it can be sent here" not in got
     assert pressed(app, desk, "ruth", n, "send") == f"/outbox#msg-{n}" and "Waiting for the connector" in page(app, "ruth")
     limit(h, desk.lesson)
     assert "Mark delivered by hand" not in page(app, "ruth")   # (also in the minute before the clock comes by)

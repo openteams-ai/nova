@@ -7625,10 +7625,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         """The way on for a message that is held: to send it, once no limit holds for what it is about, or to drop it."""
         if not self.hub.may_decide_held(me, r):
             return ""
-        send = ('<p class="muted">Once that record is not limited any more, it can be sent here.</p>' if self.hub.messages_limited([r]) else
-                f'<form method="post" action="/outbox/{r["id"]}/send" class="inline"><button>Send it</button></form>')
-        return (f'{send}<form method="post" action="/outbox/{r["id"]}/drop" class="inline"><button class="secondary">Drop it</button>'
-                f'</form>')
+        def button(verb, word, cls=""):
+            return f'<form method="post" action="/outbox/{r["id"]}/{verb}" class="inline"><button{cls}>{word}</button></form>'
+        still = bool(self.hub.messages_limited([r]))
+        says = "Once that record is not limited any more, it can be sent here." if still else "That record is not limited any more: it can be sent."
+        return (f'<p class="muted">{says}</p><div class="form-actions">{"" if still else button("send", "Send it")}'
+                f'{button("drop", "Drop it", " class=secondary")}</div>')
 
     def _message_carries(self, me, r, readable: bool) -> str:
         """Where a message to an outside party goes (the address copied onto it), and the files it carries, linked

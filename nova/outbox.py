@@ -485,9 +485,11 @@ class OutboxMixin:
         return self._as_seen(member, row)
 
     def _finish_claim(self, member: dict, oid, status: str, note: str, field: str) -> dict:
-        from .hub import Invalid
+        from .hub import Invalid, NotFound
         row = self._message(oid)
         self._require_channel(member, row, f"deliver {row['channel']} messages")
+        if row["status"] in (HELD, DROPPED):
+            raise NotFound(f"there is no message {oid}")
         if row["status"] != "sending" or row.get("claimed_by") != member["id"]:
             raise Invalid(f"message {row['id']} is not being sent by {member['name']}: claim it first")
         with self.db:
