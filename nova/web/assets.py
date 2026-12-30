@@ -3435,7 +3435,7 @@ function editor(root, boot) {
     changed(true);
   }
   function inGates(type, old, nid) {  // a state or a piece of work the gates name: renamed, or (no nid) gone
-    for (const o of [...wf.edge, ...wf.state.flatMap((s) => s.work)]) eachGate(o.gates, (x) => {
+    for (const o of [wf.start, ...wf.edge, ...wf.state.flatMap((s) => s.work)]) eachGate(o.gates, (x) => {
       for (const s of (gateOf(x.gate) || { settings: [] }).settings.filter((y) => y.type === type)) {
         if (Array.isArray(x[s.name])) x[s.name] = x[s.name].map((v) => (v === old ? nid : v)).filter(Boolean);
         else if (x[s.name] === old) x[s.name] = nid;
@@ -3511,7 +3511,13 @@ function editor(root, boot) {
         help: "the state a new record starts in, and one the workflow starts on again" }),
       text("Called", st, "label", { placeholder: "Filed", help: "what the record's history calls its arrival, e.g. Received by post" }),
       el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(st) }, "+ Automation on the way in")),
-      el("p", { class: "muted" }, "Its automations run as the record enters. Select one on the left to change it."));
+      el("p", { class: "muted" }, "Its automations run as the record enters. Select one on the left to change it."),
+      startGates(st));
+  }
+  function startGates(st) {  // what a record being made is asked
+    const L = list(st.gates);
+    return gateBox("What has to hold to make one", L, (g) => !lib.later.includes(g.id), () => { if (L.length) st.gates = L; else delete st.gates; },
+      L.length ? el("small", {}, "Every gate below has to hold.") : null);
   }
   function statePanel(s) {
     put(heading(null, "State"),
@@ -3550,7 +3556,7 @@ function editor(root, boot) {
   }
   // ---- gates: what has to hold before a way out is taken, and who may take a piece of work. Each is picked from the library
   // (cat.gates, nova/web/gate_pages.py), set with controls, and said in words; nothing has to be typed that can be picked.
-  const lib = Object.assign({ list: [], groups: {}, fields: {}, above: {}, goes: {}, compared: [], own: {}, move: {}, also: {} }, cat.gates);
+  const lib = Object.assign({ list: [], groups: {}, fields: {}, above: {}, goes: {}, compared: [], later: [], own: {}, move: {}, also: {} }, cat.gates);
   const gateOf = (id) => lib.list.find((g) => g.id === id);
   const gateFields = () => lib.fields[wf.record] || [];
   function eachGate(listed, f) { for (const x of list(listed)) if (x.any || x.all) eachGate(x.any || x.all, f); else f(x); }

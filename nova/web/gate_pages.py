@@ -284,7 +284,7 @@ class GatePages:
         roles = [r["id"] for p in (hub.pack.all_parts() if hub.pack else []) for r in p.roles]
         only = _Names(self, {})
         return {"list": listed, "groups": {r: self.gate_said({"gate": "in-group", "groups": [r]}, only) for r in roles}, "fields": fields,
-                "above": above, "goes": {k: list(v) for k, v in gates.KINDS_FOR.items()}, "compared": list(gates.COMPARED), "own": own,
+                "above": above, "goes": {k: list(v) for k, v in gates.KINDS_FOR.items()}, "compared": list(gates.COMPARED), "later": list(gates.NOT_AT_START), "own": own,
                 "move": move, "also": also, "access": f"/workflows/{wid}/access" if wid and self._may_review_access(me) else ""}
 
     def _type_says(self, rt, t: dict) -> list[str]:

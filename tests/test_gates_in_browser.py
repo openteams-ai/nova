@@ -275,3 +275,12 @@ def test_an_own_gate_is_written_in_its_form_approved_and_picked(hub):
     hub.update_record(M(hub, "una"), ref, {"insured": True})
     do(hub, "bo", ref, "pass")
     assert stored(hub, ref)["stage"] == "working"
+
+
+def test_the_start_is_given_a_gate_beside_how_a_record_enters(hub):
+    with editing(hub, EDIT, who="una") as page:
+        page.click(pick("start"))
+        page.until(f"document.querySelector({json.dumps(ADD)})")
+        take(page, "A field has a value")
+        page.until(f"document.querySelector('{BOX} > .ed-gates')")
+        assert [g["gate"] for g in model(page)["start"]["gates"]] == ["field-value"]

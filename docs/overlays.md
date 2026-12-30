@@ -2500,8 +2500,10 @@ as the object the next time it is saved.
 
 ### Checks
 
-A type's `check` is a rule every write of its records keeps, whoever writes (a person, the API, MCP, a workflow,
-Nova itself); an upgrade does not run it, as it does not run `unique`:
+A rule of a record type is a gate on a way out of its workflow (see [workflows.md](workflows.md), "Gates"). A type's `check`, the older
+way, is still read: it is a rule every write of its records keeps, whoever writes (a person, the API, MCP, a workflow,
+Nova itself); an upgrade does not run it, as it does not run `unique`. Nova's own modules say none on their types, and at the upgrade an
+organization's own types' checks are written as gates:
 
 ```json
 {

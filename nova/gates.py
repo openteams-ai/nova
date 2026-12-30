@@ -599,7 +599,7 @@ class GatesMixin:
     def move_own_checks(self, actor: dict) -> dict:
         """Each check of an organization's own type, as a gate on the start of its workflow and on every way out of a state in which
         a record can be edited (``gates_of_checks``): the gates, then the workflow that lists them, then the type without the check.
-        What can't be written so stays as it is and is named: ``{"moved": [...], "left": [...]}``."""
+        What can't be written so stays as it is and is named: ``{"moved": words, "left": words}``."""
         moved, left = [], []
         root = None
         for tid in self.own_checked_types():
@@ -662,7 +662,7 @@ class GatesMixin:
             self._put_version(actor, "type", tid, json.dumps(doc, indent=2), "Its checks are gates of its workflow", "", root, "type.upgraded")
             moved += [said[n] for n in range(len(own)) if n not in bad]
         self.db.set_setting(self.CHECKS_DONE, True)
-        return {"moved": moved, "left": left}
+        return {"moved": "; ".join(moved), "left": "; ".join(left)}   # (in words: the track counts a list)
 
     # -------------------------------------------------------------------------------------------- asking them
     def edge_refusal(self, who: dict | None, wf, edge: dict, ref: str, before: dict, after: dict, run: dict | None = None,

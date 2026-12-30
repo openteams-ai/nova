@@ -615,7 +615,17 @@ retired, and a new version of it, or of the record type, that would break a work
 "is": "filled"}]}`. They are asked of a record being made, however it is made (its page, the API, an import, the chat, an
 automation), before anything is written; a record that is there is never asked. A gate about a person is for a record a person makes,
 so it is refused on a workflow that makes its own record. The start takes none that reads what a new record does not have:
-`not-earlier`, `been-in`, `signed`, `may`, `only-nova`, `under-finished`, or `field-value` with `changed`.
+`not-earlier`, `been-in`, `signed`, `may`, `only-nova`, `under-finished`, or `field-value` with `changed`. In the workflow editor they are
+set beside how a record enters.
+
+**Checks that became gates.** The record types Nova's modules ship say no `check` on the type: what a record has to say is asked by a gate
+on a way out, or on the start, when it moves. A draft with a mistake is saved, and refused when it's sent on. A move that no shipped
+workflow has a way out for (discarding a draft, removing a folder) still says its `check` on the move. Where a version of a type that had
+a check is replaced by one without it, and a gate says the same code or condition, a move whose way out lists no such gate is still
+asked the check: an organization with a workflow of its own, or one that hasn't approved the new one, is held as before. Approve the gates
+before the workflows that name them, or both together. At the upgrade, the checks of an organization's own types are written as gates on
+the start of their workflow and on every way out of a state in which a record can be edited; the upgrade's entry in the track
+(`organization.upgrade_applied`) names what moved and what stays.
 
 **What the approver is told.** A field a gate checked can still be edited where the state after the way out is not locked. The proposal
 says so for each gate about the record: the fields a condition or Nova's own gate reads, and for an action or code that what it reads
