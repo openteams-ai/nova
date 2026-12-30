@@ -51,15 +51,6 @@
       "help": "where it is kept: a space, or a folder in it"
     },
     {
-      "remark": "made_from: set when the folder was made from a template's folder or a folder's own subfolder was made into a template's; never typed",
-      "name": "made_from",
-      "label": "Made from",
-      "type": "reference",
-      "target": ["DocumentFolder"],
-      "by": "workflow",
-      "help": "the folder this one was made from, when a template or a folder was used to make it"
-    },
-    {
       "remark": "show: said by where it is (in the tree, or removed), so it is not on the form or the page",
       "name": "status",
       "type": "choice",

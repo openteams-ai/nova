@@ -39,6 +39,11 @@ was never released is discarded by its own kind's history, and a folder, a templ
 kind (a folder as its own kind of document folder). A document made again from a template (or into a template from a folder) is a new draft that follows its own workflow in the package or template it is made into (version 100), and in a kind of package that releases its documents together it starts none. A folder, a space, a template or a package page has a **Holds** list of the
 folders and documents directly in it, beside the tree.
 
+**What is made from a template or a folder is a copy of its contents, and of nothing else** (version 117). No limit on the original comes
+with it: who may open or change the copy is said by where it is kept. Each package, template, folder and document made says **Copied
+from** in its Details, with a link to the one it was made from, and that one has its copies under **Linked**, each for whoever may open it.
+Nova writes the link with the copy (the core's `copied_from`, kept in `made_from`), and nobody types or changes it.
+
 **Location** is the one choice that says where a document, a folder, a template or a package is kept (version 31, one question since 36): a space, or a
 folder shown by its path (*Quality manual › PRC-1 Procedures*). The form asks it once; the record's `parent` follows it, as the
 owner always did. It offers only places the record may go: not a space or a folder of another space (a record already made moves
@@ -109,7 +114,7 @@ change `{"status": "removed", "_comment": "why"}`), and by the tools `delete_doc
   history says who removed it and why, and nothing is kept in it or made from it again. An organization owner or a policy owner
   restores it ([Deleting a record](overlays.md#deleting-a-record-and-restoring-it)), while what it was in is a draft.
 - A revision released before is not changed: read as it was signed, it has the folder, and until the next release a package is still
-  made with it. What was made from the folder keeps its *made from* link.
+  made with it. What was made from the folder keeps its *Copied from* link.
 - Whoever removes a folder a released revision holds has changed the template, so they are not the one who releases the next one.
 
 To clear folders a template no longer needs: **Revise** the template, move the documents in them up (drag them, or *Move to…*; a move makes

@@ -314,19 +314,6 @@
       "show": "record.left_blank != null and record.left_blank != ''"
     },
     {
-      "remark": [
-        "made_from: set when a template's file is made into this document (dms.use-template) or a folder's into a template",
-        "(dms.template-from-folder): a reference, never a pin, so the source's later changes never stop this one being signed",
-        "by: written by the workflow that made it, never typed"
-      ],
-      "name": "made_from",
-      "label": "Made from",
-      "type": "reference",
-      "target": ["Document"],
-      "by": "workflow",
-      "help": "the document this one was made from, when a template or a folder was used to make it"
-    },
-    {
       "name": "made_from_version",
       "label": "Version it was made from",
       "type": "number",
@@ -336,9 +323,10 @@
     },
     {
       "name": "made_from_revision",
-      "label": "Revision of the template",
+      "label": "Revision it was copied from",
       "type": "number",
       "by": "workflow",
+      "show": "record.made_from != null",
       "help": "the revision of the template that was filled to make it, as it was in force then"
     }
   ],

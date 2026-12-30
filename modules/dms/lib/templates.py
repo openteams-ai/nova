@@ -846,10 +846,9 @@ def act_fill(engine, run, step, params, actor):
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
     new = hub.create_record(actor, doc["resourceType"], {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
-        "made_from": {"reference": f"{doc['resourceType']}/{doc['id']}"},   # the exact release it was filled from (it is in force, so its last version is it)
-        "made_from_version": hub.record_version(f"{doc['resourceType']}/{doc['id']}"),
+        "made_from_version": hub.record_version(f"{doc['resourceType']}/{doc['id']}"),   # the exact release it was filled from (it is in force, so its last version is it)
         **({"made_from_revision": doc["revision"]} if doc.get("revision") is not None else {}),
-    }, run_id=run["id"])
+    }, run_id=run["id"], copied_from=f"{doc['resourceType']}/{doc['id']}")
     ref = f"{doc['resourceType']}/{new['id']}"
     return {"reference": ref, "id": new["id"], "blob": att["blob"],
             "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft" + (f"; {_figure_words(figures)}." if figures else ".")}

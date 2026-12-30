@@ -12,11 +12,10 @@ A template revises in place, so there is no mode that makes a new template of an
 
 What is made is new: each subfolder is made again in the same order; each document is a new draft with the same file
 (the bytes are shared: a later edit of one makes a new file, never changes the other's), the same title and words, a
-``made_from`` reference to the one it was made from (a reference, never a pin, so the source's later revisions never stop
-a signature on what was made) and ``made_from_version``. None gets a document number: the key names it, and no number
+"Copied from" link to the one it was made from, which the core writes (``copied_from``: a reference, never a pin, so the source's later
+revisions never stop a signature on what was made) and ``made_from_version``. Only the contents are made again: no limit on the source is on what is
+made of it, whose own place says who may open it. None gets a document number: the key names it, and no number
 collides with the source's. Whoever holds the new package keeps what is made in it (``keeper``, given by the caller).
-
-The words never say "copy": a document is *made from* TPL-3 revision 2.
 
 What is made is made into a package or a template that is being drafted. Each document made in it follows its own workflow there, as one
 made by hand does (``own_workflows``, #76): it is a draft to be reviewed and released by itself. In a kind of package that governs what is
@@ -79,6 +78,7 @@ def _ext(name: str) -> str:
 
 # ------------------------------------------------------------------------------------------------ a template's release
 NOT_READ = "The template cannot be read by the one using it, so nothing is made from it."   # neither its key nor its title: they may not open it
+A_COPY = "First version, made as a copy."   # the change summary of what is made: stored text, which everybody who opens it reads, so it names no original (its page links to that)
 
 
 def called(hub, ref: str, at: str, plain: str) -> str:
@@ -266,7 +266,6 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
     gaps = result["gaps"]
     kids = _children(hub, nodes, source)
     mapped = {source: into}   # a source record's container, and where what is in it goes
-    made_from_words = result["from"] + (f" revision {result['revision']}" if result["revision"] is not None else "")
     state = {"documents": 0, "bytes": 0, "left": 0, "deep": 0, "big": 0}
     existing: dict[str, dict[str, str]] = {}
 
@@ -279,6 +278,9 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         """Whoever wrote the source, for what is made from a folder as it stands: a two-person rule over the template
         counts them as the writers of what it holds, as the workflow that copies it is no one's writing."""
         return hub.record_writers(ref) if mode == "from-folder" else None
+
+    def not_made(ref: str, data: dict, what: str) -> str:   # by its title, unless fewer may see it than what is being made
+        return f"{f'A {what}' if hub.kept_closer([ref], into) else f'The {what} {_title(data)}'} was not made"
 
     def walk(src_container: str, depth: int) -> None:
         for ref in kids.get(src_container, []):
@@ -294,10 +296,10 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                     kind = _made_as(hub, ref.split("/", 1)[0], "DocumentFolder")   # a kind of folder is made again as that kind
                     try:
                         made = hub.create_record(actor, kind, {
-                            "title": _title(data), **_in(here), "made_from": _link(ref)},
-                            run_id=run_id, authors=wrote(ref))
+                            "title": _title(data), **_in(here)},
+                            run_id=run_id, authors=wrote(ref), copied_from=ref)
                     except (Invalid, Denied, NotFound) as exc:
-                        gaps.append(f"The folder {_title(data)} was not made: {exc}")
+                        gaps.append(f"{not_made(ref, data, 'folder')}: {exc}")
                         continue
                     new = f"{made['resourceType']}/{made['id']}"
                     result["made"].append(new)
@@ -337,8 +339,7 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                     flip = True
                 except (ValueError, Invalid, Denied) as exc:
                     gaps.append(f"{_title(data)}: its file could not be made a .{FLIPS[ext][0]} ({exc}), so it was made as it is.")
-        body = {"title": _title(data), **_in(here), "made_from": _link(ref), "made_from_version": versions.get(ref),
-                "change_summary": f"Made from {made_from_words if mode == 'use' else _title(data)}."}
+        body = {"title": _title(data), **_in(here), "made_from_version": versions.get(ref), "change_summary": A_COPY}
         if data.get("needed_when"):   # what the template says of when it is needed goes with it; a mark that it was left blank does not
             body["needed_when"] = data["needed_when"]
         if att:
@@ -346,9 +347,9 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         if keeper:
             body["keeper"] = keeper
         try:
-            made = hub.create_record(actor, kind, body, run_id=run_id, authors=wrote(ref))
+            made = hub.create_record(actor, kind, body, run_id=run_id, authors=wrote(ref), copied_from=ref)
         except (Invalid, Denied, NotFound) as exc:
-            gaps.append(f"The document {_title(data)} was not made: {exc}")
+            gaps.append(f"{not_made(ref, data, 'document')}: {exc}")
             return
         new = f"{kind}/{made['id']}"
         state["documents"] += 1
@@ -432,7 +433,7 @@ def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, d
             return ref, False
     if taken := _taken_words(hub, rtype, where, title, source, what, member):
         raise ValueError(taken)
-    made = hub.create_record(actor, rtype, {"title": title, **_in(where), "made_from": _link(source), **data}, run_id=run_id)
+    made = hub.create_record(actor, rtype, {"title": title, **_in(where), **data}, run_id=run_id, copied_from=source)
     return f"{rtype}/{made['id']}", True
 
 
@@ -487,7 +488,7 @@ def _own_fields(hub, kind: str, raw) -> dict:
 def act_use_template(engine, run, step, params, actor, released: dict | None = None):
     """``dms.use-template``: make a document package in ``where`` (a space or a folder), titled ``title`` and held
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
-    last released, made again as new drafts, each said to be made from it. A template with no released revision, or
+    last released, made again as new drafts, each saying what it is a copy of. A template with no released revision, or
     one that cannot be read, makes the package empty and says why in its ``gaps``. Filling Word and Excel fields is a
     later step: the files made from a ``.dotx``, ``.xltx`` or ``.potx`` are marked to be filled; ``values`` (an object keyed by a field's
     tag or ``fill_`` name) fills those a new package's documents already know, ``fields`` (an object keyed by the package's

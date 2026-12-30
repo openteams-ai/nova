@@ -76,18 +76,11 @@
       "choices": ["drafting", "review", "approved", "released", "withdrawn"]
     },
     {
-      "name": "made_from",
-      "label": "Made from",
-      "type": "reference",
-      "target": ["Template"],
-      "by": "workflow",
-      "help": "the template it was made from"
-    },
-    {
       "name": "made_from_revision",
-      "label": "Revision of the template",
+      "label": "Revision it was copied from",
       "type": "number",
       "by": "workflow",
+      "show": "record.made_from != null",
       "help": "the revision of the template that was used to make it"
     },
     {

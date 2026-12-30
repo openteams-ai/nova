@@ -144,15 +144,6 @@
       "type": "text",
       "by": "move",
       "show": "record.status in ['retiring', 'withdrawn']"
-    },
-    {
-      "remark": "made_from: set when it was made from a folder (dms.template-from-folder): a reference, never a pin; the folder is left as it was",
-      "name": "made_from",
-      "label": "Made from",
-      "type": "reference",
-      "target": ["DocumentFolder"],
-      "by": "workflow",
-      "help": "the folder this template was made from, when it was made from one"
     }
   ],
   "check": [

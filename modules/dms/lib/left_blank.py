@@ -92,7 +92,7 @@ def agent_refusal(hub, ref: str, doc: dict | None = None, member: dict | None = 
     if not _one(doc.get("needed_when")):
         return f"{name} is always needed, as its template has it: only a person marks it as left blank."
     rows = hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)])
-    if not doc.get("made_from") or not rows or not _by_run(hub, rows[0]):
+    if not rows or not rows[0]["data"].get("made_from") or not _by_run(hub, rows[0]):   # (read here: ``doc`` may be as somebody is handed it)
         return f"{name} was not made from a template: only a person marks it as left blank."
     if any(is_blank(r["data"]) for r in rows):
         return f"A person has said that {name} is needed after all: only a person marks it as left blank again."
