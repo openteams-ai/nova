@@ -5,18 +5,21 @@ discovery is a stand-in: nothing here needs a Collabora."""
 
 import json
 import shutil
+import threading
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 import defs
+from chrome_helper import chrome_tab
 from conftest import M, make_doc, workshop_overlay
 from dmslib import collabora as cool, of
 from notes import everyone_writes
 from nova import connectors, hooks
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
-from nova.web.server import App
+from nova.web.server import App, make_handler
 from test_office import _open, _page, _words, mock_cool  # noqa: F401 - mock_cool is a fixture
 
 SHIPPED = packmod.MODULES_DIR
@@ -86,6 +89,25 @@ def test_without_it_a_file_is_a_name_and_a_download_and_no_address_of_the_editor
     assert _served(app, "GET", "/dms/office.js") == 200 and _served(app, "GET", "/wopi/files/x") == 401
     _remove(hub, "collabora")
     closed()
+
+
+@pytest.mark.integration   # a browser
+@pytest.mark.parametrize("width", [1440, 390])
+def test_without_it_the_page_of_a_document_shows_the_file_and_its_download_in_a_browser(hub, server, width):
+    _install(hub, "dms")
+    hooks.open_editor(hub)
+    ref, _ = _document(hub)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}/records/{ref}", cookie=("nova_as", "rana"), window=(width, 900)) as (_, _, run):
+            assert run("""(() => { const a = [...document.querySelectorAll('a[download]')].find((x) => x.textContent.trim() === 'Download');
+              return [!!a && a.offsetParent !== null, document.querySelectorAll('iframe').length,
+                      document.body.innerText.includes('Visitors.odt'), document.documentElement.scrollWidth <= innerWidth]; })()""") == [
+                True, 0, True, True]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
 
 
 def test_removing_it_with_a_file_open_saves_what_was_typed_and_ends_the_session(hub, server):
