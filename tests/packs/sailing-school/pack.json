@@ -3,7 +3,7 @@
     "A sailing school, invented, that takes questions about its lessons: anyone may send one through its portal without",
     "signing in, a coach answers it (an email goes only if they may be written to), follows it up on the date set, and",
     "marks it won or lost. A test-only organization of its own types, for what the core does with them: portal asks,",
-    "consent to commercial messages (refused when an email is queued and again when it is delivered), a reference to a",
+    "an email from its own work, a reference to a",
     "record of any type, a wait another run's automation ends, and the line on where the data stays.",
     "tests/test_portal_asks_and_consent.py walks it."
   ],

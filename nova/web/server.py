@@ -7790,8 +7790,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return self.layout(req, "Outbox", crumbs=[("/settings", "Settings"), (None, "Outbox")], body=flash + "<p class='muted'>Messages the organization has queued to send (portal, "
                            "fax, pages). A delivery connector sends each one and reports it sent or failed; one still "
                            "waiting past its channel's deadline is escalated, and a page is given to a person to phone. "
-                           "Whoever reads a message may mark it delivered by hand, saying how. A commercial message "
-                           "whose consent no longer holds is refused, not delivered. One to somebody outside the organization "
+                           "Whoever reads a message may mark it delivered by hand, saying how. "
+                           "One to somebody outside the organization "
                            "about a record that is limited to some people is held, and is here for whoever may open that record.</p>"
                            f"<table><tr><th>When</th><th>Channel</th><th>To</th><th>Message</th><th></th>"
                            f"<th>Status</th></tr>{body}</table>")
@@ -7806,7 +7806,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             row = self.hub.db.outbox.get(int(oid))
             if row is None or row.get("status") not in ("refused", "held"):
                 raise  # not said how, or no longer open: the form's own refusal
-            # refused or held at delivery (consent no longer holds, or its record is limited since): the outbox again at that row, saying so
+            # refused or held at delivery (it is commercial, or its record is limited since): the outbox again at that row, saying so
             raise Redirect(f"/outbox?refused={int(oid)}#msg-{int(oid)}")
         raise Redirect(f"/outbox#msg-{int(oid)}")
 

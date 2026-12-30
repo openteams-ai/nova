@@ -79,8 +79,8 @@ def to_a_customer_about_their_own_record(d):
 
 def to_an_address(d):
     """An outside party's own request, answered at the address they gave."""
-    ref = request(d.h, d.ruth, consent="express")
-    return lambda: d.send(ref, request_run(d.h, ref), channel="email", purpose="commercial"), ref
+    ref = request(d.h, d.ruth)
+    return lambda: d.send(ref, request_run(d.h, ref), channel="email", purpose="transactional"), ref
 
 
 def to_a_number(d):

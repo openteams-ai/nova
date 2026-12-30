@@ -195,7 +195,7 @@
           "after": ["owned"],
           "params": {
             "channel": "email",
-            "purpose": "commercial",
+            "purpose": "transactional",
             "to": "{{run.record}}",
             "subject": "{{reply.subject}}",
             "body": "{{reply.body}}"

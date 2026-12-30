@@ -136,16 +136,6 @@
       "help": "the record this request became, of any type"
     }
   ],
-  "consent": {
-    "kind": "consent",
-    "date": "consent_date",
-    "source": "consent_source",
-    "withdrawn": "consent_withdrawn",
-    "lasts": {
-      "express": "",
-      "implied": "6m"
-    }
-  },
   "lifecycle": {
     "field": "status",
     "initial": "new",

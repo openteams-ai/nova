@@ -2147,10 +2147,8 @@ In the workflow, `files` is an attachment field's value: one file or a list:
   changes later. The field may be kept in a list (a Person's email at `telecom.1.value`, `"with": { "system":
   "email" }`): its address is read as the record page reads it, wherever the entry sits.
 - **A message is refused when the record has no address on that channel.** It is also refused when there is no such
-  record. A channel the type names no field for (the portal) goes to the record as before. A commercial message to
-  someone whose consent does not hold is refused when it is queued and again when it is delivered (by a connector
-  or by hand): the outbox shows it as "Refused: no consent" with the reason, and the work that sent it shows it
-  "refused, not delivered", linked to the outbox row. Give the send `on_fail` so the record does not move on.
+  record. A channel the type names no field for (the portal) goes to the record as before. A commercial message
+  (`"purpose": "commercial"`) is refused: it needs the recipient's consent, which no record type holds.
 - **Who reads the files:**
   - the connector that claimed the message, while it sends it (`GET /api/outbox/<id>/files/<blob>`);
   - a person who may deliver the message by hand, from the outbox page.

@@ -104,7 +104,7 @@ def act_message_send(engine, run, step, params, actor):
         raise ValueError("there is no one to send it to")
     hub = engine.hub
     purpose = params.get("purpose") or None
-    why = hub.consent_problem(str(to), purpose)  # the CASL rule: a commercial message needs consent that holds
+    why = hub.consent_problem(str(to), purpose)  # the CASL rule: a commercial message needs consent
     if why:
         raise ValueError(why)
     channel = params.get("channel", "message")
@@ -885,7 +885,7 @@ def _p(name, label, type="string", required=False, help="", **more):
 CORE_ACTION_PARAMS = {
     "message.send": [
         _p("to", "To", required=True, help="the member or outside party's record it is sent to"),
-        _p("purpose", "Purpose", help="what the message is for, when the organization keeps consent for it (CASL)"),
+        _p("purpose", "Purpose", help="what the message is for; a commercial one is not sent (CASL)"),
         _p("channel", "Channel", help="how it is sent (message when not given)"),
         _p("files", "Files", "json", help="the files sent with it"),
         _p("subject", "Subject"),

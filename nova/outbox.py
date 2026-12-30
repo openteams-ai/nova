@@ -9,11 +9,8 @@ A message still undelivered past its channel's deadline is escalated by the cloc
 urgent channel (a page) a person is also given the work of delivering it by hand ("Phone the manager"), as they are
 whenever a connector reports a failure. A person who reads the message may mark it delivered by hand, with a note.
 
-A message says its ``purpose``. A *commercial* one (Canada's anti-spam law, CASL) goes only to a record whose type
-declares ``[consent]`` and whose recorded consent holds on the day: express until withdrawn, implied for as long as the
-type says (two years), with its date and source on record, and not withdrawn. ``Hub.consent_problem`` is the rule; it
-is checked when the message is queued and again when it is delivered, so a withdrawal in between stops it (the
-message is *refused*). A message to a record that declares consent must say its purpose; nothing is assumed.
+A message may say its ``purpose``. A *commercial* one (Canada's anti-spam law, CASL) needs the recipient's consent,
+which no record type holds, so it is refused (``Hub.consent_problem``), when it is queued and when it is delivered.
 
 A message may go to someone outside the organization (a bank asked to confirm a balance): a record whose type names the
 field that holds its address (``contact``). The address is copied onto the message when it is queued, so the message
@@ -55,7 +52,7 @@ OPEN = ("queued", "sending", "failed")  # not delivered yet
 HELD = "held"   # written, and not to be sent: it is about a record that is limited (:meth:`OutboxMixin.messages_limited`)
 DROPPED = "dropped"   # it was held, and a person said that it is not to go
 WHY_HELD = "It is about a record that is limited to some people, and whoever it is to is not one of them."
-PURPOSES = ("commercial", "transactional")  # commercial: consent is checked; transactional: what they asked for, or owe
+PURPOSES = ("commercial", "transactional")  # commercial: not sent, for want of consent; transactional: what they asked for, or owe
 SHA256 = re.compile(r"[0-9a-f]{64}")  # a kept file's name
 
 
@@ -76,53 +73,14 @@ class OutboxMixin:
     """The outbox's rules, mixed into the Hub."""
 
     # ------------------------------------------------------------------ consent (CASL)
-    def consent_problem(self, recipient: str, purpose: str | None, today: str | None = None) -> str | None:
-        """Why a message for ``purpose`` may not go to ``recipient`` today, or None when it may. A commercial message
-        needs the recipient's consent, recorded and holding; a message to a record whose type declares consent must
-        say its purpose."""
-        from datetime import date
-        from .expr import shift_date
-        from . import schema
-        today = today or self.engine.now().date().isoformat()
-        rtype, _, rid = str(recipient or "").partition("/")
-        rt = self.record_type(rtype) if rid else None
+    def consent_problem(self, recipient: str, purpose: str | None) -> str | None:
+        """Why a message for ``purpose`` may not go to ``recipient``, or None when it may."""
         if purpose not in (None, "", *PURPOSES):
             return f"a message's purpose is {' or '.join(PURPOSES)}, not {purpose!r}"
-        if not purpose:
-            return (f"say whether a message to {schema.mid_sentence(rt.label)} {rid} is commercial or transactional: "
-                    f"its consent to commercial messages is on record") if rt and rt.consent else None
         if purpose != "commercial":
             return None
-        if not rt or not rt.consent:
-            return (f"a commercial message goes only to someone whose consent is on record; {recipient or 'nobody'} "
-                    f"is not a record that holds consent")
-        rec = self.records.read(rtype, rid)
-        if rec is None:
-            return f"there is no {schema.mid_sentence(rt.label)} {rid}"
-        c = rt.consent
-        name = self.title(rec) or f"{rt.label} {rid}"
-        kind, given = schema.first(rec, c["kind"]), str(schema.first(rec, c["date"]) or "")[:10]
-        source, withdrawn = schema.first(rec, c["source"]), str(schema.first(rec, c["withdrawn"]) or "")[:10]
-        if not kind:
-            return f"{name} has no consent to commercial messages on record"
-        if kind not in c["lasts"]:
-            return f"{name}'s consent is {kind!r}, which does not permit commercial messages"
-        if not given or not str(source or "").strip():
-            return f"{name}'s {kind} consent has no {'date' if not given else 'source'} on record"
-        try:
-            date.fromisoformat(given)
-        except ValueError:
-            return f"{name}'s consent date {given!r} is not a date"
-        if given > today:
-            return f"{name}'s consent is dated {given}, after today"
-        if withdrawn and withdrawn <= today:
-            return f"{name} withdrew consent on {withdrawn}"
-        lasts = c["lasts"][kind]
-        if lasts:
-            ends = shift_date(given, "+", int(lasts[:-1]), lasts[-1])
-            if ends <= today:
-                return f"{name}'s {kind} consent (given {given}) lapsed on {ends}"
-        return None
+        return (f"a commercial message goes only to someone whose consent is on record; {recipient or 'nobody'} "
+                f"is not a record that holds consent")
 
     # ------------------------------------------------------------------ outside parties
     def message_address(self, recipient: str, channel: str) -> dict | None:

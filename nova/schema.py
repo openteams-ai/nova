@@ -130,12 +130,6 @@ answer that becomes a record, an engine calling the API.
     [navigator]                   # with a tree: a second navigation column, its tops (spaces) and the open one's tree
     tops = "Spaces"               #   what the records at the top of the tree are called
     hide = ["archived"]           #   lifecycle states left out of it (a record in one still shows when it is open)
-    [consent]                     # a commercial message (Canada's CASL) goes to a record of it only while its recorded
-    kind = "consent"              #   consent holds (``Hub.consent_problem``): a choice field, the kind of consent;
-    date = "consent_date"         #   the date field it was given on (none, or later than today: it does not hold);
-    source = "consent_source"     #   where it came from (empty: it was never recorded, so it does not hold);
-    withdrawn = "consent_withdrawn"   # a date field: withdrawn on or before today, it no longer holds;
-    lasts = { express = "", implied = "2y" }   # the kinds that count, and how long each lasts ("": until withdrawn)
     contact = "email"             # a message sent to a record of it goes to this field's address (copied onto the
                                   #   message when it is queued); a table names one per channel, { fax = "fax" }. A
                                   #   message on such a channel to a record with no address there is refused
@@ -462,7 +456,7 @@ definition is its parent's as in force, with what it says itself merged in.
     required = true
 
 - Fixed, the parent's: [base], lifecycle, [number], covers, [package], [period], [closing],
-  part_of, hidden, parent, consent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
+  part_of, hidden, parent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
   come after its parent's.
@@ -689,7 +683,6 @@ class RecordType:
     slug: str = ""  # a part's segment in its address under its owner (/clients/7f3a/line-items/b147); else its plural
     navigator: dict | None = None  # {"tops": words, "hide": [states]}: a second navigation column for the tree
     layout: str = "record"   # "page": its formatted text is the page, with its fields and controls in a bar above
-    consent: dict | None = None  # {"kind", "date", "source", "withdrawn": paths, "lasts": {kind: "2y" or ""}}
     contact: dict = field(default_factory=dict)  # {channel or "*": path}: where a message to a record of it goes
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
     assignee: str | None = None  # the path of the member field that says who has a record, where its type has one for it
@@ -992,7 +985,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "screens",
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
-         "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "covers",
+         "navigator", "layout", "booking", "workflow", "unique", "number", "covers",
          "package", "period", "closing", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "format", "min",
@@ -1011,7 +1004,6 @@ KEYS = {
     "screen": {"id", "on", "tab", "fields", "label"},
     "tab": {"label", "fields"},
     "navigator": {"tops", "hide"},
-    "consent": {"kind", "date", "source", "withdrawn", "lasts"},
     "number": {"field", "pattern", "date", "when", "scope"},
     "key": {"from"},
     "members": {"field", "override", "restricted", "roles"},
@@ -2161,8 +2153,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             problems.append("layout: a page is formatted text; give the type a field of type markdown")
         else:
             rt.layout = layout
-    if doc.get("consent") is not None:
-        problems += _check_consent(rt, doc["consent"])
     if doc.get("contact") is not None:
         problems += _check_contact(rt, doc["contact"])
     if doc.get("followers") is not None:
@@ -3300,36 +3290,6 @@ def _check_booking(rt: RecordType, b) -> list[str]:
 LASTS = re.compile(r"(\d{1,4})([dwmy])")
 
 
-def _check_consent(rt: RecordType, c) -> list[str]:
-    """``[consent]``: which fields hold a record's consent to commercial messages. Sets ``rt.consent`` when sound."""
-    if not isinstance(c, dict):
-        return ["consent: a table naming its fields (kind, date, source, withdrawn) and lasts"]
-    out = _unknown("consent", c, "consent")
-    want = {"kind": ("choice",), "date": ("date", "datetime"), "source": ("string", "text", "choice"),
-            "withdrawn": ("date", "datetime")}
-    paths = {}
-    for k, types in want.items():
-        f = rt.field(str(c.get(k) or ""))
-        if not f or f["type"] not in types or f.get("list") or "*" in f["path"]:
-            out.append(f"consent.{k}: name its {'/'.join(types)} field ({c.get(k)!r} is not one)")
-        else:
-            paths[k] = f["path"]
-    lasts = c.get("lasts")
-    if not isinstance(lasts, dict) or not lasts:
-        out.append('consent.lasts: a table of the kinds that count and how long each lasts, e.g. '
-                   '{ express = "", implied = "2y" }')
-        lasts = {}
-    kf = rt.field(str(c.get("kind") or ""))
-    for kind, how in lasts.items():
-        if kf and kind not in (kf.get("choices") or []):
-            out.append(f"consent.lasts: {kind!r} is not one of {kf['name']}'s choices")
-        if not isinstance(how, str) or (how and not LASTS.fullmatch(how)):
-            out.append(f"consent.lasts.{kind}: how long it lasts, like \"2y\" or \"6m\" (\"\" for until withdrawn)")
-    if not out:
-        rt.consent = {**paths, "lasts": dict(lasts)}
-    return out
-
-
 def _check_contact(rt: RecordType, c) -> list[str]:
     """``contact``: the field a message to one of its records goes to, for every channel (a field's name) or one per
     channel (a table of channel = field). Each is a string field holding one address. Sets ``rt.contact``."""
@@ -4116,7 +4076,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
 FIXED_KEYS = ("base", "lifecycle", "number", "covers", "package", "period", "closing",
-              "part_of", "hidden", "parent", "consent", "booking", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
+              "part_of", "hidden", "parent", "booking", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
               "version", "members", "access", "dropped_notes")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")
 ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the parent's, then its own

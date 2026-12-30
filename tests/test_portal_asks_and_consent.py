@@ -1,6 +1,6 @@
 """What the core does with an organization's own types, shown in the test-only sailing school of
-tests/packs/sailing-school: what anyone may send through the portal without signing in (``[portal.asks]``), consent to
-commercial messages (``[consent]``, refused when an email is queued and again when it is delivered), a reference to a
+tests/packs/sailing-school: what anyone may send through the portal without signing in (``[portal.asks]``), a commercial
+message refused when it is queued and again when it is delivered, a reference to a
 record of any type, a wait another run's automation ends, the line on where the data stays, and dates moved in a
 condition."""
 
@@ -15,7 +15,6 @@ import station
 from conftest import item_for, snapshot_hub
 from nova import schema
 from nova import visibility
-from nova.expr import shift_date
 from nova.hub import Invalid, member_ref
 
 ROOT = Path(__file__).parent.parent
@@ -201,82 +200,48 @@ def test_a_new_record_asks_what_is_known_and_a_reference_to_any_type_picks_by_na
         app._coerce(became, "Nobody at all")
 
 
-# ------------------------------------------------------------------------------------------- consent (CASL)
-def test_a_commercial_message_goes_only_with_consent_that_holds_checked_when_queued_and_when_delivered(school):
-    """Canada's anti-spam law: a commercial message goes only to someone whose consent is recorded: express (until
-    withdrawn) or implied (for as long as the type says), with its date and source, and not withdrawn. The hub refuses
-    it, whatever a page or an agent does: when the message is queued, and again when it is delivered."""
+# ------------------------------------------------------------------------------------------- commercial messages
+def test_a_commercial_message_is_not_sent_refused_when_queued_and_when_delivered(school):
+    """Canada's anti-spam law: a commercial message needs consent, which no record type holds. It is refused by
+    message.send itself, so no workflow, page or agent gets around it, and one already queued is not delivered."""
     from nova.engine import act_message_send
     h = school
-    h.authz.write([("scheme:messages", "viewer", member_ref("ruth"))])  # the school names no message class
     ruth = h.member("ruth")
-    t = today(h)
-
-    def sailor(**kw):
-        return f"Sailor/{h.create_record(ruth, 'Sailor', {'name': 'Someone', **kw})['id']}"
-
-    ok = sailor(consent="express", consent_date=shift_date(t, "-", 5, "y"), consent_source="Signed form",
-                email="someone@example.com")
-    assert h.consent_problem(ok, "commercial") is None                       # express: until withdrawn
-    implied = dict(consent="implied", consent_source="Contract")
-    assert h.consent_problem(sailor(**implied, consent_date=shift_date(t, "-", 23, "m")), "commercial") is None
-    assert "lapsed" in h.consent_problem(sailor(**implied, consent_date=shift_date(t, "-", 2, "y")),
-                                         "commercial")                      # implied: two years here, then no more
-    assert "no consent" in h.consent_problem(sailor(), "commercial")
-    assert "does not permit" in h.consent_problem(sailor(consent="none", consent_date=t, consent_source="x"),
-                                                  "commercial")
-    assert "no source" in h.consent_problem(sailor(consent="express", consent_date=t), "commercial")
-    assert "no date" in h.consent_problem(sailor(consent="express", consent_source="Form"), "commercial")
-    assert "after today" in h.consent_problem(
-        sailor(consent="express", consent_source="Form", consent_date=shift_date(t, "+", 1, "d")), "commercial")
-    assert "withdrew" in h.consent_problem(
-        sailor(consent="express", consent_source="Form", consent_date=t, consent_withdrawn=t), "commercial")
-    assert "not a record that holds consent" in h.consent_problem("someone@example.com", "commercial")
-    assert "commercial or transactional" in h.consent_problem(ok, None)  # a message to such a record says why
-    assert h.consent_problem(ok, "transactional") is None and h.consent_problem("x@example.com", None) is None
-    assert "purpose" in h.consent_problem(ok, "newsletter")
-    # how long each kind lasts is the type's own: a request's implied consent lasts six months
-    short = request(h, ruth, consent_date=shift_date(t, "-", 7, "m"))
-    assert "lapsed" in h.consent_problem(short, "commercial")
-    assert h.consent_problem(request(h, ruth, consent_date=shift_date(t, "-", 5, "m")), "commercial") is None
-
-    # queued: refused by message.send itself, so no workflow, page or agent gets around it
+    ref = request(h, ruth)
+    assert "not a record that holds consent" in h.consent_problem(ref, "commercial")
+    assert h.consent_problem(ref, "transactional") is None and h.consent_problem(ref, None) is None
+    assert "purpose" in h.consent_problem(ref, "newsletter")
     run = {"id": "run-x", "workflow_id": "sail-request", "version": 1}
     step = h.workflow("sail-request", 1)[0].step("email")
     # refused with the reason in words, for the person who reads it on the record (not the action's name)
-    with pytest.raises(ValueError, match="^Someone has no consent to commercial messages"):
-        act_message_send(h.engine, run, step, {"to": sailor(), "purpose": "commercial", "body": "Hi"}, ruth)
-    with pytest.raises(ValueError, match="commercial or transactional") as no_purpose:
-        act_message_send(h.engine, run, step, {"to": ok, "body": "Hi"}, ruth)  # no purpose said
-    assert "message.send" not in str(no_purpose.value)
-    sent = act_message_send(h.engine, run, step, {"to": ok, "purpose": "commercial", "body": "Hi"}, ruth)
-    # withdrawn before it goes: delivering it, by hand or by a connector, refuses it instead
-    h.update_record(ruth, ok, {"consent_withdrawn": t})
-    with pytest.raises(Invalid, match="withdrew"):
+    with pytest.raises(ValueError, match="^a commercial message goes only to someone whose consent is on record"):
+        act_message_send(h.engine, run, step, {"to": ref, "purpose": "commercial", "body": "Hi"}, ruth)
+    sent = act_message_send(h.engine, run, step, {"to": ref, "body": "Hi"}, ruth)
+    h.db.outbox.set(sent["message_id"], {"purpose": "commercial"})   # as one queued before is kept
+    with pytest.raises(Invalid, match="consent"):
         h.outbox_delivered_by_hand(ruth, sent["message_id"], "Emailed it myself")
-    row = h.db.outbox.get(sent["message_id"])
-    assert row["status"] == "refused" and "withdrew" in row["note"]
+    assert h.db.outbox.get(sent["message_id"])["status"] == "refused"
     assert any(ev["action"] == "outbox.refused" for ev in h.track.list(limit=200))
 
 
 def test_an_email_refused_when_queued_takes_the_record_where_on_fail_says_and_its_page_says_why(school):
-    """Send the reply: the email goes to the address they gave, as a commercial message, through the outbox. One who
-    may not be written to is refused there: the step fails with why, in words, its ``on_fail`` takes the record to
+    """Send the reply: the email goes to the address they gave, through the outbox. One that
+    has no address to write to is refused there: the step fails with why, in words, its ``on_fail`` takes the record to
     Not sent for its owner to answer another way, and its page says the email did not go through, and why."""
     from nova.web.server import App
     gus = school.member("gus")
     e = request(school, gus)
-    no = request(school, gus, title="Racing", email="nomail@example.org", consent="none")
+    no = request(school, gus, title="Racing", email="")
     run = answer(school, gus, e)
     row = school.db.outbox.find_one({"run_id": run["id"]})
-    assert (row["recipient"], row["address"], row["purpose"]) == (e, "avery@example.org", "commercial")
+    assert (row["recipient"], row["address"], row["purpose"]) == (e, "avery@example.org", "transactional")
     assert school.read_record(gus, e)["status"] == "contacted" and school.read_record(gus, e)["owner"] == "gus"
     run = answer(school, gus, no)
     assert school.db.outbox.find_one({"run_id": run["id"]}) is None
     assert run["steps"]["email"]["state"] == "failed"
-    assert run["steps"]["email"]["error"].startswith("Racing's consent is 'none', which does not permit commercial")
+    assert run["steps"]["email"]["error"].startswith("Racing has no email address on record")
     assert school.read_record(gus, no)["status"] == "not-sent" and run["status"] == "running"
-    told = [i["title"] for i in school.engine.inbox(gus) if i["kind"] == "notice" and "does not permit" in i["title"]]
+    told = [i["title"] for i in school.engine.inbox(gus) if i["kind"] == "notice" and "no email address" in i["title"]]
     assert told and all("“Not sent”" in t and "retry" not in t for t in told)  # where it went, not "try again"
     assert not any("message.send" in t or "refused:" in t for t in told), told
     item = item_for(school, run, "answer")
@@ -289,21 +254,21 @@ def test_an_email_refused_when_queued_takes_the_record_where_on_fail_says_and_it
         page = str(app.page_record({"me": who, "query": {}, "path": "/records/" + no, "headers": {}}, "LessonRequest", no.split("/", 1)[1]))
         assert "Not sent" in page and "Stuck" not in page and "Try it again" not in page   # the status is in the strip, not beside the title
     block = app._activity_html(gus, no, "/x")
-    assert "Email the reply" in block and "did not go through" in block and "does not permit commercial" in block
+    assert "Email the reply" in block and "did not go through" in block and "no email address" in block
     school.engine.complete(gus, item, {"how": "Called them back."})
     assert school.read_record(gus, no)["status"] == "contacted"
 
 
 def test_an_email_refused_at_delivery_shows_on_the_record_linked_to_the_outbox(school):
-    """Consent withdrawn after the email was queued: delivering it by hand is refused, the outbox page says so at
+    """A queued commercial email: delivering it by hand is refused, the outbox page says so at
     its row (not an error page), and the record shows its email's outcome, linked to the message."""
     from nova.web.server import App, Redirect
     gus = school.member("gus")
-    ref = request(school, gus, consent="express", consent_source="They asked for our news")
+    ref = request(school, gus)
     run = answer(school, gus, ref)
     row = school.db.outbox.find_one({"run_id": run["id"]})
     assert row["status"] == "queued" and school.read_record(gus, ref)["status"] == "contacted"
-    school.update_record(gus, ref, {"consent_withdrawn": today(school)})
+    school.db.outbox.set(row["id"], {"purpose": "commercial"})   # as one queued before is kept
     # the school names no message class: Gus reads what the message holds, and the outbox
     school.authz.write([(f"scheme:{c}", "viewer", member_ref("gus")) for c in {*row["classes"], "messages"}])
     gus = school.member("gus")
@@ -313,10 +278,10 @@ def test_an_email_refused_at_delivery_shows_on_the_record_linked_to_the_outbox(s
     assert went.value.to == f"/outbox?refused={row['id']}#msg-{row['id']}"
     assert school.db.outbox.get(row["id"])["status"] == "refused"
     page = app.page_outbox({"me": gus, "query": {"refused": str(row["id"])}, "path": "/outbox", "headers": {}})
-    assert "was not delivered: it is refused" in page and "withdrew consent" in page
+    assert "was not delivered: it is refused" in page and "consent is on record" in page
     assert "Refused: no consent" in page and "Lessons for two" in page  # worded, and the one written to named
     email = next(r for m in school.record_activity(gus, ref) for r in m["ran"] if r["step"] == "email")
-    assert email["message"] == "refused" and email["message_id"] == row["id"] and "withdrew" in email["message_why"]
+    assert email["message"] == "refused" and email["message_id"] == row["id"] and "consent" in email["message_why"]
     block = app._activity_html(gus, ref, "/x")
     assert "Email the reply" in block and "refused, not delivered" in block
     assert f'href="/outbox?msg={row["id"]}#msg-{row["id"]}"' in block

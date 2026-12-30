@@ -1783,7 +1783,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   form). Its id, label,
   plural, slug and `abstract` are its own.
 - **It may change its scheme, and nothing else of its parent's.** A kind names its own `scheme` when its records are read by other lists (a change of kind then changes who reads the record). Its `base`, lifecycle, `number`, `reverses`,
-  `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `strict`,
+  `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `booking`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused. A kind that never signs one of its parent's meanings drops it by that meaning
   alone (`{"meaning": "I have read and understood this document", "drop": true}`): the SBIR batch is not read and

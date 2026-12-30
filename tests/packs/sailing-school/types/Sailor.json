@@ -1,5 +1,5 @@
 {
-  "remark": "Who takes lessons at the school: the subject its portal signs in, and a record that holds consent to messages.",
+  "remark": "Who takes lessons at the school: the subject its portal signs in.",
   "id": "Sailor",
   "key": "SLR",
   "label": "Sailor",
@@ -64,15 +64,5 @@
       "label": "Consent withdrawn on",
       "type": "date"
     }
-  ],
-  "consent": {
-    "kind": "consent",
-    "date": "consent_date",
-    "source": "consent_source",
-    "withdrawn": "consent_withdrawn",
-    "lasts": {
-      "express": "",
-      "implied": "2y"
-    }
-  }
+  ]
 }
