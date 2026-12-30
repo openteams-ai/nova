@@ -671,18 +671,27 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     place that says it."""
     order = rt.states()
     # the cards a workflow with states of its own holds are in its states, told by their keys; the rest in their type's
-    own: dict[str, object] = {}
-    theirs = []
+    own: dict[str, dict] = {}   # workflow -> its states: the version in force's, then each one a card is still in
+    theirs, left = [], []   # left: a state the type's own workflow has no longer, which a card is still in
     hub.prefetch_run_versions(cards)
     for r in cards:
         krt = hub.record_type(r.get("resourceType") or rt.id) or rt
-        trt = hub.as_held(krt, r)
-        if trt.states_by and trt.states_by != krt.states_by:
-            own.setdefault(trt.states_by, trt)
+        wid = (r.get("meta") or {}).get("workflow")
+        now = hub._as_followed(krt, {"resourceType": krt.id, "meta": {"workflow": wid}}) if wid else krt
+        flow = now is not krt and now.states_by
+        held = hub.as_held(krt, r)
+        st = schema.first(r, held.lifecycle["path"]) if held.states_by else None
+        if flow:
+            states = own.setdefault(wid, dict.fromkeys(now.states()))
+            if st:
+                states[st] = None
         else:
             theirs.append(r)
-    keys = [f"{wid}/{s}" for wid, trt in sorted(own.items()) for s in trt.states()]
-    if keys and not theirs:  # no card is in the type's own states: they are no columns here
+            if st and st not in krt.states():
+                left.append(st)
+    keys = [f"{wid}/{s}" for wid, states in sorted(own.items()) for s in states]
+    keys = list(dict.fromkeys(left)) + keys
+    if own and not theirs:  # no card is in the type's own states: they are no columns here
         return keys
     cards = theirs
     if not getattr(rt, "workflow", None):
@@ -768,7 +777,8 @@ def list_states(hub, rt, member) -> list[str]:
     says nothing in their picker."""
     order = rt.states()
     flows = state_keys.of(hub, member, rt)   # the states of workflows with their own that records the member sees are in
-    own = [k for k, *_ in flows.options() if "/" in k]
+    dropped = flows.dropped()
+    own = [k for k, *_ in flows.options() if "/" in k or k in dropped and k not in order]
     if not (getattr(rt, "workflow", None) and rt.lifecycle):
         return order + own
     db = getattr(hub.records, "db", None)  # a store that cannot be asked has the type's own workflow

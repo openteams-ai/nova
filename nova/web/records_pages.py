@@ -6315,8 +6315,8 @@ class RecordPages:
         if not w.get("mixed"):
             moves = {flows.key(r, to, moving.id): m for to, m in moves.items()}
         if w.get("mixed"):  # the states of its own type it may go to in each column, in their order: a drop makes the first, and gives nothing up
-            own = flows.held(moving, r)
-            cols = {c: [st for st in moves if own.progress(st) == c and not own.given_up(st)] for c in schema.PROGRESS}
+            held = self.hub.as_held(moving, r)
+            cols = {c: [st for st in moves if held.progress(st) == c and not held.given_up(st)] for c in schema.PROGRESS}
         return self.board_card(inner, self._view_href(w, r), "", f"{own}/{r['id']}", str(first or r["id"]),
                                moves, f"/records/{own}/{r['id']}/move",
                                {"_version": ver, "_back": back, "_ask": "1"}, cols)

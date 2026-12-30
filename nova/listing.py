@@ -461,7 +461,7 @@ class Columns:
         it would say, by where it stands, that there is a draft."""
         flows = state_keys.of(self.hub, self.member, self.rt)
         if flows and f["path"] == flows.path(self.rt) and f.get("choices"):   # each workflow's states after the type's
-            f = {**f, "choices": [*f["choices"], *(k for k, *_ in flows.options() if "/" in k)]}
+            f = {**f, "choices": list(dict.fromkeys([*f["choices"], *(k for k, *_ in flows.options() if "/" in k or k in flows.dropped())]))}
         return _order(self.status(f["path"]), f, desc)
 
 

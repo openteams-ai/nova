@@ -85,6 +85,12 @@ class Finished:
                     versions[at] = self._states(on) != self.states[t].get(wid, self.states[t][None])
                 if versions[at]:
                     out.add(ref)
+        for wid in flows:   # in a state its workflow has no longer: what the version it is read by says of it
+            own = hub.type_for(rt, {"resourceType": t, "meta": {"workflow": wid}})
+            if own.states_by:
+                left = hub.db.records.find({"type": t, "workflow": wid, f"data.{own.lifecycle['path']}": {"$nin": [None, *own.states()]}},
+                                           fields=["_id"])
+                out |= {row["_id"] for row in left}
         if hub.has_stops(rt):
             stops: dict[tuple, list] = {}   # the workflows by the states that are no stop of theirs
             for wid in flows:

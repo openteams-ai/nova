@@ -5,44 +5,78 @@ across workflows by name or id. So wherever records are gathered a state of the 
 is a workflow's own by ``<workflow>/<state>``: its **key**. A query, a filter, a board's column and a group all hold keys. Where no
 record a reader may see follows a workflow with states of its own, every key is the state's id."""
 
+from . import schema
+
+
 class Ambiguous(ValueError):
     """A word that names a state of more than one workflow, and none of the type's own."""
 
 
 class Flows:
-    """The workflows with states of their own that records of ``types`` (their ids) that ``member`` may see follow. A type the member
-    may not read, and a record out of their reach, says nothing here."""
+    """The workflows with states of their own that records of ``types`` (their ids) that ``member`` may see follow (``of``), and the
+    states such records are still in that the version in force of their workflow has not (``left``: each keeps what was said of it,
+    ``Hub._state_left``). A type the member may not read, and a record out of their reach, says nothing here."""
 
     def __init__(self, hub, member, types):
         self.hub, self.member = hub, member
         self.of: dict[str, dict] = {}   # type id -> {workflow id: the type as the records under it have it}
+        self.left: dict[str, dict] = {}   # type id -> {(workflow id, or None for the type's own; state): the type as those records have it}
         self.types = {t: rt for t in dict.fromkeys(types) if (rt := hub.record_type(t)) is not None and hub.may_read(member, t)}
         db = getattr(hub.records, "db", None)
         if db is None or not self.types:
             return
         kin = sorted(self.types)
-
-        def pairs(match: dict) -> list:
-            return [(r["_id"]["t"], r["_id"]["w"]) for r in db.records.aggregate(
-                [{"$match": match}, {"$group": {"_id": {"t": "$type", "w": "$workflow"}}}]) if isinstance(r["_id"].get("w"), str)]
         with hub.definitions_read_once():
-            could: dict = {}
-            for t, w in sorted(hub._row_once(("carried by type", tuple(kin)), lambda: pairs({"type": {"$in": kin}}))):
+            # where each type keeps a state: ``status``, but for the few that say otherwise
+            elsewhere = [{"case": {"$eq": ["$type", t]}, "then": f"$data.{rt.lifecycle['path']}"}
+                         for t, rt in sorted(self.types.items()) if rt.lifecycle and rt.lifecycle["path"] != schema.STATE_KEY]
+            at = {"$switch": {"branches": elsewhere, "default": f"$data.{schema.STATE_KEY}"}} if elsewhere else f"$data.{schema.STATE_KEY}"
+
+            def stored(match: dict) -> list:
+                return [(r["_id"]["t"], r["_id"]["w"], r["_id"].get("s")) for r in db.records.aggregate(
+                    [{"$match": match}, {"$group": {"_id": {"t": "$type", "w": "$workflow", "s": at}}}])
+                    if isinstance(r["_id"].get("w"), str)]
+            every = hub._row_once(("carried by type", tuple(kin)), lambda: stored({"type": {"$in": kin}}))
+            could: dict = {}   # (type, workflow) -> (the type as the version in force has it, or None for the type's own; the states it has not)
+            for t, w in sorted({(t, w) for t, w, _ in every}):
                 rt = self.types[t]
-                own = hub._as_followed(rt, {"resourceType": t, "meta": {"workflow": w}})
-                if own is not rt and own.states_by:
-                    could[t, w] = own
+                now = hub._as_followed(rt, {"resourceType": t, "meta": {"workflow": w}})
+                own = now if now is not rt and now.states_by else None
+                if own is None and not (rt.states_by and w == (rt.workflow or {}).get("id")):
+                    continue
+                gone = {s for x, y, s in every if (x, y) == (t, w) and isinstance(s, str) and s and s not in (own or rt).states()}
+                if own is not None or gone:
+                    could[t, w] = own, gone
             if not could:
                 return
             some = sorted({t for t, _ in could})
-            seen = set(pairs({"$and": [{"type": {"$in": some}, "workflow": {"$in": sorted({w for _, w in could})}},
-                                       hub.there_filter(member, some, aside=True)]}))
-        for (t, w), own in could.items():
-            if (t, w) in seen:
-                self.of.setdefault(t, {})[w] = own
+            seen = set(stored({"$and": [{"type": {"$in": some}, "workflow": {"$in": sorted({w for _, w in could})}},
+                                        hub.there_filter(member, some, aside=True)]}))
+            for (t, w), (own, gone) in could.items():
+                if not any(x == t and y == w for x, y, _ in seen):
+                    continue
+                if own is not None:
+                    self.of.setdefault(t, {})[w] = own
+                rt = self.types[t]
+                for state in sorted(gone):
+                    if (t, w, state) not in seen:
+                        continue
+                    rec = schema.put({"resourceType": t, "meta": {"workflow": w, "versionId": "1"}},
+                                     (rt.lifecycle or {}).get("path", schema.STATE_KEY), state)
+                    self.left.setdefault(t, {})[w if own is not None else None, state] = hub.type_for(rt, rec)
+
+    def dropped(self) -> set[str]:
+        """The keys of the states that only records left in them have."""
+        return {f"{wid}/{s}" if wid else s for by in self.left.values() for wid, s in by}
+
+    def states(self, rt) -> list[tuple]:
+        """``(key, the type as it has it, state id)`` for each state of the records of ``rt``: its type's own, then each workflow's."""
+        by = [("", None, rt), *((f"{w}/", w, own) for w, own in sorted(self.of.get(rt.id, {}).items()))]
+        out = [(pre + s, own, s) for pre, _, own in by if own.lifecycle for s in own.states()]
+        return out + [((f"{w}/{s}" if w else s), own, s) for (w, s), own in self.left.get(rt.id, {}).items()]
 
     def __bool__(self) -> bool:
-        return bool(self.of)
+        return bool(self.of or self.left)
 
     # ---------------------------------------------------------------- one record
     def flow(self, rec: dict, rtype: str | None = None) -> str | None:
@@ -53,11 +87,6 @@ class Flows:
     def key(self, rec: dict, state, rtype: str | None = None):
         wid = self.flow(rec, rtype)
         return f"{wid}/{state}" if wid and state not in (None, "") else state
-
-    def held(self, rt, rec: dict):
-        """``rt`` as ``rec`` has it, where its states are its workflow's own."""
-        t = rec.get("resourceType") or rt.id
-        return self.of.get(t, {}).get((rec.get("meta") or {}).get("workflow")) or self.types.get(t, rt)
 
     # ---------------------------------------------------------------- the database
     def path(self, rt) -> str | None:
@@ -84,8 +113,11 @@ class Flows:
         ids = [rt.id for rt in types] if types is not None else list(self.types)
         mine = [rt for t in ids if (rt := self.types.get(t)) is not None and rt.lifecycle]
         out = [(s, rt.state_label(s), rt, s, False) for rt in mine for s in rt.states()]
+        out += [(s, own.state_label(s), own, s, False) for t in ids for (wid, s), own in self.left.get(t, {}).items() if not wid]
         out += [(f"{wid}/{s}", own.state_label(s), own, s, True)
                 for t in ids for wid, own in sorted(self.of.get(t, {}).items()) for s in own.states()]
+        out += [(f"{wid}/{s}", own.state_label(s), own, s, True)
+                for t in ids for (wid, s), own in self.left.get(t, {}).items() if wid]
         seen: set = set()
         return [x for x in out if (x[0], x[1]) not in seen and not seen.add((x[0], x[1]))]
 

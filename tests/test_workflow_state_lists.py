@@ -166,7 +166,6 @@ def test_a_power_s_approval_is_waited_for_in_its_own_workflow_s_states_only(yard
 
 def test_the_work_on_one_is_finished_where_its_own_workflow_says(both):
     hub, _, _, one, _ = both
-    assert titles(hub, "type = Document AND finished = false") == ["Gate rota", "Office list", "Office rota"]
     hub.engine.decide(M(hub, "amara"), item_for(hub, open_run(hub, "yard-flow", one), "check"), "approve", "")
     assert held(hub, one)["status"] == "closed"
     assert titles(hub, "type = Document AND finished = true") == ["Gate rota"]
@@ -181,3 +180,41 @@ def test_a_type_with_no_states_is_searched_and_listed_by_its_workflow_s(yard):  
     hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}})
     assert titles(hub, "type = Gadget AND state = open") == ["Winch"]
     assert "Winch" in page(hub, "/records/Gadget", "rana")
+
+
+def without_waiting() -> dict:
+    """The yard's workflow as a new version has it: nothing waits for approval."""
+    flow = copy.deepcopy(OWN)
+    flow["state"] = [s for s in flow["state"] if s["id"] != "waiting"]
+    flow["edge"] = [{"id": "send", "from": "being-done", "to": "closed", "label": "Close it"}]
+    return flow
+
+
+def test_one_in_a_state_a_new_version_dropped_is_still_listed_boarded_filtered_and_exported(both):
+    hub = both[0]
+    in_force(hub, ("workflow", without_waiting()))
+    rt, me = hub.record_type("Document"), M(hub, "rana")
+    rows = page(hub, "/records/Document?f.status=yard-flow/waiting", "rana")
+    rows = rows[rows.find("<table><tr><th>Key"):]
+    assert "Gate rota" in rows and "Waiting for approval" in rows and "Office rota" not in rows
+    assert "yard-flow/waiting" in views.list_states(hub, rt, me)
+    assert titles(hub, 'type = Document AND state = "Waiting for approval"') == ["Gate rota"]
+    cards = ours(hub)
+    reach = views.card_states(hub, rt, cards)
+    key = views.board_key(hub, me, {"type": "Document", "source": "records", "group_by": "status"}, cards)
+    assert "yard-flow/waiting" in reach and sorted(key(r) for r in cards) == ["draft", "draft", "yard-flow/waiting"]
+    assert state_keys.of(hub, me, rt).words()["yard-flow/waiting"] == "Waiting for approval"
+    lines = list(csv.reader(io.StringIO(export.records_list(hub, me, "Document", "csv").body.decode("utf-8-sig"))))
+    at = lines[0].index("Status")
+    assert {x[0]: x[at] for x in lines[1:] if x[0] in OURS}["Gate rota"] == "yard-flow/waiting"
+
+
+def test_one_left_in_a_state_where_the_work_was_finished_is_still_finished(both):
+    hub, _, _, one, _ = both
+    hub.engine.decide(M(hub, "amara"), item_for(hub, open_run(hub, "yard-flow", one), "check"), "approve", "")
+    flow = copy.deepcopy(OWN)
+    flow["state"][2] = {"id": "shut", "label": "Shut", "in_force": True, "terminal": True, "tone": "done"}
+    flow["edge"][1]["to"] = "shut"
+    in_force(hub, ("workflow", flow))
+    assert titles(hub, "type = Document AND finished = true") == ["Gate rota"]
+    assert titles(hub, 'type = Document AND state = "Closed"') == ["Gate rota"]

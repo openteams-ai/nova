@@ -625,7 +625,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
         if not hub.may_read(member, rt.id):
             continue
         flows = state_keys.of(hub, member, rt)   # a state of a workflow's own is asked for by its key, ``<workflow>/<state>``
-        states = list(dict.fromkeys([*rt.states(), *(k for k, *_ in flows.options() if "/" in k)]))
+        states = list(dict.fromkeys([*rt.states(), *(k for k, *_ in flows.options() if "/" in k or k in flows.dropped())]))
         sprops = {"text": {"type": "string", "description": f"words in the {lab.lower()}"},
                   "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": 25}}
         if states:

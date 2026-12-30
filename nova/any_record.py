@@ -323,10 +323,9 @@ class _Condition(query._Compiler):
         self.kinds = list(kinds)
         for t in kinds:
             rt = hub.record_type(t)
-            flows = self.flows().of.get(t, {})
-            if rt.lifecycle or flows:   # by the keys of its states, its own and each workflow's, as each of them says how far it is
-                said = [("", rt), *((f"{w}/", own) for w, own in flows.items())]
-                self.stages.setdefault(tuple(tuple(pre + st for pre, own in said for st in own.states() if own.progress(st) == c)
+            said = self.flows().states(rt)
+            if said:   # by the keys of its states, its own and each workflow's, as each of them says how far it is
+                self.stages.setdefault(tuple(tuple(key for key, own, st in said if own.progress(st) == c)
                                              for c in ("todo", "done")), []).append(t)
         self.exprs["$due"] = self.due(kinds)
 
