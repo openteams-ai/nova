@@ -11,6 +11,7 @@ from nova import fields
 from nova import pack as packmod
 from nova import workflows as wfmod
 from nova.web_access import check_action_params, read_action_params
+from conftest import notices_told
 from test_core_is_neutral import yard  # noqa: F401 - the boatyard, built once
 
 
@@ -229,7 +230,7 @@ def test_a_notice_reads_a_reference_table_as_the_record_it_names(yard):  # noqa:
     for how, value in (("text", ref), ("table", {"reference": ref})):
         out = engmod.CORE_ACTIONS["notice.send"](hub.engine, run, None, {"to": "member:bo", "text": f"Look {how}",
                                                  "link": value, "about": value}, hub.member("mel"))
-        item = hub.db.items.find_one({"_id": out["notices"][0]})
+        (item,) = notices_told(hub, {"_id": out["notices"][0]}, who="bo")
         assert item["output"]["visit"] == ref and item["output"]["about"] == ref, (how, item["output"])
 
 

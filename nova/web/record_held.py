@@ -43,6 +43,12 @@ def to_add(name: str, href: str, how: str = "", verb: str = "Add") -> dict:
     return {"name": name, "href": href, "how": how, "verb": verb}
 
 
+def _not_named(title: str, said) -> str:
+    """``title`` without a name after its colon that the page says already (``said``), as "Parts reorder: Ellen MacLeod" on their own page."""
+    head, sep, tail = title.partition(": ")
+    return head if sep and tail.casefold() in {str(x).casefold() for x in said} else title
+
+
 class RecordHeld:
     # ------------------------------------------------------------------------------------------ a list
     @staticmethod
@@ -127,7 +133,7 @@ class RecordHeld:
         if "/" in at and self._may_read(me, at.split("/", 1)[0]):
             rec, rt = self._seen(me, at), hub.record_type(at.split("/", 1)[0])
         about = (f'{self.key_tag_of(rec, hub.short_title(rec))}{e(self.held_name(rt, rec, hub.short_title(rec)))}' if rec
-                 else e(unsaid(hub.run_title(me, run), said)))
+                 else e(unsaid(_not_named(hub.run_title(me, run), said), said)))
         shaped = bool((getattr(wf, "shape", None) or {}).get("states"))
         kids = list((hub.db.items.get(run["item"]) or {}).get("children") or []) if run.get("item") else []
         left = hub.db.items.count({"_id": {"$in": kids}, "status": {"$in": list(OPEN)}}) if kids else 0

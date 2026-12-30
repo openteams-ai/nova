@@ -7,7 +7,7 @@ import json
 import pytest
 
 import test_portal as shop
-from conftest import M
+from conftest import M, notices_told
 from nova import limits
 from nova.hub import Invalid, NotFound
 from nova.portal import Portal, Shown, shows
@@ -405,7 +405,7 @@ def test_a_visit_that_a_form_s_work_books_starts_with_it_too(hub):
 # ------------------------------------------------------------------ what came in that nobody may open
 def told(h, who: str) -> list[dict]:
     """The notices somebody has of it."""
-    return list(h.db.items.find({"kind": "notice", "assignee": who, "title": "Something came in through the portal that nobody may open"}))
+    return notices_told(h, {"assignee": who, "title": "Something came in through the portal that nobody may open"}, who=who)
 
 
 def test_the_policy_owners_are_told_once_that_something_came_in_that_nobody_may_open(school, frozen_clock):  # noqa: F811
@@ -423,7 +423,7 @@ def test_the_policy_owners_are_told_once_that_something_came_in_that_nobody_may_
         (one,) = told(h, who)
         assert "It came in at 2026-12-08 13:00." in one["output"]["summary"] and "“Limits nobody can open”" in one["output"]["summary"]
         assert one["output"]["where"] == where and one["cause"] is None
-        all_of_it = json.dumps([one, h.db.runs.get(one["run_id"]), h.db.events.find_one({"action": "approval.owners_told"})], default=str)
+        all_of_it = json.dumps([one, list(h.db.items.find({"kind": "notice", "assignee": who})), h.db.runs.get(one["run_id"]), h.db.events.find_one({"action": "approval.owners_told"})], default=str)
         for x in (ref, *asks, *papers):
             assert x not in all_of_it and x.partition("/")[2] not in all_of_it and h.key_of(x) not in all_of_it
         assert not [w for w in ("waiver", "badge", "Hatfield", NUMBER, "2031", "2032", "Certificate", "Enrolment") if w in all_of_it]
