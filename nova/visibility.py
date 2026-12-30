@@ -1397,7 +1397,7 @@ class Viewer:
                 if gone and set(data["changed"]) & gone:
                     data = {**data, "changed": [k for k in data["changed"] if k not in gone]}
                     ev = {**ev, "data": data}
-        elif action in ("mcp.refused", "mcp.failed") and ev.get("actor") != self.me.get("id") and (not self._is_owner() or self.reach().shuts_any()):
+        elif action in ("mcp.refused", "mcp.failed") and ev.get("actor") != self.me.get("id") and not (self._is_owner() and self.reach().on_every_limit()):
             # why a call was refused is in words that may name a record: told to whoever made it, and to a policy owner from whom no limit keeps any
             return {**ev, "data": {**{k: data[k] for k in ("how", "server", "tool") if k in data}, "hidden": "why is told to whoever made the call"}}
         elif action == "file.added":  # a file's name is its hash: only those who read what it was added for see it
