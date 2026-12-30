@@ -1051,25 +1051,30 @@ its `email` field is narrowed here: write only what changes):
   record type it stays in that type's order, and a screen gives another.
 - The fields of a core base type (`Page`'s title) are listed the same way. A screen, a unique key or a move can name any field
   the type has, inherited ones and the `owned_by` of a type with an `owner` included.
-- **Screens** are listed in the builder by name. Each opens on a page of its own, on the canvas views are made on
-  (`/define/types/<Type>/screens/<id>`), and **Add a screen** starts a new one; the create screen starts with every field a
-  record must have. The fields not on the screen yet are listed beside it: click one, or drag it to its place. Drag a field
-  between two others or onto a tab, or choose it and pick its **Tab**; on a field the arrow keys move it and Enter goes to its
-  settings. Tabs are added, renamed, put in order and removed above the canvas. Each field is drawn as the form (on a `view`
-  screen, the record's page) draws it; being required, its help and its choices are changed on the field itself. What a parent
-  type or a module gives a screen is shown and locked. The **Code** side is the screen's JSON; a screen whose text names its
-  fields with no tab (`"fields": [...]`) stays written so.
+- **Screens are not part of a record type.** A screen written in a type's text has a line in the builder with **Make it a screen
+  of its own**: that proposes a definition with the same fields, tabs, widths and places, and the type keeps its own.
+
+### Screens
+
+- A screen is made in **Setup, Screens**, on the canvas views are made on. **New screen** asks which type of record it is for, and
+  **Edit** on a screen opens it. The record type isn't changed by it. The type's page lists which screens its records are shown on
+  in each space's screen specification.
+- From a screen specification, **Edit** opens the screen picked for a type, and **New screen for this** makes another. It is put into
+  that specification once the screen is approved, and that change then waits for the specification's own approval.
+- The fields not on the screen yet are listed beside it (above it where there is less room): click one, or drag it to its place.
+  Drag a field between two others or onto a tab, or choose it and pick its **Tab**; on a field the arrow keys move it and Enter goes
+  to its settings. Tabs are added, renamed, put in order and removed above the canvas. Each field is drawn as the form (on a page,
+  the record's page) draws it; being required, its help and its choices are changed on the field itself. What a type adds to a screen
+  it takes from its parent is shown and locked. A field you may not read isn't listed, and one the screen has is shown without its
+  name and stays. The **Code** side is the screen's JSON.
+- **Filled in or Shown.** A screen is a form or a page. Making a page a form puts its placed fields in order, row by row, and says so.
 - **Side by side.** A field's panel has **Width** (a quarter, a third, half, two thirds or the whole line), and Shift with the
   arrow keys changes it. Fields go left to right and then down, in their order, which is also the order for the Tab key and a
   screen reader; in a narrow dialog and on a phone they are one column.
-- **Placed freely.** A tab of a screen shown to `view`, and nothing else, can be switched from **In order** to **Placed
-  freely**: each field is then moved and sized on the grid as on a view, and read top to bottom, then left to right. Going back
-  keeps the fields and their widths and closes the gaps.
-- The canvas works on the type as you last kept it, so keep the builder's changes as a draft before you go there. It saves into
-  that draft, changing nothing else of the type, and **Propose** there sends the type for approval. Nothing takes effect before it.
-- A screen drawn there is that type's own. One that several types use is a definition of its own, under **Screens**, edited as
-  text: the type names it in its text (`"screens": {"create": "case-intake"}`; docs/overlays.md, "Screens"), and the builder says
-  which it uses and carries them along.
+- **Placed freely.** A tab of a page can be switched from **In order** to **Placed freely**: each field is then moved and sized on
+  the grid as on a view, and read top to bottom, then left to right. Going back keeps the fields and their widths and closes the gaps.
+- **Keep as a draft** or **Propose** it for approval, as any definition. Nothing takes effect before it is approved.
+
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft

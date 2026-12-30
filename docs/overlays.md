@@ -1278,13 +1278,15 @@ A record has any number of screens, each under a name: what a form shows, in wha
 `create` and `edit` are its forms, `view` its page. Any other name is the organization's (`triage`, `sign-off`). With no screen
 for an action, its form shows every field.
 
-A type draws a screen for itself alone in `screen`: an `id`, the actions it is shown for (`on`) and its tabs. A lifecycle move
-names one by its id. A screen that several types use is a definition of its own, versioned and approved as a view is, and written
-in **Setup, Screens**:
+A screen is a definition of its own, versioned and approved as a view is, and made in **Setup, Screens**, on the canvas or as
+text. It says which record type it is for, and a space's screen specification says which one is used there, so two spaces may show
+the same type's records on two screens, filled in in another order. A type may still draw one for itself alone in `screen` (an `id`,
+the actions it is shown for, `on`, and its tabs); the type's form offers to make such a one a screen of its own.
 
 ```json
 {
   "id": "case-intake",
+  "for": "Case",
   "title": "Case intake",
   "summary": "What is known when a case comes in",
   "tab": [
@@ -1294,7 +1296,7 @@ in **Setup, Screens**:
 }
 ```
 
-An entry of `fields` is a name, or a name with how it is laid out (core 1.279), in a shared screen and in a type's own:
+An entry of `fields` is a name, or a name with how it is laid out (core 1.287), in a screen of its own and in a type's:
 
 ```json
 {"label": "Case", "fields": [{"field": "title", "width": 8}, {"field": "client", "width": 4}, "notes"]}
@@ -1302,14 +1304,19 @@ An entry of `fields` is a name, or a name with how it is laid out (core 1.279), 
 
 - `width` is 1 to 12 columns; a plain name is the whole line. Fields go left to right and then down, in the order written; one
   that doesn't fit begins the next line. In a narrow dialog and on a phone there is one column.
-- On a screen shown only to view, `"at": {"x": 0, "y": 2, "w": 6, "h": 2}` places a field on the same grid as a view. A tab is
+- On a page (`"shows": true`; in a type's own screen, one shown only to view), `"at": {"x": 0, "y": 2, "w": 6, "h": 2}` places a field on the same grid as a view. A tab is
   all placed or all in order, two fields don't share cells, and a screen used as a form (shown to create or edit, named by a
   move, or under any name but `view`) is refused with them. It is read top to bottom, then left to right. A field a module or a
   type under this one adds to a placed tab stands under the placed ones. A long text of the record that is shown above the
   page's tabs stays there.
 - A field its reader may not see is not there: in an ordered tab it leaves no gap, among places the others stay where they are.
 
-It names no record type. Each type that uses it says which of its names mean it, beside the screens it draws itself:
+- `for` is one record type's id: that type and the types under it can be given the screen, no other. A screen written before there
+  was the key may be given to any type that has its fields.
+- `shows` says what it is: `true` a page that is shown, `false` a form that is filled in. Only a page can be picked for `view`, and
+  only a page places its fields. One written before counts as a page where somebody uses it as `view`.
+
+A type may also name one, under a name of its own, beside the screens it draws itself:
 
 ```json
 "screens": {"create": "case-intake", "edit": "case-intake", "sign-off": "case-sign-off"}
