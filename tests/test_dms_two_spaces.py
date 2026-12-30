@@ -29,7 +29,7 @@ def two(hub):
     own.update(id=FORMS, title="Check a form")
     next(s for s in own["state"] if s["id"] == "review")["work"][0]["title"] = CHECK
     in_force(hub, ("workflow", own))
-    put(hub, "screen", {"id": "form-page", "title": "A form's page", "tab": [{"fields": ["number", "keeper"]}]})
+    put(hub, "screen", {"id": "form-page", "title": "A form's page", "shows": True, "tab": [{"fields": ["number", "keeper"]}]})
     says = {"record_specification": approve(hub, draft(hub, RECORDS, name="Forms", types=offers("Document"))),
             "workflow_specification": approve(hub, draft(hub, WORKFLOWS, name="Forms", workflows=follows(Document=FORMS))),
             "screen_specification": approve(hub, draft(hub, SCREENS, name="Forms", screens=[

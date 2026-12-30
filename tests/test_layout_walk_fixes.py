@@ -208,7 +208,7 @@ def test_the_sidebar_is_stacked_above_the_page_content_so_a_rail_flyout_is_not_p
     def z(selector: str, css: str = CSS) -> int:
         return int(re.search(r"z-index:(\d+)", _rule(css, selector)).group(1))
 
-    wide = CSS.split("@media (min-width:901px){", 1)[1].split("@media (max-width:900px)", 1)[0]
+    wide = CSS.split(".col-resizer{display:none}\n@media (min-width:901px){", 1)[1].split("@media (max-width:900px)", 1)[0]
     side = z(".side", wide)
     assert z(".col-resizer", wide) <= side < z(".pane-tab", wide)
     assert side < z(".top")

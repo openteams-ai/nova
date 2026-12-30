@@ -367,10 +367,10 @@ class ScreenPages:
         R("POST", r"/api/define/screen-draft", self.api_screen_draft)
         R("POST", r"/define/types/(?P<did>[\w-]+)/make-screen", self.post_make_screen)
         # a record type's screens had pages of their own under it
-        for method, at in (("GET", r"screens/[\w-]+"), ("GET", "new-screen"), ("POST", "screens")):
+        for method, at in (("GET", r"screens/(?P<vid>[\w-]+)"), ("GET", "new-screen"), ("POST", "screens")):
             R(method, rf"/define/types/(?P<did>[\w-]+)/{at}", self.page_screen_moved)
 
-    def page_screen_moved(self, req, did):
+    def page_screen_moved(self, req, did, vid=""):
         raise self._redirect(ADDRESS)
 
     # ------------------------------------------------------------------------------------------ which screen, for which type

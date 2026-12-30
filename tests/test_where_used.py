@@ -87,7 +87,7 @@ def test_a_specification_reaches_the_spaces_that_follow_it(yard):
 
 
 def test_a_shared_screen_reaches_the_records_whose_pages_show_it(yard):
-    put(yard, "screen", *({"id": i, "title": t, "tab": [{"label": "Loan", "fields": ["item"]}]} for i, t in (("loan-usual", "Usual"), ("loan-short", "Short"))))
+    put(yard, "screen", *({"id": i, "title": t, "shows": True, "tab": [{"label": "Loan", "fields": ["item"]}]} for i, t in (("loan-usual", "Usual"), ("loan-short", "Short"))))
     put(yard, "type", but({**BY_HAND, **HOME}, screens={"view": "loan-usual"}))
     short = approve(yard, draft(yard, SCREENS, name="Short", screens=[{"type": "EquipmentLoan", "action": "view", "screen": "loan-short"}]))
     pier = space(yard, "Pier", screen_specification=short)

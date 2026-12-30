@@ -65,15 +65,20 @@ class SpecificationScreens:
         said = e(self._screen_called(me, sid))
         return said if self._shut_definition(me, "screen", sid) else f'<a href="/define/screens/{e(sid)}">{said}</a>'
 
+    def _screens_changed_in(self, me: dict, rec: dict) -> str | None:
+        """The screen specification a new screen may be made for from its page: one that is kept, and that the reader may change."""
+        return f"{specifications.SCREENS}/{rec['id']}" if rec.get("id") and self.hub.may(me, "edit", rec, reach=self.reach_of(me)) else None
+
     def _screen_acts(self, me: dict, rt, name: str, held: str | None, ref: str | None) -> str:
-        """Beside the screen a specification picks for a type: change it on the canvas, or make another to be picked there."""
+        """Beside the screen a specification picks for a type: change it on the canvas, or, where ``ref`` says which specification it is
+        (``_screens_changed_in``), make another to be picked there."""
         if rt is None:
             return ""
         what = f"{schema.mid_sentence(rt.label)}: {schema.mid_sentence(SLOTS.get(name, name))}"
         out, sid = [], held or rt.shared_screens.get(name)
         if sid and not self._shut_definition(me, "screen", sid) and self.hub.screen(sid) is not None:
             out.append(f'<a href="/define/screens/{e(sid)}/edit?for={e(urllib.parse.quote(rt.id))}" aria-label="Edit the screen of {e(what)}">Edit</a>')
-        if ref and self.hub.may_write(me, specifications.SCREENS):
+        if ref:
             query = urllib.parse.urlencode({"for": rt.id, "use": name, "in": ref})
             out.append(f'<a href="/define/screens/new?{e(query)}" aria-label="New screen for {e(what)}">New screen for this</a>')
         return f'<span class="spec-acts small">{" ".join(out)}</span>' if out else ""
@@ -91,7 +96,7 @@ class SpecificationScreens:
         standard = effects.comes_to(self.hub, specifications.SCREENS, specifications.says(self.hub, specifications.default(self.hub, specifications.SCREENS))) \
             if unlike is not None else None
         at, held, out = len(given), {(r["type"], r.get("action")): (i, r.get("screen")) for i, r in enumerate(given)}, []
-        ref = f"{specifications.SCREENS}/{rec['id']}" if rec.get("id") else None
+        ref = self._screens_changed_in(me, rec)
         for t in self._screen_types(given):
             rt, slots = self.hub.record_type(t), []
             for name in self._screen_slots(rt, t, given):
@@ -136,7 +141,7 @@ class SpecificationScreens:
     def _screens_said(self, me: dict, f: dict, rec: dict) -> str:
         given, unlike = effects.rows(rec, f["name"]), self._unlike(me, specifications.SCREENS, rec) or ()
         held = {(r["type"], r.get("action")): r.get("screen") for r in given}
-        ref = f"{specifications.SCREENS}/{rec['id']}" if rec.get("id") else None
+        ref = self._screens_changed_in(me, rec)
 
         def slot(t, rt, name):
             sid = held.get((t, name))

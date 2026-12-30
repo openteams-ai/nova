@@ -259,6 +259,8 @@ FUNCTIONS = {
                                                   "(the same check linked_words asks); one out of reach gets no title and no link",
     ("nova/web/records_pages.py", "read"): "the page's read memo (_page_reader): what comes of it is named by "
                                            "record_link, which asks may_read and reach first, or redacted",
+    ("nova/web/specification_screens.py", "_type_screens"): "which screens a type is shown on: only references are kept of what it reads, and a "
+                                                            "specification the reader may not open is left out (_record_closed)",
     ("nova/web/server.py", "post_retry"): "reads the record of the run only to read the stuck box's form values as "
                                           "the record's own form does; engine.retry then checks the member, and "
                                           "nothing of the record is shown",
