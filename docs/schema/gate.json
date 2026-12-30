@@ -9,6 +9,7 @@
         "record"
       ]
     },
+    "action": {},
     "code": {
       "type": "string"
     },

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 from . import notices
 from .groups import SPONSORS
-from .setup_flow import RULES
 
 KEY = "sign_in_groups"
 NAME_MAX, ROWS_MAX = 150, 200
@@ -89,6 +88,7 @@ class SignInGroupsMixin:
     def propose_sign_in_groups(self, actor: dict, given: dict, note: str = "") -> dict:
         """Propose the whole list anew. A second policy owner approves it (the organization's owner may alone, with a
         reason)."""
+        from .setup_flow import RULES   # (here: the two files import each other, by way of nova/gates.py)
         from .hub import Invalid
         try:
             wanted = check_map(given, "groups")

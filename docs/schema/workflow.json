@@ -193,6 +193,7 @@
             "additionalProperties": false
           }
         },
+        "gates": {},
         "label": {},
         "makes": {},
         "open": {},
