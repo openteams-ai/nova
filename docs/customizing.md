@@ -193,7 +193,7 @@ Set it up like any organization:
 nova init --overlay northside --owner "Your Name"
 ```
 
-Every definition file is JSON, in one fixed layout (two-space indent, keys in the order written, a trailing newline) that
+Every definition file is JSON (a skill is a Markdown file with its settings on top, [below](#teach-an-agent-something-a-skill)), in one fixed layout (two-space indent, keys in the order written, a trailing newline) that
 the hub itself writes, so a diff shows only what changed. JSON has no comments: explain anything with `"remark": "..."` on
 any object (a list of lines for more than one line). A remark is read and dropped where the text is parsed, so no check,
 page, agent or compiled definition sees it, and a change to remarks or layout alone needs no approval. Long text (an agent's
@@ -209,7 +209,7 @@ What an overlay may say:
 - **Any other top-level key replaces the base's whole.** If you write `members`, you write every member; the
   same goes for `groups` and `schemes`.
 - **A definition replaces a module's or the base's by its id.** Put `workflows/client-review.json`,
-  `skills/client-brief.json`, a type, a block or a view in the overlay's directory, and it is used in place of
+  `skills/client-brief.md`, a type, a block or a view in the overlay's directory, and it is used in place of
   the file with that id. A file with a new id is added.
 - **Words for a module's types, without replacing them.** `types.<TypeId>` says a type's `key`, `label`,
   `plural`, `summary` and number pattern (`number`) ([Overlays and modules](overlays.md)).
@@ -328,20 +328,23 @@ specification says who may do what with what is kept there ([spaces.md](spaces.m
 A skill is instructions and the shape of the answer. Create one on the **Skills** page, or as a file in an overlay or
 module:
 
-```json
-{
-  "id": "client-brief",
-  "title": "Prepare a client brief",
-  "instructions": "Total what the client has asked for into a draft brief. Do not send anything.",
-  "output": [
-    {
-      "name": "income",
-      "type": "number",
-      "required": true
-    }
-  ]
-}
+```markdown
+---
+id: client-brief
+title: Prepare a client brief
+output: hours, gaps
+output.hours.type: number
+output.hours.required: true
+output.gaps.type: text
+output.gaps.help: what the client has not said
+---
+
+Total what the client has asked for into a draft brief. Do not send anything.
 ```
+
+The settings stand between two lines of `---`, one to a line, and the instructions under them. The file is `skills/client-brief.md`, and
+[Overlays and modules](overlays.md#a-skill-is-a-markdown-file) has the few rules it is written by. **Save as a file** on a skill's page gives
+such a file, and **From a file** opens one in the editor. A skill in JSON is read as before.
 
 The answer is checked against the output fields exactly like a form a person fills in. A task in a workflow asks for
 the skill with `"skill": "client-brief"`, and any member in the groups that may take the exit and with the skill may take it: a person or an agent.
@@ -1457,7 +1460,7 @@ modules/visitors/
   screens/*.json     what the forms of several record types show
   views/*.json       views
   workflows/*.json   workflows
-  skills/*.json      skills
+  skills/*.md        skills (Markdown with the settings on top, section 2; or .json)
   blocks/*.json      blocks
   prompts/*.json     ready-made prompts for a person's chat (below)
   records/<Type>/*.json  records it brings with it (below)
@@ -1549,7 +1552,8 @@ A module can also read settings an organization gives it, under its own id in th
 ### Ready-made prompts
 
 A prompt is a sentence a person can start a chat with instead of writing it. A chat that is connected over MCP and shows
-prompts lists them; in any other chat the person writes the sentence. A module ships them in `prompts/`, one file each:
+prompts lists them; in any other chat the person writes the sentence. A module ships them in `prompts/`, one file each (JSON, or
+[Markdown](overlays.md#a-skill-is-a-markdown-file) as a skill is):
 
 ```json
 {
@@ -1813,7 +1817,7 @@ The version's definitions, new and changed, come into force with the upgrade: th
 whoever reviews it reads what each changed one changes (`nova module plan`, the module's page, `nova overlay status`), in words:
 also who will see a record, a field or a view, and who may take a workflow's work, where that changes. A definition
 the organization changed or retired itself, or whose earlier change it declined, stays as it is; the version's text for it becomes a proposal, for a policy
-owner to compare and approve. A changed definition that only fits with such a proposal waits with it, and the upgrade says why. A
+owner to compare and approve, unless it is the very text they changed. A changed definition that only fits with such a proposal waits with it, and the upgrade says why. A
 version whose own definitions do not fit one another is refused, and nothing of it is left. Raise `version` in
 `pack.json` or `module.json` when you change one, and say what changed.
 

@@ -27,10 +27,10 @@ pack.json          the organization: base, requires, settings, subjects, groups,
 types/*.json       its own record types (a kind of a module's type), or a module's type replaced by id
 screens/*.json     what its forms show, for several record types to share, or a module's screen replaced by id
 workflows/*.json   its own workflows, or a module's replaced by id (the organization changes them through change control)
-skills/*.json      what its agents know how to do, or a module's skill replaced by id
+skills/*.md        what its agents know how to do, or a module's skill replaced by id (Markdown, below; or .json)
 blocks/*.json      its own blocks, or a module's replaced by id
 views/*.json       its own lists, boards and dashboards, or a module's or the base's replaced by id
-prompts/*.json     its own ready-made prompts, or a module's replaced by id (docs/customizing.md, section 5)
+prompts/*.json     its own ready-made prompts, or a module's replaced by id (docs/customizing.md, section 5; or .md)
 gates/*.json       its own gates: what has to hold before a record takes a way out of a state (workflows.md)
 records/<Type>/*.json  records it starts with, or a module's replaced by id (docs/customizing.md, section 5)
 scripts/*.py       its own code: actions, guards and checks, stored-data upgrades (below)
@@ -151,7 +151,8 @@ approve; an agent read the text and was steered by it). To explain a definition,
 
 File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `connector.json`, `base/base.json`,
 `types/<Id>.json`, `screens/<id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json`, `prompts/<id>.json`, `gates/<id>.json` and
-`extends/{types,views,workflows}/<id>.json`. A record one brings is `records/<Type>/<id>.json`, and rows added to one
+`extends/{types,views,workflows}/<id>.json`. A skill and a ready-made prompt, which are mostly a text, may be Markdown instead:
+`skills/<id>.md` and `prompts/<id>.md` ([A skill is a Markdown file](#a-skill-is-a-markdown-file)). A record one brings is `records/<Type>/<id>.json`, and rows added to one
 `extends/records/<Type>/<id>.json`. The core's base types are `nova/base/*.json`, its own gates `nova/base/gates/*.json`.
 
 **What TOML's tables become.** The data is exactly what the TOML said; only the notation changes.
@@ -198,7 +199,8 @@ additions with two `#` lines in the stored text; definitions stored before still
 
 **Reviews are over the meaning.** The review digest of a module, an overlay or a connector ("I have reviewed it", the gate
 before a second policy owner installs or upgrades) is taken over what the definitions say (the parsed data without
-remarks, in canonical JSON, so a `types/Note.toml` and a `types/Note.json` are the same) and over the bytes of any other
+remarks, in canonical JSON, so a `types/Note.toml` and a `types/Note.json` are the same, and so are a `skills/brief.json` and a
+`skills/brief.md`) and over the bytes of any other
 file (code, scripts). A change of remarks, layout or format alone needs no new review, and a real change still needs a
 review by another policy owner (the organization's owner may put into force what they reviewed themselves, alone, with a
 reason). Sign-offs and installs recorded before, under a hash of all file bytes, are still
@@ -221,8 +223,8 @@ same-named `.json`. The meaning is checked unchanged and re-read from the writte
 every file is written and checked. It needs no organization. `--dry-run` checks and reports and writes nothing,
 `--report` lists the commented-out keys and what could not be placed, and `--flat` is for a directory that itself holds
 definitions (the core's base types). TOML is still read for one more release: a `.toml` definition loads with a
-deprecation notice (its comments are still refused) and is shown to editors as JSON. If a definition exists as both `x.json`
-and `x.toml`, the load is refused with a message. `[practice]` written in an old overlay still reads as `organization`, in
+deprecation notice (its comments are still refused) and is shown to editors as JSON. If a definition exists in two formats
+(`x.json` and `x.toml`, or `x.md` and `x.json`), the load is refused with a message. `[practice]` written in an old overlay still reads as `organization`, in
 both formats.
 
 **The JSON Schemas.** `nova schema export [--out docs/schema]` writes a JSON Schema of each kind of definition (type,
@@ -3497,6 +3499,47 @@ steps), `held`, `done` or `cancelled`; it lists `open` and `claimed` when it say
 The base organization (`base/skills/`) carries skills every organization has (none now): an organization on the base has them as its
 first layer, and an overlay is given them under its own (a skill of the same id in the overlay replaces the base's).
 
+### A skill is a Markdown file
+
+Since core 1.271 a skill is a Markdown file, `skills/<id>.md`, with its settings on top (a module, an overlay or a connector that
+ships one says `"requires_core": "1.271"`: an older core does not see the file):
+
+```markdown
+---
+remark: Slips come from the client's own folder.
+id: return-prep
+title: Prepare a personal return
+output: income, province, gaps
+output.income.type: number
+output.income.required: true
+output.province.type: choice
+output.province.choices: NS, NB, PE
+output.province.labels.PE: Prince Edward Island
+output.gaps.type: text
+output.gaps.help: what the slips do not say
+---
+
+Total the client's slips into a draft return. Do not file anything.
+```
+
+The first line is `---`, and so is the one that ends the settings. Everything under it is the instructions, as they are written, but for
+the empty lines around them. A setting is `name: value` on one line, from the start of the line. The rules are few, and this is no YAML:
+
+- a value has no quotes and no brackets, and a colon in it is a colon;
+- a list has commas between its values, yes or no is `true` or `false`, and a number is its digits;
+- `output` names the answers in their order, and `output.<answer>.<what>` says one thing of one of them: what a field says in JSON.
+  The words for a choice are `output.<answer>.labels.<choice>`;
+- `remark` and `help` may have more lines: the name is said again for each. There are no `#` comments in the settings (in the
+  instructions `#` begins a heading, as ever).
+
+What Nova does not understand it refuses, all of it at once, by line: `line 7: required is true or false, not 'yes'`. It
+reads the file as the JSON it stands for, and keeps it so: an upgrade, a review and an agent find the same skill in either form, and
+moving one from JSON to Markdown changes nothing, asks for no approval and leaves what an organization made of it. Every `.md` in the
+folder is a skill, but for a `README.md`.
+
+A skill may still be JSON, `skills/<id>.json`. One that says how a picture is read (`reading`, below) has to be, and so has one with a
+comma in a choice. A skill in JSON:
+
 ```json
 {
   "id": "return-prep",
@@ -3511,6 +3554,15 @@ first layer, and an overlay is given them under its own (a skill of the same id 
   ]
 }
 ```
+
+In the browser a skill is Markdown too: its page, what a proposal changes, and the editor. **Save as a file** on its page gives the version
+in force as `<id>.md`, ready for a module's or an overlay's `skills/` folder. **From a file**, on the list of skills and beside a new one, opens a
+file (Markdown or JSON) in the editor. Nothing is saved until it is proposed there.
+
+A ready-made prompt may be written the same way, `prompts/<id>.md`: its settings are `id`, `title`, `summary` and `argument`, with
+`argument.<name>.summary` and `argument.<name>.required`, and the prompt is the text under them.
+
+### What a skill says
 
 A skill that says `"organization_rules": false` is not told the organization's `agent_rules` (a trade's rules, which a
 module's work outside any trade has no use for, and a small model repeats into its notes).

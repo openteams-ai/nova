@@ -9,7 +9,7 @@ the base organization (``base/``) and on the modules it ``requires``. It is a di
     types/*.json       its own record types (``nova/schema.py``), and ``[types.<TypeId>]`` words for a module's types
     screens/*.json     what a form shows, in what tabs and order, for several record types to share (``nova/screens.py``)
     workflows/*.json   the starting workflows (an organization changes them through change control)
-    skills/*.json      what agents know how to do: instructions and the shape of their answer
+    skills/*.md        what agents know how to do: instructions and the shape of their answer (``nova/text_files.py``; or ``.json``)
     blocks/*.json      reusable, parameterised steps: python code, injected prompts, external engine calls
     views/*.json       lists, boards and dashboards (``nova/views.py``)
     prompts/*.json     ready-made prompts a person's MCP client offers (``nova/prompts.py``)

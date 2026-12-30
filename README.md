@@ -96,7 +96,8 @@ main.
 
 The core knows nothing about any one business. What makes a Nova install your organization and not another
 is a set of definitions in JSON: record types, workflows, views, skills, groups, schemes and access lists (`pack.json`, `module.json`,
-`types/*.json`, `workflows/*.json`...). Every definition is in one fixed layout, written by one writer (two-space
+`types/*.json`, `workflows/*.json`...). A skill is a Markdown file with its settings on top (`skills/*.md`,
+[docs/overlays.md](docs/overlays.md#a-skill-is-a-markdown-file)). Every definition is in one fixed layout, written by one writer (two-space
 indent, keys in the order they were written, a short list on one line), so a diff shows only what changed. Long prose
 (`instructions`, `prompt`, `summary`, `help`, `code`, `remark` and a few more) is written as a list of lines, which is read
 joined with a newline; no other key is read that way. JSON has no comments, and a `#` comment in a definition's text is

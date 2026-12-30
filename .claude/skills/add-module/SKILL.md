@@ -45,7 +45,7 @@ modules/<id>/
   screens/*.json      screens several of its types share, ids "<id>-..."
   workflows/*.json    workflows, ids "<id>-..."
   views/*.json        views, ids "<id>-..."
-  skills/*.json       skills, ids "<id>-..." (by convention)
+  skills/*.md         skills, ids "<id>-..." (by convention): Markdown with the settings on top (docs/overlays.md, "A skill is a Markdown file")
   lessons/*.json      lessons a new person presses through (nova/learn.py); their pages are made by scripts/lessons/record.py
   blocks/*.json       blocks, ids "<id>-..."
   prompts/*.json      ready-made prompts for a person's chat over MCP, ids "<id>-..."
@@ -55,9 +55,10 @@ modules/<id>/
   lib/*.py            optional, with pack.py: more of its code, one module a file
 ```
 
-Every definition file is JSON, in the one layout `nova/remarks.py` writes (`remarks.dumps`: two-space indent, keys in
+Every definition file but a skill's is JSON, in the one layout `nova/remarks.py` writes (`remarks.dumps`: two-space indent, keys in
 the order written, a list of plain values on one line when it fits). A definition in TOML is still read for one release,
-with a deprecation notice; `nova overlay convert modules/<id>` converts it. The module's code file is still called `pack.py`. The names it may hold, and `lib/`, are listed in `docs/overlays.md` under "A module's code (pack.py)".
+with a deprecation notice; `nova overlay convert modules/<id>` converts it. A skill is a Markdown file in the layout `nova/text_files.py` writes
+(`"requires_core": "1.271"` or later); only one with a `reading` stays JSON. The module's code file is still called `pack.py`. The names it may hold, and `lib/`, are listed in `docs/overlays.md` under "A module's code (pack.py)".
 
 Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 
