@@ -211,6 +211,7 @@ class PanelMixin:
         top = self._panel_pins(member, pins, {n.id: n for n in nodes}, homes, views)
         out = Panel([n for n in nodes if n.id not in {x.id for x in top}], more, pins=top)
         drawn = {n.id for n in self._panel_every(nodes)}
+        up = {n.id for n in top if n.pin}
         out.current = next((n for n in trail if n in drawn or n in up), "")
         out.at_pin = out.current not in drawn and out.current in up
         return out
