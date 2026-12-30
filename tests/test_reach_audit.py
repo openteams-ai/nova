@@ -314,7 +314,7 @@ FUNCTIONS = {
     ("nova/definition_records.py", "_definitions_behind"): "Nova's own bookkeeping, as the hub: reads the definitions' records only to put them in "
                                                            "step with their versions (or to say in ``verify`` which one is not); nothing is shown",
     ("nova/module_records.py", "module_ref"): "whether a module has its record: only the reference comes back, and what opens it asks for the member",
-    ("nova/module_records.py", "_keep_module_records"): "Nova's own bookkeeping, as the hub: reads the modules' records only to put them in step with what "
+    ("nova/module_records.py", "_keep_records_of"): "Nova's own bookkeeping, as the hub: reads the modules' records only to put them in step with what "
                                                         "is installed; nothing is shown",
     ("nova/module_records.py", "module_record_problems"): "the same comparison, for ``verify``: only which one is out of step comes back",
     ("nova/back_to_default.py", "default_differs"): "whether one of Nova's own specifications says something else than Nova brought it with, for "

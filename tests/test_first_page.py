@@ -107,7 +107,8 @@ OFFERED = [("/records/Space/new", True), ("/records/RecordSpecification/new", Tr
            ("/records/ScreenSpecification/new", True), ("/records/PermissionSpecification/new", True), ("/define/types/new", False),
            ("/define/screens/new", False), ("/define/skills/new", False), ("/workflows/new", False), ("/define/gates/new", False),
            ("/blocks/new", False), ("/actions/new", False), ("/team/new?kind=person", True), ("/team/new?kind=agent", True), ("/team/new?kind=service", True),
-           ("/settings/groups/new", True), ("/records/NovaModule#add-module", False), ("/define/views/new", False)]
+           ("/settings/groups/new", True), ("/records/NovaModule#add-module", False),
+           ("/records/NovaConnector#add-connector", False), ("/define/views/new", False)]
 
 
 def test_setup_makes_what_it_holds_as_any_space_does(start):
