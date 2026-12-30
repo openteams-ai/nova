@@ -1120,7 +1120,7 @@ def run(input, nova):
         nova.change(t["ref"], {"counted": True})
     out = {"set": {"hours_total": total}}
     if total > input["settings"]["most"]:
-        out["notice"] = f"{order['key']} has taken {total} hours"
+        out["notice"] = {"text": [{"key": order["ref"]}, f" has taken {total} hours"]}
     return out
 ```
 
@@ -1149,6 +1149,10 @@ while it runs:
 
 A file is written as `{"name": "hours.csv", "text": "..."}`, in a file field that `nova.change` changes or of a record in `create`. Nova keeps it
 as it keeps a file somebody adds, as a new version.
+
+A `notice` is its words, or `{"text": ..., "urgent": true}`. Its words are a text, or a list of texts and records: `{"key": ref}` is a record by its
+key and `{"title": ref}` by its title, the one the action works on or one it was given. Name a record that way, not in a text: a notice is put into words
+for whoever reads it, when they read it, with the name the record has then. To somebody who may no longer open the record it says only that there is something.
 
 **The workflow's step names what the action does beyond its own record.** Whoever approves the workflow reads it there:
 

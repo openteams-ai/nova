@@ -275,7 +275,8 @@ def test_whoever_has_the_record_is_told_and_nobody_who_follows_it_hears_of_what_
     a_problem(problems(hub, doing(record="Chore", writes={}, params=[], code="def run(input):\n    return {'notice': 'x'}\n")),
               "code: line 2: it tells whoever has the record, which writes.notice does not allow")
     a = actions.parse(doing(record="Chore", writes={"notice": True}, code="def run(input):\n    return {}\n"))
-    for bad in ({"text": ""}, {"text": "x", "to": "liam"}, {"text": "x", "urgent": "yes"}, 3):
+    for bad in ({"text": ""}, {"text": "x", "to": "liam"}, {"text": "x", "urgent": "yes"}, 3, {"text": []}, {"text": [" ", ""]}, {"text": [{"who": "liam"}]},
+                {"text": [{"key": 3}]}, {"text": [{"key": ref, "title": ref}]}, {"text": ["x"] * 21}):
         with pytest.raises(ValueError, match="notice: its words, or"):
             actions.check_writes(hub, a, {"notice": bad})
     assert actions.check_writes(hub, a, {"notice": "Late"})["notice"] == {"text": "Late"} and "tells whoever has the record" in a.writes_in_words()
@@ -288,6 +289,28 @@ def test_whoever_has_the_record_is_told_and_nobody_who_follows_it_hears_of_what_
     (told,) = hub.db.items.find({"assignee": "amara", "kind": "notice", "priority": "urgent"})
     assert told["title"] and rec(hub, ref)["told"] == "yes"
     assert {m: hub.db.items.count({"assignee": m, "kind": "notice"}) - n for m, n in before.items()} == {"amara": 1, "liam": 0}
+
+
+def test_a_notice_in_pieces_is_worded_for_whoever_reads_it(world, monkeypatch):
+    hub, refs = world
+    amara, ref = M(hub, "amara"), refs["sweep"]
+    hub.assign(amara, ref, "amara")
+    code = "def run(input):\n    of = input['record']['ref']\n    return {'notice': {'text': [{'key': of}, ', ', {'title': input['params'].get('other') or of}, ': 5 minutes']}}\n"
+    approved(hub, doing(id="nudge", record="Chore", params=[{"name": "other", "type": "string"}], writes={"notice": True}, code=code))
+
+    def nudged(wid, **params):
+        in_force(hub, flow(params, wid, changes=None).replace("own.tidy", "own.nudge").replace('"Audit"', '"Chore"'))
+        return hub.engine.run(hub.engine.start(CLOCK, wid, record=ref, via_automation=True)["id"])["steps"]["tidy"]
+    assert nudged("nudge-it")["state"] == "done"
+    (told,) = hub.db.items.find({"assignee": "amara", "kind": "notice", "output.about": ref})
+    reads = lambda: hub.engine.item_told(M(hub, "amara"), hub.engine.item(told["_id"]))["title"]  # noqa: E731
+    assert reads() == f"{hub.key_of(ref)}, Sweep: 5 minutes"
+    hub.update_record(amara, ref, {"title": "Sweep twice"})
+    assert reads() == f"{hub.key_of(ref)}, Sweep twice: 5 minutes"
+    st = nudged("nudge-of-another", other=refs["paint"])
+    assert st["state"] == "failed" and f"its notice names {refs['paint']}, which it was not given" in st["error"], st
+    off_the_list(hub, monkeypatch, {"Chore"}, "amara")
+    assert reads() == "Something about a record you may not open."
 
 
 def test_it_signs_approves_and_ends_nothing_in_anybody_s_name(world):

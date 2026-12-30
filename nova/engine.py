@@ -359,9 +359,15 @@ def act_record_update(engine, run, step, params, actor):
 
 def _tell_whoever_has(engine, run, step, params, actor):
     """An own action's notice: to whoever has the run's record, or, when they can no longer be told of it, whoever is told of late work
-    (``Engine.alert``). It opens the record, and closes when the work on it is over."""
-    text = str(params["text"]).strip()[:200]
-    engine.alert(run, step, text, assignee=engine._has_record(run), about=str(run["record"]), priority="urgent" if params.get("urgent") else None)
+    (``Engine.alert``). It opens the record, and closes when the work on it is over. Given in pieces, each record in it is named for whoever reads it
+    (``nova/notices.py``), and the words between them, which may say what the record says, are for whoever may open it and see the step."""
+    ref, text = str(run["record"]), params["text"]
+    if isinstance(text, list):
+        said = [p[:200] if isinstance(p, str) else notices.key(p["key"]) if "key" in p else notices.named(p["title"]) for p in text]
+        text = [notices.when(said, ["Something about ", notices.key(ref), "."], step=step.id, opens=[ref])]
+    else:
+        text = text.strip()[:200]
+    engine.alert(run, step, text, assignee=engine._has_record(run), about=ref, priority="urgent" if params.get("urgent") else None)
 
 
 def act_record_assign(engine, run, step, params, actor):
@@ -4357,6 +4363,8 @@ class Engine:
             if writes["comment"]:
                 as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"]})
             if writes["notice"]:
+                if other := [r for p in writes["notice"]["text"] if isinstance(p, dict) for r in p.values() if r not in (str(run["record"]), *block.given)]:
+                    raise ValueError(f"its notice names {', '.join(other)}, which it was not given")
                 as_run(_tell_whoever_has, writes["notice"])
             if block.asks is not None:
                 block.asks.keep_it(run["id"], utcnow())

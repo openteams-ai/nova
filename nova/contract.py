@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.272"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.275"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -348,6 +348,8 @@ CORE_CONTRACT = "1.272"  # 1.1: a decimal field (exact text) and a table field (
 #        organization changed only when the version changed that text.
 # 1.272: a choice a provider gives (``choices_from``, a step's too) may say what it is in a line (``about``, beside ``value`` and ``label``): the picker shows it
 #        under the name (#774). The core's own lists do: a group's description, the summary of a type, a workflow or a screen.
+# 1.275: the actions of 1.268 to 1.270 came with this number: a module that brings one says ``requires_core`` "1.275". The ``text`` of an action's ``notice`` may be pieces (#770, ``nova/notices.py``): ``[{"key": ref}, " was due"]``, where
+#        ``key`` names a record by its key and ``title`` by its title, for whoever reads it: the one it works on, or one it was given.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

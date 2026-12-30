@@ -52,6 +52,7 @@ WRITE_KEYS = ("set", "create", "comment", "notice", "change")  # what ``writes``
 MAX_CREATES = 20
 TEXT_KINDS = {"csv": "text/csv", "md": "text/markdown", "html": "text/html", "json": "application/json"}   # the kind of a file it writes, by its ending
 MAX_COMMENT = 4000
+MAX_PIECES, NAMED_BY = 20, {"key", "title"}   # of a notice's words, and how one of them names a record
 # how long an action's text and its code may be: checking costs grow with them, and any member may ask for a check
 MAX_SOURCE = 256 * 1024
 MAX_CODE = 64 * 1024
@@ -682,6 +683,13 @@ def kept_value(hub, actor: dict, rt, f: dict, value):
     return hub.add_file(actor, rt.id, value["text"].encode(), value["name"], file_of(value)["contentType"])
 
 
+def _notice_text(text) -> bool:
+    """Whether a notice's words are written as they may be: a text, or pieces, each a text or a record by its key or its title."""
+    pieces = text if isinstance(text, list) else [text]
+    return 0 < len(pieces) <= MAX_PIECES and all(isinstance(p, str) or isinstance(p, dict) and len(p) == 1 and NAMED_BY & p.keys() and all(isinstance(r, str) for r in p.values())
+                                                 for p in pieces) and any(p if isinstance(p, dict) else p.strip() for p in pieces)
+
+
 def check_writes(hub, a: Action, answer: dict) -> dict:
     """What an action's code returned, checked against what it declared. Raises ValueError (in words) at the first thing
     it may not do: a key that is not one of ``set``, ``create``, ``comment``, ``notice`` and ``output``, a field it did not declare, a
@@ -746,9 +754,8 @@ def check_writes(hub, a: Action, answer: dict) -> dict:
         notice = {"text": notice}
     if notice and not a.notice:
         raise ValueError("the action would tell whoever has the record, which it did not declare")
-    if notice and (not isinstance(notice, dict) or set(notice) - {"text", "urgent"} or not isinstance(notice.get("text"), str) or not notice["text"].strip()
-                   or not isinstance(notice.get("urgent", False), bool)):
-        raise ValueError('notice: its words, or {"text": its words, "urgent": true}')
+    if notice and (not isinstance(notice, dict) or set(notice) - {"text", "urgent"} or not _notice_text(notice.get("text")) or not isinstance(notice.get("urgent", False), bool)):
+        raise ValueError('notice: its words, or {"text": its words, "urgent": true}; its words are a text, or a list of texts and records by name: [{"key": "Task/task-12"}, " is late"]')
     if answer.get("output") and not a.output:
         raise ValueError("the action returned output, which it did not declare")
     try:

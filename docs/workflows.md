@@ -1825,8 +1825,9 @@ row about a record its reader may not open is named for its workflow, and doesn'
 Words that somebody wrote (the `text` of `notice.send`, the title an action of a module gives as one sentence, a notice from before contract
 1.263) stay as they are. They are told to whoever may open every record and see every step they are about or name; to anybody else the notice
 says no more than "Something about a record you may not open." The one exception is `notice.send`, which an approved workflow may use to tell
-somebody of a record they never could open. An action of a module's own gives `Engine.alert` pieces instead of a sentence
-(`nova/notices.py`: `step`, `key`, `named`, `who`, `when`).
+somebody of a record they never could open. An action in a module's `pack.py` gives `Engine.alert` pieces instead of a sentence
+(`nova/notices.py`: `step`, `key`, `named`, `who`, `when`). One that is a definition and its Python returns them as the text of its
+`notice` ("An action" in [Customizing Nova](customizing.md)).
 
 #### screen.show: ask someone to fill in a screen
 
