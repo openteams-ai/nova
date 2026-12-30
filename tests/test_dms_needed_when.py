@@ -131,7 +131,10 @@ def test_no_agent_marks_one_a_person_added_or_takes_a_mark_off(dms):
     assert "was not made from a template" in refusal(h, added)
     rule, of = dlib(h).left_blank.agent_refusal, "was not made from a template"
     assert of in rule(h, added, {**read(h, added), "made_from": read(h, letter)["made_from"]})      # a person's first version, whatever it was made from
-    assert of in rule(h, letter, {**read(h, letter), "made_from": None})                            # and one made from nothing, whoever made it
+    first = h.db.record_versions.find_one({"type": "Document", "id": letter.partition("/")[2]}, sort=[("version", 1)])
+    h.db.record_versions.update({"_id": first["_id"]}, {"$set": {"data.made_from": None}})
+    assert of in rule(h, letter, read(h, letter))                                                    # and one made from nothing, whoever made it
+    h.db.record_versions.update({"_id": first["_id"]}, {"$set": {"data.made_from": first["data"]["made_from"]}})
     mark(h, pkg, letter)
     with pytest.raises(ValueError, match="Only a person"):
         dlib(h).left_blank.unmark(h.engine, h.engine.automation_actor(run_of(pkg)), letter, an_agent(h), "run-fill")

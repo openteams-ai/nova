@@ -1762,7 +1762,7 @@ def test_accepting_with_no_released_template_is_not_refused_and_each_submission_
     # withdrawn there, it has no documents for its SME to go on with: it is not pulled back
     one = ref_of("SbirPackage", submissions(firm)[0])
     decide(firm, "priya", one, "sbir-submission", "pick", "withdraw-missing", reason="Not for us")
-    with pytest.raises(Denied, match="Made from has to be filled in"):
+    with pytest.raises(Denied, match="Copied from has to be filled in"):
         firm.move_record(firm.member("priya"), one, "drafting", comment="After all")
 
 

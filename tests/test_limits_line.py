@@ -92,7 +92,7 @@ def test_the_line_is_the_same_whether_or_not_something_that_was_asked_for_is_lim
 
 
 def test_no_number_beside_a_file_counts_what_a_limit_keeps_from_its_reader(shop):
-    """``X-Left-Out`` counts what the reader may not read for another reason, and it is the same once some of the rest is limited: a customer's
+    """``X-Left-Out`` says that there is something the reader may not read for another reason, and it is the same once some of the rest is limited: a customer's
     file, a list of all there is, and what a kit is made of. So is what the track keeps of the export, and the manifest of all there is."""
     hub, ellen, _, kit = shop
     app, jo = App(hub, dev=True), M(hub, "jo")
@@ -103,8 +103,9 @@ def test_no_number_beside_a_file_counts_what_a_limit_keeps_from_its_reader(shop)
         for what, url in asks.items():
             code, headers, _ = app.handle("GET", url, {"cookie": "nova_as=jo"}, b"")
             assert code == 200
-            out[what], left[what] = int(headers["X-Records"]), int(headers["X-Left-Out"])
-            assert hub.db.events.find_one({"action": "records.exported"}, sort=[("seq", -1)])["data"]["left_out"] == left[what]
+            out[what] = int(headers["X-Records"])
+            left[what] = hub.db.events.find_one({"action": "records.exported"}, sort=[("seq", -1)])["data"]["left_out"]
+            assert headers["X-Left-Out"] == ("1" if left[what] else "0")   # that there are some, not how many
         return out, left, export.everything(hub, jo)[1]["left_out"]
     had, left, manifest = numbers()
     assert left["file"] > 0 and left["list"] == left["trace"] == 0 and manifest

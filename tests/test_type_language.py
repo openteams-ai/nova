@@ -819,7 +819,7 @@ def test_a_type_under_the_page_base_has_its_tree_its_text_and_its_layout():
     is one tree with every other type under the base, and is laid out as a page unless it says otherwise."""
     page = schema.bases()["Page"]
     assert page.abstract and page.parent == "parent" and page.layout == "page"
-    assert [f["name"] for f in page.fields] == ["title", "body", "parent", "keeper"]
+    assert [f["name"] for f in page.fields] == ["title", "body", "parent", "keeper", "made_from"]
     rt = ok(PAGE)
     assert rt.parent == "parent" and rt.layout == "page" and rt.base == "Page" and schema.tree_base(rt).id == "Page"
     assert rt.base_map["body"] == {"fields": ["body"]} and rt.field("parent")["target"] == ["Page"]
@@ -865,18 +865,18 @@ def _above(doc: dict, parent=None) -> list[tuple[str, str]]:
 
 
 def test_the_fields_a_type_has_without_writing_them_say_which_type_they_come_from():
-    page = [("title", "Page"), ("body", "Page"), ("parent", "Page"), ("keeper", "Page")]
+    page = [("title", "Page"), ("body", "Page"), ("parent", "Page"), ("keeper", "Page"), ("made_from", "Page")]
     assert _above({"extends": "Page"}) == page and _above({}) == _above({"extends": "Record"}) == []
     assert _above({"extends": "Nowhere"}) == []
     # one it writes is its own, typed or not; one held in another field, or not kept, is not there
     assert _above({"extends": "Page", "field": [{"name": "keeper", "label": "Editor"}, {"name": "body", "type": "markdown"}]}) \
-        == [("title", "Page"), ("parent", "Page")]
+        == [("title", "Page"), ("parent", "Page"), ("made_from", "Page")]
     assert _above({"extends": "Page", "base": {"title": "subject_line", "body": False}}) == page[2:]
     assert ("cancelled", "Booking") not in _above({"extends": "Booking", "base": {"cancelled": {"when": "record.off"}}})
     # a base under a base
     folder = schema.fields_above({"extends": "Folder"})
     assert [(f["name"], of) for f, of in folder] == [(n, "Folder") for n, _ in page]
-    assert [f["show"] for f, _ in folder] == [True, False, True, True]
+    assert [f["show"] for f, _ in folder] == [True, False, True, True, True]
     # the core's reference to its owner is given by the type itself
     owned = schema.fields_above({"extends": "Page", "owner": "Part"})
     assert [(f["name"], of) for f, of in owned] == [("owned_by", ""), *page]
@@ -885,18 +885,18 @@ def test_the_fields_a_type_has_without_writing_them_say_which_type_they_come_fro
     # a kind of a kind: all its parent has, the base's among them, and the parent's reference to its owner once
     task = ok(PAGE.replace("Memo", "Task") + 'owner = ["Part", "Dock"]\n[base]\nbody = false\n[[field]]\nname = "due"\ntype = "date"\n')
     bug = {"id": "Bug", "extends": "Task", "owner": ["Part"], "field": [{"name": "due", "required": True}]}
-    assert _above(bug, task) == [("owned_by", "Task"), ("title", "Task"), ("parent", "Task"), ("keeper", "Task")]
+    assert _above(bug, task) == [("owned_by", "Task"), ("title", "Task"), ("parent", "Task"), ("keeper", "Task"), ("made_from", "Task")]
 
 
 @pytest.mark.parametrize("bad", [
     {"owner": 5}, {"owner": {}}, {"owner": [["Part"]]}, {"owner": ["Part", "Part"]}, {"owner": "Part", "part_of": "due"},
     {"base": "body"}, {"base": ["body"]}, {"field": "title"}, {"field": {"name": "title"}}, {"field": ["title", 3, {"name": ["title"]}]}])
 def test_a_badly_shaped_text_gives_no_field_for_what_it_says_wrongly_and_no_error(bad):
-    assert _above({"extends": "Page", **bad}) == [("title", "Page"), ("body", "Page"), ("parent", "Page"), ("keeper", "Page")]
+    assert _above({"extends": "Page", **bad}) == [("title", "Page"), ("body", "Page"), ("parent", "Page"), ("keeper", "Page"), ("made_from", "Page")]
 
 
 def test_a_base_field_held_by_something_that_is_no_field_name_is_not_one_the_type_has():
-    assert _above({"extends": "Page", "base": {"title": 5, "body": {"is": "x"}, "parent": ["a", "b"]}}) == [("keeper", "Page")]
+    assert _above({"extends": "Page", "base": {"title": 5, "body": {"is": "x"}, "parent": ["a", "b"]}}) == [("keeper", "Page"), ("made_from", "Page")]
     assert _above({"extends": ["Page"]}) == _above({"extends": 3}) == []
 
 
