@@ -7,6 +7,7 @@ Every change here is a proposal. One policy owner proposes it; another reads wha
 from __future__ import annotations
 
 import html
+import re
 
 from . import settings_fields
 from .. import frames as framesmod
@@ -190,24 +191,28 @@ class PolicyPages:
         return self.page_declared(req, key, done="Proposed. A second policy owner approves it.")
 
     # ------------------------------------------------------------------------------------------ groups from signing in
-    NEW_ROWS = 3   # the empty rows under the list, for groups to add
-
     def _sign_in_rows(self, rows: list[tuple[str, list[str]]]) -> str:
-        """The list as a form: a card for each group of the sign-in, with the groups here to tick."""
+        """The list as a form: a card for each group of the sign-in, with the groups here to tick, and "Add a group". The last card
+        is the new one: what the button adds, and without the script the one to fill in (``grids`` in ``assets.py``)."""
         offered = [r for r in self.hub.roles() if not r.get("agents_only")]
         priv, out = self.hub.privileged_roles(), []
         there, gives_ = settings_fields.SIGN_IN_GROUPS
-        for i, (name, gives) in enumerate(rows):
+        for i, (name, gives) in enumerate([*rows, ("", [])]):
             boxes = "".join(
                 f'<label class="radio multi"><input type="checkbox" class="opt-input" name="gives-{i}" value="{e(r["id"])}"'
                 f'{" checked" if r["id"] in gives else ""}> {e(r["name"])}'
                 f'{" <small>approves changes or manages members</small>" if r["id"] in priv else ""}</label>' for r in offered)
-            at = (lambda s: "" if i else f' id="{s.id}"')   # the first row's: where the search opens
-            out.append(f'<div class="card stack"><div class="field"><label>{e(there.label)}<input name="group-{i}"{at(there)} '
+            at = (lambda s: f' id="{s.id}"' if rows and not i else "")   # the first row's: where the search opens
+            new = f' data-grid-new="{i}"' if i == len(rows) else ""
+            out.append(f'<div class="card stack"{new}><div class="field"><label>{e(there.label)}<input name="group-{i}"{at(there)} '
                        f'value="{e(name)}" maxlength="150" list="groups-seen" autocomplete="off"></label></div>'
                        f'<fieldset class="choices options"{at(gives_)}><legend>{e("What " + name + " gives here" if name else gives_.label)}'
                        f'</legend>{boxes}</fieldset></div>')
-        return "".join(out)
+        lone = "" if rows else f' id="{there.id}"'   # with no row, the search opens at the list itself
+        return (f'<div{"" if rows else ' class="none"'} data-grid="groups"{lone}><div data-grid-rows>{"".join(out)}</div>'
+                f'<p class="grid-none"{"" if rows else f' id="{gives_.id}"'}>The list is empty: add a group people are in where they sign in, '
+                f'and say what it gives them here.</p>'
+                f'<button type="button" class="btn subtle" data-grid-add hidden>Add a group</button></div>')
 
     def page_sign_in_groups(self, req, error: str = "", done: str = "", kept: list | None = None):
         me, hub = req["me"], self.hub
@@ -219,10 +224,11 @@ class PolicyPages:
             seen = "".join(f'<option value="{e(g)}"></option>' for g in hub.sign_in_groups_seen())
             waits = hub.policy_pending("sign_in", hub.SIGN_IN_GROUPS)   # a new proposal replaces it: it starts from it
             start = waits["payload"]["map"] if waits else now
-            rows = kept if kept is not None else [*start.items()] + [("", [])] * self.NEW_ROWS
+            rows = kept if kept is not None else [*start.items()]
+            waiting = '<p class="muted">This starts from what waits for approval, and replaces it.</p>' if waits else ""
             form = (f'<form method="post" action="/settings/sign-in-groups" class="settings stack" style="max-width:760px">'
-                    f'<h2>Change the list</h2><p class="muted">Empty a name to take its row away.'
-                    f'{" This starts from what waits for approval, and replaces it." if waits else ""}</p>{self._sign_in_rows(rows)}'
+                    f'<h2>Change the list</h2>{waiting}<p class="muted no-script">Empty a name to take its row away. A new one is added below, '
+                    f'one each time.</p>{self._sign_in_rows(rows)}'
                     f'<datalist id="groups-seen">{seen}</datalist>{NOTE}<div class="filters"><button class="primary">Propose the '
                     f'change</button></div></form>')
         body = (f'{self._flash(error, done, req)}<p class="muted">People are in groups where they sign in. This list says what '
@@ -236,7 +242,7 @@ class PolicyPages:
     def post_sign_in_groups(self, req):
         f, hub = self.form(req), self.hub
         rows = []
-        for i in range(sum(1 for k in f if k.startswith("group-"))):
+        for i in sorted(int(k[6:]) for k in f if re.fullmatch(r"group-\d{1,4}", k)):   # (a row taken out leaves its number unused)
             name = str(f.get(f"group-{i}", "")).strip()
             if name:
                 rows.append((name, self._many(f, f"gives-{i}")))
@@ -248,7 +254,7 @@ class PolicyPages:
                 wanted[name] = gives
             hub.propose_sign_in_groups(req["me"], wanted, str(f.get("note", "")))
         except Invalid as exc:
-            self._render(req, self.page_sign_in_groups, error=str(exc), kept=rows + [("", [])] * self.NEW_ROWS)
+            self._render(req, self.page_sign_in_groups, error=str(exc), kept=rows)
         return self.page_sign_in_groups(req, done="Proposed. A second policy owner approves it.")
 
     # ------------------------------------------------------------------------------------------ where the data goes

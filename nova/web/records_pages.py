@@ -902,7 +902,7 @@ class RecordPages:
     @staticmethod
     def _grid_fixed(f) -> bool:
         """Whether a table's rows are the workflow's alone: its row key is written only by the workflow, so a person
-        cannot make a row (nor take one away) and the grid offers no blank rows, "Add a row" or "Remove"."""
+        cannot make a row (nor take one away) and the grid offers no new row, "Add a row" or "Remove"."""
         return any(c.get("row_key") and c.get("by") == "workflow" for c in f["columns"])
 
     @staticmethod
@@ -915,18 +915,20 @@ class RecordPages:
         return keys + ([text] if text else [])
 
     def _table_grid(self, f, rows, me) -> str:
-        """A table field as a grid of inputs: each row's cells named ``<table>.<row>.<column>``, its rows and a few
-        blank ones (left blank, a row is dropped). The "Add a row" button adds more; without the script, saving and
-        editing again does. A column only a workflow writes is not in it (the record's page shows it), except in a
+        """A table field as a grid of inputs: each row's cells named ``<table>.<row>.<column>``, the rows it holds and no
+        more. With the script the new row that is drawn after them (``data-grid-new``: its place) is out of sight and is what
+        "Add a row" adds; without it that row is there to fill in, left blank it is dropped, and saving and editing again gives
+        the next. A table that is full (``max_rows``) has none to fill in. With no row it says what it is for: the field's help,
+        else what a row holds. A column only a workflow writes is not in it (the record's page shows it), except in a
         table whose rows only the workflow makes (``_grid_fixed``): there its row key and title are shown on each
-        row, read-only, to say which row is which, and no blank rows are offered. In a type's preview
-        (``_preview``) nothing adds or removes a row, and the columns only a workflow writes are named below; below the
-        form (``kept``: a table the form does not ask for) it is every column over one blank row."""
+        row, read-only, to say which row is which, and no new row is offered. In a type's preview
+        (``_preview``) nothing adds or removes a row, one blank row shows the columns, and those only a workflow writes are named
+        below; below the form (``kept``: a table the form does not ask for) it is every column over that row."""
         name, preview = f["path"], f.get("_preview")
         rows = [r for r in (rows or []) if isinstance(r, dict)]
         kept = preview == "kept"
         fixed = self._grid_fixed(f) and not kept
-        blank = 1 if kept else 0 if fixed else max(0, min(3, (f.get("max_rows") or schema.MAX_ROWS) - len(rows)))
+        most = f.get("max_rows") or schema.MAX_ROWS
         cols = [{**c, "_preview": preview} if preview else c for c in f["columns"] if kept or c.get("by") != "workflow"]
         labels = self._grid_labels(f) if fixed else []
         if fixed and not (rows and cols):
@@ -965,25 +967,34 @@ class RecordPages:
             return f" <span class='unit'>({e(c['unit'])})</span>" if c.get("unit") else ""
         head = ("".join(f"<th scope='col'>{e(c['label'])}</th>" for c in labels)
                 + "".join(f"<th scope='col'>{self._label_words(c)}{unit(c)}</th>" for c in cols))
-        body = "".join(
-            "<tr>" + "".join(f"<td class='grid-label'>{e('' if row.get(c['name']) is None else str(row[c['name']]))}</td>"
-                             for c in labels)
-            + "".join(f"<td>{cell(c, i, row)}</td>" for c in cols) + "</tr>"
-            for i, row in enumerate(rows + [{}] * blank))
+
+        def drawn(i, row, mark=""):
+            return (f"<tr{mark}>" + "".join(f"<td class='grid-label'>{e('' if row.get(c['name']) is None else str(row[c['name']]))}</td>"
+                                            for c in labels)
+                    + "".join(f"<td>{cell(c, i, row)}</td>" for c in cols) + "</tr>")
+        body = "".join(drawn(i, row) for i, row in enumerate(rows))
+        if preview:
+            body += "" if fixed or rows else drawn(0, {})
+        elif not fixed:
+            new = drawn(len(rows), {}, f' data-grid-new="{len(rows)}"')
+            body += new if len(rows) < most else f"<template>{new}</template>"   # full: only once a row is taken out
         keyed = [c["label"] for c in cols if c.get("row_key")]
-        helps = ([f["help"]] if f.get("help") else []) + (
-            [] if fixed or kept else ["A row left blank is dropped" + (f", and so is one with no {keyed[0].lower()}." if keyed else ".")])
+        helps = [f["help"]] if f.get("help") else []
+        if keyed and not (fixed or kept):
+            helps.append(f"A row with no {keyed[0].lower()} is dropped.")
         if preview and not kept and (theirs := [c["label"] for c in f["columns"] if c.get("by") == "workflow"]):
             helps.append(f"The workflow writes: {', '.join(theirs)}.")
         # each help a sentence of its own (a capital, a full stop), so they read apart under the grid
         says = " ".join(h[:1].upper() + h[1:] + ("" if h[-1:] in ".!?" else ".") for h in (x.strip() for x in helps) if h)
-        add = "" if fixed or preview else '<button type="button" class="btn subtle" data-grid-add hidden>Add a row</button>'
-        # data-wide: a row of inputs side by side asks the dialog it opens in for room, as a broad map does
-        grows = "" if preview else (f' data-grid="{e(name)}" data-wide data-rows="{len(rows) + blank}" '
-                                    f'data-max="{f.get("max_rows") or schema.MAX_ROWS}"')
-        return (f'<fieldset class="grid"{grows}><legend>{self._label_words(f)}</legend>'
+        grows = add = ""
+        if not (fixed or preview):
+            grows = f' data-grid="{e(name)}" data-wide data-max="{most}"'   # data-wide: a row of inputs side by side asks the dialog it opens in for room, as a broad map does
+            add = ("" if f.get("help") else f'<p class="grid-none">Nothing here yet. A row holds: {e(", ".join(c["label"] for c in cols))}.</p>') + (
+                '<button type="button" class="btn subtle" data-grid-add hidden>Add a row</button>'
+                '<small class="help no-script">A row left blank is dropped. Save, then edit again, to add another.</small>')
+        return (f'<fieldset class="grid{" none" if grows and not rows else ""}"{grows}><legend>{self._label_words(f)}</legend>'
                 f'<input type="hidden" name="{e(name)}" value="rows">'
-                f'<div class="tablewrap"><table class="rows"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+                f'<div class="tablewrap"><table class="rows"><thead><tr>{head}</tr></thead><tbody{" data-grid-rows" if grows else ""}>{body}</tbody></table>'
                 f'</div>{add}' + (f'<small class="help">{e(says)}</small>' if says else "")
                 + "".join(f'<datalist id="{e(name)}-{e(c["name"])}">' + "".join(f'<option value="{e(v)}">{e(words)}</option>' for v, words in c["_offers"])
                           + '</datalist>' for c in cols if c.get("_offers")) + '</fieldset>')

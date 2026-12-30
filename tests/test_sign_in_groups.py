@@ -259,12 +259,16 @@ def test_the_list_is_proposed_and_approved_on_its_page(owners, admin):
     assert "/settings/sign-in-groups" in admin.get("/settings")[1]
     page = admin.get("/settings/sign-in-groups")[1]
     assert "No group gives anything yet" in page and '<option value="crew">' in page   # offered: people are in it there
+    form = page.split("Change the list")[1]
+    assert form.count('<div class="card stack"') == 1 and '<div class="card stack" data-grid-new="0">' in form   # one to fill in, no more
+    assert 'class="none" data-grid="groups" id="setting-sign_in_group"' in form and 'id="setting-sign_in_gives"' in form   # where the search opens
     code, page, _ = admin.post("/settings/sign-in-groups", {"group-0": "ops", "gives-0": [DESK], "group-1": "", "gives-1": [DIRECTOR],
                                                             "group-2": "boss", "gives-2": [DIRECTOR, DESK], "note": "as in ops"})
     assert code == 200 and "Waiting for approval" in page and "Whoever is in boss" in page
     # another proposal replaces the one that waits, so the form starts from that one: no row of it is lost unseen
     form = page.split("Change the list")[1]
     assert "and replaces it" in form and 'value="boss" maxlength' in form and 'value="ops" maxlength' in form
+    assert form.count('<div class="card stack"') == 3 and '<div class="card stack" data-grid-new="2">' in form and form.count('id="setting-sign_in_group"') == 1
     liam = Viewer(admin.app, who=tapas_id("liam", "sub-liam"), **{"x-tapas-name": "", "x-tapas-email": "", "x-tapas-groups": ""})
     admit_as(hub, "liam", liam.who)
     version = hub.policy_pending("sign_in", "sign_in_groups")["version"]
@@ -272,7 +276,7 @@ def test_the_list_is_proposed_and_approved_on_its_page(owners, admin):
     assert code == 303 and "/settings/sign-in-groups?done=approved" in out["Location"]
     assert hub.sign_in_map() == {"boss": sorted([DIRECTOR, DESK]), "ops": [DESK]}
     # what is wrong is said, with what was typed kept
-    code, page, _ = admin.post("/settings/sign-in-groups", {"group-0": "ops", "gives-0": [DESK], "group-1": "crew"})
+    code, page, _ = admin.post("/settings/sign-in-groups", {"group-0": "ops", "gives-0": [DESK], "group-3": "crew"})   # (the ones between were taken out)
     assert code == 422 and "say which groups here crew gives" in page and 'value="crew" maxlength' in page
     # who is no policy owner reads it, and is offered no form and no names of groups there
     page = Viewer(admin.app, who=BOB).get("/settings/sign-in-groups")[1]

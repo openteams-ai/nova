@@ -661,6 +661,10 @@ fieldset.grid td{padding:2px 4px}fieldset.grid input,fieldset.grid select{width:
 fieldset.grid input[type=checkbox]{width:auto;min-width:0;margin:0 4px}
 fieldset.grid td.grid-label{padding:2px 12px 2px 4px;vertical-align:middle;white-space:normal;max-width:36em}
 fieldset.grid td.grid-label:first-child{white-space:nowrap}
+/* no row yet: what it is for, in place of a head over nothing. Without the script the row to fill in is there instead */
+.grid-none{display:none;margin:4px 0;font-size:14px;line-height:20px;color:var(--subtle)}
+@media (scripting:enabled){[data-grid-new],.no-script{display:none!important}[data-grid].none>.tablewrap{display:none}
+[data-grid].none>.grid-none{display:block}}
 fieldset.grid>small.help{display:block;font-size:12px;line-height:16px;color:var(--subtlest);margin-top:4px}
 /* a choice or a date is as wide as what it shows; the room left goes to the cells words are typed in */
 @media (min-width:641px){fieldset.grid td:has(>select,>input[type=date],>input[type=datetime-local]){width:1px}
@@ -3923,38 +3927,56 @@ function slotPickers(root) {  // a day and a person narrow the times offered; th
     sync();
   });
 }
-function grids(root) {  // "Add a row": a blank row more, its cells named for its place; without the script, save and edit
+// A form's rows ([data-grid]; its rows are what [data-grid-rows] holds): the ones there are and no more. The one the page drew to be
+// filled in without this script (data-grid-new: the place it is named for) is taken out and is what "Add a row" adds, its cells named
+// for a place no other row has. Each row is taken out with its own button. data-max: the most it holds.
+function grids(root) {
   root.querySelectorAll("[data-grid]").forEach((box) => {
     if (box.dataset.ready) return;
+    const add = box.querySelector("[data-grid-add]"), body = box.querySelector("[data-grid-rows]");
+    const kept = body && body.querySelector(":scope > template");   // one that is full has it out of the form
+    const made = kept ? kept.content.querySelector("[data-grid-new]") : body && body.querySelector(":scope > [data-grid-new]");
+    if (!add || !made) return;
     box.dataset.ready = "1";
-    const add = box.querySelector("[data-grid-add]"), body = box.querySelector("tbody");
-    if (!add || !body || !body.rows.length) return;
+    (kept || made).remove();
+    const table = body.closest("table"), head = table && table.querySelector("thead tr"), first = Number(made.dataset.gridNew), most = Number(box.dataset.max || 1000);
+    const at = new RegExp("^(.*[.-])" + first + "(?=[.-]|$)");   // the last number in a name is the row's
+    let next = first;
+    delete made.dataset.gridNew;
+    const full = el("small", { class: "help" }, "At most " + most + (most === 1 ? " row." : " rows."));
+    add.after(full);
     add.hidden = false;
-    // a row is taken out with its own button: its cells are cleared (a blank row is dropped when it is saved) and it is hidden
-    const head = box.querySelector("thead tr");
-    if (head) head.appendChild(el("th", { scope: "col" }, el("span", { class: "visually-hidden" }, "Remove")));
-    [...body.rows].forEach((r) => r.appendChild(el("td", {}, el("button", { type: "button", class: "btn subtle", "data-grid-remove": "" }, "Remove"))));
+    if (head) head.append(el("th", { scope: "col" }, el("span", { class: "visually-hidden" }, "Remove")));
+    const off = () => el("button", { type: "button", class: "btn subtle", "data-grid-remove": "", "aria-label": "Remove row 1" }, "Remove");
+    const out = (row) => row.append(table ? el("td", {}, off()) : off());
+    const say = () => {   // the rows are counted as they are seen, whatever place their cells are named for
+      [...body.children].forEach((r, i) => r.querySelectorAll("[aria-label]").forEach((c) =>
+        c.setAttribute("aria-label", c.getAttribute("aria-label").replace(/row \d+$/, "row " + (i + 1)))));
+      box.classList.toggle("none", !body.children.length);
+      add.disabled = body.children.length >= most;
+      full.hidden = !add.disabled;
+    };
+    [...body.children].forEach(out);
+    say();
     body.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-grid-remove]");
       if (!b) return;
-      const row = b.closest("tr");
-      row.querySelectorAll("input, select, textarea").forEach((c) => { if (c.tagName === "SELECT") c.selectedIndex = 0; else if (c.type === "checkbox") c.checked = false; else if (c.type !== "hidden") c.value = ""; });
-      row.hidden = true;
+      const row = b.closest("[data-grid-rows] > *"), near = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      say();
+      (near ? near.querySelector("[data-grid-remove]") : add).focus();
+      const sent = box.querySelector("input[type=hidden]");   // a row taken out is a change to the form as a word typed is
+      if (sent) sent.dispatchEvent(new Event("change", { bubbles: true }));
     });
     add.addEventListener("click", () => {
-      const n = body.rows.length;
-      if (n >= Number(box.dataset.max || 1000)) { add.disabled = true; return; }
-      const row = body.rows[n - 1].cloneNode(true), name = box.dataset.grid;
-      row.querySelectorAll("input, select").forEach((c) => {
-        c.name = c.name.replace(new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\.\\d+\\."), name + "." + n + ".");
-        if (c.tagName === "SELECT") c.selectedIndex = 0; else if (c.type === "checkbox") c.checked = false; else if (c.type !== "hidden") c.value = "";
-        const lab = c.getAttribute("aria-label");
-        if (lab) c.setAttribute("aria-label", lab.replace(/row \d+$/, "row " + (n + 1)));
-      });
-      row.hidden = false;
-      body.appendChild(row);
-      const first = row.querySelector("input, select");
-      if (first) first.focus();
+      if (body.children.length >= most) return;
+      const row = made.cloneNode(true), n = next++;
+      row.querySelectorAll("[name]").forEach((c) => { c.name = c.name.replace(at, "$1" + n); });
+      out(row);
+      body.append(row);
+      say();
+      const cell = row.querySelector("input:not([type=hidden]), select, textarea");
+      if (cell) cell.focus();
     });
   });
 }

@@ -545,7 +545,7 @@ def test_a_yes_or_no_a_form_sends_is_saved_as_yes_or_no_and_a_table_of_choices_a
     assert '<option value="fail" selected>Failed</option>' in result and '<option value="pass">Pass</option>' in result
     by = grid.split('<select name="checks.0.by"', 1)[1].split("</select>", 1)[0]
     assert '<option value="liam" selected>Liam Fraser</option>' in by and '<option value="amara">Amara Okafor</option>' in by
-    assert 'aria-label="Result, row 1"' in grid and '<select name="checks.1.result"' in grid  # blank rows are offered
+    assert 'aria-label="Result, row 1"' in grid and '<select name="checks.1.result"' in grid  # the new row
     cust, _ = _customer(hub)
     code, _ = call(server, "POST", f"/records/{ref}/edit", token(hub, "amara"), form=[
         ("title", "Spares"), ("sealed", "false"), ("sealed", "true"), ("checks", "rows"), ("checks.0.item", "Lid"),
@@ -598,7 +598,7 @@ def test_a_move_that_asks_for_a_table_opens_a_wide_dialog_and_one_that_asks_none
     ref = _bin(hub)
     amara = token(hub, "amara")
     screen = call(server, "GET", f"/records/{ref}/move?to=closed", amara)[1]
-    grids = re.findall(r'<fieldset class="grid"[^>]*>', screen)
+    grids = re.findall(r'<fieldset class="grid[^>]*>', screen)
     assert len(grids) == 1 and " data-wide" in grids[0], grids
     hub.move_record(M(hub, "amara"), ref, "closed", {"checks": [{"item": "Lid"}]})
     screen = call(server, "GET", f"/records/{ref}/move?to=open", amara)[1]

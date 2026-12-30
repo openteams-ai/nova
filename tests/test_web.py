@@ -3452,7 +3452,7 @@ def test_a_keys_own_address_and_the_search_box_open_what_it_names_for_who_may_se
 
 
 def test_a_graph_column_is_edited_in_its_grid_and_shown_both_ways(hub, server, monkeypatch, tmp_path):
-    """A table whose column is a graph reference is edited as any table is: a grid of its rows and a few blank ones,
+    """A table whose column is a graph reference is edited as any table is: a grid of its rows and the new one,
     a row left blank dropped. Saved, the rows and their links are what the form said, and a row missing a required
     value is refused by its row. The record page shows the rows as a table, the levels below (Bill of materials) when
     there is more than one, each row's other values beside what it names, and every record that uses it (Used in)."""
@@ -3465,7 +3465,7 @@ def test_a_graph_column_is_edited_in_its_grid_and_shown_both_ways(hub, server, m
     code, page = call(server, "GET", f"/records/Kit/{a['id']}?edit=1", rana)
     assert code == 200
     assert f'name="bom.0.part" aria-label="Part, row 1" value="Kit/{b["id"]}"' in page
-    assert 'name="bom.4.part"' in page and 'name="bom.5.part"' not in page  # its two rows and three blank
+    assert '<tr data-grid-new="2"><td><input name="bom.2.part"' in page and 'name="bom.3.part"' not in page  # its two rows and the new one
     code, _ = call(server, "POST", f"/records/Kit/{a['id']}/edit", rana, form=[
         ("code", "KA"), ("bom", "rows"),
         ("bom.0.part", ""), ("bom.0.quantity", ""),
