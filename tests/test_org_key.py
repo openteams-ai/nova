@@ -346,7 +346,7 @@ def test_why_says_it_in_words_and_the_access_review_shows_the_lists_with_it(org)
 
 # ------------------------------------------------------------------------------------------------ who has it
 def test_settings_say_who_holds_it_and_only_the_holder_hands_it_over(org):
-    mine, theirs = sent(org, OWNER, "GET", "/settings")[1], sent(org, SECOND, "GET", "/settings")[1]
+    mine, theirs = sent(org, OWNER, "GET", "/settings/organization")[1], sent(org, SECOND, "GET", "/settings/organization")[1]
     assert "You hold the organization’s key" in mine and "/settings/key/put-away" in mine
     assert "Olivia Owner holds the organization’s key" in theirs and "/settings/key/" not in theirs
     assert sent(org, SECOND, "POST", "/settings/key/hand-over", form={"to": SECOND})[0] == 403
@@ -362,7 +362,7 @@ def test_settings_say_who_holds_it_and_only_the_holder_hands_it_over(org):
 def test_put_away_nobody_has_it_until_the_command_line_gives_it(org, capsys):
     assert sent(org, OWNER, "POST", "/settings/key/put-away", form={})[0] == 303
     assert org.key_holder() is None and last(org, "key.put_away")["actor"] == OWNER
-    assert "Nobody holds it" in sent(org, SECOND, "GET", "/settings")[1]
+    assert "Nobody holds it" in sent(org, SECOND, "GET", "/settings/organization")[1]
     r = made(org)
     assert sent(org, OWNER, "GET", f"/records/{r}")[0] in (403, 404)
     cli.main(["--state", str(org.state), "owners", "key", "--give", SECOND])
@@ -405,7 +405,7 @@ def test_a_holder_who_is_switched_off_holds_nothing_and_does_not_get_it_back(org
 def test_setup_reminds_the_holder_once_there_is_a_second_policy_owner(org):
     app, me = App(org, dev=False), M(org, OWNER)
     with acting.at_a_page(me, looking=True):
-        assert "/settings#key" in app.org_key_reminder(me)
+        assert "/settings/organization#key" in app.org_key_reminder(me)
         assert app.org_key_reminder(me) in app.setup_contents(me)
         assert app.org_key_reminder(M(org, SECOND)) == ""
         org.db.members.set(SECOND, {"status": "disabled"})
@@ -417,7 +417,7 @@ def test_an_organization_that_is_there_already_has_no_holder(hub):
     rana = M(hub, "rana")
     with acting.at_a_page(rana):
         assert not hub.holds_key(rana)
-    assert "Nobody holds it" in sent(hub, "rana", "GET", "/settings")[1]
+    assert "Nobody holds it" in sent(hub, "rana", "GET", "/settings/organization")[1]
 
 
 def test_a_seed_carries_no_key(seeded, tmp_path, monkeypatch):  # noqa: F811
@@ -440,6 +440,6 @@ def test_a_seed_carries_no_key(seeded, tmp_path, monkeypatch):  # noqa: F811
 
 
 def test_each_page_that_offers_it_asks_first(org):
-    page = sent(org, OWNER, "GET", "/settings")[1]
+    page = sent(org, OWNER, "GET", "/settings/organization")[1]
     forms = re.findall(r'<form[^>]*action="/settings/key/[^>]*>', page)
     assert len(forms) == 2 and all("data-confirm=" in f and "data-confirm-label=" in f for f in forms)

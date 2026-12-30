@@ -351,6 +351,7 @@ def test_the_record_offers_no_move_and_no_list_of_types_shows_novas_own(yard):  
     assert "In force" in record and "Propose a version" not in record and "Put in force" not in record   # what moves it is an approval of a version
     assert "Yard job" in text("/records/WorkflowDefinition")
     # the types of these records are Nova's, so no list of the organization's own shows them
-    for path in ("/define/types", "/define/structure"):
-        assert "Haulout" in text(path, "una") and "WorkflowDefinition" not in text(path, "una"), path
+    for path in ("/records/TypeDefinition", "/define/structure"):
+        listed = text(path, "una").split('<main id="main"', 1)[1]   # (beside it, the left panel has the kinds of Setup)
+        assert "Haulout" in listed and "WorkflowDefinition" not in listed, path
     assert "Nova keeps its records of the definitions as it" in text("/define/types/WorkflowDefinition", "una")

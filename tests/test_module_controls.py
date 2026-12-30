@@ -1,6 +1,8 @@
 """Removing a module is a decision of two policy owners, and what it leaves stays readable: its records open (the record page, its key,
 a search), its work under way is named when it stops the removal, and nothing of it is written any more."""
 
+import re
+
 import pytest
 
 from conftest import M, give_workflow_to
@@ -166,7 +168,9 @@ def test_the_install_page_says_what_installing_does_and_what_it_needs_first(firm
     assert "Install version 1" in page and "Upgrade" not in page
     assert "builds on <b>delta</b> (not installed: install it first)" in page
     assert "Arrive in force when you install" in page and "type Gamma" in page
-    assert "Nothing waits for approval" in page
+    assert "Not reviewed yet" in page and "The review is the approval of all this" in page and "Nothing waits for approval" not in page
+    firm.approve_module_code(M(firm, "kai"), "gamma")
+    assert "Nothing waits for approval: another policy owner reviewed the module" in str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "gamma"))
     assert "What changed in version" not in page and "is <b>changed</b>" not in page   # not an upgrade's changelog
     assert "Gamma-lead" in page or "gamma-lead" in page   # its role, which no one holds yet
 
@@ -181,9 +185,13 @@ def test_a_module_page_names_its_roles_no_one_holds_and_offers_to_give_them(firm
     assert firm.module_roles_unheld("beta") == []
 
 
-def test_the_module_list_says_who_installed_each_module(firm):
-    page = str(App(firm, dev=False).page_modules(_req(M(firm, "lee"))))
-    assert page.count("module-who") >= 2 and "Installed by" in page
+def test_the_module_list_says_who_installed_each_module(firm, modules_dir):  # noqa: F811
+    make_module(modules_dir, "gamma")
+    firm.approve_module_code(M(firm, "kai"), "gamma")
+    firm.install_module(M(firm, "lee"), "gamma")
+    page = str(App(firm, dev=False).page_records(_req(M(firm, "lee")), "NovaModule"))
+    who = re.search(r'href="/records/NovaModule/gamma".*?module-who">([^<]*)<', page, re.S)[1]
+    assert re.fullmatch(r"Installed by Lee \w+, \d{4}-\d\d-\d\d. Reviewed by Kai \w+\.", who), who
     by = firm.module_installed_by("alpha")
     assert by and by["version"] == "1" and by["by"]
 

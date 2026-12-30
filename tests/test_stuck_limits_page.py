@@ -41,9 +41,9 @@ def test_the_owner_finds_it_in_settings_by_its_key_and_never_by_its_title(hub, s
     assert hub.kept_from(M(hub, "rana"), shut)   # and it is still not theirs to open
 
 
-def test_only_the_owner_has_the_page_and_its_place_in_settings(hub, shut):
+def test_only_the_owner_has_the_page_and_its_place_in_setup(hub, shut):
     app = App(hub, dev=False)
-    places = lambda who: [x[0] for _, links in app._settings(M(hub, who)) for x in links]  # noqa: E731
+    places = lambda who: [p["href"] for p in app.setup_pages(M(hub, who)).values()]  # noqa: E731
     assert PAGE in places("rana") and PAGE not in places("amara")   # (who owns policy with Rana, and is not the owner)
     assert ask(hub, "GET", PAGE, who="amara")[0] == 403 and put(hub, shut, "amara")[0] == 403
     assert hub.stuck_limits(M(hub, "rana"))

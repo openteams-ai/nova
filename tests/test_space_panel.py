@@ -106,7 +106,7 @@ def test_a_change_of_standard_is_a_change_for_every_space_that_says_nothing_else
 def test_setup_has_the_structure_that_nova_gives_whatever_a_specification_says(yard, monkeypatch):
     setup = yard.records.read(SETUP_TYPE, SETUP_ID)
     approve(yard, change(yard, f"{SCREENS}/standard", panel=[row(VIEWS)]))
-    assert structure(yard, setup) == (Entry(KINDS),)
+    assert structure(yard, setup) == space_panel.entries(space_panel.SETUP) and [s.text for s in structure(yard, setup)][:2] == ["People", "How work is done"]
     monkeypatch.setattr(space_panel, "SETUP", (row(HEADING, text="What happened"), row(space_panel.PAGE, page="track"), row(KIND, type="SavedView")))
     assert structure(yard, setup) == (Entry(HEADING, text="What happened", under=(Entry(space_panel.PAGE, page="track"), Entry(KIND, "SavedView"))),)
 

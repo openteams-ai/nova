@@ -374,7 +374,7 @@ def test_a_type_with_a_shared_screen_is_given_none_by_default():
 # ---------------------------------------------------------------------------------------------------------- the pages
 def test_a_screen_is_read_written_and_approved_on_its_own_pages(hub, server):  # noqa: F811
     rana, amara = token(hub, "rana"), token(hub, "amara")
-    assert 'href="/define/screens"' in call(server, "GET", "/settings", rana)[1]
+    assert 'href="/records/ScreenDefinition"' in call(server, "GET", "/records/Setup/setup", rana)[1]
     assert "How to write a screen" in call(server, "GET", "/define/screens/new", rana)[1]
     code, page = call(server, "POST", "/define/screens/propose", rana, form={"source": json.dumps({**DESK, "tab": []}), "note": "x"})
     assert code == 200 and "a list of the screen's tabs" in html.unescape(page)
@@ -388,7 +388,7 @@ def test_a_screen_is_read_written_and_approved_on_its_own_pages(hub, server):  #
     used = page[page.index("Where it is used"):]
     assert '<a href="/define/types/ToolLoan">Tool loan</a>: create, edit' in used and "Tool repair</a>: create" in used
     assert "It cannot be retired while it is in use" in used
-    assert "shown on Tool loan, Tool repair" in call(server, "GET", "/define/screens", amara)[1]
+    assert "shown on Tool loan, Tool repair" in call(server, "GET", "/records/ScreenDefinition", amara)[1]
     page = call(server, "GET", "/define/types/ToolLoan", amara)[1]
     assert 'Create: <a href="/define/screens/desk-intake">Desk intake</a>' in page
 

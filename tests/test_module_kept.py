@@ -192,9 +192,9 @@ def test_a_module_that_no_longer_comes_with_nova_runs_is_listed_and_can_be_remov
     plan = hub.module_plan("pump")   # the one in force is what there is to look at
     assert plan["version"] == "1" and not plan["needs_review"] and not plan["changed"]
     app = App(hub, dev=False)
-    req = {"me": M(hub, "lee"), "query": {}, "path": "/modules", "headers": {}}
-    page = str(app.page_modules(req))
-    assert "pump v1" in page and "This Nova does not come with it" in page and "installed, running" in page
+    req = {"me": M(hub, "lee"), "query": {}, "path": "/records/NovaModule", "headers": {}}
+    page = str(app.page_records(req, "NovaModule"))
+    assert "/records/NovaModule/pump" in page and "This Nova does not come with it" in page and "<td>Running<br>" in page
     assert 'action="/modules/pump/remove"' in str(app.page_module(req, "pump"))
     cli.main(["--state", str(state), "module", "list"])
     assert "this Nova does not come with it" in capsys.readouterr().out
@@ -688,8 +688,8 @@ def test_a_module_written_for_a_newer_core_than_this_one_does_not_run_and_the_hu
 
 # --------------------------------------------------------------------------------------------------------------- the words
 def _page(hub, mid=None):
-    app, req = App(hub, dev=False), {"me": M(hub, "lee"), "query": {}, "path": "/modules", "headers": {}}
-    return html.unescape(str(app.page_module(req, mid) if mid else app.page_modules(req)))
+    app, req = App(hub, dev=False), {"me": M(hub, "lee"), "query": {}, "path": "/records/NovaModule", "headers": {}}
+    return html.unescape(str(app.page_module(req, mid) if mid else app.page_records(req, "NovaModule")))
 
 
 def test_the_pages_say_which_version_runs_and_which_waits(tmp_path, mods):
@@ -699,7 +699,7 @@ def test_the_pages_say_which_version_runs_and_which_waits(tmp_path, mods):
     _pump(mods, "2")
     words = "ersion 2 came with this Nova and waits for review; version 1, in force, goes on running until then."
     page = _page(hub)
-    assert "pump v1" in page and "V" + words in page and "Upgrade to version 2" in page and "installed, running" in page
+    assert "/records/NovaModule/pump" in page and "V" + words in page and "Upgrade to version 2" in page and "<td>Running" in page
     page = _page(hub, "pump")
     assert "Upgrade from version 1 to version 2" in page and "V" + words in page and "What changed in version 2" in page
     (mods / "pump" / "types" / "Pump.json").write_text("{")   # what came with Nova is broken: what runs is not marked for it

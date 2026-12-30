@@ -75,7 +75,7 @@ def test_setup_lists_who_works_here_and_offers_the_forms_to_whoever_may(team):
     assert rows(team, "emily") == {"People": (of(team, "person"), None), "Agents": (of(team, "agent"), None), "Services": (of(team, "service"), None), "Groups": (groups, None)}
     for kind, title in (("agent", "Add an agent"), ("person", "Add a person"), ("service", "Add a service")):
         code, form = page(team, "una", f"/team/new?kind={kind}")
-        assert code == 200 and title in form and re.search(rf'value="{kind}" checked', form), kind
+        assert code == 200 and title in form and re.search(rf'<input type="hidden" name="kind" value="{kind}">', form), kind
     assert page(team, "emily", "/team/new?kind=agent")[0] == 403
 
 
@@ -94,7 +94,7 @@ def test_an_agent_and_somebody_off_the_list_find_nobody_there(team):
     team.authz.delete([MEMBERS_SEEN])   # everyone no longer reads the members: the organization took that away
     assert [x.words for x in team.who_works_here(emily)] == ["Groups"]
     code, text = page(team, "emily", HOME)
-    assert code == 200 and not any(n in text for n in ("Bo Zwicker", ">People<", "Tide feed"))
+    assert code == 200 and not any(n in text for n in ("Bo Zwicker", "Tide feed", ">People</a>", ">Agents<", ">Services<", *(f'/records/{t}"' for t in (MEMBER_TYPE, *KINDS))))
     assert page(team, "emily", "/records/Member/bo")[0] in (403, 404) and names(team, "emily", "/records/Member/bo") == []
     assert not KINDS & {r["resourceType"] for r in query.run(team, emily, 'under "Setup"', limit=500).rows}
 
@@ -311,7 +311,7 @@ def test_an_agent_is_added_from_setup_with_the_keyboard_alone_and_no_page_runs_o
             assert run("document.querySelector('.rec-add').open") and tab_to('.rec-add a[href="/team/new?kind=agent"]')
             press("Enter")
             run("""new Promise(r => { const see = () => document.querySelector('dialog[open] input[name=name]') ? r(true) : requestAnimationFrame(see); see() })""")
-            assert run("document.querySelector('dialog[open] input[name=kind]:checked').value") == "agent"
+            assert run("document.querySelector('dialog[open] input[type=hidden][name=kind]').value") == "agent"
             for path in ("/records/Member?f.kind=person", "/records/Member/bo", "/records/UserGroup/yard-lead", "/team"):
                 run(f"location.href = {path!r}")
                 chrome.event("Page.loadEventFired")

@@ -102,8 +102,8 @@ def test_the_modules_page_says_it_to_a_policy_owner_and_to_no_one_else(installed
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         base = f"http://127.0.0.1:{httpd.server_port}"
-        owner = html.unescape(call(base, "GET", "/modules", token(hub, "sophie"))[1])
-        other = html.unescape(call(base, "GET", "/modules", token(hub, "jacob"))[1])
+        owner = html.unescape(call(base, "GET", "/records/NovaModule", token(hub, "sophie"))[1])
+        other = html.unescape(call(base, "GET", "/records/NovaModule", token(hub, "jacob"))[1])
     finally:
         httpd.shutdown()
         httpd.server_close()

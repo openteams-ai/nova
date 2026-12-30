@@ -39,7 +39,7 @@ def test_the_library_says_what_each_gate_asks_and_where_it_is_used(hub, server):
     flow = job_flow([KEEPER, {"any": [LEAD]}])
     flow["state"][2]["work"] = [a_task("work", persons_only=True)]
     use(hub, flow)
-    code, page = call(server, "GET", "/define/gates", token(hub, "bo"))
+    code, page = call(server, "GET", "/records/GateDefinition", token(hub, "bo"))
     rows = {m[1]: m[2] for m in re.finditer(r'<tr><td><a href="/define/gates/([\w-]+)">(.*?)</tr>', page, re.S)}
     assert code == 200 and len(rows) == 12 and "Used on" in page
     assert '<a href="/workflows/yard-job">Yard job: Pass</a>' in rows["named-in"] and "Yard job: Pass" in rows["in-group"]

@@ -193,12 +193,12 @@ def test_who_makes_none_for_the_organization_is_asked_for_a_space(spaces):  # no
     h.set_roles(M(h, "rana"), "sam", ["document-controller", "agent-sponsor"])
     app, words = App(h, dev=True), "views for the whole organization: the Create list of the type View says who. You may make one in a space you may edit."
     offered = lambda text: re.findall(r'<option value="([^"]+)">', text.split('id="view-where"')[1].split("</form>")[0])  # noqa: E731
-    assert 'href="/define/views/new"' in page(app, "/define/views", "sam") and "/define/views/from-file" not in page(app, "/define/views", "sam")
+    assert 'href="/define/views/new"' in page(app, "/records/View", "sam") and "/define/views/from-file" not in page(app, "/records/View", "sam")
     asked = page(app, "/define/views/new", "sam")
     assert words in html.unescape(asked) and manual in offered(asked) and hidden not in offered(asked)
     assert 'id="dash-editor"' not in asked and 'id="dash-editor"' in page(app, f"/define/views/new?space={manual}", "sam")
     assert 'id="view-where"' not in page(app, "/define/views/new", "rana")   # a policy owner goes on to the editor
-    assert get(app, "/define/views/new", "liam")[0] == 403 and 'href="/define/views/new"' not in page(app, "/define/views", "liam")
+    assert get(app, "/define/views/new", "liam")[0] == 403 and 'href="/define/views/new"' not in page(app, "/records/View", "liam")
     code, said = post(app, "/define/views/propose", "sam", source=json.dumps({"id": "whole", "title": "Whole", "widget": [TABLE]}))
     assert code == 403 and words[:-1] in html.unescape(said) and h.view("whole") is None
     asked = h.propose_access(M(h, "rana"), ("scheme", h.record_type("View").data_class), {"create": ["workshop-assistant"]})
@@ -248,8 +248,8 @@ def test_a_space_s_views_are_not_among_what_it_holds(spaces):  # noqa: F811
     save(h, "rana", manual)
     assert (count(), h.outline(rana, kind)) == before and not [x for x in h.linked(rana, manual) if x["ref"].startswith("View/")]
     assert "View" not in h.outline_kinds(kind)
-    said = page(app, "/define/views", "liam")
-    assert "In spaces" in said and "Documents of Manual" in said and "Hidden" not in said
+    said = page(app, "/records/View", "liam")
+    assert "Documents of Manual" in said and f'<td><a href="/records/{manual}">Manual</a></td>' in said and "Hidden" not in said
 
 
 # ------------------------------------------------------------------ a search in a widget, for each who opens it

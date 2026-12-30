@@ -175,7 +175,7 @@ def test_an_upgrade_goes_on_without_what_only_the_organization_s_own_workflow_ke
     out = upgrade(noticed)
     assert out["version"] == "3" and [x.startswith(LEFT) for x in out["records_left_out"]] == [True]
     assert the(noticed, "Notice/yard-soon") is None and the(noticed, "Notice/yard-plain")["text"] == "Mind both steps"
-    assert LEFT in page(noticed, "lee", "/modules") and LEFT not in page(noticed, "ada", "/modules")
+    assert LEFT in page(noticed, "lee", "/records/NovaModule") and LEFT not in page(noticed, "ada", "/records/NovaModule")
 
 
 def test_what_the_module_s_own_workflow_asks_for_still_keeps_the_version_out(noticed, modules):  # noqa: F811

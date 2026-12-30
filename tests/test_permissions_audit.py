@@ -33,14 +33,15 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),
         ("nova/views_access.py", "kind"), ("nova/views_access.py", "reads"), ("nova/web/records_pages.py", "page_saved_filters"),
         ("nova/web/records_pages.py", "shortcuts"), ("nova/panel.py", "_panel_fill"), ("nova/panel.py", "panel_pinned"), ("nova/panel.py", "spaces_first"), ("nova/panel.py", "_panel_setup_kinds"), ("nova/panel.py", "panel_elsewhere"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
-        ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered")],
+        ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered"), ("nova/web/setup_make.py", "setup_sections"),
+         ("nova/web/setup_lists.py", "page_of_kind"), ("nova/web/setup_lists.py", "page_modules")],
     "which types someone can name while they write an action, a workflow or a group: definitions, and no record of them": [
         ("nova/web/action_pages.py", "_action_new_form"), ("nova/web/action_pages.py", "_type_for"),
         ("nova/web/server.py", "_workflow_types"), ("nova/web/server.py", "_places"), ("nova/web/settings_pages.py", "_held_team"),
         ("nova/web/block_editor.py", "_asked_types"), ("nova/web/block_editor.py", "_asked_type")],
     "the scheme of a field, of a message or of what a step was given, which is no record's: the record is asked about beside it": [
         ("nova/visibility.py", "sees"), ("nova/visibility.py", "hidden_fields"), ("nova/visibility.py", "may_field"),
-        ("nova/web/action_pages.py", "_readable_fields"), ("nova/web/server.py", "_settings"), ("nova/web/server.py", "_may_open_outbox")],
+        ("nova/web/action_pages.py", "_readable_fields"), ("nova/web/server.py", "_may_open_outbox")],
     "who keeps the privacy records, and what a directive withholds from someone: asked of the types it names": [
         ("nova/restrictions.py", "_records_them"), ("nova/restrictions.py", "reaches_withheld")],
     "the access report, and what a hand-over of types holds before and after: what someone may do, type by type": [

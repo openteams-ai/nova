@@ -78,7 +78,7 @@ def addresses(page: bytes) -> list[tuple[str, str, str]]:
     return p.found
 
 
-PAGES = ["/", "/board", "/records", "/settings", "/team", "/settings/connections", "/workflows", "/outbox"]
+PAGES = ["/", "/board", "/records", "/settings", "/settings/organization", "/team", "/settings/connections", "/records/WorkflowDefinition", "/outbox"]
 
 
 # ------------------------------------------------------------------------------------------ taking the prefix

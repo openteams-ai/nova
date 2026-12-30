@@ -182,6 +182,8 @@ FUNCTIONS = {
                                        "a line, a yes or no",
     ("nova/specifications.py", "_say_the_panel"): "the core's own, when an organization opens: writes the usual structure into Nova's own first "
                                                   "specification where it says none; nothing is shown",
+    ("nova/web/setup_lists.py", "beside_modules"): "which modules have a record at all, by id: those that came with this Nova and have none are listed "
+                                                   "under the records, which the list reads as the member; nothing of a record is said",
     ("nova/web/server.py", "page_access"): "the privacy officer's access report: an auditor's page, under the "
                                            "admin prefixes (the plan leaves it unchanged)",
     ("nova/importer.py", "_existing"): "the row's match, which run() then asks of the importer's reach (keeps_from, "

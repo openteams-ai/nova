@@ -46,6 +46,9 @@ def _post(hub, who, path, **fields):
     return code, head, html.unescape(said.decode())
 
 
+LIST = "/records/NovaModule"
+
+
 def _get(hub, who, path) -> str:
     code, _, said = App(hub, dev=False).handle("GET", path, _at(hub, who), b"")
     assert code == 200, (code, said[:300])
@@ -60,9 +63,9 @@ def _fields(page, action) -> dict:
 
 def test_a_policy_owner_adds_a_file_and_two_put_it_in_force_from_the_pages(tmp_path, mods, made, keys):
     state, hub = _organization(tmp_path, mods)
-    page = _get(hub, "lee", "/modules")
+    page = _get(hub, "lee", LIST)
     assert 'action="/modules/add"' in page and 'accept=".nova-module"' in page and f'data-max-bytes="{mp.MAX_PACKAGE}"' in page
-    assert "add-module" not in _get(hub, "wren", "/modules")
+    assert "add-module" not in _get(hub, "wren", LIST)
     data = made("2")
     code, head, _ = _send(hub, _at(hub, "lee"), data)
     assert (code, head["Location"]) == (303, "/modules/pump") and _events(hub, "module.added")[0]["actor"] == "lee"
@@ -73,8 +76,8 @@ def test_a_policy_owner_adds_a_file_and_two_put_it_in_force_from_the_pages(tmp_p
                   "I have reviewed it", "Drop it", "What changed in version 2"):
         assert words in page, words
     assert keys["acme"].id not in page   # the short of it is enough to compare
-    assert "Upgrade to version 2" in _get(hub, "lee", "/modules")
-    assert "waits" not in _get(hub, "wren", "/modules") or "Manage" not in _get(hub, "wren", "/modules")
+    assert "Upgrade to version 2" in _get(hub, "lee", LIST)
+    assert "waits" not in _get(hub, "wren", LIST) or "Manage" not in _get(hub, "wren", LIST)
     assert _post(hub, "lee", "/modules/pump/review-code", **_fields(page, "/modules/pump/review-code"))[0] == 303
     page = _get(hub, "kai", "/modules/pump")
     assert _post(hub, "kai", "/modules/pump/upgrade", **_fields(page, "/modules/pump/upgrade"))[0] == 303
@@ -86,7 +89,7 @@ def test_a_policy_owner_adds_a_file_and_two_put_it_in_force_from_the_pages(tmp_p
 def test_a_module_that_is_not_here_is_listed_and_installed_from_its_page(tmp_path, mods, made):
     _, hub = _organization(tmp_path, mods)
     assert _send(hub, _at(hub, "kai"), made("5", "siren"))[1]["Location"] == "/modules/siren"
-    page = _get(hub, "lee", "/modules")
+    page = _get(hub, "lee", LIST)
     assert "Version 5, added by Kai Murray, signed by Acme Software, waits for review." in page and 'href="/modules/siren"' in page
     page = _get(hub, "lee", "/modules/siren")
     assert "Install version 5" in page and "type Siren" in page and "Check who made it" not in page
@@ -118,7 +121,7 @@ def test_going_back_to_an_older_version_is_called_that(tmp_path, mods, made):
     _put_in(hub, "pump")
     _add(hub, made("6"))
     hub.approve_module_code(M(hub, "lee"), "pump")
-    assert "Go back to version 6" in _get(hub, "kai", "/modules")
+    assert "Go back to version 6" in _get(hub, "kai", LIST)
     page = _get(hub, "kai", "/modules/pump")
     assert "Go back from version 7 to version 6" in page and "is older than the one in force" in page
     assert 'data-confirm="Go back to version 6 of pump? You sign it in.">Go back</button>' in page and "Upgrade from" not in page
@@ -128,14 +131,15 @@ def test_a_package_is_dropped_from_its_page_by_any_policy_owner(tmp_path, mods, 
     _, hub = _organization(tmp_path, mods)
     for mid in ("pump", "siren"):
         _add(hub, made("2", mid))
-    listed = lambda: _get(hub, "lee", "/modules").partition("<main")[2]   # noqa: E731 - the page, without the links beside it
+    listed = lambda: _get(hub, "lee", LIST).partition("<main")[2]   # noqa: E731 - the page, without the links beside it
     assert "siren" in listed() and "waits" in listed()
     code, head, _ = _post(hub, "wren", "/modules/pump/drop")
     assert code == 403 and hub.waiting_package("pump")
     for mid in ("pump", "siren"):
         code, head, _ = _post(hub, "kai", f"/modules/{mid}/drop")
         assert (code, head["Location"]) == (303, "/modules") and hub.waiting_package(mid) is None
-    assert "siren" not in listed() and "waits" not in listed()
+    row = lambda mid: re.search(rf'<tr><td><a href="{LIST}/{mid}">.*?</tr>', listed(), re.S)[0]   # noqa: E731
+    assert "Not installed" in row("siren") and "Installed" in row("pump") and not re.search("waits for|Drop it|Upgrade", row("siren") + row("pump"))
     code, _, said = _post(hub, "kai", "/modules/pump/drop")
     assert code == 422 and "No package of the module pump waits here" in said
 
@@ -148,7 +152,7 @@ def test_a_file_that_is_not_taken_is_said_on_the_modules_page(tmp_path, mods, ma
                         (made("2", key="stranger"), "a key this Nova does not trust")):
         code, _, page = _send(hub, _at(hub, "lee"), data)
         alert = re.search(r'<div class="flash error" role="alert">(.*?)</div>', page, re.S)
-        assert code == 422 and words in alert.group(1) and 'action="/modules/add"' in page and "pump v1" in page, words
+        assert code == 422 and words in alert.group(1) and 'action="/modules/add"' in page and 'href="/records/NovaModule/pump"' in page, words
     code, _, page = _send(hub, _at(hub, "lee"), made("2"), field="other")
     assert code == 422 and "Choose the module file to add" in page and _state(hub) == before
 
@@ -176,8 +180,8 @@ def test_the_page_opens_and_drops_a_package_whose_files_are_damaged(tmp_path, mo
     for mid in ("pump", "siren"):
         _add(hub, made("3", mid))
         hub.db[module_store.COLLECTION].delete({"_id": f"{mid}@{hub.waiting_package(mid)['files']}"})
-    page = _get(hub, "lee", "/modules")
-    assert page.count("is not offered, for") == 2 and 'href="/modules/siren"' in page
+    page = _get(hub, "lee", LIST)
+    assert page.count("is not offered, for") == 2 and 'href="/records/NovaModule/siren"' in page
     _pump(mods, "4")
     for mid, also in (("pump", "Upgrade from version 1 to version 4"), ("siren", "Version 3 was added")):
         page = _get(hub, "lee", f"/modules/{mid}")
@@ -191,7 +195,7 @@ def test_the_pages_open_on_a_package_whose_definitions_do_not_fit(tmp_path, mods
     _, hub = _organization(tmp_path, mods)
     files = dict(_package(made("2")).files)
     _add(hub, _signed(keys, {**files, "types/Pump.json": b'{"id": "Pump", "key": "PUM", "label": "Pump", "field": 5}'}))
-    assert "Drop it" in _get(hub, "lee", "/modules/pump") and "Upgrade to version 2" in _get(hub, "lee", "/modules")
+    assert "Drop it" in _get(hub, "lee", "/modules/pump") and "Upgrade to version 2" in _get(hub, "lee", LIST)
 
 
 # ------------------------------------------------------------------------------------------- how much is read

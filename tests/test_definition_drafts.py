@@ -175,9 +175,9 @@ def test_a_draft_is_kept_in_the_editor_and_sent_from_the_workflows_page(yard, pa
     assert "/workflows/yard-job/2/send" in mine and "/2/drop" in mine and "Approve and sign" not in mine
     assert "/2/send" not in theirs and "/2/drop" in theirs and "edit?draft=2" in theirs and "Approve and sign" not in theirs
     assert "/2/send" not in others and "/2/drop" not in others
-    assert 'id="drafts"' in pages("mel", "/workflows")[2] and "Nobody has been asked to approve it" in pages("mel", f"/records/{JOB}")[2]
+    assert 'id="drafts"' in pages("mel", "/records/WorkflowDefinition")[2] and "Nobody has been asked to approve it" in pages("mel", f"/records/{JOB}")[2]
     assert pages("bo", "/workflows/yard-job/2/send", note="A clearer name")[0] == 303
-    assert "Approve and sign" in pages("una", "/workflows/yard-job")[2] and 'id="drafts"' not in pages("mel", "/workflows")[2]
+    assert "Approve and sign" in pages("una", "/workflows/yard-job")[2] and 'id="drafts"' not in pages("mel", "/records/WorkflowDefinition")[2]
 
 
 def test_where_a_draft_is_all_there_is_whoever_opens_it_begins_from_it(yard, pages):  # noqa: F811

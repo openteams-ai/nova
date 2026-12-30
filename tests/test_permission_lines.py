@@ -122,7 +122,7 @@ def test_one_that_would_say_anything_else_is_not_made_and_stops_nothing(org, mon
     assert "Everybody may do what they could before" in said and label in said.partition(Hub.PERMISSIONS_NOT_SAID)[2].splitlines()[0]
     assert any(r.levelname == "ERROR" and "Space" in r.getMessage() for r in caplog.records)
     app = App(opened, dev=False)
-    page = {who: app.handle("GET", "/modules", _at(opened, who), b"")[2].decode() for who in ("rana", "sam")}
+    page = {who: app.handle("GET", "/records/NovaModule", _at(opened, who), b"")[2].decode() for who in ("rana", "sam")}
     assert "<b>Permissions</b>" in page["rana"] and label in page["rana"].partition("<b>Permissions</b>")[2][:600] and "<b>Permissions</b>" not in page["sam"]
     in_force(opened, QUOTE)   # a definition changes all the same
     assert opened.lists_for("Quote") == "scheme:workshop-billing" and opened.records.read(*lines.STANDARD.split("/")) is None

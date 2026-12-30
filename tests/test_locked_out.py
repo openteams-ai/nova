@@ -18,7 +18,7 @@ from nova.hub import Hub, Invalid, LockOutNeeded
 from nova.store import Shut
 from nova.web.server import App
 from test_change_apart import runs
-from test_module_added_pages import _at, _fields, _get, _post
+from test_module_added_pages import LIST, _at, _fields, _get, _post
 from test_module_kept import AUTOMATION, _organization, _says, mods  # noqa: F401
 from test_upgrade_whole import everything, notes, pump_2, three_pumps
 
@@ -214,7 +214,7 @@ def test_nobody_gets_in_meanwhile(waits, monkeypatch, capsys):
 
     def everyone():
         before.update(everything(served))
-        code, head, page = app.handle("GET", "/modules", signed_in, b"")
+        code, head, page = app.handle("GET", LIST, signed_in, b"")
         assert code == 503 and head["Retry-After"] and b"http-equiv=refresh" in page and b"Nova is being upgraded, since " in page
         code, _, page = app.handle("POST", "/modules/pump/upgrade", signed_in, b"digest=1")
         assert code == 503 and b"was not saved" in page and b"http-equiv" not in page
@@ -234,24 +234,24 @@ def test_nobody_gets_in_meanwhile(waits, monkeypatch, capsys):
         assert everything(served) == before
     seen = meanwhile(monkeypatch, everyone)
     upgraded(hub, lock_out=True)
-    assert seen and app.handle("GET", "/modules", signed_in, b"")[0] == 200
+    assert seen and app.handle("GET", LIST, signed_in, b"")[0] == 200
     is_new(state, served, refs)
 
 
 def test_a_page_that_began_before_it_is_not_answered_with_some_of_each(waits, monkeypatch):
     state, hub, refs = waits
-    served, page = Hub(state), App.page_modules
+    served, page = Hub(state), App.page_records
 
-    def slow(self, req, error=None):
-        first = page(self, req, error)
+    def slow(self, req, **asked):
+        first = page(self, req, **asked)
         upgraded(hub, lock_out=True)
         return first
     signed_in = _at(served, "lee")
     with monkeypatch.context() as patched:
-        patched.setattr(App, "page_modules", slow)
-        code, _, said = App(served, dev=False).handle("GET", "/modules", signed_in, b"")
+        patched.setattr(App, "page_records", slow)
+        code, _, said = App(served, dev=False).handle("GET", LIST, signed_in, b"")
     assert code == 503 and b"Nova was upgraded meanwhile" in said
-    assert "pump v2" in _get(served, "lee", "/modules")
+    assert "Version 2 is running" in _get(served, "lee", "/modules/pump")
 
 
 def test_an_upgrade_that_another_process_ended_puts_nothing_in_place(waits, monkeypatch):

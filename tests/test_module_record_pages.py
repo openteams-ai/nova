@@ -47,7 +47,7 @@ def test_the_page_of_a_module_that_is_gone_says_so_and_one_never_installed_has_i
 
 def test_only_policy_owners_are_told_that_somebody_asked_to_remove_a_module_and_why(tmp_path, mods):
     _, hub = _organization(tmp_path, mods)
-    page, tabs = f"/records/{PUMP}", (f"/records/{PUMP}", f"/records/{PUMP}?tab=history", f"/records/{MODULE_TYPE}", f"/records/{SETUP_REF}", "/modules")
+    page, tabs = f"/records/{PUMP}", (f"/records/{PUMP}", f"/records/{PUMP}?tab=history", f"/records/{MODULE_TYPE}", f"/records/{SETUP_REF}")
     before = {path: _main(_get(hub, "wren", path)) for path in tabs}
     version = rec(hub)["meta"]
     hub.uninstall_module(M(hub, "lee"), "pump", "sold to a neighbour")

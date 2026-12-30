@@ -359,7 +359,7 @@ def test_a_reference_is_held_the_same_whether_a_form_a_call_or_a_workflow_wrote_
 
 
 def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
-    assert 'href="/modules/dms">Review and install' in call(server, "GET", "/modules", token(hub, "rana"))[1]
+    assert 'href="/modules/dms">Review and install' in call(server, "GET", "/records/NovaModule", token(hub, "rana"))[1]
     code, _ = call(server, "POST", "/modules", token(hub, "jo", by="jo"), form={"name": "dms"})
     assert code == 403
     code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
@@ -368,8 +368,8 @@ def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
     assert code == 403  # nobody else reviewed it
     assert call(server, "GET", "/modules/no-such-module", token(hub, "rana"))[0] == 404
     _modules(hub, server)
-    page = call(server, "GET", "/modules", token(hub, "rana"))[1]
-    assert page.count("installed, running</span>") == 2  # dms, and spaces, which every organization has: the workshop is the organization, not a module
+    page = call(server, "GET", "/records/NovaModule", token(hub, "rana"))[1]
+    assert page.count("<td>Running<br>") == 2  # dms, and spaces, which every organization has: the workshop is the organization, not a module
     code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
     assert code == 200 and "nothing to upgrade" in page
     code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "trial over"})
@@ -435,7 +435,7 @@ def test_a_module_not_running_says_so_alike_on_every_page(hub, server):
     rana = token(hub, "rana")
     hub.db.set_setting("modules", [*hub.installed_modules(), "dms"])  # no sealed install: never run
     hub.db.set_setting("modules_rev", "changed")
-    assert "installed, not running" in call(server, "GET", "/modules", rana)[1]
+    assert "installed, not running" in call(server, "GET", "/records/NovaModule", rana)[1]
     assert "installed, not running" in call(server, "GET", "/modules/dms", rana)[1].lower()
     assert "not running" in call(server, "GET", "/settings/connections", rana)[1]
     assert next(s for s in mcp.servers(hub) if s["id"] == "dms")["unavailable"]
@@ -505,7 +505,7 @@ def test_an_agent_cannot_sign_a_record_over_the_api(hub, server):
 def test_a_manager_changes_a_record_type_from_the_web(hub, server):
     rana = _modules(hub, server)
     amara = token(hub, "amara", by="amara")
-    code, page = call(server, "GET", "/define/types", rana)
+    code, page = call(server, "GET", "/records/TypeDefinition", rana)
     assert code == 200 and "Document" in page
     src = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
     bad = call(server, "POST", "/define/types/propose", rana, form={"source": "id = 3", "note": "x"})[1]
@@ -522,8 +522,8 @@ def test_a_manager_changes_a_record_type_from_the_web(hub, server):
     code, _ = call(server, "POST", f"/define/types/Document/{ver}/approve", amara)
     assert code == 303
     assert any(f["name"] == "owner_note" for f in hub.record_type("Document").fields)
-    assert call(server, "GET", "/define/views", rana)[0] == 200
-    assert call(server, "GET", "/define/skills", rana)[0] == 200
+    assert call(server, "GET", "/records/View", rana)[0] == 200
+    assert call(server, "GET", "/records/SkillDefinition", rana)[0] == 200
 
 
 def test_a_proposal_made_before_another_version_came_into_force_offers_no_approve(hub, server):
@@ -1434,9 +1434,9 @@ def test_a_page_has_every_space_beside_it_and_its_own_open_to_it(notes):
     assert 'class="shell"' in home and len(seps(home)) == 1 and 'data-col="side"' in seps(home)[0] and "HAS_NAV=false" in home
 
 
-def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_menu(hub, server):
+def test_start_work_picks_a_record_type_and_the_organizations_settings_are_under_a_persons_name(hub, server):
     """Start work opens one choice: a record type (its create screen opens in the same dialog) or a workflow. The
-    organization's settings are in its menu, top left, and on /settings; the first column keeps to the work."""
+    organization's settings are in the menu under the name, and on /settings; the organization's name, top left, leads home."""
     rana = _modules(hub, server)
     code, page = call(server, "GET", "/start", rana)
     assert code == 200 and "Create a record" in page and 'href="/records/Document/new?from=start" data-modal' in page
@@ -1445,14 +1445,16 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     code, form = call(server, "GET", "/records/Document/new", rana)
     assert code == 200 and "data-modal-body" in form and 'action="/records/Document"' in form
     home = call(server, "GET", "/", rana)[1]
-    assert 'class="avatar-menu organization-menu"' in home and 'href="/define/types">Record types</a>' not in home
+    assert '<a role="menuitem" href="/settings">Organization settings</a>' in home.split('class="me avatar-menu"')[1] and '<a class="logo" href="/"' in home
     side = home.split('<aside class="side"')[1].split("</aside>")[0]
-    assert "Set up" not in side and "/define/types" not in side and "/workflows" not in side
+    assert "/settings" not in side
     assert '<a href="/records/Space">Spaces</a>' in side      # over the spaces, the way to all of them
     assert 'href="/start" data-modal accesskey="c"' in home
     code, page = call(server, "GET", "/settings", rana)
-    assert code == 200 and "Record types" in page and "Track" in page and 'action="/settings/organization"' in page
-    jo = call(server, "GET", "/settings", token(hub, "jo", by="jo"))[1]
+    assert code == 200 and 'href="/settings/organization">Organization</a>' in page and "/track" not in page
+    setup = lambda who: call(server, "GET", "/records/Setup/setup", who)[1]   # noqa: E731
+    assert 'href="/track"' in setup(rana) and "Record types" in setup(rana)
+    jo = setup(token(hub, "jo", by="jo"))
     assert "Record types" in jo and "/track" not in jo   # audit is for policy owners
     reg = call(server, "GET", "/customers", token(hub, "jo"))[1]
     assert 'class="tabs form-tabs"' in reg                       # a screen in parts is tabs (the script shows one)
@@ -1642,60 +1644,31 @@ def test_short_choices_are_option_cards_and_a_yes_no_is_a_switch(hub):
     assert "label.radio:has(>input.opt-input:checked)" in css and "fieldset.options.decide label.radio{min-width:160px}" in css
 
 
-def _settings_column(page):
-    """The links of the settings, when the sidebar lists them; None when it lists the work."""
-    m = re.search(r'<aside class="side" id="side"><nav aria-label="Settings">(.*?)</nav>', page, re.S)
-    return m.group(1) if m else None
-
-
-def test_settings_pages_have_the_work_pages_shell_and_list_the_settings_in_its_sidebar(hub, server):
-    """A settings page is laid out as any other (one shell): the same top bar and a sidebar that folds, resizes and is a menu on
-    a phone. The sidebar lists the settings, the closest one lit, under the way back to the work. Work pages list the work."""
+def test_the_settings_and_the_lists_of_setup_have_the_one_shell_of_every_page(hub, server):
+    """The same top bar and the same sidebar, which folds, resizes and is a menu on a phone: the work's, wherever somebody is."""
     rana = token(hub, "rana")
-    shell = ('<button type="button" class="menu-toggle"', 'class="avatar-menu organization-menu"', '<form class="search" action="/search"',
-             'href="/start" data-modal accesskey="c"', '<div class="shell', '<div class="col-resizer" data-col="side"',
-             '<button type="button" class="pane-toggle" data-col="side"', '<main id="main"')
-    for path, lit in [("/settings", "/settings"), ("/settings/organization", "/settings"),
-                      ("/modules", "/modules"), ("/workflows", "/workflows"), ("/define/types", "/define/types"),
-                      ("/define/views", "/define/views"), ("/blocks", "/blocks"), ("/actions", "/actions"),
-                      ("/define/skills", "/define/skills"),
-                      ("/track", "/track"), ("/access", "/access"), ("/outbox", "/outbox")]:
+    shell = ('<button type="button" class="menu-toggle"', '<form class="search" action="/search"', 'href="/start" data-modal accesskey="c"', '<div class="shell',
+             '<div class="col-resizer" data-col="side"', '<button type="button" class="pane-toggle" data-col="side"', '<main id="main"',
+             '<aside class="side" id="side"><nav aria-label="Main">', '<a role="menuitem" href="/settings">Organization settings</a>')
+    pat = hub.records.search("Customer")[0]
+    for path in ("/settings", "/settings/organization", "/settings/data-location", "/settings/connections", "/records/NovaModule", "/records/WorkflowDefinition",
+                 "/records/TypeDefinition", "/records/View", "/records/BlockDefinition", "/records/ActionDefinition", "/track", "/access", "/outbox",
+                 "/", "/records", f"/records/Customer/{pat['id']}", "/team", "/team/new", "/team/jo", "/team/rana", "/me/settings",
+                 "/workflows/workshop-customer-question", "/define/types/Customer", "/actions/new"):
         code, page = call(server, "GET", path, rana)
         assert code == 200, (path, page[:300])
-        side = _settings_column(page)
-        assert side is not None and page.count('<aside class="side"') == 1, path
-        assert side.count('aria-current="page"') == 1 and f'<a class="nav on" href="{lit}" aria-current="page"' in side, path
-        assert side.startswith('<a class="nav" href="/">') and side.split("</a>")[0].endswith("Back to work</span>"), path
         assert all(part in page for part in shell), (path, [part for part in shell if part not in page])
-        assert "data-modal" not in side and "\x00" not in side
-    pat = hub.records.search("Customer")[0]
-    # (one definition is in Setup, a space: its page and its editor are beside the work; and so is who works here)
-    for path in ("/", "/records", f"/records/Customer/{pat['id']}", "/team", "/team/new", "/team/jo", "/team/rana", "/me/settings", "/workflows/workshop-customer-question", "/define/types/Customer",
-                 "/actions/new"):
-        code, page = call(server, "GET", path, rana)
-        assert code == 200 and all(part in page for part in shell), path
-        assert '<aside class="side" id="side"><nav aria-label="Main">' in page and _settings_column(page) is None, path
-    # a form opened in a dialog from a settings page still has its body to show
+        side = re.search(r'<aside class="side" id="side">.*?</aside>', page, re.S)[0]
+        assert page.count('<aside class="side"') == 1 and "Back to work" not in side and 'href="/settings"' not in side and "\x00" not in side, path
+    # a form opened in a dialog from a page still has its body to show
     assert "data-modal-body" in call(server, "GET", "/team/new", rana)[1]
 
 
-def test_the_settings_column_shows_a_member_only_what_they_may_use(hub, server):
-    """A member who is not a policy owner sees the set up items, and no audit; the organization menu is small: the
-    organization, Settings and Home, the setup items being in the settings' own sidebar."""
-    jo = token(hub, "jo")
-    page = call(server, "GET", "/settings", jo)[1]
-    side = _settings_column(page)
-    assert 'href="/team"' in side and 'href="/define/types"' in side and 'href="/workflows"' in side
-    assert 'href="/track"' not in side and 'href="/access"' not in side   # Track and the access report: policy owners
-    sam = _settings_column(call(server, "GET", "/settings", token(hub, "sam"))[1])
-    assert 'href="/team"' in sam and "Audit" not in sam and 'href="/outbox"' not in sam
-    full = _settings_column(call(server, "GET", "/settings", token(hub, "rana"))[1])
-    assert 'href="/track"' in full and 'href="/access"' in full and "Audit" in full
-    home = call(server, "GET", "/", jo)[1]
-    menu = home.split('id="organization-menu"')[1].split("</div></div>")[0]
-    assert 'href="/settings">Organization settings</a>' in menu and 'href="/">Home</a>' in menu
-    for gone in ("/team", "/modules", "/workflows", "/define/", "/blocks", "/track", "/access", "/outbox"):
-        assert f'href="{gone}' not in menu
+def test_the_settings_are_the_same_few_for_everybody_and_say_who_changes_them(hub, server):
+    rows = lambda who: re.findall(r'<tr><td><a href="([^"]+)">', call(server, "GET", "/settings", token(hub, who))[1])   # noqa: E731
+    assert rows("rana") == rows("jo") == rows("sam") and rows("sam")[:3] == ["/settings/organization", "/settings/data-location", "/settings/connections"]
+    says = lambda who: "A policy owner changes them; you may read them." in call(server, "GET", "/settings", token(hub, who))[1]   # noqa: E731
+    assert says("jo") and says("sam") and not says("rana")
 
 
 def test_the_older_address_of_the_organization_settings_page_goes_to_the_new_one(hub, server):
@@ -1706,15 +1679,15 @@ def test_the_older_address_of_the_organization_settings_page_goes_to_the_new_one
     assert exc.value.code == 303 and exc.value.headers["Location"] == "/settings/organization"
 
 
-def test_the_settings_open_on_the_organization_a_form_for_its_policy_owners_and_facts_for_everyone_else(hub, server):
-    """``/settings`` is the organization's page, and ``/settings/organization`` the same one. A policy owner has it in a form,
-    with the logo and the export; everyone else reads the same facts with no form, and what they send is refused."""
+def test_the_organizations_page_is_a_form_for_its_policy_owners_and_facts_for_everyone_else(hub, server):
+    """A policy owner has the organization's page in a form, with the logo and the export; everyone else reads the same facts with no form, and
+    what they send is refused."""
     rana, jo = token(hub, "rana"), token(hub, "jo")
     hub.set_organization(M(hub, "rana"), {"phone": "902-555-0100", "address": "1 Harbour St", "timezone": "America/Halifax",
                                           "escalation_role": "workshop-manager", "shortcuts": ["Customer", "start:workshop-customer-question"]})
     main = lambda page: html.unescape(page.split('<main id="main"', 1)[1])
     start = hub.workflow("workshop-customer-question")[0].title
-    for path in ("/settings", "/settings/organization"):
+    for path in ("/settings/organization",):
         own, read = (main(call(server, "GET", path, who)[1]) for who in (rana, jo))
         for form in ("", "/logo", "/export"):
             assert f'action="/settings/organization{form}"' in own, (path, form)
@@ -1737,7 +1710,7 @@ def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, serve
     settings for its policy owners; who the organization is (its law, where data stays) is shown and fixed."""
     rana = token(hub, "rana")
     page = html.unescape(call(server, "GET", "/settings/organization", rana)[1])
-    assert _settings_column(page) and "Who the organization is" in page and "PIPEDA" in page
+    assert "Who the organization is" in page and "PIPEDA" in page
     assert 'name="data_residency"' not in page and 'name="privacy_law"' not in page
     quick = 'class="btn quick" href="/start/workshop-appointment-request"'   # a shortcut that starts work: a button on the top bar, for who may start it
     assert quick in call(server, "GET", "/", token(hub, "jo"))[1]
@@ -3015,18 +2988,6 @@ def test_the_top_bar_names_organization_settings_and_my_settings_apart(hub, serv
     assert ">Settings</a>" not in page
 
 
-def test_set_up_pages_a_member_may_not_change_are_marked_view_only(hub, server):
-    page = html.unescape(call(server, "GET", "/settings", token(hub, "sam"))[1])
-    assert "View only" in page
-    setup = page.split("Set up", 1)[1].split("View only", 1)[0]
-    assert 'href="/team"' in setup and 'href="/workflows"' not in setup
-    assert 'href="/workflows"' in page.split("View only", 1)[1]
-    owner = html.unescape(call(server, "GET", "/settings", token(hub, "rana"))[1])
-    for shown in (page, owner):   # the settings open on the organization: it is first for everyone, under the way back
-        assert re.findall('href="([^"]+)"', _settings_column(shown))[:4] == ["/", "/settings/search", "/settings", "/team"]   # (and the search)
-    assert "View only" not in owner
-
-
 def test_the_sign_in_page_names_the_member_admins(hub, server):
     page = html.unescape(call(server, "GET", "/login")[1])
     admins = [m["name"] for m in hub.member_admins()]
@@ -3727,12 +3688,12 @@ def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(h
                                   (False, "record text only, never a document", "documents it reads")):
         monkeypatch.setattr(hub, "hosted_policy", lambda files=files: [_hosted_entry(files)])
         name = hub.member("scribe-agent")["name"]
-        settings = call(server, "GET", "/settings", rana)[1]
+        settings = call(server, "GET", "/settings/organization", rana)[1]
         the = f"The {html.escape(schema.mid_sentence(name))}"   # a sentence opens with "The", as the plan has it
         assert f"{the} sends {said}, to Anthropic, outside Canada." in settings
         assert not_said not in settings and "never a file, which is read here" not in settings
         shell = call(server, "GET", "/records/Document", rana)[1]  # any page with the sidebar
-        assert 'Some data goes to Anthropic, outside Canada. <a href="/settings">See Settings.</a>' in shell
+        assert 'Some data goes to Anthropic, outside Canada. <a href="/settings/data-location">See Settings.</a>' in shell
         assert re.search(r"data is kept in [^<.]+\. Some data goes to", shell)   # the line and the notice are two sentences
         banner = call(server, "GET", "/settings/connections", rana)[1]
         assert "Data stays in" in banner and f"{the} sends {said}" in banner

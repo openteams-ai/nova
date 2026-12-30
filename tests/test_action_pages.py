@@ -2,6 +2,7 @@
 Check, and the review page. The code editor itself is CodeMirror (nova/web/vendor); its browser test is
 tests/test_action_editor_in_browser.py."""
 import json
+import re
 import urllib.parse
 
 import pytest
@@ -109,8 +110,8 @@ def test_the_words_leave_out_a_field_kept_in_a_scheme_the_person_may_not_view(hu
 def test_a_person_proposes_from_the_editor_and_a_second_owner_approves_on_the_review_page(hub, app):
     code, headers, _ = post(app, hub, "amara", "/actions/propose", {**FIELDS, "code": "def run(input):\n    return {'set': {}}\n"})
     assert code in (302, 303) and headers["Location"] == "/actions/tidy-note#v1"
-    code, page = get(app, hub, "amara", "/actions")
-    assert "tidy-note" in page and "1 proposed" in page
+    code, page = get(app, hub, "amara", "/records/ActionDefinition")
+    assert "tidy-note" in page and re.search(r'<tr><td><a href="/records/ActionDefinition/tidy-note">Tidy a note</a>.*?In review', page, re.S)
     code, page = get(app, hub, "rana", "/actions/tidy-note")
     assert code == 200 and "def run(input)" in page and "sets priority" in page.lower() and "Approve and sign" in page
     assert "Approve and sign" not in get(app, hub, "amara", "/actions/tidy-note")[1]   # the author does not approve
@@ -131,7 +132,7 @@ def test_only_a_page_that_edits_code_loads_the_editor_script(hub, app):
     assert "/static/vendor/codemirror.js" in get(app, hub, "amara", "/actions/new?id=a-b&title=x&record=Task")[1]
     post(app, hub, "amara", "/actions/propose", {**FIELDS, "code": "def run(input):\n    return {'set': {}}\n"})
     assert "/static/vendor/codemirror.js" in get(app, hub, "amara", "/actions/tidy-note/edit")[1]
-    for path in ("/actions", "/actions/new", "/actions/tidy-note", "/board", "/blocks", "/blocks/new?runtime=prompt", "/team", "/workflows"):
+    for path in ("/records/ActionDefinition", "/actions/new", "/actions/tidy-note", "/board", "/records/BlockDefinition", "/blocks/new?runtime=prompt", "/team", "/records/WorkflowDefinition"):
         code, page = get(app, hub, "jo", path)
         assert code == 200 and "/static/vendor/" not in page, path
 
@@ -223,7 +224,7 @@ def test_a_type_the_person_may_not_read_gives_no_fields_and_no_editor(hub, app):
 def test_what_a_person_wrote_is_escaped_on_every_page(hub, app):
     bad = "<script>x()</script>"
     propose(app, hub, title=f"T {bad}", summary=f"S {bad}", note=f"N {bad}", code=f"# C {bad}\n{PLAIN}")
-    pages = [("amara", "/actions"), ("rana", "/actions/tidy-note"), ("amara", "/actions/tidy-note/edit")]
+    pages = [("amara", "/records/ActionDefinition"), ("rana", "/actions/tidy-note"), ("amara", "/actions/tidy-note/edit")]
     for who, path in pages:
         page = get(app, hub, who, path)[1]
         assert bad not in page and "&lt;script&gt;x()" in page, path
@@ -325,9 +326,9 @@ def test_going_back_to_a_version_that_no_longer_passes_says_why_on_the_page(hub,
     assert len(hub.action_versions("tidy-note")) == 2
 
 
-def test_an_action_is_retired_from_its_page_by_two_people_and_found_under_no_longer_used(hub, app):
+def test_an_action_is_retired_from_its_page_by_two_people_and_the_list_says_so(hub, app):
     in_force(app, hub)
-    assert "No longer used" not in get(app, hub, "amara", "/actions")[1]
+    assert "Retired" not in get(app, hub, "amara", "/records/ActionDefinition")[1]
     page = get(app, hub, "amara", "/actions/tidy-note")[1]
     assert STOP in page and "No workflow can use it after that" in page and "Records of a retired type" not in page
     assert "This action was retired" not in page
@@ -339,9 +340,8 @@ def test_an_action_is_retired_from_its_page_by_two_people_and_found_under_no_lon
     assert "Approve and retire" in get(app, hub, "rana", "/actions/tidy-note")[1]
     code, headers, _ = post(app, hub, "rana", "/define/actions/tidy-note/approve-retire", [])
     assert code in (302, 303) and headers["Location"] == "/actions"
-    used, unused = get(app, hub, "amara", "/actions")[1].split("<h2>No longer used</h2>")
-    assert "tidy-note" not in used and "No actions in use." in used
-    assert 'href="/actions/tidy-note"' in unused and "Tidy a note" in unused and "own.tidy-note" in unused
+    row = re.search(r'<tr><td><a href="/records/ActionDefinition/tidy-note">.*?</tr>', get(app, hub, "amara", "/records/ActionDefinition")[1], re.S)[0]
+    assert "Tidy a note" in row and "Retired" in row and "In force" not in row and "own.tidy-note" in row
     assert "own.tidy-note" not in {a["id"] for a in app._action_catalog()}               # no workflow is offered it
     page = get(app, hub, "amara", "/actions/tidy-note")[1]
     assert "This action was retired" in page and STOP not in page and BACK in version_row(page, 1)
@@ -373,8 +373,8 @@ def test_an_action_a_workflow_uses_shows_that_workflow_and_no_way_to_retire_it(h
 def test_a_retired_action_whose_text_can_no_longer_be_read_is_listed_and_opens(hub, app, monkeypatch):
     retired(app, hub)
     monkeypatch.setattr(actions, "check_code", lambda code, what: ["code: line 1: not allowed any more"])   # a later Nova
-    code, page = get(app, hub, "amara", "/actions")
-    assert code == 200 and 'href="/actions/tidy-note"' in page.split("<h2>No longer used</h2>")[1]
+    code, page = get(app, hub, "amara", "/records/ActionDefinition")
+    assert code == 200 and "Retired" in re.search(r'<tr><td><a href="/records/ActionDefinition/tidy-note">.*?</tr>', page, re.S)[0]
     code, page = get(app, hub, "amara", "/actions/tidy-note")
     assert code == 200 and "This action was retired" in page
     code, _, body = post(app, hub, "amara", "/actions/tidy-note/1/rollback", [])

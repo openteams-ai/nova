@@ -574,18 +574,18 @@ def test_the_modules_page_says_what_each_one_waits_for_and_who_installs_it(hub, 
         "requires_core": "1.0", "id": "shelves", "name": "Shelves", "version": "1", "summary": "Shelves of stock.",
         "requires": ["dms"]}}))
     monkeypatch.setattr(packmod, "MODULES_DIR", modules)
-    row = lambda page: re.search(r"<tr><td><b>Shelves</b>.*?</tr>", page, re.S).group(0)  # noqa: E731
-    page = call(server, "GET", "/modules", token(hub, "liam"))[1]
-    assert "a policy owner installs it" in row(page) and "install dms first" not in row(page)
-    page = call(server, "GET", "/modules", token(hub, "rana"))[1]
-    assert "install dms first" in row(page) and "a policy owner installs it" not in row(page)
+    row = lambda page: re.search(r"<tr><td>(?:<b>|<a [^>]*>)Shelves</.*?</tr>", page, re.S).group(0)  # noqa: E731
+    page = call(server, "GET", "/records/NovaModule", token(hub, "liam"))[1]
+    assert "A policy owner installs it" in row(page) and "install dms first" not in row(page)
+    page = call(server, "GET", "/records/NovaModule", token(hub, "rana"))[1]
+    assert "install dms first" in row(page) and "A policy owner installs it" not in row(page)
     # the one it builds on is installed but its code is not running
     real = hub.module_status
     monkeypatch.setattr(hub, "installed_modules", lambda: ["dms"])
     monkeypatch.setattr(hub, "module_status", lambda mid, sync=True: (
         {"state": "not_running", "installed": True, "running": False, "why": "its code changed", "next": "review it"}
         if mid == "dms" else real(mid, sync=sync)))
-    page = call(server, "GET", "/modules", token(hub, "rana"))[1]
+    page = call(server, "GET", "/records/NovaModule", token(hub, "rana"))[1]
     assert "dms is installed but not running" in row(page) and "install dms first" not in row(page)
     assert "installed, not running" in page and "its code changed: review it." in html.unescape(page)
 

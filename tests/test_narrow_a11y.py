@@ -311,12 +311,12 @@ def test_one_icon_means_one_thing():
     assert [k for k, n in Counter(assets.ICONS.values()).items() if n > 1] == []
 
 
-def test_each_settings_entry_has_its_own_icon(notes):  # noqa: F811
+def test_each_setting_and_each_page_of_the_audit_has_its_own_icon(notes):  # noqa: F811
     hub, srv = notes
     app = App(hub, dev=False)
     rana = hub.member("rana")
-    icons = [ic for _, links in app._settings(rana) for *_, ic in links]
-    assert len(icons) == len(set(icons)), icons
+    icons = [ic for *_, ic in app.settings_links(rana)] + [p["icon"] for p in app.setup_pages(rana).values()]
+    assert len(icons) > 6 and len(icons) == len(set(icons)), icons
 
 
 def test_a_types_page_opens_on_its_preview_and_who_decides_with_its_table_and_json_folded(notes):  # noqa: F811

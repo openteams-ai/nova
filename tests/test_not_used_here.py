@@ -194,11 +194,11 @@ def test_the_overlays_own_leave_out_entries_show_as_not_used_here_and_can_be_bro
     lee, kai = M(hub, LEE), M(hub, KAI)
     app = _app(hub)
     assert hub.leave_out_state("workflow", "yard-survey") == "pack" and hub.leave_out_state("type", "Note") == "pack"
-    code, page = _page(app, "/workflows")
+    code, page = _page(app, "/records/WorkflowDefinition")
     assert code == 200 and "Not used here" in page and "yard-survey" in page and "From the organization's pack" in page
-    code, page = _page(app, "/define/views")
+    code, page = _page(app, "/records/View")
     assert "yard-notes" in page and "From the organization's pack" in page
-    code, page = _page(app, "/define/types")
+    code, page = _page(app, "/records/TypeDefinition")
     assert ">Note<" in page or "Note</code>" in page
     with pytest.raises(Invalid):
         hub.class_of("Note")                                                # left out: not a record type here
@@ -259,10 +259,10 @@ def test_a_person_who_is_not_a_policy_owner_sees_no_button_and_cannot_propose(tm
     root, state, hub = _yard(tmp_path, {"workflows": ["yard-survey"]},
                              members=[{"id": "mo", "name": "Mo Chiasson", "groups": []}])
     app, mo = _app(hub), M(hub, "mo")
-    for path in ("/workflows", "/workflows/yard-job"):
+    for path in ("/records/WorkflowDefinition", "/workflows/yard-job"):
         code, page = _page(app, path, "mo")
         assert code == 200 and "Use it here again" not in page and ">Not used here</button>" not in page, path
-    for path, button in (("/workflows", "Use it here again"), ("/workflows/yard-job", ">Not used here</button>")):
+    for path, button in (("/records/WorkflowDefinition", "Use it here again"), ("/workflows/yard-job", ">Not used here</button>")):
         code, page = _page(app, path, LEE)
         assert button in page, path
     with pytest.raises(Denied):
@@ -284,7 +284,7 @@ def test_the_buttons_on_the_pages_propose_approve_and_withdraw(tmp_path, modules
     code, body = _post(app, "/define/not-used/workflow/yard-survey/approve", {"back": "https://elsewhere.example/"}, KAI)
     assert code in (302, 303)
     assert hub._active_row("workflow", "yard-survey") is None
-    code, page = _page(app, "/workflows", LEE)
+    code, page = _page(app, "/records/WorkflowDefinition", LEE)
     assert "yard-survey" in page and "Set here" in page and "Use it here again" in page
     code, page = _page(app, "/workflows/yard-survey", LEE)
     assert "not used here" in page and "Use it here again" in page

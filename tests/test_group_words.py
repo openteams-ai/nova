@@ -83,9 +83,9 @@ def test_the_track_says_groups_changed_and_names_the_groups(yard):  # noqa: F811
 PAGES = ["/", "/settings", "/settings/organization", "/settings/access", "/settings/access?by=person&id=chloe",
          "/settings/access?by=person&id=scout", "/settings/access?by=group", "/settings/access?by=group&id=director",
          "/settings/access?by=group&id=scout", "/settings/data-location", "/settings/connections",
-         "/settings/analytics", "/team", "/team/new", "/team/chloe", "/team/scout", "/modules", "/modules/dms",
-         "/workflows", "/workflows/dms-document", "/workflows/dms-document/access", "/define/types",
-         "/define/types/Document", "/define/types/Document/access", "/define/views", "/define/skills", "/records",
+         "/settings/analytics", "/team", "/team/new", "/team/chloe", "/team/scout", "/records/NovaModule", "/modules/dms",
+         "/records/WorkflowDefinition", "/workflows/dms-document", "/workflows/dms-document/access", "/records/TypeDefinition",
+         "/define/types/Document", "/define/types/Document/access", "/records/View", "/records/SkillDefinition", "/records",
          "/records/UserGroup", "/track", "/access", "/outbox", "/me/settings", "/search?q=group", "/settings/nothing"]
 
 
@@ -181,13 +181,13 @@ def test_approving_a_group_change_on_the_team_page_says_so(yard):  # noqa: F811
 
 # ---------------------------------------------------------------------------------------------- the settings' sidebar, the report
 def _lit(page: bytes) -> list[str]:
-    """The sidebar's links lit as the current page."""
-    return re.findall(r'<a class="nav on" href="([^"]+)"', page.decode())
+    """The left panel's line that is lit as the current page."""
+    return re.findall(r'<a class="ot-name ot-line" href="([^"]+)"[^>]* aria-current=page', page.decode())
 
 
-def test_organization_is_lit_on_its_own_page_only(yard):  # noqa: F811
+def test_a_page_of_the_audit_is_lit_in_setup_for_whoever_may_read_it_and_the_settings_are_in_no_space(yard):  # noqa: F811
     hub, _ = yard
-    assert _lit(_get(hub, "una", "/settings")[2]) == _lit(_get(hub, "una", "/settings/organization")[2]) == ["/settings"]
+    assert _lit(_get(hub, "una", "/settings")[2]) == _lit(_get(hub, "una", "/settings/organization")[2]) == []
     assert _lit(_get(hub, "una", "/settings/access")[2]) == ["/settings/access"]
     code, _, page = _get(hub, "mel", "/settings/access")          # not hers to read: a clean refusal that lights nothing
     assert code == 403 and _lit(page) == []
@@ -197,8 +197,8 @@ def test_organization_is_lit_on_its_own_page_only(yard):  # noqa: F811
 
 def test_the_access_report_is_described_as_the_report_of_who_looked_at_a_file(yard):  # noqa: F811
     hub, _ = yard
-    page = _get(hub, "una", "/settings")[2].decode()
-    said = dict(re.findall(r'<a class="nav" href="([^"]+)" title="([^"]+)"', page))   # each setting says what it holds
+    page = _get(hub, "una", "/records/Setup/setup")[2].decode()
+    said = dict(re.findall(r'<li><a href="([^"]+)">[^<]+</a>: ([^<]+)\.</li>', page.partition('id="audit"')[2]))   # each says what it holds
     assert said["/access"] == "who opened, changed or exported a file, and when" and "who may read and write what" not in page
     assert "Who may do what" in _text(page.encode()) and "" not in said.values()
 
@@ -206,8 +206,8 @@ def test_the_access_report_is_described_as_the_report_of_who_looked_at_a_file(ya
 # ---------------------------------------------------------------------------------------------- refusals name groups
 def test_the_workflows_list_names_the_groups_that_start_each_workflow(yard):  # noqa: F811
     hub, _ = yard
-    code, _, page = _get(hub, "una", "/workflows")
-    row = re.search(r"<tr><td><a href=\"/workflows/yard-job\">.*?</tr>", page.decode(), re.S).group(0)
+    code, _, page = _get(hub, "una", "/records/WorkflowDefinition")
+    row = re.search(r"<tr><td><a href=\"/records/WorkflowDefinition/yard-job\">.*?</tr>", page.decode(), re.S).group(0)
     text = _text(row.encode())
     assert code == 200 and "Dock office, Online desk, Yard lead" in text and "dock-office" not in text
 

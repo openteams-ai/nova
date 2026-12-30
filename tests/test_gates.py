@@ -305,14 +305,14 @@ def hub(yard):
 
 def test_the_pages_list_propose_and_approve_a_gate(hub, server):  # noqa: F811
     una, finn = token(hub, "una"), token(hub, "finn")
-    code, page = call(server, "GET", "/define/gates", una)
+    code, page = call(server, "GET", "/records/GateDefinition", una)
     assert code == 200 and "The person is in a group" in page and "New gate" in page
-    assert "/define/gates" in call(server, "GET", "/settings", una)[1]
+    assert "/records/GateDefinition" in call(server, "GET", "/records/Setup/setup", una)[1]
     call(server, "POST", "/define/gates/propose", una, form={"source": a_gate(), "note": "the keeper signs off"})
     code, page = call(server, "GET", "/define/gates/keeper-only", finn)
     assert code == 200 and "Only its keeper may make this move." in page and "No workflow asks it yet." in page
     call(server, "POST", "/define/gates/keeper-only/1/approve", finn, form={})
-    assert hub.gate("keeper-only") is not None and "/define/gates/keeper-only" in call(server, "GET", "/define/gates", una)[1]
+    assert hub.gate("keeper-only") is not None and 'href="/records/GateDefinition/keeper-only"' in call(server, "GET", "/records/GateDefinition", una)[1]
 
 
 def test_a_change_of_an_edges_gates_is_said_and_is_kept_by_other_changes(yard):

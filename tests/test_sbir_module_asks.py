@@ -198,3 +198,26 @@ def test_two_modules_with_two_servers_under_one_id_are_refused():
     packmod.add_module(whole, part("two", about="other words"))
     with pytest.raises(ValueError, match="another one under that id"):
         packmod.add_module(whole, part("three", url="https://lists.example.net/mcp"))
+
+
+def _page(hub, who, path):
+    code, _, body = App(hub, dev=True).handle("GET", path, {**AT, "cookie": f"nova_as={who}"}, b"")
+    assert code == 200, path
+    return body.decode().split('<main id="main"', 1)[1]
+
+
+def test_the_modules_record_and_the_settings_say_what_it_asks_for_and_how_that_stands(hub):
+    asked = lambda: _page(hub, "sam", "/records/NovaModule/sbir").split('id="asks"', 1)[1].split("</section>")[0]  # noqa: E731
+    assert "What it asks to reach" in asked() and asked().count("not approved: no agent reaches it") == 2
+    assert 'href="/settings/data-location#modules-ask"' in asked() and 'id="modules-ask"' in _page(hub, "sam", "/settings/data-location")
+    assert "2 things that modules ask to reach not approved" in _page(hub, "sam", "/settings")
+    _approve(hub, hub.propose_internet_agent(M(hub, "olivia-owner"), "reader", tools=["search"]))
+    assert asked().count("not approved: no agent reaches it") == 1 and asked().count("(approved: an agent may be given it)") == 1
+    assert "1 thing that modules ask to reach not approved" in _page(hub, "sam", "/settings")
+    assert 'id="asks"' not in _page(hub, "sam", "/records/NovaModule/dms")
+
+
+def test_a_module_not_reviewed_says_who_may_do_both(hub):
+    said = "As the organization&#x27;s owner you may do both, with a reason."
+    olivia, sam = (_page(hub, who, "/modules/tasks").replace("'", "&#x27;") for who in ("olivia-owner", "sam"))
+    assert "Not reviewed yet" in olivia and said in olivia and "Not reviewed yet" in sam and said not in sam

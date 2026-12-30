@@ -9,7 +9,7 @@ import pytest
 
 from conftest import M, dms_org, make_doc, private
 from nova import drawings, mcp_setup
-from nova.hub import Invalid, member_ref
+from nova.hub import Denied, Invalid, NotFound, member_ref
 from nova.web.server import App
 from test_pictures import CODE
 from test_view_records import get, page, post
@@ -204,15 +204,19 @@ def test_the_editor_of_a_space_s_view_offers_the_pictures_it_lists(tabs):
     assert [p["ref"] for p in offered] == [ref] and other != ref
 
 
-def test_a_view_nobody_is_shown_is_named_to_who_may_delete_it(tabs):
+def test_the_list_of_views_names_one_that_nobody_is_shown_to_whoever_may_read_its_record(tabs):
     ref = tabs.picture(kind="Sketch")
     tabs.tab(ref)
-    row = {who: re.search(r'<a href="([^"]+)">Written</a>', page(tabs.app, "/define/views", who)) for who in ("amara", "liam", "rana", "jo")}
-    there = f"/records/{tabs.website}?tab=view-written#tabs"
-    assert {who: m and m[1] for who, m in row.items()} == {"amara": there, "liam": there, "rana": "/records/View/written", "jo": None}
+    row = {who: re.search(r'<a href="([^"]+)">Written</a>', page(tabs.app, "/records/View", who)) for who in ("amara", "liam", "rana", "jo")}
+    def may(who):
+        try:
+            return bool(tabs.hub.read_record(M(tabs.hub, who), "View/written"))
+        except (Denied, NotFound):
+            return False
+    assert {who: m and m[1] for who, m in row.items()} == {who: "/records/View/written" if may(who) else None for who in row} and may("amara")
     tabs.hub.delete_record(M(tabs.hub, "amara"), ref, "Not needed")
     assert tabs.own("amara", tabs.website) == []
-    assert '<a href="/records/View/written">Written</a>' in page(tabs.app, "/define/views", "amara")
+    assert '<a href="/records/View/written">Written</a>' in page(tabs.app, "/records/View", "amara")
 
 
 def test_a_drawing_runs_on_the_tab_only_under_the_policy_that_keeps_its_frame_in(tabs):

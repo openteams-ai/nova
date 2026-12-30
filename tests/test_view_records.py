@@ -154,7 +154,7 @@ def test_a_change_that_waited_is_not_applied_and_someone_may_take_it_or_drop_it(
     said = page(app, f"/define/views/{BOARD}", "lee")
     assert "A change that waited for approval" in said and "+  &quot;title&quot;: &quot;Our checklists&quot;" in said and "Take this change" in said
     assert "Take this change" not in page(app, f"/define/views/{BOARD}", "ada") and post(app, f"/define/views/{BOARD}/2/take", "ada")[0] == 403
-    assert "brand-new" in page(app, "/define/views", "lee")
+    assert "brand-new" in page(app, "/records/View", "lee")
     assert post(app, f"/define/views/{BOARD}/2/take", "lee")[0] == 303
     assert hub.view(BOARD).title == "Our checklists" and hub.db.view_versions.get(f"{BOARD}@2")["status"] == "proposed"
     assert post(app, "/define/views/brand-new/1/drop", "lee")[0] == 303 and hub.view("brand-new") is None
@@ -277,7 +277,7 @@ def test_one_made_as_any_record_is_has_an_id_of_its_title_and_opens(hub):
     assert not out.get("isError") and there() - before == {"view-7-days-work"}, out
     assert [hub.create_record(lee, "View", {"name": n, "widgets": WIDGETS})["id"] for n in ("7 Days Work", "New", "Lifts")] == ["view-7-days-work-2", "view-new", "lifts"]
     for vid in there() - before:
-        assert "How many" in page(app, f"/views/{vid}", "lee") and f'/views/{vid}"' in page(app, "/define/views", "lee")
+        assert "How many" in page(app, f"/views/{vid}", "lee") and f'/records/View/{vid}"' in page(app, "/records/View", "lee")
     assert mcp.tools(hub, "organization", M(hub, "ada"))   # everybody's list of tools reads every view
 
 
@@ -304,7 +304,7 @@ def may_with_views(hub, who) -> dict:
     out["asked"] = set(asked.values())
     out["said before a row is edited"] = {hub.edit_refusal(me, hub.record_type("View"), f"View/{BOARD}", hub.records.read("View", BOARD)) is None}
     out["offered on a page"] = {"Change this view" in page(app, f"/views/{BOARD}", who), "Change this view" in record, "?edit=1" in record,
-                                f"/records/View/{BOARD}/delete" in record, "/define/views/new" in page(app, "/define/views", who)}
+                                f"/records/View/{BOARD}/delete" in record, "/define/views/new" in page(app, "/records/View", who)}
     out["the editors"] = {get(app, at, who)[0] == 200 for at in ("/define/views/new", f"/define/views/{BOARD}/edit", f"/define/views/{BOARD}/edit?as=toml")}
     out["tools"] = {t in tools for t in ("create_view", "update_view", "delete_view")}
 

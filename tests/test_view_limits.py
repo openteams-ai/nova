@@ -87,7 +87,7 @@ def ways(h, who, vid) -> dict[str, bool]:
     return {"its page": get(app, f"/views/{vid}", who)[0] == 200, "its versions": get(app, f"/define/views/{vid}", who)[0] == 200,
             "its record": reads(lambda: h.read_record(me, ref)), "a file of it": reads(lambda: h.view_file(me, vid)),
             "the views they have": v in h.views_for(me), "Setup's list of views": found(f"/records/{h.view_type()}", v.title), "a link to it": found("/views/start", v.title) or found("/views/start", "The hands"),
-            "the Views page": found("/define/views", v.title), "a setting": vid in {x.href.rpartition("/")[2] for x in app.settings_held(me, "/define/views")},
+            "a setting": vid in {x.href.rpartition("/")[2] for x in app.settings_held(me, "/define/views")},
             "a search": vid in {r["id"] for r in h.search_records(me, "View", limit=None)}, "a chat's tool": f"view_{mcp.slug(vid)}" in {
                 t["name"] for t in mcp.tools(h, "organization", me)},
             "a chat's list of views": vid in {d["id"] for d in mcp_setup._list(h, me, {"kind": "view"})["definitions"]},
@@ -446,7 +446,7 @@ def test_one_that_is_no_longer_used_here_is_named_to_nobody_who_was_not_on_its_l
     yard.approve_leave_out(kai, "view", BOARD)
     assert yard.view(BOARD) is None and [x["id"] for x in yard.left_out_entries("view")] == [BOARD]
     app = App(yard, dev=True)
-    assert BOARD in page(app, "/define/views", "kai") and BOARD not in page(app, "/define/views", "noa")
+    assert BOARD in page(app, "/records/View", "kai") and BOARD not in page(app, "/records/View", "noa")
 
 
 def test_a_file_with_a_group_that_is_not_here_waits(yard, modules):  # noqa: F811

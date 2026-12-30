@@ -295,7 +295,7 @@ def test_a_members_page_says_what_came_with_the_sign_in(owners, admin):
 def test_without_a_gateway_the_page_is_in_no_menu_and_only_decides_what_waits(hub, server):  # noqa: F811
     """A database that comes from behind a gateway may hold a list that waits: its link on the home page leads somewhere."""
     hub.propose_sign_in_groups(M(hub, "rana"), {"ops": [DESK]})
-    assert not any("sign-in-groups" in str(link[0]) for _, links in App(hub)._settings(M(hub, "rana")) for link in links)
+    assert not any("sign-in-groups" in link[0] for link in App(hub).settings_links(M(hub, "rana")))
     page, _ = sign_in(hub, server, "rana")
     code, said = page("GET", "/settings/sign-in-groups")
     assert code == 200 and "This Nova signs people in itself" in said and "Waiting for approval" in said
