@@ -444,9 +444,10 @@ class StructurePages:
                     continue
                 lists = [sc["fields"]] if isinstance(sc.get("fields"), list) else \
                     [t["fields"] for t in sc.get("tab", [])[:1] if isinstance(t.get("fields"), list)]
-                for names in lists:
+                for entries in lists:
+                    names = schema.entry_names(entries)
                     if fd["name"] not in names:
                         at = names.index(old_part) + 1 if old_part in names else 0
-                        names.insert(at, fd["name"])
+                        entries.insert(at, fd["name"])
             return json_dumps(doc), words
         raise Invalid(f"there is no change {op!r}")

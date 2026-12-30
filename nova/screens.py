@@ -7,6 +7,11 @@ A record has any number of screens, each under a name: ``create``, ``edit`` and 
     {"id": "case-intake", "title": "Case intake", "summary": "What is known when a case comes in",
      "tab": [{"label": "Case", "fields": ["title", "client"]}, {"label": "Dates", "fields": ["received", "due"]}]}
 
+An entry of ``fields`` is a name, or ``{"field": "client", "width": 6}``: 1 to 12 columns, side by side in the order written. A
+screen shown only to view may place them, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab at a time.
+Whatever reads a screen's text reads the names through ``schema.entry_names``; a tab that has been read has names in ``fields``
+and the layout beside them (``schema.tab_of``).
+
 Its text is versioned and approved as a view's is (``kind = "screen"``, ``screens/*.json`` in a module or an overlay). It names
 fields, and no record type: the types that use it name it. Each of them has every field it names (``misfits``, checked when the
 screen is approved and when the type is), so one change of it shows on all of them. How a field is asked (required, help,
@@ -77,12 +82,14 @@ def as_shown(rt, name: str, sc: Screen) -> Screen:
         adds = [{**t, "fields": [n for n in t["fields"] if (rt.field(n) or {}).get("by") != "move"]} for t in adds]
     for t in [*sc.tabs, *adds]:
         names = []
+        was: dict = {}
         for n in t["fields"]:
             own = rt.own_field_name(n)
             if own is not None and own not in seen:
                 seen.add(own)
                 names.append(own)
-        tabs.append({"label": t["label"], "fields": names})
+                was[own] = n
+        tabs.append(schema.tab_of(t, names, was))
     return replace(sc, tabs=tabs)
 
 
@@ -103,7 +110,7 @@ def page_tabs(sc: Screen | None, hidden=()) -> list[dict]:
             tid = f"{base}-{n}"
         taken.add(tid)
         if names := [n for n in t["fields"] if n not in hidden]:
-            out.append({"id": tid, "label": label, "fields": names})
+            out.append({"id": tid, **schema.tab_of(t, names), "label": label})
     return out
 
 
@@ -120,6 +127,8 @@ def misfits(rt, name: str, sc: Screen) -> list[str]:
     create screen leaves out, and one only a move gives on a form that is not that move's."""
     out = [f"{rt.label} has no field {n!r}, which its {name} screen, {sc.title}, shows" for n in sc.fields if rt.own_field_name(n) is None]
     shown = as_shown(rt, name, sc).fields
+    if name != "view" and schema.placed(sc.tabs):
+        out.append(f"{rt.label} shows the screen {sc.title} as a form, under {name}, and it places fields (\"at\"), which {schema.FILLED_IN}")
     if name == "create":
         out += [f"{n} is required on {rt.label}, so its create screen, {sc.title}, shows it"
                 for n in schema.left_off_create(rt.fields, rt.lifecycle, set(shown))]
@@ -222,7 +231,7 @@ def row_asked(rt, t: dict, screens: dict, holds=None) -> dict:
             on = [n for n in tab["fields"] if n in may and n not in seen and n != (rt.lifecycle or {}).get("field")]
             seen += on
             if on:
-                tabs.append({"label": tab["label"] or (sc.title if len(found) > 1 else ""), "fields": on})
+                tabs.append({**schema.tab_of(tab, on), "label": tab["label"] or (sc.title if len(found) > 1 else "")})
     fill = [n for n in t.get("fill") or () if n not in seen]
     its_own = [n for n in t["asks"] if n not in (t.get("fill") or ())]   # with the fields of a screen the type draws (``schema``)
     return {**t, "asks": [*seen, *(n for n in t["asks"] if n not in seen)], "tabs": tabs, "fill": fill,

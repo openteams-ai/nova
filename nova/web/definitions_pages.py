@@ -603,7 +603,10 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
                        for rt, names in self.hub.shown_as(did))
         kind = specifications.KINDS[specifications.SCREENS]
         used += "".join(f'<li>{e(kind.label)}: {self.record_link(by)}</li>' for by in self.hub.given_as(did))
-        tabs = "".join(f'<h3>{e(t["label"] or "Details")}</h3><ul>' + "".join(f"<li><code>{e(n)}</code></li>" for n in t["fields"])
+        def laid(t, n):
+            words = "placed" if n in t.get("at", {}) else f'{t["widths"][n]} of 12 columns' if n in t.get("widths", {}) else ""
+            return f' <span class="muted">{words}</span>' if words else ""
+        tabs = "".join(f'<h3>{e(t["label"] or "Details")}</h3><ul>' + "".join(f"<li><code>{e(n)}</code>{laid(t, n)}</li>" for n in t["fields"])
                        + "</ul>" for t in sc.tabs)
         return (f'<div class="section"><h2>In force: v{e(str(version))}</h2>' + (f"<p>{e(sc.summary)}</p>" if sc.summary else "")
                 + f'{tabs}<h2>Where it is used</h2>' + (f"<ul>{used}</ul>" if used else '<p class="muted">No record type uses it yet: '
@@ -1507,7 +1510,7 @@ def _without_field(doc: dict, name: str) -> None:
                 t.pop("requires")
     for sc in doc.get("screen") or []:
         for tab in [*([sc] if "fields" in sc else []), *(sc.get("tab") or [])]:
-            tab["fields"] = [n for n in tab.get("fields") or [] if n != name]
+            tab["fields"] = [x for x in tab.get("fields") or [] if schema.entry_name(x) != name]
 
 
 def _no_first_one(doc: dict) -> str:

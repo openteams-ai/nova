@@ -3530,30 +3530,127 @@ def _own_name(name: str, names, base_map: dict) -> str | None:
     return m["fields"][0] if len(m.get("fields", [])) == 1 else None
 
 
+SCREEN_COLUMNS, SCREEN_ROWS, SCREEN_HEIGHT = 12, 200, 24   # a screen's grid: the one a view's widgets stand on (``nova/views.py``)
+ENTRY = 'a name, or {"field": "client", "width": 6}'
+
+
+def entry_name(entry) -> str:
+    """The field an entry of a tab's ``fields`` names: a name, or ``{"field", "width"}``, or ``{"field", "at"}`` on a view screen."""
+    return str((entry.get("field") if isinstance(entry, dict) else entry) or "")
+
+
+def entry_names(fields) -> list[str]:
+    """The names of the fields a tab holds, as it is written. Whatever reads a screen's text reads them through this."""
+    return [entry_name(x) for x in fields or []]
+
+
+def tab_of(tab: dict, names: list, was: dict | None = None) -> dict:
+    """A tab that has been read, with these of its fields: its label, and how each of them is laid out (``widths``: name to columns,
+    ``at``: name to its place). A field left out takes its layout with it, so a tab never names one its reader does not get.
+    ``was``: the name a field has in ``tab``, for one that is renamed."""
+    out = {"label": tab["label"], "fields": names}
+    for key in ("widths", "at"):
+        if said := tab.get(key):
+            if kept := {n: said[(was or {}).get(n, n)] for n in names if (was or {}).get(n, n) in said}:
+                out[key] = kept
+    return out
+
+
+def _span(v, least: int, most: int) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and least <= v <= most
+
+
+def _entry(x, where: str, problems: list) -> tuple[str, int | None, dict | None]:
+    """One entry of a tab's ``fields`` as ``(name, width, place)``, the name "" when it cannot be read."""
+    if isinstance(x, str):
+        return x, None, None
+    if not (isinstance(x, dict) and isinstance(x.get("field"), str) and set(x) <= {"field", "width", "at", "remark"}):
+        problems.append(f"{where}: fields is a list of field names, each {ENTRY}")
+        return "", None, None
+    name, width, at = x["field"], x.get("width"), x.get("at")
+    if "width" in x and "at" in x:
+        problems.append(f"{where}: {name}: a field has a width or a place (\"at\", which says how wide it is), not both")
+        at = None
+    if "width" in x and not _span(width, 1, SCREEN_COLUMNS):
+        problems.append(f"{where}: {name}: width is 1 to {SCREEN_COLUMNS} columns, not {width!r}")
+        width = None
+    if at is not None:
+        ok = isinstance(at, dict) and set(at) == {"x", "y", "w", "h"} and _span(at["x"], 0, SCREEN_COLUMNS - 1) \
+            and _span(at["w"], 1, SCREEN_COLUMNS) and at["x"] + at["w"] <= SCREEN_COLUMNS and _span(at["y"], 0, SCREEN_ROWS) \
+            and _span(at["h"], 1, SCREEN_HEIGHT)
+        if not ok:
+            problems.append(f"{where}: {name}: at is {{\"x\", \"y\", \"w\", \"h\"}} on the {SCREEN_COLUMNS} columns (x from 0, x + w at most "
+                            f"{SCREEN_COLUMNS}), y 0 to {SCREEN_ROWS} and h 1 to {SCREEN_HEIGHT}")
+            at = None
+    return name, width if at is None else None, at
+
+
+def _overlaps(a: dict, b: dict) -> bool:
+    return a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]
+
+
 def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: list[dict] | None = None) -> list[dict]:
-    """The tabs of a screen as written, read: ``[{"label", "fields": [names]}]``, added to ``into``. The one reader of a tab,
-    for a type's own screen and for one several types share (``nova/screens.py``). Two tabs of the same label are one.
-    ``resolve``: the name of the field a tab names, or None when there is none."""
+    """The tabs of a screen as written, read: ``[{"label", "fields": [names]}]``, added to ``into``, with ``widths`` and ``at``
+    where a tab says how its fields are laid out (:func:`tab_of`). The one reader of a tab, for a type's own screen and for one
+    several types share (``nova/screens.py``). Two tabs of the same label are one.
+    ``resolve``: the name of the field a tab names, or None when there is none.
+
+    One writing lays a tab out in order or by position, never both. A field another writing adds to a placed tab (a module's, a
+    type under this one) has no place there, or one that is taken: it stands under the placed ones."""
     tabs = [] if into is None else into
+    ways: dict = {}   # label -> whether this writing places each of its fields
+    mine: dict = {}   # label -> the places this writing has given
     for t in said:
-        label, names = str(t.get("label") or ""), []
-        problems += _unknown(f"{where} tab {label!r}", t, "tab")
+        label, names, widths, places = str(t.get("label") or ""), [], {}, {}
+        here = f"{where} tab {label!r}"
+        problems += _unknown(here, t, "tab")
         tf = t.get("fields", []) or []
-        if not _strings(tf):
-            problems.append(f"{where} tab {label!r}: fields is a list of field names")
+        if not isinstance(tf, list):
+            problems.append(f"{here}: fields is a list of field names, each {ENTRY}")
             tf = []
-        for n in tf:
-            r = resolve(str(n))
+        for x in tf:
+            n, width, at = _entry(x, here, problems)
+            if not n:
+                continue
+            ways.setdefault(label, set()).add(isinstance(x, dict) and "at" in x)
+            r = resolve(n)
             if r is None:
                 problems.append(f"{where}: there is no field {n!r}")
             elif r not in names:
                 names.append(r)
+                if width:
+                    widths[r] = width
+                if at:
+                    if any(_overlaps(at, other) for other in mine.setdefault(label, [])):
+                        problems.append(f"{here}: {r} is placed on cells another field has")
+                    else:
+                        mine[label].append(at)
+                        places[r] = dict(at)
         tab = next((x for x in tabs if x["label"] == label), None)
-        if tab is not None:
-            tab["fields"] += [n for n in names if n not in tab["fields"]]
-        else:
-            tabs.append({"label": label, "fields": names})
+        if tab is None:
+            tabs.append(tab := {"label": label, "fields": []})
+        for n in names:
+            if n in tab["fields"]:
+                continue
+            tab["fields"].append(n)
+            if n in widths:
+                tab.setdefault("widths", {})[n] = widths[n]
+            if n in places and not any(_overlaps(places[n], other) for other in tab.get("at", {}).values()):
+                tab.setdefault("at", {})[n] = places[n]
+    problems += [f"{where} tab {label!r}: fields are either all placed (\"at\") or all in order, never both on one tab"
+                 for label, way in ways.items() if len(way) > 1]
+    for tab in tabs:
+        if at := tab.get("at"):   # read top to bottom and then left to right, the unplaced after
+            tab["fields"].sort(key=lambda n: (0, at[n]["y"], at[n]["x"]) if n in at else (1, 0, 0))
     return tabs
+
+
+def placed(tabs: list[dict]) -> bool:
+    """Whether a screen places any of its fields, which only a view screen may."""
+    return any(t.get("at") for t in tabs)
+
+
+FILLED_IN = "only a view screen may say (a form is filled in from top to bottom): give them widths instead"
 
 
 UNASKED = "field {}: \"by\": \"move\" is for a field a lifecycle move asks for (its asks, requires or screen); no move of the type does"
@@ -3626,6 +3723,14 @@ def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, pro
         if "fields" in s:
             tabs.insert(0, {"label": s.get("label", ""), "fields": s["fields"]})
         screen_tabs(tabs, f"screen {sid}", problems, resolve, sc["tabs"])
+        if "on" not in s and not sc["on"]:
+            sc["unshown"] = True
+    for sid, sc in out.items():
+        unshown = sc.pop("unshown", False)   # one no action shows is a move's or a step's: a form, unless it is the "view"
+        a_form = set(sc["on"]) & {"create", "edit"} or unshown and sid != "view" \
+            or any(t["screen"] == sid for t in (lc or {}).get("transition", []))
+        if a_form and placed(sc["tabs"]):
+            problems.append(f"screen {sid}: it is a form, and its fields are placed (\"at\"), which {FILLED_IN}")
     for op in OPS:
         owners = [s["id"] for s in out.values() if op in s["on"]]
         if len(owners) > 1:

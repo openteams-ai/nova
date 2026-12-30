@@ -591,7 +591,7 @@ class MovesMixin:
                     asks.append({**{k: v for k, v in f.items() if k not in ("path",)}, "value": schema.first(rec, f["path"]),
                                  "required": f.get("required") is True or n in t["requires"]})
             here = {a["name"] for a in asks}
-            may.append({**entry, "asks": asks, "tabs": [{"label": tab["label"], "fields": on} for tab in t.get("tabs") or ()
+            may.append({**entry, "asks": asks, "tabs": [schema.tab_of(tab, on) for tab in t.get("tabs") or ()
                                                         if (on := [n for n in tab["fields"] if n in here])],
                         "requires": [rt.field(n)["label"] for n in t["requires"] if n in fields and (n in here or n not in t.get("edits", ()))],
                         "asks_first": self.move_asks(actor, rt, ref, raw, t, opened),

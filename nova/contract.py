@@ -357,6 +357,7 @@ CORE_CONTRACT = "1.284"  # 1.1: a decimal field (exact text) and a table field (
 # 1.275: the actions of 1.268 to 1.270 came with this number: a module that brings one says ``requires_core`` "1.275". The ``text`` of an action's ``notice`` may be pieces (#770, ``nova/notices.py``): ``[{"key": ref}, " was due"]``, where
 #        ``key`` names a record by its key and ``title`` by its title, for whoever reads it: the one it works on, or one it was given.
 # 1.276: a copy takes the contents only, and says what it was copied from (#758): the base types ``Page`` and ``SavedView`` have the field ``made_from``, "Copied from". Whatever makes a
+# 1.279: an entry of a screen's ``fields`` may be ``{"field": "client", "width": 6}``, 1 to 12 columns, beside a plain name; a screen shown only to view may place its fields, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab at a time (#766). A module whose screens say either says ``requires_core`` "1.279". What reads a screen's text reads the names through ``schema.entry_names``.
 #        copy gives ``copied_from`` (the original's ``Type/id``) to ``Hub.create_record``, or to ``Hub.update_record`` for a record that is there already, and no other write sets, changes or
 #        clears the field, a workflow's neither: a module that wrote ``made_from`` itself gives ``copied_from`` now. Who may not open the original is handed the copy without the field.
 # 1.278: whether a second person approves a definition, or its retirement, is said by Setup's workflow as gates (#772): ``not-earlier``

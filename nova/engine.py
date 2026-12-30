@@ -6789,7 +6789,7 @@ class Engine:
         asks, tabs = t["asks"], t["tabs"]
         if shownmod.is_shown(run):   # no move is made by it, so nothing that only a move gives is asked
             asks = [n for n in asks if rt.field(n).get("by") != "move"]
-            tabs = [{**tab, "fields": [n for n in tab["fields"] if n in asks]} for tab in tabs]
+            tabs = [schema.tab_of(tab, [n for n in tab["fields"] if n in asks]) for tab in tabs]
         if not asks:
             return None
         made = self.way_move(run, step, outcome)
@@ -6821,8 +6821,8 @@ class Engine:
         if shownmod.is_shown(run) and shownmod.run_refusal(self.hub, member, run):   # it is an edit of theirs: nothing while they may make none
             return None
         no = self.hub.asked_refusal(member, rt, run["record"], rec, given=True)
-        tabs = [{"label": tab["label"], "fields": [
-            {**f, "value": schema.first(seen, f["path"])} for n in tab["fields"] if not no(f := asked[n])]} for tab in tabs]
+        tabs = [{**(mine := schema.tab_of(tab, [n for n in tab["fields"] if not no(asked[n])])), "fields": [
+            {**asked[n], "value": schema.first(seen, asked[n]["path"])} for n in mine["fields"]]} for tab in tabs]
         return {"tabs": tabs} if any(tab["fields"] for tab in tabs) else None
 
     def _typed_on_screen(self, member: dict, run: dict, step, outcome: str, typed) -> dict | None:

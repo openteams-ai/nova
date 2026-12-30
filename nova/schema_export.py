@@ -67,8 +67,8 @@ def _type() -> dict:
     field = _table(k["field"], {"name": {"type": "string"}, "type": {"type": "string"},
                                 "choices": {"type": "array"}, "help": TEXT,
                                 "required": {"type": ["boolean", "string"]}}, closed=True)
-    tab = _table(k["tab"], {"fields": _list({"type": "string"})}, closed=True)
-    screen = _table(k["screen"], {"tab": _list(tab), "fields": _list({"type": "string"}), "on": _list({"type": "string"})},
+    tab = _table(k["tab"], {"fields": _list(_entry())}, closed=True)
+    screen = _table(k["screen"], {"tab": _list(tab), "fields": _list(_entry()), "on": _list({"type": "string"})},
                     closed=True)
     root = {"field": _list(field), "lifecycle": lifecycle, "screen": _list(screen),
             "screens": {"type": "object", "additionalProperties": {"type": "string"}},
@@ -114,8 +114,16 @@ def _view() -> dict:
     return out
 
 
+def _entry() -> dict:
+    """One entry of a screen's ``fields``: a name, or a field with its width or its place."""
+    n = {"type": "integer"}
+    at = {"type": "object", "properties": {k: n for k in ("x", "y", "w", "h")}, "required": ["x", "y", "w", "h"], "additionalProperties": False}
+    return {"anyOf": [{"type": "string"}, {"type": "object", "required": ["field"], "additionalProperties": False, "properties": {
+        "field": {"type": "string"}, "width": {"type": "integer", "minimum": 1, "maximum": schema.SCREEN_COLUMNS}, "at": at, "remark": TEXT}}]}
+
+
 def _screen() -> dict:
-    tab = _table(schema.KEYS["tab"], {"fields": _list({"type": "string"})}, closed=True)
+    tab = _table(schema.KEYS["tab"], {"fields": _list(_entry())}, closed=True)
     out = _table(screens.KEYS, {"tab": _list(tab), "id": {"type": "string"}, "title": {"type": "string"}, "summary": TEXT},
                  closed=True, top=True, title="A Nova screen several record types may use")
     out["required"] = ["id", "title", "tab"]
