@@ -267,7 +267,7 @@ addresses it says it reaches, what it adds and the groups it brings. `connector.
 - A panel (`PANELS`) may return `"frame": {"src", "title"}` and `"image": {"src", "alt"}` at an address it declares. The
   record page's content security policy then lets in exactly those addresses; other pages are unchanged.
 
-**Attached by an overlay,** by name, from `connectors/<id>/` or a directory `NOVA_CONNECTORS` names. Setup shows it as
+**Attached by an overlay,** by name, from `connectors/<id>/` or a directory `NOVA_CONNECTORS` names (those that come with Nova are where `NOVA_SHIPPED_CONNECTORS` says, in its image). Setup shows it as
 attached; it is upgraded and removed with the overlay, not in the browser.
 
 Where Nova looks, for `nova init --overlay <name or path>`:

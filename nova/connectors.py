@@ -25,7 +25,8 @@ A connector is refused when the overlay does not have a module it needs, when it
 module it needs, and when its id is one of a module's. The core knows no connector by name.
 
 Connectors are found in the directories of ``NOVA_CONNECTORS`` (a path list, ``os.pathsep``: where a client keeps its
-own) and then in ``connectors/`` beside the source; a name found in more than one place is refused, never one picked.
+own) and then among those that come with Nova, in ``connectors/`` beside the source or where ``NOVA_SHIPPED_CONNECTORS``
+says (Nova's image does); a name found in more than one place is refused, never one picked.
 """
 
 from __future__ import annotations
@@ -40,7 +41,8 @@ from . import definitions, remarks
 from . import pack as packmod
 from .fields import check_param_spec
 
-SHIPPED_DIR = Path(__file__).resolve().parent.parent / "connectors"   # those that come with Nova, offered in the browser
+# those that come with Nova, offered in the browser: ``connectors/`` beside the source, or where an image that installs Nova apart from it keeps them
+SHIPPED_DIR = Path(os.environ.get("NOVA_SHIPPED_CONNECTORS") or Path(__file__).resolve().parent.parent / "connectors")
 CONNECTORS_DIRS: list[Path] = [Path(d) for d in os.environ.get("NOVA_CONNECTORS", "").split(os.pathsep) if d] + [SHIPPED_DIR]
 CONNECTOR_ID = re.compile(r"[a-z][a-z0-9-]*")
 MARKER = "connector"   # the stem of its file: connector.json (connector.toml is read one more release)

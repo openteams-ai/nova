@@ -108,6 +108,27 @@ def test_the_repository_directory_and_the_environment_name_where_connectors_are_
     assert out.stdout.split() == ["/a", "/b", str(ROOT / "connectors")], out.stderr
 
 
+def test_what_comes_with_nova_is_found_where_its_image_keeps_it(tmp_path):
+    """The image installs the nova package away from the folders beside its source and says in its environment where they are:
+    what an organization is offered there is what it is offered from the source."""
+    import json
+    import os
+    import re
+    import shutil
+    import subprocess
+    import sys
+    shutil.copytree(ROOT / "nova", tmp_path / "site" / "nova", ignore=shutil.ignore_patterns("__pycache__"))
+    said = dict(re.findall(r"\b(NOVA_[A-Z_]+)=/app/(\w+)", (ROOT / "Dockerfile").read_text()))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NOVA_")}
+    code = ("import json; from nova import connectors, pack; print(json.dumps([connectors.shipped(), pack.module_folder('collabora').name, "
+            "sorted(p.name for p in pack.MODULES_DIR.iterdir() if p.is_dir() and not p.name.startswith('_'))]))")
+    out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True,
+                         env={**env, "PYTHONPATH": str(tmp_path / "site"), **{k: str(ROOT / d) for k, d in said.items()}})
+    assert out.returncode == 0, out.stderr
+    shipped, found, modules = json.loads(out.stdout)
+    assert "collabora" in shipped and found == "collabora" and "dms" in modules
+
+
 def test_a_connector_names_its_needs_not_its_requires(tmp_path):
     _connector(tmp_path, lambda d: defs.edit(d / "connector", lambda x: x["connector"].update(
         requires=x["connector"].pop("needs"))))

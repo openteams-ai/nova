@@ -109,7 +109,7 @@ COPY --from=app /app /app
 ENV PATH=/opt/nova/.pixi/envs/default/bin:/usr/local/bin:/usr/bin:/bin \
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp TMPDIR=/tmp \
     NOVA_COMMIT=${NOVA_COMMIT} NOVA_OVERLAYS=/app/overlays NOVA_MODULES=/app/modules \
-    NOVA_CONNECTORS=/app/connectors NOVA_BASE=/app/base NOVA_STATE=/tmp/nova-state
+    NOVA_SHIPPED_CONNECTORS=/app/connectors NOVA_BASE=/app/base NOVA_STATE=/tmp/nova-state
 USER 100000:100
 EXPOSE 8200
 CMD ["/app/scripts/tapas-start.sh"]

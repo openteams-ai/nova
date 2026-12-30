@@ -600,7 +600,7 @@ def _common_hash() -> bytes:
         files += [p for p in (_ROOT / n for n in ("pyproject.toml", "pixi.toml", "pixi.lock", "requirements.txt"))
                   if p.is_file()]
         _hash_files(h, files)
-        for name in ("NOVA_MODULES", "NOVA_BASE", "NOVA_OVERLAYS"):  # a directory the build is pointed at instead
+        for name in ("NOVA_MODULES", "NOVA_BASE", "NOVA_OVERLAYS", "NOVA_SHIPPED_CONNECTORS"):  # a directory the build is pointed at instead
             where = os.environ.get(name)
             h.update(f"{name}={where}\0".encode())
             if where and Path(where).is_dir():
