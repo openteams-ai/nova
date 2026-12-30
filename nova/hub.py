@@ -10140,51 +10140,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return None
 
     # ------------------------------------------------------------------ the calendar: no member booked twice
-    def may_overbook(self, member: dict, rt: schema.RecordType) -> bool:
-        """Whether this member may book over another booking (an urgent squeeze-in): a person holding a role the
-        booking type's ``[booking] overbook`` names. Nobody, when it names none."""
-        roles = set((rt.booking or {}).get("overbook") or [])
-        return bool(roles) and member.get("kind") == "person" and not acting.is_model(member) \
-            and member.get("status", "active") == "active" \
-            and bool(roles & set(self.roles_of(member["id"])))
-
-    def _check_clashes(self, rt: schema.RecordType, rec: dict, member: dict, overbook: str | None) -> list:
-        """The clashes this write may make: none, unless the member may book over another booking and says why
-        (``overbook``). Called inside the write's transaction, so two people booking the same time are not both told
-        it is free."""
+    def _check_clashes(self, rt: schema.RecordType, rec: dict) -> None:
+        """No member is booked twice. Called inside the write's transaction, so two people booking the same time are not
+        both told it is free."""
         clashes = self.booking_clashes(rt, rec)
-        if not clashes:
-            return []
-        texts = [self._clash_text(c, who) for c, who in clashes]
-        if overbook and overbook.strip():
-            if not self.may_overbook(member, rt):
-                roles = [self.role(r)["name"] for r in (rt.booking or {}).get("overbook") or [] if self._role_known(r)]
-                raise Denied(f"{member.get('name') or member.get('id')} may not book over another booking"
-                             + (f" (only: {', '.join(roles)})" if roles else "") + ": " + "; ".join(texts))
-            return clashes
-        hint = (rt.booking or {}).get("overbook_label") if self.may_overbook(member, rt) else ""
-        raise Invalid(f"the {schema.mid_sentence(rt.label)} clashes with another booking"
-                      + (f": to book it anyway, choose {hint!r} and say why" if hint else ""), texts)
+        if clashes:
+            raise Invalid(f"the {schema.mid_sentence(rt.label)} clashes with another booking",
+                          [self._clash_text(c, who) for c, who in clashes])
 
     def _role_known(self, rid: str) -> bool:
         return self.db.roles.exists({"_id": rid})
-
-    def _overbooked(self, rt: schema.RecordType, rec: dict, reason: str) -> dict:
-        """The booking with why it was booked over another, and the priority the type gives such a booking."""
-        b = rt.booking or {}
-        values = {"overbooked": reason.strip()[:500]}
-        if b.get("overbook_priority") and "priority" in rt.base_map:
-            values["priority"] = b["overbook_priority"]
-        return schema.compose(rt, values, self.ref_to_member, rec)
-
-    def _note_overbook(self, member: dict, rt: schema.RecordType, ref: str, clashes: list, reason: str, *,
-                       cause: int | None, run_id: str | None) -> int:
-        """On the track: who booked whom over which bookings, and why (shown to those who may read the reason)."""
-        f = rt.field(((rt.base_map.get("overbooked") or {}).get("fields") or [""])[0])
-        return self.track.append(member, "booking.overbooked", ref, cause=cause, run_id=run_id, data={
-            "over": [f"{b['type']}/{b['record']['id']}" for b, _ in clashes],
-            "with": sorted({who for _, who in clashes}), "reason": reason.strip()[:500],
-            "classes": [rt.field_class(f)] if f else [rt.data_class]})
 
     def _held_time(self, rt: schema.RecordType, rec: dict) -> tuple:
         """What of a booking decides whom it holds and when: its time, its members, whether it still holds them."""
@@ -10787,7 +10752,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     @gates.once()
     def create_record(self, member: dict, rtype: str, data: dict, *, cause: int | None = None,
-                      run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,
+                      run_id: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
                       authors: list[str] | None = None, as_it_was: bool = False, limit: list[str] | None = None,
                       sent_about: list[str] | None = None, copied_from: str | None = None) -> dict:
@@ -10800,9 +10765,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         ``authors``: whose writing the record is made from (a workflow that makes a copy of what they wrote names
         them), kept on its first version beside whoever made it, so a two-person rule over it still counts them (a name that is no member is left out).
-
-        ``overbook``: for a booking, why it is booked over another one (a member the type lets do so); it is kept
-        on the booking and on the track.
 
         A type that names its ``workflow`` has that workflow start about the new record, in the same step (whoever
         creates it, however: a form, the calendar, the API, another workflow), with ``inputs`` as its start form;
@@ -10854,9 +10816,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data = visibility.guard_write(self, member, rt, None, data)  # a field of a class they may not write
         if made and not any(schema.first(data, rt.field(n)["path"]) for n in made.get("stamp", ())):   # (what a workflow brings with its own keeps them)
             data = self.stamped(rt, made, data, member)
-        over = overbook.strip() if overbook and overbook.strip() and rt.is_a("Booking") else None
-        if over and self.may_overbook(member, rt):
-            data = self._overbooked(rt, data, over)
         self._check_reach_create(member, rt, data)
         if member.get("kind") != "automation" and not is_view_type(rt):   # and there, now that it says where that is
             self.require_writer(member, rtype, f"make {self.records_words(rtype)} there", run_id=run_id, action="create", at={"resourceType": rtype, **data})
@@ -10885,7 +10844,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._scoped_key(rt, data)
             if data.get("id"):
                 self._check_id_free(rt, str(data["id"]), member)
-            clashes = self._check_clashes(rt, {"resourceType": rtype, **data}, member, over)
+            self._check_clashes(rt, {"resourceType": rtype, **data})
             follows = self._chosen_workflow(rt, {"resourceType": rtype, **data})  # its scope's choice, kept with it
             rank = self.last_under(rt, data)   # last, where somebody has put its parent's records in order
             rec = self.records.create(rtype, data, **({"workflow": follows} if follows else {}),
@@ -10908,8 +10867,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 its = self.type_for(rt, rec)
                 self._ask_move(member, its, f"{rtype}/{rec['id']}", made, schema.put(dict(rec), lc["path"], lc["initial"]), rec, dict, run_id=run_id)
                 self._check_said_why(its, (lc["initial"], born), rec, None, member, run_id)
-            if clashes:
-                ev = self._note_overbook(member, rt, f"{rtype}/{rec['id']}", clashes, over, cause=ev, run_id=run_id)
             self.engine.on_record("created", rt, rec, None, member, ev)
             if start_workflow and not getattr(self, "_upgrading", False):
                 self._start_record_workflow(member, rt, rec, ev, inputs, parent=run_id, origin=origin)
@@ -11267,7 +11224,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def update_record(self, member: dict, ref: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, _signature: int | None = None,
                       expected_version: str | None = None, comment: str | None = None,
-                      authors: list[str] | None = None, overbook: str | None = None,
+                      authors: list[str] | None = None,
                       _files: tuple = (), _repin: dict | None = None, _mover: dict | None = None,
                       _stamp_at: datetime | None = None, imported: dict | None = None,
                       placed: bool = False, _moved: bool = False, _commented: str | None = None,
@@ -11299,7 +11256,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``_signature``: the move is made by a signature the record type allows (``moves_to``), which the signer's
         role was checked for; it may make moves reserved to workflows. ``expected_version``: the version the editor
         saw; when someone changed the record since, nothing is saved (their change is never silently overwritten).
-        ``overbook``: a booking moved over another one, and why (as for ``create_record``). ``_repin``: the pins to
+        ``_repin``: the pins to
         move to their records' versions now (``repin``), {field: [refs] or None for all of it}. ``_mover``: who made
         a workflow's move (whoever did its step), for its ``stamp``; ``_stamp_at``: the time a signed move's stamp
         reads, the one its signature covers. ``imported`` (``{import, row}``): an import changed it, from that row of
@@ -11451,17 +11408,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         member, rt, ref, t, before, after, lambda rec: self.stamped(rt, t, rec, _mover or member, _stamp_at),
                         run_id=run_id, along=_along, signature=_signature, asked=_moved, comment=comment)
                     moved = (old, new)
-            clashes, over = [], None
             if rt.is_a("Booking"):
                 held, now_held = self._held_time(rt, before), self._held_time(rt, after)
                 if held != now_held and not (held[4] and not held[3]) and now_held[:3] != held[:3] \
                         and not getattr(self, "_upgrading", False):
                     raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that no longer holds its time (cancelled or over) is not "
                                   f"moved: book a new one")
-                over = overbook.strip() if overbook and overbook.strip() else None
-                if over and self.may_overbook(member, rt):
-                    after = self._overbooked(rt, after, over)
-                    now_held = self._held_time(rt, after)
             after = self._take_number(rt, before, after)
             after = self._pinned(rt, before, after, _repin)
             handed = self._handing_over(rt, before, after)  # (the workflow it follows, the one its scope chooses)
@@ -11487,13 +11439,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_key_code(rt, after, before, member)
             rekey = self._rekeyed(rt, before, after)
             if rt.is_a("Booking") and held != now_held:  # only a change of time, members or state can make a clash
-                clashes = self._check_clashes(rt, after, member, over)
+                self._check_clashes(rt, after)
             if authors:
                 for a in authors:
                     if a != member.get("id") and not self.listed(self.member(a), "edit", before):
                         raise Denied(f"{a} may not write {self.records_words(rtype)}")
             if ((locked or self._by_workflow(member, run_id) and not (comment and comment.strip()))
-                    and not moved and _signature is None and not named and not clashes
+                    and not moved and _signature is None and not named
                     and {k: v for k, v in after.items() if k != "meta"} == {k: v for k, v in before.items() if k != "meta"}):
                 # a workflow's write that changes nothing writes nothing; nor does a person's to a locked record (a
                 # new version there would only leave the signatures on it not covering it), a note with it or not
@@ -11537,8 +11489,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                              **({"comment": comment.strip()} if comment and comment.strip() else {})})
             self.work_goes_back(member, others_open, cause=ev)
             self.limit_as_said(member, rec, cause=ev)
-            if clashes:
-                ev = self._note_overbook(member, rt, ref, clashes, over, cause=ev, run_id=run_id)
             noted = self._note_owner_changed(member, rt, ref, before, rec, ev, run_id)
             if noted != ev:
                 self._keys_below(member, ref, noted, run_id)

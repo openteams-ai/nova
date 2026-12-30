@@ -160,8 +160,6 @@ scheme = "workshop-service"
 extends = "Booking"
 [access]
 scope = "team"
-[booking]
-marked = ["soon", "urgent"]
 [[field]]
 name = "team"
 type = "reference"
@@ -173,7 +171,7 @@ DAY = "2030-01-07"
 
 def test_a_calendar_block_out_of_reach_holds_the_time_and_says_nothing_more(hub, server):  # noqa: F811
     """A booking in a team the reader is not in is a Busy block of its time: it names no record (no address), carries
-    no priority mark and is not listed with who it is with; a booking in their team is the full block."""
+    nothing of why, and is not listed with who it is with; a booking in their team is the full block."""
     w = _world(hub)
     _in_force(hub, SLOT)
     amara = M(hub, "amara")
@@ -192,12 +190,12 @@ def test_a_calendar_block_out_of_reach_holds_the_time_and_says_nothing_more(hub,
     out = {x["ref"] or "-": x for x in (app._shown(M(hub, "liam"), x) for x in b.values())}
     busy = out["-"]
     assert busy["start"] and busy["end"] and not busy["sees"] and busy["kept"]
-    assert busy["name"] == "Busy" and busy["ref"] == "" and busy["priority"] == "" and busy["mark"] == ""
+    assert busy["name"] == "Busy" and busy["ref"] == ""
     assert out[f"Slot/{mine['id']}"]["kept"] is False
     page = call(server, "GET", f"/schedule?date={DAY}", token(hub, "liam"))[1]
     assert theirs["id"] not in page and "Secret reason" not in page and "Paint the shed" not in page
     blocks = re.findall(r'<div class="(cal-ev[^"]*busy[^"]*)"[^>]*>(.*?)</div>', page, re.S)
-    assert blocks and not [c for c, _ in blocks if "marked-" in c] and not [t for _, t in blocks if "cal-pri" in t]
+    assert blocks
     # in the list a Busy block is not listed with whom it is with; a block in reach is
     listing = page.split('class="cal-list"')[1]
     busy_li = [li for li in re.findall(r"<li>(.*?)</li>", listing, re.S) if "09:00" in li]

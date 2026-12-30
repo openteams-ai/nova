@@ -7,7 +7,7 @@
     "is the calendar's Booking. There is no separate appointment: a visit asked for is a visit, ``requested``, with no",
     "time yet, and the same record is booked, checked in, seen, documented and completed (the appointment workflow).",
     "What the visit is for (serviceType: a check-up, forms) and how soon (priority) are not service: the front desk",
-    "books with them and the calendar shows them. Why the customer comes, why an urgent visit was squeezed in over another",
+    "books with them and the calendar shows them. Why the customer comes, why an urgent visit cannot wait",
     "and the fault billed (fault, kept apart from the booked reason) are service.",
     "Every visit is worked from open to closed by one workflow: asked for (requested) or booked straight on the calendar",
     "(planned) or a walk-in (arrived), it is screened, read or called back, and booked, checked in, seen, its note drafted,",
@@ -49,20 +49,6 @@
     "kind": "booking_reason",
     "priority": "urgency",
     "overbooked": "urgency_reason"
-  },
-  "booking": {
-    "remark": [
-      "How the calendar books a visit. An assistant or technician may squeeze an urgent visit in over a booked one, saying why;",
-      "the calendar marks the urgent and soon ones. The front desk (who may not read the reason) books through the",
-      "appointment request, whose red-flag screen sends a worrying reason to an assistant instead of booking it."
-    ],
-    "marked": ["soon", "urgent"],
-    "overbook": ["workshop-technician", "workshop-assistant"],
-    "overbook_label": "Squeeze in as urgent",
-    "overbook_reason": "Why it cannot wait",
-    "overbook_priority": "urgent",
-    "request": "workshop-appointment-request",
-    "request_inputs": ["kind", "reason", "urgency"]
   },
   "field": [
     {
@@ -196,7 +182,7 @@
       "path": "priority.text",
       "type": "string",
       "scheme": "workshop-service",
-      "help": "said by the assistant or technician who squeezed the visit in over another booking"
+      "help": "why an urgent visit cannot wait, in the words of whoever asked"
     },
     {
       "name": "period",

@@ -6,7 +6,7 @@ from nova import schema, type_keys
 
 SAY_IT_ELSEWHERE = ("A record type is its fields (#783). Say this on the workflow, on a screen or on a specification "
                     "of the space")
-TODAY = {"workflow": 78, "space": 16, "screen": 31, "goes": 10, "decide": 13}   # keys that do not stay: only down (but for unique, now a field's to say)
+TODAY = {"workflow": 78, "space": 16, "screen": 31, "goes": 2, "decide": 13}   # keys that do not stay: only down (but for unique, now a field's to say)
 
 
 def test_every_key_of_a_type_is_in_the_table_and_no_other():

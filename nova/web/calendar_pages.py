@@ -5,11 +5,6 @@ Everyone may open it. A booking the member may not read (its type, or whom it is
 free slot opens the new-booking form in the dialog with the member and time filled in: it asks whom for and why.
 A booking is moved (another time, another member) from its own page. The core's clash rule refuses a member booked
 twice (``Hub.booking_clashes``); the form says so in the dialog. Nothing here knows what the organization books.
-
-A booking type's ``[booking]`` says the rest, in the organization's words: the priorities the calendar marks; the roles
-that may book over another booking (a squeeze-in), saying why, which the calendar then shows side by side; and the
-workflow a member who may not give the reason books through (the form asks that workflow's inputs, gives it the slot,
-and says what became of it: booked, or sent on to someone first).
 """
 
 from __future__ import annotations
@@ -20,7 +15,7 @@ import urllib.parse
 from datetime import date, datetime, timedelta
 
 from .. import schema, visibility
-from ..hub import Denied, Duplicate, Invalid, NotFound
+from ..hub import Denied, Invalid, NotFound
 from .record_held import to_add
 
 e = html.escape
@@ -79,16 +74,12 @@ class CalendarPages:
                 and not b.get("withheld") and not kept)  # a visit a person's directive withholds is Busy to those it excludes
         span = self.hub.booking_span(b, self._slot())
         # out of reach, the block is the time and the column of the member whose time it holds (so it is never free
-        # time), and nothing else: no address of the record, no priority mark, no one named beside it
+        # time), and nothing else: no address of the record, no one named beside it
         out = {"ref": "" if kept else ref, "start": span[0] if span else None,
                "end": span[1] if span else None, "with": b["with"], "cancelled": b["cancelled"], "sees": sees,
-               "name": "Busy", "reason": "", "state": "", "kind": "", "priority": "", "mark": "", "over": "",
+               "name": "Busy", "reason": "", "state": "", "kind": "", "over": "",
                "kept": kept}
         rt = self.hub.record_type(b["type"])
-        marked = list(((rt.booking if rt else None) or {}).get("marked") or [])
-        if not kept and b.get("priority") in marked:  # how soon is shown even as Busy: the time is the organization's to plan
-            out["priority"] = str(b["priority"])
-            out["mark"] = "high" if b["priority"] == marked[-1] else "raised"
         out["over"] = "yes" if not kept and b.get("overbooked") is not None and b.get("overbooked") != "" else ""
         if sees:
             rec = self._seen(me, subj) if subj else None
@@ -128,7 +119,6 @@ class CalendarPages:
         """A booking in a column (placed on the column's grid) or in the list."""
         when = f'{x["start"]:%H:%M}–{x["end"]:%H:%M}' if x["start"] else ""
         cls = ("cal-ev" + (" cancelled" if x["cancelled"] else "") + ("" if x["sees"] else " busy")
-               + (f' marked-{x["mark"]}' if x.get("mark") and not x["cancelled"] else "")
                + (" over" if x.get("over") and not x["cancelled"] else ""))
         place = ""
         if row0 is not None and x["start"]:
@@ -137,16 +127,13 @@ class CalendarPages:
             lanes = (f';--lane:{x["lane"]};--lanes:{x["lanes"]}' if x.get("lanes", 1) > 1 else "")
             place = f' style="grid-row:{top // slot + 1} / span {span}{lanes}"'
         what = x["reason"] or self.human(x["kind"]) if x.get("kind") or x["reason"] else ""
-        mark = (f'<span class="loz cal-pri {e(x["mark"])}">{e(self.human(x["priority"]))}</span> '
-                if x.get("mark") and not x["cancelled"] else "")
-        text = (f'{mark}<span class="t">{e(when)}</span> <b>{e(x["name"])}</b>'
+        text = (f'<span class="t">{e(when)}</span> <b>{e(x["name"])}</b>'
                 + (f' <span class="why">{e(what)}</span>' if what else "")
                 + (' <span class="visually-hidden">(booked over another booking)</span>'
                    if x.get("over") and not x["cancelled"] else "")
                 + (' <span class="visually-hidden">(cancelled)</span>' if x["cancelled"] else "")
                 + (f' <span class="st">{e(x["state"])}</span>' if x["state"] and not x["cancelled"] else ""))
         tip = (e(x.get("full") or x["name"]) + (f" · {e(what)}" if what else "")
-               + (f" · {e(self.human(x['priority']))}" if x.get("mark") else "")
                + (f" · booked over another: {e(x['overbooked'])}" if x.get("overbooked") else ""))
         if not x["sees"]:
             return f'<div class="{cls}"{place} title="Booked">{text}</div>'
@@ -190,8 +177,6 @@ class CalendarPages:
             open_days = [d for d in days if d in open_days or d in booked_days]
         writable = bool(self.booking_kinds(me, make=True))
         slot = self._slot()
-        squeeze = next(((t, self.hub.record_type(t)) for t in self.booking_kinds(me, make=True)
-                        if self.hub.may_overbook(me, self.hub.record_type(t))), None)
 
         step = timedelta(days=1 if view == "day" else 7)
         base = {"view": view, "who": who}
@@ -213,9 +198,6 @@ class CalendarPages:
                  f'value="{view}"><input type="hidden" name="date" value="{day.isoformat()}"><label>'
                  f'<span class="visually-hidden">Whose calendar</span><select name="who">{pick}</select></label>'
                  f'<button class="secondary">Show</button></form>'
-               + (f'<a class="btn secondary cal-squeeze" href="/schedule/new?'
-                  f'{e(urllib.parse.urlencode({"overbook": "1", "type": squeeze[0], "date": day.isoformat()}))}" '
-                  f'data-modal>{e(squeeze[1].booking["overbook_label"])}</a>' if squeeze else "")
                + '</div>')
         if not cols:
             body = bar + ('<p class="muted">Nobody is booked on this calendar: the organization names no one whose time '
@@ -351,38 +333,9 @@ class CalendarPages:
         f = rt.field(held[0]) if len(held) == 1 else None
         return f if f and visibility.may_field(self.hub, me, f, write=True) else None
 
-    def _request(self, me, rt):
-        """The workflow a member who may not give the reason books through (``[booking] request``), when there is one
-        they may start: ``(workflow, the inputs the form asks)``; else None, and they book the time alone."""
-        wid = (rt.booking or {}).get("request")
-        if not wid or self._may_give_reason(me, rt):
-            return None
-        try:
-            wf = self.hub.workflow(wid)[0]
-        except (NotFound, KeyError):
-            return None
-        if not self.hub.can(me, "starter", f"workflow:{wf.id}"):
-            return None
-        want = rt.booking.get("request_inputs") or []
-        return wf, [i for i in wf.inputs if i["name"] in want and i["type"] != "reference"]
-
     def _choice_field(self, f: dict, name: str, value) -> str:
         choices = [{"value": c, "label": c} for c in f.get("choices") or []] or None
         return self._field({**f, "name": name, "required": False}, choices, value or None)
-
-    def _overbook_rows(self, me, rt, q: dict) -> str:
-        """For a member who may book over another booking: the type's words for doing so, and for why."""
-        if not self.hub.may_overbook(me, rt):
-            return ""
-        b = rt.booking
-        on = str(q.get("overbook") or "") in ("1", "on", "true")
-        return (f'<fieldset class="overbook"><legend class="visually-hidden">{e(b["overbook_label"])}</legend>'
-                f'<label class="check"><input type="checkbox" name="overbook" value="1"{" checked" if on else ""}> '
-                f'{e(b["overbook_label"])}</label>'
-                f'<label>{e(b["overbook_reason"])} <input name="overbook_reason" maxlength="300" autocomplete="off" '
-                f'value="{e(str(q.get("overbook_reason") or ""))}"></label>'
-                f'<small class="help">Books it even when the time is taken: both bookings are kept, side by side, '
-                f'and the calendar marks it.</small></fieldset>')
 
     def _subject_field(self, rt) -> dict | None:
         held = (rt.base_map.get("subject") or {}).get("fields") or []
@@ -420,10 +373,8 @@ class CalendarPages:
             ctl = self._input({**sf, "required": True, "name": "subject"}, seed, me).replace(
                 f'name="{e(sf["path"].removesuffix(".*"))}"', 'name="subject"', 1)
             rows.append(ctl)
-        request = self._request(me, rt)
-        asked = {i["name"] for i in request[1]} if request else set()
         kf = self._base_field(me, rt, "kind")
-        if kf and "kind" not in asked:
+        if kf:
             rows.append(self._choice_field(kf, "kind", q.get("kind")))
         if self._may_give_reason(me, rt):
             rows.append(f'<label>Reason <input name="reason" value="{e(str(q.get("reason") or ""))}" maxlength="200" '
@@ -431,32 +382,18 @@ class CalendarPages:
             pf = self._base_field(me, rt, "priority")
             if pf:
                 rows.append(self._choice_field(pf, "priority", q.get("priority")))
-        for i in request[1] if request else []:  # the request's own inputs: its screen reads the reason
-            rows.append(self._field({**i, "name": f"req_{i['name']}"},
-                                    [{"value": c, "label": c} for c in i["choices"]] if i.get("choices") else None,
-                                    q.get(f"req_{i['name']}") or None))
-        if request:
-            rows.append(f'<p class="muted help">Booked through {e(request[0].title.lower())}: only a reason that is '
-                        f'plainly paperwork or a check-up is booked at once. Any other reason goes to the team '
-                        f'first, and is not booked until they have seen it.</p>')
-        rows.append(self._overbook_rows(me, rt, q))
         if len(self.booking_kinds(me, make=True)) > 1 or q.get("type"):
             rows.append(f'<input type="hidden" name="type" value="{e(rtype)}">')
         lc = rt.lifecycle
         start = f' It starts as <b>{e(schema.mid_sentence(rt.state_label(lc["initial"])))}</b>.' if lc and lc.get("initial") else ""
         err = ""
-        anyway = ""
-        if isinstance(error, Duplicate):  # the request workflow already has one open for this person
-            err = self.duplicate_notice(me, error)
-            anyway = ('<button class="secondary" name="_anyway" value="1">Start another anyway</button>'
-                      if error.allowed else "")
-        elif error is not None:
+        if error is not None:
             probs = getattr(error, "problems", None) or []
             err = (f'<div class="flash error" role="alert"><p>{e(str(error))}</p>'
                    + (f'<ul>{"".join(f"<li>{e(p)}</li>" for p in probs)}</ul>' if probs else "") + "</div>")
         body = (f'<div data-modal-body>{err}<form method="post" action="/schedule/new" class="card stack" id="book">'
                 f'<p class="muted">{e(a_an_label(rt.label))}.{start}</p>{"".join(rows)}'
-                f'<div class="filters"><button class="primary">Book</button>{anyway}'
+                f'<div class="filters"><button class="primary">Book</button>'
                 f'<a class="btn secondary" href="/schedule" data-modal-close>Cancel</a></div></form></div>')
         return self.layout(req, f"New {schema.mid_sentence(rt.label)}", body, crumbs=[("/schedule", "Schedule"), (None, "Book")])
 
@@ -492,17 +429,11 @@ class CalendarPages:
                                       "end": (start + timedelta(minutes=minutes)).isoformat(timespec="minutes"),
                                       **({"reason": why} if why else {}), "subject": subject,
                                       "with": [who], **extra}, self.hub.ref_to_member)
-            over = str(f.get("overbook_reason") or "").strip() if f.get("overbook") else ""
-            if f.get("overbook") and not over:
-                raise Invalid(f"say {(rt.booking or {}).get('overbook_reason', 'why').lower()}")
-            request = self._request(me, rt)
-            if request and not why and subject and subject.split("/")[0] in self.hub.engine.start_on(request[0]):
-                return self._book_by_request(req, me, rt, request[0], rec, subject, start, who, f)
-            self.hub.create_record(me, rtype, rec, overbook=over or None)
+            self.hub.create_record(me, rtype, rec)
         except (Invalid, NotFound, Denied) as exc:
             if isinstance(exc, NotFound):
                 exc = Invalid(str(exc))
-            raise Rendered(409 if isinstance(exc, Duplicate) else 422,
+            raise Rendered(422,
                            self.page_booking_new({**req, "query": {}}, kept=f, error=exc)) from None
         raise self._redirect(f"/schedule?date={start.date().isoformat()}#cal")
 
@@ -569,35 +500,6 @@ class CalendarPages:
                        + f'. <a href="{e(self.record_href(ref))}">Open the {e(self._lower(rt.label))}</a></p></div>')
         return "".join(out)
 
-    def _book_by_request(self, req, me, rt, wf, rec: dict, subject: str, start: datetime, who: str, f: dict):
-        """Book through the type's request workflow: the time must be free now; the workflow is given the slot and
-        what the member typed, and books it, or sends it on to someone first. The page says which."""
-        clashes = self.hub.booking_clashes(rt, {"resourceType": rt.id, **rec})
-        if clashes:
-            raise Invalid(f"the {schema.mid_sentence(rt.label)} clashes with another booking",
-                          [self.hub._clash_text(c, w) for c, w in clashes])
-        inputs = {i["name"]: f[f"req_{i['name']}"] for i in wf.inputs if f.get(f"req_{i['name']}") not in (None, "")}
-        inputs["slot"] = f"{start.isoformat(timespec='minutes')}|{who}"
-        run = self.hub.engine.start(me, wf.id, record=subject, inputs=inputs, allow_duplicate=f.get("_anyway") == "1")
-        waiting = [it for it in self.hub.db.items.find({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}})]
-        tell = self.tell_the_caller(run["id"], waiting, me)
-        booked = self.booked_confirmation(run["id"])
-        if booked:  # said back, with the booking to open, not a silent return to the calendar
-            body = (f'<div data-modal-body data-modal-stay>{booked}{tell}<div class="filters">'
-                    f'<a class="btn primary" href="/schedule?date={start.date().isoformat()}#cal">Back to the '
-                    f'calendar</a><a class="btn secondary" href="{e(self.run_href(run))}">{e(self._open_words(run))}</a></div></div>')
-            return self.layout(req, "Booked", body, crumbs=[("/schedule", "Schedule"), (None, "Booked")])
-        roles = sorted({it.get("role") or "" for it in waiting} - {""})
-        names = ", ".join(self.hub.role(r)["name"] for r in roles if self.hub._role_known(r)) or "someone"
-        body = (f'<div data-modal-body data-modal-stay>{tell}<div class="flash warning" role="status"><p><b>Not booked yet.</b> '
-                f'{e(self.member_name(who))}, {start:%A %B} {start.day} at {start:%H:%M} is still free: the reason '
-                f'went to {e(names)} first.</p></div><div class="card stack"><ul>'
-                + "".join(f'<li>{e(it.get("title") or it.get("step_id") or "")}</li>' for it in waiting)
-                + f'</ul><div class="filters"><a class="btn primary" href="{e(self.run_href(run))}">{e(self._open_words(run))}</a>'
-                  f'<a class="btn secondary" href="/schedule?date={start.date().isoformat()}" data-modal-close>'
-                  f'Back to the calendar</a></div></div></div>')
-        return self.layout(req, "Not booked yet", body, crumbs=[("/schedule", "Schedule"), (None, "Not booked yet")])
-
     def _run_bookings(self, run_id: str) -> list[str]:
         """The bookings a run made or gave their time (``booking.book`` steps that ran): those that hold a time now
         (a booking asked for and not yet booked, or cancelled, is not said back as booked)."""
@@ -653,7 +555,6 @@ class CalendarPages:
                 f'<label>When <input type="datetime-local" name="at" value="{e(at)}" required '
                 f'step="{self._slot() * 60}"></label>'
                 + (f'<label>With <select name="with" required>{opts}</select></label>' if members and held else "")
-                + self._overbook_rows(me, rt, k)
                 + f'<div class="filters"><button class="primary">Move</button>'
                   f'<a class="btn secondary" href="{e(self.record_href(f"{rtype}/{rid}"))}" data-modal-close>Cancel</a>'
                   f'</div></form></div>')
@@ -682,11 +583,7 @@ class CalendarPages:
                 if to not in {m["id"] for m in self.calendar_members()}:
                     raise Invalid(f"{to} is not on the calendar")
                 new = self._swap_member(rt, new, old, to)
-            over = str(f.get("overbook_reason") or "").strip() if f.get("overbook") else ""
-            if f.get("overbook") and not over:
-                raise Invalid(f"say {(rt.booking or {}).get('overbook_reason', 'why').lower()}")
-            self.hub.update_record(me, f"{rtype}/{rid}", new, expected_version=f.get("_version") or None,
-                                   overbook=over or None)
+            self.hub.update_record(me, f"{rtype}/{rid}", new, expected_version=f.get("_version") or None)
         except Denied as exc:
             raise Rendered(403, self.page_reschedule({**req, "query": {}}, rtype, rid, kept=f, error=exc)) from None
         except Invalid as exc:

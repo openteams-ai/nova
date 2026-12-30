@@ -56,13 +56,13 @@
       "name": "priority",
       "label": "Priority",
       "type": "string",
-      "help": "how soon it must happen, in the organization's words; the calendar marks the ones its [booking] marked lists"
+      "help": "how soon it must happen, in the organization's words"
     },
     {
       "name": "overbooked",
       "label": "Booked over another booking because",
       "type": "string",
-      "help": "why it was booked over another booking, by a member its [booking] overbook lets do so"
+      "help": "why it was booked over another booking"
     }
   ]
 }

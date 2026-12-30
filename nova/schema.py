@@ -441,7 +441,7 @@ definition is its parent's as in force, with what it says itself merged in.
     required = true
 
 - Fixed, the parent's: [base], lifecycle, [number], [package],
-  part_of, hidden, parent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
+  part_of, hidden, parent, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
   come after its parent's.
@@ -681,7 +681,6 @@ class RecordType:
     instead_of: dict = field(default_factory=dict)  # {workflow id: the workflow that runs in its place for its records}: what it
     #   and the types above it say (``_check_instead_of``, ``Hub.runs_instead``)
     says_instead_of: dict = field(default_factory=dict)  # the part of ``instead_of`` its own text says
-    booking: dict = field(default_factory=dict)  # a Booking type's [booking]: see _check_booking
     workflow: dict | None = None  # {"id", "when", "again", "from"}: the workflow a new record of it starts, about it
     #   (_check_workflow); with "from" ("<reference field>.<choice field>") "id" is the default, and each record
     #   follows the one its scope record chooses (``Hub.type_for``)
@@ -967,7 +966,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "screens",
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
-         "navigator", "layout", "booking", "workflow", "unique", "number",
+         "navigator", "layout", "workflow", "unique", "number",
          "package", "check", "contact", "followers", "assignee", "agent_drafts", "due", "totals", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "format", "min",
@@ -992,8 +991,6 @@ KEYS = {
     "access": {"scope"},
     "package": {"contents", "editable", "locked", "frozen", "let_go", "own_workflows", "signed", "sign_before", "pattern"},
     "keep": {"text", "title", "by"},
-    "booking": {"marked", "overbook", "overbook_label", "overbook_reason", "overbook_priority", "request",
-                "request_inputs"},
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
                "people", "note", "key_code", "rank", "section", "row_key", "row_link", "office", "attach", "self_change",
@@ -2188,8 +2185,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if bad:
             problems.append('offered_in: a condition over the record at the top of the place (the space, for a folder in one), as in '
                             'offered_in = "record.holds_templates": a page offers to make one there only while it holds')
-    if doc.get("booking") is not None:
-        problems += _check_booking(rt, doc["booking"])
     if doc.get("workflow") is not None:
         problems += _check_workflow(rt, doc["workflow"])
     for f in rt.fields:
@@ -3116,55 +3111,6 @@ def _named_values(rt: RecordType, rec: dict) -> dict:
     return out
 
 
-def _check_booking(rt: RecordType, b) -> list[str]:
-    """``[booking]``: how the calendar books a record of a type that extends ``Booking``. Its words and roles are the
-    organization's; the core only applies them. Sets ``rt.booking`` when sound.
-
-        marked = ["urgent"]                 # the priorities (base field priority) the calendar marks on a booking
-        overbook = ["manager"]            # the roles that may book over another booking, saying why
-        overbook_label = "Squeeze in as urgent"   # the booking form's words for doing so
-        overbook_reason = "Why it cannot wait"    # ...and for the reason they give (kept in base field overbooked)
-        overbook_priority = "urgent"        # the priority a booking made over another one gets
-        request = "appointment-request"     # a member who may not give the reason books through this workflow
-        request_inputs = ["kind", "reason"] # the workflow's inputs the booking form asks for (it is given the slot)
-    """
-    if not isinstance(b, dict):
-        return ["booking: a table (marked, overbook, overbook_label, overbook_reason, overbook_priority, request)"]
-    out = _unknown("booking", b, "booking")
-    if not rt.is_a("Booking"):
-        out.append("booking: only a type that extends Booking says how it is booked")
-    for k in ("marked", "overbook", "request_inputs"):
-        if k in b and not _strings(b[k]):
-            out.append(f"booking.{k}: a list of words")
-    for k in ("overbook_label", "overbook_reason", "overbook_priority", "request"):
-        if k in b and (not isinstance(b[k], str) or not b[k].strip()):
-            out.append(f"booking.{k}: text")
-    if b.get("overbook") and not (b.get("overbook_label") and b.get("overbook_reason")):
-        out.append("booking: a type that lets members book over another booking says how the form asks "
-                   "(overbook_label, overbook_reason)")
-    for k in ("overbook_priority",):
-        if b.get(k) and "priority" not in rt.base_map:
-            out.append(f"booking.{k}: the type keeps no priority (base field priority)")
-    if b.get("overbook") and "overbooked" not in rt.base_map:
-        out.append("booking.overbook: the type keeps no reason for booking over another (base field overbooked)")
-    if b.get("request_inputs") and not b.get("request"):
-        out.append("booking.request_inputs: name the workflow (request) they are inputs of")
-    pf = rt.field(((rt.base_map.get("priority") or {}).get("fields") or [""])[0])
-    if pf and pf.get("choices"):
-        for v in [*(b.get("marked") or []), *([b["overbook_priority"]] if b.get("overbook_priority") else [])]:
-            if v not in pf["choices"]:
-                out.append(f"booking: {v!r} is not one of {pf['name']}'s choices ({', '.join(pf['choices'])})")
-    if not out:
-        rt.booking = {"marked": list(b.get("marked") or []), "overbook": list(b.get("overbook") or []),
-                      "overbook_label": str(b.get("overbook_label") or ""),
-                      "overbook_reason": str(b.get("overbook_reason") or ""),
-                      "overbook_priority": str(b.get("overbook_priority") or ""),
-                      "request": str(b.get("request") or ""), "request_inputs": list(b.get("request_inputs") or [])}
-    return out
-
-
-LASTS = re.compile(r"(\d{1,4})([dwmy])")
-
 
 def _check_contact(rt: RecordType, c) -> list[str]:
     """``contact``: the field a message to one of its records goes to, for every channel (a field's name) or one per
@@ -3952,7 +3898,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
 FIXED_KEYS = ("base", "lifecycle", "number", "package",
-              "part_of", "hidden", "parent", "booking", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
+              "part_of", "hidden", "parent", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
               "version", "members", "access", "dropped_notes")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")
 ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the parent's, then its own

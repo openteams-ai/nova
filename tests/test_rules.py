@@ -5795,57 +5795,6 @@ def _pat(hub, given="Ellen", family="MacLeod"):
     return f"Customer/{hub.records.create('Customer', {'name': [{'given': [given], 'family': family}]})['id']}"
 
 
-def test_a_technician_may_squeeze_in_an_urgent_visit_saying_why(hub):
-    """Booking over another booking is refused, unless the member holds a role the type's [booking] overbook names
-    and says why: then both visits are kept, the new one is marked urgent, and the track says who, over what, why.
-    The front desk may not; nobody may without a reason. The visit booked first is still checked in as usual."""
-    jo, amara, noor = M(hub, "jo"), M(hub, "amara"), M(hub, "noor")
-    pat, other = _pat(hub), _pat(hub, "Omar", "Haddad")
-    first = hub.create_record(jo, "Visit", _visit(pat, "liam", "2027-03-02T09:00", "2027-03-02T09:15"))
-    with pytest.raises(Invalid, match="Squeeze in as urgent"):  # told how, not just no
-        hub.create_record(amara, "Visit", _visit(other, "liam", "2027-03-02T09:00"))
-    with pytest.raises(Denied, match="may not book over"):
-        hub.create_record(jo, "Visit", _visit(other, "liam", "2027-03-02T09:00"), overbook="urgent: smoke or fire")
-    with pytest.raises(Invalid, match="clashes"):
-        hub.create_record(amara, "Visit", _visit(other, "liam", "2027-03-02T09:00"), overbook="  ")
-    over = hub.create_record(noor, "Visit", _visit(other, "liam", "2027-03-02T09:00"),
-                             overbook="urgent: smoke or fire since this morning")
-    assert over["priority"] == {"coding": [{"code": "urgent"}], "text": "urgent: smoke or fire since this morning"}
-    (ev,) = hub.db.events.find({"action": "booking.overbooked", "subject": f"Visit/{over['id']}"})
-    assert ev["actor"] == "noor"
-    assert ev["data"]["over"] == [f"Visit/{first['id']}"] and ev["data"]["with"] == ["liam"]
-    assert "smoke or fire" in ev["data"]["reason"]
-    from nova.visibility import Viewer
-    assert "smoke or fire" not in json.dumps(Viewer(hub, jo).event(ev))  # the reason is service: not the desk's
-    assert "smoke or fire" in json.dumps(Viewer(hub, amara).event(ev))
-    assert "text" not in hub.read_record(jo, f"Visit/{over['id']}")["priority"]  # urgent, yes; why, no
-    from datetime import datetime
-    hub.engine._now = datetime(2027, 3, 2, 9, 0)  # at its time: it may be checked in (from two hours before)
-    for st in ("arrived", "in-progress"):  # nothing about the first visit's time changed: no clash to refuse
-        hub.update_record(jo, f"Visit/{first['id']}", {"status": st})
-    from nova.engine import bookings
-    held = {b["record"]["id"]: b for b in bookings(hub, since="2027-03-02", until="2027-03-03")}
-    assert held[over["id"]]["priority"] == "urgent" and not held[first["id"]]["priority"]
-
-
-def test_a_type_says_who_may_overbook_never_the_core(hub):
-    """The roles and words come from the type's [booking]; a type naming none lets nobody book over another, and a
-    [booking] on a type that is no booking, or naming a priority it does not keep, is refused."""
-    from nova import schema
-    rt = hub.record_type("Visit")
-    assert rt.booking["overbook"] == ["workshop-technician", "workshop-assistant"] and rt.booking["overbook_label"] == "Squeeze in as urgent"
-    assert hub.may_overbook(M(hub, "amara"), rt) and not hub.may_overbook(M(hub, "jo"), rt)
-    import dataclasses
-    assert not hub.may_overbook(M(hub, "amara"), dataclasses.replace(rt, booking={}))
-    bad = edited(hub.record_type("Visit").source, lambda d: next(
-        t for t in tables(d) if t.get("overbook_priority") == "urgent").update(overbook_priority="today"))
-    with pytest.raises(schema.DefinitionError, match="today"):
-        hub._def_parse("type", bad)
-    customer = edited(hub.record_type("Customer").source, lambda d: d.update(booking={"marked": ["x"]}))
-    with pytest.raises(schema.DefinitionError, match="only a type that extends Booking"):
-        hub._def_parse("type", customer)
-
-
 def test_a_visit_that_is_over_or_cancelled_is_not_moved(hub):
     """The hub refuses moving a finished or cancelled visit (not only the page): it no longer holds its time."""
     jo = M(hub, "jo")

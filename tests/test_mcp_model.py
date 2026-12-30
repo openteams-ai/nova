@@ -9,7 +9,6 @@ import tempfile
 import threading
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -571,9 +570,6 @@ def test_a_model_signs_nothing_sends_nothing_back_to_agents_and_breaks_no_glass(
         with pytest.raises(Denied):
             hub.restrictions.break_glass(me, "Holder/" + ids["holder"], "urgent")
         assert "only a person" in hub.engine.ask_again_refusal(me, item_of(hub, ids["hearing"]))[1]
-        booking = SimpleNamespace(booking={"overbook": ["shipwright"]})
-        assert not hub.may_overbook(me, booking)
-    assert hub.may_overbook(M(hub, "una"), booking)
 
 
 def test_a_move_into_force_is_not_listed_and_is_refused(harbour):

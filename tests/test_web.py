@@ -1933,10 +1933,10 @@ def test_booking_a_slot_makes_a_visit_in_its_first_state(hub, server):
     assert "Noisy fan" not in page  # the front desk sees the booking, not why
     assert "Noisy fan" in call(server, "GET", f"/schedule?date={DAY}", token(hub, "amara"))[1]
     assert f'with=amara&amp;at={DAY}T09%3A00' not in page  # the slot is taken
-    # the front desk books through the appointment request (its red-flag screen), saying what the visit is for
-    status, page = call(server, "POST", "/schedule/new", token(hub, "jo"),
-                        form={"with": "amara", "at": f"{DAY}T10:00", "subject": _ellen(hub), "req_kind": "forms",
-                              "req_reason": "a form for my employer"})
+    # the appointment request from the start form, with a slot, books it and says so
+    status, page = call(server, "POST", "/start", token(hub, "jo"),
+                        form={"_workflow": "workshop-appointment-request", "_record": _ellen(hub), "kind": "forms",
+                              "slot": f"{DAY}T10:00|amara", "reason": "a form for my employer"})
     assert status == 200 and "data-modal-stay" in page
     (desk,) = [v for v in hub.records.search("Visit", limit=None) if v.get("plannedStartDate") == f"{DAY}T10:00"]
     assert desk["serviceType"][0]["concept"]["text"] == "forms"
@@ -1944,7 +1944,7 @@ def test_booking_a_slot_makes_a_visit_in_its_first_state(hub, server):
     booked = page.split('<div class="flash success" role="status">', 1)[1].split("</div>", 1)[0]
     assert "Booked for Monday January 7 at 10:00" in booked and "Amara Okafor" in booked
     assert "Ellen MacLeod" in booked and f'href="{addr(hub, "Visit/" + desk["id"])}"' in booked
-    assert "Tell the caller now" not in page and "Not booked yet" not in page
+    assert "Tell the caller now" not in page
     status, page = _book(server, hub, who="jo", at=f"{DAY}T10:30")  # a reason sent past the form is refused
     assert status == 422 and "workshop-service" in page
     assert call(server, "GET", f"/schedule/new?with=amara&at={DAY}T09:00", token(hub, "sam"))[0] == 403
@@ -1960,48 +1960,6 @@ def test_a_double_booking_is_refused_in_the_dialog(hub, server):
     assert "Kept reason" in page and "Ellen" not in alert  # what was typed is kept; whom the other is for is not said
     assert f'value="Customer/{other["id"]}" selected' in page
     assert _book(server, hub, member="liam", subject=f"Customer/{other['id']}")[0] == 303  # someone else is free
-
-
-def test_a_technician_squeezes_in_an_urgent_visit_and_the_calendar_shows_both(hub, server):
-    assert _book(server, hub)[0] == 303
-    (other,) = hub.records.search("Customer", text="Omar Haddad")
-    form = call(server, "GET", f"/schedule/new?with=amara&at={DAY}T09:00", token(hub, "amara"))[1]
-    assert 'name="overbook"' in form and "Squeeze in as urgent" in form and "Why it cannot wait" in form
-    assert 'name="overbook"' not in call(server, "GET", f"/schedule/new?with=amara&at={DAY}T09:00",
-                                         token(hub, "jo"))[1]
-    status, page = _book(server, hub, subject=f"Customer/{other['id']}", reason="Chest tightness")
-    assert status == 422 and "Squeeze in as urgent" in page
-    status, _ = call(server, "POST", "/schedule/new", token(hub, "amara"), form={
-        "with": "amara", "at": f"{DAY}T09:00", "subject": f"Customer/{other['id']}", "reason": "Chest tightness",
-        "overbook": "1", "overbook_reason": "tightness since this morning"})
-    assert status == 303
-    for who in ("jo", "amara"):
-        page = call(server, "GET", f"/schedule?date={DAY}", token(hub, who))[1]
-        assert page.count("--lanes:2") == 2 and 'class="loz cal-pri high">Urgent' in page
-        assert ("tightness since this morning" in page) == (who == "amara")  # why is service
-    assert "Squeeze in as urgent</a>" in page and "Squeeze in as urgent</a>" not in call(
-        server, "GET", f"/schedule?date={DAY}", token(hub, "jo"))[1]
-
-
-def test_the_front_desk_red_flag_goes_to_a_assistant_not_the_calendar(hub, server):
-    status, page = call(server, "POST", "/schedule/new", token(hub, "jo"), form={
-        "with": "amara", "at": f"{DAY}T11:00", "subject": _ellen(hub), "req_kind": "new-concern",
-        "req_reason": "smoke or fire and short of breath", "req_urgency": "routine"})
-    assert status == 200 and "Not booked yet" in page and "Assistant" in page and 'tab=work#work-item-' in page and ">Open the visit<" in page
-    assert 'href="/runs/' not in page  # the request is worked on its record's page
-    # the desk is still on the phone: the screen's advice is in front of them, first, not only sent to the portal
-    tell = page.index("Tell the caller now:")
-    assert tell < page.index("<b>Not booked yet.</b>") and "call the emergency number" in page[tell:tell + 300] and 'role="alert"' in page
-    assert not [v for v in hub.records.search("Visit", limit=None)
-                if v.get("plannedStartDate") == f"{DAY}T11:00"]
-    # one script, to the caller, in one voice; what is for the desk is apart from it; what went to the customer apart
-    script = page[tell:].split("&ldquo;", 1)[1].split("&rdquo;", 1)[0]
-    assert "call the emergency number" in script and "call you back" in script
-    assert "They" not in script and "they" not in script and "Stay on the line" not in script
-    assert "We have your message" not in script and "within one working day" not in script
-    assert "For you, not to read out" in page and "Stay on the line" in page
-    sent = page.index("Sent to the customer")
-    assert sent > tell and "We have your request" in page[sent:]
 
 
 def test_a_routine_request_from_the_start_form_shows_what_went_to_the_customer_apart(hub, server):

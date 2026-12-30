@@ -207,14 +207,13 @@ def work(hub):
                 (1, "14:00", "liam", priya, "Travel spares", "calibration"),
                 (2, "10:00", "amara", ellen, "Parts review", "parts-reorder")):
             _book(hub, jo, customer, who, at(days[min(d, len(days) - 1)], hm), reason, kind=kind)
-        # Amara squeezes Priya in over Ellen's visit: she called with a worsening rattle and overheating
+        # Amara books Priya in herself, between other visits: a rattle and overheating
         hub.create_record(amara, "Visit", {
             "status": "planned", "class": AMBULATORY, "subject": {"reference": f"Customer/{priya['id']}"},
-            "plannedStartDate": at(days[0], "09:00").isoformat(timespec="minutes"),
-            "plannedEndDate": at(days[0], "09:15").isoformat(timespec="minutes"),
+            "plannedStartDate": at(days[0], "09:45").isoformat(timespec="minutes"),
+            "plannedEndDate": at(days[0], "10:00").isoformat(timespec="minutes"),
             "participant": [{"individual": {"reference": "Practitioner/amara"}}],
-            "serviceType": [{"concept": {"text": "new-concern"}}], "reasonCode": [{"text": "Rattle and overheating"}]},
-            overbook="worse since the fan visit, overheating overnight: seen before the weekend")
+            "serviceType": [{"concept": {"text": "new-concern"}}], "reasonCode": [{"text": "Rattle and overheating"}]})
         off = _book(hub, jo, omar, "amara", at(days[0], "11:30"), "Annual service", kind="check-up")
         hub.update_record(jo, f"Visit/{off['id']}", {"status": "cancelled", "extension": [
             {"url": CANCEL_REASON, "valueString": "the customer called to cancel"}]})
