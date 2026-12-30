@@ -34,8 +34,14 @@ among ``extensions`` it frames in the page, default all of them: the others only
 ``"commit"(hub, member, ref)`` (asked before a record moves: save what an open copy holds) and ``"edited_by"`` (the
 words a version it makes opens its comment with, or a function giving them).
 
-``EDITING``  ``{"<module>.<name>": spec}``, who edits office files here. One part of an organization registers one entry, with
-all of these; without one, nothing in Nova edits a file, and each place below says so or is not shown:
+``EDITING``  ``{"<module>.<name>": spec}``, who edits office files here: what a part that is an editor declares. Each part
+registers one entry at most, with all of these; without one, nothing in Nova edits a file, and each place below says so or is
+not shown. Which endings it opens, and the piece of page that shows a file, are the same part's ``VIEWERS``. Two parts that
+edit may open the same ending: the organization's ``file_editor`` setting says which of them does, and until it is set the
+one installed first (:func:`editors`). Three functions may be left out: ``"save"(hub, ref)`` (before something else writes a
+record's file, or every file with no ``ref``: what people have typed in an open copy is made a version), ``"let_go"(hub, member)`` (the editor is taken out,
+or takes another's place: every open copy is saved and its session ended) and ``"found"(hub) -> (bool, words)`` (whether its
+server answers, for its page).
 
 * ``"host"(hub) -> object or None``: what the rest of the entry works on, kept as ``hub.editor`` in the processes that serve
   pages or run agents (:func:`open_editor`); None where it is not set up, and ``"without"`` (words; it may be left
@@ -67,7 +73,7 @@ the files agents are given only in part, whatever they search or read them with 
 arguments and the answer).
 
 The core has no entry of its own in any of them: where no part gives one, its addresses are not there, a file is a box to
-download, nothing edits a file, and an agent reads all of a file it may read. The office editor is document control's (``modules/dms/lib/editor.py``)."""
+download, nothing edits a file, and an agent reads all of a file it may read. An office editor is a connector's."""
 
 from __future__ import annotations
 
@@ -103,31 +109,106 @@ def viewers(pack) -> dict:
     return dict(getattr(pack, "viewers", None) or {})
 
 
+def part_of(key: str) -> str:
+    """The id of the part an entry of one of these tables is (``<part>.<name>``)."""
+    return key.partition(".")[0]
+
+
+def _rank(pack):
+    """Sorts entries by their parts: the one the organization chose first, then as they were installed, else as merged."""
+    prefs = getattr(pack, "editor_prefs", None)
+    chosen, order = prefs() if prefs else ("", [])
+    at = {p: i for i, p in enumerate(order)}
+    return lambda key: (part_of(key) != chosen, at.get(part_of(key), len(at)))
+
+
+def editors(pack) -> list[tuple[str, dict]]:
+    """``(id, entry)`` of every ``EDITING`` entry, the one in use first."""
+    rank = _rank(pack)
+    return sorted(dict(getattr(pack, "editing", None) or {}).items(), key=lambda kv: rank(kv[0]))
+
+
 def editing(pack) -> dict:
-    """The one entry that edits office files here, a module's: ``NO_EDITING`` (empty) where there is none."""
-    return next(iter(dict(getattr(pack, "editing", None) or {}).values()), NO_EDITING)
+    """The entry that edits office files here (:func:`editors`): ``NO_EDITING`` (empty) where there is none."""
+    got = editors(pack)
+    return got[0][1] if got else NO_EDITING
+
+
+def editing_for(pack, name: str, content_type: str = "") -> dict:
+    """The entry of the part that shows a file of this name (:func:`viewer_for`), else :func:`editing`."""
+    found = _viewer_entry(pack, name, content_type)
+    if found is not None:
+        for key, spec in editors(pack):
+            if part_of(key) == part_of(found[0]):
+                return spec
+    return editing(pack)
 
 
 def open_editor(hub) -> None:
     """``hub.editor``, for a process that serves pages or runs agents: what edits office files here, None where nothing does or
     it is not set up. A ``host`` that fails costs the editor alone (logged); one that ends Nova (``SystemExit``: settings that
     cannot be right) does so at the start."""
-    hub.editor_of, hub.editor = editing(hub.pack), None
+    _prefer(hub)
+    hub.editor_of, hub.editor, hub.other_editors = editing(hub.pack), None, {}
+    hub.editor_settings = _settings_of(hub.pack, hub.editor_of)
     try:
         hub.editor = hub.editor_of["host"](hub) if hub.editor_of else None
     except Exception:  # noqa: BLE001 - a module's code
         log.exception("what edits office files here could not be opened")
 
 
+def _prefer(hub) -> None:
+    """The organization as it runs is told which editor it chose and in which order its parts were installed, read when asked."""
+    hub.pack.editor_prefs = lambda: (str(hub.organization.get("file_editor") or ""), hub.installed_modules())
+
+
 def editor_follows(hub) -> None:
     """The modules of a hub that has opened its editor may have changed: another is opened when what edits office files came,
     went or was upgraded. Nothing it does ends a Nova that runs."""
-    if hub.editor_of is None or hub.editor_of is editing(hub.pack):
+    if hub.editor_of is None:
+        return
+    _prefer(hub)   # (an organization opened anew has not been told yet)
+    if hub.editor_of is editing(hub.pack) and hub.editor_settings == _settings_of(hub.pack, hub.editor_of):
         return
     try:
         open_editor(hub)
     except SystemExit as exc:
         log.error("what edits office files here could not be opened: %s", exc)
+
+
+def _settings_of(pack, entry: dict):
+    """What the browser gave the part of ``entry`` (a connector's settings): an editor opened before they changed is not it."""
+    for key, spec in editors(pack):
+        if spec is entry:
+            return dict((getattr(pack, "connector_settings", None) or {}).get(part_of(key)) or {})
+    return None
+
+
+def host_of(hub, key: str):
+    """What the entry ``key`` of ``EDITING`` works on: ``hub.editor`` for the one in use, and for another (one that opens
+    endings of its own, or a page of its own somebody has open) one opened when first asked for."""
+    spec = (getattr(hub.pack, "editing", None) or {}).get(key)
+    if spec is None:
+        return None
+    if hub.editor_of is None or hub.editor_of is spec:
+        return hub.editor
+    if key not in hub.other_editors:
+        hub.other_editors[key] = ask(spec, "host", None, hub)
+    return hub.other_editors[key]
+
+
+def save_open(hub, ref: str | None = None) -> None:
+    """Before something else writes a record's file (``ref``; None: before an editor is changed, every file): each editor saves what an open
+    copy holds. Never fails."""
+    for _, spec in editors(hub.pack):
+        ask(spec, "save", None, hub, ref)
+
+
+def let_go(hub, member: dict, part: str) -> None:
+    """The editor of ``part`` goes: what it has open is saved and its sessions ended. A failure stops the change that asked."""
+    for key, spec in editors(hub.pack):
+        if part_of(key) == part and spec.get("let_go"):
+            spec["let_go"](hub, member)
 
 
 def not_edited(pack) -> str:
@@ -194,13 +275,22 @@ def record_routes(pack, path: str):
                 yield method, spec, (m.group(1), m.group(2), m.group(4) or "")
 
 
-def viewer_for(pack, name: str, content_type: str = "") -> tuple[dict, str] | None:
-    """``(viewer, extension)`` for the viewer that shows a file of this name and content type, else None."""
-    for spec in viewers(pack).values():
+def _viewer_entry(pack, name: str, content_type: str) -> tuple[str, dict, str] | None:
+    found = []
+    for key, spec in viewers(pack).items():
         ext = ask(spec, "extension", "", name, content_type, kind=str) if spec.get("extension") else _suffix(name)
         if ext and ext in spec["extensions"]:
-            return spec, ext
-    return None
+            found.append((key, spec, ext))
+    if len(found) > 1:
+        rank = _rank(pack)
+        found.sort(key=lambda f: rank(f[0]))
+    return found[0] if found else None
+
+
+def viewer_for(pack, name: str, content_type: str = "") -> tuple[dict, str] | None:
+    """``(viewer, extension)`` for the viewer that shows a file of this name and content type, else None."""
+    found = _viewer_entry(pack, name, content_type)
+    return (found[1], found[2]) if found else None
 
 
 def ask(viewer: dict, name: str, default, *args, kind=None):
@@ -344,6 +434,9 @@ _EDITING_FNS = {"host": "fn(hub) giving what edits files here, or None", "refusa
                 "new_html": "fn(app, type, record, fields) giving html"}
 
 
+_EDITING_MAY = {"save": "fn(hub, ref)", "let_go": "fn(hub, member)", "found": "fn(hub) giving (found, words)"}
+
+
 def read_editing(table, module: str | None, where: str) -> dict:
     """``EDITING`` of a pack.py, checked in words: one entry at most, with every function."""
     if not isinstance(table, dict) or len(table) > 1:
@@ -362,10 +455,12 @@ def read_editing(table, module: str | None, where: str) -> dict:
                              f"label, the same in a sentence)")
         if not isinstance(spec.get("without", ""), str):
             raise ValueError(f"{where}: EDITING {key}: without is words")
+        for name, what in _EDITING_MAY.items():
+            _need_fn(spec, name, what, where, key, "EDITING", required=False)
         events = spec.get("events", {})
         if not isinstance(events, dict) or not all(isinstance(x, str) and isinstance(w, str) and w.strip() for x, w in events.items()):
             raise ValueError(f"{where}: EDITING {key}: events is a table of an event = what somebody did, in words")
-        out[key] = {k: v for k, v in spec.items() if k in {*_EDITING_FNS, "blanks", "without", "events"}}
+        out[key] = {k: v for k, v in spec.items() if k in {*_EDITING_FNS, *_EDITING_MAY, "blanks", "without", "events"}}
     return out
 
 
@@ -405,7 +500,7 @@ def read_env(table, where: str) -> dict:
 # --------------------------------------------------------------------------------------------------- clashes
 def check_clash(pack, part, who: str) -> None:
     """What one part (a module or connector) claims is not already claimed by another part: a prefix or a
-    record segment, a file extension, editing office files. The same id twice is the code-table check's."""
+    record segment, or a file extension two of which are not both editors. The same id twice is the code-table check's."""
     mine = getattr(part, "routes", None) or {}
     subjects = {sd["path"] for sd in getattr(pack, "subjects", None) or []}
     for key, spec in mine.items():
@@ -426,15 +521,12 @@ def check_clash(pack, part, who: str) -> None:
                             raise ValueError(f"{who}: ROUTES {key}: {a} clashes with {b}, which {other_key} serves")
     own = getattr(part, "viewers", None) or {}
     taken = {x: k for k, s in viewers(pack).items() if k not in own for x in s["extensions"]}
+    edit_here = {part_of(k) for k in getattr(pack, "editing", None) or {}}
+    edits = getattr(part, "editing", None)
     for key, spec in own.items():
         for x in spec["extensions"]:
-            if x in taken:
+            if x in taken and not (edits and part_of(taken[x]) in edit_here):
                 raise ValueError(f"{who}: VIEWERS {key}: .{x} is already shown by {taken[x]}")
-    edits = getattr(part, "editing", None) or {}
-    for other_key in getattr(pack, "editing", None) or {}:
-        if edits and other_key not in edits:
-            raise ValueError(f"{who}: EDITING {next(iter(edits))}: office files are already edited by {other_key}, and one "
-                             f"part of an organization edits them")
 
 
 def _part_slugs(part) -> set[str]:

@@ -236,7 +236,16 @@ class SetupLists:
         beside = self.beside_modules(req["me"], error)
         return self.layout(req, "Modules", beside.above + beside.below, crumbs=[("/settings", "Settings"), (None, "Modules")])
 
-    def beside_modules(self, me: dict, error=None) -> Beside:
+    @staticmethod
+    def _not_installed(noun: str, ids: list[str], row, what: str) -> str:
+        """The table of what comes with this Nova and nobody has put in."""
+        rest = "".join(row(mid) for mid in ids)
+        return ('<section class="section" id="available" aria-labelledby="available-h"><h2 id="available-h">Not installed yet</h2><p class="muted">This Nova comes with '
+                f'them. {what}</p><div class="tablewrap"><table>'
+                f'<thead><tr><th scope="col">{noun}</th><th scope="col">What it adds</th><th scope="col">Version</th><th scope="col">Builds on</th>'
+                f'<th scope="col">How it stands</th></tr></thead><tbody>{rest}</tbody></table></div></section>') if rest else ""
+
+    def beside_modules(self, me: dict, error=None, noun: str = "module") -> Beside:
         """What the list of the modules has beside their records: over it, what a policy owner has to know or decide; in it, what each builds on
         and how it stands; under it, those that nobody has put in yet, and the way to add one."""
         hub, may = self.hub, me["kind"] == "person" and self.hub.is_policy_owner(me)
@@ -290,11 +299,11 @@ class SetupLists:
             named = f'<a href="/modules/{e(mid)}">{e(name)}</a>' if may else f"<b>{e(name)}</b>"   # (its page is a policy owner's until it has a record)
             return (f'<tr><td>{named}</td><td>{e(about)}</td><td>{"" if isinstance(m, Exception) else e(str(m.version))}</td>'
                     f'<td>{needs(mid)}</td><td>{stands(mid)}</td></tr>')
-        rest = "".join(row(mid) for mid in hub.modules_here() if mid not in kept)
-        offered = ('<section class="section" id="available" aria-labelledby="available-h"><h2 id="available-h">Not installed yet</h2><p class="muted">This Nova comes with '
-                   'them. A module adds groups, record types, workflows and views, and may add fields to a type that another module has.</p><div class="tablewrap"><table>'
-                   '<thead><tr><th scope="col">Module</th><th scope="col">What it adds</th><th scope="col">Version</th><th scope="col">Builds on</th>'
-                   f'<th scope="col">How it stands</th></tr></thead><tbody>{rest}</tbody></table></div></section>') if rest else ""
+        offered = self._not_installed(noun.title(), [m for m in hub.modules_here() if m not in kept and hub.part_kind(m) == noun], row,
+                                      "A module adds groups, record types, workflows and views, and may add fields to a type that another module has."
+                                      if noun == "module" else "A connector may talk to the outside: its page says what it reaches before it is installed.")
+        if noun == "connector":
+            return Beside("", offered)
         above = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
         if may:   # what an upgrade left out is said here too, where it ends
             above += (self._upgrade_failed_html() + self._what_waits_html(me) + self._pack_says_html()
@@ -323,7 +332,7 @@ class SetupLists:
         """What the list of the connectors has beside their records: a refusal over it and, for a policy owner, the way to add one."""
         may = me["kind"] == "person" and self.hub.is_policy_owner(me)
         above = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
-        return Beside(above, self.ADD_CONNECTOR if may else "")
+        return Beside(above, self.beside_modules(me, noun="connector").below + (self.ADD_CONNECTOR if may else ""))
 
     def _pack_says_html(self) -> str:
         """What is wrong with the organization's own files, or lacks a name or a list of who may do what, for its policy owners."""

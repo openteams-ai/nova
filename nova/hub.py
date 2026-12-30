@@ -1108,6 +1108,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             *self.MODULE_EVENTS, "module.added", "module.files_kept"]}}, sort=[("seq", DESC)])
         if last is None and mid in (self.db.get_setting("connectors") or []):
             return "connector"
+        if last is None and mid in connectors.shipped():
+            return "connector"
         return ((last or {}).get("data") or {}).get("kind") or "module"
 
     def _module_id_taken(self, mid: str) -> str | None:
@@ -1165,8 +1167,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why := self._module_id_taken(mid):
             raise Invalid(why)
         here = mid in self.installed_modules()
-        if m.kind == "connector" and self._module_on_disk(mid) is not None:
-            raise Invalid(f"{mid} is the id of a module Nova comes with, and a connector cannot be put in under that id")
+        if (where := self._module_on_disk(mid)) is not None and packmod.unit_kind(where) != m.kind:
+            raise Invalid(f"{mid} is the id of a {packmod.unit_kind(where)} Nova comes with, and a {m.kind} cannot be put in "
+                          f"under that id")
         if (here or self.waiting_package(mid)) and self.part_kind(mid) != m.kind:
             raise Invalid(f"{mid} is a {self.part_kind(mid)} here, and the package holds a {m.kind}: it cannot take its place")
         if here and self._module_copy(mid)[0] is None:
@@ -1281,7 +1284,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         package waits for."""
         disk = {d.name for d in packmod.MODULES_DIR.iterdir() if definitions.has_unit_file(d, "module")} \
             if packmod.MODULES_DIR.is_dir() else set()
-        return sorted(disk | set(packmod.base_requires()) | set(self.installed_modules()) | set(self.packages_waiting()))
+        return sorted(disk | set(connectors.shipped()) | set(packmod.base_requires()) | set(self.installed_modules()) | set(self.packages_waiting()))
 
     def module_as_in_force(self, mid: str) -> packmod.Pack | None:
         """An installed module as it is in force, read in full (nothing the organization leaves out is left out) and not run:
@@ -2483,6 +2486,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         if settings is not None and settings == self._settings_seen:
             return False
+        if len(hooks.editors(self.pack)) > 1:   # (another may have been chosen in another process)
+            hooks.editor_follows(self)
         if self._modules_mark() == self._modules_seen:
             self._settings_seen = settings
             return False
@@ -3234,6 +3239,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(str(exc)) from None
         return out
 
+    def brought_with(self, m: packmod.Pack) -> tuple[OfferedModule, packmod.Pack] | None:
+        """The connector an upgrade to ``m`` installs with it, so that nobody loses editing, as ``(what is offered of it, it)``,
+        read and not run: ``m`` needs an editor (``editor_for``) and the version in force said no such thing (it edited by
+        itself), nothing else installed edits, and a connector that comes with Nova edits those files and names a variable of
+        the server, set here, as the sign that its service is in use (``editor.in_use_env``). None otherwise."""
+        need = set(m.organization.get("editor_for") or [])
+        old = next((x for x in self.pack.modules if x.id == m.id), None)
+        if m.kind != "module" or not need or old is None or old.organization.get("editor_for"):
+            return None
+        if any(hooks.part_of(key) != m.id for key, _ in hooks.editors(self.pack)):
+            return None
+        for cid in connectors.shipped():
+            if cid in self.installed_modules() or self._module_id_taken(cid):
+                continue
+            try:
+                offered, c = self._module_target(cid)
+            except (FileNotFoundError, ValueError):
+                continue
+            editor = c.organization.get("editor") or {}
+            if need & set(editor.get("extensions") or []) and os.environ.get(editor.get("in_use_env") or "", "").strip():
+                return offered, c
+        return None
+
     def approve_module_code(self, actor: dict, name: str, seen: str = "") -> dict:
         """A policy owner signs that they reviewed the version of a module there is to put in force (``offered_module``; else the
         one in force): its code (pack.py runs in the hub, with the hub's powers) and its definitions, by one hash over every
@@ -3250,7 +3278,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         self._check_seen(m, seen)
         self._check_shipped(m, self.module_plan(name, m)["records_refused"])
+        brought = self.brought_with(m)
         with self.db:
+            if brought:   # one review covers what one approval puts into force
+                c = brought[1]
+                also = {"module": c.id, "version": c.version, "digest": c.digest, "pack_py_sha256": c.module_sha256}
+                self.track.append(actor, "module.code_approved", f"module:{c.id}", data={**also, "with": m.id},
+                                  signed={**also, "meaning": f"I have reviewed the {c.organization.get('name', c.id)} "
+                                                             f"connector, version {c.version}, installed with the {m.id} "
+                                                             f"module: its code and its definitions"})
             data = {"module": m.id, "version": m.version, "digest": m.digest, "pack_py_sha256": m.module_sha256}
             seq = self.track.append(actor, "module.code_approved", f"module:{m.id}", data=data,
                                     signed={**data, "meaning": f"I have reviewed the {m.organization.get('name', m.id)} "
@@ -4171,6 +4207,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._settings_ready(new)
         extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
         given = self._types_ready(actor, new, alone)   # record types another module has now (nova/type_handover.py)
+        if brought := self.brought_with(new):   # reviewed and checked as when it is installed by itself, before anything changes
+            with_it, connector = brought
+            self._module_ready(connector)
+            self._settings_ready(connector)
+            its_extra = self._require_code_review(actor, connector, None, alone)
+            connector = self._load_reviewed(connector)
         new = self._load_reviewed(new, self.pack.left_out)
         with self._definitions_change():
             self._check_settings_seen(new, settings_seen)
@@ -4193,6 +4235,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._prune_module(new.id)
             self._modules_in_order(new)
             self.keep_asked(actor, root)
+            if brought:   # in this same change: both are in force or neither
+                self._put_module_in(actor, connector, with_it, its_extra)
+                self._modules_noted(connector.id)
+                hooks.save_open(self)   # what people have open is a version before it goes on under the connector
             handed: dict = {}
             if given:   # first: what is compared, proposed and checked below says the new names
                 before = self._who_may_now(given)
@@ -4415,6 +4461,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         reason = req.get("reason", "")
         kind = self.part_kind(name)
         with self._definitions_change():
+            hooks.let_go(self, actor, name)   # first, while its code still runs: what is open in it is saved
             self.db.del_setting(f"module_removal:{name}")
             self.db.del_setting(f"connector_settings_request:{name}")
             self._settle_approval(f"connector-settings:{name}")
@@ -4671,7 +4718,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # what a policy owner may change on the organization settings page; who the organization is (its id, kind, jurisdiction,
     # privacy law, where its data stays) comes from its pack, and changes only by a reviewed pack upgrade
     ORGANIZATION_EDITABLE = ("name", "code", "timezone", "phone", "email", "address", "website", "escalation_role",
-                         "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join")
+                         "shortcuts", "office_format", "blank_kinds", "file_editor", "search_seconds", "ask_to_join")
     # the kinds of office file Nova makes (a new document, an export): Word and Excel, or OpenDocument (U3, the default is Word)
     OFFICE_FORMATS = {"word": "Word and Excel (.docx, .xlsx)", "opendocument": "OpenDocument (.odt, .ods)"}
 
@@ -4764,6 +4811,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid("email: that is not an email address")
             if k == "website" and v and not re.fullmatch(r"https://\S+", v):
                 raise Invalid("website: give the full address, starting https://")
+            if k == "file_editor" and v and v not in {hooks.part_of(key) for key, _ in hooks.editors(self.pack)}:
+                raise Invalid(f"file_editor: nothing here called {v!r} edits office files")
             if k == "office_format" and v not in self.OFFICE_FORMATS:
                 raise Invalid(f"office_format: one of {', '.join(self.OFFICE_FORMATS)}")
             if k == "blank_kinds":
@@ -4808,6 +4857,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.engine._zone = None  # its time zone may have changed: read it afresh
                 self.track.append(actor, "organization.changed", f"organization:{now.get('id', 'main')}",
                                   data={"changed": {k: {"from": now.get(k), "to": v} for k, v in clean.items()}})
+            if "file_editor" in clean:
+                hooks.editor_follows(self)
         return self.organization
 
     # the organization's logo: a picture in the mark top left. Kept in GridFS under an id of its own (never an
@@ -8214,6 +8265,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ files (attachments), in GridFS
     MAX_FILE = 25 * 1024 * 1024
+    other_editors: dict = {}
+    editor_settings = None
     editor = editor_of = None  # what edits office files here, and the ``EDITING`` entry that built it (``hooks.open_editor``)
 
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")

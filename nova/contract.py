@@ -392,6 +392,13 @@ CORE_CONTRACT = "1.291"  # 1.1: a decimal field (exact text) and a table field (
 #   closes no period. The type as a record has it says which workflow (``RecordType.states_by``); read a record's states from ``Hub.type_for``,
 #   never from the type alone.
 # 1.287: a screen of its own says what it is for and whether it is a page (#766): ``for``, a record type's id (only that type and those under it are given it), and ``shows``, true for a page and false for a form; only a page is picked for ``view``, and only a page places its fields. Both are optional in a text from before. A screen specification's "New screen" makes one that is picked there once approved (``Hub.screen_to_pick``), and a record type's screens have no address of their own. An entry of a screen's ``fields`` may be ``{"field": "client", "width": 6}``, 1 to 12 columns, beside a plain name; a page may place its fields, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab at a time. A module whose screens say any of these says ``requires_core`` "1.287". What reads a screen's text reads the names through ``schema.entry_names``.
+# 1.288: who edits office files is asked of whatever is installed (#771). Two parts that edit may open the same ending, and the
+#        organization setting ``file_editor`` says which does (until set, the one installed first). ``EDITING`` may say ``save``,
+#        ``let_go`` and ``found`` (``nova/hooks.py``). A connector may declare ``editor`` in ``connector.json``; an address it
+#        asks for may name ``env``, a variable of the server that wins over the browser's. A module may declare ``editor_for``,
+#        the endings it needs an editor for: an upgrade that would take editing away from an organization that has a connector's
+#        server set installs that connector in the same approval. The comments inside an office file are read and written by
+#        the core (``nova/filecomments.py``).
 # 1.291: on a screen that is shown, an entry of a tab's ``fields`` may be a widget (#766): ``{"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}``, or with ``at`` on a placed tab; ``details`` is the one there is (``schema.SCREEN_WIDGETS``). A form that has one is refused. A module whose screens hold one says ``requires_core`` "1.291". ``schema.entry_names`` and ``Screen.fields`` count its fields; a tab that has been read says it in ``widgets`` and ``order`` (``schema.screen_items``, ``schema.tab_names``).
 NAMESPACE = "ca.nova.core"
 

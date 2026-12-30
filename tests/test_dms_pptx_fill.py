@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from dmslib import collabora as cool, pptx_blank
+from dmslib import collabora as cool, pptx_blank, docfill
 from nova import filetext
 from nova import pack as packmod
 
@@ -258,9 +258,9 @@ def test_a_template_type_becomes_the_presentation_it_makes_and_nothing_else_chan
     a, b = zipfile.ZipFile(io.BytesIO(src)), zipfile.ZipFile(io.BytesIO(out))
     assert [n for n in a.namelist() if a.read(n) != b.read(n)] == ["[Content_Types].xml"]
     assert flat.is_template_type(src) and not flat.is_template_type(out)
-    assert cool.TEMPLATE_TYPES["potx"] == "pptx"
-    with pytest.raises(cool.CollaboraError, match=r"\.potx is changed to a \.pptx first"):
-        cool.structure(src, "potx")
+    assert docfill.TEMPLATE_TYPES["potx"] == "pptx"
+    with pytest.raises(docfill.CollaboraError, match=r"\.potx is changed to a \.pptx first"):
+        docfill.structure(src, "potx")
 
 
 # ---------------------------------------------------------------------------------------------------- a real Collabora

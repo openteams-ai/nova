@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dmslib import collabora as cool
+from dmslib import collabora as cool, docfill
 from nova import pack as packmod
 from nova.integrations import convert
 
@@ -450,10 +450,10 @@ def test_the_collabora_module_knows_the_template_types():
     assert cool.extension("Fees.xltx") == "xltx" and cool.extension("a.DOTX") == "dotx"
     assert cool.extension("upload", "application/vnd.openxmlformats-officedocument.spreadsheetml.template") == "xltx"
     assert cool.mime_of("dotx") == "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
-    with pytest.raises(cool.CollaboraError, match="not template files"):
-        cool.structure(b"x", "dotx")
-    with pytest.raises(cool.CollaboraError, match="not template files"):
-        cool.fill(b"x", "xltx", {0: "a"})
+    with pytest.raises(docfill.CollaboraError, match="not template files"):
+        docfill.structure(b"x", "dotx")
+    with pytest.raises(docfill.CollaboraError, match="not template files"):
+        docfill.fill(b"x", "xltx", {0: "a"})
 
 
 # -------------------------------------------------------------------------------------------------- recalculate

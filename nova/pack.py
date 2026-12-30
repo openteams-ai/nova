@@ -866,6 +866,9 @@ def module_folder(mid: str) -> Path | None:
     organization requires, beside the base organization, which it ships with (``NOVA_MODULES`` may name a directory without it)."""
     if definitions.has_unit_file(MODULES_DIR / mid, "module"):
         return MODULES_DIR / mid
+    from .connectors import SHIPPED_DIR
+    if definitions.has_unit_file(SHIPPED_DIR / mid, "connector"):
+        return SHIPPED_DIR / mid
     beside = Path(BASE_DIR).resolve().parent / "modules" / mid
     return beside if definitions.has_unit_file(beside, "module") and mid in base_requires() else None
 

@@ -83,8 +83,10 @@ class InstalledPages:
         adds += [f"<li>a panel on the pages of <b>{e(t)}</b></li>" for t in (panels or {}).values()]
         adds += [f"<li>the record type <b>{e(t)}</b></li>" for t in look.type_sources]
         adds += [f"<li>the view <b>{e(v)}</b></li>" for v in look.view_sources]
+        if editor := look.organization.get("editor"):
+            adds.append(f"<li>editing of {e(', '.join('.' + x for x in editor['extensions']))} files in the browser</li>")
         if adds:
-            out.append(f'<div class="section" id="adds"><h2>Fields and pages it adds</h2><ul>{"".join(adds)}</ul></div>')
+            out.append(f'<div class="section" id="adds"><h2>What it adds</h2><ul>{"".join(adds)}</ul></div>')
         if look.roles:
             out.append('<div class="section" id="groups-brought"><h2>Groups it brings</h2><ul>'
                        + "".join(f"<li>{e(str(r.get('name') or r['id']))}</li>" for r in look.roles) + "</ul></div>")
@@ -102,12 +104,13 @@ class InstalledPages:
         return (f'<div class="settings-signed"><p>{e(look.organization.get("name", mid))} is put into force with these '
                 f'settings:</p><ul>{said}</ul></div>')
 
-    def connector_settings_html(self, me: dict, mid: str, look) -> str:
+    def connector_settings_html(self, me: dict, mid: str, look, asked_with: str = "") -> str:
         """The settings a connector declares: given by a policy owner after its review and changed here later. A secret is
         said as the variable that holds it, and whether it is set; nothing of its value."""
         hub = self.hub
         if not look.asked_settings:
             return ""
+        server = connectors.set_on_server(look)
         installed = mid in hub.installed_modules()
         kept, asked = hub.connector_values(mid), hub.connector_values_asked(mid)
         secrets = "".join(
@@ -115,6 +118,8 @@ class InstalledPages:
             f'{"set" if os.environ.get(s["env"]) else "not set"}. Whoever runs Nova sets it.</li>'
             for s in look.asked_settings if s["secret"])
         out = ['<div class="section" id="settings"><h2>Settings</h2>']
+        secrets += "".join(f'<li><b>{e(s["label"])}</b>: set on the server (<code>{e(s["env"])}</code>): '
+                           f'<code>{e(server[s["name"]])}</code></li>' for s in look.asked_settings if s["name"] in server)
         if asked:
             mine = asked["by"] == me["id"]
             said = "".join(f"<li>{e(self._setting_label(look, k))}: {e(str(v))}</li>" for k, v in asked["values"].items())
@@ -128,15 +133,15 @@ class InstalledPages:
                          '<button class="secondary">Withdraw the ask</button></form></div>')
         if secrets:
             out.append(f"<ul>{secrets}</ul>")
-        fields = [s for s in look.asked_settings if not s["secret"]]
-        if not fields:
+        fields = [s for s in look.asked_settings if not s["secret"] and s["name"] not in server]
+        if not fields or asked_with:   # (with a module's upgrade it takes the server's; others are given once it is in)
             return "".join(out) + "</div>"
         if not installed and not hub.module_code_reviewers(mid, look):
             return "".join(out) + ('<p class="muted">Asked once it has been reviewed: ' + e(", ".join(s["label"] for s in fields)) + ".</p></div>")
         inputs = []
         for s in fields:
             name, value = e(s["name"]), kept.get(s["name"], "")
-            req = " required" if s.get("required") else ""
+            req = " required" if s.get("required") and s["name"] not in server else ""
             if s["type"] == "boolean":
                 control = f'<label class="radio"><input type="checkbox" name="{name}" value="1"{" checked" if value else ""}> {e(s["label"])}</label>'
             else:

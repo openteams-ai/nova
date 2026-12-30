@@ -19,7 +19,7 @@ import json
 import re
 import urllib.parse
 
-from nova import decimals, schema
+from nova import decimals, filecomments, hooks, schema
 from nova.hub import Invalid, NotFound
 from nova.integrations import tapas
 from nova.web import prefix as prefixmod
@@ -297,11 +297,11 @@ EDITOR_CSS = on_tokens(EDITOR_CSS)   # sizes and widths on the page's tokens, li
 
 class OfficePages:
     """The office editor's side of the web server ``app``. One is made for each question asked of it (``editor.py``), so it
-    goes by what edits files here at that moment (``hub.editor``), which may come and go while Nova runs."""
+    goes by what edits files here at that moment (``hooks.host_of``), which may come and go while Nova runs."""
 
     def __init__(self, app):
         self.app, self.hub = app, app.hub
-        self.wopi = self.hub.editor                                 # this module's ``Wopi``, None where Collabora is not set up
+        self.wopi = hooks.host_of(self.hub, lib.editor.NAME)        # this connector's ``Wopi``, None where no server is set
         self.collabora = self.wopi.cool if self.wopi else None
 
     _OFFICE_ROUTES = (("GET", re.compile(rf"{_FIELD}/(?P<blob>[0-9a-f]{{64}})/?"), "page_office"),
@@ -561,7 +561,7 @@ class OfficePages:
         title = hub.short_title(rec)
         said = (f'<span class="muted" data-office-comments-hint>{e(COMMENTS_HINT)}</span>'
                 '<span class="office-note" id="office-refused" role="alert" hidden></span>') if commenting else ""
-        if write and not lib.filecomments.reads(ext):   # (.ppt, .doc, .xls and every other kind it does not read)
+        if write and not filecomments.reads(ext):   # (.ppt, .doc, .xls and every other kind it does not read)
             said += f'<span class="muted" data-office-unread-hint>{e(UNREAD_HINT)}</span>'
         mark = f' data-may="{"edit" if write else "read"}" data-me="{e(me["id"])}"' + (' data-comments="1"' if commenting else "")
         if embed:

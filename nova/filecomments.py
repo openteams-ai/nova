@@ -1,7 +1,7 @@
 """The comments written inside an office file, and whom they mention.
 
 A Word file (``.docx``) keeps its comments in ``word/comments.xml``, a link in one through ``word/_rels/comments.xml.rels``;
-an OpenDocument text (``.odt``) keeps them as ``office:annotation`` in ``content.xml``. Collabora writes a mention as a
+an OpenDocument text (``.odt``) keeps them as ``office:annotation`` in ``content.xml``. The office editor writes a mention as a
 link on the text "@name" whose address is the page of the member in Nova (``/team/<member id>``): that link is what
 says who was mentioned.
 
@@ -9,7 +9,7 @@ The file is untrusted, and is read as ``filetext`` reads one (the same limits, n
 declaring a DTD is not read, no more than :data:`filetext.MAX_XML` bytes of XML are inflated, and an archive of more
 than :data:`MAX_PARTS` parts, or holding more than :data:`MAX_COMMENTS` comments, is read only as far as that.
 
-A spreadsheet's and a presentation's comments are read too (``xlsx``, ``ods``, ``pptx``, ``odp``), but Collabora writes no
+A spreadsheet's and a presentation's comments are read too (``xlsx``, ``ods``, ``pptx``, ``odp``), but the office editor writes no
 link in them, and no reply: a mention there is the plain words ``@<name>`` that the person typed, and :func:`named` reads
 it against the members offered for the record. :data:`READ_KINDS` is the one list of the kinds whose comments Nova reads.
 
@@ -34,11 +34,11 @@ import urllib.parse
 import zipfile
 from xml.sax.saxutils import escape as xml_escape
 
-from nova import filetext
+from . import filetext
 
 LINK_KINDS = ("docx", "odt")  # a mention in a comment is a link to the member's page
 PLAIN_KINDS = ("xlsx", "ods", "pptx", "odp")  # a mention in a comment is the words "@<name>"
-READ_KINDS = LINK_KINDS + PLAIN_KINDS  # the kinds of file whose comments Nova reads (``comments_in``, ``Wopi._tell_mentioned``)
+READ_KINDS = LINK_KINDS + PLAIN_KINDS  # the kinds of file whose comments Nova reads (``comments_in``)
 
 MAX_PARTS = 5000  # parts of one archive: more is not read
 MAX_COMMENTS = 2000  # comments of one file read
@@ -78,11 +78,11 @@ def comments_in(data: bytes, ext: str) -> list[dict]:
     to: the words of the document in its range ('' for a comment at a point, and for a reply), a workbook's cell
     (``sheet \u201cRates\u201d, cell B2``) or a deck's slide (``slide 3``), named as ``filetext`` names them in the file's
     text. ``parent`` is the ``key`` of the comment it replies to ('' for the first of a thread). ``[]`` for any other kind of file, and for a file that is not read. A spreadsheet's
-    and a presentation's comments have no ``links`` and no parent (Collabora writes neither); an Excel note's identity
+    and a presentation's comments have no ``links`` and no parent (the office editor writes neither); an Excel note's identity
     is its author and words (not its cell, which moves; two notes of one author with the same words are one). A Word file's comments come in the order of their references in
     the document (then by date), an OpenDocument text's in document order.
 
-    Collabora renumbers a Word comment's ``w:id`` and ``w14:paraId`` on every save, and writes an OpenDocument
+    The office editor renumbers a Word comment's ``w:id`` and ``w14:paraId`` on every save, and writes an OpenDocument
     annotation's name on only some comments, so neither can name a comment across saves. Two keys do, both hashes:
 
     - ``key``, the identity: the author, the date and the parent's ``key``, no words. It is the reply target and the
@@ -306,7 +306,7 @@ def _odt_space(el) -> str:
 
 
 def _odt_words(p) -> str:
-    """The words of one paragraph of an annotation, the blanks written as elements (``text:s``, as Collabora writes the
+    """The words of one paragraph of an annotation, the blanks written as elements (``text:s``, as the office editor writes the
     one after a mention) among them."""
     T = "{%s}" % _TEXT
     out = []
@@ -474,7 +474,7 @@ def _xlsx(zf: zipfile.ZipFile) -> list[dict]:
 
 
 def _pptx(zf: zipfile.ZipFile) -> list[dict]:
-    """A slide's comments: the author (by name), the time and the words. Collabora writes them in PowerPoint's own form
+    """A slide's comments: the author (by name), the time and the words. the office editor writes them in PowerPoint's own form
     (``ppt/comments/modernComment_*.xml``, authors in ``authors.xml``), whose ids change on every save and are not read;
     before CODE 26.04.7 it wrote the older ``comment*.xml`` (authors in ``commentAuthors.xml``) as well. A slide that has
     both is read from the older one, and a comment has the same key from either, so none is told again after the change."""
@@ -589,7 +589,7 @@ def add_reply(data: bytes, ext: str, parent_key: str, author: str, initials: str
     """The file with one more comment: ``text`` by ``author`` (a reply to the comment whose ``key`` is ``parent_key``), at
     ``date`` (``YYYY-MM-DDTHH:MM:SS``, UTC). Returns ``(the new file, the reply's key)``. No word of the document changes.
 
-    It writes what Collabora writes for a reply (see ``docs/plans/file-comment-threads.md``) so that it shows threaded
+    It writes what the office editor writes for a reply (see ``docs/plans/file-comment-threads.md``) so that it shows threaded
     under its parent, by the given author: a Word file gets the comment, its entry in ``commentsExtended.xml`` (created
     when missing), ``commentsIds.xml`` and ``commentsExtensible.xml`` when the file has them, and a reference after
     the last of its thread's; a text document gets an annotation with ``loext:parent-name`` after its thread's last (the

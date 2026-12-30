@@ -73,6 +73,13 @@ class UpgradesMixin:
         order = TopologicalSorter({mid: sorted(set(m.requires) & modules.keys()) for mid, m in modules.items()}).static_order()
         parts = [{"kind": "module", "id": mid, "what": f"the {mid} {m.kind}", "version": str(m.version), "have": self.module_version(mid),
                   "digest": m.digest, "reviewed_by": self.module_code_reviewers(mid, m)} for mid, m in ((x, modules[x]) for x in order)]
+        also = []   # what an upgrade installs with it (``Hub.brought_with``): reviewed and signed with it
+        for x in parts:
+            if brought := self.brought_with(modules[x["id"]]):
+                c = brought[1]
+                also.append(f"connector {c.id} {c.digest}")
+                x["what"] += f", with the {c.id} connector it installs"
+                x["reviewed_by"] = [r for r in x["reviewed_by"] if r in self.module_code_reviewers(c.id, c)]
         force = self._pack_in_force() or {}
         try:
             p = self.overlay_to_review(in_force=True).pack
@@ -90,7 +97,7 @@ class UpgradesMixin:
             elif c["changed"] and c.get("digest"):
                 parts.append({"kind": "connector", "id": c["id"], "what": f"the {c['id']} connector", "version": str(c["version"]),
                               "have": c.get("in_force_version"), "digest": c["digest"], "reviewed_by": c["reviewed_by"]})
-        seen = hashlib.sha256("\n".join(f"{x['kind']} {x['id']} {x['digest']}" for x in parts).encode()).hexdigest()
+        seen = hashlib.sha256("\n".join([*(f"{x['kind']} {x['id']} {x['digest']}" for x in parts), *also]).encode()).hexdigest()
         here = self.installed_modules()
         first = sorted({r for m in modules.values() for r in m.requires if r not in here})
         asked = {mid: (m, d) for mid, m in modules.items() if (d := self.settings_digest(m))}

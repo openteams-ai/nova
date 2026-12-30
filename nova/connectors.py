@@ -40,10 +40,15 @@ from . import definitions, remarks
 from . import pack as packmod
 from .fields import check_param_spec
 
-CONNECTORS_DIRS: list[Path] = [Path(d) for d in os.environ.get("NOVA_CONNECTORS", "").split(os.pathsep) if d] + \
-    [Path(__file__).resolve().parent.parent / "connectors"]
+SHIPPED_DIR = Path(__file__).resolve().parent.parent / "connectors"   # those that come with Nova, offered in the browser
+CONNECTORS_DIRS: list[Path] = [Path(d) for d in os.environ.get("NOVA_CONNECTORS", "").split(os.pathsep) if d] + [SHIPPED_DIR]
 CONNECTOR_ID = re.compile(r"[a-z][a-z0-9-]*")
 MARKER = "connector"   # the stem of its file: connector.json (connector.toml is read one more release)
+
+
+def shipped() -> list[str]:
+    """The ids of the connectors that come with this Nova."""
+    return sorted(d.name for d in SHIPPED_DIR.iterdir() if definitions.has_unit_file(d, MARKER)) if SHIPPED_DIR.is_dir() else []
 
 
 def find(name_or_path: str) -> Path:
@@ -165,7 +170,10 @@ def check_adds_to(pack: packmod.Pack, c: packmod.Pack, who: str, also: list = ()
 # ``reaches`` in its [connector] table: each a host ("api.example.com", "host:8443"), or {"setting": name}, the address in that
 # setting. ``settings``: each a parameter as an action declares one (name, type, label, help, required, choices), its type
 # string, number, boolean, choice or url; a secret also says ``"secret": true`` and ``env``, the variable of Nova's
-# environment that holds it: nothing of its value is ever kept or shown.
+# environment that holds it: nothing of its value is ever kept or shown. An address (type url) may name ``env`` too: that
+# variable, when the server sets it, is the address, whatever was given in the browser.
+# ``editor``: what a connector that edits files says before its code runs: {"extensions": [...], "in_use_env": name}, the
+# endings it edits and the variable whose being set says this server has its service in use.
 _HOST = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::[0-9]{1,5})?"
 _SETTING_KEYS = {"name", "type", "label", "help", "required", "choices", "secret", "env"}
 _TYPES = ("string", "number", "boolean", "choice", "url")
@@ -192,10 +200,10 @@ def declared(table: dict, cid: str) -> tuple[list, list]:
             raise ValueError(f"{at}: setting {name} twice")
         names.add(name)
         env = s.get("env")
-        if not isinstance(secret, bool) or secret != (env is not None) or \
-                secret and not (isinstance(env, str) and re.fullmatch(prefix + r"[A-Z0-9_]+", env)):
+        if not isinstance(secret, bool) or secret and env is None or env is not None and not (
+                (secret or type_ == "url") and isinstance(env, str) and re.fullmatch(prefix + r"[A-Z0-9_]+", env)):
             raise ValueError(f"{at}: setting {name}: a secret says \"secret\": true and env, the variable of Nova's "
-                             f"environment that holds it, whose name begins {prefix}; no other setting names one")
+                             f"environment that holds it, whose name begins {prefix}; only an address names one besides")
         asked.append({**s, "type": type_, "label": str(s.get("label") or name), "secret": secret})
     reaches = table.get("reaches") or []
     if not isinstance(reaches, list):
@@ -204,11 +212,24 @@ def declared(table: dict, cid: str) -> tuple[list, list]:
         if isinstance(r, str) and re.fullmatch(_HOST, r):
             continue
         if isinstance(r, dict) and set(r) == {"setting"} and any(
-                s["name"] == r["setting"] and s["type"] == "url" and not s["secret"] and s.get("required") for s in asked):
+                s["name"] == r["setting"] and s["type"] == "url" and not s["secret"] and (s.get("required") or s.get("env"))
+                for s in asked):
             continue
         raise ValueError(f"{at}: reaches: {r!r} is not a host (lower-case, no scheme and no wildcard), nor "
-                         f"{{\"setting\": name}} of a required setting of type url")
+                         f"{{\"setting\": name}} of a setting of type url that is required or names env")
+    if (editor := table.get("editor")) is not None:
+        exts, used = (editor.get("extensions"), editor.get("in_use_env")) if isinstance(editor, dict) else (None, None)
+        if not (isinstance(exts, list) and exts and all(isinstance(x, str) and re.fullmatch(r"[a-z0-9]{1,10}", x) for x in exts)
+                and (used is None or isinstance(used, str) and re.fullmatch(prefix + r"[A-Z0-9_]+", used))):
+            raise ValueError(f"{at}: editor is {{\"extensions\": [the endings it edits], \"in_use_env\": a variable whose "
+                             f"name begins {prefix}}}")
     return reaches, asked
+
+
+def set_on_server(c: packmod.Pack) -> dict:
+    """The addresses of ``c`` that the server's environment gives: {setting name: value}. They win over the browser's."""
+    return {s["name"]: v for s in c.asked_settings
+            if s.get("env") and not s["secret"] and (v := os.environ.get(s["env"], "").strip())}
 
 
 def _private(host: str) -> bool:
@@ -246,7 +267,7 @@ def values_given(c: packmod.Pack, raw: dict) -> dict:
             continue
         v = str(v).strip() if v is not None else ""
         if not v:
-            if s.get("required"):
+            if s.get("required") and s["name"] not in set_on_server(c):
                 problems.append(f"{s['label']} is required")
             continue
         if len(v) > 500:
@@ -269,6 +290,7 @@ def values_given(c: packmod.Pack, raw: dict) -> dict:
 
 def missing_settings(c: packmod.Pack, values: dict) -> list[str]:
     """The labels of the required settings of ``c`` that have no value."""
+    values = {**values, **set_on_server(c)}
     return [s["label"] for s in c.asked_settings if s.get("required") and not s["secret"] and values.get(s["name"]) in (None, "")]
 
 
@@ -279,7 +301,7 @@ def address_settings(c: packmod.Pack) -> list[str]:
 
 def sources(c: packmod.Pack, values: dict) -> list[str]:
     """What the pages that show ``c`` may load from, connect to and frame: exactly the addresses it declares."""
-    out = []
+    out, values = [], {**values, **set_on_server(c)}
     for r in c.reaches:
         if isinstance(r, str):
             out.append(f"https://{r}")

@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M, item_for, dms_org, tree_org, make_doc
-from dmslib import collabora as cool
+from dmslib import collabora as cool, docfill
 from nova import filetext
 from nova import pack as packmod
 from nova.hub import Denied, Invalid
@@ -242,12 +242,12 @@ def fake(monkeypatch):
 # ------------------------------------------------------------------------------------------- Collabora, in nova/integrations
 def test_the_structure_lists_every_control_by_index_and_the_fill_writes_each_tags_words_every_time(fake):
     f = fake()
-    got = cool.structure(worksheet(), "docx")
+    got = docfill.structure(worksheet(), "docx")
     assert [(c["index"], c["tag"], c["type"]) for c in got] == [
         (0, "theme", "plain-text"), (1, "owner", "plain-text"), (2, "logo", "picture"), (3, "theme", "plain-text"),
         (4, "reviewed", "checkbox"), (5, "due", "date")]
     assert got[0]["alias"] == "Theme" and got[0]["content"] == ""
-    filled = cool.fill(worksheet(), "docx", {0: "Hand hygiene", 1: "Rana", 3: "Hand hygiene", 5: "2026-12-09"})
+    filled = docfill.fill(worksheet(), "docx", {0: "Hand hygiene", 1: "Rana", 3: "Hand hygiene", 5: "2026-12-09"})
     xml = document_xml(filled)
     assert xml.count("Hand hygiene") == 2 and "Rana" in xml and "2026-12-09" in xml  # the repeated tag, both places
     assert "Click to enter" in xml  # the picture is not filled
@@ -260,7 +260,7 @@ def test_the_structure_lists_every_control_by_index_and_the_fill_writes_each_tag
 
 def test_a_filled_field_loses_its_placeholder_look_and_an_empty_one_keeps_it():
     empty = sdt(3, "c", "C", shown="").replace("<w:t></w:t>", "")  # a control with no words at all
-    cleaned = cool._clear_part("<w:p>" + sdt(1, "a", "A", shown="Real words") + empty + "</w:p>")
+    cleaned = docfill._clear_part("<w:p>" + sdt(1, "a", "A", shown="Real words") + empty + "</w:p>")
     filled, blank = cleaned.split("</w:sdt>")[0], cleaned.split("</w:sdt>")[1]
     assert "Real words" in filled and "showingPlcHdr" not in filled and "ContentControlPlaceholder" not in filled
     assert "<w:rPr></w:rPr>" not in filled  # no empty run properties left behind
@@ -271,7 +271,7 @@ def test_a_control_inside_a_control_is_judged_on_its_own():
     inner = sdt(2, "inner", "Inner", shown="").replace("<w:t></w:t>", "")
     outer = ('<w:sdt><w:sdtPr><w:tag w:val="outer"/><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:r>' + PLACEHOLDER
              + '<w:t>Outer words</w:t></w:r>' + inner + '</w:sdtContent></w:sdt>')
-    cleaned = cool._clear_part(outer)
+    cleaned = docfill._clear_part(outer)
     before, after = cleaned.split('<w:tag w:val="inner"/>')
     assert "showingPlcHdr" not in before and "ContentControlPlaceholder" not in before  # the outer one is filled
     assert "showingPlcHdr" in after  # the inner one has no words, and keeps its look
@@ -279,10 +279,10 @@ def test_a_control_inside_a_control_is_judged_on_its_own():
 
 def test_only_the_controls_that_were_written_are_cleared_and_only_where_the_tag_is_the_one_expected():
     xml = "<w:p>" + sdt(1, "a", "A", shown="Words") + sdt(2, "logo", "Logo", "picture") + sdt(3, "b", "B", shown="More") + "</w:p>"
-    cleaned = cool._clear_part(xml, {0: "a", 2: "b"})
+    cleaned = docfill._clear_part(xml, {0: "a", 2: "b"})
     assert cleaned.count("showingPlcHdr") == 1 and "<w:picture/>" in cleaned  # the picture keeps its look
-    assert cool._clear_part(xml, {0: "other"}) == xml  # a tag that is not the one at that place: left alone
-    assert cool._clear_part(xml, {7: "a"}) == xml
+    assert docfill._clear_part(xml, {0: "other"}) == xml  # a tag that is not the one at that place: left alone
+    assert docfill._clear_part(xml, {7: "a"}) == xml
 
 
 def test_a_part_that_declares_a_dtd_or_an_entity_is_left_as_it_is():
@@ -291,14 +291,14 @@ def test_a_part_that_declares_a_dtd_or_an_entity_is_left_as_it_is():
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
         z.writestr("word/document.xml", evil)
-    assert zipfile.ZipFile(io.BytesIO(cool.clear_placeholders(b.getvalue()))).read("word/document.xml").decode() == evil
-    assert cool.clear_placeholders(b"not a zip") == b"not a zip"
+    assert zipfile.ZipFile(io.BytesIO(docfill.clear_placeholders(b.getvalue()))).read("word/document.xml").decode() == evil
+    assert docfill.clear_placeholders(b"not a zip") == b"not a zip"
 
 
 def test_a_file_without_page_counts_is_converted_once_so_collabora_will_fill_it(fake):
     f = fake()
     bare = docx(para("Theme: ", sdt(1, "theme", "Theme")), stats=False)
-    out = cool.fill(bare, "docx", {0: "Written"})
+    out = docfill.fill(bare, "docx", {0: "Written"})
     assert "Written" in text_of(out)
     paths = [c["path"].rsplit("/", 1)[-1] for c in f.calls]
     assert paths == ["transform-document-structure", "extract-document-structure", "docx",
@@ -306,24 +306,24 @@ def test_a_file_without_page_counts_is_converted_once_so_collabora_will_fill_it(
 
 
 def test_collabora_says_in_words_what_went_wrong(fake, monkeypatch):
-    with pytest.raises(cool.CollaboraError, match="not set up here"):  # nothing configured
-        cool.structure(worksheet(), "docx")
+    with pytest.raises(docfill.CollaboraError, match="not set up here"):  # nothing configured
+        docfill.structure(worksheet(), "docx")
     f = fake(writes=False)
-    with pytest.raises(cool.CollaboraError, match="did not write the fields"):
-        cool.fill(worksheet(), "docx", {0: "x"})
-    with pytest.raises(cool.CollaboraError, match="nothing to put"):
-        cool.fill(worksheet(), "docx", {0: "  "})
+    with pytest.raises(docfill.CollaboraError, match="did not write the fields"):
+        docfill.fill(worksheet(), "docx", {0: "x"})
+    with pytest.raises(docfill.CollaboraError, match="nothing to put"):
+        docfill.fill(worksheet(), "docx", {0: "  "})
     f.status = 500
-    with pytest.raises(cool.CollaboraError, match=r"refused the file \(HTTP 500\)"):
-        cool.structure(worksheet(), "docx")
+    with pytest.raises(docfill.CollaboraError, match=r"refused the file \(HTTP 500\)"):
+        docfill.structure(worksheet(), "docx")
     f.status = 404
-    with pytest.raises(cool.CollaboraError, match="does not read a template's fields"):
-        cool.structure(worksheet(), "docx")
+    with pytest.raises(docfill.CollaboraError, match="does not read a template's fields"):
+        docfill.structure(worksheet(), "docx")
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")
-    with pytest.raises(cool.CollaboraError, match="could not be reached"):
-        cool.structure(worksheet(), "docx")
-    with pytest.raises(cool.CollaboraError, match="a moment ago"):
-        cool.structure(worksheet(), "docx")
+    with pytest.raises(docfill.CollaboraError, match="could not be reached"):
+        docfill.structure(worksheet(), "docx")
+    with pytest.raises(docfill.CollaboraError, match="a moment ago"):
+        docfill.structure(worksheet(), "docx")
 
 
 def test_the_fields_of_a_template_are_read_with_the_templates_own_words_by_each():
@@ -780,17 +780,17 @@ def test_a_real_collabora_fills_the_template_and_the_words_read_back(monkeypatch
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", REAL)
     cool.reset_conversion()
     template = worksheet(stats=stats)
-    found = cool.structure(template, "docx")
+    found = docfill.structure(template, "docx")
     assert [(c["tag"], c["type"]) for c in found] == [
         ("theme", "plain-text"), ("owner", "plain-text"), ("logo", "picture"), ("theme", "plain-text"),
         ("reviewed", "checkbox"), ("due", "date")]
     values = {c["index"]: {"theme": "Hand hygiene audit", "owner": "Rana Haddad", "due": "2026-12-31"}[c["tag"]]
-              for c in found if c["type"] in cool.FILLABLE}
-    filled = cool.fill(template, "docx", values)
+              for c in found if c["type"] in docfill.FILLABLE}
+    filled = docfill.fill(template, "docx", values)
     text = text_of(filled)
     assert text.count("Hand hygiene audit") == 2 and "Rana Haddad" in text and "2026-12-31" in text
     assert "Name the owner" not in text and "Pick a date" not in text
-    again = {c["index"]: c["content"] for c in cool.structure(filled, "docx")}
+    again = {c["index"]: c["content"] for c in docfill.structure(filled, "docx")}
     assert again[0] == again[3] == "Hand hygiene audit" and again[1] == "Rana Haddad"
     assert document_xml(filled).count("showingPlcHdr") == 2  # the picture and the check box are left as they were
 

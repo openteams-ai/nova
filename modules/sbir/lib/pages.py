@@ -13,7 +13,7 @@ History. What people are writing in the file in the office editor at that moment
 
 import re
 
-from nova import limits
+from nova import hooks, limits
 
 MAX_TITLE = 200
 DOC_LINK = re.compile(r"\[\[([^\[\]\n|]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]")
@@ -217,21 +217,9 @@ def file_of(hub, rec: dict) -> bytes | None:
 
 
 def save_open_edits(hub, ref: str) -> None:
-    """What people are writing in the record's Word file in the office editor, saved as a version now (as the last of them to change it,
-    as the editor's own save would be), so the write that follows starts from it and none of their words are lost. It never
-    fails: a copy that cannot be saved here stays for the editor to save (which then finds the file changed, and asks)."""
-    from nova.hub import HubError
-    wopi = next(m.module for m in hub.pack.modules if m.id == "dms").lib.wopi   # the office editor is document control's
-    w = None
-    for sess in list(hub.db[wopi.DRAFTS].find({"ref": ref, "working": {"$ne": None}})):
-        who = sess.get("editors") or sess.get("joined") or []
-        try:
-            m = hub.member(who[-1]) if who else None
-            if m and m.get("status") == "active":
-                w = w or wopi.Wopi(hub, None)
-                w.commit(m, sess, reason="before the workflow's write")
-        except HubError:
-            pass
+    """What people are writing in the record's file in an office editor, saved as a version now, so the write that follows
+    starts from it and none of their words are lost. It never fails."""
+    hooks.save_open(hub, ref)
 
 
 def _put(engine, run, actor, ref: str, data: bytes, title: str, comment: str, extra: dict | None = None, copied_from: str | None = None) -> dict:

@@ -54,7 +54,7 @@ and the run goes on to the SME at once."""
 
 import re
 
-from nova import web_access
+from nova import filecomments, web_access
 from nova.fields import ONCE
 
 MARK = "{REQUIRES INPUT}"
@@ -110,11 +110,6 @@ def _templates(hub):
 def _blanks(hub):
     """Document control's ``left_blank``: a document of a package that is intentionally left blank."""
     return next(m.module for m in hub.pack.modules if m.id == "dms").lib.left_blank
-
-
-def _comments(hub):
-    """Document control's ``filecomments``: the comments inside an office file."""
-    return next(m.module for m in hub.pack.modules if m.id == "dms").lib.filecomments
 
 
 def field_definitions_of(hub):
@@ -754,7 +749,7 @@ def _closing(hub, ref: str) -> str:
     left, and of those the ones the template says a person answers, through document control; why, by the lead of each comment
     (a line of one: a workbook keeps two notes on one cell as one). A comment a person has resolved is settled and not counted.
     Empty when the package has no field at all (there was nothing to fill)."""
-    lib, comments = _lib(hub), _comments(hub)
+    lib, comments = _lib(hub), filecomments
     lines, fields_in_all = [], 0
     for docref, doc in lib.shared_documents(hub, ref):   # (not of one that fewer may see than the submission the comment is on)
         if _blanks(hub).is_blank(doc):

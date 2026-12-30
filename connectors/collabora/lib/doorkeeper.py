@@ -18,6 +18,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
+from nova import hooks
+
 KEEPER = "nova itself"   # who Nova is to Collabora: no member's id (they are written without a space)
 EVERY = 15.0             # seconds from one look to the next
 SECONDS = 15.0           # to join one document and take out of it whoever has to go; what fails is tried again at the next look
@@ -60,7 +62,7 @@ class Doorkeeper:
         threading.Thread(target=self._loop, name="doorkeeper", daemon=True).start()
 
     def _loop(self) -> None:
-        while self.wopi.hub.editor is self.wopi:   # (else another took its place, and looks)
+        while hooks.host_of(self.wopi.hub, lib.editor.NAME) is self.wopi:   # (else another took its place, and looks)
             time.sleep(EVERY)
             try:
                 self.wopi.hub.sync_modules()

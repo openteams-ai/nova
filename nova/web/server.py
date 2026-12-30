@@ -1427,7 +1427,24 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             gone.add("ask_to_join")
         if not hooks.blank_kinds(self.hub.pack):   # (nothing here makes one)
             gone.add("blank_kinds")
+        if len(hooks.editors(self.hub.pack)) < 2:
+            gone.add("file_editor")
         return {s.key: s for s in settings_fields.ORGANIZATION if s.key not in gone}
+
+    def _editor_name(self, part: str) -> str:
+        return next((m.organization.get("name", m.id) for m in [*self.hub.pack.modules, *self.hub.pack.connectors]
+                     if m.id == part), part)
+
+    def _editor_field(self, s: "settings_fields.Setting | None") -> str:
+        """The choice of who edits office files, where two of what is installed can (nothing, where only one does)."""
+        if s is None:
+            return ""
+        chosen = str(self.hub.organization.get("file_editor") or "")
+        got = "".join(f'<option value="{e(p)}"{" selected" if p == chosen else ""}>{e(self._editor_name(p))}</option>'
+                      for p in dict.fromkeys(hooks.part_of(k) for k, _ in hooks.editors(self.hub.pack)))
+        return (f'<div class="field"><label>{e(s.label)}<select name="file_editor" id="{s.id}" aria-describedby="h-editor">'
+                f'<option value="">Not chosen</option>{got}</select></label><small class="help" id="h-editor">{e(s.help)}</small>'
+                '</div><input type="hidden" name="_file_editor" value="1">')
 
     def page_practice_moved(self, req):
         raise Redirect("/settings/organization")
@@ -1466,6 +1483,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         said = {"code": self._code(), "escalation_role": names.get(p.get("escalation_role")),
                 "ask_to_join": "yes" if p.get("ask_to_join") else "no", "office_format": hub.OFFICE_FORMATS[hub.office_format()],
                 "blank_kinds": ", ".join(blanks), "search_seconds": str(hub.search_ms() // 1000),
+                "file_editor": self._editor_name(hooks.part_of(hooks.editors(hub.pack)[0][0])) if "file_editor" in has else "",
                 "shortcuts": ", ".join(x for x in shorts if x)}
         value = lambda s: e(str((said.get(s.key) if s.key in said else p.get(s.key)) or "")) or '<span class="muted">not set</span>'
         rows = "".join(f'<tr id="{s.id}"><th scope="row">{e(s.label)}</th><td>{value(s)}</td></tr>' for s in has.values())
@@ -1537,7 +1555,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 + self._joining_field(has.get("ask_to_join"), (kept or p).get("ask_to_join")) +
                 f'<h2>{e(fmt.part)}</h2><div class="field"><label>{e(fmt.label)}<select name="office_format" id="{fmt.id}" '
                 f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">{e(fmt.help)}</small>'
-                f'</div>{blanks}'
+                f'</div>{blanks}' + self._editor_field(has.get("file_editor")) +
                 f'<h2>{e(search.part)}</h2><div class="field"><label>{e(search.label)}<input id="{search.id}" '
                 f'type="number" name="search_seconds" min="1" max="{self.hub.SEARCH_SECONDS_MAX}" '
                 f'value="{e(str((kept or {}).get("search_seconds") or self.hub.search_ms() // 1000))}" '
@@ -1571,6 +1589,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             changes["search_seconds"] = f["search_seconds"]
         if self.signed_in_by and f.get("_ask_to_join"):
             changes["ask_to_join"] = f.get("ask_to_join") == "1"
+        if f.get("_file_editor"):
+            changes["file_editor"] = f.get("file_editor", "")
         if f.get("_blank_kinds"):
             got = f.get("blank_kinds", [])
             changes["blank_kinds"] = got if isinstance(got, list) else [got]
@@ -4321,7 +4341,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         """Events as an activity feed in words, redacted for this viewer. Events about steps this member may not see
         fold into one line each run of them; event numbers and raw data are for policy owners (who audit)."""
         rows, memo = [], {}
-        words = {**hooks.editing(self.hub.pack).get("events", {}), **self.FEED_WORDS}
+        said = [s.get("events", {}) for _, s in reversed(hooks.editors(self.hub.pack))]   # (the one in use last: its words stand)
+        words = {**{k: v for d in said for k, v in d.items()}, **self.FEED_WORDS}
         audit = self.hub.is_policy_owner(me)
         hidden = 0
 

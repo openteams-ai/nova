@@ -86,7 +86,7 @@ import time
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 
-from nova import clock, decimals, filetext, schema, web_access
+from nova import clock, decimals, filecomments, filetext, schema, web_access
 from nova import ids as newid
 from nova.hub import Conflict, Denied, HubError, Invalid, NotFound
 
@@ -596,11 +596,11 @@ class Wopi:
         that is not known to be a person's is not: the seat's agent's own is noted, to nobody, so that no later save sends
         it, and a name two people hold is told apart by who has the document open, or else left for a person's save."""
         ext = lib.collabora.extension(sess["name"], sess.get("contentType") or "")
-        if not lib.filecomments.reads(ext):
+        if not filecomments.reads(ext):
             return
         try:
             got = self.hub.db.get_file(blob)
-            comments = lib.filecomments.comments_in(got[0], ext) if got else []
+            comments = filecomments.comments_in(got[0], ext) if got else []
             ref, field = sess["ref"], sess["field"]
             self._baseline(ref, field, sess, ext)
             if not comments:
@@ -614,7 +614,7 @@ class Wopi:
             persons = {m["id"] for m in self.hub.members("person")}
             there = set(self._seat_people(seat)) if seat is not None else set()
             offered: dict[str, list[dict]] = {}  # by saver: the names a comment with no link (a workbook, a deck) is read against
-            for t in lib.filecomments.threads(comments):
+            for t in filecomments.threads(comments):
                 present: dict[str, None] = {}  # the agents mentioned in this thread so far
                 for c in t["comments"]:
                     try:
@@ -642,12 +642,12 @@ class Wopi:
                             if self.hub.is_web_agent(self.hub.db.members.get(writer)):
                                 continue  # its words name nobody and tell nobody, however the editor wrote them again
                             unmatched: list[str] = []
-                            if ext in lib.filecomments.PLAIN_KINDS:
+                            if ext in filecomments.PLAIN_KINDS:
                                 if saver["id"] not in offered:
                                     offered[saver["id"]] = self._offered(mentions, saver, ref)
-                                named, unmatched = lib.filecomments.named(c["text"], offered[saver["id"]])
+                                named, unmatched = filecomments.named(c["text"], offered[saver["id"]])
                             else:
-                                named = lib.filecomments.linked(c)
+                                named = filecomments.linked(c)
                             ids = [m for m in dict.fromkeys([*named, *(present if c["parent"] else ())]) if m != writer]
                             if not ids and not unmatched:
                                 continue
@@ -680,7 +680,7 @@ class Wopi:
             return
         with self.hub.db:
             before = self.hub.db.get_file(sess["base"])
-            for t in lib.filecomments.threads(lib.filecomments.comments_in(before[0], ext) if before else []):
+            for t in filecomments.threads(filecomments.comments_in(before[0], ext) if before else []):
                 for c in t["comments"]:
                     _id = f"{ref}|{field}|{c['sent_key']}"
                     if not self.hub.db.file_comments.get(_id):
@@ -813,7 +813,7 @@ class Wopi:
         """Why ``agent``'s answer goes into this file neither while it is open nor when it is closed ('' when it may): a file
         whose comments hold no reply, or an agent that may not change the record (a web agent the pack lets comment
         holds no write: its reply is let through on its own, ``_replying``)."""
-        if lib.collabora.extension(a.get("name") or "", a.get("contentType") or "") not in lib.filecomments.LINK_KINDS:
+        if lib.collabora.extension(a.get("name") or "", a.get("contentType") or "") not in filecomments.LINK_KINDS:
             return NO_THREADS
         if not (self.hub.is_web_agent(agent) or self.hub.may(agent, "edit", ref, by_hand=False)):
             return f"{agent['name']} may read the document but not change it"
@@ -865,7 +865,7 @@ class Wopi:
             initials = "".join(w[0] for w in agent["name"].split()[:2]).upper()
             words = reply["text"] + (f"\n\n{OUTSIDE_NOTE}" if web else "")
             plain = lambda t: " ".join(str(t).split())  # noqa: E731
-            there = next((c for c in lib.filecomments.comments_in(data, ext) if c["author"] == agent["name"]
+            there = next((c for c in filecomments.comments_in(data, ext) if c["author"] == agent["name"]
                           and c["parent"] == reply["parent"] and plain(c["text"]) == plain(words)), None)
             if there:  # already in the file (it was sent live, or written before): noted as sent, nothing written
                 if not hub.db.file_comments.get(f"{ref}|{field}|{there['sent_key']}"):
@@ -875,7 +875,7 @@ class Wopi:
                         "at": _iso(_now())})
                 return ""
             try:
-                new, key = lib.filecomments.add_reply(data, ext, reply["parent"], agent["name"], initials, when, words)
+                new, key = filecomments.add_reply(data, ext, reply["parent"], agent["name"], initials, when, words)
             except ValueError as exc:
                 return str(exc)
             before, after = (filetext.document_words(x, reply["name"], ctype) for x in (data, new))
@@ -893,7 +893,7 @@ class Wopi:
                                   expected_version=expected, _commented=path, _reply=True)
                 hub.track.append(agent, "file.commented", ref, data={"field": field, "blob": att["blob"], "was": a["blob"],
                                                                       "reply": True, **({"outside": True} if web else {})})
-                sent = next((c for c in lib.filecomments.comments_in(new, ext) if c["key"] == key), None)
+                sent = next((c for c in filecomments.comments_in(new, ext) if c["key"] == key), None)
                 if sent:  # its own words are not sent on to anyone when the file is next saved
                     hub.db.file_comments.insert({
                         "_id": f"{ref}|{field}|{sent['sent_key']}", "ref": ref, "field": field, "key": key,
@@ -1305,7 +1305,7 @@ class Wopi:
         left, cut = sess.get("left") or {}, (sess.get("coedit") or {}).get(str(claims.get("e"))) or {}   # (``cut``: it has not left yet)
         people = self._seat_people({"views": left.get("people"), "later": cut.get("views")})
         ext, last = lib.collabora.extension(sess["name"], sess.get("contentType") or ""), sess.get("working") or sess["base"]
-        was, now = ({c["sent_key"]: c["author"] for c in lib.filecomments.comments_in(data, ext)}
+        was, now = ({c["sent_key"]: c["author"] for c in filecomments.comments_in(data, ext)}
                     for data in ((self.hub.db.get_file(last) or (b"",))[0], body))
         if not people or not (left.get("unsaved") or cut.get("unsaved") or was.keys() != now.keys() or self._typed(sess, body, last)):
             return None

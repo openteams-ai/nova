@@ -25,7 +25,8 @@ import re
 import zipfile
 from collections import Counter
 
-from nova import schema, visibility
+from nova.integrations.convert import extension
+from nova import filecomments, schema, visibility
 
 WORD = ("docx", "docm", "dotx", "dotm")
 ODF = ("odt", "ott")
@@ -59,7 +60,7 @@ def _holds_nothing(el) -> bool:
 
 def _word(root) -> list[str]:
     out, here, fmt, inside, aside = [], set(), None, 0, 0
-    for kind, el in lib.filecomments._walk(root):
+    for kind, el in filecomments._walk(root):
         if kind == "text":
             continue
         space, name = _name(el.tag)
@@ -86,7 +87,7 @@ def _word(root) -> list[str]:
 def _odf_nothing(root) -> set[str]:
     """The ids of the insertions between whose two marks in the text there is nothing, or only a comment."""
     now, seen, full, aside = set(), set(), set(), 0
-    for kind, el in lib.filecomments._walk(root):
+    for kind, el in filecomments._walk(root):
         name = "" if kind == "text" else _name(el.tag)[1]
         if name == "annotation":
             aside += 1 if kind == "start" else -1
@@ -118,9 +119,9 @@ def changes_in(data: bytes, ext: str) -> list[str] | None:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             names = [i.filename for i in zf.infolist()]
-            if main not in names or len(names) > lib.filecomments.MAX_PARTS:
+            if main not in names or len(names) > filecomments.MAX_PARTS:
                 return None
-            parts, out = lib.filecomments._Inflate(zf), []
+            parts, out = filecomments._Inflate(zf), []
             for n in dict.fromkeys(n for n in names if wanted.fullmatch(n)):
                 root = parts.xml(n)
                 if root is None:
@@ -161,7 +162,7 @@ def in_files(hub, ref: str, rec: dict, *, now: bool = False) -> tuple[Counter, b
         for a in (x for got in schema.get(rec, f["path"]) for x in (got if isinstance(got, list) else [got])):
             if not isinstance(a, dict) or not a.get("blob"):
                 continue
-            ext = lib.collabora.extension(a.get("name") or "", a.get("contentType") or "").lower()
+            ext = extension(a.get("name") or "", a.get("contentType") or "").lower()
             if ext in WORD + ODF:
                 found = _of(hub, _typed_now(hub, ref, f["name"], a["blob"]) if now else a["blob"], ext)
                 unread = unread or found is None

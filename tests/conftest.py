@@ -743,8 +743,10 @@ def _snapshot(h) -> dict:
 def _as_built(h, modules) -> None:
     """The hub's memory as the build left it: the modules it installed (in memory), no cached parse."""
     from nova import pack as packmod
+    if "dms" in modules and "collabora" in h.installed_modules():   # (the builders put the editor in beside document control)
+        modules = [*modules, "collabora"]
     for name in modules:  # what install_module did in memory: the module's code runs in this hub
-        packmod.add_module(h.pack, packmod.load_module(name))
+        packmod.add_module(h.pack, packmod.load_module(str(packmod.module_folder(name) or name)))
     h._modules_noted()  # it runs what was installed: its first request loads no second copy of a module
     _cooled(h)
 

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dmslib import collabora as cool
+from dmslib import collabora as cool, docfill
 from nova import filetext, office_write, pdf, sources
 from nova.integrations import convert as conv
 from test_filetext_office import deck, small_xlsx, slide
@@ -388,8 +388,8 @@ def test_collabora_still_names_what_convert_holds_and_shares_its_pause(monkeypat
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:9")
     conv.reset_conversion()
     conv.note_down()
-    with pytest.raises(cool.CollaboraError, match="could not be reached a moment ago"):
-        cool.structure(b"x", "docx")
+    with pytest.raises(docfill.CollaboraError, match="could not be reached a moment ago"):
+        docfill.structure(b"x", "docx")
     conv.reset_conversion()
 
 

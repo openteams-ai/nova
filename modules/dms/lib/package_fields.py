@@ -20,7 +20,7 @@ import re
 import zipfile
 from html import unescape
 
-from nova import clock, keylinks, schema, visibility
+from nova import clock, filecomments, keylinks, schema, visibility
 from nova.store import ASC
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -831,13 +831,13 @@ def _note_field(key, fields: dict, ext: str) -> str | None:
 def _comment_text(words: str, others: list[str]) -> str:
     """A comment's words, with a last line naming the other fields it is about (at most :data:`LISTED`, then how many
     more); the words are cut, never that line, when both do not fit one comment."""
-    words = lib.filecomments.clean(words)   # noqa: F821
+    words = filecomments.clean(words)   # noqa: F821
     if not words or not others:
         return words
     more = len(others) - LISTED
     also = "Also: " + ", ".join(others[:LISTED]) + (f" and {more} more" if more > 0 else "")
-    also = also[:lib.filecomments.MAX_WORDS // 2]   # noqa: F821
-    return words[:lib.filecomments.MAX_WORDS - len(also) - 1].rstrip() + "\n" + also   # noqa: F821
+    also = also[:filecomments.MAX_WORDS // 2]   # noqa: F821
+    return words[:filecomments.MAX_WORDS - len(also) - 1].rstrip() + "\n" + also   # noqa: F821
 
 
 def _asked(note, fields: dict, ext: str) -> tuple[list[str], str]:
@@ -847,7 +847,7 @@ def _asked(note, fields: dict, ext: str) -> tuple[list[str], str]:
     keys = note.get("keys")
     keys = [keys] if isinstance(keys, str) else keys if isinstance(keys, (list, tuple)) else []
     found = list(dict.fromkeys(k for k in (_note_field(x, fields, ext) for x in keys) if k))
-    return found, lib.filecomments.clean(note.get("text"))   # noqa: F821
+    return found, filecomments.clean(note.get("text"))   # noqa: F821
 
 
 def _word_notes(data: bytes, asked: list, by: str, when: str) -> tuple[bytes, int, list[int], list[dict]]:
@@ -873,19 +873,19 @@ def _word_notes(data: bytes, asked: list, by: str, when: str) -> tuple[bytes, in
     if not placed:
         return data, 0, lost, []
     initials = "".join(w[0] for w in by.split()[:2]).upper()
-    changed, ids = lib.filecomments.docx_comments(zf, by, initials, when, [t for _, t, _ in placed])   # noqa: F821
+    changed, ids = filecomments.docx_comments(zf, by, initials, when, [t for _, t, _ in placed])   # noqa: F821
     for (index, _, _), cid in zip(placed, ids):
         xml = wc.add_comment(xml, wc.scan(xml)[index], cid)   # a mark adds no control, so each keeps its place
     changed[main] = xml.encode("utf-8")
-    made = lib.filecomments.rewrite(data, changed)   # noqa: F821
-    got = [{"key": key, "keys": keys} for key, (_, _, keys) in zip(lib.filecomments.keys_of(made, ids), placed) if key]   # noqa: F821
+    made = filecomments.rewrite(data, changed)   # noqa: F821
+    got = [{"key": key, "keys": keys} for key, (_, _, keys) in zip(filecomments.keys_of(made, ids), placed) if key]   # noqa: F821
     return made, len(placed), lost, got
 
 
 def _sheet_notes(data: bytes, asked: list, by: str) -> tuple[bytes, int, list[int]]:
     """:func:`_word_notes` of a workbook: a note on the first cell of the first of a note's fields whose cell has none, or only Nova's
     mark: that note is written again by ``by``, the mark and then the words. Two of ``asked`` that fall on one cell are one note there."""
-    xf, fc = lib.xlsx_fill, lib.filecomments   # noqa: F821
+    xf, fc = lib.xlsx_fill, filecomments   # noqa: F821
     cells: dict[str, tuple[str, str]] = {}
     for fd in xf.Book(data).fields:
         if not fd.problem and fd.rect:

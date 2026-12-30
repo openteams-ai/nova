@@ -4009,6 +4009,12 @@ class RecordPages:
         held = [(a["blob"], self.file_ways(rec, a)) for rec in recs for _, a in self._files_of(rt, rec, unseen)]
         return next(((blob, k, ways[k]) for k in self.WAYS for blob, ways in held if k in ways), None)
 
+    def file_piece(self, rec: dict, field: str) -> str:
+        """The file a field of a record holds, shown as a record's page shows it (``VIEWERS``): the piece of page for whatever
+        names the field, on any type. Nothing where the field holds no file. The caller read ``rec`` as the reader may."""
+        rt = self.hub.record_type(rec["resourceType"])
+        return "".join(self._file_slot(rec, a) + self._unread_html(rec, a) for f, a in self._files_of(rt, rec) if f["name"] == field)
+
     def _files_of(self, rt, rec: dict, unseen=()):
         """(field, attachment) for each file a record holds, in the order its page shows them (but for one Details links: ``_linked_file``)."""
         for f in rt.fields:
@@ -4742,6 +4748,16 @@ class RecordPages:
     def _tags(self, tags) -> str:
         return "".join(f'<span class="loz {self.TONE_CLASS.get(str(t.get("tone") or ""), "default")}">'
                        f'{e(str(t.get("text") or ""))}</span> ' for t in tags or [] if isinstance(t, dict) and t.get("text"))
+
+    def _connector_found(self, cid: str) -> str:
+        """For an installed connector that edits files: whether it found its server, where, and what is missing if not."""
+        for key, spec in hooks.editors(self.hub.pack):
+            if hooks.part_of(key) != cid or not spec.get("found"):
+                continue
+            if got := hooks.ask(spec, "found", None, self.hub, kind=tuple):
+                return (f'<div class="flash {"info" if got[0] else "warning"}" role="status" id="found"><p><b>'
+                        f'{"Server found." if got[0] else "No server found."}</b> {e(got[1])}</p></div>')
+        return ""
 
     def _connector_shows(self, req, pid: str, got: dict) -> str:
         """What an installed connector's panel shows from the service it reaches: ``frame`` (``{"src", "title"}``) and ``image``
@@ -6503,6 +6519,12 @@ class RecordPages:
         else:
             if installed:
                 out.append(self._module_changes_html(plan))
+                if brought := hub.brought_with(look):
+                    c = brought[1]
+                    out.append(f'<div class="flash info" id="brings-connector"><p><b>The {e(c.organization.get("name", c.id))} '
+                               'connector is installed with it.</b> This organization edits office files now, and this version '
+                               'of the module leaves that to a connector. This one approval puts both into force, or neither.</p></div>'
+                               + self.connector_told(c) + self.connector_settings_html(me, c.id, c, asked_with=mid))
                 out.append(f"<p>Its code (pack.py) is <b>{'changed' if plan['code_changed'] else 'unchanged'}</b>. "
                            f"{review}</p>")
                 shown = rows
@@ -6553,7 +6575,7 @@ class RecordPages:
             out.append(f"<div class='filters'>{buttons}{drop}</div>")
         out.append("</div>")
         if noun == "connector":
-            out.append(self.connector_told(look) + self.connector_settings_html(me, mid, look))
+            out.append(self._connector_found(mid) + self.connector_told(look) + self.connector_settings_html(me, mid, look))
         unheld = hub.module_roles_unheld(mid) if installed else hub.module_roles_unheld(mid, offered=[
             {"id": r["id"], "name": r.get("name")} for r in look.roles])
         if unheld:

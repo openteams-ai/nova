@@ -1226,10 +1226,6 @@ GUARDS.update(lib.left_blank.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 
-# The office editor (lib/editor.py): the addresses it answers, how a file is shown on its record's page, who edits office files
-# here, the check of Collabora in the pod, and its settings (the tables of nova/hooks.py).
-ROUTES, VIEWERS, EDITING = lib.editor.ROUTES, lib.editor.VIEWERS, lib.editor.EDITING   # noqa: F821
-SELFCHECKS, ENV = lib.editor.SELFCHECKS, lib.editor.ENV   # noqa: F821
 
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
 # gives: field specs of nova/fields.py). Only the actions that take params from a workflow's edge are declared here.

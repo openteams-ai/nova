@@ -36,7 +36,7 @@ _KEPT = frozenset({SHOWN, "values", "outcome", "comment", "by", "by_kind", "by_n
 
 
 def _cool():
-    return lib.collabora   # noqa: F821
+    return lib.docfill   # noqa: F821
 
 
 def _ref(v) -> str:

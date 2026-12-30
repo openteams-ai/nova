@@ -14,6 +14,7 @@ through it when Collabora is set up (the text of the file read afterwards then h
 Parts are read as ``nova/filetext.py`` reads them (``office_flip``): a size bound, no DTD, no entity. A sheet is edited as
 text so its namespaces and every attribute stay as Excel wrote them."""
 
+from nova import filecomments
 import datetime
 import math
 import posixpath
@@ -344,7 +345,7 @@ class Book:
         """The cells (row, column) of a sheet part whose note holds :data:`MARK`, and those of them that are empty."""
         if part not in self._noted:
             try:
-                notes = lib.filecomments.notes_on(self.zf, part)   # noqa: F821
+                notes = filecomments.notes_on(self.zf, part)   # noqa: F821
             except ValueError:   # notes nobody can read: Nova wrote no mark there
                 notes = {}
             at = [rect for ref, words in notes.items() if MARK in words and (rect := _parse_rect(ref))]
@@ -783,7 +784,7 @@ def fill(data: bytes, values: dict, mark=()) -> bytes:
     given = [(part, cell_ref(c, r)) for part, edits in todo.items() for r, c in edits if (r, c) in book.noted(part)[0]]
     noted: set = set()
     if lines or given:
-        data, noted = lib.filecomments.mark_notes(data, lines, given, MARK)   # noqa: F821
+        data, noted = filecomments.mark_notes(data, lines, given, MARK)   # noqa: F821
         book = Book(data)
     restyle, empty = _marks(book, left, todo, noted)
     return write_cells(data, book, todo, restyle, empty)
@@ -1001,7 +1002,7 @@ def _red_while_empty(xml: str, ref: str, styles: "_Styles") -> str:
     test = f"LEN({ref})=0"
     if f">{test}</" in xml:   # marked before, and emptied again
         return xml
-    at, p, _ = lib.filecomments.place_in_sheet(xml, _AFTER_FORMATS)   # noqa: F821
+    at, p, _ = filecomments.place_in_sheet(xml, _AFTER_FORMATS)   # noqa: F821
     last = max([int(n) for n in re.findall(r'\spriority="(\d+)"', xml)] + [0])
     return (f'{xml[:at]}<{p}conditionalFormatting sqref="{ref}"><{p}cfRule type="expression" dxfId="{styles.empty_look()}" priority="{last + 1}">'
             f"<{p}formula>{test}</{p}formula></{p}cfRule></{p}conditionalFormatting>{xml[at:]}")

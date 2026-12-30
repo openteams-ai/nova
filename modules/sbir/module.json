@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.281",
+    "requires_core": "1.288",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "39",
+    "version": "40",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -163,7 +163,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=112", "spaces>=9"],
+    "requires": ["dms>=119", "spaces>=9"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {

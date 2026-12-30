@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M
-from dmslib import collabora as cool, filecomments
+from dmslib import collabora as cool, filecomments, docfill
 from dmstree import read
 from nova import clock, filetext
 from nova.integrations import convert
@@ -263,7 +263,7 @@ def test_every_other_writer_of_a_field_keeps_its_comment():
 
 def test_the_fill_in_form_writes_a_commented_field_itself_and_leaves_the_rest_to_collabora(monkeypatch):
     """Collabora's fill drops a comment marked inside a field it writes, so such a field is not given to it: Nova writes it,
-    the comment kept. Undo: give every field to ``cool.fill`` in ``_fill_controls`` and this fails."""
+    the comment kept. Undo: give every field to ``docfill.fill`` in ``_fill_controls`` and this fails."""
     lib = _lib()
     wc = lib.word_controls
     data = docx(sdt_block(1, "approach", "Approach"), para("Client: ", sdt(2, "client", "Client")))
@@ -277,7 +277,7 @@ def test_the_fill_in_form_writes_a_commented_field_itself_and_leaves_the_rest_to
     def collabora_fill(doc, ext, todo):
         asked.append(dict(todo))
         return doc
-    monkeypatch.setattr(lib.collabora, "fill", collabora_fill)
+    monkeypatch.setattr(lib.docfill, "fill", collabora_fill)
     controls = [{"index": 0, "tag": "approach", "type": "plain-text"}, {"index": 1, "tag": "client", "type": "plain-text"}]
     out = lib.templates._fill_controls(data, controls, {"approach": "First.\nThen.", "client": "Acme (invented)"})
     assert asked == [{1: "Acme (invented)"}]
@@ -585,14 +585,14 @@ def test_a_real_collabora_keeps_the_comments_through_a_load_and_save_and_through
     keys = [c["key"] for c in comments(noted)]
     assert len(set(keys)) == 3 and [c["key"] for c in comments(saved)] == keys
     for start in (noted, saved):
-        out = lib.templates._fill_controls(start, cool.structure(start, "docx"),
+        out = lib.templates._fill_controls(start, docfill.structure(start, "docx"),
                                            {"client": "Acme (invented)", "theme": "Depots", "approach": "First.\nThen."})
         assert [(c["author"], c["text"]) for c in comments(out)] == [(WHO, w) for w in words]
         assert [c["passage"] for c in comments(out)][:2] == ["Acme (invented)", "Depots"]
     # a commented field of several paragraphs, through a fill of another field and then of its own
-    lines = lib.templates._fill_controls(noted, cool.structure(noted, "docx"), {"approach": "First.\nThen."})
-    other = lib.templates._fill_controls(lines, cool.structure(lines, "docx"), {"client": "Acme (invented)"})
-    own = lib.templates._fill_controls(other, cool.structure(other, "docx"), {"approach": "One.\nTwo.\nThree."})
+    lines = lib.templates._fill_controls(noted, docfill.structure(noted, "docx"), {"approach": "First.\nThen."})
+    other = lib.templates._fill_controls(lines, docfill.structure(lines, "docx"), {"client": "Acme (invented)"})
+    own = lib.templates._fill_controls(other, docfill.structure(other, "docx"), {"approach": "One.\nTwo.\nThree."})
     for out, held in ((other, ["First.", "Then."]), (own, ["One.", "Two.", "Three."])):
         assert lib.templates._held_words(out)["approach"] == "\n".join(held)
         assert [(c["author"], c["text"]) for c in comments(out)] == [(WHO, w) for w in words]

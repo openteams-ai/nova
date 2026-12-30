@@ -13,6 +13,8 @@
   ],
   "module": {
     "remark": [
+      "119: the office editor (Collabora) is a connector of its own (#771). Document control names no editor: its files are",
+      " edited by whichever is installed. An organization that used it gets the connector with this version.",
       "5: each record is keyed in its type, as an issue is in its project (DOC...): DOC-12 is the 12th, and work on",
       " it shows that key.",
       "6: Training records (ISO 13485 6.2): a document says who must read it (roles, or people by name). When a revision",
@@ -128,10 +130,11 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.281",
+    "requires_core": "1.288",
     "id": "dms",
     "name": "Document control",
-    "version": "118",
+    "editor_for": ["docx", "dotx", "xlsx", "xltx", "pptx", "potx", "odt", "ods", "odp"],
+    "version": "119",
     "requires": ["spaces"],
     "hand_over": [
       {

@@ -26,7 +26,7 @@ import html
 import json
 import re
 
-from nova import schema
+from nova import hooks, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 ALL_CHOSEN = "Correct the choices in the Word document, then try again."
@@ -84,21 +84,9 @@ def keys_of(rows: list[dict], key: str, extra: str = "") -> list[str]:
 
 # ------------------------------------------------------------------------------------------- the record's Word file
 def save_open_edits(hub, ref: str) -> None:
-    """What people are writing in the record's Word file in the office editor, saved as a version now (as the last of them to change
-    it, as the editor's own save would be), so what is written next starts from it. It never fails: a copy that cannot be saved
-    here stays for the editor to save."""
-    from nova.hub import HubError
-    wopi = dms(hub).wopi
-    w = None
-    for sess in list(hub.db[wopi.DRAFTS].find({"ref": ref, "working": {"$ne": None}})):
-        who = sess.get("editors") or sess.get("joined") or []
-        try:
-            m = hub.member(who[-1]) if who else None
-            if m and m.get("status") == "active":
-                w = w or wopi.Wopi(hub, None)
-                w.commit(m, sess, reason="before the workflow's write")
-        except HubError:
-            pass
+    """What people are writing in the record's file in an office editor, saved as a version now, so the write that follows
+    starts from it and none of their words are lost. It never fails."""
+    hooks.save_open(hub, ref)
 
 
 def file_as_left(hub, ref: str, file_field: str) -> tuple[dict, bytes | None]:

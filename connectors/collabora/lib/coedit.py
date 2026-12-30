@@ -89,7 +89,7 @@ import urllib.parse
 from contextlib import contextmanager
 from html import unescape
 
-from nova import filetext
+from nova import filecomments, filetext
 from nova import ids as newid
 from nova.hub import Denied, HubError, Invalid, NotFound
 
@@ -1196,7 +1196,7 @@ class Coedit:
         w = self.wopi
         got = self.hub.db.get_file(w.current_blob(w.db.get(ed.sess["_id"])))
         ext = lib.collabora.extension(ed.sess["name"], ed.sess.get("contentType") or "")
-        mine = next((c for c in lib.filecomments.comments_in(got[0], ext) if c["key"] == key), None) if got else None
+        mine = next((c for c in filecomments.comments_in(got[0], ext) if c["key"] == key), None) if got else None
         if not mine:
             raise Stopped("gone", "the comment this answers is not in the document now")
         listed: list[dict] = []
@@ -1226,7 +1226,7 @@ class Coedit:
         sess = w.db.get(ed.sess["_id"])
         got = hub.db.get_file(w.current_blob(sess))
         ext = lib.collabora.extension(sess["name"], sess.get("contentType") or "")
-        for c in lib.filecomments.comments_in(got[0], ext) if got else []:
+        for c in filecomments.comments_in(got[0], ext) if got else []:
             if c["author"] == ed.agent["name"] and c["parent"] == reply["parent"] and _plain(c["text"]) == _plain(reply["text"]):
                 hub.db.file_comments.insert({
                     "_id": f"{ed.ref}|{ed.field}|{c['sent_key']}", "ref": ed.ref, "field": ed.field, "key": c["key"],

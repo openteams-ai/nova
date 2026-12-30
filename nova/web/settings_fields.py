@@ -48,6 +48,8 @@ ORGANIZATION = (
     Setting("blank_kinds", "Blank files offered", "What a person may start a new document from, instead of attaching a file: only the "
             "kinds a field accepts are offered there. A file of any kind is always taken by name, or attached already completed.",
             "Office files"),
+    Setting("file_editor", "Office files are edited with", "where two of what is installed open the same kind of file; not "
+            "chosen, the one installed first", "Office files"),
     Setting("search_seconds", "Longest one search may take, in seconds", "a query that needs longer stops, and says so",
             "Advanced search"),
     Setting("shortcuts", "Shortcuts", "What “Start work” offers first, and the workflows with a button on the top bar, for everyone who may use them. Modules add their own.",

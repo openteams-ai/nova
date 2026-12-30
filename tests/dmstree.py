@@ -87,6 +87,7 @@ def errand(h, title: str, owner, **more) -> dict:
 
 def build_dms(h) -> None:
     install(h, "dms")
+    install(h, "collabora")
     dms_data.build(h)
     h.set_roles(M(h, "rana"), "sam", ["document-author", "agent-sponsor"])   # an author who is no controller: sam builds, the controllers release
 

@@ -1,7 +1,7 @@
 """Nova's core (``nova/``) and modules (``modules/``) stay generic: nothing about one client is written there, not even in a
 comment, docstring, help text, example or changelog line, and a government programme is named only in the module that is
 about it (``modules/sbir``). A client's words live only in its overlay (``overlays/``) and that overlay's tests. The office
-editor is document control's (``modules/dms/lib``, issue #30): the core names neither it nor its files. This reads files
+editor is a connector's (``connectors/collabora/lib``, issue #771): the core names neither it nor its files. This reads files
 only (no database)."""
 import re
 from pathlib import Path
@@ -35,8 +35,8 @@ def test_a_programme_is_named_in_its_own_module_only_and_a_client_in_none():
     assert _words_in("modules/sbir/module.json", "OpenTeams' own SBIR work") == ["openteams"]
 
 
-# the office editor, its files, its addresses and the server it talks to: names of the document control module, not the core's
-EDITOR = re.compile(r"wopi|coedit|coolws|coolpass|office_pages|pptx_blank|filecomments|collabora(?!t)|/cool/|/browser/", re.I)
+# the office editor, its files, its addresses and the server it talks to: names of its connector, not the core's
+EDITOR = re.compile(r"wopi|coedit|coolws|coolpass|office_pages|pptx_blank|collabora(?!t)|/cool/|/browser/", re.I)
 CONVERTER = "nova/integrations/convert.py"   # turns a file into another format for an agent to read: a service of its own
 MAY_NAME = [   # (file, what the line says, why it may)
     (CONVERTER, re.compile("collabora", re.I), "the converter is Collabora's own service, and its settings keep their names"),
@@ -66,11 +66,11 @@ def _core_lines():
 
 
 def test_the_core_does_not_name_the_office_editor():
-    """The core asks whoever edits office files here (``nova/hooks.py``); which module that is, and what it talks to, is not
-    its business. A new name goes to the module, or, if the core must hold it, to ``MAY_NAME`` with the reason."""
+    """The core asks whoever edits office files here (``nova/hooks.py``); which connector that is, and what it talks to, is not
+    its business. A new name goes to the connector, or, if the core must hold it, to ``MAY_NAME`` with the reason."""
     assert not [p.name for p in (ROOT / "nova").rglob("*.py") if EDITOR.search(p.name)]
     hits = [f"{name}:{n}: {line.strip()[:120]}" for name, n, line in _core_lines() if _names_the_editor(name, line)]
-    assert not hits, "the core names the office editor (it is document control's, modules/dms/lib):\n" + "\n".join(hits)
+    assert not hits, "the core names the office editor (it is a connector's, connectors/collabora/lib):\n" + "\n".join(hits)
 
 
 def test_every_reason_to_name_the_editor_is_still_needed():
@@ -81,7 +81,7 @@ def test_every_reason_to_name_the_editor_is_still_needed():
 
 def test_what_the_guard_catches_and_what_it_leaves():
     for line in ("from .integrations import wopi", "self.wopi.commit(ref)", "a Coedit seat", "/cool/browser/x", "Collabora's answer",
-                 'env("NOVA_COLLABORA_URL")', "from nova import filecomments", '"coedit.refused"'):
+                 'env("NOVA_COLLABORA_URL")', "from .integrations import coolws", '"coedit.refused"'):
         assert _names_the_editor("nova/hub.py", line), line
     assert _names_the_editor("nova/engine.py", '"coedit.refused"') == [] and _names_the_editor("nova/engine.py", "coedit.step")
     for line in ("a BPMN collaboration", "collaborators", "hub.editor", "the office editor", "office_drafts", "open in the browser"):
