@@ -146,8 +146,9 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
         for to in e.get("lands") or []:
             if e["from"] and to != e["from"]:
                 made.setdefault((e["from"], to), e["id"])
+    kind = len(rt.chain) > 1   # a type under another of the organization's: such a row is how it takes a parent's move from people
     for t in rows:
-        if t["by"] != "workflow" or t["asks"] or t["requires"] or t["sign"] or t["screen"] or t.get("check") \
+        if kind or t["by"] != "workflow" or t["asks"] or t["requires"] or t["sign"] or t["screen"] or t.get("check") \
                 or t.get("stamp") or t.get("writes") or t.get("confirm"):
             continue
         problems += [f"lifecycle.transition to {t['to']!r}: the {wf.id} workflow already moves a record from {f!r} "

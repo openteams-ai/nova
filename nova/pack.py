@@ -1959,6 +1959,15 @@ def _left_out_uses(pack: Pack, left_out: dict) -> list[str]:
                           for did, src in getattr(part, attr).items()), left_out)
 
 
+def _only_for(gate_source: str, types: set) -> bool:
+    """Whether every type a gate is for is one of ``types``."""
+    try:
+        named = remarks.loads(gate_source).get("types")
+    except (remarks.TextError, AttributeError):
+        return False
+    return bool(named) and isinstance(named, list) and all(t in types for t in named)
+
+
 def _apply_leave_out(pack: Pack, table, where: str, change: dict | None = None) -> None:
     """``leave_out`` in an overlay's pack.json: workflows, types and views of the modules (and connectors) it uses that this
     organization never installs: not active, not offered, started by nothing. Each id must be one a module or connector
@@ -1994,6 +2003,10 @@ def _apply_leave_out(pack: Pack, table, where: str, change: dict | None = None) 
         return
     for p in parts:
         left_out_of(p, left)
+    gone_types = set(left.get("types", ()))
+    for p in parts:   # a gate for nothing but what is left out goes with it
+        for gid in [g for g, src in p.gate_sources.items() if gone_types and _only_for(src, gone_types)]:
+            del p.gate_sources[gid]
     problems = _left_out_uses(pack, left)
     if problems and not change:
         raise ValueError(f"{where}: leave_out: " + "; ".join(problems))

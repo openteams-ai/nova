@@ -301,6 +301,7 @@ def test_only_novas_own_gates_are_given_a_path():
 
 class Asks(Desk, gates.GatesMixin):
     """The gates, asked of the desk's people about a job that Sam asked for and Ann has."""
+    former_checks = lambda self, rt: []   # no types' history here
     not_by_refusal = Hub.not_by_refusal
 
     def __init__(self):
