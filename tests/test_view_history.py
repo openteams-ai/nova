@@ -190,7 +190,8 @@ def test_the_badge_is_the_measure_on_the_last_day_and_the_guide_starts_from_what
     assert h["guide"]["values"] == sorted(h["guide"]["values"], reverse=True) and h["guide"]["values"][0] > 0
 
 
-def test_records_can_be_written_dated_in_the_past_and_the_track_still_verifies(hub):
+def test_records_can_be_written_dated_in_the_past_and_the_track_still_verifies(hub, frozen_clock):
+    """The clock stands still: a version and its event on the track each read it, and could fall on either side of a second."""
     from datetime import datetime, timedelta
     _type(hub, SHIPMENT, "Shipment")
     amara = M(hub, "amara")
@@ -200,7 +201,7 @@ def test_records_can_be_written_dated_in_the_past_and_the_track_still_verifies(h
     new = hub.create_record(amara, "Shipment", {"name": "New"})
     at = {r["version"]: r["at"] for r in hub.db.record_versions.find({"type": "Shipment", "id": old["id"]})}
     then = datetime.fromisoformat(at[1].replace("Z", "+00:00"))
-    assert timedelta(days=4) < clock.real() - then < timedelta(days=6) and at[2] >= at[1]
+    assert clock.real() - then == timedelta(days=5) and at[2] == at[1]
     assert hub.db.record_versions.find_one({"type": "Shipment", "id": new["id"]})["at"] > at[2]  # the clock came back
     assert any(e["at"] == at[1] for e in hub.db.events.find({}))  # the track's events are dated then too
     assert hub.track.verify()["ok"]
