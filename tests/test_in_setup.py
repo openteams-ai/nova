@@ -32,12 +32,12 @@ def records(hub, who: str) -> list[str]:
 
 
 def watched(hub) -> str:
-    rec = hub.create_record(M(hub, "rana"), "WatchedPage", {"title": "Harbour notices", "url": "https://example.org/notices", "watcher": "rana"})
+    rec = hub.create_record(M(hub, "rana"), "WatchedPage", {"title": "Harbour notices", "address": "https://example.org/notices", "watcher": "rana"})
     return f"WatchedPage/{rec['id']}"
 
 
 def test_what_no_space_holds_is_under_records_in_setup_and_nothing_is_left_outside(hub):
-    assert records(hub, "rana") == ["Moorings", "Training records", "Watched pages"]
+    assert records(hub, "rana") == ["Customers", "Moorings", "Training records", "Watched pages"]
     assert {"Mooring", "TrainingRecord", "WatchedPage"} <= set(hub.types_found_in_setup())
     drawn = hub.panel(M(hub, "rana"))
     assert [n.id.partition("/")[0] for n in drawn.spaces] == ["Setup", *["Space"] * (len(drawn.spaces) - 1)]
@@ -47,8 +47,8 @@ def test_what_no_space_holds_is_under_records_in_setup_and_nothing_is_left_outsi
 
 
 def test_a_reader_is_shown_only_the_types_they_may_read(hub):
-    may = [t for t in ("Mooring", "TrainingRecord", "WatchedPage") if hub.may_read(M(hub, "emily"), t)]
-    assert records(hub, "emily") == [hub.record_type(t).plural for t in may] and may != ["Mooring", "TrainingRecord", "WatchedPage"]
+    may = [t for t in ("Customer", "Mooring", "TrainingRecord", "WatchedPage") if hub.may_read(M(hub, "emily"), t)]
+    assert records(hub, "emily") == [hub.record_type(t).plural for t in may] and len(may) < 4
 
 
 def test_they_go_by_the_rules_they_did(hub):
@@ -80,7 +80,7 @@ def test_setup_s_page_lists_them_with_how_many_and_the_way_to_make_one(hub):
 
 def test_a_type_that_is_given_a_space_leaves_setup(hub):
     approved(hub, OWN.replace("{owner}", 'owner = ["Space"]\n'))
-    assert "Mooring" not in hub.types_found_in_setup() and records(hub, "rana") == ["Training records", "Watched pages"]
+    assert "Mooring" not in hub.types_found_in_setup() and records(hub, "rana") == ["Customers", "Training records", "Watched pages"]
 
 
 def test_the_page_of_one_opens_where_its_type_has_no_name_and_nothing_is_listed_beside_it(hub):
