@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from nova import schema
 from nova.hub import Hub
 from nova.web.journey_pages import JourneyPages
+from nova.web.picker import picker
 from nova.web.server import App
 
 
@@ -12,7 +13,7 @@ def test_an_assign_field_names_every_group_by_its_name_not_its_id():
     names = {"director": "Director", "document-controller": "Document controller"}
     hub = SimpleNamespace(group_words=lambda g: Hub.group_words(SimpleNamespace(db=SimpleNamespace(
         roles=SimpleNamespace(get=lambda r: {"name": names[r]}))), g))
-    stub = SimpleNamespace(hub=hub, human=App.human)
+    stub = SimpleNamespace(hub=hub, human=App.human, person_picker=lambda name, people, value=None, **more: picker(name, people, value, **more))
     need = {"key": "w/review", "title": "Review", "role": "director", "groups": ["director", "document-controller"],
             "workflow": "w", "people": [], "barred": []}
     out = App._assign_selects(stub, [need], {}, here="w")

@@ -2155,6 +2155,7 @@ function pickerFor(from) {
     input.value = input.defaultValue = !several && now.length ? nameOf(now[0]) : "";
     input.placeholder = (none && none.text.trim()) || was("placeholder") || (several ? "Search to add one" : "Search");
     asked = false;
+    input.setCustomValidity("");
     if (!chips) return;
     chips.replaceChildren(...now.map((v) => el("li", { class: "chip on" }, el("span", {}, nameOf(v)),
       el("button", { type: "button", class: "subtle", "aria-label": "Take off " + nameOf(v), title: "Take off", disabled: from.disabled, onclick: () => drop(v) }, "×"))));
@@ -2188,23 +2189,31 @@ function pickerFor(from) {
   input.addEventListener("click", look);
   input.addEventListener("keydown", (ev) => {   // (the list's own keys, while it is open, do not come here)
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); look(); }
-    else if (ev.key === "Enter" && (picker.shown || !input.closest(".ip-open"))) { ev.preventDefault(); ev.stopPropagation(); look(); }   // it never sends the form (a value changed in a list is saved with it, once the list is shut)
+    else if (ev.key === "Enter" && !picker.shown && input.closest(".ip-open")) settle(true);   // a value changed in a list is saved with it, once the list is shut
+    else if (ev.key === "Enter") { ev.preventDefault(); ev.stopPropagation(); look(); }   // it never sends a form
     else if (ev.key === "Escape" && asked) { ev.preventDefault(); ev.stopPropagation(); draw(); }
     else if (ev.key === "Backspace" && several && !input.value && held().length) { ev.preventDefault(); drop(held().pop()); }
   });
-  input.addEventListener("blur", () => {   // words left in the box: a name in full is that thing, none takes away what may be, others stay only where the server looks for them
-    picker.shut();
+  // Words left in the box: a name in full is that thing, none takes away what may be, others stay only where the server looks for them.
+  // Where it doesn't, a form being sent (sending) is not sent without what they were for: the browser says so at the box.
+  function settle(sending) {
     if (!asked) return;
     const t = input.value.trim(), same = things().filter((x) => !x.off && plain(x.title) === plain(t));
     if (t && same.length === 1) { if (!held().includes(same[0].value)) add(same[0].value); else draw(); }
     else if (t && !list) add(t);
     else if (!t && !several && held().length && (list ? blank() && !need : true)) changed([]);
+    else if (t && sending) input.setCustomValidity("Choose one from the list, or empty this box.");
     else draw();
+  }
+  input.addEventListener("blur", (ev) => {
+    const to = ev.relatedTarget;
+    picker.shut(); settle(to && to.type === "submit" && to.form && to.form === from.form);
   });
-  // what the page's scripts do to the control shows in the box
+  // what the page's scripts and the browser do to the control shows in the box
   const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(from), "value");
   Object.defineProperty(from, "value", { configurable: true, get() { return own.get.call(from); }, set(v) { own.set.call(from, v); if (!asked) draw(); } });
-  from.addEventListener("change", () => draw());
+  ["input", "change"].forEach((k) => from.addEventListener(k, () => draw()));
+  if (document.readyState !== "complete") window.addEventListener("pageshow", () => { if (!asked) draw(); }, { once: true });   // come back to, a page has its choices put back after this ran
   if (from.form) from.form.addEventListener("reset", () => setTimeout(draw, 0));
   new MutationObserver(() => { if (!asked) draw(); }).observe(from, { attributes: true, attributeFilter: ["disabled", "required"], childList: true });
   draw();

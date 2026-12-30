@@ -50,6 +50,7 @@ def bench(controls: str, window=(1280, 900), dark=False, script=True):
             self.send_response(200)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")   # as the app's pages: come back to, a page is loaded again
             self.end_headers()
             self.wfile.write(body)
     asked: list = []
@@ -134,7 +135,7 @@ def test_a_choice_is_made_with_the_keyboard_alone():
 
 
 def test_words_that_name_nothing_do_not_stay_and_a_name_in_full_is_that_thing():
-    with bench(ONE) as d:
+    with bench(ONE + '<input aria-label="The next box">') as d:
         d.key("Tab")
         d.key("a", 2)
         d.type("hammer")
@@ -219,11 +220,63 @@ def test_what_the_page_does_to_the_control_shows_in_the_box():
         d.until(BOX + ".disabled")
         d.run("document.querySelector('[name=tool]').disabled = false; document.querySelector('[name=tool]').add(new Option('Level', 'level'))")
         d.until("!" + BOX + ".disabled")
+        d.run("(() => { const c = document.querySelector('[name=tool]'); c.options[6].selected = true; c.dispatchEvent(new Event('input')); })()")
+        assert d.run(BOX + ".value") == "Rasp" and d.run(SENT)[0] == "tool=rasp"
         d.click(".picker>input[type=text]")
         assert d.run(SEEN)[-1] == "Level"
         d.key("Escape")
         d.run("document.querySelector('form').reset()")
         d.until(BOX + ".value === 'Plane'")
+
+
+def test_a_page_come_back_to_shows_what_its_form_holds():
+    """The browser puts back what was chosen: the boxes and chips say it, and what has to be chosen is."""
+    shown = "[...document.querySelectorAll('.picker>input[type=text]')].map((x) => x.value).concat([...document.querySelectorAll('.chip span')].map((x) => x.textContent))"
+    with bench(ONE + label("Spare", picker("spare", TOOLS, blank="Choose", required=True)) + label("Tools", picker("tools", TOOLS, ["saw"], several=True))) as d:
+        for name in ("Rasp", "Chisel", "Clamp"):
+            d.key("Tab")
+            d.key("a", 2)
+            d.type(name)
+            d.key("Enter")
+        sent, says = ["tool=rasp", "spare=chisel", "tools=saw", "tools=clamp"], ["Rasp", "Chisel", "", "Saw", "Clamp"]
+        assert d.run(SENT) == sent and d.run(shown) == says
+        d.run("window.before = 1")
+        for go in ("location.href = '/elsewhere'; 1", "history.back(); 1"):
+            d.chrome.events.clear()
+            d.run(go)
+            d.chrome.event("Page.loadEventFired")
+        d.until("location.pathname === '/' && !window.before && document.querySelector('.picker')")
+        assert d.run(SENT) == sent and d.run(shown) == says and d.run("document.querySelector('form').checkValidity()")
+
+
+def test_a_form_is_not_sent_without_what_the_words_in_the_box_were_for():
+    with bench(ONE) as d:
+        d.run("window.went = []; document.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); went.push(%s[0]); }); 1" % SENT)
+        d.key("Tab")
+        d.key("a", 2)
+        d.type("ras")   # no name in full, and nothing taken from the list
+        d.click("button.primary")
+        assert d.run("went") == [] and d.run("document.activeElement === " + BOX) and d.run(BOX + ".value") == "ras"
+        assert d.run(BOX + ".validationMessage") == "Choose one from the list, or empty this box."
+        d.key("ArrowDown")
+        assert d.run(SEEN) == ["Rasp"]
+        d.key("Enter")
+        d.click("button.primary")
+        assert d.run("went") == ["tool=rasp"]
+
+
+def test_a_value_changed_in_a_list_is_saved_with_the_name_typed():
+    """Enter saves such a value once the list of choices is shut."""
+    with bench(f'<div class="ip-open">{ONE}</div>') as d:
+        d.run("window.went = []; document.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); "
+              "went.push([%s[0], document.querySelector('form').checkValidity()]); } }); 1" % SENT)
+        d.key("Tab")
+        for typed in ("rasp", "chis"):
+            d.key("a", 2)
+            d.type(typed)
+            d.key("Escape")
+            d.key("Enter")
+        assert d.run("went") == [["tool=rasp", True], ["tool=rasp", False]]
 
 
 def test_without_scripts_it_is_a_drop_down_and_a_text_box():

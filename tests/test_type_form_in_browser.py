@@ -110,8 +110,12 @@ def test_a_job_kept_in_a_space_or_under_another_job_is_made_in_the_form_and_drag
             page.go("/records/Job/new", who="rana")
             page.fill("title", title)
             page.pick("owned_by", under)
-            page.click('label:has(> [name="crew"][value="sam"])' if page.run('!!document.querySelector("input[name=crew][value=sam]")')
-                       else 'select[name="crew"] option[value="sam"]')
+            if page.run('!!document.querySelector("input[name=crew][value=sam]")'):
+                page.click('label:has(> [name="crew"][value="sam"])')
+            else:
+                page.click('.picker:has(select[name="crew"]) > input')
+                page.type("sam")   # searched, and the one found is taken
+                page.key("Enter")
             page.press('form[action="/records/Job"] > .filters > button.primary')
             rec = next(r for r in hub.records.search("Job") if r["title"] == title)
             assert rec["crew"] == ["sam"] and target(rec["owned_by"]) == under

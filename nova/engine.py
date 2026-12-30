@@ -1122,9 +1122,13 @@ def prov_groups(engine, run, step, member):
 
 
 def prov_kept_types(engine, run, step, member):
-    """The types of record a space may hold, each by its label."""
+    """The types of record a space may hold, each by its label, with its summary. Kept with the definitions, as the types are (``kept_in_spaces``)."""
     hub = engine.hub
-    return [{"value": t, "label": label, "about": getattr(hub.record_type(t), "summary", "")} for t, label in hub.kept_in_spaces().items()]
+
+    def work():
+        types = hub.record_types()
+        return [{"value": t, "label": label, "about": types[t].summary} for t, label in hub.kept_in_spaces().items()]
+    return hub._worked_out(("kept types provided",), work)
 
 
 def prov_kept_workflows(engine, run, step, member):

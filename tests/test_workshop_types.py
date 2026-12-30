@@ -246,7 +246,7 @@ def test_a_nested_picker_past_the_list_is_typed_and_found_when_saved(workshop, m
         mk(med)
     amara = token(hub, "amara")
     form = call(base, "GET", f"/records/PartsOrder/new?subject={customer}", amara)[1].split('id="new"', 1)[1]
-    assert '<input name="priorPrescription.reference"' in form and 'list="dl-' in form
+    assert re.search(r'<input name="priorPrescription\.reference"[^>]* data-picker data-find="[^"]+" list="', form)
     sent = {"subject": customer, "medicationCodeableConcept.text": "Filter pack 1000 mg", "intent": "order"}
     code, body = call(base, "POST", "/records/PartsOrder", amara,
                       form={**sent, "priorPrescription.reference": "Gasket kit 5 mm"})

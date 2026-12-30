@@ -3464,7 +3464,7 @@ def test_a_graph_column_is_edited_in_its_grid_and_shown_both_ways(hub, server, m
     a = kit(hub, "KA", (b, 1), (c, 2))
     code, page = call(server, "GET", f"/records/Kit/{a['id']}?edit=1", rana)
     assert code == 200
-    assert f'name="bom.0.part" aria-label="Part, row 1" value="Kit/{b["id"]}"' in page
+    assert re.search(rf'<input name="bom\.0\.part" aria-label="Part, row 1"[^>]* value="Kit/{b["id"]}"', page)
     assert '<tr data-grid-new="2"><td><input name="bom.2.part"' in page and 'name="bom.3.part"' not in page  # its two rows and the new one
     code, _ = call(server, "POST", f"/records/Kit/{a['id']}/edit", rana, form=[
         ("code", "KA"), ("bom", "rows"),
