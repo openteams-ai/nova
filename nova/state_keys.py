@@ -36,14 +36,22 @@ class Flows:
                 return [(r["_id"]["t"], r["_id"]["w"], r["_id"].get("s")) for r in db.records.aggregate(
                     [{"$match": match}, {"$group": {"_id": {"t": "$type", "w": "$workflow", "s": at}}}])
                     if isinstance(r["_id"].get("w"), str)]
-            every = hub._row_once(("carried by type", tuple(kin)), lambda: stored({"type": {"$in": kin}}))
-            could: dict = {}   # (type, workflow) -> (the type as the version in force has it, or None for the type's own; the states it has not)
-            for t, w in sorted({(t, w) for t, w, _ in every}):
+            carried = hub._row_once(("carried by type", tuple(kin)), lambda: [(r["_id"]["t"], r["_id"].get("w")) for r in db.records.aggregate(
+                [{"$match": {"type": {"$in": kin}}}, {"$group": {"_id": {"t": "$type", "w": "$workflow"}}}])])
+            with_own: dict = {}   # (type, workflow) -> the type as the version in force has it, or None where that is the type itself
+            for t, w in sorted(x for x in carried if isinstance(x[1], str)):
                 rt = self.types[t]
                 now = hub._as_followed(rt, {"resourceType": t, "meta": {"workflow": w}})
-                own = now if now is not rt and now.states_by else None
-                if own is None and not (rt.states_by and w == (rt.workflow or {}).get("id")):
-                    continue
+                if now is not rt and now.states_by or rt.states_by and w == (rt.workflow or {}).get("id"):
+                    with_own[t, w] = now if now is not rt and now.states_by else None
+            if not with_own:   # (as nearly everywhere: no record's state has been read)
+                return
+            some, theirs = sorted({t for t, _ in with_own}), sorted({w for _, w in with_own})
+            every = hub._row_once(("states by workflow", tuple(some), tuple(theirs)),
+                                  lambda: stored({"type": {"$in": some}, "workflow": {"$in": theirs}}))
+            could: dict = {}   # (type, workflow) -> (the same; the states records are in that the version in force has not)
+            for (t, w), own in with_own.items():
+                rt = self.types[t]
                 gone = {s for x, y, s in every if (x, y) == (t, w) and isinstance(s, str) and s and s not in (own or rt).states()}
                 if own is not None or gone:
                     could[t, w] = own, gone
@@ -96,11 +104,9 @@ class Flows:
 
     def expression(self, value):
         """``value`` (a record's state, as an aggregation reads it off the record) as its key."""
-        for t, flows in sorted(self.of.items()):
-            for wid in sorted(flows):
-                value = {"$cond": [{"$and": [{"$eq": ["$type", t]}, {"$eq": ["$workflow", wid]}]},
-                                   {"$concat": [f"{wid}/", value]}, value]}
-        return value
+        ways = [{"case": {"$and": [{"$eq": ["$type", t]}, {"$eq": ["$workflow", wid]}]}, "then": {"$concat": [f"{wid}/", value]}}
+                for t, flows in sorted(self.of.items()) for wid in sorted(flows)]
+        return {"$switch": {"branches": ways, "default": value}} if ways else value
 
     # ---------------------------------------------------------------- keys and words
     def _title(self, rt) -> str:
@@ -164,8 +170,10 @@ class Flows:
 
 
 def of(hub, member, rt) -> Flows:
-    """For the records of ``rt`` and of every type under it."""
-    return Flows(hub, member, hub.family(rt.id))
+    """For the records of ``rt`` and of every type under it, read once in a request for each reader (the very ``member`` asked for:
+    a model that acts for a person reaches less than they do)."""
+    got = hub._row_once(("flows", id(member), rt.id), lambda: Flows(hub, member, hub.family(rt.id)))
+    return got if got.member is member else Flows(hub, member, hub.family(rt.id))
 
 
 def label(hub, rt, key) -> str:
