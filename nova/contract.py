@@ -28,6 +28,8 @@ from . import decimals
 
 # 1.289: a record type may name no access scheme (#783). It then has one of its own, ``type-<id>``, with nobody on its lists: nobody sees or makes
 #        its records until a permission specification says who. A type under it has the same one.
+#        A field may say ``unique``: no two records have the same, as the type's ``unique`` list says it of one field; a key of
+#        several fields together is the list's still.
 CORE_CONTRACT = "1.289"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record

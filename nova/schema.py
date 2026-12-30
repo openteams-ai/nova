@@ -1003,7 +1003,7 @@ KEYS = {
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "made_from", "rank", "section", "same", "default", "change_by",
-              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change", "search"},
+              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change", "search", "unique"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "progress", "uncounted", "edit_by", "comment_by", "obsolete", "drop_revision"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
@@ -1029,7 +1029,7 @@ KEYS = {
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
                "people", "note", "key_code", "rank", "section", "row_key", "row_link", "office", "attach", "self_change",
-               "search")
+               "search", "unique")
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
@@ -1144,6 +1144,8 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
                       "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "made_from", "rank", "section", "same",
                       "default", "change_by", "back", "office", "attach", "accept", "self_change", "search")
                      if k in raw]
+        if "unique" in raw:
+            problems.append(f"{where}: unique is for a field with one value per record, not for a column of a table")
     scale = raw.get("scale")
     if typ == "decimal":
         if isinstance(scale, bool) or not isinstance(scale, int) or not 0 <= scale <= decimals.MAX_SCALE:
@@ -2258,8 +2260,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                 problems.append(why)
     if sum(1 for f in rt.fields if f.get("rank")) > 1:
         problems.append("rank: a type keeps one manual order: only one of its fields has \"rank\": true")
-    if doc.get("unique") is not None:
-        problems += _check_unique(rt, doc["unique"])
+    said = [x["name"] for x in _tables(doc, "field", [], "field") if x.get("unique") is True and isinstance(x.get("name"), str)]
+    if doc.get("unique") is not None or said:
+        problems += _check_unique(rt, doc.get("unique"), said)
     problems += _check_unsearched(rt)
     if doc.get("number") is not None:
         problems += _check_number(rt, doc["number"])
@@ -2506,9 +2509,17 @@ def _check_unsearched(rt: RecordType) -> list[str]:
             if (why := by.get(f["name"]) or next((k for k in ("identifier", "key_code", "match") if f.get(k)), None))]
 
 
-def _check_unique(rt: RecordType, raw) -> list[str]:
-    """``unique``: values no two records of the type share. Each key is a field, or a list of fields that together
-    are the key (a serial is unique within its part). Sets ``rt.unique`` when sound.
+def _not_unique(f: dict) -> str:
+    """Why no key is made of the field ``f``, or nothing."""
+    if f.get("list") or "*" in f["path"]:
+        return "holds several values; a key is one value per record"
+    return "" if f["type"] in UNIQUE_TYPES else f"is {f['type']}; a key is one of {', '.join(UNIQUE_TYPES)}"
+
+
+def _check_unique(rt: RecordType, raw, said=()) -> list[str]:
+    """Values no two records of the type share. A field says so itself (``"unique": true``; ``said``: the names of those that do), or
+    the type's ``unique`` lists keys: each a field, or a list of fields that together are the key (a serial is unique
+    within its part), which only the list says. Sets ``rt.unique`` when sound.
 
         unique = ["code"]
         unique = ["code", ["part", "serial"]]
@@ -2516,11 +2527,11 @@ def _check_unique(rt: RecordType, raw) -> list[str]:
     A key is checked when a record is written with every one of its fields filled in; a record that leaves one empty
     (a part with no serials) shares nothing. Text is compared as a search compares it: "GL-M", "gl-m" and " GL-M"
     are one code."""
-    if not isinstance(raw, list) or not raw:
+    if raw is not None and (not isinstance(raw, list) or not raw):
         return ['unique: a list of fields, or of lists of fields that together are unique, e.g. ["code"] or '
                 '[["part", "serial"]]']
     keys, problems = [], []
-    for k in raw:
+    for k in raw or []:
         names = [k] if isinstance(k, str) else k
         if not _strings(names) or not names:
             problems.append(f"unique: {k!r} is a field name, or a list of field names")
@@ -2533,13 +2544,18 @@ def _check_unique(rt: RecordType, raw) -> list[str]:
             if f is None:
                 near = difflib.get_close_matches(n, [x["name"] for x in rt.fields], n=1)
                 problems.append(f"unique: there is no field {n!r}" + (f' (did you mean "{near[0]}"?)' if near else ""))
-            elif f.get("list") or "*" in f["path"]:
-                problems.append(f"unique: {n} holds several values; a key is one value per record")
-            elif f["type"] not in UNIQUE_TYPES:
-                problems.append(f"unique: {n} is {f['type']}; a key is one of {', '.join(UNIQUE_TYPES)}")
+            elif why := _not_unique(f):
+                problems.append(f"unique: {n} {why}")
         if sorted(names) in [sorted(x) for x in keys]:
             problems.append(f"unique: {names!r} is listed twice")
         keys.append(list(names))
+    for n in dict.fromkeys(said):
+        if (f := rt.field(n)) is None:
+            continue   # (what is wrong with the field itself is said of it)
+        if why := _not_unique(f):
+            problems.append(f"field {n}: unique: it {why}")
+        elif [n] not in keys:
+            keys.append([n])
     if not problems:
         rt.unique = keys
     return problems
@@ -4166,6 +4182,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 merged.append(x)
             elif k == "field":  # a field it narrows: its parent's, with what it changes
                 old, new = merged[i], {**merged[i], **x}
+                if x.get("unique") is False and [x.get("name")] in parent.unique:
+                    problems.append(f"field {x.get('name')}: unique is {parent.id}'s: a type under it cannot say otherwise")
                 for said in ("labels", "tones"):  # its parent's words and tones for the choices it keeps
                     if "choices" in x and said not in x and isinstance(old.get(said), dict) \
                             and isinstance(x["choices"], list):

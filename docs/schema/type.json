@@ -151,6 +151,7 @@
           "type": {
             "type": "string"
           },
+          "unique": {},
           "unit": {},
           "with": {},
           "remark": {

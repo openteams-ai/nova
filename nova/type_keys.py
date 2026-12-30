@@ -2,8 +2,8 @@
 
 What a record is made of ``stays`` on the type. What happens to it is the workflow's; who may do what, and how it
 looks, are said by the space it is in. This table holds every key of ``schema.KEYS``, by the table of a type that may
-hold it, and nothing in Nova reads it but ``tests/test_type_keys.py``: a key is still read where it always was until
-its part is built.
+hold it. The type's form reads it to say where what it does not ask is said from now on, and ``tests/test_type_keys.py``
+holds it; a key is still read where it always was until its part is built.
 
     stays      the record type
     workflow   the workflow applied to the record (#768)
@@ -18,18 +18,18 @@ PLACES = ("stays", "workflow", "space", "screen", "goes", "decide")
 WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
     "": {
         "stays": "id label plural summary key field extends base abstract title short_title slug version strict "
-                 "object_references parent owner link links number unique one_file",
+                 "object_references parent owner link links number one_file",
         "workflow": "lifecycle check signature due agent_drafts made_by change_kind_by dropped_notes assignee package "
                     "pattern_field keep active",
         "space": "scheme access members workflow instead_of offered_in space",
         "screen": "screen screens layout order flag flag_tones navigator hidden date totals alert adds adds_when",
-        "goes": "booking consent period closing covers reverses part_of",
+        "goes": "booking consent period closing covers reverses part_of unique",
         "decide": "subject contact followers also",
     },
     "field": {
         "stays": "name path type label required help target rel choices choices_from labels max_length min max above "
                  "with scale unit min_rows max_rows from_file identifier agents people key_code made_from rank same "
-                 "default back row_key accept language match",
+                 "default back row_key accept language match unique",
         "workflow": "by note attach",
         "space": "scheme roles change_by self_change",
         "screen": "list show advanced tones fact graph empty",
@@ -75,8 +75,8 @@ DECIDE = {   # (table, key) -> why it is not settled
     ("package", "pattern"): "leaves what the folder holds out of lists and views: the workflow's hold, or a view's",
 }
 
-# The keys of a type that go with nothing in their place: what uses each, counted on 2026-12-30. No shipped module,
-# base type or overlay says any of them; the keys of their tables go with them.
+# The keys of a type that go: what uses each, counted on 2026-12-30. No shipped module, base type or overlay says any
+# of them but ``unique``; the keys of their tables go with them.
 GOES = {
     "booking": "code: hub, schema, web/calendar_pages; tests: the workshop test organization; "
                "docs: overlays",
@@ -88,6 +88,8 @@ GOES = {
                 "add-module skill",
     "part_of": "code: owners, hub, schema and the pages of owned records (which also read it for owner with hidden); "
                "tests: the workshop, sailing school and neutral test organizations; docs: overlays, AGENTS.md, README",
+    "unique": "a field says \"unique\": true in its place; keys of several fields together have nothing yet. code: schema, the "
+              "type form; shipped types and tests say it",
 }
 
 
