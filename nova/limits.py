@@ -35,7 +35,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from . import acting, clock, notices, schema
+from . import acting, clock, schema
 from .records import stamped
 from .setup_space import SETUP_TYPE, kept_in
 
@@ -803,6 +803,7 @@ class LimitsMixin:
                    **({"opened": [*now.get("opened", ()), person]} if kind == SEE and self.fields_say_who(row["_id"]) else {})}
             self.db.records.update({"_id": row["_id"]}, {"$set": {f"limits.{kind}": new}})
             seq = self.track.append(member, "limit.opened", row["_id"], data={"kind": kind, "person": person, "why": new["why"]})
+            from . import notices   # (it reads visibility, which reads this module)
             on = [" on the ", *([f"{self._label_of(row['type'])} "] if row.get("key") else []), notices.key(row["_id"]), f": {new['why']}"]
             self._tell_approvers(member, seq, set(), [notices.who({**who, "id": person}), " was put on a limit that nobody could open any more"],
                                  [notices.who(member), " did it as the organization's owner,", notices.when(on, f" on {notices.RECORD}.", opens=[row["_id"]])],
