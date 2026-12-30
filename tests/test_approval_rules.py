@@ -179,6 +179,15 @@ def test_leaving_one_out_goes_by_the_move_that_retires(yard):  # noqa: F811
     yard.approve_leave_out(M(yard, "amara"), kind, did)
 
 
+def test_without_the_owners_gate_the_owner_leaves_nothing_out_alone(yard):  # noqa: F811
+    follow(yard, ask(IN_FORCE, RETIRED, gates=[setup_flow.SECOND]))
+    kind, did = next((k, x) for k in ("workflow", "type") for x in sorted(r[yard.KINDS[k][1]] for r in yard.db[yard.KINDS[k][0]].find({"status": "active"}))
+                     if yard.module_of(k, x) and not yard.leave_out_refusal([(k, x)], "leave"))
+    yard.propose_leave_out(M(yard, "rana"), kind, did, "not ours")
+    with pytest.raises(Denied, match="whoever proposed"):
+        yard.approve_leave_out(M(yard, "rana"), kind, did, alone="nobody else is in today")
+
+
 # ------------------------------------------------------------------------------------------ an organization from before
 def before(hub, *ops) -> None:
     """Setup's workflow is the organization's own, as one from before the gates said who approves would have it."""
