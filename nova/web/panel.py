@@ -209,8 +209,10 @@ class PanelPages:
         for at, tid in OF_KIND.items():
             if path == at or path.startswith(at + "/"):
                 return Here(type=tid)
-        if (tid := MEMBER_TYPE if re.match(r"/team(?:/new)?$", path) else GROUP_TYPE if path == "/settings/groups/new" else "") and self.hub.found_in_setup(f"{tid}/"):
-            return Here(type=tid)   # everyone together, and the forms that add one
+        kinds = self.hub.member_kind_types()   # everyone together is on Setup's line, and a form that adds one on the line of its kind
+        adds = {"/team": MEMBER_TYPE, "/team/new": kinds.get(str(q.get("kind") or "person"), MEMBER_TYPE), "/settings/groups/new": GROUP_TYPE}
+        if path in adds and self.hub.found_in_setup(f"{adds[path]}/"):
+            return Here(type=adds[path])
         if m := re.fullmatch(r"/views/([a-z][a-z0-9-]*)", path):
             return Here(view=m[1])
         if key := next((k for k, p in self.setup_pages(me).items() if path == p["href"] or path.startswith(p["href"] + "/")), ""):

@@ -127,8 +127,8 @@ def test_who_owns_no_policy_is_offered_no_group_and_nothing_of_setup_at_start_wo
 
 @pytest.mark.parametrize("path, crumbs, line", [
     ("/define/types/new", ["Setup", "Record types"], "TypeDefinition"), ("/workflows/new", ["Setup", "Workflows"], "WorkflowDefinition"), ("/blocks/new", ["Setup", "Blocks"], "BlockDefinition"),
-    ("/records/GateDefinition", ["Setup", "Gates"], "GateDefinition"), ("/team/new", ["Setup", "Add people"], "Member"), ("/settings/groups/new", ["Setup", "Groups", "New group"], "UserGroup"),
-    ("/records/UserGroup", ["Setup", "Groups"], "UserGroup"), ("/team", ["Setup", "Team"], "Member"), ("/records/RecordSpecification/new", ["Setup", "Record specifications", "Create"], "RecordSpecification")])
+    ("/records/GateDefinition", ["Setup", "Gates"], "GateDefinition"), ("/team/new", ["Setup", "Add people"], "Person"), ("/team/new?kind=agent", ["Setup", "Add an agent"], "Agent"), ("/settings/groups/new", ["Setup", "Groups", "New group"], "UserGroup"),
+    ("/records/UserGroup", ["Setup", "Groups"], "UserGroup"), ("/team", ["Setup", "Team"], "Setup/setup"), ("/records/RecordSpecification/new", ["Setup", "Record specifications", "Create"], "RecordSpecification")])
 def test_what_is_made_there_is_made_in_setup_s_frame(start, path, crumbs, line):
     _hub, app = start(*NAMED)
     code, _h, page = _open(app, path, "olivia-owner")
