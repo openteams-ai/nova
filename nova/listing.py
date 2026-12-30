@@ -143,6 +143,13 @@ def _next_day(day: str) -> str:
     return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
 
 
+def _state_paths(rt) -> tuple:
+    """Where a record of ``rt`` may keep its state: its lifecycle's field, or where its workflow's states are kept (``status``)."""
+    if not getattr(rt, "id", ""):
+        return ()
+    return (rt.lifecycle["path"],) if rt.lifecycle else (schema.STATE_KEY,)
+
+
 class _Reader:
     """What one field's values mean: the typed text as the value to compare with."""
 
@@ -153,7 +160,8 @@ class _Reader:
         lc = rt.lifecycle or {}
         # the status of a type that has a revision in force: "being revised" is a value of it beside its states
         self.revisable = bool(lc.get("in_use") and lc.get("revising") and f["path"] == lc.get("path"))
-        flows = state_keys.of(hub, member, rt)
+        # (a reader of what is no type's field, asked of any record, is given no type)
+        flows = state_keys.of(hub, member, rt) if f["path"] in _state_paths(rt) else None
         self.flows = flows if flows and f["path"] == flows.path(rt) else None   # a state of a workflow's own is filtered by its key
 
     def value(self, text: str):
@@ -432,7 +440,7 @@ class Columns:
                 by_state.setdefault(st, []).append(ref)
             for st, refs in by_state.items():
                 v = {"$cond": [{"$in": ["$_id", sorted(refs)]}, st, v]}
-        flows = state_keys.of(self.hub, self.member, rt)
+        flows = state_keys.of(self.hub, self.member, rt) if path in _state_paths(rt) else None
         if flows and path == flows.path(rt):   # a state of a workflow's own is its key: no other workflow's of that name
             v = flows.expression(v)
         return self.pipe.masked(v, rt, path, "$subject", "$_id")
