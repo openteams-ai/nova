@@ -166,8 +166,8 @@ Code that makes a space (an action, an upgrade, a script) gives it the standard 
 
 ### What the left panel lists inside a space
 
-The left panel has **Your work** at the top, then the spaces: Setup, the others by name (the first 25, and the way to all of them), and
-**Not in a space**, for the types whose records no space holds. A line opens where it stands, the panel is open to what the page shows and marks it, and a page
+The left panel has **Your work** at the top, then the spaces: Setup and the others by name (the first 25, and the way to all of them).
+A record that no space holds is in Setup: under **Records** there, each such type has a line. A line opens where it stands, the panel is open to what the page shows and marks it, and a page
 about something in a space has no second column beside it. Inside a space:
 
 * the sections its screen specification says, in that order;
@@ -340,7 +340,13 @@ An organization that has a record type of its own called `Setup` keeps it, and h
 its own called `Member` or `UserGroup` keeps that too, and it isn't listed in Setup. One that has its own `Person`, `Agent` or `Service` keeps it
 beside Nova's, which is then called "Person here" (`MemberPerson`).
 
+**So is every record that no space holds**: an agency, a training record, a watched page, a type of the organization's own that no space was
+given. Each such type is under **Records**, in the panel and on Setup's page, for whoever may read it; **In Setup** of a search or a view finds
+its records, and the way back from one starts at Setup. They are only found there: who may do what with them, the approvals their workflows
+ask and what an automation may do are as their types say. A type that is given a space is found in that space instead.
+
 In code these are two questions: `Hub.found_in_setup(ref)` for what a reader finds there, and `Hub.ruled_by_setup(ref)` for what goes by the rules.
+`Hub.types_in_no_space()` lists the types no space holds.
 
 ### Setup's workflow
 

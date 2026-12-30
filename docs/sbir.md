@@ -43,7 +43,7 @@ module's tests run on.
 | `sbir-batches`, `sbir-submissions` | The views of each |
 | SBIR topics and submissions (`/pages/sbir/month`) | A page of the module's own: the open topics and the submissions by closing date (below, "Topics and submissions by closing date") |
 | The card "Ready in time?" on a submission, and the page `/pages/sbir/still-open` | What is still open in a submission ("What is still open", below) |
-| Agency (`Agency`, key `AGY`), a plain record | The agency a solicitation comes from (name; code: DOE, NSF, NASA), under **Not in a space** in the left panel. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
+| Agency (`Agency`, key `AGY`), a plain record | The agency a solicitation comes from (name; code: DOE, NSF, NASA), under **Records** in Setup. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
 The batch and each submission are controlled documents (a submission a package of them), so they have the document lifecycle (draft, review, released and the rest),
 the document tree and the record page with its workflow strip. The batch's words are its own Word file

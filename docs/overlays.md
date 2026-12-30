@@ -385,11 +385,11 @@ What the lines say:
   for it), `""` for none; `register_label` is the box on the register form that emits it; `search_hint` is what its
   list says it can be found by.
 - An organization whose work is about more than one kind of thing adds an object to `subjects` for each (`{"type":
-  "Matter", "path": "matters"}`). Each has its own list, register form and file page, and is under **Not in a space** in the left panel.
+  "Matter", "path": "matters"}`). Each has its own list, register form and file page, and is under **Records** in Setup, in the left panel.
   The top bar searches the first. A path may not be an address the hub serves itself (records, team, settings and so on).
 - `subjects` is one or more, or none: an organization whose work is not about one kind of person or thing (a document library, a company
   that tracks its proposals) leaves it out. It then has no subject pages, no `/<path>` and no "Register" form; its record types
-  are reached through the left panel (in the space that holds them, or under **Not in a space**), `shortcuts` (what **Start work** offers first: `"shortcuts": ["Agency"]`), `/records` and the
+  are reached through the left panel (in the space that holds them, or under **Records** in Setup), `shortcuts` (what **Start work** offers first: `"shortcuts": ["Agency"]`), `/records` and the
   top bar's search, which goes to `/records` and opens a key or lists the records that match. A portal signs in the people the
   work is about, so an organization with no subjects cannot have one yet. A hub that pinned a subject and is upgraded to files
   that name none is shown the change like any other: until it is reviewed and upgraded to, the subject it was put into force
