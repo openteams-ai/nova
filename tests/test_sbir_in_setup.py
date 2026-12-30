@@ -11,5 +11,5 @@ def test_the_module_s_records_are_under_records_in_setup(firm):  # noqa: F811
     lee = hub.member("priya")
     [setup] = [n for n in hub.panel(lee, Here(ref=SETUP_REF)).spaces if n.id == SETUP_REF]
     assert [hub.record_type(n.type).plural for text, rows in setup.parts if text == "Records" for n in rows] == FOUR
-    agency = hub.create_record(lee, "Agency", {"name": "Department of Testing", "code": "DOT"})   # saved at once: no approval
+    agency = hub.create_record(lee, "Agency", {"name": "Department of Testing", "identifier": "DOT"})   # saved at once: no approval
     assert hub.found_where(hub.records.read("Agency", agency["id"])) == SETUP_REF
