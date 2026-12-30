@@ -1156,7 +1156,7 @@ def run(input, nova):
 | `output` | what it gives back to the steps after it |
 | `settings` | what it is set to, each a field with its value in `default`. To change one, edit the action |
 
-**What the code is given.** `input` has `params`, `settings`, `today`, `now` and `record` (`ref`, `key`, `type`, `state` and `fields`). It
+**What the code is given.** `input` has `params`, `settings`, `today`, `now` and `record` (`ref`, `key`, `type`, `state`, `finished`: whether the work on it is finished, and `fields`). It
 returns a table with any of `set`, `create`, `comment`, `notice` and `output`. When it is written `run(input, nova)` it can ask Nova
 while it runs:
 

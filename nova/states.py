@@ -937,7 +937,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                             f"where it is not: {', '.join(e['id'] for e in outs)} leads to one where it is")
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
-        if s.get("put_aside") is True and (outs or kinds - {"wait"}):
+        if s.get("put_aside") is True and (outs or kinds - {"wait"} or any(e["from"] == sid for e, _ in pull_backs)):
             problems.append(f"{state_said(sid)}: a record is put aside there (put_aside), so no way leads out of it and it holds no work "
                             f"for anyone")
         if s.get("terminal") is True and kinds - {"wait"}:

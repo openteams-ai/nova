@@ -186,7 +186,7 @@ def act_ask_trainees(engine, run, step, params, actor):
         docs = [(one, doc)]
     else:
         docs = [(f"{d['resourceType']}/{d['id']}", d) for d in hub.records.search(hub.family("Document"), limit=None)
-                if hub.marked(d, "in_force") and d.get("trainees") and not unread(hub, d)]
+                if d.get("trainees") and hub.marked(d, "in_force") and not unread(hub, d)]
     asked, withdrawn, people, read = [], 0, {}, 0
     for ref, doc in docs:
         got = ask(hub, engine, run, actor, ref, doc, days)
@@ -208,7 +208,7 @@ def act_withdraw_training(engine, run, step, params, actor):
     why = str(params.get("reason") or "").strip() or "the document is no longer in force"
     done = 0
     for ref, rec in _trainings(hub, one):
-        if rec.get("status") in OPEN:
+        if not hub.marked(rec, "finished"):
             _withdraw(hub, actor, run, ref, rec, why)
             done += 1
     return {"withdrawn": done, "summary": f"Withdrew {done} training record{'' if done == 1 else 's'}."}
@@ -227,7 +227,7 @@ def act_close_dropped(engine, run, step, params, actor):
     why = f"the revision it was for was dropped: {drop['data']['dropped']['why']}"
     withdrawn = paused = 0
     for tref, rec in _trainings(hub, ref) if _training_run(hub) else []:
-        if rec.get("status") in OPEN and _revision(rec) != _revision(doc):
+        if not hub.marked(rec, "finished") and _revision(rec) != _revision(doc):
             _withdraw(hub, actor, run, tref, rec, why)
             withdrawn += 1
     opened = drop["data"]["dropped"].get("opened")
@@ -926,7 +926,7 @@ def act_open_training(engine, run, step, params, actor):
     at = hub.db.record_versions.get(f"{doc_ref}@{sg.get('version')}")
     revision = _revision((at or {}).get("data") or {})
     for ref, rec in _trainings(hub, doc_ref):
-        if rec.get("status") in OPEN and str(rec.get("trainee")) == sig["actor"] and _revision(rec) == revision:
+        if not hub.marked(rec, "finished") and str(rec.get("trainee")) == sig["actor"] and _revision(rec) == revision:
             return {"training": ref, "summary": f"Their training record for revision {revision}: {ref}."}
     return {"training": "", "summary": f"They had no training record waiting for revision {revision}."}
 

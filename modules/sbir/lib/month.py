@@ -57,16 +57,23 @@ def closes(day: date | None, today: date) -> str:
     return f"Closes {day}, " + ("today" if left == 0 else "tomorrow" if left == 1 else f"{left} days left")
 
 
-def review_of(row: dict, batch: dict, at: str) -> tuple[str, str]:
+def _closed(hub, batch: dict) -> bool:
+    """Whether the batch is in force, as its type marks it (asked of the type, so a page of many batches reads nothing more for each)."""
+    rt = hub.record_type("SbirBatch")
+    return bool(batch) and rt is not None and rt.is_marked(rt.state_of(batch), "in_force")
+
+
+def review_of(row: dict, batch: dict, at: str, closed: bool = False) -> tuple[str, str]:
     """What the kept review said of a topic, in the words of the batch's table (its fit, and whether the analyst recommended it), and the
-    tone to show it in; or, in words, that nobody has reviewed it yet or that no review of it was kept. ``at``: where the batch's work is."""
+    tone to show it in; or, in words, that nobody has reviewed it yet or that no review of it was kept. ``at``: where the batch's work is.
+    ``closed``: the batch is in force."""
     fit = row.get("fit")
     if fit:
         said = "" if row.get("pursue") is None else ", recommended" if row["pursue"] else ", not recommended"
         return f"{str(fit).capitalize()} fit{said}", "waiting" if row.get("pursue") is False else {"strong": "done", "possible": "active"}.get(fit, "waiting")
     if any(r.get("fit") for r in batch.get("topics") or []):
         return "Not in the review", "attention"
-    if hub.marked(batch, "in_force") or at == "under-review":   # the lead dropped the review, or closed the batch without one
+    if closed or at == "under-review":   # the lead dropped the review, or closed the batch without one
         return "No review was kept", "attention"
     return NOT_YET, "attention"
 
@@ -192,7 +199,7 @@ def _submission(hub, words: Words, pkg: dict, work: tuple, topic: tuple, today: 
     late, has = late_of(hub, pkg, work[1], today), words.holder(*work)
     sme = words.name(pkg["sme"]) if pkg.get("sme") else ""
     row, batch = topic
-    review = review_of(row, batch, "")[0] if row else review_of(pkg, {}, "")[0] if pkg.get("fit") else ""
+    review = review_of(row, batch, "", _closed(hub, batch))[0] if row else review_of(pkg, {}, "")[0] if pkg.get("fit") else ""
     return {"text": _named(pkg), "ref": _ref(pkg), "late": bool(late),
             "tags": [*([LATE] if late else []), words.stage(pkg, work[0])],
             "detail": " · ".join(x for x in (closes(_day(pkg.get("close_date")), today), has,
@@ -227,9 +234,10 @@ def _batch(hub, words: Words, batch: dict, work: tuple, today: date) -> dict:
 def _topic(words: Words, row: dict, batch: dict, at: str, today: date) -> dict:
     """A topic with no submission on the page: when it closes, what the review said, and who it was assigned to."""
     cf = _lb().config
-    review, tone = review_of(row, batch, at)
+    closed = _closed(words.hub, batch)
+    review, tone = review_of(row, batch, at, closed)
     given = (f"Assigned to {words.name(row['assignee'])}" if row.get("assignee")
-             else "Nobody was assigned" if hub.marked(batch, "in_force") else "Not assigned yet")
+             else "Nobody was assigned" if closed else "Not assigned yet")
     src = _lb().source
     of = " ".join(x for x in (str(row.get("agency") or ""), src.said(row, "program"), src.said(row, "phase")) if x)
     return {"text": " ".join(x for x in (str(row.get("topic_number") or ""), str(row.get("title") or "")) if x), "ref": _ref(batch),

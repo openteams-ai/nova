@@ -688,7 +688,6 @@
       "id": "review",
       "label": "Management review",
       "locked": true,
-      "locked": true,
       "tone": "attention",
       "work": [
         {

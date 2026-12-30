@@ -14,7 +14,7 @@
     "requires_core": "1.277",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "38",
+    "version": "39",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",

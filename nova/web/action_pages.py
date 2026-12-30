@@ -26,7 +26,7 @@ e = html.escape
 
 WRITE_WORDS = actionsmod.WRITE_WORDS  # the keys an action's code returns
 INPUT_KEYS = ("params", "settings", "record", "today", "now")  # what ``actions.sandbox_input`` gives the code
-RECORD_KEYS = ("ref", "key", "type", "state", "fields")
+RECORD_KEYS = ("ref", "key", "type", "state", "finished", "fields")
 ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.records.find": "those that match, as in find(\"Task\", {\"status\": \"open\"})",
              "nova.text": "the words of the file in a field of a record, or None",
              "nova.change": "change fields of a record, made when the action has ended: change(ref, {field: value})",
