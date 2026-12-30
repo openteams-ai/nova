@@ -64,7 +64,7 @@ from .db import Database, open_database, utcnow
 from .integrations import convert
 from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST, Shut, Store, Transient
 from .catalog import CatalogMixin, lifecycle_fit
-from .credentials import CredentialsMixin
+from .credentials import CODE, CredentialsMixin
 from .outbox import OutboxMixin
 from .move_space import KEYED_BY, MoveSpaceMixin
 from .moves import MovesMixin
@@ -5971,7 +5971,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         away, or a directive starts allowing a member it keeps from their issuer. An agent's or service's tokens end
         when its sponsor falls short (a member admin names a sponsor who reaches as far, who issues new ones); a
         person's passphrase set with a code from someone who falls short is cleared, with their tokens and sessions
-        (a policy owner who reaches as far issues a new code). Returns the names of the members affected."""
+        (a policy owner who reaches as far issues a new code), and so is that of somebody who decides here by now, set with a
+        code that one person alone gave (``_ends_if_by_one``). Returns the names of the members affected."""
         hit = []
         with self.reach_memo():
             self._credentials_sweep(actor, why, hit)
@@ -5989,6 +5990,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     hit.append(m["name"])
                 continue
             row = self.db.passphrases.get(m["id"]) or {}
+            if self._ends_if_by_one(actor, m["id"], old=False):
+                hit.append(m["name"])
+                continue
             issuer = self.db.members.get(row.get("issued_by") or "")
             if issuer and issuer["id"] != m["id"] and self.reach_beyond(issuer, m["id"]):
                 self._clear_passphrase(actor, m["id"], f"set with a setup code from someone who no longer reaches "
@@ -6171,6 +6175,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if target["kind"] != "person":
             self._sponsor_reaches(target, added)
             return
+        if added & self.privileged_roles():   # and one person alone knows no way in as somebody who decides here
+            self._ends_if_by_one(actor, mid)
         for row in self.db.setup_codes.find({"member": mid, "used_at": None}):
             if short(row.get("issued_by")):
                 self.db.setup_codes.set(row["code_hash"], {"used_at": "superseded " + utcnow()})
@@ -6309,6 +6315,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(holder, "member.owner_recovered", member_ref(mid),
                               data={"role": role, "reason": reason, "by": "the holder of the server and its secret",
                                     "policy_owners_before": self.policy_owner_count() - 1})
+            self._ends_if_by_one(holder, mid)
         return {**self.member(mid), "role": role or "policy_owner"}
 
     # ------------------------------------------------------------------ someone to manage members
@@ -6499,6 +6506,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db.members.set(mid, {"status": status})
         if status == "disabled":
             self._key_ends(actor, mid, why="switched off")
+        else:
+            self._ends_if_by_one(actor, mid, old=False)   # who decides here may have changed while they were off
         if status == "disabled" and target["kind"] == "person" and keep:
             self._keep_a_policy_owner(owners)
             self._keep_a_member_admin(admins)
@@ -13238,12 +13247,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if self.db.tokens.exists({"member": proposal["author"], "issued_by": actor["id"], "revoked": 0}):
                 return (f"you issued a credential to whoever proposed this change{mine}, so another policy owner "
                         f"approves it (or revoke that credential first)")
-            # a passphrase issued to hand over, or a setup code not yet used, is a way in as the author too
+            # a passphrase set with their code, or a setup code not yet used, is a way in as the author too
             if (self.db.passphrases.exists({"_id": proposal["author"], "issued_by": actor["id"]})
                     or self.db.setup_codes.exists({"member": proposal["author"], "issued_by": actor["id"],
                                                    "used_at": None})):
-                return (f"you issued a passphrase or a setup code to whoever proposed this change{mine}, so another "
-                        f"policy owner approves it (or they set a passphrase of their own first)")
+                return f"you gave whoever proposed this change{mine} a setup code, so another policy owner approves it"
+        if row.get("kind") == CODE and row.get("key") == actor["id"]:
+            return "another policy owner approves a setup code for your own account"
         return None
 
     def stale_by(self, row: dict) -> int | None:

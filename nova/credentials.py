@@ -1,10 +1,13 @@
 """A person's own credential: a passphrase, for signing in to the pages and for every electronic signature.
 
 Tokens stay what agents, services and API clients use. A person sets their passphrase themselves, once signed in, or
-with a one-time setup code a member admin issues them (or the CLI does, for the first one). Passphrases are stored
-salted and hashed with scrypt and compared in constant time; setup codes and sign-in sessions are stored as hashes
-only. Failed attempts are counted per member: too many in a short time and that member is locked out for a while.
-Every failure, every lock and every change is on the track; no passphrase or code ever is.
+with a one-time setup code a member admin gives them (or whoever runs the server does, on its command line). Nobody gives
+out a passphrase. A code for somebody who owns policy or manages members does nothing until a second policy owner approves
+it (a proposal, ``nova/policy.py``), and the person is told who gave a code and when.
+
+Passphrases are stored salted and hashed with scrypt and compared in constant time; setup codes and sign-in sessions are
+stored as hashes only. Failed attempts are counted per member: too many in a short time and that member is locked out for a
+while. Every failure, every lock and every change is on the track; no passphrase or code ever is.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import clock
 from .db import utcnow
+from .integrations import gateway
 from .workflows import acts_only_source
 
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 1
@@ -28,13 +32,9 @@ WINDOW = timedelta(minutes=15)
 LOCKOUT = timedelta(minutes=15)
 SESSION_LIFETIME = timedelta(hours=12)
 SETUP_LIFETIME = timedelta(hours=72)
-PASSPHRASE_LIST = ("amber", "birch", "cedar", "delta", "ember", "fjord", "grove", "harbor", "island", "juniper", "kettle",
-                   "lantern", "meadow", "nectar", "orchard", "pebble", "quartz", "ripple", "summit", "thistle", "upland",
-                   "velvet", "willow", "yarrow", "zephyr", "anchor", "basalt", "canyon", "dune", "estuary", "falcon",
-                   "glacier", "heron", "ivory", "jasper", "kelp", "lagoon", "maple", "nimbus", "otter", "prairie",
-                   "quill", "reef", "sparrow", "tundra", "umber", "violet", "walnut", "yonder", "zinnia", "aspen",
-                   "bramble", "clover", "driftwood", "elm", "fern", "granite", "hazel", "iris", "jade", "lichen", "moss")
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I: read aloud or copied by hand
+CODE = "code"  # the kind of proposal that a code for whoever decides here is, by their member id (``nova/policy.py``)
+THE_SERVER = "whoever runs the server, on its command line"
 SIGN_IN = {"id": "sign-in", "kind": "automation", "name": "Sign-in"}  # who records an attempt nobody is signed in for
 ACCOUNT_WORKFLOW = "account-notice"  # the home of a notice to a member about their own account
 ACCOUNT_SOURCE = acts_only_source(
@@ -86,6 +86,10 @@ def _parse(stamp: str) -> datetime:
 
 def _stamp(t: datetime) -> str:
     return t.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _sentence(words: str) -> str:
+    return words[:1].upper() + words[1:]
 
 
 class CredentialsMixin:
@@ -233,24 +237,69 @@ class CredentialsMixin:
         if problem:
             raise Invalid(problem)
         # a passphrase changed in a session the code's issuer could have opened is still theirs to know: whoever
-        # issued the code stays on it, so roles given later that they do not reach still clear it
+        # issued the code stays on it (and who approved it), so roles given later that they do not reach still clear it
         prev = self.db.passphrases.get(mid) or {}
-        self._store_passphrase(actor, mid, new, how="set by the member", issued_by=prev.get("issued_by"))
+        self._store_passphrase(actor, mid, new, how="set by the member", issued_by=prev.get("issued_by"),
+                               approved_by=prev.get("approved_by"))
 
     def _store_passphrase(self, actor: dict, mid: str, new: str, how: str, cause: int | None = None,
-                          issued_by: str | None = None) -> None:
+                          issued_by: str | None = None, approved_by: str | None = None) -> None:
         with self.db:
             self.db.passphrases.replace({"_id": mid, "member": mid, "hash": hash_passphrase(new), "set_at": utcnow(),
-                                         "set_by": actor["id"], "issued_by": issued_by})
+                                         "set_by": actor["id"], "issued_by": issued_by, "approved_by": approved_by})
             self.db.sessions.update({"member": mid, "revoked": 0}, {"$set": {"revoked": 1}}, many=True)
             self._clear_failures(mid)
             self.track.append(actor, "credential.passphrase_set", f"member:{mid}", cause=cause, data={"how": how})
 
+    # ------------------------------------------------------------------ whose code takes two
+    def decides_here(self, target: dict, coming: bool = False) -> bool:
+        """Whether ``target``, a person, owns policy or manages members: by a list, as the organization's owner, or with its key. A code for
+        them takes two people. ``coming``: or will, once the groups asked for them are approved."""
+        if target["kind"] != "person":
+            return False
+        if any(self.is_listed(target, rel, "organization:main") for rel in ("policy_owner", "member_admin")) or \
+                (self.key_holder() or {}).get("id") == target["id"]:
+            return True
+        return coming and bool(set((self.role_request(target["id"]) or {}).get("roles") or []) & self.privileged_roles())
+
+    def _by_another(self, row: dict) -> bool:
+        """Whether the code (a row of ``setup_codes``, or the passphrase set with it) came from another member, who has known it. Whoever runs
+        the server is no member."""
+        who = row.get("issued_by")
+        return bool(who) and who != row["member"] and self.db.members.exists({"_id": who})
+
+    def _by_one(self, row: dict) -> bool:
+        """:meth:`_by_another`, and no second person approved it."""
+        return self._by_another(row) and not row.get("approved_by")
+
+    def ends_with(self, target: dict, groups) -> bool:
+        """Whether the passphrase of ``target`` ends once they are in ``groups`` (``_ends_if_by_one``)."""
+        row = self.db.passphrases.get(target["id"])
+        return row is not None and self._by_one(row) and bool((set(groups) - set(target["roles"])) & self.privileged_roles())
+
+    def _ends_if_by_one(self, actor: dict, mid: str, old: bool = True) -> bool:
+        """For whoever has just come to decide here: a code that one person alone gave them, and the passphrase set with it, end. They get
+        another, which a second policy owner approves. True when their passphrase ended. ``old=False``, where it is not known that they have
+        just come to: a passphrase kept from before codes were approved says nothing of it, and stays."""
+        if not self.decides_here(self.member(mid)):
+            return False
+        for code in self.db.setup_codes.find({"member": mid, "used_at": None}):
+            if self._by_one(code):
+                self.db.setup_codes.set(code["code_hash"], {"used_at": "superseded " + utcnow()})
+        row = self.db.passphrases.get(mid)
+        if row is None or not self._by_one(row) or not old and "approved_by" not in row:
+            return False
+        self._clear_passphrase(actor, mid, "set with a setup code that one person gave, and they own policy or manage members now: a second policy "
+                                           "owner approves their next code")
+        return True
+
+    # ------------------------------------------------------------------ giving a code
     def issue_setup_code(self, actor: dict, mid: str) -> dict:
         """A one-time code with which a person sets their passphrase (a first one, or a forgotten one). A member admin
-        issues it, never for themselves; the CLI issues it as the installer. Only its hash is kept, and any earlier
-        unused code for the member stops working. The member is told at once (a notice on their work), so a code
-        they did not ask for is noticed before it is used, not only at their next sign-in."""
+        gives it, never to themselves; the CLI gives it as the installer. Only its hash is kept, and any earlier
+        unused code for the member stops working. For somebody who decides here (:meth:`decides_here`) it is asked for: it does nothing until a
+        second policy owner approves it (``waits`` in what is returned). The member is told (a notice on their work, which their next sign-in
+        opens) who gave it and when."""
         with self.reach_memo():  # reach is asked of the issuer and of every policy owner: read it once each
             return self._issue_setup_code(actor, mid)
 
@@ -278,7 +327,7 @@ class CredentialsMixin:
         # policy owner a passphrase: they would sign in as someone who approves what they cannot)
         powers = [words for rel, words in (("policy_owner", "approves changes as a policy owner"),
                                            ("member_admin", "manages members"))
-                  if person and self.is_listed(target, rel, "organization:main") and not self.is_listed(actor, rel, "organization:main")]
+                  if person and self.is_listed(target, rel, "organization:main") and not self.can(actor, rel, "organization:main")]
         privileged = bool(set(target["roles"]) & self.privileged_roles())
         if not beyond and not powers and (admin or (person and not privileged)):
             return None
@@ -319,72 +368,111 @@ class CredentialsMixin:
             raise Invalid(f"{target['name']} is not a person: agents and services use tokens")
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is switched off")
+        self._codes_used_here()
         raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(20))
         code = "-".join(raw[i:i + 5] for i in range(0, 20, 5))
-        expires = _stamp(clock.real() + SETUP_LIFETIME)
+        server = actor.get("kind") == "installer"
+        waits = not server and self.decides_here(target, coming=True)
+        expires, now = None if waits else _stamp(clock.real() + SETUP_LIFETIME), utcnow()
         with self.db:
-            self.db.setup_codes.update({"member": mid, "used_at": None}, {"$set": {"used_at": "superseded " + utcnow()}},
-                                       many=True)
+            for old in self.db.policy_changes.find({"kind": CODE, "key": mid, "status": "proposed"}):
+                self._withdraw_policy(actor, old, "a newer code replaces it")
+                self._settle_approval(f"policy:{CODE}:{mid}")
+            self.db.setup_codes.update({"member": mid, "used_at": None}, {"$set": {"used_at": "superseded " + now}}, many=True)
+            asked = self._ask_for_code(actor, target) if waits else None
             code_hash = _sha(_norm_code(code))
-            self.db.setup_codes.insert({"_id": code_hash, "code_hash": code_hash, "member": mid, "issued_by": actor["id"],
-                                        "created_at": utcnow(), "expires_at": expires, "used_at": None})
-            seq = self.track.append(actor, "credential.setup_issued", f"member:{mid}", data={"expires_at": expires})
-            if actor.get("kind") != "installer":  # a first code from the command line is the member's own start
-                self._tell_member(actor, target, seq)
-        return {"member": mid, "code": code, "expires_at": expires}
+            self.db.setup_codes.insert({"_id": code_hash, "code_hash": code_hash, "member": mid, "issued_by": actor["id"], "created_at": now,
+                                        "expires_at": expires, "used_at": None, "approved_by": None, "waits": asked["_id"] if asked else None})
+            if waits:
+                seq = self.track.append(actor, "credential.setup_asked", f"member:{mid}", data={"needs_approval": True})
+                self._tell_member(actor, target, seq, now, waits=True)
+            else:
+                seq = self.track.append(actor, "credential.setup_issued", f"member:{mid}",
+                                        data={"expires_at": expires, **({"by": THE_SERVER} if server else {})})
+                self._tell_member(actor, target, seq, now)
+        return {"member": mid, "code": code, "expires_at": expires, "waits": waits}
 
-    PASSPHRASE_WORDS = 6
+    @staticmethod
+    def _codes_used_here() -> None:
+        """Refused where something in front of Nova signs people in: nobody has a passphrase then."""
+        from .hub import Invalid
+        if by := gateway.signs_people_in():
+            raise Invalid(f"{by} signs people in here: nobody sets a passphrase, so there is no setup code to give")
 
-    def issue_passphrase(self, actor: dict, mid: str) -> dict:
-        """A member admin gives a person a passphrase of the hub's making (a few random words), for a hub where nobody
-        goes to a setup page: it is returned once, to the admin, to hand over privately. Only its hash is kept, it is never put on
-        the track or in a log, and the member is told at once (a notice on their work) that one was issued, as with a setup
-        code. The same rule as a setup code decides who may: whoever issues it can sign in as the person, so they reach as far
-        as the person does. The person's other sessions end, and they change it for their own with the one they were given."""
-        with self.reach_memo():
-            return self._issue_passphrase(actor, mid)
+    def _ask_for_code(self, actor: dict, target: dict) -> dict:
+        """The proposal a second policy owner approves before the code for ``target`` works."""
+        who, name = actor.get("name") or actor["id"], target["name"]
+        return self._policy_propose(actor, CODE, target["id"], {"member": target["id"]}, "", f"A setup code for {name} waits for your approval",
+                                    f"{who} asked for a code that sets {name}'s passphrase. A second policy owner approves it, or declines it, on "
+                                    f"{name}'s page in the team.", f"/team/{target['id']}", exclude={target["id"]})
 
-    def _issue_passphrase(self, actor: dict, mid: str) -> dict:
+    def _code_words(self, row: dict) -> dict:
+        """``policy_words`` of a code that waits."""
+        name, by = self.member_name_of(row["key"]), self.member_name_of(row["author"])
+        return {"title": f"Let a setup code set {name}'s passphrase",
+                "lines": [f"{by} has the code and gives it to {name}. It works once, within {int(SETUP_LIFETIME.total_seconds() // 3600)} hours of "
+                          f"the approval; until then it does nothing.",
+                          f"Whoever uses it can sign in as {name}, who owns policy or manages members (or is to). Ask {name} whether they need it.",
+                          f"Once it is used, {name}'s other sessions end and their old passphrase stops working. {name} is told who gave it and "
+                          f"who approved it."]}
+
+    def _apply_code(self, actor: dict, row: dict) -> None:
+        """A second policy owner approved the code: it works from now on, once and for a while. It is checked against what holds now."""
         from .hub import Denied, Invalid
-        target = self.member(mid)
-        refusal = self.setup_code_refusal(actor, mid)
-        if refusal:
-            if refusal["reach"]:
-                self.track.append(actor, "access.denied", f"member:{mid}",
-                                  data={"relation": "member_admin", "what": "issue a passphrase"})
-            if refusal["reach"] or actor["id"] == mid:
-                raise Denied(refusal["why"].replace("setup code", "passphrase"))
-            self.require(actor, "member_admin", "organization:main", "issue a passphrase")
-        if target["kind"] != "person":
-            raise Invalid(f"{target['name']} is not a person: agents and services use tokens")
+        self._codes_used_here()
+        mid = row["key"]
+        target, asker = self.member(mid), self.member(row["author"])
+        code = self.db.setup_codes.find_one({"waits": row["_id"], "used_at": None})
+        if code is None:
+            raise Invalid("that code is not kept here any more: ask for a new one")
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is switched off")
-        words = [secrets.choice(PASSPHRASE_LIST) for _ in range(self.PASSPHRASE_WORDS)]
-        passphrase = "-".join(words)
-        with self.db:
-            self.db.setup_codes.update({"member": mid, "used_at": None}, {"$set": {"used_at": "superseded " + utcnow()}},
-                                       many=True)
-            self._store_passphrase(actor, mid, passphrase, how=f"issued by {actor['id']} to hand over",
-                                   issued_by=actor["id"])
-            seq = self.track.append(actor, "credential.passphrase_issued", f"member:{mid}", data={})
-            self._account_notice(
-                actor, target, seq, f"A passphrase for your account was issued by {actor.get('name') or actor['id']}",
-                f"{actor.get('name') or actor['id']} issued a passphrase for your account and knows it: it ended your "
-                f"other sessions. Change it for one only you know (your name at the top, then Your passphrase). If you "
-                f"did not ask for it, tell a policy owner now.", {"issued_by": actor["id"]}, "passphrase issued",
-                run_title="A passphrase for your account", ctx={"passphrase_issued": seq})
-        return {"member": mid, "passphrase": passphrase}
+        by_key = asker["status"] == "active" and (self.key_holder() or {}).get("id") == asker["id"]   # (theirs on a page only: it was asked then)
+        if not by_key and (asker["status"] != "active" or self.setup_code_refusal(asker, mid, _who=False)):
+            raise Denied(f"{asker['name']}, who asked for it, may no longer give {target['name']} a code: somebody who may asks for another")
+        expires, now = _stamp(clock.real() + SETUP_LIFETIME), utcnow()
+        self.db.setup_codes.set(code["code_hash"], {"waits": None, "approved_by": actor["id"], "expires_at": expires})
+        seq = self.track.append(actor, "credential.setup_issued", f"member:{mid}",
+                                data={"expires_at": expires, "asked_by": asker["id"], "approved_by": actor["id"]})
+        self._tell_member(asker, target, seq, code["created_at"], approved=actor, at=now)
 
-    def _tell_member(self, actor: dict, target: dict, cause: int) -> str:
-        """A notice to the member that a setup code for their account was issued, and by whom: whoever holds it can
-        set their passphrase and sign in as them, and it ends their sessions once used."""
-        who = actor.get("name") or actor["id"]
+    def _tell_member(self, actor: dict, target: dict, cause: int, given: str, *, waits: bool = False, approved: dict | None = None,
+                     at: str = "") -> str:
+        """A notice to the member that a setup code for their account was given: by whom and when (``given``), and by whom it was
+        ``approved`` (``at``). Whoever holds it can set their passphrase and sign in as them, and it ends their sessions once used. ``waits``:
+        it was asked for and does nothing yet; that notice goes when it is decided."""
+        who = THE_SERVER if actor.get("kind") == "installer" else actor.get("name") or actor["id"]
+        if waits:
+            title = f"A setup code for your account was asked for by {who}"
+            said = (f"{_sentence(who)} asked for a code that sets your passphrase, on {self._day_and_time(given)}. It does nothing until a second "
+                    f"policy owner approves it.")
+        else:
+            title = f"A setup code for your account was given by {who}"
+            said = f"{_sentence(who)} gave a code that sets your passphrase, on {self._day_and_time(given)}"
+            if approved:
+                said += (", and approved it alone" if approved["id"] == actor["id"] else f"; {approved.get('name') or approved['id']} approved it") + \
+                    f", on {self._day_and_time(at)}"
+            said += ". Whoever uses it sets your passphrase and can sign in as you; your other sessions end when it is used."
         return self._account_notice(
-            actor, target, cause, f"A setup code for your account was issued by {who}",
-            f"{who} issued a setup code for your account. Whoever uses it sets your passphrase and can sign in as you; "
-            f"your sessions end when it is used. If you did not ask for it, tell a policy owner now.",
-            {"issued_by": actor["id"]}, "setup code issued", run_title="A setup code for your account",
-            ctx={"setup_issued": cause})
+            actor, target, cause, title, f"{said} If you did not ask for it, tell a policy owner now.",
+            {"issued_by": actor["id"], **({"approved_by": approved["id"]} if approved else {}), **({"waits": f"policy:{CODE}:{target['id']}"} if waits else {})},
+            "setup code asked for" if waits else "setup code issued", run_title="A setup code for your account", ctx={"setup_issued": cause})
+
+    def account_notices(self, mid: str) -> list[dict]:
+        """What a member has not yet said they read of what was done to their account, the newest first: their next sign-in opens it."""
+        rows = self.db.items.find({"assignee": mid, "kind": "notice", "status": {"$in": ["open", "claimed"]}}, sort=[("n", -1)])
+        ours = {r["id"] for r in self.db.runs.find({"_id": {"$in": [i["run_id"] for i in rows]}, "workflow_id": ACCOUNT_WORKFLOW}, fields=["id"])}
+        return [i for i in rows if i["run_id"] in ours]
+
+    def codes_given(self, mid: str, limit: int = 10) -> list[dict]:
+        """The setup codes given for a member's account, the newest first: by whom, when, who approved each and what became of it."""
+        return self.db.setup_codes.find({"member": mid}, sort=[("created_at", -1)], limit=limit)
+
+    def _day_and_time(self, stamp: str) -> str:
+        try:
+            return clock.shown(stamp, self.engine.zone()).replace(" ", " at ")
+        except clock.ZoneError:
+            return f"{stamp[:16].replace('T', ' at ')} UTC"
 
     def _account_notice(self, actor: dict, target: dict, cause: int, title: str, summary: str, data: dict,
                         what: str, run_title: str = "About your account", ctx: dict | None = None) -> str:
@@ -412,8 +500,13 @@ class CredentialsMixin:
             member = self.member(mid)
         except NotFound:
             member = None
+        if row and not row["used_at"] and row.get("waits"):   # (only whoever holds the very code is told)
+            self.db.surviving(lambda: self.track.append(SIGN_IN, "signin.refused", f"member:{mid}",
+                                                        data={"what": "use a setup code that waits for approval"}))
+            raise Denied("that setup code does nothing yet: it waits for a second policy owner to approve it")
         if (not row or row["used_at"] or _parse(row["expires_at"]) <= clock.real() or not member
-                or member["status"] != "active" or member["kind"] != "person"):
+                or member["status"] != "active" or member["kind"] != "person"
+                or self._by_one(row) and self.decides_here(member)):   # (they came to decide here since)
             self._record_failure(mid, "use a setup code", client=client)
             raise Denied("that setup code is not valid for this member (it may have been used, or expired)")
         problem = self._passphrase_problem(mid, new)
@@ -421,8 +514,10 @@ class CredentialsMixin:
             raise Invalid(problem)
         with self.db:
             self.db.setup_codes.set(row["code_hash"], {"used_at": utcnow()})
+            if (before := self.db.passphrases.get(mid)) and self._by_another(before):
+                self._revoke_all(member, mid, "made while a passphrase set with somebody else's code was in force")
             self._store_passphrase(member, mid, new, how=f"with a setup code issued by {row['issued_by']}",
-                                   issued_by=row["issued_by"])
+                                   issued_by=row["issued_by"], approved_by=row.get("approved_by"))
         return member
 
     # ------------------------------------------------------------------ sessions (the pages' cookie)

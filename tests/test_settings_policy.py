@@ -286,53 +286,17 @@ def test_moving_an_agent_from_a_hosted_model_back_to_the_local_one_needs_no_seco
     assert again["status"] == "proposed"
 
 
-# ------------------------------------------------------------------------------------------ UI 7.2: a passphrase handed over
-def test_a_member_admin_issues_a_passphrase_shown_once_and_never_kept(yard):  # noqa: F811
-    hub, _ = yard
-    una, mel = M(hub, "una"), M(hub, "mel")
-    out = hub.issue_passphrase(una, "mel")
-    given = out["passphrase"]
-    assert len(given) >= 30 and hub.sign_in("mel", given)["id"] == "mel"
-    # never on the track, in a notice or in the database
-    dump = json.dumps([hub.db.events.find({}), hub.db.items.find({"assignee": "mel"}), hub.db.passphrases.find({})],
-                      default=str)
-    assert given not in dump
-    note = [i for i in hub.db.items.find({"assignee": "mel"}) if "passphrase" in (i["title"] or "").lower()]
-    assert note and hub.db.events.find_one({"action": "credential.passphrase_issued", "subject": "member:mel"})
-    with pytest.raises(Denied):
-        hub.issue_passphrase(una, "una")  # not for themselves
-    with pytest.raises(Denied):
-        hub.issue_passphrase(mel, "bo")  # not a member admin
-    with pytest.raises(Invalid, match="not a person"):
-        hub.issue_passphrase(una, "yard-agent")
-
-
-def test_a_member_admin_who_is_not_a_policy_owner_issues_no_passphrase_to_a_policy_owner(yard):  # noqa: F811
+# ------------------------------------------------------------------------------------------ who gives a code to whom
+def test_a_member_admin_who_is_not_a_policy_owner_gives_no_code_to_a_policy_owner(yard):  # noqa: F811
     hub, _ = yard
     hub.authz.write([("organization:main", "member_admin", "member:mel")])   # Mel manages members; she does not own policy
     mel, una = M(hub, "mel"), M(hub, "una")
     assert hub.can(mel, "member_admin", "organization:main") and not hub.is_policy_owner(mel)
     with pytest.raises(Denied, match="approves changes as a policy owner and Mel Tanner does not"):
-        hub.issue_passphrase(mel, "una")
-    with pytest.raises(Denied, match="approves changes as a policy owner"):
         hub.issue_setup_code(mel, "una")
-    assert hub.setup_code_refusal(mel, "una")["who"] == ["Finn Corkum"]   # someone who does may
-    assert hub.issue_passphrase(una, "mel")["passphrase"]   # a policy owner issues to a member admin
-    assert hub.issue_passphrase(mel, "bo")["passphrase"]    # and Mel to someone who holds no more than she does
-
-
-def test_the_member_page_offers_it_shows_it_once_and_says_to_hand_it_over_privately(yard):  # noqa: F811
-    hub, _ = yard
-    app = _app(hub)
-    code, _, page = app.handle("GET", "/team/mel", _as("una"), b"")
-    assert code == 200 and b"Issue a passphrase" in page
-    code, _, page = _post(app, "una", "/team/mel/issue-passphrase")
-    text = page.decode()
-    assert code == 200 and "shown once" in text and "privately" in text
-    given = text.split("<pre>", 1)[1].split("</pre>", 1)[0]
-    assert hub.sign_in("mel", given)["id"] == "mel"
-    again = app.handle("GET", "/team/mel", _as("una"), b"")[2].decode()
-    assert given not in again
+    assert hub.setup_code_refusal(mel, "una")["who"] == ["Finn Corkum"]   # someone who does may ask
+    assert hub.issue_setup_code(una, "mel")["code"]   # a policy owner asks for a member admin's
+    assert hub.issue_setup_code(mel, "bo")["code"]    # and Mel gives one to someone who holds no more than she does
 
 
 # ------------------------------------------------------------------------------------------ the pages

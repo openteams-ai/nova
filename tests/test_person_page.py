@@ -13,7 +13,7 @@ from test_core_is_neutral import yard  # noqa: F401  (the boatyard: una and finn
 
 FORM = {"sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded"}
 VERBS = ("enable disable token roles approve-roles withdraw-roles sponsor profile approve-profile withdraw-profile ask-disable "
-         "approve-disable withdraw-disable setup-code issue-passphrase revoke").split()
+         "approve-disable withdraw-disable setup-code revoke").split()
 
 
 def get(app, who, path):
@@ -67,7 +67,7 @@ def test_the_server_refuses_a_colleague_every_action_on_the_account_and_nothing_
 
 def test_whoever_may_finds_every_action_on_the_persons_page(app):
     hub = app.hub
-    assert offered(get(app, "una", "/records/Member/bo")[2]) == {"disable", "roles", "setup-code", "issue-passphrase"}
+    assert offered(get(app, "una", "/records/Member/bo")[2]) == {"disable", "roles", "setup-code"}
     assert offered(get(app, "una", "/records/Member/yard-agent")[2]) == {"disable", "roles", "sponsor", "profile", "token"}
     code, _, own = get(app, "bo", "/records/Member/bo")
     assert offered(own) == {"token"} and "Your settings" in main(own) and "Recent actions" in own and 'id="passphrase"' in own
@@ -134,7 +134,7 @@ def test_where_the_organization_keeps_no_such_records_a_member_still_has_their_p
     monkeypatch.setattr(app.hub, "record_type", lambda tid, *a, **k: real("Job" if tid == "Member" else tid, *a, **k))   # another thing by that name
     monkeypatch.setattr(app.hub, "member_kind_types", dict)
     code, _, page = get(app, "una", "/team/bo")
-    assert code == 200 and offered(page) == {"disable", "roles", "setup-code", "issue-passphrase"} and "Switched on" in main(page)
+    assert code == 200 and offered(page) == {"disable", "roles", "setup-code"} and "Switched on" in main(page)
     assert 'href="/team/bo"' in main(get(app, "una", "/team")[2])
 
 

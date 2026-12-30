@@ -261,7 +261,7 @@ def test_a_declined_change_is_not_built_on(yard):  # noqa: F811
 
 
 # ---------------------------------------------------------------------------------------------- who issued the way in
-def test_whoever_issued_a_policy_owners_passphrase_does_not_approve_that_owners_proposals(yard):  # noqa: F811
+def test_whoever_gave_a_policy_owner_a_code_does_not_approve_that_owners_proposals(yard):  # noqa: F811
     from nova.hub import Denied
     hub, _ = yard
     una, finn = hub.member("una"), hub.member("finn")
@@ -269,8 +269,8 @@ def test_whoever_issued_a_policy_owners_passphrase_does_not_approve_that_owners_
     lists = hub.propose_access(una, ("scheme", "yardwork"), {"edit": ["yard-lead"]}, "a tighter edit list")
     hub.db.set_setting("module_removal:crm", {"by": "una", "at": "2026-12-10T09:00:00+00:00"})
     assert hub.approval_refusal(finn, hub.db.type_versions.get(f"Job@{link}")) is None   # nothing issued yet
-    hub.issue_passphrase(finn, "una")   # finn can sign in as una now
-    why = "you issued a passphrase or a setup code to whoever proposed this change"
+    hub.issue_setup_code(finn, "una")   # finn has the code
+    why = "you gave whoever proposed this change a setup code"
     with pytest.raises(Denied, match=why):
         hub.approve(finn, "type", "Job", link)                                           # a definition
     with pytest.raises(Denied, match=why):

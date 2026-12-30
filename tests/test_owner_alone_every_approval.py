@@ -148,8 +148,18 @@ def drawing(hub, who):
             lambda: hub.records.read(*ref.split("/"))["status"] == "in-force", "record.signed")
 
 
+def setup_code(hub, who):
+    """A code for somebody who manages members (``nova/credentials.py``)."""
+    hub.add_member(M(hub, "rana"), {"id": "tess", "name": "Tess Martin", "roles": []})
+    hub.authz.write([("organization:main", "member_admin", member_ref(x)) for x in ("tess", who)])
+    hub.issue_setup_code(M(hub, who), "tess")
+    version = hub.policy_pending("code", "tess")["version"]
+    return (lambda actor, **kw: hub.approve_policy(actor, "code", "tess", version, **kw),
+            lambda: hub.db.setup_codes.find_one({"member": "tess"})["approved_by"] is not None, "policy.approved")
+
+
 CONTROLS = [groups, switch_off, profile, mcp_access, record_type, skill, workflow, block, own_action, together, retirement,
-            setting, access_list, sign_in_groups, new_group, own_access, drawing]
+            setting, access_list, sign_in_groups, new_group, own_access, drawing, setup_code]
 
 
 # ------------------------------------------------------------------------------------------------ the one story
@@ -367,7 +377,7 @@ def test_every_way_to_approve_alone_is_walked_here():
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_overlay", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
     assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in", "group", "own_access",
-                                 "space_permissions"}
+                                 "space_permissions", "code"}
     approves = {n for n, _ in inspect.getmembers(Hub, callable) if re.match(r"approve(_|$)", n)} - {"approve_refusal"}   # (it only says why not)
     plain = approves - named
     assert plain == {"approve_module_code", "approve_connector_code"}, plain   # reviews: one signature of the two, never both

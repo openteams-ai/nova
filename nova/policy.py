@@ -23,13 +23,14 @@ import re
 from urllib.parse import urlsplit
 
 from . import permission_lines
+from .credentials import CODE
 from .db import utcnow
 from .store import DESC
 
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
          "frames": "Frames every agent is given", "sign_in": "groups people get by signing in", "group": "groups",
-         "own_access": "access list", "space_permissions": "permission specification of a space"}
+         "own_access": "access list", "space_permissions": "permission specification of a space", CODE: "way in of a member"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 
 
@@ -81,14 +82,12 @@ class PolicyMixin:
         self.require(actor, "policy_owner", "organization:main", f"propose a change to the {KINDS[kind]}")
 
     def _policy_propose(self, actor: dict, kind: str, key: str, payload: dict, note: str, title: str, summary: str,
-                        href: str) -> dict:
-        self._may_propose(actor, kind)
+                        href: str, exclude=()) -> dict:
+        if kind != CODE:   # (a member admin asks for one: ``setup_code_refusal`` has said that they may)
+            self._may_propose(actor, kind)
         with self.db:
             for old in self.db.policy_changes.find({"kind": kind, "key": key, "status": "proposed"}):
-                self.db.policy_changes.set(old["_id"], {"status": "withdrawn"})
-                self.track.append(actor, "policy.withdrawn", f"policy:{kind}:{key}",
-                                  data={"kind": kind, "key": key, "version": old["version"],
-                                        "reason": "a newer proposal replaces it"})
+                self._withdraw_policy(actor, old, "a newer proposal replaces it")
             version = (self.db.policy_changes.max("version", {"kind": kind, "key": key}) or 0) + 1
             row = {"_id": f"{kind}|{key}@{version}", "kind": kind, "key": key, "version": version, "status": "proposed",
                    "payload": payload, "author": actor["id"], "note": str(note or "")[:300], "created_at": utcnow(),
@@ -97,18 +96,18 @@ class PolicyMixin:
             seq = self.track.append(actor, "policy.proposed", f"policy:{kind}:{key}",
                                     data={"kind": kind, "key": key, "version": version, "note": row["note"],
                                           "payload": payload})
-            self._tell_approvers(actor, seq, set(), title, summary, href, waits=f"policy:{kind}:{key}")
+            self._tell_approvers(actor, seq, set(exclude), title, summary, href, waits=f"policy:{kind}:{key}")
         return row
 
     def _second_person(self, actor: dict, author: str, what: str = "approve a change to the organization's settings",
-                       alone: str = "") -> dict:
+                       alone: str = "", row: dict | None = None) -> dict:
         """Whoever approves a change is a policy owner other than who proposed it, and not their sponsor, nor someone who
         issued them a credential still in use (the rule a record type's approval holds, ``_approvable``)."""
         from .hub import Denied
         if actor.get("kind") != "person":
             raise Denied("a change to the organization's settings is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", what)
-        return self._approval_alone(actor, {"author": author}, alone)   # {} or what the owner approving alone carries
+        return self._approval_alone(actor, row or {"author": author}, alone)   # {} or what the owner approving alone carries
 
     def approve_policy(self, actor: dict, kind: str, key: str, version: int, meaning: str = "", alone: str = "",
                        frames_read=()) -> dict:
@@ -124,7 +123,7 @@ class PolicyMixin:
         words = self.policy_words(row)
         title = str(words.get("title") or "")
         # a change to who may do what says which one in the refusal, not "the organization's settings"
-        extra = self._second_person(actor, row["author"], alone=alone,
+        extra = self._second_person(actor, row["author"], alone=alone, row=row,
                                     **({"what": "approve a change to " + title.removeprefix("Change ")}
                                        if kind == "access" and title.startswith("Change ") else {}))
         if kind == "frames":
@@ -160,10 +159,15 @@ class PolicyMixin:
                 raise Invalid("only a proposed change can be withdrawn or declined")
             if row["author"] != actor["id"] and not self.is_policy_owner(actor):
                 raise Denied("only its author or a policy owner may withdraw a proposed change")
-            self.db.policy_changes.set(row["_id"], {"status": "withdrawn"})
+            self._withdraw_policy(actor, row, str(reason or "")[:300])
             self._settle_approval(f"policy:{kind}:{key}")
-            self.track.append(actor, "policy.withdrawn", f"policy:{kind}:{key}",
-                              data={"kind": kind, "key": key, "version": row["version"], "reason": str(reason or "")[:300]})
+
+    def _withdraw_policy(self, actor: dict, row: dict, reason: str) -> None:
+        self.db.policy_changes.set(row["_id"], {"status": "withdrawn"})
+        if row["kind"] == CODE:   # and the code that waited for it never works
+            self.db.setup_codes.update({"waits": row["_id"], "used_at": None}, {"$set": {"used_at": "superseded " + utcnow()}}, many=True)
+        self.track.append(actor, "policy.withdrawn", f"policy:{row['kind']}:{row['key']}",
+                          data={"kind": row["kind"], "key": row["key"], "version": row["version"], "reason": reason})
 
     # ------------------------------------------------------------------ what a proposal says, in words
     def policy_words(self, row: dict) -> dict:
@@ -171,6 +175,8 @@ class PolicyMixin:
         kind, key, p = row["kind"], row["key"], row["payload"]
         if kind == "access":
             return self._access_words(row)
+        if kind == CODE:
+            return self._code_words(row)
         if kind == "group":
             return self._group_words(row)
         if kind == "own_access":
@@ -402,6 +408,8 @@ class PolicyMixin:
             return self.access_href(row["key"])
         if row["kind"] == "group":
             return self.GROUPS_HREF
+        if row["kind"] == CODE:
+            return f"/team/{row['key']}"
         if row["kind"] == "own_access":
             return f"/define/types/{row['key']}/access"
         if row["kind"] == "frames":

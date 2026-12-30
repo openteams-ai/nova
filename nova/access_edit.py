@@ -26,7 +26,7 @@ LISTS = (*ACTIONS, "limit")   # the lists of a scheme: whoever is on one of the 
 POWERS = ("policy_owner", "member_admin", "break_glass")
 VERBS = {"view": "view", "create": "create", "edit": "edit", "delete": "delete", "move": "move", "limit": "limit"}
 POWER_WORDS = {"policy_owner": "approve changes to how the organization works",
-               "member_admin": "manage members: add people, give groups, issue passphrases",
+               "member_admin": "manage members: add people, give groups, give the code a person sets their passphrase with",
                "break_glass": "open what a subject's restriction withholds, with a reason"}
 POWER_LABELS = {"policy_owner": "Policy owner", "member_admin": "Member admin", "break_glass": "Break glass"}
 ACTION_LABELS = {"view": "View", "create": "Create", "edit": "Edit", "delete": "Delete", "move": "Move", "limit": "Limit"}
@@ -544,7 +544,7 @@ class AccessEditMixin:
         if p["target"] == "organization":
             self._keep_a_policy_owner(owners)
             self._keep_a_member_admin(admins)
-        if drop_any:
+        if drop_any or p["target"] == "organization":
             self.credentials_within_reach(actor, "who may do what was changed")
         self.track.append(actor, "access.changed", f"policy:access:{row['key']}",
                           data={"target": p["target"], "id": p.get("id", ""), "before": before,

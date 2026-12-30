@@ -116,13 +116,15 @@ SHAPES = {
     # where ``usual`` is the one chosen for records in no space
     "data_classes": ("id", "id name description module made_by changed_by pack_text copy_of restricted in_step usual"),
     # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
-    # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted, internet or frames; key says which
-    # (the class or role id, the setting's key, "agent|model", "allow_domains", "everyone"); payload is what it would put in force
+    # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted, internet, frames or code; key says which
+    # (the class or role id, the setting's key, "agent|model", "allow_domains", "everyone", the member's id); payload is what it would put in force
     "policy_changes": ('"kind|key@version"', "kind key version status payload author note created_at approved_by approved_at"),
     "tuples": ('"object#relation@subject"', "object relation subject"),
     "tokens": ("token_hash", "token_hash member label created_at revoked issued_by scope servers client"),
-    "passphrases": ("member", "member hash set_at set_by issued_by"),
-    "setup_codes": ("code_hash", "code_hash member issued_by created_at expires_at used_at"),
+    # issued_by, approved_by: who gave the code it was set with, and the second policy owner who approved that code (nova/credentials.py)
+    "passphrases": ("member", "member hash set_at set_by issued_by approved_by"),
+    # waits: the proposal (``policy_changes``) that has to be approved before the code does anything
+    "setup_codes": ("code_hash", "code_hash member issued_by created_at expires_at used_at approved_by waits"),
     "sessions": ("session_hash", "session_hash member created_at expires_at revoked"),
     "signin_failures": ("member, or the portal's key", "member count first_at locked_until"),
     # definitions under change control: one document per version. was: on a version an overlay handed over to a module

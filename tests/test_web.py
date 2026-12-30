@@ -2964,7 +2964,7 @@ def test_the_setup_code_card_offers_the_button_exactly_when_issuing_is_allowed(h
                 continue
             page = html.unescape(call(server, "GET", f"/team/{target}", tok)[1])
             allowed = hub.setup_code_refusal(M(hub, viewer), target) is None
-            assert ("Issue a setup code" in page) == allowed, (viewer, target)
+            assert (f'action="/team/{target}/setup-code"' in page) == allowed, (viewer, target)
     page = html.unescape(call(server, "GET", "/team/liam", token(hub, "rana"))[1])
     assert "nova member passphrase-link liam --as liam" in page or "they may issue it" in page
 

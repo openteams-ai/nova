@@ -31,6 +31,7 @@ from .. import acting
 from .. import agent_screens
 from .. import clock
 from ..agent_workers import APART
+from ..credentials import CODE, THE_SERVER
 from .. import config_ops
 from .. import markup
 from .. import mcp
@@ -353,7 +354,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         R("GET", r"/team/(?P<mid>[\w-]+)", self.page_member)
         R("POST", r"/team", self.post_team_add)
         R("POST", r"/team/(?P<mid>[\w-]+)/(?P<verb>enable|disable|token|roles|approve-roles|withdraw-roles|sponsor|"
-          r"profile|approve-profile|withdraw-profile|ask-disable|approve-disable|withdraw-disable|revoke|setup-code|issue-passphrase)",
+          r"profile|approve-profile|withdraw-profile|ask-disable|approve-disable|withdraw-disable|revoke|setup-code)",
           self.post_member)
         R("GET", r"/track", self.page_track)
         R("GET", r"/access", self.page_access)
@@ -2492,7 +2493,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         notices = [n for n in notices if n["id"] not in folded]
         waiting = self.hub.waiting_approvals(me)
         if waiting:   # a change waiting for approval is in its own section: the notice that said so is not listed again
-            notices = [n for n in notices if not (n.get("output") or {}).get("waits")]
+            notices = [n for n in notices if not (n.get("output") or {}).get("waits") or n["output"].get("member") == me["id"]]
         offer = "" if mine or given or waiting or urgent else self.lesson_offer(me)
         parts = [offer, self._urgent_band(me, urgent, given=[g for g in given if g["late"]]),
                  self._late_line(me, self._urgent(me, items, whose="others"))]
@@ -5294,7 +5295,13 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             m = self.hub.sign_in(mid, str(f.get("passphrase", "")), client=req["headers"].get(CLIENT_HEADER))
         except (Denied, Invalid) as exc:
             raise Rendered(403, self.layout(req, "Sign in", self._login_form(mid, str(exc)))) from None
-        raise Redirect("/", self.SESSION_COOKIE.format(self.hub.start_session(m)))
+        raise Redirect(self._after_sign_in(m), self.SESSION_COOKIE.format(self.hub.start_session(m)))
+
+    def _after_sign_in(self, m) -> str:
+        """Where a person lands once they are signed in: on what was done to their account that they have not said they read (who gave a code for
+        it, and when), else on the first page."""
+        told = self.hub.account_notices(m["id"])
+        return f"/items/{told[0]['id']}" if told else "/"
 
     def page_logout(self, req):
         jar = cookies.SimpleCookie(req["headers"].get("cookie", ""))
@@ -5339,7 +5346,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         except (Denied, Invalid) as exc:
             code = 403 if isinstance(exc, Denied) else 422
             raise Rendered(code, self.layout(req, "Set your passphrase", self._setup_form(mid, str(exc)))) from None
-        raise Redirect("/", self.SESSION_COOKIE.format(self.hub.start_session(m)))
+        raise Redirect(self._after_sign_in(m), self.SESSION_COOKIE.format(self.hub.start_session(m)))
 
     SETTING_WORDS = {
         "theme": ("Appearance", {"system": "Match my device", "light": "Light", "dark": "Dark"}),
@@ -5387,11 +5394,28 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         intro = ("<p>You sign in with it, and every electronic signature asks for it again. Changing it signs you out "
                  "everywhere else.</p>" if has else
                  "<p>You have no passphrase yet. Set one: every electronic signature asks for it.</p>")
+        codes = "".join(f"<li>{self._code_said(c)}</li>" for c in self.hub.codes_given(me["id"]))
+        given = (f'<details class="codes-given"><summary>Setup codes given for your account</summary><ul class="plain">{codes}</ul>'
+                 f'<p class="muted">If you did not ask for one of them, tell a policy owner.</p></details>' if codes else "")
         return (f'<section id="passphrase" class="own-passphrase"><h2>Your passphrase</h2>{ok}{err}{intro}'
                 f'<details{" open" if error or done else ""}><summary>{"Change" if has else "Set"} your '
                 f'passphrase</summary><form method="post" action="/me/passphrase" class="card">'
                 f'{self._passphrase_fields(has)}<button>{"Change" if has else "Set"} your passphrase</button></form>'
-                f'</details></section>')
+                f'</details>{given}</section>')
+
+    def _code_giver(self, mid: str) -> str:
+        """Who gave a setup code: a member, or whoever runs the server."""
+        return self.who(mid) if self.hub.db.members.exists({"_id": mid}) else e(THE_SERVER)
+
+    def _code_said(self, c: dict) -> str:
+        """One setup code of a member's (a row of ``setup_codes``) in words: by whom, when, who approved it and what became of it."""
+        approved = f', approved by {self.who(c["approved_by"])}' if c.get("approved_by") else ""
+        now = clock.real().replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        used = str(c["used_at"] or "")
+        state = ("never used: another took its place, or it was declined" if used.startswith("superseded") else f"used {self._at(used)}" if used else
+                 "waits for a second policy owner" if c.get("waits") else "never used: it ran out" if (c["expires_at"] or "") <= now else
+                 f"works until {self._at(c['expires_at'])}")
+        return f'{self._at(c["created_at"])}, by {self._code_giver(c["issued_by"])}{approved}: {state}.'
 
     def page_passphrase(self, req, error: str = "", done: bool = False):
         """Your passphrase lives on your own profile."""
@@ -6675,7 +6699,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                    "approve-profile": "Approved. The new profile is in force.",
                    "withdraw-profile": "Withdrawn. The profile stays as it was.",
                    "approve-disable": "Approved. They are switched off.",
-                   "withdraw-disable": "Withdrawn. They stay switched on."}
+                   "withdraw-disable": "Withdrawn. They stay switched on.",
+                   # a setup code that waited (``post_policy_verb``)
+                   "approved": "Approved and signed. The setup code works now, once.", "declined": "Declined. The setup code will not work.",
+                   "withdrawn": "Withdrawn. The setup code will not work."}
 
     def page_member(self, req, mid, **shown):
         """The page of a person, an agent or a service: their record's, with their account's parts on it (``member_parts``, given
@@ -6691,7 +6718,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            crumbs=[("/team", "Team"), (None, m["name"])], actions=parts["settings"])
 
     def member_parts(self, req, m, *, new_token: str | None = None, empty: list | None = None,
-                     setup: dict | None = None, passphrase: tuple = ("", False), issued: dict | None = None) -> dict:
+                     setup: dict | None = None, passphrase: tuple = ("", False)) -> dict:
         """What a member's page has of their account, each part "" for a reader it is not for: ``told`` (what an action did, or shows
         this once), ``info`` (what the record does not say, by label), ``groups``, ``owns`` (the agents and services that are theirs),
         ``account`` (what may be done to it), ``track`` (what was done to them and by them) and ``settings`` (their own, a button)."""
@@ -6726,19 +6753,14 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             token += (f'<div class="card"><p>The new token, shown once (only its hash is stored). Copy it now:</p>'
                      f'<pre>{e(new_token)}</pre></div>')
         if setup:  # shown in this response only, like a new token; only its hash is stored
-            token += (f'<div class="card"><p>A one-time setup code for {e(m["name"])}, shown once. Give it to them in '
-                      f'person or by phone, not by email. It works once, until {self._at(setup["expires_at"])}, '
+            works = ("It does nothing until a second policy owner approves it, below; then it works once" if setup["waits"] else
+                     f'It works once, until {self._at(setup["expires_at"])}')
+            token += (f'<div class="card" role="status"><p>A one-time setup code for {e(m["name"])}, shown once. Give it to them in '
+                      f'person or by phone, not by email. {works}, '
                       f'at <a href="/setup?member={e(urllib.parse.quote(mid))}">/setup</a>:</p>'
                       f'<pre>{e(setup["code"])}</pre><p class="muted">It is for {e(m["name"])} alone: once it is '
-                      f'used, their other sessions end and their old passphrase stops working. That you issued it is '
-                      f'on the track.</p></div>')
-        if issued:  # shown in this response only, to the admin who asked: only its hash is stored, and it is never logged
-            token += (f'<div class="card" role="status"><p>A passphrase for {e(m["name"])}, shown once. Hand it over to '
-                      f'them privately (in person or by phone), never by email or chat. Nova keeps only its hash, so it '
-                      f'cannot be shown again: issue another if it is lost.</p><pre>{e(issued["passphrase"])}</pre>'
-                      f'<p class="muted">It is for {e(m["name"])} alone, and ended their other sessions. They change it for '
-                      f'one only they know under Your passphrase. That you issued it is on the track, but not the '
-                      f'passphrase itself.</p></div>')
+                      f'used, their other sessions end and their old passphrase stops working. They are told that you gave it, and when, '
+                      f'and it is on the track.</p></div>')
         if empty:
             names = {r["id"]: r["name"] for r in hub.roles()}
             token += ('<div class="error">Nobody switched on is now in: ' + ", ".join(e(names.get(r, r)) for r in empty)
@@ -6944,7 +6966,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         else:
             when = self._at(row.get("set_at", ""))
             if row.get("issued_by") and row["issued_by"] != mid:
-                lines.append(f'Passphrase set {when} with a setup code issued by {self.who(row["issued_by"])}.')
+                approved = f', approved by {self.who(row["approved_by"])}' if row.get("approved_by") else ""
+                lines.append(f'Passphrase set {when} with a setup code given by {self._code_giver(row["issued_by"])}{approved}.')
+                if hub.ends_with(m, (hub.role_request(mid) or {}).get("roles") or []):
+                    lines.append("It ends when they get these groups, as one person alone gave the code: they get another, which a second policy "
+                                 "owner approves.")
             else:
                 lines.append(f"Passphrase set {when}.")
         since = (clock.real() - timedelta(days=90)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -7178,13 +7204,14 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                        f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None), kind=m["kind"], me=me, fixed=hub.sign_in_from(m))}</fieldset>'
                        f'<button>{"Ask for these groups" if owner_path else "Save groups"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
+        if not self.signed_in_by and (admin or owner or mid == me["id"] or (hub.policy_pending(CODE, mid) or {}).get("author") == me["id"]):
+            out.append(self._waiting({"me": me}, CODE, mid))
         if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"
                 and not self.signed_in_by):  # a gateway signs people in: no passphrase to issue
             has = hub.has_passphrase(mid)
             said = (f'<p>{e(m["name"])} {"has set a passphrase" if has else "has no passphrase yet"}. '
-                    + f'A one-time setup code lets them set {"a new" if has else "one"}{" (if they forgot it)" if has else ""}; '
-                      f'an earlier unused code stops working. '
-                    + 'Or you issue a passphrase of Nova\'s making, shown to you once, to hand over privately.</p>')
+                    f'A one-time setup code lets them set {"a new one (if they forgot it)" if has else "one"}; '
+                    f'an earlier unused code stops working.</p>')
             with hub.reach_memo():  # the very check the action makes, so the card never offers what is refused
                 refusal = hub.setup_code_refusal(me, mid)
             if refusal and refusal["reach"]:  # whoever issues it can sign in as them: someone who reaches as far
@@ -7208,13 +7235,19 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 out.append(f'<h2>Passphrase</h2><div class="card">{said}<p class="muted">{why}</p>'
                            f'<p>{todo}</p></div>')
             elif not refusal:
-                code = (f'<form method="post" action="/team/{e(mid)}/setup-code" class="inline"><button class="secondary">'
-                        f'Issue a setup code</button></form> ')
-                out.append(f'<h2>Passphrase</h2><div class="card">{said}<p class="muted">Either is for {e(m["name"])} alone. '
-                           f'A setup code ends their other sessions and old passphrase once they use it; an issued '
-                           f'passphrase does at once. Issuing goes on the track, with your name (never the passphrase).</p>'
-                           f'{code}<form method="post" action="/team/{e(mid)}/issue-passphrase" class="inline">'
-                           f'<button class="secondary">Issue a passphrase</button></form></div>')
+                two = hub.decides_here(m, coming=True)
+                others = [p["name"] for p in hub.policy_owners() if p["id"] not in (me["id"], mid)] if two else []
+                alone = two and hub.may_approve_alone(me, "you asked for it")
+                who = (f'{", ".join(e(n) for n in others)} may approve it.' if others else
+                       'Nobody else here owns policy: you may approve it alone, giving a reason.' if alone else
+                       f'Nobody else here owns policy, so whoever runs the server makes one with <code>{e(hub.holder_setup_command(mid))}</code>.')
+                wait = (f'<p>{e(m["name"])} owns policy or manages members (or is to), so the code does nothing until a second policy owner '
+                        f'approves it. {who}</p>' if two else "")
+                out.append(f'<h2>Passphrase</h2><div class="card">{said}{wait}<p class="muted">The code is for {e(m["name"])} alone. It ends their other '
+                           f'sessions and old passphrase once they use it. They are told who gave it and when, and it goes on the track.</p>'
+                           + (f'<form method="post" action="/team/{e(mid)}/setup-code" class="inline"><button class="secondary">'
+                              f'{"Ask for a setup code" if two else "Issue a setup code"}</button></form>' if not two or others or alone else "")
+                           + '</div>')
         if admin and m["kind"] == "service":
             chans = hub.channels_of(m)
             out.append(f'<h2>Delivers on</h2><div class="card"><p>{e(", ".join(chans) or "No outbox channel")}. A '
@@ -7261,8 +7294,6 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             return self.page_member(req, mid, new_token=tok)
         if verb == "setup-code":
             return self.page_member(req, mid, setup=hub.issue_setup_code(me, mid))
-        if verb == "issue-passphrase":
-            return self.page_member(req, mid, issued=hub.issue_passphrase(me, mid))
         if verb in ("roles", "approve-roles", "withdraw-roles", "sponsor", "profile", "approve-profile",
                     "withdraw-profile", "ask-disable", "withdraw-disable", "revoke"):
             many = lambda k: f.get(k, []) if isinstance(f.get(k), list) else ([f[k]] if f.get(k) else [])

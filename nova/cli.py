@@ -65,6 +65,7 @@ import tempfile
 from pathlib import Path
 
 from .anchors import SetupError
+from .credentials import CODE
 from .store import Shut
 from .hub import Hub, HubError, LockOutNeeded
 from .store import LOAD_MARK
@@ -607,9 +608,22 @@ def cmd_member(args):
         if args.id == args.as_member:  # the first member admin, before anyone else can issue them one
             actor = {"id": f"cli:{args.as_member}", "kind": "installer", "name": f"{actor['name']} (command line)"}
         out = hub.issue_setup_code(actor, args.id)
-        print(f"one-time passphrase setup code for {args.id} (works once, until {out['expires_at']}; give it to them "
+        works = "does nothing until a second policy owner approves it" if out["waits"] else f"works once, until {out['expires_at']}"
+        print(f"one-time passphrase setup code for {args.id} ({works}; give it to them "
               f"in person or by phone, not by email):\n  {out['code']}\n"
               f"they open /setup in Nova, enter their member id, this code and a passphrase of their own")
+        if out["waits"]:
+            print(f"another policy owner approves it on their page, or with nova member approve-code {args.id} --as <policy owner>; {OR_ALONE}")
+    elif args.sub in ("approve-code", "withdraw-code"):
+        row = hub.policy_pending(CODE, args.id)
+        if not row:
+            raise SystemExit("no setup code for them waits for approval")
+        if args.sub == "approve-code":
+            hub.approve_policy(actor, CODE, args.id, row["version"], alone=_alone(hub, args))
+            print(f"approved: the code {hub.member_name_of(row['author'])} has for {args.id} works now, once")
+        else:
+            hub.withdraw_policy(actor, CODE, args.id, row["version"])
+            print("withdrawn: the code will not work")
     elif args.sub == "channel":
         hub.grant_channel(actor, args.id, args.channel, revoke=args.revoke)
         print(f"{args.id} {'no longer delivers' if args.revoke else 'delivers'} {args.channel} messages")
@@ -1089,6 +1103,14 @@ def cmd_owners_recover(args):
     hub = build_hub(args)
     out = hub.recover_policy_owner(args.grant, args.reason or "")
     print(f"{out['name']} is a policy owner again (group {out['role']}); the track records that the server holder did it")
+    _say_code_needed(hub, out)
+
+
+def _say_code_needed(hub, member: dict) -> None:
+    """What to do next for somebody who was given a power and has no passphrase to sign in with (it ends where one person gave the code)."""
+    from .integrations import gateway
+    if not gateway.signs_people_in() and not hub.has_passphrase(member["id"]):
+        print(f"they have no passphrase, so give them a code to set one: {hub.holder_setup_command(member['id'])}")
 
 
 def cmd_owners_key(args):
@@ -1100,6 +1122,7 @@ def cmd_owners_key(args):
     out = hub.give_key(args.give)
     print(f"{out['name']} holds the organization's key" + (f", which {had['name']} had" if had else "")
           + "; the track records that the server holder gave it")
+    _say_code_needed(hub, out)
 
 
 def cmd_owners_approve_switch_off(args):
@@ -1936,7 +1959,15 @@ def main(argv=None):
     p = mb.add_parser("revoke", help="revoke one credential")
     p.add_argument("id")
     p.add_argument("credential")
-    p = mb.add_parser("passphrase-link", help="issue a person a one-time code to set their passphrase (a member admin)")
+    p = mb.add_parser("passphrase-link", help="give a person a one-time code to set their passphrase (a member admin; for whoever owns policy "
+                                              "or manages members it waits for a second policy owner, unless you name themselves with --as, as "
+                                              "whoever runs the server)")
+    p.add_argument("id")
+    p = mb.add_parser("approve-code", help="a second policy owner approves a setup code that waits (or the organization's owner, alone)")
+    p.add_argument("id")
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
+                                                      "giving the reason (kept on the track)")
+    p = mb.add_parser("withdraw-code", help="withdraw a setup code that waits, or decline it")
     p.add_argument("id")
     p = mb.add_parser("list", help="every member, and a warning when only one person manages members")
     p = mb.add_parser("withdraw-groups", help="withdraw a waiting change of groups")

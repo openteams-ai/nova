@@ -102,6 +102,7 @@ class OrgKeyMixin:
             self._tell_approvers(actor, seq, set(), "You hold the organization's key", f"{actor['name']} handed it to you. While you are signed in, "
                                  "you may see, make and change what the lists here would not let you. You may put it away, or hand it on, under "
                                  "Settings, Organization.", "/settings/organization#key", to=[target])
+            self._ends_if_by_one(actor, to)
         return self.member(to)
 
     def put_key_away(self, actor: dict) -> None:
@@ -127,5 +128,8 @@ class OrgKeyMixin:
             raise Invalid("the organization's key is held by a person who is switched on")
         if (self.key_holder() or {}).get("id") == mid:
             raise Invalid(f"{target['name']} holds it already")
-        self._key_goes_to({"id": "server-holder", "kind": "installer"}, target, "key.given", {"by": "the holder of the server and its secret"})
+        holder = {"id": "server-holder", "kind": "installer"}
+        with self.db:
+            self._key_goes_to(holder, target, "key.given", {"by": "the holder of the server and its secret"})
+            self._ends_if_by_one(holder, mid)
         return target

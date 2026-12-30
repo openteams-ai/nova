@@ -31,7 +31,10 @@ class OrgKeyPages:
             if others:
                 out.append('<form method="post" action="/settings/key/hand-over" class="card stack" data-confirm="Hand the organization’s key over? You will '
                            'not have it any more." data-confirm-label="Hand it over"><label>To<select name="to" required><option value="">Choose a person'
-                           f'</option>{others}</select></label><div class="filters"><button class="secondary">Hand it over</button></div></form>')
+                           f'</option>{others}</select></label>'
+                           + ("" if self.signed_in_by else '<p class="muted">If one person alone gave them the code they set their passphrase with, that '
+                              'passphrase ends: they get another code, which a second policy owner approves.</p>')
+                           + '<div class="filters"><button class="secondary">Hand it over</button></div></form>')
             out.append('<form method="post" action="/settings/key/put-away" class="inline" data-confirm="Put the organization’s key away? Only whoever looks '
                        'after the server can give it again." data-confirm-label="Put it away"><button class="secondary">Put it away</button></form>')
         return "".join(out) + "</section>"
