@@ -559,7 +559,7 @@ def act_refresh(engine, run, step, params, actor):
     if rec is None or not hub.is_a(ref.split("/", 1)[0], "Template"):
         raise ValueError("Only a template has a field list.")
     name = hub.short_title(rec)
-    if rec.get("status") != "draft":
+    if not hub.at_start(rec):
         raise ValueError(f"{name} is not a draft, so its field list is not changed: revise it first.")
     made, rep, added = refresh(hub, ref)
     if made is not None:

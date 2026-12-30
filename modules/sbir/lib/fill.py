@@ -837,7 +837,7 @@ def act_fill_document(engine, run, step, params, actor):
     if pkg is None:
         raise ValueError("sbir.fill-document: the run is about an SBIR submission")
     key = hub.key_of(ref) or ref
-    if pkg.get("status") != "drafting":
+    if not hub.at_start(pkg):
         raise ValueError(f"{key} is {pkg.get('status')}, not drafting: its fields are left as they are")
     lib = _lib(hub)
     chunk = lib.next_to_fill(hub, ref)

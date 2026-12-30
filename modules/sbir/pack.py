@@ -402,7 +402,10 @@ def check_final_once_released(record: dict, hub, before=None) -> list[str]:
     discarded, and a submission is withdrawn only by the workflow's withdrawal (which says why)."""
     now, was = record.get("status"), (before or {}).get("status")
     kind = "batch" if record.get("resourceType") == "SbirBatch" else "submission"
-    if was == "released" and now != "released":
+    def decided(r: dict | None) -> bool:   # a batch is in force; a submission is released, which no mark says (a package is never in force)
+        return bool(r) and (hub.marked({"resourceType": record.get("resourceType"), **r}, "in_force") if kind == "batch" else r.get("status") == "released")
+
+    if decided(before) and not decided(record):
         return [f"A released {kind} is the record of what was decided: it stays released, and is never revised or superseded."]
     if now == was:
         return []
@@ -410,7 +413,7 @@ def check_final_once_released(record: dict, hub, before=None) -> list[str]:
         return [f"A {kind} is never proposed for superseding: it is released, and stays so."]
     if kind == "batch" and now == "review":
         return ["A batch is released by the lead's decision, never sent for review."]
-    if kind == "batch" and now == "discarded":
+    if kind == "batch" and hub.marked(record, "put_aside"):
         return ["A batch is never discarded: it is released when its month closes, even with no new topics."]
     if kind == "submission" and now == "withdrawn" and not str(record.get("withdrawn_reason") or record.get("withdrawn_because") or "").strip():
         return ["Withdraw a submission from its work (Withdraw it), which asks why: it is not withdrawn by hand."]

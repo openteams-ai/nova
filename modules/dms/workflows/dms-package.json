@@ -75,6 +75,7 @@
     {
       "id": "review",
       "label": "In review",
+      "locked": true,
       "tone": "attention",
       "work": [
         {
@@ -116,6 +117,7 @@
     {
       "id": "approved",
       "label": "Approved",
+      "locked": true,
       "tone": "active",
       "work": [
         {

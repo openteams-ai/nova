@@ -244,9 +244,9 @@ def _failed(hub, batch: dict, state: dict, exc, now) -> dict:
     return {"batch": ref, "failed": n}
 
 
-def _waits(batch: dict) -> bool:
+def _waits(hub, batch: dict) -> bool:
     """Whether the batch still waits for its topics: a draft with nothing read and no error said."""
-    return batch.get("status") == "draft" and not batch.get("snapshot") and not batch.get("fetch_error")
+    return hub.at_start(batch) and not batch.get("snapshot") and not batch.get("fetch_error")
 
 
 def _worked(hub, batch: dict) -> bool:
@@ -269,7 +269,7 @@ def _kept(hub, cfg: dict, batch: dict, narrowed: list[dict]) -> dict:
 
     def act():
         rec = hub.records.read("SbirBatch", batch["id"]) or {}
-        if not _waits(rec):
+        if not _waits(hub, rec):
             return {"late": True}
         return None if (rec.get("export") or {}).get("blob") else write(hub, ACTOR, ref, build(hub, cfg, rec, narrowed))
     out = hub.db.atomic(act)
@@ -341,7 +341,7 @@ def collect(hub, now) -> dict:
     """``TICKS["sbir.collect"]``: for the oldest batch that waits for its topics and is worked on, the file its lead attached, or
     the next ask of SBIR.gov. One batch at a time, in the order they were opened (their ids sort so): the second of two started
     together is given only what the first one does not hold."""
-    waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None) if _waits(b) and _worked(hub, b)),
+    waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None) if _waits(hub, b) and _worked(hub, b)),
                      key=lambda b: (str(b.get("period") or ""), b["id"]))
     if not waiting:
         return {}   # nothing to collect: the settings are not read, so a tick with nothing to do stays quiet

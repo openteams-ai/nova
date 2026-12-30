@@ -315,9 +315,7 @@ class Wopi:
     def locked(self, rec: dict) -> bool:
         """Whether the record is not edited now: its lifecycle locks it, or the package it is below holds it locked or
         frozen."""
-        rt = self.hub.record_type(rec["resourceType"])
-        lc = rt.lifecycle if rt else None
-        if lc and schema.first(rec, lc["path"]) in lc.get("locked", []):
+        if self.hub.marked(rec, "locked"):
             return True
         return self._package_held(rec)
 

@@ -722,6 +722,15 @@ class MovesMixin:
         own = self.type_for(rt, rec)
         return own.is_marked(own.state_of(rec), mark)
 
+    def at_start(self, rec: dict | None) -> bool:
+        """Whether the record is in the state it is made in (a document being written), as its type and workflow have it. No mark
+        says this: it is where the workflow starts."""
+        rt = self.record_type(rec.get("resourceType")) if rec else None
+        if rt is None or not rt.lifecycle:
+            return False
+        own = self.type_for(rt, rec)
+        return own.state_of(rec) == own.lifecycle.get("initial")
+
     def finished(self, recs) -> set[str]:
         """Which of ``recs`` the work is finished on, by reference: ``RecordType.is_terminal`` asked of each where it is, by the
         workflow and the version it follows. A record at a stop its status has no value for is asked by that stop (``stops_of``): one

@@ -687,6 +687,8 @@
     {
       "id": "review",
       "label": "Management review",
+      "locked": true,
+      "locked": true,
       "tone": "attention",
       "work": [
         {
@@ -763,6 +765,7 @@
       "id": "approved",
       "phase": "Document control",
       "label": "Approved",
+      "locked": true,
       "tone": "active",
       "work": [
         {
@@ -887,6 +890,7 @@
     {
       "id": "withdrawn",
       "label": "Withdrawn",
+      "locked": true,
       "tone": "done",
       "terminal": true
     }

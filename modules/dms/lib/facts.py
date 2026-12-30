@@ -84,16 +84,17 @@ def _candidates(hub, title: str) -> list[dict]:
     what it holds is a form to fill in, never what the organization says of itself."""
     rows = hub.without_patterns(hub.records.search("Document", text=title, limit=None))
     return sorted((d for d in rows if _one(d.get("title")) == _one(title)
-                   and d.get("status") not in ("superseded", "discarded")), key=lambda d: str(d["id"]))
+                   and not (hub.marked(d, "finished") and not hub.marked(d, "in_force"))), key=lambda d: str(d["id"]))
 
 
 def released_data(hub, doc: dict) -> dict | None:
     """What the document held when it was last released, or None when it never was: a document in force is that, one being
     revised is its last released version, never the draft."""
-    if doc.get("status") == "released":
+    if hub.marked(doc, "in_force"):
         return doc
+    own = hub.type_for(hub.record_type(doc.get("resourceType") or "Document"), doc)
     for v in hub.db.record_versions.find({"type": doc.get("resourceType") or "Document", "id": doc["id"]}, sort=[("version", DESC)]):
-        if (v.get("data") or {}).get("status") == "released":
+        if own.is_marked((v.get("data") or {}).get("status"), "in_force"):
             return v["data"]
     return None
 

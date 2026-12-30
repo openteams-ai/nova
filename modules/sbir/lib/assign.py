@@ -314,7 +314,7 @@ def act_use_template(engine, run, step, params, actor):
     key = hub.key_of(ref) or ref
     if pkg.get("made_from"):
         return {"found": True, "package": ref, "template": schema.ref_of(pkg["made_from"]), "summary": f"{key} already has its documents."}
-    if pkg.get("status") != "drafting":
+    if not hub.at_start(pkg):
         raise ValueError(f"{key} is {pkg.get('status')}, not drafting: nothing is made")
     dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
     row = row_of(pkg)
@@ -385,7 +385,7 @@ def act_new_template(engine, run, step, params, actor):
     if not agency:
         raise ValueError(f"The submission's agency ({_one(row.get('agency')) or 'none named'}) is not one the organization keeps: add it as an Agency first, so a template can be for it.")
     open_ones = [t for t in hub.records.search("SbirTemplate", limit=None)
-                 if schema.ref_of(t.get("agency")) == agency and t.get("phase") == phase and t.get("status") not in ("released", "withdrawn")]
+                 if schema.ref_of(t.get("agency")) == agency and t.get("phase") == phase and not hub.marked(t, "finished")]
     apart = visibility.unsaid(hub, None, [f"SbirTemplate/{t['id']}" for t in open_ones], ref)
     if open_ones and all(f"SbirTemplate/{t['id']}" in apart for t in open_ones):
         raise ValueError(f"A template for Phase {phase} of {_name(hub, agency)} is already being made: choose The template is released once it is.")

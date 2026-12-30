@@ -410,6 +410,8 @@
     {
       "id": "released",
       "label": "Released",
+      "in_force": true,
+      "locked": true,
       "tone": "done",
       "terminal": true
     }

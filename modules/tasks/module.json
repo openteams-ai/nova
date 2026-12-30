@@ -12,10 +12,10 @@
     "8: its one action is a definition and its Python (actions/), a record an organization can read and change like one of its own. It has no pack.py."
   ],
   "module": {
-    "requires_core": "1.275",
+    "requires_core": "1.277",
     "id": "tasks",
     "name": "Tasks",
-    "version": "8",
+    "version": "9",
     "starts_with": {
       "schemes": {
         "tasks": {

@@ -17,7 +17,6 @@ from nova.store import utcnow
 
 READ = "I have read and understood this document"   # the document's signature, and the training record's move
 DAYS = 30                                            # how long a person has to read a revision, unless it says
-OPEN = ("assigned", "overdue")                       # a training record still waiting to be read
 
 
 def summarize(rec: dict, is_a=None) -> str:
@@ -98,7 +97,7 @@ def ask(hub, engine, run, actor, doc_ref: str, doc: dict, days: int) -> dict:
     mine = _trainings(hub, doc_ref)
     withdrawn = 0
     for ref, rec in mine:
-        if rec.get("status") in OPEN and _revision(rec) != revision:
+        if not hub.marked(rec, "finished") and _revision(rec) != revision:
             _withdraw(hub, actor, run, ref, rec, f"revision {revision} came into force before revision "
                                                  f"{_revision(rec)} was read")
             withdrawn += 1
@@ -180,14 +179,14 @@ def act_ask_trainees(engine, run, step, params, actor):
         doc = hub.records.read(*one.split("/", 1)) if "/" in one else None
         if doc is None:
             raise ValueError(f"dms.ask-trainees: there is no document {one}")
-        if doc.get("status") not in ("review", "released"):
+        if not hub.marked(doc, "in_force") and doc.get("status") != "review":   # no mark says "about to come into force"
             return {"asked": [], "withdrawn": 0, "summary": "The document is not in force: nobody was asked."}
         if unread(hub, doc):
             return {"asked": [], "withdrawn": 0, "summary": "Nobody reads it as a document in force: nobody was asked."}
         docs = [(one, doc)]
     else:
         docs = [(f"{d['resourceType']}/{d['id']}", d) for d in hub.records.search(hub.family("Document"), limit=None)
-                if d.get("status") == "released" and d.get("trainees") and not unread(hub, d)]
+                if hub.marked(d, "in_force") and d.get("trainees") and not unread(hub, d)]
     asked, withdrawn, people, read = [], 0, {}, 0
     for ref, doc in docs:
         got = ask(hub, engine, run, actor, ref, doc, days)
@@ -358,11 +357,14 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     doc = hub.records.read(*ref.split("/", 1))
     if doc is None:
         raise ValueError(f"dms.release-package: there is no document {ref}")
-    if doc.get("status") == "released":
+    if hub.marked(doc, "in_force"):
         return {"reference": ref, "released": False, "asked": []}
+    live = hub.type_for(hub.record_type(doc["resourceType"]), doc).marked("in_force")
+    if not live:
+        raise ValueError(f"dms.release-package: no state of {ref} is in force, so it cannot be released")
     today = _today(engine)
     number = 1 if doc.get("revision") in (None, "") else _revision(doc)   # a first issue is revision 1, as approved by hand
-    new = {**doc, "status": "released", "revision": number, "effective": today.isoformat(),
+    new = {**doc, "status": live[0], "revision": number, "effective": today.isoformat(),
            "review_by": _a_year_on(today).isoformat(), "returned_because": "", "revise_asked": False}
     if lib.left_blank.is_blank(doc):   # noqa: F821 - released as marked, so the record is whole; there is nothing in it to read or review
         hub.update_record(actor, ref, {**new, "review_by": doc.get("review_by")}, run_id=run["id"])
@@ -474,7 +476,7 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
         return more   # a template's fields are there to be filled in what is made from it
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None and not lib.left_blank.is_blank(d)}   # noqa: F821
-    left = [r for r, d in docs.items() if d.get("status") != "released"
+    left = [r for r, d in docs.items() if not hub.marked(d, "in_force")
             and lib.package_fields.has_unfilled(hub, d)]   # noqa: F821
     if not left:
         return more
@@ -566,7 +568,7 @@ def provide_package_left(engine, run, step, member) -> list[str]:
     told = pf.told_to(hub, member)
     called = f"The package {hub.key_of(ref) or ref}" if told(ref) else "This package"
     blank = lib.left_blank.lines(hub, ref, member)   # noqa: F821
-    every = [row for row in pf.still_to_fill(hub, ref, required_only=True) if row[1].get("status") == "draft"] if rec.get("every_field_required") else []
+    every = [row for row in pf.still_to_fill(hub, ref, required_only=True) if hub.at_start(row[1])] if rec.get("every_field_required") else []
     docs = [row for row in every if told(row[0])]
     for alone in (False, True):   # (as ``refused_for`` has it: what a limit keeps from them is said only when nothing else keeps it here)
         problems, notes = pf.limit_problems(hub, rec, member, alone) if rec.get("limits") else ([], [])
@@ -687,7 +689,7 @@ def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a draft's page that says which of its fields are still to fill, read from its file (a copy made from a
     template, a Word file attached later and one saved in the office editor alike): each by its title in the document and
     how it is unfilled. None for a document that is not a draft, a template, or has none left."""
-    if rec.get("status") != "draft" or rec.get("template") or lib.left_blank.is_blank(rec):   # noqa: F821
+    if not hub.at_start(rec) or rec.get("template") or lib.left_blank.is_blank(rec):   # noqa: F821
         return None
     left = [f for f in lib.package_fields.document_fields(hub, rec) or [] if f["state"] != "filled"]   # noqa: F821
     if not left:
@@ -891,7 +893,7 @@ def act_training_overdue(engine, run, step, params, actor):
     if rec is None:
         raise ValueError(f"dms.training-overdue: there is no training record {ref}")
     today = _today(engine).isoformat()
-    if rec.get("status") != "assigned" or not rec.get("due_on") or str(rec["due_on"]) >= today:
+    if not hub.at_start(rec) or not rec.get("due_on") or str(rec["due_on"]) >= today:
         return {"overdue": False, "summary": "Not overdue: nothing to do."}
     hub.update_record(actor, ref, {**rec, "status": "overdue"}, run_id=run["id"])
     doc_ref = _ref(rec.get("document"))

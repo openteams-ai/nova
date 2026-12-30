@@ -1113,7 +1113,7 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     table's last row, its cells ``cells``; ``from`` is the documents it was written from, with a ``source`` by tag. A cell with no words,
     and a column a person answers, is marked. The new cells are fields of the document from then on, ``<tag>.row3`` and so on, filled by
     whoever filled the rest. The answer then has ``rows``, how many were added, and ``rows_left``, ``[(row, why)]``."""
-    if doc.get("status") != "draft" or lib.left_blank.is_blank(doc):   # noqa: F821 - its file says only that it is left blank
+    if not hub.at_start(doc) or lib.left_blank.is_blank(doc):   # noqa: F821 - its file says only that it is left blank
         return None
     got = _file(hub, doc)
     if got is None:
@@ -1236,7 +1236,7 @@ def unfilled_fields(hub, pkg: str, required_only: bool = False) -> list[dict]:
     and title, with each such field's key, title and state. ``required_only``: as :func:`still_to_fill` has it."""
     return [{"document": hub.key_of(ref) or ref, "title": hub.short_title(doc),
              "fields": [{"key": f["key"], "title": f["title"], "state": f["state"]} for f in fields]}
-            for ref, doc, fields in still_to_fill(hub, pkg, required_only, shared=True) if doc.get("status") == "draft"]
+            for ref, doc, fields in still_to_fill(hub, pkg, required_only, shared=True) if hub.at_start(doc)]
 
 
 # ------------------------------------------------------------------------------------------------------------- a chunk at a time
@@ -1250,7 +1250,7 @@ DIGEST_OWN = 2000        # characters of one value of the document being filled,
 def _to_fill(hub, pkg: str, defs: list[dict]):
     """Each draft document of a package in order: ``(its reference, the document, its file, the fields left to fill, how many a person answers)``."""
     for ref, doc in shared_counted(hub, pkg):
-        if doc.get("status") != "draft":
+        if not hub.at_start(doc):
             continue
         got = _file(hub, doc)
         every = [f for f in (file_fields(*got, context=True, guidance=True) if got else None) or [] if f["state"] != "filled"]
@@ -1339,7 +1339,7 @@ def person_left(hub, pkg: str) -> int:
         return 0
     n = 0
     for ref, doc in shared_counted(hub, pkg):
-        if doc.get("status") == "draft":
+        if hub.at_start(doc):
             n += sum(1 for f in document_fields(hub, doc) or []
                      if f["state"] != "filled" and (d := definition_of(defs, f["key"])) and d["by"] == "person")
     return n

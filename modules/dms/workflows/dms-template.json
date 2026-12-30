@@ -85,6 +85,7 @@
     {
       "id": "review",
       "label": "In review",
+      "locked": true,
       "tone": "attention",
       "work": [
         {
@@ -116,6 +117,8 @@
     {
       "id": "released",
       "label": "Released",
+      "in_force": true,
+      "locked": true,
       "tone": "done",
       "terminal": true,
       "work": [
@@ -134,6 +137,7 @@
     {
       "id": "retiring",
       "label": "Proposed for withdrawal",
+      "locked": true,
       "tone": "attention",
       "work": [
         {
@@ -157,6 +161,7 @@
     {
       "id": "withdrawn",
       "label": "Withdrawn",
+      "locked": true,
       "tone": "done",
       "terminal": true
     }

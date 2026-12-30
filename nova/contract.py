@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.280"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.281"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -356,9 +356,6 @@ CORE_CONTRACT = "1.280"  # 1.1: a decimal field (exact text) and a table field (
 # 1.276: a copy takes the contents only, and says what it was copied from (#758): the base types ``Page`` and ``SavedView`` have the field ``made_from``, "Copied from". Whatever makes a
 #        copy gives ``copied_from`` (the original's ``Type/id``) to ``Hub.create_record``, or to ``Hub.update_record`` for a record that is there already, and no other write sets, changes or
 #        clears the field, a workflow's neither: a module that wrote ``made_from`` itself gives ``copied_from`` now. Who may not open the original is handed the copy without the field.
-# 1.277: marks (#768, ``nova/states.py``): a workflow's state may say ``in_force``, ``locked`` or ``put_aside`` (true or false), beside
-# ``terminal``; ``RecordType.marked``, ``RecordType.is_marked`` and ``Hub.marked(record, mark)`` answer for the marks ``finished``,
-# ``in_force``, ``locked`` and ``put_aside``. What a type's lifecycle says (``in_use``, ``locked``, ``gone``) still counts.
 # 1.278: whether a second person approves a definition, or its retirement, is said by Setup's workflow as gates (#772): ``not-earlier``
 #        with ``wrote`` on a move that approves or retires, and ``{"any": [that, {"gate": "owner-alone"}]}`` where the organization's owner may
 #        stand in. Its text says ``"approvals": "gates"``; one without is read with both on every such move, as is added once to an
@@ -367,6 +364,10 @@ CORE_CONTRACT = "1.280"  # 1.1: a decimal field (exact text) and a table field (
 # 1.280: a record that no space holds is in Setup (#775): ``Hub.types_found_in_setup`` has the types of ``Hub.types_in_no_space``, so ``under "Setup"``
 #        finds their records and Setup's page and panel list them under Records. Who may do what with them is as their types say: no rule
 #        of a definition's holds for them (``Hub.ruled_by_setup``).
+# 1.281: marks (#768, ``nova/states.py``): a workflow's state may say ``in_force``, ``locked`` or ``put_aside`` (true or false), beside
+# ``terminal``; ``RecordType.marked``, ``RecordType.is_marked`` and ``Hub.marked(record, mark)`` answer for the marks ``finished``,
+# ``in_force``, ``locked`` and ``put_aside``. What a type's lifecycle says (``in_use``, ``locked``, ``gone``) still counts.
+# ``Hub.at_start(record)``: whether it is in the state it is made in. An action's record has ``finished`` beside ``state``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

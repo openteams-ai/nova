@@ -128,10 +128,10 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.276",
+    "requires_core": "1.277",
     "id": "dms",
     "name": "Document control",
-    "version": "117",
+    "version": "118",
     "requires": ["spaces"],
     "hand_over": [
       {

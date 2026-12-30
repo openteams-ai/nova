@@ -87,6 +87,7 @@
     {
       "id": "review",
       "label": "In review",
+      "locked": true,
       "tone": "attention",
       "work": [
         {
@@ -128,6 +129,8 @@
     {
       "id": "released",
       "label": "Released",
+      "in_force": true,
+      "locked": true,
       "tone": "done",
       "terminal": true,
       "work": [
@@ -147,6 +150,7 @@
     {
       "id": "retiring",
       "label": "Proposed for withdrawal",
+      "locked": true,
       "tone": "attention",
       "work": [
         {
@@ -178,6 +182,7 @@
       "remark": "tone: waiting, so its badge is muted: nobody follows it any more",
       "id": "superseded",
       "label": "Superseded",
+      "locked": true,
       "tone": "waiting",
       "terminal": true
     },
@@ -185,6 +190,7 @@
       "remark": "a draft never released, put aside by hand (Discard draft): no run walks it, and nothing leaves it",
       "id": "discarded",
       "label": "Discarded",
+      "put_aside": true,
       "tone": "ended",
       "terminal": true
     }

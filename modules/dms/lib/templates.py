@@ -52,7 +52,7 @@ def template_problems(hub, doc: dict | None) -> list[str]:
     name = hub.short_title(doc)
     if not doc.get("template"):
         return [f"{name} is not a template: its author marks a document as one on its page (Template)."]
-    if doc.get("status") != "released":
+    if not hub.marked(doc, "in_force"):
         return [f"{name} is a template that is not in force (it is {doc.get('status') or 'new'}): only a released "
                 f"template is filled."]
     att = doc.get("file") if isinstance(doc.get("file"), dict) else None
@@ -863,7 +863,7 @@ def document_problems(hub, doc: dict | None) -> list[str]:
     if doc is None:
         return ["There is no such document."]
     name = hub.short_title(doc)
-    if doc.get("status") != "draft":
+    if not hub.at_start(doc):
         return [f"{name} is {doc.get('status') or 'new'}, not a draft: only a draft's own file is filled in."]
     if doc.get("template"):
         return [f"{name} is a template: it is filled into a new document (Fill a document template), and keeps its fields."]

@@ -103,8 +103,7 @@ def released_revision(hub, actor, ref: str, at: str = "") -> tuple[dict | None, 
     if actor is not None and not may_read_record(hub, actor, ref, rec):
         return None, NOT_READ
     lc = rt.lifecycle or {}
-    state = schema.first(rec, lc["path"]) if lc else None
-    if state == "withdrawn":
+    if hub.marked(rec, "finished") and not hub.marked(rec, "in_force"):   # over, and nothing people work from
         return None, f"{name} is withdrawn: nothing is made from it."
     if hub.out_of_use(rt, [rid]):   # pulled back: its last release was taken out of use, and is not in use again
         return None, f"{name} was withdrawn and is being written again: it is made from once it is released."
@@ -611,10 +610,10 @@ def find_template(hub, named) -> tuple[str | None, str]:
     if found and _is(hub, str(found.get("ref", "")), "Template"):
         return found["ref"], ""
     rows = [t for t in hub.records.search("Template", limit=None)
-            if _plain(t.get("title")).casefold() == text.casefold() and t.get("status") != "withdrawn"]
+            if _plain(t.get("title")).casefold() == text.casefold() and not (hub.marked(t, "finished") and not hub.marked(t, "in_force"))]
     if not rows:
         return None, f"there is no template called “{text}”"
-    rows.sort(key=lambda t: (t.get("status") != "released", str(t["id"])))
+    rows.sort(key=lambda t: (not hub.marked(t, "in_force"), str(t["id"])))
     return f"Template/{rows[0]['id']}", ""
 
 

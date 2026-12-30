@@ -66,7 +66,7 @@ def review_of(row: dict, batch: dict, at: str) -> tuple[str, str]:
         return f"{str(fit).capitalize()} fit{said}", "waiting" if row.get("pursue") is False else {"strong": "done", "possible": "active"}.get(fit, "waiting")
     if any(r.get("fit") for r in batch.get("topics") or []):
         return "Not in the review", "attention"
-    if batch.get("status") == "released" or at == "under-review":   # the lead dropped the review, or closed the batch without one
+    if hub.marked(batch, "in_force") or at == "under-review":   # the lead dropped the review, or closed the batch without one
         return "No review was kept", "attention"
     return NOT_YET, "attention"
 
@@ -229,7 +229,7 @@ def _topic(words: Words, row: dict, batch: dict, at: str, today: date) -> dict:
     cf = _lb().config
     review, tone = review_of(row, batch, at)
     given = (f"Assigned to {words.name(row['assignee'])}" if row.get("assignee")
-             else "Nobody was assigned" if batch.get("status") == "released" else "Not assigned yet")
+             else "Nobody was assigned" if hub.marked(batch, "in_force") else "Not assigned yet")
     src = _lb().source
     of = " ".join(x for x in (str(row.get("agency") or ""), src.said(row, "program"), src.said(row, "phase")) if x)
     return {"text": " ".join(x for x in (str(row.get("topic_number") or ""), str(row.get("title") or "")) if x), "ref": _ref(batch),

@@ -60,7 +60,7 @@ def _place_problem(hub, ref: str, doc: dict | None, member: dict | None = None) 
     document package that is being drafted."""
     if doc is None or not hub.is_a(ref.split("/", 1)[0], "Document"):
         return "This is not a controlled document."
-    if doc.get("status") != "draft":
+    if not hub.at_start(doc):
         return f"{_name(doc)} is not a draft, so whether it is left blank does not change now."
     pkg = hub.package_of(doc)
     if pkg is None or not hub.is_a(pkg.ref.split("/", 1)[0], "DocumentPackage"):
@@ -169,7 +169,7 @@ def _off_problem(hub, ref: str, doc: dict | None, member: dict | None = None) ->
     once it is revised it is a draft, and the mark comes off it there."""
     if doc is not None and not is_blank(doc):
         return f"{_name(doc)} is not marked as left blank."
-    if doc is not None and doc.get("status") == "draft":
+    if doc is not None and hub.at_start(doc):
         pkg = hub.package_of(doc)
         if pkg is not None and pkg.hold == "let_go":
             return ""
