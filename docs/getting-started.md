@@ -165,14 +165,16 @@ To change what is installed once the organization is running (a newer overlay or
 An update of Nova itself changes neither: the overlay and the modules in force run from the copies the organization keeps, and
 a newer version waits until a policy owner reviews it and another upgrades to it.
 
-The first member admin issues their own one-time setup code from the command line, and sets a passphrase with it at
-`/setup`. After that, they issue codes for everyone else from the Team page (a member's page also offers **Issue a passphrase**: Nova
-makes a few random words, shows them once to the admin on the page, never writes them to the track or a log, and the admin hands them
-over privately; the person changes them for their own under Your passphrase):
+The first member admin makes their own one-time setup code from the command line (`--as` is themselves), and sets a passphrase with it at
+`/setup`:
 
 ```sh
-docker compose -f deploy/docker-compose.yml run --rm hub member passphrase-link priya --as sophie
+docker compose -f deploy/docker-compose.yml run --rm hub member passphrase-link sophie --as sophie
 ```
+
+After that, they give everyone else a code from that person's page in the team, shown once, and each person sets a passphrase only they
+know. A code for somebody who owns policy or manages members does nothing until a second policy owner approves it on the same page. Whoever
+gets a code is told at their next sign-in who gave it and when.
 
 The README covers the rest of the stack (Keycloak, OpenFGA, LiteLLM, Collabora, Kubernetes), and backup and
 restore.

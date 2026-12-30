@@ -71,10 +71,15 @@ nova agents run --agent <agent> --url http://127.0.0.1:8200 --token-file agent.t
 Whatever works an agent's inbox, in the server or apart from it, says so to Nova as it goes, so Nova knows whether each
 agent's work moves and, if it does not, why and who can put it right.
 
-Outside dev mode, people sign in with their member id and a passphrase of their own. A member admin issues a
-one-time setup code (Team page, or `nova member passphrase-link <member> --as <member admin>`), and the
-person sets their passphrase at `/setup`. Someone already signed in sets or changes theirs under **Your
-passphrase**. The first member admin issues their own code from the command line: `--as` is themselves.
+Outside dev mode, people sign in with their member id and a passphrase of their own. A member admin gives a
+one-time setup code (on the person's page, or `nova member passphrase-link <member> --as <member admin>`), and the
+person sets their passphrase at `/setup`. Nobody hands out a finished passphrase. A code for somebody who owns policy or
+manages members does nothing until a second policy owner approves it, on that person's page or with
+`nova member approve-code <member> --as <policy owner>`. A passphrase set with a code that one person alone gave ends when
+its person comes to own policy or manage members: they get another code. The person's next sign-in opens on who gave a code, when,
+and who approved it. Someone already signed in sets or changes theirs under **Your passphrase**. Whoever runs the server makes a code for
+anybody, themselves in an organization of one included, by naming that person twice: `nova member passphrase-link <member> --as <member>`.
+The track says that it came from the command line.
 
 A delivery connector, such as an email or SMS gateway, is a `service` member with a token. A member admin grants it
 channels with `nova member channel <service> <channel> --as <member admin>`. It lists queued messages with
@@ -184,8 +189,8 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   the signer's passphrase. A passphrase is stored only as a salted scrypt hash and is never in the track. After five
   failed attempts in 15 minutes (signing in, signing, or a setup code) from one address, that address is locked out
   for 15 minutes; the member is locked only after 20 failures on them from several places (or five when signing,
-  where there is no address), and is then sent a notice. Each failure is on the track. Tokens are for agents, services and API calls. A member admin issues setup codes,
-  but never one for themselves.
+  where there is no address), and is then sent a notice. Each failure is on the track. Tokens are for agents, services and API calls. A member admin gives setup codes,
+  but never one to themselves, and one for whoever owns policy or manages members waits for a second policy owner.
 - **The outbox is delivered, or someone is told.** A connector delivers only on the channels it has been granted,
   and claims only messages whose every scheme it may view. Each claim, send, failure and hand delivery is on the
   track. A message about a file that a subject's directive keeps from someone is kept from them too, on the Outbox
