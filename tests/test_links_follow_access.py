@@ -238,7 +238,7 @@ def test_an_agent_is_given_nothing_that_names_it(yard):
 
 @pytest.mark.parametrize("which", [0, 1], ids=["limited", "unread"])
 def test_work_that_is_theirs_is_there_without_the_record_it_is_about(yard, which):
-    """Undo: ``_work_told``; ``told`` in the ``list_inbox`` of ``nova/mcp.py``."""
+    """Undo: ``Hub.ref_told`` for the ``record`` of ``Engine.inbox``."""
     hub, at, both = yard
     item = hub.db.items.find_one({"kind": "task"}, sort=[("id", 1)])
     hub.db.runs.set(item["run_id"], {"record": both[which], "subject": both[which]})

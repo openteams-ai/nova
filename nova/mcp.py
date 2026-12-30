@@ -991,14 +991,13 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
                         raise Denied(str(exc)) from None
                 if problems := check_args(tool["inputSchema"], args):
                     raise Invalid("the arguments have problems", problems)
-                out = mcp_several.run(hub, member, args["changes"], list(mine.values()), one)
+                out = visibility.told(hub, member, mcp_several.run(hub, member, args["changes"], list(mine.values()), one))
             else:
                 # one that only reads asks who may do what once, as a page does, and a list of work each thing its rows name; one that writes asks
                 # the database each time
                 once = hub.db.reads_once(cached_only=tool["_call"][0] not in ("inbox", "view")) if tool["annotations"]["readOnlyHint"] else contextlib.nullcontext()
                 with once:
-                    out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
-        out = visibility.told(hub, member, out)   # whatever the tool: its answer names no record that they may not open
+                    out = visibility.told(hub, member, _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}"))   # names no record they may not open
         if said := visibility.kept_said(hub, kept):
             out = {**out, "kept": said, "_text": " ".join([out.get("_text") or json.dumps(out, default=str)[:400], *said])}
         failed = bool(out.pop("_error", False))  # a call the hub answered in words that it could not do

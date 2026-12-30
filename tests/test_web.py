@@ -2437,7 +2437,7 @@ def test_a_subjects_file_exports_as_json_leaving_out_what_the_member_may_not_rea
     assert f"Export this {sub['label'].lower()}&#x27;s file</a>" in page or \
         f"Export this {sub['label'].lower()}'s file</a>" in page
     st, dlg = call(server, "GET", f"/{sub['path']}/{pid}/export", tok)
-    assert st == 200 and "records you may not read were left out" in dlg
+    assert st == 200 and "Records you may not read were left out." in dlg
     st, h, body = fetch(server, f"/api/records/{ref}/$everything", tok)
     assert st == 200 and h["content-type"] == "application/json" and int(h["x-left-out"]) > 0
     b = json.loads(body)
