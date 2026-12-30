@@ -222,12 +222,46 @@ What an overlay may say:
   kind of individual: it has every field, check and lifecycle of `Individual` (and of `Client` above it, the overlay's own types), adds its
   own fields, and is filed, listed, searched and worked on wherever an individual is. See
   [A kind of another type](#a-kind-of-another-type).
-- **Connectors attach by name.** `"connectors": ["mailbox"]`, with its settings under `connectors.mailbox`: a connector
-  comes from outside Nova and is not a module.
+- **Connectors attach by name,** or are installed in the browser. `"connectors": ["mailbox"]`, with its settings under
+  `connectors.mailbox`: a connector comes from outside Nova and is not a module. See [Connectors](#connectors).
 - **Code goes in `scripts/`.** An overlay has no `pack.py` or `lib/`. `scripts/upgrades.py` (what a new version does to stored records) and any other script are code like a module's,
   reviewed by digest.
 - **An overlay requires modules; it does not carry their content.** Another organization with its own people and choice of
   modules is another overlay.
+
+## Connectors
+
+A connector comes from outside Nova: it talks to another service. It may add fields to the types of the modules it `needs`,
+and views, record types, side panels and pages of its own. It is one of two ways in an organization.
+
+**Installed in the browser,** from a signed file (`nova module build <folder> --key <file> --publisher <id>`: a package
+holds a connector when its folder has `connector.json` in place of `module.json`). In Setup, under Connectors, a policy
+owner adds the file; one reviews it and another installs it, upgrades and removes are asked and approved, all as for a
+module. A module it needs that is missing or too old refuses it, and a module a connector needs isn't removed. Removing
+it keeps what was filled in its fields; installed again, the values are back. An export carries it.
+
+Its page says before it is installed that its code runs with Nova's own rights and may talk to the outside, the
+addresses it says it reaches, what it adds and the groups it brings. `connector.json` says both lists:
+
+```json
+{"connector": {"id": "relay", "name": "Relay", "version": "1", "requires_core": "1.282", "needs": ["dms"],
+  "reaches": ["relay.example.com", {"setting": "server"}],
+  "settings": [{"name": "server", "type": "url", "label": "Relay server", "required": true},
+               {"name": "token", "type": "string", "label": "Relay token", "secret": true, "env": "NOVA_RELAY_TOKEN"}]}}
+```
+
+- `reaches`: host names (with a port if not 443; no scheme, no wildcard), or `{"setting": name}`, the address in a required
+  setting of type `url` (https; http only for a private address). A connector with code says at least one.
+- `settings`: parameters as an action declares them, of type `string`, `number`, `boolean`, `choice` or `url`. They are
+  asked on the connector's page after the review; the code reads them with `connectors.settings(hub.pack, "relay")`. A
+  secret is never kept by Nova: it names the environment variable (`env`, beginning `NOVA_<ID>_`) that whoever runs Nova
+  sets, and the page says whether it is set. Once installed, a new address in a setting `reaches` names waits for a second
+  policy owner.
+- A panel (`PANELS`) may return `"frame": {"src", "title"}` and `"image": {"src", "alt"}` at an address it declares. The
+  record page's content security policy then lets in exactly those addresses; other pages are unchanged.
+
+**Attached by an overlay,** by name, from `connectors/<id>/` or a directory `NOVA_CONNECTORS` names. Setup shows it as
+attached; it is upgraded and removed with the overlay, not in the browser.
 
 Where Nova looks, for `nova init --overlay <name or path>`:
 

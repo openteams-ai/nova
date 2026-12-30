@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.281"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.282"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -368,6 +368,10 @@ CORE_CONTRACT = "1.281"  # 1.1: a decimal field (exact text) and a table field (
 # ``terminal``; ``RecordType.marked``, ``RecordType.is_marked`` and ``Hub.marked(record, mark)`` answer for the marks ``finished``,
 # ``in_force``, ``locked`` and ``put_aside``. What a type's lifecycle says (``in_use``, ``locked``, ``gone``) still counts.
 # ``Hub.at_start(record)``: whether it is in the state it is made in. An action's record has ``finished`` beside ``state``.
+# 1.282: a connector is installed in the browser (#771): a signed package may hold one (``connector.json`` in place of ``module.json``), and it is
+#        added, reviewed, installed, upgraded and removed as a module is, with a record of its own type ``NovaConnector``. Its ``[connector]`` table may
+#        say ``reaches`` (hosts, or ``{"setting": name}``; one with code says some) and ``settings`` (parameters; a secret names ``env``). A panel of an
+#        installed connector may show ``frame`` and ``image`` at those addresses, and the page's content security policy lets in those and no others.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
