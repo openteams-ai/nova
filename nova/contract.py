@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.275"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.276"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -353,6 +353,9 @@ CORE_CONTRACT = "1.275"  # 1.1: a decimal field (exact text) and a table field (
 #        under the name (#774). The core's own lists do: a group's description, the summary of a type, a workflow or a screen.
 # 1.275: the actions of 1.268 to 1.270 came with this number: a module that brings one says ``requires_core`` "1.275". The ``text`` of an action's ``notice`` may be pieces (#770, ``nova/notices.py``): ``[{"key": ref}, " was due"]``, where
 #        ``key`` names a record by its key and ``title`` by its title, for whoever reads it: the one it works on, or one it was given.
+# 1.276: a copy takes the contents only, and says what it was copied from (#758): the base types ``Page`` and ``SavedView`` have the field ``made_from``, "Copied from". Whatever makes a
+#        copy gives ``copied_from`` (the original's ``Type/id``) to ``Hub.create_record``, or to ``Hub.update_record`` for a record that is there already, and no other write sets, changes or
+#        clears the field, a workflow's neither: a module that wrote ``made_from`` itself gives ``copied_from`` now. Who may not open the original is handed the copy without the field.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

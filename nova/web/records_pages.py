@@ -4301,8 +4301,8 @@ class RecordPages:
             groups = [(t["label"], "".join(row(rt.field(n)) for n in t["fields"])) for t in on]
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(label)}</th></tr>"
                               if label and rows and len(on) > 1 else "") + rows for label, rows in groups)
-            # a file the page links and no tab of its screen has a place for is not lost: last here
-            fields += "".join(row(f) for f in rt.fields if self._linked_file(rt, f) and f["name"] not in view.fields)
+            # a file the page links, and what a copy was made from, are not lost where no tab of its screen has a place for them: last here
+            fields += "".join(row(f) for f in rt.fields if (self._linked_file(rt, f) or f["name"] == schema.COPIED_FROM) and f["name"] not in view.fields)
             plain = [rt.field(n) for t in on for n in t["fields"]]
         else:
             plain = [f for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
@@ -5133,7 +5133,7 @@ class RecordPages:
                 if src not in contains and src not in beneath:
                     contains.append(src)
                 continue
-            name(src, (link.get("back") or self.human(x["rel"])).lower())
+            name(src, "copy" if x["rel"] == schema.COPIED_FROM and srt and srt.base_field(x["rel"]) else (link.get("back") or self.human(x["rel"])).lower())
             if x.get("hand") and srt:   # an Unlink is offered only where the hub would do it (``may_unlink``, asked when drawn)
                 row(src)["hand"].append((x["rel"], src, ref, link.get("label") or (link.get("back") or x["rel"]).lower()))
         shut = visibility.shut_to(hub, me, self.reach_of(me))   # one they may not open is not named here, nor counted

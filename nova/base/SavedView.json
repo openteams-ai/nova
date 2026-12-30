@@ -96,6 +96,15 @@
       "show": false,
       "help": "a note to whoever changes the view; no page shows it",
       "search": false
+    },
+    {
+      "remark": "as a Page has it: Nova writes it, with the copy, and nothing else does. It is no part of the view's text or file",
+      "name": "made_from",
+      "label": "Copied from",
+      "type": "reference",
+      "target": ["SavedView"],
+      "by": "workflow",
+      "help": "the view it was made from, when it is a copy"
     }
   ]
 }

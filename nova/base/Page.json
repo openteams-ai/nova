@@ -5,7 +5,8 @@
     "lifecycle, key and workflow; a reader sees a kind of page only if they may read its data class.",
     "parent: the types under this base share one tree, each through its own parent field",
     "layout: a type under it is laid out as a page unless it says \"record\"",
-    "assignee: its keeper is who has it, as every record has someone (nova/assignees.py): one person, never two"
+    "assignee: its keeper is who has it, as every record has someone (nova/assignees.py): one person, never two",
+    "made_from: a copy takes the contents of the page it was made from and no limit of it, and says which that was (Hub.create_record)"
   ],
   "id": "Page",
   "label": "Page",
@@ -40,6 +41,15 @@
       "label": "Owner",
       "type": "member",
       "help": "who answers for it"
+    },
+    {
+      "remark": "Nova writes it, with the copy (the core's create_record and update_record take copied_from), and nothing else does: no form, no workflow, no import",
+      "name": "made_from",
+      "label": "Copied from",
+      "type": "reference",
+      "target": ["Page"],
+      "by": "workflow",
+      "help": "what it was made from, when it is a copy"
     }
   ]
 }

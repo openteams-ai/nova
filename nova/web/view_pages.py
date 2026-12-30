@@ -78,6 +78,12 @@ class ViewPages:
         word = self.limit_word(me, self.hub.record_type(v.ref.partition("/")[0]), v.ref) if v.ref else ""
         return f'<p class="view-limited">{word}</p>' if word else ""
 
+    def view_copied(self, me, v) -> str:
+        """The view it is a copy of, on its own tab as in its record's Details, to a reader who may open that one."""
+        rec = self.hub.records.read(*v.ref.split("/", 1)) if v.ref else None
+        ref = self.hub.ref_told(me, schema.ref_of((rec or {}).get(schema.COPIED_FROM)), self.reach_of(me))
+        return f'<p class="muted small view-copied">Copied from {self.record_link(ref)}</p>' if ref else ""
+
     def view_for_whom(self, me, v) -> str:
         """Who may see a view, in words: the people and groups on its limit, or everyone."""
         told = self.hub.limits_told(me, v.ref, reach=self.reach_of(me))
@@ -167,7 +173,7 @@ class ViewPages:
             acts = [f'<a class="btn" href="/define/views/{e(v.id)}/edit">Change this view</a>',
                     button("earlier", "Move left") if n and n[0] != v.id else "", button("later", "Move right") if n and n[-1] != v.id else "", *acts,
                     f'<a class="btn subtle" href="{e(self.delete_href(v.ref, self.record_href(v.space)))}" data-modal>Delete</a>' if v.ref and not defaults.layout_of(v.id) else ""]
-        said = f"<p class='muted'>{e(v.summary)}</p>" if v.summary else ""
+        said = (f"<p class='muted'>{e(v.summary)}</p>" if v.summary else "") + self.view_copied(me, v)
         if any(w["kind"] == "picture" for w in v.widgets):   # a picture is one record here, which most spaces do not hold: neither a file nor a copy takes it
             acts.remove(self.view_file_link(v.id))
             copy = ""

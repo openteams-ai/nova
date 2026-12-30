@@ -9959,6 +9959,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return (f"{name} is already booked on {start.strftime('%a %b %d')} from {start.strftime('%H:%M')} to "
                 f"{end.strftime('%H:%M')}: choose another time or another member")
 
+    def _as_copied(self, rt, before: dict, after: dict, original: str | None) -> dict:
+        """``after``, saying that it is a copy of ``original`` (``schema.COPIED_FROM``) when it is one. Nothing else writes that, changes it or takes
+        it away: not a person, not a workflow, not an import. (A pack upgrade carries a record over as it was.)"""
+        at = schema.COPIED_FROM
+        if original:
+            return {**after, at: {"reference": original}}
+        if rt.base_field(at) and schema.ref_of(before.get(at)) != schema.ref_of(after.get(at)) and not getattr(self, "_upgrading", False):
+            raise Denied(f"{rt.base_field(at)['label']}: Nova writes it when it makes a copy, and nobody else does")
+        return after
+
     def _workflow_fields(self, rt, member: dict, run_id: str | None, before: dict, after: dict) -> None:
         """A field marked ``by = "workflow"`` (stock on hand) changes only in a workflow step: a person who could set it
         directly would make its history, the moves that explain it, untrue."""
@@ -10488,7 +10498,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
                       authors: list[str] | None = None, as_it_was: bool = False, limit: list[str] | None = None,
-                      sent_about: list[str] | None = None) -> dict:
+                      sent_about: list[str] | None = None, copied_from: str | None = None) -> dict:
         """A new record, by whoever is on the type's Create list, with or without Edit; what is given with it (its files, links, rows and
         owner) is part of making it.
 
@@ -10511,7 +10521,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         ``limit``: a space that a person makes on its page is private from the start: who may see it, each ``member:<id>`` or ``group:<id>``
         (``_limit_as_made``). ``sent_about``: the records that somebody outside sent this about (``portal.sent_about``): it starts with their
-        limits (``limit_as``)."""
+        limits (``limit_as``). ``copied_from``: the record it is a copy of, which its page links to ("Copied from"). Whatever makes a copy says so
+        here. A copy is of the contents alone: no limit comes with it, and where it is kept says who may see or change it."""
         rt = self._creatable(rtype)
         if why := self.automation_refusal(rt, member, run_id):
             raise Denied(why)
@@ -10543,7 +10554,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_number_kept(rt, None, data)
         if member.get("kind") != "automation":  # an import brings a record in as it was; nobody else stamps one
             self._check_stamps_kept(rt, {}, data)
-        self._workflow_fields(rt, member, run_id, {}, data)
+        data = self._as_copied(rt, {}, data, copied_from)
+        self._workflow_fields(rt, member, run_id, {k: v for k, v in data.items() if copied_from and k == schema.COPIED_FROM}, data)
         self._moved_fields(rt, member, run_id, {}, data)
         data = visibility.guard_write(self, member, rt, None, data)  # a field of a class they may not write
         if made and not any(schema.first(data, rt.field(n)["path"]) for n in made.get("stamp", ())):   # (what a workflow brings with its own keeps them)
@@ -10965,8 +10977,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       placed: bool = False, _moved: bool = False, _commented: str | None = None,
                       _reply: bool = False, comment_links: list[dict] | None = None,
                       wrote: dict | None = None, tell: bool = True, _along: tuple | None = None,
-                      _screen: tuple | None = None, agreed: str | None = None, keep_listed: bool = False) -> dict:
+                      _screen: tuple | None = None, agreed: str | None = None, keep_listed: bool = False, copied_from: str | None = None) -> dict:
         """``agreed``, ``keep_listed``: for a change that keeps the record in another space, as ``place`` has them.
+
+        ``copied_from``: the record whose contents this write brings into one that is there already, as ``create_record`` has it.
 
         ``_along``: ``(edge, who)``, the way out a run takes its record along with this write (None: a move that is no
         edge's, as where cancelled work goes) and whose act set it going, for the gates (``move_gates``).
@@ -11087,6 +11101,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             after = visibility.rows_put_back(self, member, rt, before, after)   # rows they were not shown are not theirs to take out
             if not self._by_workflow(member, run_id):   # nor is anything else that names a record they may not open
                 after = visibility.put_back(self, member, rt, before, after, names=data)
+            after = self._as_copied(rt, before, after, copied_from)
             self._workflow_fields(rt, member, run_id, before, after)
             self._moved_fields(rt, member, run_id, before, after, _screen[0] if _screen else ())
             after = visibility.guard_write(self, member, rt, before, after)  # untouched: kept; changed: refused

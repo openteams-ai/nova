@@ -882,6 +882,11 @@ events and its signatures check for them with the same answer. Once the limit le
 held in the outbox, for whoever may open the record to send once the limit is off, or to drop ([Workflows](workflows.md#messagesend-to-someone-outside-the-organization)).
 What a client sends about it starts with the same limit ([Portal](portal.md#records-that-are-limited-to-some-people)).
 
+**A copy takes the contents only.** A document, a folder or a package made from a template, a template made from a folder, a view copied to another
+space: none has a limit of the one it was made from. Who may see or change it is said by where it is kept. Its page says *Copied from*, with a link to the
+original, whose copies are under *Linked*, each for whoever may open it: to anybody else neither says anything. Nova writes that with the copy, and nobody
+can fill it in or change it. A module that makes copies says so to `Hub.create_record` (`copied_from`, core 1.276).
+
 **In files and exports it isn't there either.** The address of its file, typed by hand, answers as that of a file that never was: to open it, to
 see it in the editor, in an earlier version or attached to another record. An export has no row, no name and no count for it, not even for a
 policy owner who is kept out; an export by somebody who is on the limit has it, and a copy of the whole organization (`nova seed save`, a backup) is
@@ -1254,7 +1259,7 @@ widgets. Its id is its address (`/views/<id>`): one made without an id, by a too
   its widgets say, whom it is for, or its remark. It is in no list or total of records.
 - **A view of a space** is a tab of the space's page, and lists what is kept in the space at any depth, without saying so: a condition
   narrows that, it can't widen it. So a view says nothing of which space it is in, and *Copy* puts the same view in another space,
-  where it lists what is there. It holds widgets of records only (not work, runs or sign-offs), and a type that is kept in no space is
+  where it lists what is there, and says *Copied from*, with a link to the first. It holds widgets of records only (not work, runs or sign-offs), and a type that is kept in no space is
   refused. A widget of records of any type has what the space only [lists of others](spaces.md#in-the-list-of-another-space-too) too, as
   far as its viewer may open them; a widget of one type has what is kept there. Whoever may edit the space has *New view* beside the tabs, and *Change*, *Move left*, *Move right*, *Copy* and *Delete* under
   each. A deleted space takes its views out of sight, and they are back when it is. A

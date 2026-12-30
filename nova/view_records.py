@@ -600,11 +600,12 @@ class ViewRecordsMixin:
         return out
 
     def save_view(self, member: dict, source: str, note: str = "", *, space: str | None = None,
-                  expected_version: str | int | None = None, cause: int | None = None, and_me: bool = False) -> dict:
+                  expected_version: str | int | None = None, cause: int | None = None, and_me: bool = False, copied_from: str | None = None) -> dict:
         """Save a view as its text says: a new one (of ``space``, or of the whole organization), or a new version of the one with its id,
         which stays where it is. In force at once. ``expected_version``: the one it was written from; when somebody changed it since,
         nothing is saved. Groups in the text (``roles``) are who may see it from then on, set as its limit by ``member``, who has to be on it as whoever
-        limits any record (``and_me`` puts them on it by name); a text that names none changes nothing of who may. Returns ``{"view_id", "version", "ref", "made"}``."""
+        limits any record (``and_me`` puts them on it by name); a text that names none changes nothing of who may. ``copied_from``: the view a
+        new one is a copy of. Returns ``{"view_id", "version", "ref", "made"}``."""
         from .hub import Denied, Invalid
         source = self.with_module_additions("view", source)
         try:
@@ -638,7 +639,8 @@ class ViewRecordsMixin:
         limited = bool(groups) and groups != said
         if limited:   # (one that said it itself says it no longer)
             data.pop(GROUPS)
-        made = lambda data: self.create_record(member, self.view_type(), {**data, "id": v.id, **({"space": {"reference": space}} if space else {})}, cause=cause)
+        made = lambda data: self.create_record(member, self.view_type(), {**data, "id": v.id, **({"space": {"reference": space}} if space else {})}, cause=cause,
+                                                copied_from=copied_from)
         if rec is None and first is not None and first.space == space:   # its first version is the one every space has, to compare with and put back
             with self.db:
                 made(data_of(first.source))
@@ -668,7 +670,8 @@ class ViewRecordsMixin:
             raise Invalid("the view has problems", bad)
 
     def copy_view(self, member: dict, vid: str, space: str) -> dict:
-        """A view made again in a space: a new view there, that lists what is kept there. The one it came from stays as it is."""
+        """A view made again in a space: a new view there, that lists what is kept there, and says which it is a copy of. The one it came from
+        stays as it is, and who may see it is no part of the copy."""
         from .hub import Denied, NotFound
         v = self.view(vid)
         if v is None or self.view_out_of_sight(member, v):
@@ -678,7 +681,7 @@ class ViewRecordsMixin:
         doc = definitions.own_data(v.source)
         for k in ("roles", "nav", "of", "lead", "default_for"):   # of the whole organization's own
             doc.pop(k, None)
-        return self.save_view(member, remarks.dumps({**doc, "id": self.free_view_id(v.title if defaults.layout_of(v.id) else v.id)}), f"A copy of “{v.title}”", space=space)
+        return self.save_view(member, remarks.dumps({**doc, "id": self.free_view_id(v.title)}), space=space, copied_from=v.ref or None)
 
     def move_view(self, member: dict, vid: str, by: int) -> None:
         """A space's view goes one place back (-1) or on (1) among the tabs of its space."""

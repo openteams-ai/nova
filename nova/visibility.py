@@ -176,7 +176,7 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
     # asked of the record whole: the field that names its scope may be one the member's data class hides
     if reach.keeps_from(rec):
         return reach.stub(rec)
-    out = _places_told(hub, member, rt, out)
+    out = _original_told(hub, member, _places_told(hub, member, rt, out), reach)
     return _pictures_told(hub, member, rt, _open_rows(hub, member, rt, without_limited(hub, rt, out, reach), reach))
 
 
@@ -622,6 +622,13 @@ def less_of(rt, reach, text: str) -> list[str]:
     if rt is not None and reach.limited_somewhere():
         some += [path for path, f in _referring(rt) if f["type"] == "table" or _ID.search(text)]
     return list(dict.fromkeys(some))
+
+
+def _original_told(hub, member: dict | None, rec: dict, reach) -> dict:
+    """A copy as somebody is handed it: without what it was copied from (``schema.COPIED_FROM``) where they may not open that
+    (``Hub.ref_told``), with nothing that says so. Nobody writes that field, so nothing is to be put back when they save."""
+    ref = None if _sees_all(member) else schema.ref_of(rec.get(schema.COPIED_FROM))
+    return {k: v for k, v in rec.items() if k != schema.COPIED_FROM} if ref and hub.ref_told(member, ref, reach) is None else rec
 
 
 def rows_where(paths: dict[str, list[str]]) -> dict | None:

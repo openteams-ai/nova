@@ -604,6 +604,7 @@ OPS = ("create", "edit", "view")   # what a screen is shown for (a transition na
 SCREEN_ID = re.compile(r"[a-z][a-z0-9-]*")
 BASE_DIR = Path(__file__).parent / "base"
 ROOT = "Record"  # every record type is a Record
+COPIED_FROM = "made_from"  # the field of the base types Page and SavedView that says what a copy was made from (``Hub.create_record``)
 VIEW_BASE = "SavedView"   # the core base of the one type the organization's views are of (nova/view_records.py)
 MEMBER_BASE = "OrganizationMember"  # the core base of the record kept for each member (``nova/people.py``)
 FIELD_PATH = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*")  # keys only: what a store can range over
