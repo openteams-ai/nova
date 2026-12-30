@@ -371,3 +371,16 @@ def test_what_a_step_of_a_form_s_work_makes_starts_with_it_too(school):  # noqa:
     step = type("Step", (), {"id": "make"})()
     make = lambda **more: act_record_create(school.engine, {**run, **more}, step, {"type": "Sailor", "data": {"name": "Bo Hart"}}, school.member("ruth"))["reference"]   # noqa: E731
     assert on(school, make()) == (["ruth"], []) and on(school, make(started_by="gus")) is None
+
+
+def test_a_record_made_under_the_one_a_form_s_work_is_about_starts_with_it_too(school):  # noqa: F811
+    child = school_type("Enrolment", {"name": "lesson", "label": "Lesson", "type": "reference", "target": ["Lesson"]})
+    child.pop("part_of")
+    in_force(school, child)
+    p, ref, _ = signed_in(school)
+    lesson = f"Lesson/{school.create_record(school.member('ruth'), 'Lesson', {'sailor': ref, 'stage': 'asked'})['id']}"
+    limit(school, lesson)
+    run = school.db.runs.find_one({"record": lesson})
+    make = lambda who: school.engine.make_child_record(   # noqa: E731
+        {**run, "started_by": who}, {"type": "Enrolment", "data": {"season": "2027", "status": "open"}}, school.member("ruth"))["reference"]
+    assert on(school, make(p.member["id"])) == (["ruth"], []) and on(school, make("gus")) is None
