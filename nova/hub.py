@@ -3527,7 +3527,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
 
     @upgrades.one_step
-    def install_module(self, actor: dict, name: str, alone: str = "", seen: str = "") -> dict:
+    def install_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None) -> dict:
         """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy
         owner does it; its definitions arrive active, signed by the person who installed it."""
         if actor.get("kind") not in ("person", "installer"):
@@ -3555,6 +3555,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(m, self.pack.left_out)
         with self._definitions_change():
+            self._check_settings_seen(m, settings_seen)
             root, reach = self._put_module_in(actor, m, offered, extra)
             self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
             self._modules_noted(m.id)
@@ -3780,6 +3781,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         names = {s["name"] for s in m.asked_settings if not s["secret"]}
         return {"settings": {k: v for k, v in self.connector_values(m.id).items() if k in names}} if names else {}
 
+    SETTINGS_CHANGED = "The settings have changed since you opened this page: read them again"
+
+    @staticmethod
+    def values_digest(values: dict) -> str:
+        """What stands for settings as a page showed them."""
+        return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+    def settings_digest(self, m: packmod.Pack) -> str:
+        """What stands for the settings that are signed for when ``m`` is put into force; "" where it signs none."""
+        signed = self._settings_signed(m)
+        return self.values_digest(signed["settings"]) if signed else ""
+
+    def _check_settings_seen(self, m: packmod.Pack, seen: str | None) -> None:
+        """``seen``: what the page showed (``settings_digest``), "" where it said nothing; None where no page asked."""
+        if seen is not None and (now := self.settings_digest(m)) and seen != now:
+            raise Invalid(self.SETTINGS_CHANGED)
+
     def set_connector_settings(self, actor: dict, name: str, raw: dict) -> dict:
         """A policy owner gives an installed (or reviewed, waiting) connector its settings. Returns ``{"waits": bool}``:
         in force, a change of an address it reaches waits for a second policy owner."""
@@ -3812,12 +3830,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       "policy owner approves it, or withdraws it, on its page."], f"/modules/{name}",
                                      waits=f"connector-settings:{name}")
             else:
-                self.db.del_setting(f"connector_settings_request:{name}")
-                self._settle_approval(f"connector-settings:{name}")
+                if previous := self.connector_values_asked(name):
+                    self._settings_request_dropped(actor, name, previous, "other settings were saved in its place")
                 self._connector_values_are(actor, name, values, {})
         return {"waits": waits}
 
-    def approve_connector_settings(self, actor: dict, name: str, alone: str = "") -> None:
+    def approve_connector_settings(self, actor: dict, name: str, alone: str = "", seen: str | None = None) -> None:
         """A second policy owner, not the one who asked (the organization's owner alone, with a reason), puts it in force."""
         if actor.get("kind") != "person":
             raise Denied("a connector's settings are approved by a person")
@@ -3825,6 +3843,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         req = self.connector_values_asked(name)
         if not req or name not in self.installed_modules():
             raise Invalid(f"no change of the {name} connector's settings waits")
+        if seen is not None and seen != self.values_digest(req["values"]):
+            raise Invalid(self.SETTINGS_CHANGED)
         extra = self._approval_alone(actor, {"author": req["by"]}, alone)
         with self.db:
             self.db.del_setting(f"connector_settings_request:{name}")
@@ -3833,12 +3853,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def withdraw_connector_settings(self, actor: dict, name: str) -> None:
         self.require(actor, "policy_owner", "organization:main", "withdraw a change of a connector's settings")
-        if not self.connector_values_asked(name):
+        if not (req := self.connector_values_asked(name)):
             raise Invalid(f"no change of the {name} connector's settings waits")
         with self.db:
-            self.db.del_setting(f"connector_settings_request:{name}")
-            self._settle_approval(f"connector-settings:{name}")
-            self.track.append(actor, "module.settings_withdrawn", f"module:{name}", data={"module": name})
+            self._settings_request_dropped(actor, name, req, "the ask was withdrawn")
+
+    def _settings_request_dropped(self, actor: dict, name: str, req: dict, why: str) -> None:
+        """A change of settings that waited no longer does: on the track with who and why, and whoever asked is told."""
+        self.db.del_setting(f"connector_settings_request:{name}")
+        self._settle_approval(f"connector-settings:{name}")
+        seq = self.track.append(actor, "module.settings_withdrawn", f"module:{name}",
+                                data={"module": name, "asked_by": req["by"], "why": why})
+        if req["by"] != actor["id"] and (asker := self.db.members.get(req["by"])):
+            words = name.replace("-", " ")
+            self._tell_approvers(actor, seq, set(), f"The settings you asked for on the {words} connector are not used",
+                                 [notices.who(actor), f" set them aside: {why}."], f"/modules/{name}", to=[asker])
 
     def _connector_values_are(self, actor: dict, name: str, values: dict, more: dict) -> None:
         self.db.set_setting(f"connector_values:{name}", values)
@@ -4109,7 +4138,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return src if key == said else packmod.type_with_words(src, {"key": key}, f"the type {tid} of {mid}")
 
     @upgrades.one_step
-    def upgrade_module(self, actor: dict, name: str, alone: str = "", seen: str = "") -> dict:
+    def upgrade_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None) -> dict:
         """Move an installed module to the version offered (``offered_module``). Its new code runs from now on (signed into the
         track by the person upgrading), from the copy kept of exactly these files, and its definitions are in force, new and
         changed; one the organization had changed itself stays, and the module's text of it is proposed, for another policy
@@ -4140,6 +4169,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         given = self._types_ready(actor, new, alone)   # record types another module has now (nova/type_handover.py)
         new = self._load_reviewed(new, self.pack.left_out)
         with self._definitions_change():
+            self._check_settings_seen(new, settings_seen)
             if old is not None:
                 packmod.remove_module(self.pack, old)
             self._module_goes_in(new)

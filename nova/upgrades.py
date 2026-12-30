@@ -93,7 +93,10 @@ class UpgradesMixin:
         seen = hashlib.sha256("\n".join(f"{x['kind']} {x['id']} {x['digest']}" for x in parts).encode()).hexdigest()
         here = self.installed_modules()
         first = sorted({r for m in modules.values() for r in m.requires if r not in here})
-        return {"parts": parts, "left": left, "first": first, "seen": seen}
+        asked = {mid: (m, d) for mid, m in modules.items() if (d := self.settings_digest(m))}
+        settings_seen = self.values_digest({mid: d for mid, (_, d) in asked.items()}) if asked else ""
+        return {"parts": parts, "left": left, "first": first, "seen": seen, "settings": {mid: m for mid, (m, _) in asked.items()},
+                "settings_seen": settings_seen}
 
     @staticmethod
     def said_first(first: list[str]) -> str:
@@ -108,7 +111,7 @@ class UpgradesMixin:
         return [f"{x['what']}, version {x['version']}" for x in parts if self._review_alone(actor, x["reviewed_by"], alone) is None]
 
     @one_step
-    def upgrade_all_that_waits(self, actor: dict, alone: str = "", seen: str = "") -> dict:
+    def upgrade_all_that_waits(self, actor: dict, alone: str = "", seen: str = "", settings_seen: str | None = None) -> dict:
         """Everything that waits is put into force: the modules, the overlay and its connectors, together or not at all. Each is
         reviewed as when it is upgraded by itself, and is signed into the track by the person who starts this. ``seen``: what the page
         showed (``what_waits``). Returns ``{"modules": [what each one's upgrade says], "overlay", "connectors", "waiting"}``, the last
@@ -122,6 +125,8 @@ class UpgradesMixin:
             raise Invalid("; ".join(["there is nothing to upgrade", *waits["left"]]))
         if seen and seen != waits["seen"]:
             raise Invalid("what waits has changed since you opened the page: read it again before you sign")
+        if settings_seen is not None and waits["settings_seen"] and settings_seen != waits["settings_seen"]:
+            raise Invalid(self.SETTINGS_CHANGED)
         if waits["first"]:
             raise Invalid(self.said_first(waits["first"]))
         if missing := self.not_reviewed(actor, waits["parts"], alone):

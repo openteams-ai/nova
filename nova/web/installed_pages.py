@@ -15,13 +15,17 @@ from .draft_pages import Says
 e = html.escape
 
 
-def _declared_of(look, table: str, key: str) -> dict:
+def _declared_of(look, table: str, key: str) -> dict | None:
     """``{id: its <key>}`` of a table a connector's pack.py writes out (PAGES, PANELS), read as text and never run; an entry
-    that is built rather than written is said by its id."""
+    that is built rather than written is said by its id. None where the file does not read."""
     path, out = look.dir / "pack.py", {}
     if not path.is_file():
         return out
-    for node in ast.parse(path.read_bytes()).body:
+    try:
+        tree = ast.parse(path.read_bytes())
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    for node in tree.body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == table for t in node.targets) \
                 and isinstance(node.value, ast.Dict):
             for k, v in zip(node.value.keys, node.value.values):
@@ -73,8 +77,10 @@ class InstalledPages:
                 if kind == "type" else []
             adds.append(f"<li>{e(f"field{'s' if len(fields) > 1 else ''} {', '.join(fields)} to" if fields else 'to')} the {kind} <b>{e(did)}</b></li>")
         pages, panels = _declared_of(look, "PAGES", "title"), _declared_of(look, "PANELS", "of")
-        adds += [f"<li>the page <b>{e(t)}</b></li>" for t in pages.values()]
-        adds += [f"<li>a panel on the pages of <b>{e(t)}</b></li>" for t in panels.values()]
+        if pages is None or panels is None:
+            adds.append("<li>Its code could not be read here</li>")
+        adds += [f"<li>the page <b>{e(t)}</b></li>" for t in (pages or {}).values()]
+        adds += [f"<li>a panel on the pages of <b>{e(t)}</b></li>" for t in (panels or {}).values()]
         adds += [f"<li>the record type <b>{e(t)}</b></li>" for t in look.type_sources]
         adds += [f"<li>the view <b>{e(v)}</b></li>" for v in look.view_sources]
         if adds:
@@ -87,6 +93,14 @@ class InstalledPages:
     @staticmethod
     def _setting_label(look, name: str) -> str:
         return next((s["label"] for s in look.asked_settings if s["name"] == name), name)
+
+    def settings_beside(self, mid: str, look) -> str:
+        """The settings that are signed for with the button beside them, addresses and all."""
+        kept = self.hub.connector_values(mid)
+        said = "".join(f"<li>{e(s['label'])}: <b>{e(str(kept.get(s['name'], 'not given')))}</b></li>"
+                       for s in look.asked_settings if not s["secret"])
+        return (f'<div class="settings-signed"><p>{e(look.organization.get("name", mid))} is put into force with these '
+                f'settings:</p><ul>{said}</ul></div>')
 
     def connector_settings_html(self, me: dict, mid: str, look) -> str:
         """The settings a connector declares: given by a policy owner after its review and changed here later. A secret is
@@ -104,11 +118,12 @@ class InstalledPages:
         if asked:
             mine = asked["by"] == me["id"]
             said = "".join(f"<li>{e(self._setting_label(look, k))}: {e(str(v))}</li>" for k, v in asked["values"].items())
+            seen = f'<input type="hidden" name="settings_digest" value="{hub.values_digest(asked["values"])}">'
             out.append(f'<div class="flash warning" role="status"><p>{self.who(asked["by"])} asked to change them. A second policy '
                        f'owner approves it.</p><ul>{said}</ul>'
-                       + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-settings" class="inline">'
+                       + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-settings" class="inline">{seen}'
                           '<button class="primary" data-confirm="Approve the new settings?">Approve them</button></form> ')
-                       + (self._alone_form(me, f"/modules/{e(mid)}/approve-settings") if mine and hub.may_approve_alone(me, "you asked for it") else "")
+                       + (self._alone_form(me, f"/modules/{e(mid)}/approve-settings", seen) if mine and hub.may_approve_alone(me, "you asked for it") else "")
                        + f'<form method="post" action="/modules/{e(mid)}/withdraw-settings" class="inline">'
                          '<button class="secondary">Withdraw the ask</button></form></div>')
         if secrets:

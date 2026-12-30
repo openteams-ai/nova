@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import shutil
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -113,7 +114,7 @@ def test_a_connector_is_reviewed_given_its_settings_and_installed_and_shows_its_
     _post(hub, "lee", "/modules/relay/settings", server=SERVER, token="typed-into-a-form-anyway")
     with pytest.raises(Denied, match="another policy owner"):
         hub.install_module(M(hub, "lee"), "relay")   # who reviewed it does not install it too
-    code, head, _ = _post(hub, "kai", "/modules", name="relay")
+    code, head, _ = _post(hub, "kai", "/modules", **_shown(hub, "kai", "/modules"))
     assert code == 303 and head["Location"] == "/modules/relay"
     [event] = _events(hub, "module.installed", "relay")
     assert event["data"]["kind"] == "connector" and event["data"]["settings"] == {"server": SERVER}
@@ -283,3 +284,71 @@ def _named_beacon(tmp_path) -> bytes:
     said["publishers"].append({"id": "local", "name": "Local", "keys": [key.listed()]})
     publishers.write_text(json.dumps(said))
     return mp.build(d, key=key.file, publisher="local")[1]
+
+
+CHANGED = "The settings have changed since you opened this page"
+
+
+def _shown(hub, who, action) -> dict:
+    """What the form posting to ``action`` on the connector's page sends, as ``who`` was shown it."""
+    page = _get(hub, who, "/records/NovaConnector/relay")
+    form = re.search(rf'<form method="post" action="{action}" class="inline">(.*?)</form>', page, re.S).group(1)
+    return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', form))
+
+
+def _refused(hub, path, sent: dict) -> None:
+    """Posted as sent, and posted with the settings' digest left out, ``path`` says the settings are not those shown."""
+    for said in (sent, {k: v for k, v in sent.items() if k != "settings_digest"}):
+        code, _, body = _post(hub, "kai", path, **said)
+        assert code != 303 and CHANGED in str(body), (code, str(body)[:300])
+
+
+def test_an_approval_of_settings_is_of_those_shown_and_a_dropped_ask_is_said(tmp_path, mods, relay):
+    _, hub = _organization(tmp_path, mods)
+    _installed(hub, relay())
+    hub.set_connector_settings(M(hub, "lee"), "relay", {"server": "https://halifax.example.org"})
+    action = "/modules/relay/approve-settings"
+    old = _shown(hub, "kai", action)
+    hub.set_connector_settings(M(hub, "lee"), "relay", {"server": "https://sudbury.example.org"})
+    _refused(hub, action, old)
+    assert hub.connector_values("relay") == {"server": SERVER}
+    assert _post(hub, "kai", action, **_shown(hub, "kai", action))[0] == 303
+    assert hub.connector_values("relay") == {"server": "https://sudbury.example.org"}
+
+    hub.set_connector_settings(M(hub, "lee"), "relay", {"server": "https://halifax.example.org"})
+    hub.set_connector_settings(M(hub, "kai"), "relay", {"server": "https://sudbury.example.org"})   # saved at once
+    assert hub.connector_values_asked("relay") is None
+    [event] = _events(hub, "module.settings_withdrawn", "relay")
+    assert event["actor"] == "kai" and event["data"]["asked_by"] == "lee" and "saved in its place" in event["data"]["why"]
+    assert hub.db.items.count({"assignee": "lee", "kind": "notice", "output.title": {"$regex": "are not used"}}) \
+        or "are not used" in json.dumps(list(hub.db.items.find({"kind": "notice"})), default=str)
+
+
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_installing_and_upgrading_sign_the_settings_that_were_shown(tmp_path, mods, relay, upgrade):
+    _, hub = _organization(tmp_path, mods)
+    if upgrade:
+        _installed(hub, relay())
+        _add(hub, relay("2"))
+        hub.approve_module_code(M(hub, "lee"), "relay")
+    else:
+        _add(hub, relay())
+        hub.approve_module_code(M(hub, "lee"), "relay")
+        hub.set_connector_settings(M(hub, "lee"), "relay", {"server": SERVER})
+    action = "/modules/relay/upgrade" if upgrade else "/modules"
+    old = _shown(hub, "kai", action)
+    assert f"Relay server: <b>{SERVER}</b>" in _get(hub, "kai", "/records/NovaConnector/relay")
+    hub.set_connector_settings(M(hub, "lee"), "relay", {"server": "https://halifax.example.org"})
+    if upgrade:   # installed: a new address waits for a second policy owner before it is the one in use
+        hub.approve_connector_settings(M(hub, "kai"), "relay")
+    _refused(hub, action, old)
+    assert hub.module_version("relay") == ("1" if upgrade else None)
+    assert _post(hub, "kai", action, **_shown(hub, "kai", action))[0] == 303
+    assert hub.module_version("relay") == ("2" if upgrade else "1")
+
+
+@pytest.mark.parametrize("code", ["def (\n", "x = " + "[" * 100000 + "]" * 100000 + "\n"])
+def test_code_that_does_not_read_is_said_and_the_page_still_opens(tmp_path, code):
+    (tmp_path / "pack.py").write_text(code)
+    look = SimpleNamespace(dir=tmp_path, reaches=(), extensions={}, type_sources={}, view_sources={}, roles=[])
+    assert "Its code could not be read here" in App.connector_told(SimpleNamespace(), look)

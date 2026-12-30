@@ -6259,6 +6259,10 @@ class RecordPages:
                            "nobody yet: on its page" if module else "nobody yet: nova overlay review") + "</td></tr>")
         missing = hub.not_reviewed(me, parts)
         hidden = f'<input type="hidden" name="digest" value="{waits["seen"]}">'
+        shown = ""
+        if waits["settings_seen"]:
+            hidden += f'<input type="hidden" name="settings_digest" value="{waits["settings_seen"]}">'
+            shown = "".join(self.settings_beside(mid, m) for mid, m in waits["settings"].items())
         if first := waits["first"]:
             words = hub.said_first(first)
             act = f'<p>{e(words[0].upper() + words[1:])}: ' + ", ".join(f'<a href="/modules/{e(m)}">{e(m)}</a>' for m in first) + ".</p>"
@@ -6275,7 +6279,7 @@ class RecordPages:
         return (f'<section class="card" id="what-waits"><h2>Waiting to be put into force</h2><p class="muted">All of it is upgraded together, '
                 f'or, when any of it is refused or fails, none of it.</p><div class="tablewrap"><table><thead><tr><th scope="col">What</th>'
                 f'<th scope="col">Version</th><th scope="col">In force</th><th scope="col">Reviewed by</th></tr></thead><tbody>'
-                + "".join(rows) + f"</tbody></table></div>{f'<p>No part of it:</p><ul>{left}</ul>' if left else ''}{act}</section>")
+                + "".join(rows) + f"</tbody></table></div>{f'<p>No part of it:</p><ul>{left}</ul>' if left else ''}{shown}{act}</section>")
 
     ADD_MODULE = (
         '<section class="card settings stack" id="add-module" style="max-width:760px"><h2>Add a module</h2>'
@@ -6431,6 +6435,9 @@ class RecordPages:
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
             buttons = ""
             seen = f'<input type="hidden" name="digest" value="{e(look.digest)}">'   # what is read here is what is signed for
+            if signs := hub.settings_digest(look):
+                seen += f'<input type="hidden" name="settings_digest" value="{signs}">'
+                out.append(self.settings_beside(mid, look))
             if me["id"] not in reviewers and not plan["records_refused"]:
                 buttons += (f'<form method="post" action="/modules/{e(mid)}/review-code" class="inline">{seen}<button '
                             f'class="secondary" data-confirm="Sign that you reviewed {e(mid)} {e(plan["version"])}, '
@@ -6519,11 +6526,13 @@ class RecordPages:
         f = self.form(req)
         name = f.get("name", "")
         self._change_installed(req, f, "install_module", name, self._alone_reason(req, f), str(f.get("digest", "")),
+                               str(f.get("settings_digest", "")),
                                to=f"/modules/{name}" if self.hub.part_kind(name) == "connector" else "/modules")
 
     def post_upgrade_waiting(self, req):
         f = self.form(req)
-        self._change_installed(req, f, "upgrade_all_that_waits", self._alone_reason(req, f), str(f.get("digest", "")))
+        self._change_installed(req, f, "upgrade_all_that_waits", self._alone_reason(req, f), str(f.get("digest", "")),
+                               str(f.get("settings_digest", "")))
 
     def _change_installed(self, req, f, change: str, *args, to: str = "/modules") -> None:
         """A change to what is installed (a method of the hub), asked for on a page. One that changes more records than are changed
@@ -6539,7 +6548,7 @@ class RecordPages:
         raise self._redirect(to)
 
     def page_lock_out(self, req, exc: LockOutNeeded, f) -> str:
-        kept = "".join(f'<input type="hidden" name="{k}" value="{e(str(f[k]))}">' for k in ("name", "digest", "alone") if f.get(k))
+        kept = "".join(f'<input type="hidden" name="{k}" value="{e(str(f[k]))}">' for k in ("name", "digest", "settings_digest", "alone") if f.get(k))
         return self.layout(req, "Lock everyone out while it runs?", (
             f'<div class="card" role="status"><p>This changes {e(exc.about)}, {exc.why}. Nothing is changed '
             f'yet.</p><p>While it runs nobody can use Nova, you included: pages, the API, MCP, agents and the clock wait, and a page left '
@@ -6586,7 +6595,8 @@ class RecordPages:
             raise self._redirect(f"/modules/{mid}")   # who reviewed it reads there what is next: another installs it, or they alone
         if verb == "upgrade":
             f = self.form(req)
-            self._change_installed(req, f, "upgrade_module", mid, self._alone_reason(req, f), str(f.get("digest", "")))
+            self._change_installed(req, f, "upgrade_module", mid, self._alone_reason(req, f), str(f.get("digest", "")),
+                                   str(f.get("settings_digest", "")))
         if verb == "drop":
             self._module_file_at_a_page(req, "dropped")
             among = self.installed_among(mid)[0]
@@ -6597,7 +6607,8 @@ class RecordPages:
             self.hub.set_connector_settings(req["me"], mid, {k: v for k, v in f.items() if isinstance(v, str)})
             raise self._redirect(f"/modules/{mid}")
         if verb == "approve-settings":
-            self.hub.approve_connector_settings(req["me"], mid, self._alone_reason(req, self.form(req)))
+            f = self.form(req)
+            self.hub.approve_connector_settings(req["me"], mid, self._alone_reason(req, f), str(f.get("settings_digest", "")))
             raise self._redirect(f"/modules/{mid}")
         if verb == "withdraw-settings":
             self.hub.withdraw_connector_settings(req["me"], mid)
