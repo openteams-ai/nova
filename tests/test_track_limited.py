@@ -92,12 +92,13 @@ def test_two_policy_owners_read_as_many_events_and_only_the_one_on_the_limit_wha
             rows = lambda text: re.findall(r'<tr><td><a href="/track/(\d+)">', text)   # noqa: E731
             assert rows(mine[1]) == rows(theirs[1]) and rows(mine[1])
             assert "a limited record" in theirs[1] and "Something happened" in theirs[1] and "a limited record" not in mine[1]
+            assert Viewer.LIMITED_WORDS in theirs[1] and f"&quot;{Viewer.LIMITED_WORDS}" not in theirs[1]   # (once: no details that say it again)
 
 
 def test_the_chain_is_checked_by_both_with_the_same_answer(worked, server):  # noqa: F811
     h, _, _, about = worked
     on, off = Reader(server, h, "rana"), Reader(server, h, "amara")
-    good = [json.loads(r.page("/api/track/verify?full=1")[1]) for r in (on, off)]
+    good = [{k: v for k, v in json.loads(r.page("/api/track/verify?full=1")[1]).items() if k != "at"} for r in (on, off)]   # (but for when it was asked)
     assert good[0] == good[1] and good[0]["ok"] and good[0]["events"] == h.db.events.count({})
     signed = next(e["seq"] for e in h.track.list(limit=2000) if e["action"] == "record.signed" and e["seq"] in about)
     mine, theirs = on.page(f"/track/{signed}")[1], off.page(f"/track/{signed}")[1]
@@ -278,6 +279,7 @@ def test_a_member_s_page_and_the_signatures_of_a_record_link_to_events_that_open
     release_document(h, at["top"])
     by(h, "rana", "sign_record", at["top"], READ)
     live_of(h).comment(M(h, "jo"), at["top"], "Is this the right one?")
+    own = h.track.append(M(h, "jo"), "settings.changed", "organization:main", data={"theme": "dark"})   # on nothing that a page of its own shows
     links = {}
     for who, path in (("jo", "/team/jo"), ("sam", "/team/sam"), ("jo", f"/records/{at['top']}?tab=signatures")):
         reader = Reader(server, h, who)
@@ -285,6 +287,7 @@ def test_a_member_s_page_and_the_signatures_of_a_record_link_to_events_that_open
         links[path] = sorted(set(re.findall(r'href="(/track/\d+)"', page)))
         assert code == 200 and links[path], path
         assert [x for x in links[path] if reader.page(x)[0] != 200] == [], path
+    assert f"/track/{own}" in links["/team/jo"]
     limit(h, at)
     jo = Reader(server, h, "jo")
     assert {jo.page(x)[0] for x in links[f"/records/{at['top']}?tab=signatures"]} == {404}
@@ -313,6 +316,27 @@ def test_an_event_on_a_record_is_for_whom_the_record_is_open_to(yard):  # noqa: 
     assert loose["seq"] in told()
     limit(h, at)
     assert told() == []
+
+
+def test_an_event_on_a_piece_of_work_is_for_whom_the_work_is_open_to(yard):  # noqa: F811
+    h, at = yard
+    live_of(h).comment(M(h, "sam"), at["top"], "@liam is this the right one?")
+    notice = next(i["id"] for i in h.engine.inbox(M(h, "liam")) if i["kind"] == "notice" and TITLE in i["title"])
+    ev = h.track.get(h.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "item.noted", f"item:{notice}"))
+    assert {who for who in ("jo", "liam") if Viewer(h, M(h, who)).events([ev])} == {"liam"}
+
+
+def test_a_signature_given_in_work_about_a_limited_record_is_listed_without_a_link(yard, server):  # noqa: F811
+    """It is on the Signatures tab of the record that was signed, for whom that is open to; its event is of the other's work."""
+    h, at = yard
+    run = run_on(h, at["top"], "dms-document")
+    seq = h.track.append(M(h, "rana"), "gate.decided", at["deep"], run_id=run["id"], data={"step": "decide", "outcome": "approve"},
+                         signed={"record": at["deep"], "meaning": "Read and approved", "outcome": "approve", "run": run["id"], "version": 1, "record_sha256": "0" * 64})
+    jo, path = Reader(server, h, "jo"), f"/records/{at['deep']}?tab=signatures"
+    assert f'<a href="/track/{seq}">' in jo.page(path)[1] and jo.page(f"/track/{seq}")[0] == 200
+    limit(h, at)
+    page = jo.page(path)[1]
+    assert "Read and approved" in page and f"#{seq}<" in page and f"/track/{seq}" not in page and jo.page(f"/track/{seq}")[0] == 404
 
 
 def test_a_page_of_events_about_limited_records_asks_the_database_no_more_the_longer_it_is(yard, monkeypatch):  # noqa: F811

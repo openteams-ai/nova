@@ -4128,7 +4128,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             if text:
                 lines.append(f'<li><span class="muted">{e(self.EVENT_LABELS.get(k) or self.human(k))}:</span> {text}</li>')
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
-        if not raw:
+        if not raw or ev["action"] == Viewer.HAPPENED:   # (all there is of one about a limited record is said)
             return plain
         return (plain + f'<details><summary class="meta">Details</summary><pre>{e(json.dumps(data, indent=1, default=decimals.jsonable))}</pre>'
                         f'</details>')
