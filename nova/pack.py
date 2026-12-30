@@ -172,6 +172,8 @@ class Pack:
     internet: dict = field(default_factory=dict)    # [internet]: the agents with internet access, and what they may reach
     base: str = ""                   # an organization's (an overlay's) ``base``: the base organization; "" for a module or connector
     named_modules: dict = field(default_factory=dict)  # each module the overlay's ``modules`` list names: "overlay" (``module_reasons``)
+    reaches: list = field(default_factory=list)  # a connector's: the hosts it reaches, or {"setting": name} (``nova/connectors.py``)
+    asked_settings: list = field(default_factory=list)  # a connector's: the settings it declares, asked in the browser
     connectors: list = field(default_factory=list)  # Packs (kind = "connector") the overlay attaches: from outside, not in the module stack
     connector_settings: dict = field(default_factory=dict)  # the overlay's ``[connectors.<id>]`` tables: id -> settings
     requires_by: dict = field(default_factory=dict)    # module id -> the overlay whose own ``requires`` names it
@@ -685,7 +687,7 @@ def _load_module(pack_dir: Path, pack_id: str, code: dict[str, bytes] | None = N
 # The first part of every address the core serves: a subject's path is none of these (``/clients`` is the pack's to
 # name, ``/records`` is not). tests/test_neutral_pack.py holds this to the web app's routes.
 TOP_SEGMENTS = frozenset({
-    "", "access", "actions", "all-work", "api", "blocks", "board", "create", "define", "items", "login", "logout", "me", "modules", "notices",
+    "", "access", "actions", "all-work", "api", "blocks", "board", "connectors", "create", "define", "items", "login", "logout", "me", "modules", "notices",
     "outbox", "panel", "records", "runs", "schedule", "settings", "setup", "start", "static", "team", "track", "views",
     "workflows", "your-work", "oidc", "mcp", "oauth", ".well-known", "chat", "agents", "pages", "organization", "search", "learn"})
 SUBJECT_KEYS = {"type", "label", "plural", "path", "icon", "registered_event", "register_label", "search_hint"}
@@ -913,6 +915,15 @@ def check_libraries(mid: str, libraries) -> None:
         raise LibraryMissing(why)
 
 
+def unit_kind(d: Path) -> str:
+    """What the folder ``d`` holds of the two that are installed: a ``"module"``, or a ``"connector"`` by its marker file."""
+    if not definitions.has_unit_file(d, "connector"):
+        return "module"
+    if definitions.has_unit_file(d, "module"):
+        raise ValueError(f"{d.name} holds both module.json and connector.json: it is one or the other")
+    return "connector"
+
+
 def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
                 expect_digest: str | None = None, aliases: dict | None = None, leave_out: dict | None = None,
                 in_force: bool = False) -> Pack:
@@ -924,15 +935,20 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
     returned without those definitions, as it is installed and upgraded here. ``in_force``: a module put into force before,
     about to run; one written for a core older than this one still runs is refused before its code runs
     (``contract.check_still_runs``). Code that needs a library this Nova does not have is never run (``check_libraries``)."""
+    at = Path(name_or_path)   # (a connector is installed from a folder of its own, never found by name here)
+    kind = unit_kind(at) if len(at.parts) > 1 else "module"
     if expect_digest:
-        pack_dir = find(name_or_path, "module")
+        pack_dir = find(name_or_path, kind)
         now = digest(pack_dir)
         if not digest_is(expect_digest, now, byte_digest(pack_dir), aliases):
-            load(name_or_path, kind="module", run_code=False)  # a file that does not read is named as such first
-            raise ModuleChanged(f"the files of the {pack_dir.name} module are not the ones that were reviewed and "
+            load(name_or_path, kind=kind, run_code=False)  # a file that does not read is named as such first
+            raise ModuleChanged(f"the files of the {pack_dir.name} {kind} are not the ones that were reviewed and "
                                 f"installed (it was {expect_digest[:12]}, it is {now[:12]} now): it is not run until a "
                                 f"policy owner reviews and upgrades it")
-    m = load(name_or_path, kind="module", expect_sha256=expect_sha256, run_code=run_code, in_force=in_force)
+    m = load(name_or_path, kind=kind, expect_sha256=expect_sha256, run_code=run_code, in_force=in_force)
+    if kind == "connector" and not m.reaches and _code(m.dir):
+        raise ValueError(f"the connector {m.id} has code and says no address it reaches: connector.json lists them in "
+                         f"reaches, so whoever installs it reads them first")
     if expect_digest and not digest_is(expect_digest, m.digest, m.byte_digest, aliases):  # changed between the check and the read
         raise ModuleChanged(f"the files of the {m.id} module changed while it was being loaded: it is not run until "
                             f"a policy owner reviews and upgrades it")
@@ -1089,7 +1105,8 @@ def shipped_schemes(modules_at: dict[str, Path] | None = None) -> set[str]:
     out: set[str] = set()
     paths = [path for root in {MODULES_DIR, Path(__file__).resolve().parent.parent / "modules"} if root.is_dir()
              for path in sorted(root.glob("*/module.json"))]
-    for path in [*paths, *(d / "module.json" for d in (modules_at or {}).values())]:
+    kept = (d / f"{unit_kind(d)}.json" for d in (modules_at or {}).values())
+    for path in [*paths, *kept]:
         try:
             doc = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -1209,8 +1226,9 @@ def modules_named(pack_dir: Path) -> list[str]:
 
 def module_version_in(d: Path) -> str:
     """The version a module's folder says (its module.json, read alone)."""
-    doc = remarks.loads(remarks.read(_unit_path(d, "module")))
-    unit = doc.get("module")
+    kind = unit_kind(d)
+    doc = remarks.loads(remarks.read(_unit_path(d, kind)))
+    unit = doc.get(kind)
     return str(doc.get("version") or (unit if isinstance(unit, dict) else {}).get("version", "0"))
 
 
@@ -1412,9 +1430,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     pack_id = pack_id or pack_dir.name
     from .contract import check_requires, check_still_runs
     check_requires(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
-    if kind == "module" and in_force and run_code:
+    if kind != "organization" and in_force and run_code:
         check_still_runs(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
-    if kind == "module" and run_code:
+    if run_code and (kind == "module" or kind == "connector" and in_force):
         check_libraries(pack_dir.name, doc["organization"].get("libraries") or [])
     if kind == "organization":  # its "now" and "today" (``clock``): a pack that does not say would date notes in UTC
         from .clock import zone
@@ -1466,8 +1484,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
             from .web_access import parse_asks
             pack.asks = parse_asks(doc["organization"].get("internet"), f"the {kind} {pack_dir.name}")
     if kind == "connector":
-        from .connectors import check_ids
+        from .connectors import check_ids, declared
         check_ids(pack, pack_dir, workflows, blocks)
+        pack.reaches, pack.asked_settings = declared(doc["organization"], pack.id)
     elif kind == "module":
         if pack_id != pack_dir.name:
             raise ValueError(f"the module in {pack_dir.name}/ calls itself {pack_id}: a module's id is its directory's "
@@ -2374,11 +2393,15 @@ def add_module(pack: Pack, m: Pack) -> None:
     have = {x.id for x in pack.modules if x is not m}
     missing = [r for r in m.requires if r not in have]
     if missing:
-        raise ValueError(f"module {m.id} builds on {', '.join(missing)}: install {'it' if len(missing) == 1 else 'them'}"
-                         f" first")
+        raise ValueError(f"{m.kind} {m.id} {'needs' if m.kind == 'connector' else 'builds on'} {', '.join(missing)}: install "
+                         f"{'it' if len(missing) == 1 else 'them'} first")
     old = too_old(m, {x.id: x.version for x in pack.modules if x is not m})
     if old:
-        raise ValueError(f"module {m.id} builds on {', '.join(old)}: upgrade {'it' if len(old) == 1 else 'them'} first")
+        raise ValueError(f"{m.kind} {m.id} {'needs' if m.kind == 'connector' else 'builds on'} {', '.join(old)}: upgrade "
+                         f"{'it' if len(old) == 1 else 'them'} first")
+    if m.kind == "connector":
+        from .connectors import check_adds_to
+        check_adds_to(pack, m, f"the connector {m.id}")
     # check everything before changing anything, so a refused module leaves the organization as it was
     for what in CODE_TABLES:
         mine, theirs = getattr(pack, what), getattr(m, what)

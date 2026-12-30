@@ -30,12 +30,15 @@ own) and then in ``connectors/`` beside the source; a name found in more than on
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import definitions, remarks
 from . import pack as packmod
+from .fields import check_param_spec
 
 CONNECTORS_DIRS: list[Path] = [Path(d) for d in os.environ.get("NOVA_CONNECTORS", "").split(os.pathsep) if d] + \
     [Path(__file__).resolve().parent.parent / "connectors"]
@@ -144,6 +147,147 @@ def _reach(pack: packmod.Pack, start: list[str]) -> set[str]:
     return out
 
 
+def check_adds_to(pack: packmod.Pack, c: packmod.Pack, who: str, also: list = ()) -> None:
+    """A connector adds only to the definitions of the modules it needs, and of what they require."""
+    reach = _reach(pack, c.requires)
+    for (kind, did) in c.extensions:
+        source = {"type": "type_sources", "view": "view_sources", "workflow": "workflow_sources"}[kind]
+        if not any(m.id in reach and did in getattr(m, source) for m in pack.modules):
+            owners = [p.id if p is not pack else "the organization" for p in [pack, *pack.modules, *also]
+                      if p is not c and did in getattr(p, source)]
+            whose = ("the organization's" if owners[0] == "the organization" else f"the {owners[0]}'s") if owners \
+                else "no part of the organization's"
+            raise ValueError(f"{who} adds to the {kind} {did}, which is {whose}: a connector adds only to those of the "
+                             f"modules it needs (and what they require)")
+
+
+# ------------------------------------------------------------------------------- what an installed connector declares
+# ``reaches`` in its [connector] table: each a host ("api.example.com", "host:8443"), or {"setting": name}, the address in that
+# setting. ``settings``: each a parameter as an action declares one (name, type, label, help, required, choices), its type
+# string, number, boolean, choice or url; a secret also says ``"secret": true`` and ``env``, the variable of Nova's
+# environment that holds it: nothing of its value is ever kept or shown.
+_HOST = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::[0-9]{1,5})?"
+_SETTING_KEYS = {"name", "type", "label", "help", "required", "choices", "secret", "env"}
+_TYPES = ("string", "number", "boolean", "choice", "url")
+
+
+def declared(table: dict, cid: str) -> tuple[list, list]:
+    """``(reaches, settings)`` of a connector's table, each checked in words."""
+    at = f"the connector {cid}"
+    asked, names = [], set()
+    listed = table.get("settings") or []
+    if not isinstance(listed, list):
+        raise ValueError(f"{at}: settings is a list of parameters, each with a name, a type and a label")
+    prefix = f"NOVA_{cid.upper().replace('-', '_')}_"
+    for s in listed:
+        if not isinstance(s, dict) or set(s) - _SETTING_KEYS:
+            raise ValueError(f"{at}: a setting names {', '.join(sorted(_SETTING_KEYS))}, nothing else")
+        name, type_, secret = s.get("name"), s.get("type", "string"), s.get("secret", False)
+        if type_ not in _TYPES:
+            raise ValueError(f"{at}: setting {name}: type is {', '.join(_TYPES)}, not {type_!r}")
+        spec = {k: v for k, v in s.items() if k not in ("secret", "env")}
+        if problems := check_param_spec({**spec, "type": "string" if type_ == "url" else type_}):
+            raise ValueError(f"{at}: settings: {'; '.join(problems)}")
+        if name in names:
+            raise ValueError(f"{at}: setting {name} twice")
+        names.add(name)
+        env = s.get("env")
+        if not isinstance(secret, bool) or secret != (env is not None) or \
+                secret and not (isinstance(env, str) and re.fullmatch(prefix + r"[A-Z0-9_]+", env)):
+            raise ValueError(f"{at}: setting {name}: a secret says \"secret\": true and env, the variable of Nova's "
+                             f"environment that holds it, whose name begins {prefix}; no other setting names one")
+        asked.append({**s, "type": type_, "label": str(s.get("label") or name), "secret": secret})
+    reaches = table.get("reaches") or []
+    if not isinstance(reaches, list):
+        raise ValueError(f"{at}: reaches is a list of hosts, or {{\"setting\": name}}")
+    for r in reaches:
+        if isinstance(r, str) and re.fullmatch(_HOST, r):
+            continue
+        if isinstance(r, dict) and set(r) == {"setting"} and any(
+                s["name"] == r["setting"] and s["type"] == "url" and not s["secret"] and s.get("required") for s in asked):
+            continue
+        raise ValueError(f"{at}: reaches: {r!r} is not a host (lower-case, no scheme and no wildcard), nor "
+                         f"{{\"setting\": name}} of a required setting of type url")
+    return reaches, asked
+
+
+def _private(host: str) -> bool:
+    """Whether an address is on this machine or a private network: the only one reached by http."""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
+
+
+def origin_of(url: str) -> str | None:
+    """``scheme://host[:port]`` of an address a connector may reach, or None."""
+    try:
+        parts = urlsplit(url)
+        netloc, host = parts.netloc.lower(), parts.hostname or ""
+    except ValueError:
+        return None
+    if not re.fullmatch(_HOST, netloc) or not (parts.scheme == "https" or parts.scheme == "http" and _private(host)):
+        return None
+    return f"{parts.scheme}://{netloc}"
+
+
+def values_given(c: packmod.Pack, raw: dict) -> dict:
+    """``raw`` read by the settings ``c`` declares, secrets and unknown names left out; ``ValueError`` in words."""
+    out, problems = {}, []
+    for s in c.asked_settings:
+        if s["secret"]:
+            continue
+        v, type_ = raw.get(s["name"]), s["type"]
+        if type_ == "boolean":
+            out[s["name"]] = v not in (None, "", False, "0")
+            continue
+        v = str(v).strip() if v is not None else ""
+        if not v:
+            if s.get("required"):
+                problems.append(f"{s['label']} is required")
+            continue
+        if len(v) > 500:
+            problems.append(f"{s['label']} is longer than 500 characters")
+        elif type_ == "url" and origin_of(v) is None:
+            problems.append(f"{s['label']} is an https address (http only on a private network)")
+        elif type_ == "choice" and v not in (s.get("choices") or []):
+            problems.append(f"{s['label']} is one of {', '.join(map(str, s.get('choices') or []))}")
+        elif type_ == "number":
+            try:
+                out[s["name"]] = float(v) if "." in v else int(v)
+            except ValueError:
+                problems.append(f"{s['label']} is a number")
+        else:
+            out[s["name"]] = v
+    if problems:
+        raise ValueError("; ".join(problems))
+    return out
+
+
+def missing_settings(c: packmod.Pack, values: dict) -> list[str]:
+    """The labels of the required settings of ``c`` that have no value."""
+    return [s["label"] for s in c.asked_settings if s.get("required") and not s["secret"] and values.get(s["name"]) in (None, "")]
+
+
+def address_settings(c: packmod.Pack) -> list[str]:
+    """The names of the settings that hold an address ``c`` reaches."""
+    return [r["setting"] for r in c.reaches if isinstance(r, dict)]
+
+
+def sources(c: packmod.Pack, values: dict) -> list[str]:
+    """What the pages that show ``c`` may load from, connect to and frame: exactly the addresses it declares."""
+    out = []
+    for r in c.reaches:
+        if isinstance(r, str):
+            out.append(f"https://{r}")
+        elif (at := origin_of(str(values.get(r["setting"]) or ""))) is not None:
+            out.append(at)
+    return list(dict.fromkeys(out))
+
+
 def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:
     """Attach the connectors an overlay names to its Pack (read with its modules): each loaded, checked against the
     modules the overlay has, its code merged. Refused in words, before anything is attached, when a connector needs a
@@ -166,16 +310,7 @@ def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:
         old = packmod.too_old(c, {m.id: m.version for m in pack.modules})
         if old:
             raise ValueError(f"{where}: the connector {c.id} needs {', '.join(old)}")
-        reach = _reach(pack, c.requires)
-        for (kind, did) in c.extensions:
-            source = {"type": "type_sources", "view": "view_sources", "workflow": "workflow_sources"}[kind]
-            owners = [p.id if p is not pack else "the organization" for p in [pack, *pack.modules, *loaded]
-                      if p is not c and did in getattr(p, source)]
-            if not any(m.id in reach and did in getattr(m, source) for m in pack.modules):
-                whose = ("the organization's" if owners[0] == "the organization" else f"the {owners[0]}'s") if owners \
-                    else "no part of the organization's"
-                raise ValueError(f"{where}: the connector {c.id} adds to the {kind} {did}, which is {whose}: a "
-                                 f"connector adds only to those of the modules it needs (and what they require)")
+        check_adds_to(pack, c, f"{where}: the connector {c.id}", loaded)
     for c in loaded:  # everything is read and checked: now merge, each refused before it changes anything
         add_connector(pack, c)
 

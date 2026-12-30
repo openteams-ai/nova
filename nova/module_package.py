@@ -9,6 +9,9 @@ The file is a zip that holds
   ``signature`` (base64), taken over the exact bytes of ``manifest.json``, which name every other byte by the digest;
 * ``module/<path>``, every file of the module.
 
+A connector (``nova/connectors.py``) is packaged the same way: its files hold ``connector.json`` where a module's hold
+``module.json``, and that is what says which it is.
+
 Everything in it is stored as it is, not compressed. So the same files make the same bytes on every machine, whatever its
 zlib, and nothing in a package is larger than the package: a zip bomb has nothing to blow up with. ``read`` takes only
 the one file ``_zip`` makes of what it holds, so a link, an encrypted file or bytes hidden between the files are refused.
@@ -48,6 +51,7 @@ from .integrations.rsa import PublicKey, rsa_verify
 
 FORMAT, SUFFIX = 1, ".nova-module"
 MANIFEST, SIGNATURE, INSIDE, OWN = "manifest.json", "signature.json", "module/", "module.json"
+CONNECTOR = "connector.json"                                # in place of module.json, of a package that holds a connector
 MAX_PACKAGE = overlay_store.MAX_BYTES + 2 * 1024 * 1024     # the module's files, and what a zip writes about each
 MAX_NOTE = 64 * 1024                                        # manifest.json, and signature.json
 ALGORITHM = "RS256"
@@ -189,15 +193,21 @@ def _text(data: dict) -> bytes:
 
 
 def _says(files: list[tuple[str, bytes]]) -> dict:
-    """What a manifest repeats of the module's own ``module.json``, read from it as ``pack.load`` does."""
-    source = dict(files).get(OWN)
-    doc = _json(source, OWN) if source is not None else {}
-    own = doc.get("module")
+    """What a manifest repeats of the module's own ``module.json`` (a connector's ``connector.json``: the package then
+    holds a connector), read from it as ``pack.load`` does."""
+    held = dict(files)
+    if OWN in held and CONNECTOR in held:
+        raise Refused(f"the package holds both {OWN} and {CONNECTOR}, and it is one or the other: {CORRECT}")
+    mark, table = (CONNECTOR, "connector") if CONNECTOR in held else (OWN, "module")
+    source = held.get(mark)
+    doc = _json(source, mark) if source is not None else {}
+    own = doc.get(table)
     if not isinstance(own, dict):
         raise Refused(f"there is no {OWN} with a \"module\" table, so this is not a module to package (`nova overlay "
                       f"convert` makes one of an older module.toml)")
     return {"module": own.get("id"), "name": own.get("name"), "version": str(doc.get("version") or own.get("version", "0")),
-            "requires_core": str(own.get("requires_core") or "1"), "requires": own.get("requires") or [],
+            "requires_core": str(own.get("requires_core") or "1"),
+            "requires": own.get("needs" if table == "connector" else "requires") or [],
             "libraries": own.get("libraries") or []}
 
 
