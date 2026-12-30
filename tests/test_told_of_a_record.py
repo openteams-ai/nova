@@ -38,7 +38,7 @@ def test_a_card_leaves_out_a_row_about_a_record_its_reader_may_not_open(pages, m
     at = hub.records.read(*kept.split("/", 1))["owned_by"]["reference"]
     shown = {"title": "Beside it", "rows": [{"ref": kept, "text": f"{key} by name"}, {"ref": at, "text": "The place"}, {"text": "No record"}]}
     monkeypatch.setattr(hub.pack, "panels", {"t.beside": {"of": "Space", "show": lambda *a: shown}})
-    card = {who: "".join(app._side_panels(M(hub, who), at, hub.record_type("Space"), {})) for who in ("jo", "rana")}
+    card = {who: "".join(app._side_panels({}, M(hub, who), at, hub.record_type("Space"), {})) for who in ("jo", "rana")}
     assert [("by name" in c, kept in c, "The place" in c, "No record" in c) for c in card.values()] == [(False, False, True, True), (True, True, True, True)]
 
 
