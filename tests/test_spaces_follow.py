@@ -120,7 +120,7 @@ def test_the_pages_offer_what_the_space_offers_in_its_order(two):
     add = lambda home: [t for t in ("EquipmentLoan", "Sketch") if f"/records/{t}/new?owned_by={home.replace('/', '%2F')}" in page  # noqa: E731
                         or f"/records/{t}/new?owned_by={home}" in page]
     assert (add(open_), add(shed)) == (["EquipmentLoan", "Sketch"], ["EquipmentLoan"])
-    form = _get(hub, "amara", "/records/Sketch/new")   # where a new one may be kept
+    form = _get(hub, "amara", "/records/Sketch/new").split("<main", 1)[1]   # where a new one may be kept
     assert f'<option value="{open_}"' in form and shed not in form
     said = lambda *types: {"resourceType": "Space", "id": "x", "record_specification": {"reference": approve(  # noqa: E731
         hub, draft(hub, RECORDS, name="-".join(types), offers="every", types=offers(*types)))}}
@@ -140,8 +140,9 @@ def test_what_a_space_offers_no_more_is_not_offered_beside_what_is_kept_there(tw
         hub.create_record(M(hub, "amara"), "LoanNote", {"words": words, "owned_by": {"reference": lent}})
     page = lambda: _get(hub, "amara", f"/records/{lent}")   # noqa: E731
     offered = 'aria-label="Add a loan note to Ladder"'   # at the end of the list of what is under it, and only there
-    assert page().count(offered) == 1 and "/records/LoanNote/new" not in page()
-    approve(hub, change(hub, ref, types=offers("EquipmentLoan")))
+    beside, main = page().split("<main", 1)
+    assert main.count(offered) == 1 and "/records/LoanNote/new" not in main and "/records/LoanNote/new" in beside   # (the "+" of its line in the left panel)
+    approve(hub, change(hub, ref, types=offers("EquipmentLoan")))   # and then nowhere on the page, nor in the panel
     assert "Bent" in page() and offered not in page() and "/records/LoanNote/new" not in page()
 
 
