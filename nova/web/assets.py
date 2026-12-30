@@ -1121,7 +1121,7 @@ flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .fb-mod-fields{margin:0 0 8px;padding-left:16px}.fb-mod-fields li{margin:2px 0}
 .fb-kept>label.radio{display:flex;width:fit-content}.fb-kept small.help{color:var(--subtle)}.fb-kept>[data-kept]{margin:0 0 8px 24px;display:flex;flex-direction:column;gap:8px}
 @supports selector(:has(*)){.fb-kept:not(:has(input[value=in]:checked))>[data-kept=in],.fb-kept:not(:has(input[value=part]:checked))>[data-kept=part]{display:none}}
-.fb-order ol{margin:4px 0 0;padding-left:24px}.fb-order li{margin:2px 0}
+.fb-screens{margin:0;padding-left:20px}.fb-screens li{margin:4px 0;scroll-margin-top:72px;overflow-wrap:anywhere}
 .fb-module pre.code{max-height:240px;overflow:auto;font-size:12px}
 form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
 form.fb h3.fb-h3{margin:4px 0 0;font-size:14px}
@@ -1139,7 +1139,6 @@ fieldset.fb-field>legend,fieldset.fb-part>legend{padding:0 4px;font-weight:600;f
 fieldset.fb-field[aria-invalid=true],fieldset.fb-lc[aria-invalid=true]{border-color:var(--danger)}
 fieldset.fb-chips{margin:0}fieldset.fb-chips[aria-invalid=true]{outline:2px solid var(--danger);outline-offset:4px;border-radius:var(--radius)}
 .fb-when[hidden]{display:none}.fb-when{display:flex;flex-direction:column;gap:8px}
-.fb-tab{border-left:3px solid var(--border);padding-left:12px;display:flex;flex-direction:column;gap:8px}
 .fb-row-actions{justify-content:flex-end}
 .fb-errors{margin:0;padding:4px 8px 4px 24px;border-radius:var(--radius);background:var(--danger-bg);color:var(--danger-fg);font-size:13px}
 .fb-more,.fb-note{margin:0;font-size:12px;overflow-wrap:anywhere}
@@ -7037,6 +7036,7 @@ CSS = CSS + LIVE_CSS
 
 # A view on the canvas (web/dashboard_pages.py): runs after the canvas, which leaves PH.canvas for it.
 from .canvas_assets import CANVAS_JS  # noqa: E402
+from .screen_assets import SCREEN_JS  # noqa: E402
 
 DASH_JS = r"""
 (function () {
@@ -7565,7 +7565,7 @@ document.addEventListener("DOMContentLoaded", () => {
 })();
 """
 
-JS = JS + CANVAS_JS + DASH_JS
+JS = JS + CANVAS_JS + DASH_JS + SCREEN_JS
 
 DASH_CSS = r"""
 /* ---- dashboards: a view's widgets on a 12-column grid (/views/<id>) and the editor that places them */

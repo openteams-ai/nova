@@ -319,6 +319,10 @@ window.PH.canvas = function (root, make) {
       else if (ev.shiftKey) { g.w += d[0]; g.h += d[1]; } else { g.x += d[0]; g.y += d[1]; }
       settle(w); drawCanvas(); drawPanel(); changed(true);
       say(describe(w));
+    } else if (ev.key === "Enter" && kind.tabs) {
+      // to its settings, past the other blocks: the panel is of whichever has the focus
+      const first = panel.querySelector("select, input, a[href]");
+      if (first) { ev.preventDefault(); first.focus(); }
     } else if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(w); }
     else if (ev.key === "Escape") { select(null); }
   }

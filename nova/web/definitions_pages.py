@@ -28,6 +28,7 @@ from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
 from . import setup_flow_pages
 from .draft_pages import DraftPages, Says, as_written
+from .screen_kind import ScreenPages, shown_on
 from .picker import Choice, option
 from .records_pages import Download, multipart
 from .setup_flow_pages import SetupFlowPages
@@ -99,7 +100,7 @@ HELP_REMARK = ('<li>The text is JSON, written in one layout whatever you type. I
                'of remarks or layout alone needs no approval.</li>')
 
 
-class DefinitionPages(DraftPages, SetupFlowPages):
+class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
     """Mixed into the web App."""
 
     def definition_routes(self, R):
@@ -108,6 +109,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         R("GET", rf"/define/{k}/new", self.page_definition_edit)
         R("POST", rf"/define/{k}/propose", self.post_definition_propose)
         R("POST", r"/define/(?P<kinds>types)/build", self.post_type_build)
+        self.screen_routes(R)
         R("POST", rf"/api/define/{k}/check", self.api_definition_check)
         R("POST", r"/define/skills/from-file", self.post_skill_file)
         R("GET", r"/define/skills/(?P<did>[\w-]+)/file", self.page_skill_file)
@@ -1105,7 +1107,9 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         under = saved if saved is not None and saved.lifecycle else parent  # the lifecycle a type under another has
         in_force = list((under.lifecycle or {}).get("transition", [])) if parent is not None and parent.lifecycle \
             and under is not None else []
-        body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
+        theirs = [(sid, f"from {parent.label}") for sid in (parent.screens if parent is not None else {})] + [
+            (str(x.get("id")), f"from the {mid} module") for mid, t in additions for x in _doc(t).get("screen", []) if isinstance(x, dict)]
+        body = render_builder(doc, theirs=list(dict(theirs).items()), did=did, types=types, classes=classes, module_fields=mod_fields,
                               summaries={t: rt.summary for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None},
                               problems=self.told(problems or []), note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force, finished=finished,
@@ -1186,8 +1190,6 @@ COLUMN_FORM = ("name", "label", "type", "required", "choices", "scale")
 CHECK_FORM = ("when", "must", "message")
 LC_FORM = ("field", "states", "initial", "locked", "terminal", "transition")
 TR_FORM = ("from", "to", "by", "label", "requires")
-SCREEN_FORM = ("id", "on", "tab", "fields", "label")
-TAB_FORM = ("label", "fields")
 
 
 SELF = "."  # how the form's lists of types name the type being written: it has no id yet, or one that may still change
@@ -1425,27 +1427,7 @@ def doc_from_form(f: dict, parent_of=None) -> dict:
             doc["check"] = checks
     elif "check" in keep:
         doc["check"] = keep["check"]
-    screens = []
-    for i in range(_count(f, "s.n")):
-        p = f"s.{i}."
-        sc: dict = {"id": s(p + "id")}
-        if _many(f, p + "on"):
-            sc["on"] = _many(f, p + "on")
-        tabs = []
-        for j in range(_count(f, p + "tn")):
-            q = f"{p}t.{j}."
-            tab: dict = {"label": s(q + "label")} if s(q + "label") else {}
-            tab["fields"] = _many(f, q + "fields")
-            for k, v in _json(_one(f, q + "more")).items():
-                tab.setdefault(k, v)
-            tabs.append(tab)
-        if tabs and s(p + "own"):
-            sc.update(tabs.pop(0))   # its first tab was written on the screen itself: it stays written there
-        if tabs:
-            sc["tab"] = tabs
-        for k, v in _json(_one(f, p + "more")).items():
-            sc.setdefault(k, v)
-        screens.append(sc)
+    screens = _json(_one(f, "t.screen")).get("screen")   # drawn on pages of their own (``screen_kind.py``): carried as they are
     if screens:
         doc["screen"] = screens
     for name in gone:
@@ -1621,7 +1603,6 @@ def apply_op(doc: dict, verb: str, arg: str, parent=None) -> bool:
     i = nums[0] if nums else -1
     fields = doc.get("field") if isinstance(doc.get("field"), list) else []
     lc = doc.get("lifecycle") if isinstance(doc.get("lifecycle"), dict) else None
-    screens = doc.get("screen") if isinstance(doc.get("screen"), list) else []
     moves = (lc or {}).get("transition") if isinstance((lc or {}).get("transition"), list) else []
     if verb == "add-field":
         doc["field"] = fields + [{"name": ""}]
@@ -1682,46 +1663,9 @@ def apply_op(doc: dict, verb: str, arg: str, parent=None) -> bool:
     elif verb == "del-trans":
         if 0 <= i < len(moves):
             moves.pop(i)
-    elif verb == "add-screen":
-        shared = doc.get("screens") if isinstance(doc.get("screens"), dict) else {}
-        if "create" not in shared and not any("create" in (x.get("on") or []) or x.get("id") == "create" for x in screens):
-            new = {"id": "create", "on": ["create"],
-                   "tab": [{"label": "Main", "fields": _asked_of_new(doc, parent)}]}
-        else:
-            new = {"id": "", "tab": [{"fields": []}]}
-        doc["screen"] = screens + [new]
-    elif verb == "del-screen":
-        if 0 <= i < len(screens):
-            screens.pop(i)
-    elif verb == "add-tab":
-        if 0 <= i < len(screens):
-            screens[i]["tab"] = list(screens[i].get("tab") or []) + [{"fields": []}]
-    elif verb == "del-tab":
-        if 0 <= i < len(screens) and len(nums) > 1 and 0 <= nums[1] < len(_screen_tabs(screens[i])):
-            own = "fields" in screens[i]   # its first tab is written on the screen itself
-            if own and nums[1] == 0:
-                for k in ("fields", "label"):
-                    screens[i].pop(k, None)
-            else:
-                screens[i]["tab"].pop(nums[1] - own)
-    elif verb in ("up-on", "down-on"):  # a field in a tab's order: the screen, the tab, the place it is in
-        on = _tab_fields(doc, nums)
-        j = nums[2] + (-1 if verb == "up-on" else 1) if on else -1
-        if on and 0 <= nums[2] < len(on) and 0 <= j < len(on):
-            on[nums[2]], on[j] = on[j], on[nums[2]]
     else:
         return False
     return True
-
-
-def _tab_fields(doc: dict, nums: list[int]) -> list:
-    """The fields on the tab that a button's numbers name (screen, tab, place); none where there is no such tab."""
-    tab = _at(_screen_tabs(_at(doc.get("screen"), nums[0])), nums[1]) if len(nums) == 3 else {}
-    return tab.get("fields") or []
-
-
-def _at(items, i: int) -> dict:
-    return items[i] if isinstance(items, list) and 0 <= i < len(items) and isinstance(items[i], dict) else {}
 
 
 def _movable(fields: list, parent) -> list[int]:
@@ -1744,21 +1688,8 @@ def focus_after(doc: dict, verb: str, arg: str, parent=None) -> str:
     n = lambda k, d=doc: len(d.get(k) or [])  # noqa: E731
     if verb in ("up-field", "down-field"):
         return _moved("b-f", _movable(doc.get("field") or [], parent), i, verb == "up-field")
-    if verb in ("up-on", "down-on"):
-        at = [int(x) for x in arg.split(".") if x.isdigit()]
-        on = _tab_fields(doc, at)
-        return _moved(f"b-s{at[0]}-t{at[1]}-o", list(range(len(on))), at[2], verb == "up-on") if on else ""
     return {"add-field": f"b-f{n('field') - 1}-name", "change-field": f"b-f{n('field') - 1}-label", "add-lifecycle": "b-lc-field",
-            "add-trans": f"b-tr{n('transition', doc.get('lifecycle') or {}) - 1}-to",
-            "add-screen": f"b-s{n('screen') - 1}-id", "add-tab": f"b-s{i}-add-tab"}.get(verb, "")
-
-
-def _screen_tabs(sc: dict) -> list[dict]:
-    """A screen's tabs; its own ``fields`` (and ``label``) are its first tab."""
-    tabs = [t for t in (sc.get("tab") or []) if isinstance(t, dict)]
-    if "fields" in sc:
-        tabs.insert(0, {"label": sc.get("label", ""), "fields": sc["fields"]})
-    return tabs
+            "add-trans": f"b-tr{n('transition', doc.get('lifecycle') or {}) - 1}-to"}.get(verb, "")
 
 
 def locate(problem: str, doc: dict) -> str | None:
@@ -1949,11 +1880,12 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
 
 def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
                    parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None, spaces=(), finished=None,
-                   summaries=None) -> str:
+                   summaries=None, theirs=()) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
     it extends, when that is one of the organization's (its lifecycle is its own: the form edits only the moves it
     narrows). ``above``: the fields it has without writing them (``schema.fields_above``), which are listed, each with a
-    button to change it for this type, and may be ticked wherever a field is named. ``kinds_of``: which of ``types`` stand where
+    button to change it for this type, and may be ticked wherever a field is named. ``theirs``: the screens a parent
+    type or a module gives it, each with from whom. ``kinds_of``: which of ``types`` stand where
     one of some types is asked for. ``summaries``: what each of ``types`` is, in a line. ``spaces``: those of ``types`` whose
     records are spaces. ``finished``: for each state its workflow in force has, whether that says the work is finished there."""
     fields = [x for x in doc.get("field") or [] if isinstance(x, dict)]
@@ -1971,8 +1903,6 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     own = [n for n in names if n not in theirs or n == schema.OWNER_FIELD]
     pick_opts = [(n, n + given[n]) for n in dict.fromkeys(
         [*first, *own, *module_fields, *(f["name"] for f, of in above if not of), *theirs, *given]) if n]
-    unseen = {f["name"] for f, _ in above if f["show"] is False}  # no form draws one: not offered for a screen
-    screen_opts = [(n, words) for n, words in pick_opts if n not in unseen]
     uniq = doc.get("unique")
     uniq_ok = uniq is None or (isinstance(uniq, list) and all(
         isinstance(k, str) or (isinstance(k, list) and all(isinstance(n, str) for n in k)) for k in uniq))
@@ -2051,16 +1981,6 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     def btn(op, words, *, cls="subtle", aria="", id_=""):
         return (f'<button type="submit" class="{cls}" name="op" value="{e(op)}" formnovalidate'
                 + (f' aria-label="{e(aria)}"' if aria else "") + (f'{at(id_)}' if id_ else "") + f'>{e(words)}</button>')
-
-    def order(a, where, names, words):
-        """The fields ticked for a tab, one under another, each with the buttons that move it: nothing for fewer than two."""
-        if len(names) < 2:
-            return ""
-        return (f'<details class="fb-order"{" open" if focus.startswith(a) else ""}><summary>Change their order</summary><ol>' + "".join(
-            f'<li>{e(words.get(n, n))} '
-            + (btn(f"up-on:{where}.{k}", "Move up", aria=f"Move {words.get(n, n)} up", id_=f"{a}{k}-up") if k else "")
-            + (btn(f"down-on:{where}.{k}", "Move down", aria=f"Move {words.get(n, n)} down", id_=f"{a}{k}-down") if k < len(names) - 1 else "")
-            + '</li>' for k, n in enumerate(names)) + '</ol></details>')
 
     def more(name, d, keys):
         rest = {k: v for k, v in d.items() if k not in keys}
@@ -2455,41 +2375,35 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         form.append('<div class="actions">' + btn("add-check", "Add a check", cls="secondary") + '</div>')
     # ---- screens
     screens = [x for x in doc.get("screen") or [] if isinstance(x, dict)]
-    form.append(f'<h2 class="fb-h">Screens</h2><input type="hidden" name="s.n" value="{len(screens)}">')
+    carried = json.dumps({"screen": doc.get("screen") or []}, ensure_ascii=False, default=decimals.jsonable)
+    form.append(f'<h2 class="fb-h" id="b-screens">Screens</h2><input type="hidden" name="t.screen" value="{e(carried)}">')
     shared = doc.get("screens") if isinstance(doc.get("screens"), dict) else {}
     if shared:
         form.append('<p class="muted">Shared with other record types: ' + ", ".join(
             f'{e(str(n))} is <a href="/define/screens/{e(str(sid))}">{e(str(sid))}</a>' for n, sid in shared.items())
             + '. Which ones it uses is changed under Text.</p>')
-    elif not screens:
+    elif not screens and not theirs:
         form.append('<p class="muted">No screens: forms show every field, in order.</p>')
+    page = f"/define/types/{urllib.parse.quote(did)}" if did else ""
+    link = lambda sid, words: f'<a href="{e(page)}/screens/{e(urllib.parse.quote(sid))}">{e(words)}</a>' if page and sid else e(words)  # noqa: E731
+    rows = []
     for i, sc in enumerate(screens):
-        p, a = f"s.{i}.", f"b-s{i}"
-        tabs = _screen_tabs(sc)
-        on = sc.get("on") or []
-        on = [on] if isinstance(on, str) else on
-        part = [f'<fieldset class="fb-field"{at(a)}><legend>Screen {e(str(sc.get("id") or i + 1))}</legend>{err(a)}'
-                + '<div class="fb-grid">' + text(f"{a}-id", p + "id", "Id", sc.get("id", ""),
-                                                 help_="Lower case: create, edit, view, or a move's own.") + '</div>'
-                + chips(f"{a}-on", p + "on", "Shown to", [(o, o) for o in schema.OPS], on),
-                f'<input type="hidden" name="{p}tn" value="{len(tabs)}">'
-                + (f'<input type="hidden" name="{p}own" value="1">' if "fields" in sc else "")]
-        for j, tab in enumerate(tabs):
-            q = f"{p}t.{j}."
-            on_it = [str(n) for n in tab.get("fields") or []]
-            part.append(f'<div class="fb-tab">' + text(f"{a}-t{j}-label", q + "label", f"Tab {j + 1}",
-                                                         tab.get("label", ""))
-                        + chips(f"{a}-t{j}-fields", q + "fields", "Fields on it, in order", screen_opts, on_it)
-                        + order(f"{a}-t{j}-o", f"{i}.{j}", on_it, dict(screen_opts))
-                        + more(q + "more", tab, TAB_FORM)
-                        + '<div class="actions">' + btn(f"del-tab:{i}.{j}", "Remove tab",
-                                                        aria=f"Remove tab {j + 1}") + '</div></div>')
-        part.append(more(p + "more", sc, SCREEN_FORM) + '<div class="actions fb-row-actions">'
-                    + btn(f"add-tab:{i}", "Add tab", id_=f"{a}-add-tab")
-                    + btn(f"del-screen:{i}", "Remove screen", aria=f"Remove screen {sc.get('id') or i + 1}")
-                    + '</div></fieldset>')
-        form.append("".join(part))
-    form.append('<div class="actions">' + btn("add-screen", "Add screen", cls="secondary") + '</div>')
+        a, sid = f"b-s{i}", str(sc.get("id") or "")
+        tabs = [t for t in [sc if "fields" in sc else None, *(sc.get("tab") or [])] if isinstance(t, dict)]
+        holds = ", ".join(f'{t.get("label") or "Details"} ({len(t.get("fields") or [])})' for t in tabs)
+        on = shown_on(sc)
+        said = " · ".join(x for x in (f'shown to {" and ".join(on)}' if on else "", holds) if x)
+        rows.append(f'<li{at(a)}>{link(sid, sid or f"Screen {i + 1}")} <span class="muted">{e(said)}</span>{err(a)}</li>')
+    own = {str(sc.get("id")) for sc in screens}
+    rows += [f'<li>{link(sid, sid)} <span class="muted">{e(whose)}</span></li>' for sid, whose in theirs if sid not in own]
+    if rows:
+        form.append(f'<ul class="fb-screens">{"".join(rows)}</ul>')
+    if page:
+        form.append(f'<p><a class="btn secondary" href="{e(page)}/new-screen">Add a screen</a></p><p class="muted">Each screen is '
+                    'drawn on a page of its own, from the record type as you last kept it: keep this form as a draft before you go '
+                    'there if you changed it.</p>')
+    else:
+        form.append('<p class="muted">Keep the record type as a draft first: its screens are then drawn on pages of their own.</p>')
     if keep:
         form.append(f'<input type="hidden" name="t.keep" value="{e(json.dumps(keep, ensure_ascii=False, default=str, sort_keys=True))}">'
                     '<details class="fb-keep"><summary>Other settings (change them under Text)</summary>'
