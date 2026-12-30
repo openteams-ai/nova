@@ -139,8 +139,8 @@ def test_its_form_says_first_which_spaces_go_by_it(yard):
     space(yard, "Shed", record_specification=ref)
     change(yard, ref)
     form = _get(yard, "liam", f"/records/{ref}?edit=1").partition("<main")[2]
-    assert form.index("It sets up 1 space. A change counts for them once it is approved.") < form.index("Shed") < form.index('id="edit"')
-    assert "A change counts for them" not in _get(yard, "liam", f"/records/{draft(yard, RECORDS, types=ALL)}?edit=1") + _get(yard, "liam", f"/records/{RECORDS}/new")
+    assert form.index("It sets up 1 space. A change counts there once it is approved.") < form.index("Shed") < form.index('id="edit"')
+    assert "A change counts there" not in _get(yard, "liam", f"/records/{draft(yard, RECORDS, types=ALL)}?edit=1") + _get(yard, "liam", f"/records/{RECORDS}/new")
 
 
 def test_the_grids_do_not_say_the_draft_s_change_a_second_time(yard):

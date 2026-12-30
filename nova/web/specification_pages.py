@@ -43,7 +43,7 @@ class SpecificationPages:
         if rt.id not in specifications.KINDS:
             return ""
         seen, words = self._spaces_of(me, ref)
-        return f'<div class="spaces-using spec-reach"><p>{e(words)} A change counts for them once it is approved.</p>{self._spaces_list(seen)}</div>' if seen or "sets up" in words else ""
+        return f'<div class="spaces-using spec-reach"><p>{e(words)} A change counts there once it is approved.</p>{self._spaces_list(seen)}</div>' if seen or "sets up" in words else ""
 
     def _spaces_list(self, seen: list[str]) -> str:
         """The spaces by name, beside each other; more than a few are folded."""
