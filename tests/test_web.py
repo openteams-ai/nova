@@ -2911,7 +2911,7 @@ def test_the_switch_off_form_says_who_could_take_each_dependent(hub):
         if p["id"] == admin["id"] or not hub.dependents(p["id"]):
             continue
         form = app._switch_off_form(p, "disable", "Switch off", me=admin)
-        assert "Could take it:" in form or "Nobody else reaches what it does" in form
+        assert "Could take it:" in form or "Nobody else in Agent sponsors reaches what it does" in form
         for d in hub.dependents(p["id"]):
             for pid in re.findall(rf'<select id="fate-{d["id"]}".*?</select>', form, re.S)[0].split('value="hand:')[1:]:
                 pid = pid.split('"', 1)[0]

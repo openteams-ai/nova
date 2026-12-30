@@ -132,6 +132,9 @@ def test_whoever_sponsors_something_leaves_only_once_it_has_another_sponsor_or_s
     assert no.value.problems and SPONSORS in M(hub, "sarah")["roles"]
     with pytest.raises(Invalid, match="sponsors Helper"):   # whatever calls it: what a second policy owner approves, an upgrade
         hub._apply_roles(una, "sarah", {SPONSORS}, set())
+    hub.authz.write([("organization:main", "policy_owner", "member:david")])   # who asks, and a second one approves: refused when asked
+    with pytest.raises(Invalid, match="sponsors Helper"):
+        hub.set_roles(M(hub, "david"), "sarah", [])
     if then == "a new sponsor":
         hub.set_sponsor(una, "helper", "finn")
     else:

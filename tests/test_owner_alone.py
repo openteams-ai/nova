@@ -118,7 +118,7 @@ def last(hub, action):
 
 
 def ask_director(hub, who="liam", asker="rana"):
-    hub.set_roles(M(hub, asker), who, ["workshop-technician", "workshop-director"])
+    hub.set_roles(M(hub, asker), who, ["workshop-technician", "workshop-director", *({"agent-sponsor"} & {*hub.roles_of(who)})])
     assert hub.role_request(who)
 
 

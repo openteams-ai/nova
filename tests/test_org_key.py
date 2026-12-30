@@ -311,7 +311,7 @@ def test_they_do_not_let_themselves_in_through_a_group_the_limit_names(yard):
     jo = M(h, "jo")
     with acting.at_a_page(jo):
         assert "document-controller" in h.shut_groups(jo)
-        h.set_roles(jo, "jo", ["document-controller"])
+        h.set_roles(jo, "jo", ["document-controller", "agent-sponsor"])
         with pytest.raises(Denied, match="another policy owner puts you in"):
             h.approve_roles(jo, "jo", alone="Nobody else is here yet")
     assert not h.may(M(h, "jo"), "view", at["level 1"]) and "document-controller" not in h.roles_of("jo")

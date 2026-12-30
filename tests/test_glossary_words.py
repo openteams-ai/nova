@@ -27,6 +27,7 @@ import re
 import pytest
 
 from conftest import M
+from nova.groups import SPONSORS_ARE
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 import station
 from station import firm  # noqa: F401  (the field station, on document control)
@@ -68,13 +69,14 @@ PACKAGE_HOLDER = re.compile(r"(Part of [^,]+, [^,]+ \((?:editable|locked)\)), he
 
 def visible(body: bytes) -> str:
     """What a page says: the markup without scripts, styles and the builders' fold (a policy owner's raw text of a
-    condition), entities resolved; a page's own words in its attributes (titles, labels, placeholders) are said too."""
+    condition), entities resolved; a page's own words in its attributes (titles, labels, placeholders) are said too. Not the name of
+    the group Nova makes itself, Agent sponsors (#773), as the menu of whoever is in it has it."""
     text = body.decode("utf-8", "replace")
     text = re.sub(r"(?s)<(script|style)\b.*?</\1>", " ", text)
     text = re.sub(r'(?s)<details class="builders">.*?</details>', " ", text)
     text = re.sub(r"(?s)<pre\b.*?</pre>", " ", text)   # a record's stored data, as written (the History tab): its field names are keys
     said = " ".join(re.findall(r'(?:title|placeholder|aria-label|alt)="([^"]*)"', text))
-    return PACKAGE_HOLDER.sub(r"\1", html.unescape(re.sub(r"<[^>]+>", " ", text) + " " + said))
+    return PACKAGE_HOLDER.sub(r"\1", html.unescape(re.sub(r"<[^>]+>", " ", text) + " " + said)).replace(SPONSORS_ARE["name"], "")
 
 
 # A briefing's and a pack's page of its workflow lists the statuses of the document lifecycle they inherit and never take, and

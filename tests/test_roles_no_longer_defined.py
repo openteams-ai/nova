@@ -104,6 +104,6 @@ def test_an_overlay_upgrade_that_stops_defining_a_role_takes_it_off_people(tmp_p
     h.review_pack(M(h, "kai"))
     h.upgrade_pack(M(h, "lee"))
     assert h.member("kai")["roles"] == ["alpha-lead"] and "own" not in {r["id"] for r in h.roles()}
-    assert h.member("lee")["roles"] == ["alpha-lead"]  # what the organization still defines stays
+    assert h.member("lee")["roles"] == ["agent-sponsor", "alpha-lead"]  # what the organization still defines stays, and what Nova does
     ev = [e for e in h.track.list(limit=100) if e["action"] == "member.roles_changed" and e["data"].get("removed") == ["own"]]
     assert [e["subject"] for e in ev] == ["member:kai"] and "no longer defined" in ev[0]["data"]["why"]
