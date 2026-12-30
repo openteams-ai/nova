@@ -108,15 +108,17 @@ What follows from them:
   workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. A **record specification** is a list of types: **Add a
   type** searches those there are, the arrows put them in order, and the cross takes one out. A **workflow specification** has a line for each type
   already, with the workflow it follows and that workflow's states; a click on it offers the others about that type, and says of each that can't be
-  chosen why not. A type left alone follows its usual workflow, also when that changes later. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
+  chosen why not. A type left alone follows its usual workflow, also when that changes later. A **screen specification** has a line for each type with
+  its screens side by side: for a new one, its page and a change; one that isn't set says which is used instead. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
   records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
   fields the type has, and one for a new record asks for every field it needs.
 - **A new space like one there is**: **New space like this one**, in the "…" menu of a space's page, opens the form with the specifications that
   space is set up by. Nothing else of it is taken over: its records, its people and what it lists stay its own. The two then share the
   specifications, so a change of one reaches both; give either another one to part them.
 - **To say otherwise who may do what in some spaces**, a policy owner opens **Permission specifications** in Setup, chooses **New** and gives it a
-  name. It starts as a copy of one in force, as a table: the types of record down, and across who may view, create, edit, move, comment, delete and limit.
-  **Change** on a line says it for the types of that line, and types taken from a line get one of their own. A type no line names is closed to
+  name. It starts as a copy of one in force: a line for the types that share their lists, and in it one for each thing somebody may do (view, create, edit,
+  move, comment, delete and limit) with the groups that may. **Change** on a line opens those lists: a cross takes a group off, and **Add a group** searches the
+  others. Types taken from a line get one of their own. A group that the reader may not open is counted, not named, and stays when the line is saved. A type no line names is closed to
   everybody, and the page says which those are. Who comments is whoever may view, unless a line gives other groups: Standard's lines can't, so an
   organization that wants that writes one of its own. Who limits a space is whoever may edit it, unless its line says otherwise; of anything else, the groups
   on Limit do, where they may edit the record too. Before it is approved, its page says
@@ -169,7 +171,8 @@ about something in a space has no second column beside it. Inside a space:
 A view of the whole organization is of no space: Setup lists those, and whoever wants one at hand pins it. Board, All work and Schedule cross
 all spaces: they are the tabs of Your work. A space lists the first 50 of what is kept in one place, and then says that there is more.
 
-A screen specification has a table, **Left panel**: a row for each section, from top to bottom (core contract 1.256).
+A screen specification has **Left panel**: a line for each section, from top to bottom (core contract 1.256). Its page shows them as the panel does. In its
+form, **Start with what Standard lists** fills in Standard's lines to go on from, **Add a line** adds one, and the arrows put them in order.
 
 | Shows | In the panel |
 |---|---|

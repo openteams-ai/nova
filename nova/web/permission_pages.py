@@ -1,5 +1,5 @@
-"""The page of a permission specification: who may do what with each type of record, as a table (types down, what may be done across), and, on a
-draft, the dialog that changes a line of it (``nova/permission_lines.py``). It is a record like any other: its states, its approval and its
+"""The page of a permission specification: who may do what with each type of record, a line for each thing somebody may do with the groups that
+may as tags, and, on a draft, the dialog that adds and takes out types and groups (``nova/permission_lines.py``). It is a record like any other: its states, its approval and its
 history are the record page's. Standard's lines are the access lists themselves: its page and a type's Access tab (``AccessPages``) are two ways
 to the same lists, and a change is proposed on either in the same words. Mixed into the site."""
 from __future__ import annotations
@@ -9,8 +9,9 @@ import urllib.parse
 
 from .. import approved, permission_lines, schema, space_choice, specifications
 from ..reach import Reach
-from ..access_edit import ACTION_LABELS, ACTIONS, HELP
+from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP
 from ..hub import Denied, Invalid, NotFound
+from ..groups import GROUP_TYPE
 from .access_pages import NOTE, _many
 from .picker import Choice, picker
 
@@ -35,24 +36,22 @@ class PermissionPages:
         R("GET", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.page_space_permissions)
         R("POST", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.post_space_permissions)
 
-    # ------------------------------------------------------------------------------------------ the table
+    # ------------------------------------------------------------------------------------------ what it says
     def permission_section(self, me: dict, ref: str, rec: dict) -> str:
         """What a permission specification says, on its own page; on a draft, with the way to change each line, and who would gain and lose."""
         hub, lines, own = self.hub, rec.get("lines") or [], ref == permission_lines.STANDARD
         writes = self._owner(me) if own else rec.get(approved.STATUS) == approved.DRAFT and bool(hub.may(me, "edit", ref))
-        at = f"{HOME}/{urllib.parse.quote(rec['id'])}/line"
+        at, unlike = f"{HOME}/{urllib.parse.quote(rec['id'])}/line", self._unlike(me, permission_lines.TYPE, rec) or ()
         rows = ""
         for n, line in enumerate(lines):
-            sid, last = line.get("lists"), ""
+            sid, last, of = line.get("lists"), "", {rt.id for rt in permission_lines.in_spaces(hub) if {rt.id, *rt.ancestors} & set(line["types"])}
             if writes and not (own and sid == permission_lines.SCHEME):
                 last = (f'<a class="btn subtle" href="{e(at)}?{f"lists={e(urllib.parse.quote(sid))}" if own else f"n={n}"}" data-modal '
                         f'aria-label="Change {e(self._types_words(line["types"]))}">Change</a>')
-            rows += (f'<tr><th scope="row">{e(self._types_words(line["types"]))}</th>'
-                     + "".join(f'<td>{self._line_cell(line, a)}</td>' for a in ACTS)
-                     + (f"<td>{last}</td>" if writes else "") + "</tr>")
-        head = "".join(f'<th scope="col">{e(LABELS[a])}</th>' for a in ACTS) + ('<th scope="col"><span class="visually-hidden">Change it</span></th>' if writes else "")
-        table = (f'<div class="tablewrap"><table class="permission-lines"><thead><tr><th scope="col">Type of record</th>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
-                 if rows else "<p>It names no type yet.</p>")
+            rows += (f'<li class="spec-may"><div class="spec-may-of"><h3>{e(self._types_words(line["types"]))}</h3>{last}</div><dl>'
+                     + "".join(f'<div><dt>{e(LABELS[a])}</dt><dd>{self._line_cell(line, a, me)}{self._unlike_mark(any((t, a) in unlike for t in of), may=False)}</dd></div>' for a in ACTS)
+                     + "</dl></li>")
+        table = f'<ul class="spec-lines permission-lines">{rows}</ul>' if rows else "<p>It names no type yet.</p>"
         said = ('<p class="muted">These are the lists on the Access tab of each record type: a change made here is made there too. They hold '
                 + f'{self._where_standard_holds()}.</p><p class="muted">{e(BY_VIEW)}</p>'
                 + "".join(self._waiting({"me": me}, "access", f'scheme:{x["lists"]}') for x in lines) if own else "")
@@ -100,9 +99,24 @@ class PermissionPages:
         names = self.hub._review_labels()   # (two of one label are told apart)
         return ", ".join(sorted((names.get(t) or specifications.label(self.hub, t) for t in types), key=str.casefold))
 
-    def _line_cell(self, line: dict, act: str) -> str:
+    def _group_tags(self, me: dict | None, groups: list[str]) -> str:
+        """The groups of a list, each a tag that leads to its page; one the reader may not open is counted and not named. ``me``: None, in words."""
+        if me is None or not groups:
+            return self._groups_words(groups)
+        shut = [g for g in groups if self._shut_group(me, g)]
+        tags = "".join(f'<li>{self._group_link(g).replace("<a ", "<a class=chip ", 1) if g != EVERYONE else f"<span class=chip>{self._group_link(g)}</span>"}</li>'
+                       for g in groups if g not in shut)
+        return ((f'<ul class="spec-tags">{tags}</ul>' if tags else "")
+                + (f' <span class="muted">{e(schema.counted(len(shut), "group"))} you may not open</span>' if shut else ""))
+
+    def _shut_group(self, me: dict, gid: str) -> bool:
+        """Whether a group has a page and this reader may not open it, so that nothing here names it."""
+        return self.hub.records.read(GROUP_TYPE, gid) is not None and self._record_closed(me, f"{GROUP_TYPE}/{gid}")
+
+    def _line_cell(self, line: dict, act: str, me: dict | None = None) -> str:
+        """Who a line lets do ``act``. ``me``: the reader of the page, where the groups are tags."""
         if act == "limit":
-            return self._limit_cell(line)
+            return self._limit_cell(line, me)
         if line.get("lists") == permission_lines.SCHEME:   # who writes these is no list of groups
             return "Policy owners" + (' <span class="muted">and whoever manages members</span>' if act in ("view", "comment") else "")
         if act == "comment" and line.get(act, permission_lines.AS_VIEW) == permission_lines.AS_VIEW:
@@ -111,14 +125,14 @@ class PermissionPages:
         more = act == "view" and permission_lines.reads(line) - set(said)
         if not said and more:
             return '<span class="muted">whoever is on another list</span>'
-        return self._groups_words(said) + (' <span class="muted">and whoever is on another list</span>' if more else "")
+        return self._group_tags(me, said) + (' <span class="muted">and whoever is on another list</span>' if more else "")
 
-    def _limit_cell(self, line: dict) -> str:
+    def _limit_cell(self, line: dict, me: dict | None = None) -> str:
         """Who may limit a record of the line's types. Where it says nothing, whoever may edit a space limits it, and nobody anything else."""
         said = line.get("limit")
         if said == permission_lines.SPACES_LIMIT or said is None and any(permission_lines.limited_by_editors(self.hub, t) for t in line["types"]):
             return f'<span class="muted">whoever may edit it{"" if said or self._by_editors(line["types"]) else ", of a space"}</span>'
-        return self._groups_words(said or [])
+        return self._group_tags(me, said or [])
 
     def _closed_types(self, lines: list[dict]) -> str:
         closed = permission_lines.unnamed(self.hub, lines)
@@ -339,31 +353,62 @@ class PermissionPages:
         lines, may = rec.get("lines") or [], permission_lines.nameable(hub)
         other = {t: self._types_words(x["types"]) for i, x in enumerate(lines) if i != n for t in x["types"]}
         many = lambda t: any(t in rt.ancestors for rt in may.values())   # noqa: E731
+        about = lambda t: f"{'and every kind of it' if many(t) else ''}{', ' if many(t) and t in other else ''}{'in another line now' if t in other else ''}"   # noqa: E731
         boxes = "".join(
-            f'<label class="radio multi"><input type="checkbox" class="opt-input" name="types" value="{e(t)}"{" checked" if t in line["types"] else ""}> '
+            f'<label class="radio multi" data-pick-row="{e(self._types_words([t]))}" data-pick-about="{e(about(t))}">'
+            f'<input type="checkbox" class="opt-input" name="types" value="{e(t)}"{" checked" if t in line["types"] else ""}> '
             f'{e(self._types_words([t]))}{" <span class=muted>and every kind of it</span>" if many(t) else ""}'
             f'{f" <span class=muted>(in another line now)</span>" if t in other else ""}</label>'
             for t in sorted(may, key=lambda t: self._types_words([t]).casefold()))
-        lists = "".join(self._line_list(line, a) for a in ACTS)
+        lists = "".join(self._line_list(req["me"], line, a) for a in ACTS)
         drop = '<button name="remove" value="1" class="danger" formnovalidate>Remove this line</button>' if n is not None else ""
         ver = str(((kept or {}).get("_version")) or (rec.get("meta") or {}).get("versionId", ""))
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}/{e(urllib.parse.quote(rid))}/line" class="card stack access-form">'
                 f'<input type="hidden" name="_version" value="{e(ver)}"><input type="hidden" name="n" value="{"" if n is None else n}">'
-                f'<fieldset class="choices options"><legend>Types of record</legend>{boxes}</fieldset>{lists}'
+                f'<fieldset class="choices options spec-who"><legend>Types of record</legend><div class="pick-from" data-pick-list="Types of record" data-pick-hint="Add a type">'
+                f'{boxes}</div></fieldset>{lists}'
                 f'<div class="filters"><button class="primary">Save</button>'
                 f'<a class="btn secondary" href="{e(self.record_href(ref))}" data-modal-close>Cancel</a>{drop}</div></form></div>')
         return self.layout(req, "Add types" if n is None else "Change who may do what", body,
                            crumbs=[(self.record_href(ref), hub.short_title(rec)), (None, "Who may do what")])
 
-    def _line_list(self, line: dict, act: str) -> str:
+    def _tag_block(self, me: dict, act: str, help_: str, had: list[str], word: str = "") -> str:
+        """One list of a line's dialog: the groups on it as tags, with a search that adds one; without the script a box to tick for each.
+        ``word``: what it may say instead, a box of its own."""
+        shut = [g for g in had if self._shut_group(me, g)]
+        names = {EVERYONE: "Everyone (every person)", **{r["id"]: r["name"] for r in sorted(self.hub.roles(), key=lambda r: r["name"].casefold())
+                                                        if r["id"] != EVERYONE and not self._shut_group(me, r["id"])}}
+        boxes = "".join(f'<label class="radio multi" data-pick-row="{e(label)}"><input type="checkbox" class="opt-input" name="{e(act)}" value="{e(g)}"'
+                        f'{" checked" if g in had else ""}> {e(label)}</label>' for g, label in names.items())
+        more = f'<p class="muted">{e(schema.counted(len(shut), "group"))} you may not open: kept as said.</p>' if shut else ""
+        return (f'<fieldset class="choices options spec-who"><legend>{e(LABELS[act])}</legend><p class="muted">{e(help_)}</p>{word}'
+                f'<div class="pick-from" data-pick-list="{e(LABELS[act])}: groups" data-pick-hint="Add a group">{boxes}</div>{more}</fieldset>')
+
+    def _line_list(self, me: dict, line: dict, act: str) -> str:
         said = line.get(act) if isinstance(line.get(act), list) else []
-        block = self._list_block(act, LABELS[act], HELPS[act], said, True)
         if act not in WORDS:
-            return block
+            return self._tag_block(me, act, HELPS[act], said)
         word, box, says = WORDS[act]
-        unsaid = word if act == "comment" or self._by_editors(line["types"]) else []
-        return block.replace("</p>", f'</p><label class="radio multi"><input type="checkbox" class="opt-input" name="{box}" value="1"'
-                             f'{" checked" if line.get(act, unsaid) == word else ""}> {says}</label>', 1)
+        return self._tag_block(me, act, HELPS[act], said, f'<label class="radio multi by-word"><input type="checkbox" class="opt-input" name="{box}" value="1"'
+                               f'{" checked" if line.get(act, self._unsaid(line, act)) == word else ""}> {says}</label>')
+
+    def _unsaid(self, line: dict, act: str):
+        """What holds where a line says nothing of ``act``, as its dialog shows it."""
+        return WORDS[act][0] if act == "comment" or act == "limit" and self._by_editors(line["types"]) else []
+
+    def _line_given(self, me: dict, line: dict, f: dict) -> dict:
+        """What the dialog of ``line`` says, written as the line is: what was there keeps its order, what is not said and still is not stays so,
+        and a group its reader was not told of stays."""
+        def listed(had, given):
+            had = had if isinstance(had, list) else []
+            return [*(x for x in had if x in given or self._shut_group(me, x)), *(x for x in given if x not in had)]
+        types = _many(f.get("types"))
+        out = {"types": [*(t for t in line["types"] if t in types), *(t for t in types if t not in line["types"])]}
+        for a in ACTS:
+            said = WORDS[a][0] if a in WORDS and f.get(WORDS[a][1]) else listed(line.get(a), _many(f.get(a)))
+            if a in line or said != (self._unsaid(line, a) if a in WORDS else []) or a not in WORDS and not line["types"]:
+                out[a] = said
+        return out
 
     def _by_editors(self, types: list[str]) -> bool:
         return bool(types) and all(permission_lines.limited_by_editors(self.hub, t) for t in types)
@@ -384,7 +429,9 @@ class PermissionPages:
         line = self._standard_line(req["me"], sid)
         said = {**line, **((kept or {}).get("line") or {})}
         types = self._types_words(line["types"])
-        blocks = "".join(self._list_block(a, LABELS[a], HELP[a], said[a], True) for a in ACTIONS) + self._limit_block(line["types"], said.get("limit") or [], True)
+        me, limits = req["me"], permission_lines.limit_said(self.hub, line["types"])
+        blocks = "".join(self._tag_block(me, a, HELP[a], said[a]) for a in ACTIONS) + (
+            self._limit_block(line["types"], [], True) if limits else self._tag_block(me, "limit", HELP["limit"], said.get("limit") or []))
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}/{specifications.STANDARD}/line" class="card stack access-form">'
                 f'<input type="hidden" name="lists" value="{e(sid)}"><p>Who may do what with <b>{e(types)}</b>, in the spaces that follow Standard and in no '
                 f'space. These are the lists on the Access tab too.</p>{blocks}{NOTE}'
@@ -395,7 +442,8 @@ class PermissionPages:
 
     def _post_standard_line(self, req, f):
         sid = str(f.get("lists") or "")
-        lists = self._lists_given(f, self._standard_line(req["me"], sid)["types"])
+        line = self._standard_line(req["me"], sid)
+        lists = {a: [*(g for g in line.get(a) or [] if self._shut_group(req["me"], g)), *given] for a, given in self._lists_given(f, line["types"]).items()}
         try:
             self.hub.propose_access(req["me"], ("scheme", sid), lists, str(f.get("note", "")))
         except Invalid as exc:
@@ -411,13 +459,12 @@ class PermissionPages:
         given = {"types": _many(f.get("types")), **{a: _many(f.get(a)) for a in ACTS}, **{a: word for a, (word, box, _) in WORDS.items() if f.get(box)}}
         try:
             n, line = self._line_asked(rec, f.get("n"))
-            if not given["limit"] and "limit" not in line and not self._by_editors(line["types"]):   # (its form showed nobody: it goes on saying nothing of it)
-                del given["limit"]
-            if f.get("remove"):
-                given = None
-            elif not given["types"]:
+            given = None if f.get("remove") else self._line_given(me, line, f)
+            if given is not None and not given["types"]:
                 raise Invalid("choose the types this line is about")
-            hub.update_record(me, ref, {**rec, "lines": permission_lines.with_line(rec.get("lines") or [], n, given)}, expected_version=f.get("_version") or None)
+            now = permission_lines.with_line(rec.get("lines") or [], n, given)
+            if now != rec.get("lines"):
+                hub.update_record(me, ref, {**rec, "lines": now}, expected_version=f.get("_version") or None)
         except Invalid as exc:
             self._render(req, self.page_permission_line, rid=rid, error=self._why(exc), kept={"n": f.get("n"), "line": given, "_version": f.get("_version")})
         from .server import Redirect
