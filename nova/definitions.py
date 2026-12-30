@@ -1,7 +1,7 @@
 """Definitions as files, and what a module adds to another's.
 
-A definition is a ``.json`` file (its text is read and written by ``nova/remarks.py``); a ``.toml`` one is read for one more
-release. Here is where a directory of them is listed (one file for each definition: a definition in both formats is
+A definition is a ``.json`` file (its text is read and written by ``nova/remarks.py``); a skill or a ready-made prompt may be a
+``.md`` one (``nova/text_files.py``); a ``.toml`` one is read for one more release. Here is where a directory of them is listed (one file for each definition: a definition in two formats is
 refused, never one picked), where a module's definition files are hashed for review by what they say rather than how
 they are written, and where ``nova overlay convert`` changes a directory from TOML to JSON.
 
@@ -21,7 +21,7 @@ import json
 import re
 from pathlib import Path
 
-from . import remarks
+from . import remarks, text_files
 
 SUFFIXES = (".json", ".toml")
 # the directories of a unit that hold definitions, and the unit's own file (pack, module, connector, base)
@@ -31,15 +31,25 @@ UNIT_STEMS = ("pack", "module", "connector", "base")
 
 
 class BothFormats(ValueError):
-    """A definition that is in the directory as both ``.json`` and ``.toml``."""
+    """A definition that is in the directory in two formats."""
+
+
+def _both(d: Path, stem: str, a: Path, b: Path) -> BothFormats:
+    return BothFormats(f"{d.name}/{stem}: both {a.name} and {b.name} are there; a definition is one file: "
+                       + ("keep the one you change, and take the other out" if ".md" in (a.suffix, b.suffix) else
+                          "keep the .json (nova overlay convert removes the .toml it was made from)"))
+
+
+def _is_text_file(folder: str, name: str) -> bool:
+    """Whether a file of a unit's folder is a definition written as Markdown. A README is about the folder."""
+    return folder in text_files.FOLDERS and name.endswith(".md") and name != "README.md"
 
 
 def unit_file(d: Path, stem: str) -> Path | None:
     """``d/<stem>.json`` or ``d/<stem>.toml``, whichever there is (``None`` when neither); both is refused."""
     found = [p for p in (d / f"{stem}{s}" for s in SUFFIXES) if p.is_file()]
     if len(found) > 1:
-        raise BothFormats(f"{d.name}/{stem}: both {found[0].name} and {found[1].name} are there; a definition is one file: "
-                          f"keep the .json (nova overlay convert removes the .toml it was made from)")
+        raise _both(d, stem, *found)
     return found[0] if found else None
 
 
@@ -48,18 +58,17 @@ def has_unit_file(d: Path, stem: str) -> bool:
 
 
 def files(d: Path) -> list[Path]:
-    """The definition files directly in ``d``, in the order of their names; a definition in both formats is refused."""
+    """The definition files directly in ``d``, in the order of their names; a definition in two formats is refused."""
     if not d.is_dir():
         return []
     by_stem: dict[str, list[Path]] = {}
     for p in sorted(d.iterdir()):
-        if p.is_file() and p.suffix in SUFFIXES:
+        if p.is_file() and (p.suffix in SUFFIXES or _is_text_file(d.name, p.name)):
             by_stem.setdefault(p.stem, []).append(p)
     out = []
     for stem, ps in sorted(by_stem.items()):
         if len(ps) > 1:
-            raise BothFormats(f"{d.name}/{stem}: both {ps[0].name} and {ps[1].name} are there; a definition is one file: "
-                              f"keep the .json (nova overlay convert removes the .toml it was made from)")
+            raise _both(d, stem, *ps[:2])
         out.append(ps[0])
     return out
 
@@ -72,7 +81,7 @@ def is_definition(rel: Path) -> bool:
     """Whether a file of a unit (its path from the unit's directory) is a definition: its own file or one in a
     definitions directory."""
     if rel.suffix not in SUFFIXES:
-        return False
+        return _is_text_file(rel.parent.as_posix(), rel.name)
     if len(rel.parts) == 1:
         return rel.stem in UNIT_STEMS
     if rel.parts[0] == "records" and len(rel.parts) == 3 or rel.parts[:2] == ("extends", "records") and len(rel.parts) == 4:
@@ -95,15 +104,23 @@ def _files(d: Path):
             yield p
 
 
+def _text(p: Path) -> str:
+    """A definition file's text, one written as Markdown as the JSON it stands for (as it is, when it does not read)."""
+    try:
+        return remarks.read(p) if p.suffix == ".md" else p.read_text()
+    except remarks.TextError:
+        return p.read_text()
+
+
 def meaning_digest(d: Path) -> str:
     """A hash over every file of a unit's directory in which what a definition says counts, not how it is written: a
-    definition file (``types/Note.toml`` and ``types/Note.json`` are one) by its data without remarks, any other file (code,
+    definition file (``types/Note.toml`` and ``types/Note.json`` are one, ``skills/brief.json`` and ``skills/brief.md`` too) by its data without remarks, any other file (code,
     scripts, data) by its bytes. A change of remarks, layout or format alone leaves it as it was."""
     h = hashlib.sha256()
     for p in _files(d):
         rel = p.relative_to(d)
         if is_definition(rel):
-            data = remarks.meaning(p.read_text())
+            data = remarks.meaning(_text(p))
             if data is not None:
                 h.update(b"definition\0" + rel.with_suffix("").as_posix().encode() + b"\0"
                          + remarks.canonical(data).encode() + b"\0")
@@ -136,9 +153,9 @@ def digest_before_convert(d: Path) -> str | None:
     entries: dict[str, bytes] = {}
     for p in _files(d):
         rel = p.relative_to(d)
-        if is_definition(rel) and p.suffix == ".json" and rel.with_suffix(".toml").as_posix() in kept:
+        if is_definition(rel) and p.suffix != ".toml" and rel.with_suffix(".toml").as_posix() in kept:
             old = kept[rel.with_suffix(".toml").as_posix()]
-            if not isinstance(old, str) or not remarks.same_meaning(old, p.read_text()):
+            if not isinstance(old, str) or not remarks.same_meaning(old, _text(p)):
                 return None
             entries[rel.with_suffix(".toml").as_posix()] = old.encode()
         else:

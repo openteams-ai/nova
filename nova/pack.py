@@ -482,7 +482,8 @@ SKILL_KEYS = {"id", "title", "instructions", "output", "reading", "organization_
 
 
 def parse_skill(source: str) -> Skill:
-    """A skill: what an agent is told to do, and the shape of its answer (``kind = "skill"`` under change control).
+    """A skill: what an agent is told to do, and the shape of its answer (``kind = "skill"`` under change control). It is written as
+    Markdown with its settings on top (``nova/text_files.py``) or as JSON, and is the same skill either way.
     ``organization_rules = false``: its work touches nothing the organization's own rules for its agents (``agent_rules``,
     written for its trade) are about, so they are not said to it: a module that no one trade owns says so for its
     skills, or an agent would carry a trade's words into work that has none. (A ``chat`` key an older skill carries is
@@ -492,7 +493,9 @@ def parse_skill(source: str) -> Skill:
     try:
         s = remarks.loads(source)
     except remarks.TextError as exc:
-        raise DefinitionError([f"The skill is {exc}"]) from None
+        known = remarks.is_json(source) or not remarks.is_toml(source)
+        raise DefinitionError([f"The skill is {exc}" if known else "The skill is neither Markdown with its settings on top (a line of ---, "
+                               "the settings as name: value, another line of ---, then the instructions) nor JSON"]) from None
     if "practice_rules" in s and "organization_rules" not in s:  # the older name of the key, in a skill kept as written
         s["organization_rules"] = s.pop("practice_rules")
     problems = []

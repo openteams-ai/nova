@@ -227,7 +227,7 @@ class TypeHandOverMixin:
             files = {p.suffix: "" for p in m.dir.rglob("*")}
             for suffix in files:
                 files[suffix] = "\n".join(p.read_text(errors="replace") for p in sorted(m.dir.rglob(f"*{suffix}")) if p.is_file()) \
-                    if suffix in (".py", ".json", ".toml") else ""
+                    if suffix in (".py", ".json", ".md", ".toml") else ""
             if not any(rx.search(text) for text in files.values()):
                 continue
             offered = self.offered_module(mid)

@@ -260,14 +260,15 @@ class UpgradesMixin:
         retired stays so, unless it ``comes_back``: a module's, which an earlier version of it retired or which has changed since."""
         table, col = self.KINDS[kind]
         active = self._active_row(kind, did)
-        waits = self.db[table].exists({col: did, "status": "proposed", "source": src})
+        as_it_was = (src, remarks.with_end(src))
+        waits = self.db[table].exists({col: did, "status": "proposed", "source": {"$in": list(as_it_was)}})
         if active is None:
             if self._owner_of(kind, did) is None:
                 return "new"
             if not comes_back or self._stays_retired(kind, did, src, mid):
                 return "stays_retired"
             return "changed" if not self._retired_by_people(kind, did) else "pending" if waits else "kept"
-        if active["source"] == src:
+        if active["source"] in as_it_was:
             return "same"
         if remarks.same_meaning(active["source"], src):
             return "remarked"

@@ -17,6 +17,9 @@ Two more keys are dropped where a text is read, and mean nothing: ``added_by`` (
 a definition another part of the organization owns: ``nova/definitions.py``) and, at the top, ``$schema`` (an editor's
 pointer to the JSON Schema in ``docs/schema/``).
 
+A skill or a ready-made prompt may be written as Markdown with a few settings on top (``nova/text_files.py``). That text is read
+here as the data it stands for, so it is stored, compared and hashed as the JSON it says.
+
 The keys ``note``, ``comment`` and ``description`` mean something to the definitions that use them; ``remark`` never
 does.
 
@@ -43,6 +46,8 @@ import warnings
 from functools import lru_cache
 from pathlib import Path
 
+from . import text_files
+
 REMARK = "remark"
 ADDED_BY = "added_by"
 SCHEMA = "$schema"
@@ -51,8 +56,7 @@ PROSE = ("remark", "instructions", "prompt", "code", "summary", "changes", "body
 WIDTH = 100   # a list of plain values is written on one line when it fits in this many columns
 
 
-class TextError(ValueError):
-    """A text that does not read as a definition (not JSON, not TOML, or not an object): what to say, in words."""
+TextError = text_files.TextError   # a text that does not read as a definition (not JSON, not TOML, or not an object): what to say, in words
 
 
 class RemarkError(TextError):
@@ -120,8 +124,9 @@ def _walk(text: str) -> tuple[tuple[tuple[int, int, str], ...], frozenset[int], 
 
 
 def comments(text: str) -> list[tuple[int, int, str]]:
-    """``[(line, column, comment)]`` of every ``#`` comment in a TOML text, outside every kind of string. JSON has none."""
-    if "#" not in text or is_json(text):
+    """``[(line, column, comment)]`` of every ``#`` comment in a TOML text, outside every kind of string. JSON has none,
+    and a ``#`` in Markdown is a heading."""
+    if "#" not in text or not is_toml(text):
         return []
     return list(_walk(text)[0])
 
@@ -153,14 +158,14 @@ _told: set[str] = set()
 
 def read(path: Path) -> str:
     """The text of a definition file of a module, an overlay or the base organization, as JSON: a ``.json`` file as it
-    is; a ``.toml`` one (still read, for one more release) written out as JSON with the same data, after a notice
-    (``nova overlay convert`` makes the change for good). A file with a comment is refused (``ValueError`` naming the file
+    is; a ``.md`` one written out as the JSON it stands for (``nova/text_files.py``); a ``.toml`` one (still read, for one more
+    release) written out as JSON with the same data, after a notice (``nova overlay convert`` makes the change for good). A file with a comment is refused (``ValueError`` naming the file
     and the line)."""
     text = path.read_text()
     where = f"{path.parent.name}/{path.name}" if path.parent.name else path.name
-    if path.suffix != ".toml" and not is_toml(text):
+    if path.suffix == ".md" or path.suffix != ".toml" and not is_toml(text):
         try:
-            return dumps(raw(text))
+            return dumps(text_files.read(text, text_files.FOLDERS.get(path.parent.name, "instructions")) if path.suffix == ".md" else raw(text))
         except TextError as exc:
             raise TextError(f"{where}: {exc}") from None
     problems = comment_problems(text, where)
@@ -183,7 +188,7 @@ def is_json(text: str) -> bool:
 
 
 def is_toml(text: str) -> bool:
-    return not is_json(text)
+    return not is_json(text) and not text_files.is_markdown(text)
 
 
 def _no_duplicates(pairs):
@@ -211,8 +216,8 @@ def _join_prose(node):
 
 
 def raw(text: str) -> dict:
-    """A definition's text as data, remarks and all (JSON, or TOML as it was): what an editor changes and writes back with
-    :func:`dumps`. A text that does not read is a :class:`TextError`."""
+    """A definition's text as data, remarks and all (JSON, a skill as Markdown, or TOML as it was): what an editor changes and writes
+    back with :func:`dumps`. A text that does not read is a :class:`TextError`."""
     if is_json(text):
         try:
             doc = json.loads(text, object_pairs_hook=_no_duplicates)
@@ -221,6 +226,8 @@ def raw(text: str) -> dict:
         except RecursionError:
             raise TextError("not valid JSON: nested too deeply") from None
         return _join_prose(doc)
+    if text_files.is_markdown(text):
+        return text_files.read(text)
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -277,11 +284,27 @@ def meaning(text: str):
 
 def same_meaning(a: str, b: str) -> bool:
     """The two texts say the same: equal data once remarks, comments, spacing, format (TOML or JSON) and the order of
-    keys are set aside. Texts that do not read are the same only when they are the same text."""
+    keys are set aside, and the empty lines a skill's instructions end with (:func:`with_end`). Texts that do not read are the same
+    only when they are the same text."""
     if a == b:
         return True
-    ma, mb = meaning(a), meaning(b)
+    ma, mb = _ended(meaning(a)), _ended(meaning(b))
     return ma is not None and ma == mb
+
+
+def _ended(data, end: str = ""):
+    text = data.get("instructions") if isinstance(data, dict) else None
+    return {**data, "instructions": text.strip() + end} if isinstance(text, str) else data
+
+
+def with_end(text: str) -> str:
+    """A skill's text as JSON whose instructions end with an empty line, as many were written: no agent is told it, and Markdown does
+    not say it, so a skill that was written so and is Markdown now is the one it was."""
+    try:
+        data = raw(text)
+        return text if (ended := _ended(data, "\n")) is data else dumps(ended)
+    except TextError:
+        return text
 
 
 def canonical(data) -> str:
@@ -339,7 +362,7 @@ def dumps(data: dict) -> str:
 def string_lines(text: str) -> set[int]:
     """The lines of a text (counted from 0) that start inside a multi-line string: what they say is text, never a key or a
     table header."""
-    return set() if is_json(text) else {k - 1 for k in _walk(text)[1]}
+    return set() if not is_toml(text) else {k - 1 for k in _walk(text)[1]}
 
 
 # the line a remark starts on: ``remark = "..."`` at the left of a line, not inside a string
@@ -349,7 +372,7 @@ _REMARK_LINE = re.compile(r"[ \t]*remark[ \t]*=")
 def remark_spans(text: str) -> list[tuple[int, int]]:
     """Where the remark keys of a text are, as ``(first line, last line)`` counted from 0: a ``remark = ...`` at the left of
     a line outside a string, with the lines its multi-line value runs over."""
-    if REMARK not in text or is_json(text):
+    if REMARK not in text or not is_toml(text):
         return []
     inside = _walk(text)[1]
     lines = text.split("\n")
@@ -369,7 +392,7 @@ def remark_spans(text: str) -> list[tuple[int, int]]:
 def without_remarks(text: str) -> str:
     """The text without its remarks: what an agent is shown. A JSON text is written again without them (:func:`dumps`); a TOML
     one has its remark lines left out and every other line as it was."""
-    if is_json(text):
+    if not is_toml(text):
         try:
             return dumps(strip(raw(text))) if REMARK in text else text
         except TextError:

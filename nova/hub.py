@@ -3758,7 +3758,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The module's text ``src`` says something other than what the overlay's replacement was written against.
         An older record (the hash of the text only) is compared as it was."""
         if held.get("base_meaning_sha256"):
-            return remarks.meaning_sha256(src or "") != held["base_meaning_sha256"]
+            return held["base_meaning_sha256"] not in (remarks.meaning_sha256(src or ""), remarks.meaning_sha256(remarks.with_end(src or "")))
         return cls._text_sha(src) != held["base_sha256"]
 
     def _replace_by_overlay(self, installer: dict, kind: str, did: str, src: str, module: str, root: int) -> None:
