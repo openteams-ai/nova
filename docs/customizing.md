@@ -1212,6 +1212,12 @@ They are approved with the module. `nova module check` says so when no workflow 
 module that needs more than this offers still writes the action in its `pack.py`, which runs inside Nova with all of it in reach and is not a
 record. An action is in one place or the other, never in both.
 
+**Actions** shows these too, in a second table, **From modules**: every action that is Python in the package of a module, a connector or
+the organization's own, with what it does, where it comes from and how many steps use it. Each has a page to read: what it does (the first
+paragraph of the function's docstring), what it is given (`ACTION_PARAMS`), every step that uses it and the function's code. Nothing is
+changed there. Whoever may read the organization's action definitions reads these, and a workflow they may not open isn't named. A function
+that stands in for another says which with `functools.wraps`, so that the page shows the code that does the work.
+
 ### A view
 
 ```json

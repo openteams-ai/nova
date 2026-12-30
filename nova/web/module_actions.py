@@ -1,0 +1,128 @@
+"""The actions that are Python in a package (a module's, a connector's or the overlay's: ``Pack.actions``), to be read and not changed
+(#769): the table under the list of the organization's action records, and a page each at ``/actions/{key}``.
+
+Whoever may read the organization's own action definitions reads these (:meth:`ModuleActionPages.may_read_actions`), asked on each way in:
+the list, the page, a module's page, Setup's search and its column. A workflow the reader may not open is not named among an action's uses,
+nor counted. The code shown is that of the loaded package (``packmod.code_of``): the action is looked up by its key among the installed ones,
+and nothing is read by a path that comes from the address. The core's own actions are not listed."""
+from __future__ import annotations
+
+import html
+import inspect
+import re
+
+from .. import pack as packmod
+from .. import schema
+from ..hub import NotFound
+from ..setup_space import SETUP_REF
+
+e = html.escape
+SOME = "some you may not open"   # said of the uses in workflows the reader may not open, with no number
+
+
+def said_by(fn) -> str:
+    """What the code of an action says it does: the first paragraph of its docstring, as one line, or nothing."""
+    doc = inspect.getdoc(inspect.unwrap(fn)) or ""
+    return " ".join(doc.split("\n\n")[0].split()).replace("``", "")
+
+
+class ModuleActionPages:
+    def may_read_actions(self, me) -> bool:
+        """Whether ``me`` may read action definitions: the records of them, where the organization keeps such records."""
+        if (t := self.list_type("action")) is None:
+            return True   # every member reads the definitions the organization runs
+        return self._may_read(me, t) and not (self.hub.setup_type() is not None and self.hub.kept_from(me, SETUP_REF))
+
+    def python_actions(self) -> dict:
+        """Every action that is Python in a package that runs here, by the key a step names it by."""
+        return dict(self.hub.pack.actions) if self.hub.pack else {}
+
+    def _part_of_action(self, key: str):
+        pack = self.hub.pack
+        return next((p for p in (*pack.modules, *pack.connectors) if key in p.actions), pack)
+
+    def _action_from(self, me, key: str) -> str:
+        """The package an action comes from, as a link to its page where it has one that ``me`` may open (HTML)."""
+        part = self._part_of_action(key)
+        if part is self.hub.pack:
+            return "The organization's own package"
+        name = e(str(part.organization.get("name") or part.id))
+        if part.kind == "connector":
+            return f"{name} (a connector)"
+        if ref := self.hub.module_ref(part.id):
+            if self._record_closed(me, ref):
+                return "A module you may not open"
+            return f'<a href="{e(self.record_href(ref))}">{name}</a>'
+        return f'<a href="/modules/{e(part.id)}">{name}</a>' if self._owner(me) else name
+
+    def _action_uses(self, me) -> dict[str, tuple[list, bool]]:
+        """For each action a step of a workflow in force names: ``([(workflow, step, on cancel)], shut)``, of the workflows ``me``
+        may open; ``shut``: one they may not open names it too."""
+        out: dict[str, tuple[list, bool]] = {}
+        closed: dict[str, bool] = {}
+        for w in self.hub.workflows():
+            wf = w["workflow"]
+            for steps, cancel in ((wf.steps, False), (wf.on_cancel, True)):
+                for step in steps:
+                    if not step.action:
+                        continue
+                    if wf.id not in closed:
+                        closed[wf.id] = self._shut_definition(me, "workflow", wf.id)
+                    uses, shut = out.get(step.action, ([], False))
+                    if not closed[wf.id]:
+                        uses.append((wf, step, cancel))
+                    out[step.action] = (uses, shut or closed[wf.id])
+        return out
+
+    def python_actions_table(self, me) -> str:
+        """The table "From modules" under the list of the organization's action records, for ``me``; nothing for who may not read them."""
+        if not self.may_read_actions(me) or not (actions := self.python_actions()):
+            return ""
+        uses, rows = self._action_uses(me), ""
+        for key in sorted(actions):
+            found, shut = uses.get(key, ([], False))
+            used = (schema.counted(len(found), "step") + (f", and {SOME}" if shut else "") if found
+                    else SOME.capitalize() if shut else "No step")
+            does = re.split(r"(?<=\.)\s", said_by(actions[key]))[0]
+            rows += (f'<tr><td><a href="/actions/{e(key)}"><code>{e(key)}</code></a></td>'
+                     f'<td>{e(does) if does else "<span class=muted>Its code says nothing of it</span>"}</td>'
+                     f'<td>{self._action_from(me, key)}</td><td>{e(used)}</td></tr>')
+        return ('<section class="section" id="from-modules" aria-labelledby="from-modules-h"><h2 id="from-modules-h">From modules</h2>'
+                '<p class="muted">Code that came in a package. It is read here, and not changed.</p><div class="tablewrap"><table><thead><tr>'
+                '<th scope="col">Action</th><th scope="col">What it does</th><th scope="col">From</th><th scope="col">Used by</th></tr></thead>'
+                f'<tbody>{rows}</tbody></table></div></section>')
+
+    def page_python_action(self, req, key: str):
+        me = req["me"]
+        fn = self.python_actions().get(key)
+        if fn is None or not self.may_read_actions(me):
+            raise NotFound(f"there is no action {key!r}")
+        specs, is_open = self.hub.pack.action_param_specs(key)
+        if specs is None:
+            given = '<p class="muted">Its package declares nothing of what it is given.</p>'
+        else:
+            rows = "".join(
+                f'<tr><td>{e(f.get("label") or f["name"])} <code>{e(f["name"])}</code></td><td>{e(schema.field_type_words(f))}'
+                f'{" (" + e(", ".join(map(str, f["choices"]))) + ")" if f.get("choices") else ""}</td>'
+                f'<td>{"Needed" if f.get("required") and f.get("default") is None else "May be left out"}'
+                f'{f", otherwise {e(str(f["default"]))}" if f.get("default") is not None else ""}</td>'
+                f'<td class="muted">{e(f.get("help") or "")}</td></tr>' for f in specs)
+            given = (('<div class="tablewrap"><table><thead><tr><th scope="col">Parameter</th><th scope="col">Kind</th>'
+                      f'<th scope="col">Needed</th><th scope="col">What it is</th></tr></thead><tbody>{rows}</tbody></table></div>'
+                      if specs else '<p>It takes no parameters.</p>') + ("<p>It keeps any other name it is given.</p>" if is_open else ""))
+        found, shut = self._action_uses(me).get(key, ([], False))
+        lines = "".join(f'<li><a href="/workflows/{e(wf.id)}">{e(wf.title)}: {e(step.title or step.id)}</a>'
+                        f'{" <span class=muted>(when the work is cancelled)</span>" if cancel else ""}</li>' for wf, step, cancel in found)
+        used = (f'<ul class="plain">{lines}</ul>' if lines else "") + (
+            f'<p class="muted">{"Also " + SOME if lines else SOME.capitalize()}.</p>' if shut else
+            "" if lines else '<p class="muted">No step uses it.</p>')
+        code = packmod.code_of(fn)
+        shown = f'<pre class="code">{e(code.rstrip())}</pre>' if code else '<p class="muted">Nova cannot show this one\'s code.</p>'
+        does = said_by(fn)
+        body = (f'<p>{e(does) if does else "<span class=muted>Its code says nothing of what it does.</span>"}</p>'
+                f'<p class="muted">From: {self._action_from(me, key)}. In a step: <code>{e(key)}</code>. It is read here, and not changed.</p>'
+                f'<div class="section"><h2>What it is given</h2>{given}</div>'
+                '<div class="section"><h2>What it gives back</h2><p class="muted">Its package does not declare what it gives back.</p></div>'
+                f'<div class="section"><h2>Where it is used</h2>{used}</div>'
+                f'<div class="section"><h2>Code</h2>{shown}</div>')
+        return self.layout(req, key, body, crumbs=[("/actions", "Actions")])

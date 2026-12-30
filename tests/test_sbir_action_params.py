@@ -67,3 +67,10 @@ def test_the_module_s_own_workflows_give_only_the_parameters_declared():
                 step = SimpleNamespace(action=node["action"], params=node.get("params") or {})
                 problems += pack._param_problems(step, path.name)
     assert seen >= 25 and problems == []
+
+
+def test_the_code_shown_for_each_action_of_the_module_is_the_function_that_does_the_work():
+    pack = packmod.load(str(ORG))
+    for action in sorted(a for a in pack.actions if a.startswith("sbir.")):
+        code = packmod.code_of(pack.actions[action])
+        assert code and "getattr(getattr(lib" not in code and code.startswith(("def ", "@")), action

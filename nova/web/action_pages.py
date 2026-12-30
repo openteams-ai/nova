@@ -115,6 +115,7 @@ class ActionPages:
         R("GET", rf"/actions/(?P<aid>{AID})/edit", self.page_action_edit)
         R("POST", rf"/actions/(?P<aid>{AID})/(?P<ver>\d+)/(?P<verb>approve|withdraw|rollback|send|drop)",
           self.post_action_verb)
+        R("GET", r"/actions/(?P<aid>[A-Za-z0-9_.\-]+)", self.page_action)   # a package's action may be keyed otherwise than a record
 
     # ------------------------------------------------------------------------------------------ what a person may name
     def _readable_fields(self, me, rt) -> list[str]:
@@ -346,6 +347,8 @@ class ActionPages:
                 f'<p class="muted">SHA-256 {e(a.code_sha256)}</p></div>')
 
     def page_action(self, req, aid):
+        if aid in self.python_actions():   # Python in a package (``module_actions.py``): that is what a step runs
+            return self.page_python_action(req, aid)
         if not self.hub.action_versions(aid):
             raise NotFound(f"there is no action {aid!r}")
         return self.page_of_definition(req, "action", aid)

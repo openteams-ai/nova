@@ -20,14 +20,15 @@ are ``UNREAD``'s: the review, as the agent wrote it, into the draft record's own
 checked it, for the lead to keep, send back or drop; what the researcher found, into a part of its own of the same draft; and the analyst's answers to one chunk of the fields of a submission's documents
 (``fill.act_fill_document``) into that submission's draft documents, what it could not answer marked ``{REQUIRES INPUT}`` in red,
 for the SME and then a manager and document control to read there before anything is released."""
+import functools
+
 
 
 # ----------------------------------------------------------------------------------------------------------- actions
 def _act(part, name):
     def run(engine, run, step, params, actor):
         return getattr(getattr(lib, part), name)(engine, run, step, params, actor)   # noqa: F821
-    run.__name__ = name
-    return run
+    return functools.wraps(getattr(getattr(lib, part), name))(run)   # noqa: F821 - so its code and docstring can be read (the Actions page)
 
 
 ACTIONS = {"sbir.open-batch": _act("collect", "act_open_batch"), "sbir.load-export": _act("collect", "act_load_export"),

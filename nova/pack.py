@@ -52,9 +52,12 @@ import copy
 import difflib
 import hashlib
 import importlib.util
+import inspect
+import io
 import json
 import os
 import re
+import textwrap
 import types
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -644,6 +647,20 @@ def code_sha256(code: dict[str, bytes] | None) -> str:
     return h.hexdigest()
 
 
+SOURCE = "__nova_source__"   # in the namespace of a package's code: the bytes it was run from
+
+
+def code_of(fn) -> str | None:
+    """The source of one function of a loaded package (a module's, a connector's or an overlay's), from the bytes that were run and never
+    from disk; a wrapper that says what it wraps (``functools.wraps``) is read through. None for anything else."""
+    fn = inspect.unwrap(fn)
+    code, source = getattr(fn, "__code__", None), getattr(fn, "__globals__", {}).get(SOURCE)
+    if code is None or source is None:
+        return None
+    lines = io.StringIO(source.decode("utf-8", "replace"), newline=None).readlines()
+    return textwrap.dedent("".join(inspect.getblock(lines[code.co_firstlineno - 1:])))
+
+
 def _load_module(pack_dir: Path, pack_id: str, code: dict[str, bytes] | None = None):
     """Run a pack's code. ``code``: the bytes that were hashed (``_code``), so what runs is exactly what was checked:
     each ``lib/<name>.py`` first, in name order, then pack.py."""
@@ -657,10 +674,10 @@ def _load_module(pack_dir: Path, pack_id: str, code: dict[str, bytes] | None = N
         stem = path[len("lib/"):-len(".py")]
         part = importlib.util.module_from_spec(importlib.util.spec_from_file_location(f"{name}_{stem}",
                                                                                      pack_dir / path))
-        part.__dict__.update(pack=mod, lib=lib)
+        part.__dict__.update({SOURCE: code[path]}, pack=mod, lib=lib)
         setattr(lib, stem, part)
         exec(compile(code[path], str(pack_dir / path), "exec"), part.__dict__)
-    mod.__dict__["lib"] = lib
+    mod.__dict__.update({SOURCE: code["pack.py"]}, lib=lib)
     exec(compile(code["pack.py"], str(pack_dir / "pack.py"), "exec"), mod.__dict__)
     return mod
 

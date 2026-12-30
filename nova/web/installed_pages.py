@@ -38,7 +38,11 @@ class InstalledPages:
     def brings_section(self, me: dict, mid: str) -> str:
         """The definitions a module brought here, by kind, each a link to its record; those that are no longer in force say so."""
         hub, rows = self.hub, ""
-        for kind, ids in hub.module_brought(mid).items():
+        brought = dict(hub.module_brought(mid))
+        code = sorted({k for m in getattr(hub.pack, "modules", None) or () if m.id == mid for k in m.actions}) if self.may_read_actions(me) else []
+        if code:
+            brought.setdefault("action", [])
+        for kind, ids in brought.items():
             rt = hub.record_type(type_of(kind))
             if rt is None or not self._may_read(me, rt.id):
                 continue
@@ -46,6 +50,8 @@ class InstalledPages:
             links = [f'<li><a href="/records/{e(rt.id)}/{e(did)}">{e(str(r.get("name") or did))}</a>'
                      + ("" if r.get("version") else f' <span class="muted">({e(rt.state_label(r["status"]).lower())})</span>') + "</li>"
                      for did, r in sorted(stands.items(), key=lambda x: str(x[1].get("name") or x[0]).lower()) if not hub.kept_from(me, f"{rt.id}/{did}")]
+            if kind == "action":
+                links += [f'<li><a href="/actions/{e(k)}">{e(k)}</a></li>' for k in code]
             if links:
                 rows += (f'<h3>{e(rt.plural)} <span class="count">{len(links)}</span></h3><ul class="plain">{"".join(links)}</ul>')
         return f'<div class="section" id="brings"><h2>What it brings</h2>{rows}</div>' if rows else ""

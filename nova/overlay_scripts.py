@@ -77,13 +77,14 @@ def sha256(base_sha: str, scripts: dict[str, bytes] | None) -> str:
 def run(overlay_dir: Path, overlay_id: str, scripts: dict[str, bytes], base_module=None) -> types.SimpleNamespace:
     """Run the scripts (the bytes that were hashed), each as a module of its own, in name order. Returns a namespace
     of them by name (``ns.helpers`` is scripts/helpers.py)."""
+    from . import pack as packmod
     ns = types.SimpleNamespace()
     prefix = f"nova_overlay_{overlay_id.replace('-', '_')}"
     for path in sorted(scripts):
         stem = path[len("scripts/"):-len(".py")]
         part = importlib.util.module_from_spec(importlib.util.spec_from_file_location(f"{prefix}_{stem}",
                                                                                      Path(overlay_dir) / path))
-        part.__dict__.update(pack=base_module, scripts=ns)
+        part.__dict__.update({packmod.SOURCE: scripts[path]}, pack=base_module, scripts=ns)
         setattr(ns, stem, part)
         exec(compile(scripts[path], str(Path(overlay_dir) / path), "exec"), part.__dict__)
     return ns

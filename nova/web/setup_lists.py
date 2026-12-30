@@ -198,7 +198,7 @@ class SetupLists:
                 a = rows.get(rec["id"])
                 return says(a) if a is not None else '<span class="muted">Nova can no longer read its text</span>' if rec["id"] in rows else ""
             return cell
-        return Beside(columns=(("Name in a step", lambda rec: f'<code>{e(actions.key_of(rec["id"]))}</code>'),
+        return Beside(below=self.python_actions_table(me), columns=(("Name in a step", lambda rec: f'<code>{e(actions.key_of(rec["id"]))}</code>'),
                                ("Works on", of(lambda a: e(a.record))), ("Writes", of(lambda a: e(a.writes_in_words())))))
 
     def _beside_views(self, me) -> Beside:
