@@ -128,11 +128,16 @@ def _words(mid: str) -> str:
 
 def set_passphrase(h, mid: str, words: str) -> None:
     """A setup code for `mid`, issued as the server holder (an installer actor: it works for a person in a group the
-    owner doesn't reach and sends no "issued by ..." notice), redeemed with `words`. One unit of work in `atomic`, which
-    runs it again when the database loses the transaction for a reason that goes away (the words are made by the caller,
-    outside it, so a rerun is safe). The web server's callers retry; hubctl has none."""
+    owner doesn't reach), redeemed with `words`, and the notice that tells `mid` of the code read: nothing of it is on screen when they sign
+    in. One unit of work in `atomic`, which runs it again when the database loses the transaction for a reason that goes away (the words are
+    made by the caller, outside it, so a rerun is safe). The web server's callers retry; hubctl has none."""
     holder = {"id": f"cli:{mid}", "kind": "installer", "name": f"{mid} (command line)"}
-    h.db.atomic(lambda: h.redeem_setup_code(mid, h.issue_setup_code(holder, mid)["code"], words))
+
+    def put_in():
+        h.redeem_setup_code(mid, h.issue_setup_code(holder, mid)["code"], words)
+        for notice in h.account_notices(mid):
+            h.engine.acknowledge(h.member(mid), notice["id"])
+    h.db.atomic(put_in)
 
 
 def acknowledge(h, member: dict, item_id: str) -> None:
@@ -257,8 +262,8 @@ def main():
         # A setup code for each member, redeemed at once: the words are made here and printed on this command's stdout,
         # which the build reads from a pipe. Never argv, the environment, a file or stderr. The code is issued as the
         # server holder does it (`nova member passphrase-link <id> --as <id>`): an installer actor. The build holds
-        # this server, so that is legitimate; it works for a person in a group the owner doesn't reach, and sends no
-        # "setup code issued by ..." notice that would name the owner on screen.
+        # this server, so that is legitimate; it works for a person in a group the owner doesn't reach, and the notice
+        # that tells them of the code is read at once (``set_passphrase``), so none is on screen.
         words = {}
         for mid in a.args:
             w = _words(mid)
