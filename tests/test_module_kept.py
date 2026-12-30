@@ -34,8 +34,7 @@ ACTIONS = {{"{mid}.hello": act_hello}}
 '''
 
 
-@pytest.fixture(autouse=True)
-def mods(tmp_path, monkeypatch):
+def shipped_modules(tmp_path, monkeypatch) -> Path:
     """The modules that come with this Nova: a folder a test may change, as an update of Nova does."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
@@ -43,6 +42,11 @@ def mods(tmp_path, monkeypatch):
     shutil.copytree(HERE / "thin-modules", mods, ignore=IGNORE)
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     return mods
+
+
+@pytest.fixture(autouse=True)
+def mods(tmp_path, monkeypatch):
+    return shipped_modules(tmp_path, monkeypatch)
 
 
 def _pump(mods, version="1", mid="pump", says=None, requires_core="1.1", label="Pump", **unit) -> Path:

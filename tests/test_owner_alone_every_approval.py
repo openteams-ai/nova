@@ -13,7 +13,11 @@ import pytest
 from conftest import M, item_for
 from frames_registry import TOKEN, Registry
 from nova import acting, catalog, frames, mcp, policy
+from nova import module_package as mp
 from nova.hub import Denied, Hub, Invalid, member_ref
+from test_connector_install import _files, _installed  # an invented connector, installed
+from test_module_added import keys, trusting  # noqa: F401 - keys: what its file is signed with
+from test_module_kept import _organization, shipped_modules
 from test_by_space import two  # noqa: F401 - a yard and a shed, each a space
 from test_core_is_neutral import yard  # noqa: F401 - the boatyard, built once
 from test_data_location_edits import OPUS, api, org  # noqa: F401 - the boatyard with hosted models and internet
@@ -321,6 +325,39 @@ def test_removing_a_module(firm):  # noqa: F811
     _story(firm, control, "lee", "kai")
 
 
+def test_a_connectors_new_settings(tmp_path, keys, monkeypatch):  # noqa: F811
+    trusting(keys, tmp_path, monkeypatch)
+    _, hub = _organization(tmp_path, shipped_modules(tmp_path, monkeypatch))
+    _installed(hub, mp.build(_files(tmp_path / "made"), key=keys["acme"].file, publisher="acme")[1])
+    hub.authz.write([("organization:main", "owner", member_ref("lee"))])
+    hub.add_member(M(hub, "lee"), {"id": "helper-agent", "name": "Helper agent", "kind": "agent", "sponsor": "kai",
+                                   "roles": []})
+    new = "https://halifax.example.org"
+
+    def control(h, who):
+        boss = M(h, who)
+        with acting.acting_for(h, boss, "a-chat") as held:   # a model neither asks for one nor takes one back
+            for actor in (held, boss, M(h, "helper-agent")):
+                with pytest.raises(Denied):
+                    h.set_connector_settings(actor, "relay", {"server": new})
+        h.set_connector_settings(boss, "relay", {"server": new})
+        with acting.acting_for(h, boss, "a-chat") as held:
+            for actor in (held, boss, M(h, "helper-agent")):
+                with pytest.raises(Denied):
+                    h.withdraw_connector_settings(actor, "relay")
+        with acting.acting_for(h, M(h, "kai"), "a-chat") as held:   # nor does a model approve for a second policy owner
+            with pytest.raises(Denied):
+                h.approve_connector_settings(held, "relay")
+        (other,) = [w for w in h.waiting_approvals(M(h, "kai"))]
+        assert "relay connector" in other["what"] and "halifax" not in json.dumps(other)
+        return (lambda actor, **kw: h.approve_connector_settings(actor, "relay", **kw),
+                lambda: h.connector_values("relay") == {"server": new}, "module.settings_changed")
+    _story(hub, control, "lee", "kai")
+    (done,) = [e for e in hub.track.list(limit=50) if e["action"] == "module.settings_changed" and e.get("signature")]
+    assert done["data"]["signed"]["settings"] == {"server": new}
+    assert "I approve the settings of the relay connector" in done["data"]["signed"]["meaning"]
+
+
 # --------------------------------------------------------------- what is not governance: the guards of a record
 def _made_owner(hub, mid):
     hub.authz.write([("organization:main", "owner", member_ref(mid))])
@@ -373,6 +410,7 @@ def test_every_way_to_approve_alone_is_walked_here():
     assert named == {"approve", "approve_action", "approve_agent_profile", "approve_block", "approve_leave_out",
                      "approve_module_removal", "approve_policy", "approve_retirement", "approve_roles", "approve_switch_off",
                      "upgrade_all_that_waits", "not_reviewed",   # (all that waits in one step: test_upgrade_waiting)
+                     "approve_connector_settings",
                      "approve_together", "approve_workflow", "approve_access", "approve_record",
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_overlay", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}

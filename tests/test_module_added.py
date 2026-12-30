@@ -31,12 +31,16 @@ def keys(tmp_path_factory):
     return {who: Key(d, who, *rsa(3072)) for who in (*NAMES, "stranger")}
 
 
-@pytest.fixture(autouse=True)
-def trust(keys, tmp_path, monkeypatch):
+def trusting(keys, tmp_path, monkeypatch) -> None:
     """This Nova also takes the modules of Acme Software and Maple Tools."""
     said = [listing(keys[who], pid=who, name=name)["publishers"][0] for who, name in NAMES.items()]
     (tmp_path / "publishers.json").write_text(json.dumps({"publishers": said}))
     monkeypatch.setenv("NOVA_MODULE_PUBLISHERS", str(tmp_path / "publishers.json"))
+
+
+@pytest.fixture(autouse=True)
+def trust(keys, tmp_path, monkeypatch):
+    trusting(keys, tmp_path, monkeypatch)
 
 
 @pytest.fixture

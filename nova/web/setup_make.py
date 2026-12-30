@@ -233,7 +233,8 @@ class SetupMake:
             return [waits.get(r["id"], 0) for r in rows]
         if t in module_types():
             owner = self._owner(me)
-            return [bool(r.get("waiting")) + bool(owner and self.hub.module_removal_request(r["id"])) for r in rows]
+            return [bool(r.get("waiting")) + bool(owner and self.hub.module_removal_request(r["id"]))
+                    + bool(owner and self.hub.connector_values_asked(r["id"])) for r in rows]
         between = self.hub.setup_flow().between if self.hub.ruled_by_setup(f"{t}/") else ()
         return [int(r.get("status") in between) for r in rows]
 

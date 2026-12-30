@@ -3801,7 +3801,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def set_connector_settings(self, actor: dict, name: str, raw: dict) -> dict:
         """A policy owner gives an installed (or reviewed, waiting) connector its settings. Returns ``{"waits": bool}``:
         in force, a change of an address it reaches waits for a second policy owner."""
-        if actor.get("kind") != "person":
+        if actor.get("kind") != "person" or acting.is_model(actor):
             raise Denied("a connector's settings are given by a person")
         self.require(actor, "policy_owner", "organization:main", "set a connector's settings")
         self.sync_modules()
@@ -3837,7 +3837,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def approve_connector_settings(self, actor: dict, name: str, alone: str = "", seen: str | None = None) -> None:
         """A second policy owner, not the one who asked (the organization's owner alone, with a reason), puts it in force."""
-        if actor.get("kind") != "person":
+        if actor.get("kind") != "person" or acting.is_model(actor):
             raise Denied("a connector's settings are approved by a person")
         self.require(actor, "policy_owner", "organization:main", "approve a connector's settings")
         req = self.connector_values_asked(name)
@@ -3849,9 +3849,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self.db:
             self.db.del_setting(f"connector_settings_request:{name}")
             self._settle_approval(f"connector-settings:{name}")
-            self._connector_values_are(actor, name, req["values"], {"asked_by": req["by"], **(extra or {})})
+            self._connector_values_are(actor, name, req["values"], {"asked_by": req["by"], **(extra or {})}, signed={
+                "module": name, "settings": req["values"], "meaning": (self._alone_meaning if extra else str)(
+                    f"I approve the settings of the {name} connector")})
 
     def withdraw_connector_settings(self, actor: dict, name: str) -> None:
+        if actor.get("kind") != "person" or acting.is_model(actor):
+            raise Denied("a change of a connector's settings is withdrawn by a person")
         self.require(actor, "policy_owner", "organization:main", "withdraw a change of a connector's settings")
         if not (req := self.connector_values_asked(name)):
             raise Invalid(f"no change of the {name} connector's settings waits")
@@ -3869,9 +3873,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._tell_approvers(actor, seq, set(), f"The settings you asked for on the {words} connector are not used",
                                  [notices.who(actor), f" set them aside: {why}."], f"/modules/{name}", to=[asker])
 
-    def _connector_values_are(self, actor: dict, name: str, values: dict, more: dict) -> None:
+    def _connector_values_are(self, actor: dict, name: str, values: dict, more: dict, signed: dict | None = None) -> None:
         self.db.set_setting(f"connector_values:{name}", values)
-        self.track.append(actor, "module.settings_changed", f"module:{name}", data={"module": name, "settings": values, **more})
+        self.track.append(actor, "module.settings_changed", f"module:{name}", data={"module": name, "settings": values, **more}, signed=signed)
         if name in self.installed_modules():
             self.pack.connector_settings = {**self.pack.connector_settings, name: dict(values)}
             self._modules_changed()
@@ -4413,6 +4417,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self._definitions_change():
             self.db.del_setting(f"module_removal:{name}")
             self.db.del_setting(f"connector_settings_request:{name}")
+            self._settle_approval(f"connector-settings:{name}")
             self._settle_approval(f"module-removal:{name}")
             root = self.track.append(actor, "module.removed", f"module:{name}",
                                      data={"module": name, **self._of_kind(kind), "reason": reason, "asked_by": req.get("by"), **(alone or {})},
@@ -5908,6 +5913,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not skip(bool(self.approval_refusal(actor, {"author": req.get("by")}))):
                 out.append({"what": f"Removing the {mid.replace('-', ' ')} module", "by": req.get("by"),
                             "at": req.get("at") or "", "href": f"/modules/{mid}"})
+        for row in self.db.settings.find({"_id": {"$regex": "^connector_settings_request:"}}):   # named, never the values
+            req, cid = row["value"] or {}, row["_id"].removeprefix("connector_settings_request:")
+            if not skip(bool(self.approval_refusal(actor, {"author": req.get("by")}))):
+                out.append({"what": f"New settings of the {cid.replace('-', ' ')} connector", "by": req.get("by"),
+                            "at": req.get("at") or "", "href": f"/modules/{cid}"})
         return sorted(out, key=lambda x: x["at"])
 
     def _review_passed_by(self, mid: str, review: dict) -> bool:

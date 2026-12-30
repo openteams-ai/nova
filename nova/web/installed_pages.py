@@ -205,6 +205,10 @@ class InstalledPages:
             mine = asked["by"] == me["id"]
             said.append(f'{"You" if mine else self.who(asked["by"])} asked to remove it: a second policy owner approves that.')
             yours = yours or not mine or hub.may_approve_alone(me, "you asked for it")
+        if owner and (asked := hub.connector_values_asked(mid)):
+            mine = asked["by"] == me["id"]
+            said.append(f'{"You" if mine else self.who(asked["by"])} asked to change its settings: a second policy owner approves that.')
+            yours = yours or not mine or hub.may_approve_alone(me, "you asked for it")
         return " ".join(said), bool(yours)
 
     def modules_section(self, me: dict) -> str:
