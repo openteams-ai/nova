@@ -20,10 +20,12 @@ e = html.escape
 SOME = "some you may not open"   # said of the uses in workflows the reader may not open, with no number
 
 
-def said_by(fn) -> str:
-    """What the code of an action says it does: the first paragraph of its docstring, as one line, or nothing."""
+def said_by(fn, key: str = "") -> str:
+    """What the code of an action says it does: the first paragraph of its docstring, as one line, or nothing. The action's own name in
+    front of it (``key: ...``) is not said twice."""
     doc = inspect.getdoc(inspect.unwrap(fn)) or ""
-    return " ".join(doc.split("\n\n")[0].split()).replace("``", "")
+    words = " ".join(doc.split("\n\n")[0].split()).replace("``", "").removeprefix(f"{key}: ")
+    return words[:1].upper() + words[1:] if words and not words.startswith(key or " ") else words
 
 
 class ModuleActionPages:
@@ -83,10 +85,10 @@ class ModuleActionPages:
             found, shut = uses.get(key, ([], False))
             used = (schema.counted(len(found), "step") + (f", and {SOME}" if shut else "") if found
                     else SOME.capitalize() if shut else "No step")
-            does = re.split(r"(?<=\.)\s", said_by(actions[key]))[0]
-            rows += (f'<tr><td><a href="/actions/{e(key)}"><code>{e(key)}</code></a></td>'
+            does = re.split(r"(?<=\.)\s", said_by(actions[key], key))[0]
+            rows += (f'<tr><td><a href="/actions/{e(key)}"><code style="white-space:nowrap">{e(key)}</code></a></td>'
                      f'<td>{e(does) if does else "<span class=muted>Its code says nothing of it</span>"}</td>'
-                     f'<td>{self._action_from(me, key)}</td><td>{e(used)}</td></tr>')
+                     f'<td>{self._action_from(me, key)}</td><td style="white-space:{"nowrap" if len(used) < 12 else "normal"}">{e(used)}</td></tr>')
         return ('<section class="section" id="from-modules" aria-labelledby="from-modules-h"><h2 id="from-modules-h">From modules</h2>'
                 '<p class="muted">Code that came in a package. It is read here, and not changed.</p><div class="tablewrap"><table><thead><tr>'
                 '<th scope="col">Action</th><th scope="col">What it does</th><th scope="col">From</th><th scope="col">Used by</th></tr></thead>'
@@ -118,7 +120,7 @@ class ModuleActionPages:
             "" if lines else '<p class="muted">No step uses it.</p>')
         code = packmod.code_of(fn)
         shown = f'<pre class="code">{e(code.rstrip())}</pre>' if code else '<p class="muted">Nova cannot show this one\'s code.</p>'
-        does = said_by(fn)
+        does = said_by(fn, key)
         body = (f'<p>{e(does) if does else "<span class=muted>Its code says nothing of what it does.</span>"}</p>'
                 f'<p class="muted">From: {self._action_from(me, key)}. In a step: <code>{e(key)}</code>. It is read here, and not changed.</p>'
                 f'<div class="section"><h2>What it is given</h2>{given}</div>'
