@@ -257,7 +257,7 @@ def test_a_modules_type_is_given_its_own_and_the_modules_next_version_waits_to_b
     lists, now = hub.scheme_lists(sid), _who_may(hub, ("Document",))
     root = tmp_path / "modules"          # the module's next version says something else of the type
     shutil.copytree(packmod.MODULES_DIR / "dms", root / "dms")
-    for at, change in ((root / "dms/types/Document.json", lambda d: d.update(plural="Controlled documents")),
+    for at, change in ((root / "dms/types/Document.json", lambda d: d.update(plural="Kept documents")),
                        (root / "dms/module.json", lambda d: d["module"].update(version=str(int(d["module"]["version"]) + 1)))):
         doc = remarks.raw(at.read_text())
         change(doc)

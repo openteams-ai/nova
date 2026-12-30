@@ -46,14 +46,6 @@ def test_every_shipped_definition_in_markdown_is_written_in_the_one_layout(path)
 AS_JSON = {
     "dms-document-values": "ef4c39eb5d3f3253",
     "dms-template-values": "3d82f2dfd2b6b843",
-    "sbir-dossier": "0e303d7093d94c57",
-    "sbir-fill": "e5e4e5ddc8d6d1dd",
-    "sbir-improve": "35897ba77ed2fe25",
-    "sbir-research": "c11a723be6987d4d",
-    "sbir-review": "19d296baec1f0b43",
-    "sbir-reviewer": "2eb7dc749f35a0de",
-    "sbir-solicitation": "af2330e1929c7e26",
-    "sbir-template": "63a11bade06fb4f1",
 }
 
 
