@@ -367,3 +367,69 @@ def test_with_it_off_one_policy_owner_approves_outside_reach(yard, kind):  # noq
     assert yard._second_person(M(yard, "amara"), "amara", row=row) == {}
     with pytest.raises(Denied, match="never an agent"):
         yard._second_person(M(yard, AGENT), "amara", row=row)
+
+
+# ------------------------------------------------------------------------------------------ access and settings
+def law(hub, who: str, said: str = "PIPA") -> int:
+    return hub.propose_setting(M(hub, who), "privacy_law", {"value": said})["version"]
+
+
+def settle(hub, who: str, version: int, alone: str = "") -> None:
+    hub.approve_policy(M(hub, who), "setting", "privacy_law", version, alone=alone)
+
+
+def test_who_approves_a_setting_as_before(yard):  # noqa: F811
+    v = law(yard, "amara")
+    refused(lambda x, alone: settle(yard, x, v, alone), ("amara", "whoever proposed", ""), ("amara", "only the organization's owner", "in a hurry"),
+            ("liam", "may not", ""), (AGENT, "never an agent", ""))
+    settle(yard, "rana", v)
+    v = law(yard, "rana", "PIPEDA")
+    with pytest.raises(Denied, match="whoever proposed"):
+        settle(yard, "rana", v)
+    settle(yard, "rana", v, "nobody else is in today")
+
+
+KINDS_OF_ACCESS = ["access", "own_access", "space_permissions", "group", "sign_in", "setting", "overlay"]
+
+
+def waiting_row(hub, kind: str) -> dict:
+    hub._policy_propose(M(hub, "amara"), kind, "one", {}, "", "A change", "A change", "/settings")
+    return hub.policy_pending(kind, "one")
+
+
+@pytest.mark.parametrize("kind", KINDS_OF_ACCESS)
+def test_who_approves_each_kind_of_access_and_settings_as_before(yard, kind):  # noqa: F811
+    row = waiting_row(yard, kind)   # (nothing of it to apply: who is refused is what is asked here)
+    go = lambda who, alone: yard._second_person(M(yard, who), "amara", alone=alone, row=row)   # noqa: E731
+    refused(go, ("amara", "whoever proposed", ""), ("amara", "only the organization's owner", "in a hurry"), ("liam", "may not", ""),
+            (AGENT, "never an agent", ""))
+    assert go("rana", "") == {}
+
+
+@pytest.mark.parametrize("kind", KINDS_OF_ACCESS)
+def test_with_it_off_one_policy_owner_approves_access_and_settings(yard, kind):  # noqa: F811
+    say(yard, "rules", gates=[])
+    row = waiting_row(yard, kind)
+    assert yard._second_person(M(yard, "amara"), "amara", row=row) == {}
+    with pytest.raises(Denied, match="never an agent"):
+        yard._second_person(M(yard, AGENT), "amara", row=row)
+
+
+def test_a_setting_with_the_gate_off_and_what_waits(yard):  # noqa: F811
+    waits = law(yard, "amara")
+    say(yard, "rules", gates=[])
+    with pytest.raises(Denied, match="whoever proposed"):   # what waited keeps the rule it began with
+        settle(yard, "amara", waits)
+    newer = law(yard, "amara", "PIPEDA")   # in the place of that one: nothing of its rule is lost
+    with pytest.raises(Denied, match="whoever proposed"):
+        settle(yard, "amara", newer)
+    settle(yard, "rana", newer)
+    mine = law(yard, "amara", "the law")
+    settle(yard, "amara", mine)
+    ev = next(x for x in yard.track.list(subject="policy:setting:privacy_law", limit=3) if x["action"] == "policy.approved")
+    assert ev["actor"] == ev["data"]["asked_by"] == "amara" and ev["signature"]
+    mine = law(yard, "amara", "once more")
+    yard.db.policy_changes.update({"kind": "setting", "key": "privacy_law", "version": mine}, {"$unset": {"rule": ""}})
+    with pytest.raises(Denied, match="whoever proposed"):   # one from before the upgrade asks for both
+        settle(yard, "amara", mine)
+    assert yard.verify()["ok"]

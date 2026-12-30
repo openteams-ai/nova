@@ -15,6 +15,8 @@ Mixed into nothing: called from ``Hub._upgrade_pack_in`` (:func:`propose_changes
 """
 from __future__ import annotations
 
+from .setup_flow import RULES
+
 FINDERS: dict = {}
 TAKERS: dict = {}
 
@@ -36,7 +38,7 @@ def propose_changes(hub, actor: dict, before: dict, after: dict) -> list[dict]:
                 actor, "overlay", f"{what}:{diff['id']}", payload, "An upgrade of the overlay changes it",
                 f"The overlay upgrade: {diff['title']}",
                 f"The overlay's upgrade changes something this organization changed under Settings. Its own version stands "
-                f"until a second policy owner approves taking the overlay's, on Settings under Where data goes.",
+                f"until {hub.approver_of(RULES)} approves taking the overlay's, on Settings under Where data goes.",
                 "/settings/data-location"))
     return out
 

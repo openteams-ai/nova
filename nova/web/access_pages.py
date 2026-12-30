@@ -17,6 +17,7 @@ from .. import acting, permission_lines
 from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, LISTS, POWER_LABELS, POWER_WORDS, POWERS
 from ..groups import GROUP_TYPE
 from ..hub import KEY_TEXT, Denied, Invalid, NotFound
+from ..setup_flow import RULES, another
 from ..visibility import withheld
 
 e = html.escape
@@ -269,11 +270,11 @@ class AccessPages:
         if owner:
             body = (f'<form method="post" action="/define/types/{e(did)}/access" class="card stack access-form">'
                     f'{"".join(blocks)}{NOTE}<div class="filters"><button class="primary">Propose this change</button></div>'
-                    f'<p class="muted">A change is proposed by one policy owner and put in force when another approves it.</p>'
+                    f'<p class="muted">A change is proposed by one policy owner and put in force when {another(self.hub.ask_rule(RULES)[0])} approves it.</p>'
                     f'</form>')
         else:
             body = (f'<div class="card stack">{"".join(blocks)}</div>'
-                    f'<p class="muted">A policy owner proposes changes here; another approves them. You may read what is in force.</p>')
+                    f'<p class="muted">A policy owner proposes changes here; {another(self.hub.ask_rule(RULES)[0])} approves them. You may read what is in force.</p>')
         page = (self._flash(error, done, req) + self.access_tabs(req, f"/define/types/{did}", "access", "Definition") + "".join(intro)
                 + (self._own_access_card(did) if sharing and owner else "")
                 + self._waiting(req, "own_access", did) + self._waiting(req, "access", f"scheme:{sid}") + body
@@ -291,7 +292,7 @@ class AccessPages:
             hub.propose_access(req["me"], ("scheme", rt.data_class), lists, str(f.get("note", "")))
         except (Invalid, Denied) as exc:
             self._render(req, self.page_type_access, did=did, error=str(exc), kept=lists)
-        return self.page_type_access(req, did, done="Proposed. A second policy owner approves it.")
+        return self.page_type_access(req, did, done=f"Proposed. {self.hub.approver_of(RULES, True)} approves it.")
 
     def _own_access_card(self, did: str) -> str:
         """For a type that shares its lists: the way to a copy of its own, or why it can't have one."""
@@ -352,11 +353,11 @@ class AccessPages:
         if owner:
             body = (f'<form method="post" action="/workflows/{e(wid)}/access" class="card stack access-form">'
                     f'{"".join(blocks)}{NOTE}<div class="filters"><button class="primary">Propose this change</button></div>'
-                    f'<p class="muted">A change is proposed by one policy owner and put in force when another approves it.</p>'
+                    f'<p class="muted">A change is proposed by one policy owner and put in force when {another(self.hub.ask_rule(RULES)[0])} approves it.</p>'
                     f'</form>')
         else:
             body = (f'<div class="card stack">{"".join(blocks)}</div>'
-                    f'<p class="muted">A policy owner proposes changes here; another approves them. You may read what is in force.</p>')
+                    f'<p class="muted">A policy owner proposes changes here; {another(self.hub.ask_rule(RULES)[0])} approves them. You may read what is in force.</p>')
         page = (self._flash(error, done, req) + self.access_tabs(req, f"/workflows/{wid}", "access", "Workflow")
                 + f"<p>Who may start <b>{e(wf.title)}</b> and take each of its exits. The lists are groups of people.</p>"
                 + self._waiting(req, "access", f"workflow:{wid}") + body + self._last_change(f"workflow:{wid}"))
@@ -376,7 +377,7 @@ class AccessPages:
             hub.propose_access(req["me"], ("workflow", wid), asked, str(f.get("note", "")))
         except (Invalid, Denied) as exc:
             self._render(req, self.page_workflow_access, wid=wid, error=str(exc), kept=kept)
-        return self.page_workflow_access(req, wid, done="Proposed. A second policy owner approves it.")
+        return self.page_workflow_access(req, wid, done=f"Proposed. {self.hub.approver_of(RULES, True)} approves it.")
 
     # ------------------------------------------------------------------------------------------ the access page
     def _may_review_access(self, me) -> bool:

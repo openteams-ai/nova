@@ -23,7 +23,7 @@ Two things hold at every level:
   The organization's owner may approve alone, with a reason, where no second person could: the approval is signed and
   marked "approved alone by the owner" on the track and on the approvals list. Whoever holds the organization's key may
   too (`docs/tapas.md`). For a definition, both are said by [Setup's workflow](spaces.md#who-approves), which may say otherwise;
-  What is asked for about people is said by [a workflow of its own](spaces.md#what-is-asked-for).
+  What is asked for about people, agents, outside connections and access or settings is said by [workflows of their own](spaces.md#what-is-asked-for).
   Setup lists each such rule under **Who approves**.
   That is true in the browser, on the command line and for files on disk. An organization with two policy owners can try both sides. A proposed type, skill, workflow or block sends a notice to the
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the

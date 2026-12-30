@@ -25,10 +25,10 @@ from urllib.parse import urlsplit
 from . import permission_lines
 from .credentials import CODE
 from .db import utcnow
-from .setup_flow import AGENTS, OUTSIDE, PEOPLE
+from .setup_flow import AGENTS, OUTSIDE, PEOPLE, RULES
 from .store import DESC
 
-# which workflow of what is asked for says who approves a change of each kind (``nova/setup_flow.py``); a kind not named asks for both
+# which workflow of what is asked for says who approves a change of each kind (``nova/setup_flow.py``); any kind not named is ``RULES``'s
 ASK_OF = {CODE: PEOPLE, "frames": AGENTS, "internet": OUTSIDE, "hosted": OUTSIDE}
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
@@ -96,8 +96,7 @@ class PolicyMixin:
             row = {"_id": f"{kind}|{key}@{version}", "kind": kind, "key": key, "version": version, "status": "proposed",
                    "payload": payload, "author": actor["id"], "note": str(note or "")[:300], "created_at": utcnow(),
                    "approved_by": None, "approved_at": None}
-            if fid := ASK_OF.get(kind):   # it keeps the rule it was asked under
-                row["rule"] = self.kept_rule(fid, waited)
+            row["rule"] = self.kept_rule(ASK_OF.get(kind, RULES), waited)   # it keeps the rule it was asked under
             self.db.policy_changes.insert(row)
             seq = self.track.append(actor, "policy.proposed", f"policy:{kind}:{key}",
                                     data={"kind": kind, "key": key, "version": version, "note": row["note"],
@@ -118,7 +117,7 @@ class PolicyMixin:
 
     def policy_ask_refusal(self, actor: dict, kind: str) -> str | None:
         """``ask_refusal`` for a change of the kind."""
-        return self.ask_refusal(actor, ASK_OF[kind]) if kind in ASK_OF else None
+        return self.ask_refusal(actor, ASK_OF.get(kind, RULES))
 
     def approve_policy(self, actor: dict, kind: str, key: str, version: int, meaning: str = "", alone: str = "",
                        frames_read=()) -> dict:
@@ -412,8 +411,8 @@ class PolicyMixin:
             payload = {"value": values["value"]}
         label = self.setting_label(key)
         return self._policy_propose(actor, "setting", key, payload, note, f"A change to {label} waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed a change to {label}. A second policy "
-                                    f"owner approves it, on its page under Settings.", self.setting_href(key))
+                                    f"{actor.get('name') or actor['id']} proposed a change to {label}. {self.approver_of(RULES, True)} "
+                                    f"approves it, on its page under Settings.", self.setting_href(key))
 
     def policy_href(self, row: dict) -> str:
         """Where the change is read and approved."""
@@ -558,7 +557,7 @@ class PolicyMixin:
         words = self.policy_words({"kind": "hosted", "key": lid, "payload": payload})
         return self._policy_propose(actor, "hosted", lid, payload, note,
                                     f"A change to what {who} sends off the premises waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. A second policy owner "
+                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. {self.approver_of(OUTSIDE, True)} "
                                     f"approves it, on Settings under Where data goes.", "/settings/data-location")
 
     def _unlist_hosted(self, actor: dict, row: dict, agent: str, spec: str, *, stop: bool) -> None:
@@ -739,7 +738,7 @@ class PolicyMixin:
         return self._policy_propose(actor, "internet", "allow_domains", {"add": add, "drop": drop}, note,
                                     "A change to what agents may read on the internet waits for your approval",
                                     f"{actor.get('name') or actor['id']} proposed a change to the addresses agents with "
-                                    f"internet access may read. A second policy owner approves it, on Settings under Where "
+                                    f"internet access may read. {self.approver_of(OUTSIDE, True)} approves it, on Settings under Where "
                                     f"data goes.", "/settings/data-location")
 
     def _apply_internet(self, actor: dict, row: dict) -> None:
@@ -831,7 +830,7 @@ class PolicyMixin:
         payload = {k: x[k] for k in ("name", "title", "about", "by", "spec")} | ({"drop": True} if drop else {})
         words = self.policy_words({"kind": "internet", "key": name, "payload": payload})
         return self._policy_propose(actor, "internet", name, payload, note, "A change to what agents may reach waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. A second policy owner approves it, on "
+                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. {self.approver_of(OUTSIDE, True)} approves it, on "
                                     f"Settings under Where data goes.", "/settings/data-location")
 
     def _apply_internet_asked(self, actor: dict, row: dict) -> None:
@@ -991,7 +990,7 @@ class PolicyMixin:
         words = self.policy_words({"kind": "internet", "key": f"agent:{agent}", "payload": payload})
         return self._policy_propose(actor, "internet", f"agent:{agent}", payload, note,
                                     f"A change to what {target['name']} may read on the internet waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. A second policy owner "
+                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. {self.approver_of(OUTSIDE, True)} "
                                     f"approves it, on Settings under Where data goes.", "/settings/data-location")
 
     def _apply_internet_agent(self, actor: dict, row: dict) -> None:

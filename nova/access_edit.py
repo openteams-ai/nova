@@ -18,6 +18,7 @@ import re
 from . import permission_lines, remarks, schema
 from .authz import LIST_RELATIONS
 from .db import utcnow
+from .setup_flow import RULES
 from .view_records import is_view_type
 
 EVERYONE = "everyone"
@@ -414,7 +415,7 @@ class AccessEditMixin:
         if not changed:
             raise Invalid("those are the lists as they are: there is nothing to propose")
         return self._policy_propose(actor, "access", key, payload, note, f"A change to {what} waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed a change to {what}. A second policy owner "
+                                    f"{actor.get('name') or actor['id']} proposed a change to {what}. {self.approver_of(RULES, True)} "
                                     f"approves it, on its Access tab.", self.access_href(key))
 
     def _limit_list_refusal(self, sid: str, lists: dict) -> str | None:
@@ -636,8 +637,8 @@ class AccessEditMixin:
         self._own_access_tried(did, p, actor["id"])
         return self._policy_propose(actor, "own_access", did, p, note,
                                     f"{rt.label} records having their own access waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed that {rt.label} records have their own access. A "
-                                    f"second policy owner approves it, on the type's Access tab.", f"/define/types/{did}/access")
+                                    f"{actor.get('name') or actor['id']} proposed that {rt.label} records have their own access. "
+                                    f"{self.approver_of(RULES, True)} approves it, on the type's Access tab.", f"/define/types/{did}/access")
 
     def _own_scheme_made(self, did: str, p: dict, author: str) -> str:
         """Makes the scheme, with the shared one's lists as they stand, and returns the type's text naming it."""

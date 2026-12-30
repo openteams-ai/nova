@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from . import approved, permission_lines, schema, specifications
 from .reach import Reach
+from .setup_flow import RULES
 
 KIND = "space_permissions"
 ORGANIZATION = "organization"
@@ -49,8 +50,8 @@ class SpaceChoiceMixin:
         if to == was:
             raise Invalid("that is the one followed now: there is nothing to propose")
         return self._policy_propose(actor, KIND, ref, {"to": to, "was": was}, note, f"A change to who may do what {what[0]} waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed that {what[1]} another permission specification. A second "
-                                    f"policy owner approves it, on that specification's page.", f"/records/{to}")
+                                    f"{actor.get('name') or actor['id']} proposed that {what[1]} another permission specification. "
+                                    f"{self.approver_of(RULES, True)} approves it, on that specification's page.", f"/records/{to}")
 
     def _may_follow(self, ref: str, to: str) -> None:
         from .hub import Invalid

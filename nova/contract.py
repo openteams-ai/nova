@@ -376,7 +376,7 @@ CORE_CONTRACT = "1.284"  # 1.1: a decimal field (exact text) and a table field (
 #        say ``reaches`` (hosts, or ``{"setting": name}``; one with code says some) and ``settings`` (parameters; a secret names ``env``). A panel of an
 #        installed connector may show ``frame`` and ``image`` at those addresses, and the page's content security policy lets in those and no others.
 # 1.283: who approves what is asked for is said by workflows in Setup beside Setup's own (#772, ``nova/setup_flow.py``, ``ASKS``): kind ``setup``,
-#        ids ``people``, ``agents``, ``outside``. Each has the states ``asked`` and ``in-force`` and one move, whose ``groups`` and two gates an organization changes.
+#        ids ``people``, ``agents``, ``outside``, ``rules``. Each has the states ``asked`` and ``in-force`` and one move, whose ``groups`` and two gates an organization changes.
 #        A request keeps what was said when it was made (``Hub.kept_rule``).
 NAMESPACE = "ca.nova.core"
 

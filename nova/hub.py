@@ -95,7 +95,7 @@ from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
-from .setup_flow import AGENTS, OUTSIDE, PEOPLE, SetupFlowMixin
+from .setup_flow import AGENTS, OUTSIDE, PEOPLE, RULES, SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
@@ -4723,7 +4723,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         now, clean = self.organization, {}
         for k, v in changes.items():
             if k in (*self.ORGANIZATION_PROPOSED, *self.declared_groups()):
-                raise Invalid(f"{self.setting_label(k)} is proposed, and a second policy owner approves it: use its own "
+                raise Invalid(f"{self.setting_label(k)} is proposed, and {self.approver_of(RULES)} approves it: use its own "
                               f"page under Settings")
             if k not in self.organization_editable():
                 raise Invalid(f"{k!r} is not an organization setting that can be changed here")

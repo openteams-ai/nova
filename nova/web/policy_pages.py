@@ -14,7 +14,7 @@ from .. import frames as framesmod
 from .. import web_access
 from ..hub import Invalid, NotFound
 from ..schema import sentence
-from ..setup_flow import AGENTS, OUTSIDE, second
+from ..setup_flow import AGENTS, OUTSIDE, RULES, another, second
 from .model_picks import check_hosted, hosted_choices, hosted_field
 
 e = html.escape
@@ -43,10 +43,11 @@ class PolicyPages:
 
     # what an approval, a decline or a withdrawal says on the page it goes back to (``?done=`` on the address)
     DONE_WORDS = {"approved": "Approved and signed. It is in force now.", "declined": "Declined. Nothing changed.",
-                  "withdrawn": "Withdrawn. Nothing changed.", "proposed": "Proposed. A second policy owner approves it."}
+                  "withdrawn": "Withdrawn. Nothing changed."}
 
     def _flash(self, error: str = "", done: str = "", req=None) -> str:
-        done = done or (self.DONE_WORDS.get(req["query"].get("done", "")) if req else "") or ""
+        asked = req["query"].get("done", "") if req else ""
+        done = done or (f"Proposed. {self.hub.approver_of(RULES, True)} approves it." if asked == "proposed" else self.DONE_WORDS.get(asked)) or ""
         return ((f'<div class="error" role="alert" tabindex="-1">{e(error)}</div>' if error else "")
                 + (f'<div class="ok" role="status">{e(done)}</div>' if done else ""))
 
@@ -98,7 +99,7 @@ class PolicyPages:
         return "".join(out)
 
     def _view_only(self, me) -> str:
-        return ("" if self._owner(me) else '<p class="muted">A policy owner proposes changes here; another approves them. '
+        return ("" if self._owner(me) else f'<p class="muted">A policy owner proposes changes here; {another(self.hub.ask_rule(RULES)[0])} approves them. '
                                             'You may read what is in force.</p>')
 
     def post_policy_verb(self, req, verb):
@@ -193,7 +194,7 @@ class PolicyPages:
             hub.propose_setting(req["me"], key, given, str(f.get("note", "")))
         except Invalid as exc:
             self._render(req, self.page_declared, key=key, error=str(exc), kept=given)
-        return self.page_declared(req, key, done="Proposed. A second policy owner approves it.")
+        return self.page_declared(req, key, done=f"Proposed. {self.hub.approver_of(RULES, True)} approves it.")
 
     # ------------------------------------------------------------------------------------------ groups from signing in
     def _sign_in_rows(self, rows: list[tuple[str, list[str]]]) -> str:
@@ -260,7 +261,7 @@ class PolicyPages:
             hub.propose_sign_in_groups(req["me"], wanted, str(f.get("note", "")))
         except Invalid as exc:
             self._render(req, self.page_sign_in_groups, error=str(exc), kept=rows)
-        return self.page_sign_in_groups(req, done="Proposed. A second policy owner approves it.")
+        return self.page_sign_in_groups(req, done=f"Proposed. {self.hub.approver_of(RULES, True)} approves it.")
 
     # ------------------------------------------------------------------------------------------ where the data goes
     def _server_words(self) -> str:

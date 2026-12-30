@@ -212,9 +212,10 @@ class GroupsMixin:
             raise Invalid(f"there is a group called {name} already")
         payload = {"name": name, "description": description, "people_only": bool(people_only),
                    "people": [m["id"] for m in self._group_people(people, actor["id"])]}
+        from .setup_flow import RULES   # (it imports this module)
         return self._policy_propose(actor, "group", self._new_group_id(name), payload, note,
                                     f"A new group waits for your approval: {name}",
-                                    f"{actor.get('name') or actor['id']} proposed a new group, {name}. A second policy owner "
+                                    f"{actor.get('name') or actor['id']} proposed a new group, {name}. {self.approver_of(RULES, True)} "
                                     f"approves it, on Who may do what, in Setup.", self.GROUPS_HREF)
 
     def _group_words(self, row: dict) -> dict:

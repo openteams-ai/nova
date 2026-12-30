@@ -39,11 +39,13 @@ KIND = "setup"
 FLOW = "setup"                     # the id of the one there is
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 ASKED = "asked"                    # where what is asked for waits, in the workflows of ``ASKS``
-PEOPLE, AGENTS, OUTSIDE = "people", "agents", "outside"
+PEOPLE, AGENTS, OUTSIDE, RULES = "people", "agents", "outside", "rules"
 # the workflows of what is asked for, each by its id: what it is called, and what it is about
 ASKS = {PEOPLE: ("People and groups", "giving somebody a group that approves or manages, switching somebody off, and a way in for a member"),
         AGENTS: ("Agents and services", "what an agent may do and the Frames agents are given"),
-        OUTSIDE: ("Outside connections", "outside services, internet access and hosted models")}
+        OUTSIDE: ("Outside connections", "outside services, internet access and hosted models"),
+        RULES: ("Access and settings", "access lists, permission specifications of a space, groups and what they may do, groups by signing "
+                                       "in, settings and the overlay's own changes")}
 ALWAYS = {DRAFT: "a change is written in it", IN_FORCE: "what is in it is what the organization runs by", RETIRED: "what is no longer used is in it"}
 KEYS, STATE_KEYS = {"id", "state", "move", "approvals"}, {"id", "label"}
 MOVE_KEYS = {"from", "to", "label", "groups", "comment", "sign", "gates"}
@@ -577,6 +579,11 @@ class SetupFlowMixin:
     def ask_rule(self, fid: str) -> list[bool]:
         """``[a second person is asked, the owner may approve alone]`` of what is asked for now."""
         return list(rule(self.ask_flow(fid).moves[0]))
+
+    def approver_of(self, fid: str, start: bool = False) -> str:
+        """Who approves what is asked for now, in words; ``start``: to begin a sentence with."""
+        said = second(self.ask_rule(fid)[0])
+        return schema.sentence(said) if start else said
 
     def kept_rule(self, fid: str, waiting: dict | None) -> list[bool]:
         """What a request made now keeps: the rule in force, and never less than the request it takes the place of kept."""

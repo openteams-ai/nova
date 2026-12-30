@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from . import notices
 from .groups import SPONSORS
+from .setup_flow import RULES
 
 KEY = "sign_in_groups"
 NAME_MAX, ROWS_MAX = 150, 200
@@ -106,8 +107,8 @@ class SignInGroupsMixin:
             raise Invalid("that is the list as it is: there is nothing to propose")
         return self._policy_propose(actor, "sign_in", KEY, {"map": wanted, "was": now}, note,
                                     "The groups people get by signing in wait for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed which groups people get by signing in. A "
-                                    f"second policy owner approves it, on its page under Settings.", "/settings/sign-in-groups")
+                                    f"{actor.get('name') or actor['id']} proposed which groups people get by signing in. "
+                                    f"{self.approver_of(RULES, True)} approves it, on its page under Settings.", "/settings/sign-in-groups")
 
     def _sign_in_words(self, row: dict) -> dict:
         """What approving the list does, against what is in force now."""

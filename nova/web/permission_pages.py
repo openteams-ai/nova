@@ -9,6 +9,7 @@ import urllib.parse
 
 from .. import approved, permission_lines, schema, space_choice, specifications
 from ..reach import Reach
+from ..setup_flow import RULES, another
 from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP
 from ..hub import Denied, Invalid, NotFound
 from ..groups import GROUP_TYPE
@@ -67,7 +68,7 @@ class PermissionPages:
         opts = "".join(f'<option value="{n}">Version {n}, {e(self._at(x["at"]))}</option>' for n, x in permission_lines.earlier(self.hub, ref, lines).items())
         if not opts:
             return ""
-        how = "Each list that differs is proposed, and another policy owner approves it." if ref == permission_lines.STANDARD else "It is put into this draft."
+        how = f"Each list that differs is proposed, and {another(self.hub.ask_rule(RULES)[0])} approves it." if ref == permission_lines.STANDARD else "It is put into this draft."
         return (f'<details class="earlier"><summary>Put an earlier version back</summary><form method="post" action="{HOME}/{e(urllib.parse.quote(ref.partition("/")[2]))}/earlier" '
                 f'class="stack"><label>Which one<select name="version">{opts}</select></label><p class="muted">{how}</p>'
                 f'<div class="filters"><button class="secondary">Put it back</button></div></form></details>')
@@ -301,7 +302,7 @@ class PermissionPages:
                 f'<label>Name<input name="name" required maxlength="100" value="{e(str(kept.get("name", "")))}"></label>'
                 f'<label>What it is for<textarea name="about" maxlength="1000" rows="3">{e(str(kept.get("about", "")))}</textarea></label>'
                 f'<label>Start with a copy of{which}</label>'
-                f'<p class="muted">It is a draft. It counts once another policy owner has approved it'
+                f'<p class="muted">It is a draft. It counts once {another(self.hub.ask_rule(RULES)[0])} has approved it'
                 f'{f", or you alone, {e(hub.alone_as(req["me"]))}, with a reason" if hub.may_approve_alone(req["me"], "you wrote it") else ""}, and for the spaces that follow it.</p>'
                 f'<div class="filters"><button class="primary">Create</button>'
                 f'<a class="btn secondary" href="/records/{permission_lines.TYPE}" data-modal-close>Cancel</a></div></form></div>')
