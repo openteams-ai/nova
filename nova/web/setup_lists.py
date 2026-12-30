@@ -74,7 +74,7 @@ class SetupLists:
                      + f'<td>{schema.counted(x.waits, "change") + " for approval" if x.waits else ""}</td></tr>')
         heads = "".join(f'<th scope="col">{e(words)}</th>' for words in (noun.capitalize(), *(w for w, _ in beside.columns), "Waiting"))
         table = (f'<div class="tablewrap"><table><thead><tr>{heads}</tr></thead><tbody>{rows}</tbody></table></div>' if rows else
-                 f'<p class="muted">No {e(title.lower())} yet.</p>')
+                 f'<p class="muted">No {e(title.lower())} yet. Use New {e(noun)} to add the first.</p>')
         return self.layout(req, title, beside.above + table + beside.below, crumbs=[("/settings", "Settings"), (None, title)],
                            actions=f'{beside.actions}<a class="btn primary" href="{at}/new">New {e(noun)}</a>')
 

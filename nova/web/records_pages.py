@@ -2247,16 +2247,17 @@ class RecordPages:
         # Nova writes the records of these: one is made in its definition's editor, or on the Team's form
         novas = rtype in hub.fixed_types() or in_setup and rtype in hub.types_of_who_works_here()
         may_create = not novas and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
+        made_here = self.setup_new(me, rtype, "btn primary") if novas else ""
+        if rtype == hub.view_type() and not place:   # begun in its editor; who makes none for the organization is asked for a space
+            may_create = False
+            made_here = '<a class="btn primary" href="/define/views/new">New view</a>' if hub.view_change_refusal(me, None, "create") is None or hub.spaces_to_edit(me) else ""
         said_q = req["query"].get("q", "").strip()  # what was searched for: an empty result then says nothing matches it
         table = self.list_table(me, rt, recs, more=beside.columns if beside else ()) if recs else (
             f"<p class='muted'>No {e(self._lower(rt.plural))} "
             + (f"match '{e(said_q)}'. Check the spelling, or search by another word." if said_q else
                "match. Clear a filter to see more." if lst.chips else
-               "yet. Use Create to add the first." if may_create else "yet.") + "</p>")
-        made_here = self.setup_new(me, rtype, "btn primary") if novas else ""
-        if rtype == hub.view_type() and not place:   # begun in its editor; who makes none for the organization is asked for a space
-            may_create = False
-            made_here = '<a class="btn primary" href="/define/views/new">New view</a>' if hub.view_change_refusal(me, None, "create") is None or hub.spaces_to_edit(me) else ""
+               "yet. Use Create to add the first." if may_create else
+               f"yet. Use {re.sub('<[^>]+>', '', made_here)} to add the first." if made_here else "yet.") + "</p>")
         if req["query"].get("parent"):  # the old way to add under a record: its create form now has its own page
             raise self._redirect(f"/records/{rtype}/new?parent={urllib.parse.quote(req['query']['parent'])}")
         there = f"?{schema.OWNER_FIELD}={urllib.parse.quote(place['resourceType'] + '/' + place['id'])}" if place and self._owned_in(rt, place) else ""
