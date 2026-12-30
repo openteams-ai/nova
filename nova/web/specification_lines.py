@@ -1,0 +1,220 @@
+"""What a specification says, drawn as what it means, on its page and in its form (#774): of a record specification the types it offers, of
+a workflow specification a line for each type with the workflow it follows. The rules are ``nova/specifications.py`` and what it comes to is
+``nova/specification_effects.py``; this only shows it, and takes a form back.
+
+* **The form sends what a table's grid sends** (``RecordPages._table_grid``: ``workflows.0.type``, ``workflows.0.workflow``), so what is
+  saved is the same record. A table with a line for each type says so (:data:`LINES` in place of ``rows``), for then a line left to the usual is
+  no row (:meth:`lines_sent`). The rows the record has keep their places, and what is new comes after them.
+* **What the reader may not open is not named**: a workflow in force that they may not open is not offered, and one that a row gives is sent
+  back as :data:`KEPT`, never by its id.
+* **A field it does not know is drawn by the form every record has**, below, and so is a table that somebody gave another column.
+* Without the script everything is a box to tick or a choice. The script (``specification_assets.py``) puts the types in an order, with a search
+  to add one, and says a choice where it was made."""
+from __future__ import annotations
+
+import html
+import re
+
+from .. import schema, specifications
+from .. import specification_effects as effects
+from ..hub import Invalid
+from .assets import ICONS
+from .panel import type_icon
+
+e = html.escape
+LINES, KEPT = "lines", "="   # what a form with a line for each type says of its table; what a cell sends that holds what the reader may not open
+UNLIKE = "Differs from Standard"
+
+
+class SpecificationLines:
+    """Mixed into the web App."""
+
+    def _drawn_as(self, rt, f: dict):
+        """How this draws a field of a specification, as ``(in its form, on its page)``, or None: a table it does not know, or that has a
+        column it does not know."""
+        known = {(specifications.RECORDS, "types"): ({"type"}, self._types_form, self._types_said),
+                 (specifications.WORKFLOWS, "workflows"): ({"type", "workflow"}, self._workflows_form, self._workflows_said)}
+        cols, form, said = known.get((rt.id, f["name"]), (None, None, None))
+        return (form, said) if cols is not None and f["type"] == "table" and {c["name"] for c in f["columns"]} == cols else None
+
+    def drawn_here(self, rt) -> list[dict]:
+        """The fields of a specification that its page says in lines, so that no table repeats them."""
+        return [f for f in rt.fields if rt.id in specifications.KINDS and (self._drawn_as(rt, f) or f["name"] == "offers")]
+
+    def specification_input(self, rt, f: dict, rec: dict | None, me: dict) -> str:
+        """The control of a field of a specification's form, where it has one of its own; "" for any other field."""
+        drawn = self._drawn_as(rt, f) if rt.id in specifications.KINDS else None
+        return drawn[0](me, f, rec or {}) if drawn else ""
+
+    def specification_says(self, me: dict, rt, rec: dict, draft: bool = False) -> str:
+        """What one says, on its page. ``draft``: it is a change of the one in force."""
+        said = "".join(drawn[1](me, f, rec) for f in rt.fields if (drawn := self._drawn_as(rt, f)))
+        return f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}</h2>{said}</section>' if said else ""
+
+    def lines_sent(self, f: dict, form: dict, before) -> dict:
+        """A form as a table's grid would have sent it: without the lines left to the usual, and each cell that says :data:`KEPT` holding what
+        the row of the record says there."""
+        name = f["path"]
+        if form.get(name) != LINES:
+            return form
+        out, rows = {}, {}
+        for k, v in form.items():
+            m = re.fullmatch(re.escape(name) + r"\.(\d{1,4})\.(\w+)", k)
+            if m:
+                rows.setdefault(m.group(1), {})[m.group(2)] = v
+            else:
+                out[k] = v
+        for i, row in rows.items():
+            told = {c: v for c, v in row.items() if v != KEPT}
+            if len(told) < len(row):
+                held = next((r for r in before or [] if all(r.get(c) == v for c, v in told.items())), None)
+                if held is None:
+                    raise Invalid(f"{f['label']}: somebody has changed it since. Open the page again")
+                row = {c: held.get(c) for c in row}
+            if all(row.get(c["name"]) for c in f["columns"] if c.get("required")):
+                out.update({f"{name}.{i}.{c}": v for c, v in row.items()})
+        return out
+
+    # ------------------------------------------------------------------------------------------ what every line has
+    def _shut_definition(self, me: dict, kind: str, did: str) -> bool:
+        """Whether a definition is not for this reader to open, so that no line names it."""
+        ref = self.hub.definition_ref(kind, did)
+        return bool(self.hub.definition_types()) if ref is None else self._record_closed(me, ref)
+
+    def _type_what(self, tid: str, also: str = "") -> str:
+        """A type at the head of its line: its icon, its name, and one line on what it is."""
+        rt = self.hub.record_type(tid)
+        if rt is None:
+            return f'<span class="spec-what"><span><b>{e(tid)}</b><small>No type of record any more</small></span></span>'
+        gone = "" if tid in self.hub.kept_in_spaces() else "Not a type of record a space may hold. "
+        about = f"{gone}{rt.summary or ''}".strip()
+        return (f'<span class="spec-what"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[type_icon(self.hub, tid)]}</svg>'
+                f'<span><b>{e(rt.label)}</b>{f"<small>{e(about)}</small>" if about else ""}{also}</span></span>')
+
+    def _unlike(self, me: dict, kind: str, rec: dict) -> set | None:
+        """What a specification says otherwise than Standard does; None where there is nothing to compare: it is Standard, or the reader may not open that."""
+        standard = f"{kind}/{specifications.STANDARD}"
+        if rec.get("id") == specifications.STANDARD or self._record_closed(me, standard) or specifications.says(self.hub, standard) is None:
+            return None
+        return effects.unlike_standard(self.hub, kind, rec)
+
+    @staticmethod
+    def _unlike_mark(on: bool, may: bool = True) -> str:
+        """The mark of a line that says otherwise than Standard: there and hidden where the script may show it (``may``)."""
+        return f'<span class="spec-mark"{"" if on else " hidden"}>{UNLIKE}</span>' if on or may else ""
+
+    def _named_types(self, types, many: bool = False) -> str:
+        """Types by their names, in a sentence."""
+        names = [schema.mid_sentence(rt.plural if many else rt.label) if (rt := self.hub.record_type(t)) else t for t in types]
+        return f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else "".join(names)
+
+    # ------------------------------------------------------------------------------------------ the types a space offers
+    def _types_form(self, me: dict, f: dict, rec: dict) -> str:
+        """Every type a space may hold, those that are in first, in their order, each with a box: ticked, it is in."""
+        listed = [r["type"] for r in effects.rows(rec, f["name"])]
+        about = lambda t: (rt.summary or "") if (rt := self.hub.record_type(t)) is not None else ""   # noqa: E731
+        rows = "".join(
+            f'<li data-name="{e(specifications.label(self.hub, t))}" data-about="{e(about(t))}"><label class="spec-tick">'
+            f'<input type="checkbox" name="{e(f["path"])}.{i}.type" value="{e(t)}"{" checked" if i < len(listed) else ""}>{self._type_what(t)}</label></li>'
+            for i, t in enumerate([*listed, *(t for t in self.hub.kept_in_spaces() if t not in listed)]))
+        return (f'<fieldset class="spec-types" data-spec-types="{e(f["path"])}" data-wide><legend>{e(f["label"])}</legend>'
+                f'<input type="hidden" name="{e(f["path"])}" value="rows">'
+                '<p class="muted when-every">Every type is offered, also one that a module brings later. Those chosen here come first, in this order.</p>'
+                '<p class="muted when-listed">The space offers these, in this order, and no others.</p>'
+                f'<ol class="spec-ticks">{rows}</ol></fieldset>')
+
+    def _types_said(self, me: dict, f: dict, rec: dict) -> str:
+        every, unlike = rec.get("offers") != specifications.LISTED, self._unlike(me, specifications.RECORDS, rec)
+        types = effects.offered(self.hub, rec)
+        head = ("Every type of record a space may hold, also one that a module brings later. They are offered in this order." if every else
+                "These types of record, in this order, and no others.")
+        out = [t for t in self.hub.kept_in_spaces() if t in (unlike or ()) and t not in types]
+        left = f'<p class="spec-left">{self._unlike_mark(True)} Standard offers {e(self._named_types(out, many=True))} too.</p>' if out else ""
+        return (f'<p>{head}</p>{left}<ol class="spec-lines spec-offered">'
+                + "".join(f'<li class="spec-line">{self._type_what(t)}{self._unlike_mark(t in (unlike or ()), may=False)}</li>' for t in types) + "</ol>")
+
+    # ------------------------------------------------------------------------------------------ the workflow each type follows
+    def _flow_said(self, me: dict, tid: str, wid: str | None, note: str = "") -> str:
+        """A workflow as a line says it: its name, why it is this one (``note``), and its states in a row."""
+        note = f" <small>{e(note)}</small>" if note else ""
+        if wid is None:
+            rt = self.hub.record_type(tid)
+            f = next((x for x in rt.fields if x["path"] == rt.lifecycle["path"]), None) if rt is not None and rt.lifecycle else None
+            states = [(rt.state_label(s), self._state_tone(s, rt)) for s in (f or {}).get("choices") or []]
+            return f'<span class="spec-name"><b>No workflow</b> <small>moved from state to state by hand</small></span>{self._states_row(states)}'
+        if self._shut_definition(me, "workflow", wid):
+            return f'<span class="spec-name"><b>A workflow you may not open</b>{note}</span>'
+        wf = self.hub._active_workflow(wid)
+        if wf is None:
+            return f'<span class="spec-name"><b>{e(wid)}</b> <small>not in force: the usual one is followed</small></span>'
+        states = [(st.get("label") or schema.state_words(st["id"]), self.TONE_CLASS.get(st.get("tone") or "", "default")) for st in (getattr(wf, "shape", None) or {}).get("states") or []]
+        return f'<span class="spec-name"><b>{e(wf.title)}</b>{note}</span>{self._states_row(states)}'
+
+    @staticmethod
+    def _states_row(states: list[tuple[str, str]]) -> str:
+        return ('<span class="spec-states"><span class="visually-hidden">Its states: </span>' + "".join(
+            f'<span class="spec-state {tone}">{e(label)}</span>' for label, tone in states) + "</span>") if states else ""
+
+    def _types_without(self, shown) -> str:
+        """Under the lines: the types that have none, and why."""
+        types = [(t, self.hub.record_type(t)) for t in self.hub.kept_in_spaces() if t not in shown]
+        own, none = [t for t, rt in types if schema.scope_of(rt)], [t for t, rt in types if not schema.scope_of(rt)]
+        said = ([f"The workflow of {self._named_types(own, many=True)} is said by the record that holds them."] if own else []) \
+            + ([f"No workflow is about {self._named_types(none, many=True)}."] if none else [])
+        return f'<p class="muted spec-without">{e(" ".join(said))}</p>' if said else ""
+
+    def _workflows_form(self, me: dict, f: dict, rec: dict) -> str:
+        """A line for each type that can follow a workflow, whether or not the specification says one for it. Those it says are the first
+        places, as the record has them; the lines stand by the types' names."""
+        given = effects.rows(rec, f["name"])
+        types = [*(r["type"] for r in given), *(t for t in effects.followers(self.hub) if t not in {r["type"] for r in given})]
+        unlike = self._unlike(me, specifications.WORKFLOWS, rec)
+        standard = effects.comes_to(self.hub, specifications.WORKFLOWS, specifications.says(self.hub, specifications.default(self.hub, specifications.WORKFLOWS))) \
+            if unlike is not None else {}
+        lines = [(specifications.label(self.hub, t).casefold(), i, self._workflow_line(
+            me, f, i, t, given[i].get("workflow") if i < len(given) else None, standard.get(t) if unlike is not None else None, unlike is not None)) for i, t in enumerate(types)]
+        return (f'<fieldset class="spec-follows" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="{LINES}">'
+                '<p class="muted">Which workflow a new record of each type follows. One made before keeps the workflow it began with.</p>'
+                f'<ul class="spec-lines">{"".join(html_ for *_, html_ in sorted(lines))}</ul>{self._types_without(types)}</fieldset>')
+
+    def _workflow_line(self, me: dict, f: dict, i: int, tid: str, held: str | None, standard: str | None, compared: bool) -> str:
+        """The line of one type: what it follows, which opens to what else it may, and what it may not and why."""
+        hub, at = self.hub, f"{f['path']}.{i}"
+        usual, told = effects.usual_workflow(hub.record_type(tid)), [wf for wf in effects.about(hub, tid) if not self._shut_definition(me, "workflow", wf.id)]
+        why = {wf.id: hub.other_workflow_problems(tid, wf.id) for wf in told}
+        ways = [("", usual, "its usual one" if usual else "")]
+        ways += [(wf.id, wf.id, "") for wf in told if not why[wf.id] and wf.id != usual]
+        if held and held not in [v for v, *_ in ways]:   # its usual one, said, is kept as said; so is one that is not offered
+            ways.append((KEPT if self._shut_definition(me, "workflow", held) else held, held, "also when its usual one changes" if held == usual else ""))
+        now = next((w for w in ways if w[1] == held and w[0]), ways[0]) if held else ways[0]
+        unlike = compared and now[1] != standard
+        nots = "".join(f'<li><b>{e(wf.title)}</b>: {e("; ".join(self._why_not_followed(wf, p) for p in self.told(why[wf.id])))}</li>' for wf in told if why[wf.id] and wf.id not in (usual, held))
+        nots = f'<div class="spec-not"><p>Not offered here</p><ul>{nots}</ul></div>' if nots else ""
+        said = self._flow_said(me, tid, now[1], now[2])
+        hidden = f'<input type="hidden" name="{e(at)}.type" value="{e(tid)}">'
+        head = f'<li class="spec-line">{self._type_what(tid)}'
+        if len(ways) == 1 and not nots:
+            return f'{head}<div class="spec-follow">{hidden}<div class="spec-now">{said}</div></div></li>'
+        name = specifications.label(hub, tid)
+        opts = "".join(
+            f'<label class="spec-opt"><input type="radio" name="{e(at)}.workflow" value="{e(v)}"{" checked" if (v, wid, note) == now else ""}'
+            f'{" data-unlike" if compared and wid != standard else ""}><span class="spec-said">{self._flow_said(me, tid, wid, note)}</span></label>' for v, wid, note in ways)
+        return (f'{head}<div class="spec-follow">{hidden}<details class="spec-pick"><summary><span class="spec-now">{said}</span>{self._unlike_mark(unlike, may=compared)}'
+                f'<span class="spec-change">Change<span class="visually-hidden"> the workflow of {e(schema.mid_sentence(name))}</span></span></summary>'
+                f'<fieldset><legend class="visually-hidden">The workflow of {e(schema.mid_sentence(name))}</legend>{opts}</fieldset>{nots}</details></div></li>')
+
+    @staticmethod
+    def _why_not_followed(wf, problem: str) -> str:
+        """Why a type cannot follow a workflow, without the workflow's name, which stands before it."""
+        return re.sub(r"^:?\s+", "", problem.removeprefix(f"the workflow {wf.title}"))
+
+    def _workflows_said(self, me: dict, f: dict, rec: dict) -> str:
+        unlike, given = self._unlike(me, specifications.WORKFLOWS, rec) or (), {r["type"]: r.get("workflow") for r in effects.rows(rec, f["name"])}
+        types = sorted(dict.fromkeys([*effects.followers(self.hub), *given]), key=lambda t: specifications.label(self.hub, t).casefold())
+
+        def line(t):
+            usual = effects.usual_workflow(self.hub.record_type(t))
+            note = "its usual one" if usual and not given.get(t) else "also when its usual one changes" if given.get(t) == usual else ""
+            return (f'<li class="spec-line">{self._type_what(t)}<div class="spec-follow"><div class="spec-now">'
+                    f'{self._flow_said(me, t, given.get(t) or usual, note)}</div>{self._unlike_mark(t in unlike, may=False)}</div></li>')
+        return f'<ul class="spec-lines">{"".join(map(line, types))}</ul>{self._types_without(types)}'

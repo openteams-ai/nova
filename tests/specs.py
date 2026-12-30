@@ -1,11 +1,16 @@
 """Specifications for the tests that need some: equipment loans kept in spaces, lent by hand or by post, each with notes (all invented)."""
 import json
+import re
+from urllib.parse import urlencode
 
 from conftest import M
 from nova import approved
 from nova.hub import member_ref
+from nova.web.server import App
 from test_carried_workflow import BY_HAND, POSTED, UNSAID
 from test_check_together import FLOW, in_force
+from test_module_added_pages import _at
+from test_type_form_roundtrip import _Posted
 
 RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
 HOME = {"owner": ["Space"]}
@@ -56,3 +61,29 @@ def space(hub, name: str = "Yard", who: str = "rana", **by) -> str:
 
 def text(doc: dict) -> str:
     return json.dumps(doc)
+
+
+# ------------------------------------------------------------------------------------------------ the form of one, as a browser without scripts has it
+def browser_form(hub, who: str, path: str) -> dict[str, list[str]]:
+    """What a browser without scripts sends of the record form at ``path`` when nothing in it was touched."""
+    code, _, said = App(hub, dev=False).handle("GET", path, _at(hub, who), b"")
+    page = said.decode()
+    assert code == 200, (code, page[:300])
+    action = path.partition("?")[0].removesuffix("/new")
+    form = re.search(rf'<form method="post" action="{re.escape(action)}(?:/edit)?"(?: enctype="[^"]*")? class="card stack.*?</form>', page, re.S)
+    posted = _Posted()
+    posted.feed(form.group(0))
+    return posted.fields
+
+
+def send(hub, who: str, path: str, fields: dict) -> str:
+    """The form sent: the address the browser is led to."""
+    code, head, said = App(hub, dev=False).handle("POST", path, _at(hub, who, **{"content-type": "application/x-www-form-urlencoded"}),
+                                                  urlencode([(k, v) for k, vs in fields.items() for v in (vs if isinstance(vs, list) else [vs])]).encode())
+    page = said.decode()
+    assert code == 303, re.sub(r"<[^>]+>", " ", page[page.find('role="alert"'):][:600])
+    return {k.lower(): v for k, v in dict(head).items()}["location"]
+
+
+def held(hub, ref: str) -> dict:
+    return hub.records.read(*ref.split("/"))

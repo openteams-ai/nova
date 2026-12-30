@@ -39,6 +39,12 @@ KIND_ICONS = {type_of(k): i for k, i in (("workflow", "flow"), ("type", "type"),
 KIND_ICONS |= {GROUP_TYPE: "people", MODULE_TYPE: "module"}
 
 
+def type_icon(hub, tid: str) -> str:
+    """The icon that stands for the records of a type, by its name in ``ICONS``."""
+    rt, spec = hub.record_type(tid), specifications.KINDS.get(tid)
+    return KIND_ICONS.get(tid) or (spec.icon if spec else "view" if is_view_type(rt) else "team" if rt.is_a("Member") else "records")
+
+
 class PanelTree(Tree):
     """The panel's lines. A record's row is every tree's (``Tree.row``); a view, the line of a type, a page of Nova's and a heading are the panel's own."""
 
@@ -160,10 +166,7 @@ class PanelTree(Tree):
         if n.what == "view":
             layout = defaults.layout_of(n.view.id)
             return n.view.title, layout[0] if layout and layout[0] in ICONS else "view", f"{n.view.title} · {self.hub.title(n.home)}" if n.home else ""
-        rt = self.hub.record_type(n.type)
-        spec = specifications.KINDS.get(n.type)
-        icon = KIND_ICONS.get(n.type) or (spec.icon if spec else "view" if is_view_type(rt) else "team" if rt.is_a("Member") else "records")
-        return rt.plural, icon, ""
+        return self.hub.record_type(n.type).plural, type_icon(self.hub, n.type), ""
 
     def href(self, n: Node) -> str:
         """The page of a line: a record's own, a space's tab for its view, the list of a type in its space."""

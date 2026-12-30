@@ -4242,6 +4242,7 @@ function formModal() {
     slotPickers(body);
     pickLists(body);
     grids(body);
+    drawn.forEach((f) => f(body));
     pickers(body);
     body.querySelectorAll("[data-modal-close]").forEach((a) => a.addEventListener("click", (ev) => { ev.preventDefault(); close(); }));
     body.querySelectorAll("[data-modal-keep]").forEach((b) => b.addEventListener("click", (ev) => { ev.preventDefault(); tryClose(); }));
@@ -5299,6 +5300,8 @@ function dropGraphs(root) {
 
 // What a part of the page needs once it is there: run on the whole page at load, and on each part ``redrawOnSave`` puts
 // in. Each takes a root and leaves alone what it has already done, so running it again binds nothing twice.
+// ``drawn``: what the scripts that follow this one do with such a part (``PH.onDrawn``), a dialog's form too, before its drop-downs are searched.
+const drawn = [];
 let modal = null, boardsOn = false, rankedOn = false;
 function wire(root) {
   window.PH.stack(root);
@@ -5313,6 +5316,7 @@ function wire(root) {
   slotPickers(root);
   pickLists(root);
   grids(root);
+  drawn.forEach((f) => f(root));
   pickers(root);
   graphs(root);
   codeEditors(root);
@@ -5323,7 +5327,7 @@ function wire(root) {
   });
 }
 
-window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, typed, freeForm, dialog: () => modal };  // for the scripts that follow
+window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, typed, freeForm, dialog: () => modal, pickers, onDrawn: (f) => drawn.push(f) };  // for the scripts that follow
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
@@ -9001,6 +9005,11 @@ JS = JS + UNDER_JS
 from .limit_assets import LIMIT_CSS, LIMIT_JS  # noqa: E402
 CSS = CSS + LIMIT_CSS
 JS = JS + LIMIT_JS
+
+# what a specification says (``specification_lines.py``)
+from .specification_assets import SPECIFICATION_CSS, SPECIFICATION_JS  # noqa: E402
+CSS = CSS + SPECIFICATION_CSS
+JS = JS + SPECIFICATION_JS
 
 # the settings' columns (``settings_pages.py``)
 from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402

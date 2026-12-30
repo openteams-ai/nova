@@ -95,7 +95,7 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
     hub = yard
     row = lambda wf: {"workflows": "rows", "workflows.0.type": "EquipmentLoan", "workflows.0.workflow": wf}   # noqa: E731
     new = _get(hub, "liam", f"/records/{WORKFLOWS}/new")
-    assert all(f'name="{name}"' in new for name in row(POST)) and f'<option value="{POST}">' in new   # what the form sends, and offers
+    assert all(f'name="{name}"' in new for name in row(POST)) and f'name="workflows.0.workflow" value="{POST}"' in new   # what the form sends, and offers
     at = sent(hub, "liam", f"/records/{WORKFLOWS}", name="By post", **row(POST))
     flows = at.removeprefix("/records/")
     assert hub.records.read(*flows.split("/"))["workflows"] == follows(EquipmentLoan=POST)

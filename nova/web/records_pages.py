@@ -1010,6 +1010,7 @@ class RecordPages:
         (never taken from the form)."""
         name, found = f["path"], {}
         old = before if isinstance(before, list) else []
+        form = self.lines_sent(f, form, old)
         for k in form:
             m = re.fullmatch(re.escape(name) + r"\.(\d{1,4})\.([A-Za-z_][A-Za-z0-9_]*)", k)
             if m:
@@ -2065,7 +2066,7 @@ class RecordPages:
             f = {**f, "_place": True}
         elif f["type"] == "reference" and f["path"] not in ((rt.owner or {}).get("path"), rt.parent):
             f = {**f, "_plain": True}   # a link to a folder or template, not where this record is kept: a plain reference
-        return self._input(f, rec, me)
+        return self.specification_input(rt, f, rec, me) or self._input(f, rec, me)
 
     @staticmethod
     def _as_json(f, val) -> bool:
@@ -3495,6 +3496,8 @@ class RecordPages:
             if (takes and fld and self._may_create(me, t) and not (sits and owned and not self.offered_in(rt, owned))
                     and not (t in offered and self._keeps(rt, fld["name"]))):
                 adds.append(to_add(self._lower(rt.label), f'/records/{t}/new?{fld["name"]}={q}', self._lower(fld["label"])))
+            if self._told_as_using(ref, t):
+                continue   # the spaces a specification's page names already
             (own if about else links).append(
                 self.held_list(rt.plural, len(recs), self._part_rows(me, rt, recs[:50], on, ref) + more(t, len(recs)), anchor=f"link-{t}",
                                beside=how, level=2 if about else 3))
@@ -4255,7 +4258,7 @@ class RecordPages:
             held = lambda g: next((schema.ref_of(v) for v in schema.get(face, g["path"]) if schema.ref_of(v)), None)
             return held(f) is not None and held(f) == held(of)
 
-        specs = [] if req["query"].get("edit") else list(specifications.fields_of(rt).values())   # said under "How it works", with what each says
+        specs = [] if req["query"].get("edit") else [*specifications.fields_of(rt).values(), *self.drawn_here(rt)]   # said under "How it works", and "What it says"
         above = set() if someone else self.said_above(me, rt, face)   # (a person's card is whole)
 
         def row(f, twice=False):   # ``twice``: also what the header says already
@@ -4426,7 +4429,7 @@ class RecordPages:
             shown_here |= under.shown | held_here | listed
             also = [self._lower(hub.record_type(t).label) for t in under.typed]
             belongs.append(backs)
-            belongs.append(self.specification_section(me, rt, ref, rec))
+            belongs.append(self.specification_section(me, rt, ref, told, draft=used is not None and told is rec))
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
             belongs.append(sections)
             if hidden or walk.hidden:

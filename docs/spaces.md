@@ -105,7 +105,10 @@ What follows from them:
   ([customizing.md](customizing.md#1-change-a-running-organization-in-the-browser)), and Nova keeps it so: its page and a type's **Access** tab are
   two ways to the same lists, and a change is proposed on either.
 - **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Setup, and choose **New**. Types,
-  workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
+  workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. A **record specification** is a list of types: **Add a
+  type** searches those there are, the arrows put them in order, and the cross takes one out. A **workflow specification** has a line for each type
+  already, with the workflow it follows and that workflow's states; a click on it offers the others about that type, and says of each that can't be
+  chosen why not. A type left alone follows its usual workflow, also when that changes later. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
   records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
   fields the type has, and one for a new record asks for every field it needs.
 - **A new space like one there is**: **New space like this one**, in the "…" menu of a space's page, opens the form with the specifications that
@@ -141,6 +144,9 @@ What follows from them:
   specification's page lists the spaces that use it; one whose lists keep the reader out is counted, not named, and of a private one nothing is said. The name of the permission specification is
   told to whoever may open the space, what it says to who may open it. A policy owner is told, too, how many of the space's records nobody is shown. A
   type's **Access** tab says what each other specification in force says of it.
+- **A specification's page** says which spaces use it, then what it says, line by line as its form does, and marks what differs from **Standard**. While
+  a change of one in force is being written, whoever may see the draft reads what the draft says. A workflow or a screen that the reader may not
+  open is not named. Fields the organization added to a specification are shown below, as on any record.
 - **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it, and is shown the spaces it
   changes and what it changes in them before they sign. A change is a new version: the
   spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
