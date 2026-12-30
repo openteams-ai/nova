@@ -99,6 +99,23 @@ def test_one_move_is_for_the_assignee_and_another_for_a_director_by_picking_alon
     assert stored(hub, ref)["stage"] == "working"
 
 
+def test_the_page_stays_where_it_is_while_a_change_is_checked(hub):
+    """The check is asked half a second after a change and answered when Nova gets to it, while the person goes on: the box they point at then
+    is not to move from under the mouse."""
+    with editing(hub, EDIT, who="una") as page:
+        page.run("(() => { const asks = window.fetch; window.fetch = (at, how) => (String(at).endsWith('/api/workflows/check')"
+                 " ? new Promise((go) => { window.answer = go; }).then(() => asks(at, how)) : asks(at, how)); })()")
+        page.click(pick("edge:pass"))
+        take(page, "The person is named in a field", "Only the assignee")
+        page.run("scrollTo(0, document.documentElement.scrollHeight)")   # the foot of the page, where the box and the check's words are
+        stands = f"[{json.dumps(ADD)}, '#wf-propose'].map((n) => document.querySelector(n).getBoundingClientRect().top)"
+        page.until("window.answer && document.querySelector('#wf-status').textContent.endsWith('Checking…')")
+        asked = page.run(stands)
+        page.run("window.answer()")
+        page.until(READY)
+        assert page.run(stands) == asked
+
+
 # ------------------------------------------------------------------------------------------------------------- setting one
 def test_a_gate_is_set_with_controls_that_offer_only_what_goes_with_the_field(hub):
     with editing(hub, EDIT, who="una") as page:

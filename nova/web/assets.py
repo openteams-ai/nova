@@ -2748,6 +2748,9 @@ function editor(root, boot) {
     if (body === lastSent && !force) return lastRes;
     lastSent = body;
     const mine = ++checking;
+    // what was found stands several lines high at the foot of the page: its room is kept until the answer, or the page moves under the hand that
+    // goes on working
+    checked.style.minHeight = checked.getBoundingClientRect().height + "px";
     checked.textContent = "Checking…";
     try {
       const r = await fetch("/api/workflows/check", { method: "POST", credentials: "same-origin",
@@ -2768,6 +2771,7 @@ function editor(root, boot) {
       showProblems(res.problems || [res.error || "could not check"], res.ends, res.places, res.unnamed, res.warnings);
       return res;
     } catch (e) {
+      checked.style.minHeight = "";
       checked.textContent = "Could not reach Nova to check the workflow.";
     }
   }
@@ -2802,6 +2806,7 @@ function editor(root, boot) {
     where = where || [];
     const was = bad;
     bad = new Set(tab === "visual" && wf ? where.map((w) => w && w.at && (about(w.at) || {}).obj).filter(Boolean) : []);
+    checked.style.minHeight = "";
     checked.textContent = "";
     if (problems.length && where.length === problems.length && where.every((w) => w && w.needs === "record")) {
       checked.append(el("span", { class: "loz" }, "one thing to choose"), " ",
