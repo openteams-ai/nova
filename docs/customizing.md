@@ -1468,7 +1468,7 @@ when each of them has the field):
 |---|---|
 | `type` | the record type, by its name, its label or its plural (or by what it was called before an upgrade renamed it) |
 | `key` | the record's key: `key = ENG-12` |
-| `state` | where it is in its lifecycle, by the state's name or its label: `state = "In review"` |
+| `state` | where it is in its workflow, by the state's name or its label: `state = "In review"`; see below for a workflow with states of its own |
 | `updated` | when it last changed |
 | `assignee`, `reporter` | who has it, and who asked for it: `assignee = me` |
 | `due` | the day it is due, in the field its type says holds that, whatever it is called there: `due < today`; a type that says none has none |
@@ -1478,6 +1478,15 @@ when each of them has the field):
 `due` and `finished` mean the types' own fields where every type asked for has one called so. `assignee`, `reporter` and `due` are
 columns too: `due < today AND NOT finished AND under "Website"` with `cols=assignee,due` lists what is late in a space, of
 every type, and who has it.
+
+**States of several workflows.** Where a space's workflow has states of its own, two workflows' states are two states,
+also when they are called the same: nothing matches them by name or id. Such a state is named `<workflow>/<state>`, in
+quotes (`state = "yard-flow/waiting"`), or by the words a page says for it (`state = "Waiting for approval"`), which
+end in the workflow's title where another state has the same words (`state = "Draft (Keep a yard note)"`). A bare name
+or word means the state of the record type's own workflow (`state = draft`). Only where the type has no such state does it
+mean one workflow's, and two workflows' states of that name are refused. The same holds for a list's filter, a view's
+condition and the `states` of a board's column. A board has a column for each workflow's state; in a column the widget
+names, only the states it names. To whoever may see no record under a workflow, its states are no states at all.
 
 A field is named as the type names it (`due`, not "Due date"), and a field of the record a reference points at by a dot:
 `owner.name`. A value of more than one word goes in quotes, single or double. A number, a date (`2026-01-31`) and a key

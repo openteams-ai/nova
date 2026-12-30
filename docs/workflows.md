@@ -724,6 +724,9 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   while its record is in use is given where the workflow marks `in_force`. A package and a type that closes a period
   keep to their own states. Only new records follow a newly chosen workflow; a record moved to a space whose
   workflow has other states is finished where it is.
+- **Many records together** (a list, a board, a search, a count, an export) read each record's states from its own
+  workflow. A state of a workflow's own is `<workflow>/<state>` there (`nova/state_keys.py`; see Advanced search in
+  `customizing.md`), so a filter or a column of one workflow's state holds nothing of another's.
 - **Where the state field is a fixed standard vocabulary** (a standard's status) that cannot say every stop, the type
   gets a separate stage field as its lifecycle field (Observation's `review`, Task's `stage`), and edge automations
   set the standard status with `record.update`.

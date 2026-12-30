@@ -30,6 +30,9 @@ from . import decimals
 #        its records until a permission specification says who. A type under it has the same one.
 #        A field may say ``unique``: no two records have the same, as the type's ``unique`` list says it of one field; a key of
 #        several fields together is the list's still.
+# 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
+#        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
+#        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
 CORE_CONTRACT = "1.291"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
