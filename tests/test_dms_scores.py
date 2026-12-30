@@ -501,21 +501,21 @@ def test_a_document_the_reader_may_not_open_has_no_row_on_the_page(dms, pkg, ser
     monkeypatch.setattr(reachmod.Reach, "keeps_from", keeps)
     page = html()
     assert "SECRET" not in page and "so no truck" not in page and k not in page and "Name the client." in page
-    assert page.count("1 row is about a record you may not open, and is not shown.") == 2                 # of the suggestions, and of the passages
+    assert page.count("Rows about records you may not open are not shown.") == 2                 # of the suggestions, and of the passages
     assert "<h2>Score</h2>" not in page and "<h2>Suggestions</h2>" not in page                             # the fields say it: no card beside them
     read_ = h.read_record(M(h, "sam"), pkg)
-    assert read_["meta"]["rows_left_out"] == {"assessment": 2, "suggestions": 1, "score_passages": 1}
+    assert read_["meta"]["rows_left_out"] == ["assessment", "score_passages", "suggestions"]
     assert "SECRET" not in str(read_) and "so no truck" not in str(read_)
     found = lambda who, text: ([r["id"] for r in h.search_records(M(h, who), "DocumentPackage", text=text)],   # noqa: E731
                                h.count_records(M(h, who), "DocumentPackage", text=text))
     assert found("rana", "secret words")[1] == 1 and found("sam", "secret words") == ([], 0) and found("sam", "name client")[1] == 1
     monkeypatch.setattr(dlib(h).scores, "_on_page", lambda *a: False)                                    # where the cards are still drawn, they count it
     score, ideas = (h.pack.panels[name]["show"](h, M(h, "sam"), pkg, read_) for name in ("dms.score", "dms.suggestions"))
-    assert "in a document you may not read" in str(score) and "1 more is on documents you may not read." in ideas["note"] and "SECRET" not in str(ideas)
+    assert "in a document you may not read" in str(score) and "There are some on documents you may not read." in ideas["note"] and "SECRET" not in str(ideas)
     assert "SECRET" not in str([(r["before"], r["after"], r.get("full_after")) for r in h.history_rows(M(h, "sam"), pkg)])
 
 
-def test_a_suggestion_on_a_document_the_reader_may_not_read_is_only_counted(dms, pkg, monkeypatch):
+def test_of_a_suggestion_on_a_document_the_reader_may_not_read_it_is_only_said_that_there_are_some(dms, pkg, monkeypatch):
     h, k = dms, key(dms, pkg)
     start(h, pkg, ("Merit", 1), checks=["Claims"])
     save(h, pkg, 3, passages=[f"{k} | The Approach {RAIL}"])
@@ -526,7 +526,7 @@ def test_a_suggestion_on_a_document_the_reader_may_not_read_is_only_counted(dms,
     got = panel(h, pkg, "dms.suggestions")
     card = str(panel(h, pkg, "dms.score"))
     assert "so no truck" not in card and k not in card and "3 of 5" in card and "in a document you may not read" in card
-    assert "SECRET" not in str(got) and got["rows"] == [] and any("1 more is on documents you may not read." in n for n in got["note"])
+    assert "SECRET" not in str(got) and got["rows"] == [] and "There are some on documents you may not read." in got["note"]
 
 
 def test_no_person_writes_a_score_by_hand_and_no_signature_covers_it(dms, pkg):

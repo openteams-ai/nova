@@ -236,14 +236,14 @@ def test_the_links_name_the_version_read_and_what_is_written_is_escaped(firm, we
     assert "<script>" not in fold and "&lt;script&gt;" in fold
 
 
-def test_a_reader_without_access_sees_a_count_and_no_title_link_or_query(firm, web, monkeypatch):
+def test_a_reader_without_access_sees_that_there_are_some_and_no_title_link_or_query(firm, web, monkeypatch):
     h = firm
     refs, run, item, doc = start(h)
     kept = h.kept_from
     monkeypatch.setattr(h, "kept_from", lambda m, ref, reaching=False, reach=None:
                         (m or {}).get("id") == "daniel" and ref == refs["past"] or kept(m, ref, reaching, reach))
     fold = folded(web, h, "daniel", run["record"])
-    assert "1 document you may not read" in fold and "query not shown" in fold
+    assert "documents you may not read" in fold and "query not shown" in fold
     for word in ("Past proposal", "sensor fusion", refs["past"], h.key_of(refs["past"]), "<a "):
         assert word not in fold
 

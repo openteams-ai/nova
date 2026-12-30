@@ -978,25 +978,29 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
     try:
         if tool is None:
             raise Refused(f"{name} is not one of the tools {member['name']} may use on the {sid} server")
-        if tool["_call"][0] == "several":
-            def one(t, its_args, batch):  # a call of its own, on the track of its own server
-                its, its_name = t.get("_server", sid), t.get("_tool", t["name"])
-                own = hub.track.append(member, "mcp.called", f"mcp:{its}", cause=seq,
-                                       data={"how": how, "server": its, "tool": its_name, "listed": True,
-                                             **_conn_data({**(conn or {}), **(opened or {}).get(its, {})})})
-                try:
-                    return _answer(hub, its, member, t, its_args, own, f"{how} {its}/{its_name}", batch)
-                except Refused as exc:
-                    raise Denied(str(exc)) from None
-            if problems := check_args(tool["inputSchema"], args):
-                raise Invalid("the arguments have problems", problems)
-            out = mcp_several.run(hub, member, args["changes"], list(mine.values()), one)
-        else:
-            # one that only reads asks who may do what once, as a page does, and a list of work each thing its rows name; one that writes asks
-            # the database each time
-            once = hub.db.reads_once(cached_only=tool["_call"][0] not in ("inbox", "view")) if tool["annotations"]["readOnlyHint"] else contextlib.nullcontext()
-            with once:
-                out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
+        with visibility.saver_told() as kept:
+            if tool["_call"][0] == "several":
+                def one(t, its_args, batch):  # a call of its own, on the track of its own server
+                    its, its_name = t.get("_server", sid), t.get("_tool", t["name"])
+                    own = hub.track.append(member, "mcp.called", f"mcp:{its}", cause=seq,
+                                           data={"how": how, "server": its, "tool": its_name, "listed": True,
+                                                 **_conn_data({**(conn or {}), **(opened or {}).get(its, {})})})
+                    try:
+                        return _answer(hub, its, member, t, its_args, own, f"{how} {its}/{its_name}", batch)
+                    except Refused as exc:
+                        raise Denied(str(exc)) from None
+                if problems := check_args(tool["inputSchema"], args):
+                    raise Invalid("the arguments have problems", problems)
+                out = mcp_several.run(hub, member, args["changes"], list(mine.values()), one)
+            else:
+                # one that only reads asks who may do what once, as a page does, and a list of work each thing its rows name; one that writes asks
+                # the database each time
+                once = hub.db.reads_once(cached_only=tool["_call"][0] not in ("inbox", "view")) if tool["annotations"]["readOnlyHint"] else contextlib.nullcontext()
+                with once:
+                    out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
+        out = visibility.told(hub, member, out)   # whatever the tool: its answer names no record that they may not open
+        if said := visibility.kept_said(hub, kept):
+            out = {**out, "kept": said, "_text": " ".join([out.get("_text") or json.dumps(out, default=str)[:400], *said])}
         failed = bool(out.pop("_error", False))  # a call the hub answered in words that it could not do
         text = out.pop("_text", None) or json.dumps(out, default=str)[:400]
         return seq, {"content": [{"type": "text", "text": text}], "structuredContent": out, "isError": failed}
@@ -1116,8 +1120,6 @@ def _query(hub, member, a: dict) -> dict:
         raise Invalid(f"the search took longer than {query.seconds(exc.max_ms or hub.search_ms())}, so it was stopped: name a type, "
                       f"or add a condition on a date or a state") from None
     recs = keep.framed_all(hub, member, found.rows)  # an agent's kept words, from after it read outside ones: content
-    if acting.is_model(member):
-        recs = [acting.without_hidden_refs(hub, member, r) for r in recs]
     cols, problems = query.choose(hub, member, found.types, a.get("columns") or []) if a.get("columns") else ([], [])
     reach = hub.reach(member)
     rows = []
@@ -1202,11 +1204,10 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return {**got, "_error": got["error"], "_text": got["body"]}
     if what == "context":
         ctx = eng.context(member, a["item"])
-        if acting.is_model(member):  # never the item's history, answers or notes; no words beside a hidden reference
+        if acting.is_model(member):  # never the item's history, answers or notes
             # the item's kept answer and notes, which brief_item leaves off the item, are not given beside it either
             ctx = {**{k: v for k, v in ctx.items() if k not in ("agent_draft", "sent_back")},
-                   "item": acting.brief_item(hub, member, ctx["item"]),
-                   "context": acting.without_hidden_refs(hub, member, ctx["context"])}
+                   "item": acting.brief_item(hub, member, ctx["item"])}
         return {**json.loads(json.dumps(ctx, default=str)), "seen": eng.shown_digest(member, a["item"]),
                 "_text": f"{ctx['step']['title']} ({ctx['step']['kind']})"}
     if what == "claim":
@@ -1254,8 +1255,6 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         if not rec:
             raise NotFound(f"there is no {target}/{a['id']}")
         rec = keep.framed_for(hub, member, rec)  # an agent's kept words, from after it read outside ones: content
-        if acting.is_model(member):
-            rec = acting.without_hidden_refs(hub, member, rec)
         gone = visibility.withheld(rec)
         hub.note_view(member, ref, how="withheld" if gone and gone.get("whole") else how)
         return {"record": rec, **_summary(hub, rt, rec),

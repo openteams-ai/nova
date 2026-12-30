@@ -598,6 +598,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             match = rx.match(path)
             if not match or m != method:
                 continue
+            kept: list[str] = []
             try:
                 if auth:
                     req["me"] = self.authenticate(headers, query)
@@ -616,7 +617,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                         raise Denied(web_access.barred_words(req["me"], "write over the API",
                                                              self.hub.answer_only_why(req["me"])))
                 got = match.groupdict()
-                with self._on_a_page(req), self._there(req, method, is_api):
+                with self._on_a_page(req), self._there(req, method, is_api), visibility.saver_told() as kept:
                     if "iid" in got:   # an item's address: for whoever it is not, as an id that never was (``Engine.item_for``)
                         self.hub.engine.item_for(req["me"], got["iid"], handing=got.get("verb") == "take-over",
                                                  at=None if is_api or method == "GET" else self.form(req).get("_step"))
@@ -626,11 +627,13 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 if isinstance(result, Download):  # a file, as it is
                     return 200, result[0], result[1]
                 if is_api:
-                    return 200, {"Content-Type": "application/json"}, _json(result)
+                    return 200, {"Content-Type": "application/json"}, _json(self._api_told(req, path, result, kept))
                 if isinstance(result, tuple):  # (headers, body): a download
                     return 200, result[0], result[1]
                 return 200, {"Content-Type": "text/html; charset=utf-8"}, result.encode()
             except Redirect as r:
+                if kept:   # the page they go to says what was kept that they can't see (``_kept_note``)
+                    r.to = f"{(at := r.to.partition('#'))[0]}{'&' if '?' in at[0] else '?'}{urllib.parse.urlencode({'kept': ','.join(kept)})}{at[1]}{at[2]}"
                 h = {"Location": r.to}
                 if r.cookie:
                     h["Set-Cookie"] = r.cookie
@@ -915,6 +918,22 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return may_see_item(self.hub, me, item, run, reach)
 
     # ================================================================================================ API
+    # what the track tells of a record, ``Viewer.event`` says; a text open for editing is the one that all its editors hold (``nova/live.py``)
+    TOLD_APART = ("/api/events", "/api/live/")
+
+    def _api_told(self, req, path: str, result, kept: list[str]):
+        """What the API answers, whatever the route: without what names a record that the caller may not open (``visibility.told``), and, where they
+        saved something that kept what they can't see, with that said (``meta.kept_unseen``)."""
+        if (me := req.get("me")) and not path.startswith(self.TOLD_APART):
+            result = visibility.told(self.hub, me, result)
+        if (said := visibility.kept_said(self.hub, kept)) and isinstance(result, dict):
+            result = {**result, "meta": {**(result.get("meta") or {}), "kept_unseen": said}}
+        return result
+
+    def _work_told(self, me, items: list[dict]) -> list[dict]:
+        """Work that is theirs to do, whether or not they may open what it is about: that is then not named."""
+        return [{**i, "record": visibility.told(self.hub, me, i["record"])} if i.get("record") else i for i in items]
+
     def api_selfcheck(self, req):
         """What the self-check, a separate process on this machine, cannot see for itself: the prefix the gateway has sent,
         what is not running (modules and connectors whose files differ from what was
@@ -952,11 +971,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return {"ok": True}
 
     def api_inbox(self, req):
-        return {"items": self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1")}
+        return {"items": self._work_told(req["me"], self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1"))}
 
     def api_queue(self, req):
         """The open work that is the caller's to open or to take: what no address would open for them is not listed."""
-        return {"items": self.hub.engine.queue(req["me"], theirs=True)}
+        return {"items": self._work_told(req["me"], self.hub.engine.queue(req["me"], theirs=True))}
 
     def api_context(self, req, iid):
         """What the item shows, and ``seen``: the hash a decision on it signs (send it back with the decision)."""
@@ -1097,8 +1116,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return keep.framed_for(self.hub, req["me"], self.hub.read_record(req["me"], f"{rtype}/{rid}"))
 
     def api_everything(self, req, rtype, rid):
-        """A subject's whole file: JSON of what the caller may read; the records left out are counted in the
-        X-Left-Out header. ``?format=`` json (the default), odt or print."""
+        """A subject's whole file: JSON of what the caller may read; that some records were left out is said by the
+        X-Left-Out header (1, else 0). ``?format=`` json (the default), odt or print."""
         x = exportmod.subject_file(self.hub, req["me"], f"{rtype}/{rid}", (req["query"].get("format") or "json").lower())
         return Download((x.headers(), x.body))
 
@@ -1262,6 +1281,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return {"revoked": True}
 
     # ================================================================================================ pages
+    def _kept_note(self, req) -> str:
+        """What somebody is told on the page a save leads to: that something they can't see was kept (``visibility.kept_said``)."""
+        fields = [x for x in (req.get("query") or {}).get("kept", "").split(",") if x and req.get("me") and self._may_read(req["me"], x.partition(".")[0])]
+        said = visibility.kept_said(self.hub, fields)
+        return f'<div class="flash info" role="status">{"".join(f"<p>{e(x)}</p>" for x in said)}</div>' if said else ""
+
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
                heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
                wide: bool = False, room: bool = False, scripts: tuple = (), frame: str = "") -> str:
@@ -1293,6 +1318,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 f'<a href="{e(h)}">{e(t)}</a>' if h else e(t) for h, t in crumbs) + "</div>")
         page = body if bleed else frame + body if frame else (f'{crumb}{above}<div class="pagehead"><h1{"" if heading else " class=visually-hidden"}>{keep_dates(title)}</h1>'
                 f'{status}{f"<div class=actions>{actions}</div>" if actions else ""}</div>{body}')
+        page = self._kept_note(req) + page
         mark = self._mark()
         if not me:
             return (head.replace("<body>", '<body class="auth">') +

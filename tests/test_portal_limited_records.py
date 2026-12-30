@@ -159,20 +159,22 @@ def test_a_limited_record_is_none_that_a_form_can_be_about(hub):
     assert exc.value.problems == [p.say("nothing_about")]
 
 
-def test_a_record_of_theirs_is_called_nothing_of_another_that_is_limited(school):  # noqa: F811
+def test_a_record_of_theirs_is_called_nothing_of_another_that_is_not_theirs_or_is_limited(school):  # noqa: F811
+    """Undo: ``shut=`` in ``Portal._title``; then each half of what ``_not_theirs`` asks."""
     in_force(school, school_type("Enrolment", {"name": "buddy", "label": "Buddy", "type": "reference", "target": ["Sailor"]},
-                                 {"name": "crew", "label": "Crew", "type": "reference", "target": ["Sailor"], "list": True},
-                                 title="{season} enrolment[ with {buddy}][ and {crew}]"))
+                                 {"name": "after", "label": "After", "type": "reference", "target": ["Enrolment"], "list": True},
+                                 {"name": "coach", "label": "Coach", "type": "member"}, title="{season} enrolment[ with {buddy}][ by {coach}][ after {after}]"))
     p, ref, _ = signed_in(school)
-    ann, bo, cy = (f"Sailor/{school.create_record(school.member('ruth'), 'Sailor', {'name': n})['id']}" for n in ("Ann Reid", "Bo Hart", "Cy Dunn"))
-    enrolled(school, ref, buddy=ann, crew=[bo, cy])
+    ann = f"Sailor/{school.create_record(school.member('ruth'), 'Sailor', {'name': 'Ann Reid'})['id']}"
+    first, second, hers = enrolled(school, ref, "2025", status="ready"), enrolled(school, ref, "2026", status="ready"), enrolled(school, ann, "2024")
+    enrolled(school, ref, buddy=ann, coach="ruth", after=[first, hers, second])
     called = lambda: p.checklists(ref)[0]["title"]   # noqa: E731
-    assert called() == "2027 enrolment with Ann Reid and Bo Hart, Cy Dunn"
-    limit(school, bo)
-    assert called() == "2027 enrolment with Ann Reid and Cy Dunn"
-    limit(school, ann)
-    limit(school, cy)
-    assert called() == "2027 enrolment"
+    coach = school.member("ruth")["name"]
+    assert called() == f"2027 enrolment by {coach} after 2025 enrolment, 2026 enrolment"
+    limit(school, first)
+    assert called() == f"2027 enrolment by {coach} after 2026 enrolment"
+    limit(school, second)
+    assert called() == f"2027 enrolment by {coach}"
 
 
 # ------------------------------------------------------------------------------------ their own record

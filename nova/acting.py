@@ -239,16 +239,3 @@ def brief_item(hub, member: dict, item: dict) -> dict:
     if not hides_item(hub, member, item):
         keys += ["title", "kind", "role", "step_id", "claimed_by", "assignee", "priority", "due_at", "created_at"]
     return {k: item.get(k) for k in keys}
-
-
-def without_hidden_refs(hub, member: dict, value):
-    """``value`` (a record, or lists and objects of them) with each reference to a record the model may not see cut to
-    the bare address: whatever words were kept beside it (a pin's display) go."""
-    if isinstance(value, list):
-        return [without_hidden_refs(hub, member, v) for v in value]
-    if not isinstance(value, dict):
-        return value
-    ref = value.get("reference")
-    if isinstance(ref, str) and not may_see_ref(hub, member, ref):
-        return {"reference": ref}
-    return {k: without_hidden_refs(hub, member, v) for k, v in value.items()}

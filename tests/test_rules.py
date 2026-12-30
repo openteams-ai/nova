@@ -6014,14 +6014,14 @@ def test_a_subjects_file_is_json_of_its_parts_and_links_and_counts_what_is_left_
     assert linked & {f"{r['resourceType']}/{r['id']}" for r in got}, "records that link to the subject are in the file"
     # parts of the subject (a part_of type) are in it
     assert any(hub.record_type(r["resourceType"]).part_of for r in got)
-    # the front desk may not read service records: they are left out, and counted, never named
+    # the front desk may not read service records: they are left out, and never named
     jo = M(hub, "jo")
     y = export.subject_file(hub, jo, ref, "json")
     kept = [r["resourceType"] for r in json.loads(y.body)["records"]]
     assert all(hub.may_read(jo, t) for t in kept)
     hidden = sum(1 for r in about if r != ref and not hub.may_read(jo, r.split("/")[0]))
     assert hidden and y.left_out == hidden
-    assert export.left_out_words(2) == "2 records you may not read were left out."
+    assert export.left_out_words(2) == "Records you may not read were left out."
     assert b"PartsOrder" not in y.body
 
 

@@ -10,8 +10,8 @@ attachment of that version whose blob starts with the key's 16 hex, and no place
 
 Access is the viewer's, document by document, and is asked of the hub as ever: the record's type, their reach and any
 directive, the fields their data classes show, the hub's file check, and a version that was a draft only when they are
-shown drafts (``Hub.sees_draft``). A document they may not read is counted (``unseen``), never named, and then the query is
-not shown either. A call to the outside (``outside``: a web search, a page asked for, or a tool of an outside MCP server) has no
+shown drafts (``Hub.sees_draft``). Of documents they may not read it is said that there are some (``unseen``), never which
+or how many, and then the query is not shown either. A call to the outside (``outside``: a web search, a page asked for, or a tool of an outside MCP server) has no
 version, for Nova keeps no copy of what came back: it is told by its query, its address or its server and tool, and the date. A
 call that brought nothing back is told as that (``status``; a page that held nothing to read, ``read`` false), never as a page
 that was read.
@@ -140,11 +140,11 @@ class Lines:
         line["tool"] = data.get("tool")
         if data.get("first") is not None and data.get("last") is not None:   # a read of several passages in one call
             line["span"] = [data["first"], data["last"]]
-        seen, unseen = [], 0
+        seen, unseen = [], False
         for doc, passages, guessed in self.entries(data, e["at"]):
             told = self.told(doc, passages, e["at"], guessed)
             if told is None:
-                unseen += 1
+                unseen = True
             else:
                 seen.append({**told, "cited": self.is_cited(told["ref"], cited)})
         line.update(documents=seen, unseen=unseen)

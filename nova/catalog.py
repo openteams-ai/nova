@@ -1276,7 +1276,7 @@ class CatalogMixin:
             text = schema.render_title(rt.title, values)
             if text:
                 return text
-        text = self.pack.summarize(rec, is_a=self.is_a) if self.pack else None
+        text = self.pack.summarize(self._closed_unnamed(rec), is_a=self.is_a) if self.pack and self.pack.names_records else None
         if text:
             return text
         base = schema.bases().get(rt.base or "") if rt is not None else None
@@ -1342,7 +1342,20 @@ class CatalogMixin:
             v = schema.first(rec, f["path"])
             out[f["name"]] = said(f, v, self if f["name"] in named else None)
         out.update(schema.project(rt, rec, self.member_types()))
-        return out
+        return {**out, **{n: self._closed_unnamed(out[n]) for n in named if n in out}}
+
+    def _closed_unnamed(self, v):
+        """What a title is made of, with "a record you may not read" for each text in it that is the bare ``Type/id`` of a record the reader may
+        not be told of (a reference is named by :func:`_named`)."""
+        if isinstance(v, dict):
+            return v if "reference" in v else {k: self._closed_unnamed(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [self._closed_unnamed(x) for x in v]
+        kind = v.partition("/")[0] if isinstance(v, str) and schema.REF_TEXT.fullmatch(v) else None
+        if not kind or kind in self.member_types() or self.record_type_for_reading(kind) is None:
+            return v
+        rec = self.records.read(kind, v.partition("/")[2])
+        return NOT_READABLE if rec and not self.reader_may_name(rec) else v
 
     def short_title(self, rec: dict | None, *, seen: bool = False) -> str:
         """What a record is called where its name travels on screen (the browser tab, breadcrumbs, headings,

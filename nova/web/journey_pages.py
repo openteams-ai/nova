@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import html
 
-from .. import package_history
+from .. import package_history, schema
 from ..hub import Invalid
 from .holder import SPIN, agent_work_mark
 
@@ -406,9 +406,9 @@ class JourneyPages:
                 + ("" if ok else f': {self.NOT_BACK.get(status, "nothing came back")}'))
 
     def _sources_look(self, c: dict) -> str:
-        """A search or a read of the organization's documents, in words. Documents the viewer may not read are counted, never
-        named, and then the query is not shown."""
-        docs, unseen, read = c.get("documents") or [], int(c.get("unseen") or 0), c["tool"] == "sources_read"
+        """A search or a read of the organization's documents, in words. That there are documents the viewer may not read is said, not which
+        or how many, and then the query is not shown."""
+        docs, unseen, read = c.get("documents") or [], bool(c.get("unseen")), c["tool"] == "sources_read"
         if c.get("status") == "refused":
             return f'Tried to {"read a document" if read else "search the documents"}: Nova refused the call'
         first, last = c.get("span") or [next((p.get("n") for d in docs for p in d.get("passages") or []), None)] * 2
@@ -422,7 +422,7 @@ class JourneyPages:
                 ' <span class="muted">(place not recorded)</span>' if not d.get("placed") else "")
             parts.append(self._doc_link(d) + place + which + (' <span class="loz success">cited</span>' if d.get("cited") else ""))
         if unseen:
-            parts.append(f'{unseen} document{"s" if unseen != 1 else ""} you may not read')
+            parts.append("documents you may not read")
         what = ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
         if read:
             if not parts:
@@ -433,8 +433,8 @@ class JourneyPages:
                 else "Searched the documents (query not shown)" if c.get("query_hidden") else "Searched the documents")
         if not parts:
             return f"{head}: nothing came back"
-        n = int(c.get("found") or 0) or sum(len(d.get("passages") or []) for d in docs) or len(docs) + unseen
-        return f'{head}: {n} passage{"s" if n != 1 else ""} from {what}'
+        n = int(c.get("found") or 0) or sum(len(d.get("passages") or []) for d in docs) or len(docs)
+        return f'{head}: {"passages" if unseen else schema.counted(n, "passage")} from {what}'
 
     def _looked_html(self, calls: list[dict], day=None) -> str:
         """What an agent looked up in the step, folded under the line: each call in words, in the order made, each document a

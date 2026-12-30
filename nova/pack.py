@@ -279,6 +279,11 @@ class Pack:
                 pass
         return None
 
+    @property
+    def names_records(self) -> bool:
+        """Whether any module's or the organization's code names records (:meth:`summarize`)."""
+        return bool(self._code_fns("summarize"))
+
     def summarize(self, rec: dict, is_a=None) -> str | None:
         """A record's name, when a module's or the organization's code gives one (``summarize``); else None, and the
         core names it from its type's ``title``. ``is_a`` (the hub's) goes to a ``summarize`` that takes it."""

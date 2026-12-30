@@ -7027,6 +7027,8 @@ class Engine:
                     else:
                         data["withheld"] = hub.restrictions.note(run["record"]) + (
                             ": what you were given of this file is incomplete; say so in anything you write from it")
+        if member.get("kind") == "agent":   # what it reads goes on in what it writes (a person's page says of a record that they may not open it)
+            data = {c: visibility.told(hub, member, v) for c, v in data.items()}
         ctx_for_choices = {**run["ctx"], **{k.replace(":", "_"): v for k, v in data.items()}}
         fields = self.fields_for(step, run, member, item)
         if step.kind == "task" and acting.reads_as_model(member):   # (a person's dialog draws the screens in their tabs)

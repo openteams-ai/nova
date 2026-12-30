@@ -16,8 +16,9 @@ The rules are the hub's, whatever the format:
 
 - Every record that goes into an export is a read on the track (``record.viewed``, ``how = "export"``, the format),
   each time: an export is never folded into an earlier view.
-- What the member may not read is left out, and counted, never named. What a limit keeps from them (``nova/limits.py``) is not counted
-  either: a file they are given is that of an organization without it.
+- What the member may not read is left out, never named, and it is said that something was, not how much (the track has how much). Of what a
+  limit keeps from them (``nova/limits.py``) nothing is said: a file they are given is that of an organization without it. Only the manifest
+  of a whole organization, a policy owner's, has numbers.
 - A list, a file and the whole organization say one line about limits (``limits_line``), which goes by who asks and never by what is
   asked for: that records may be missing, or, to whoever is on every limit, that none is. In a list it is the last row.
 - Exporting a list or a file is itself an event (``records.exported``: who, what, the format, how many).
@@ -120,7 +121,7 @@ class Export:
         h = {"Content-Type": self.content_type,
              "Content-Disposition": f'{how}; filename="{ascii_name}"' + (
                  f"; filename*=UTF-8''{urllib.parse.quote(self.filename)}" if ascii_name != self.filename else ""),
-             "X-Records": str(self.count), "X-Left-Out": str(self.left_out)}
+             "X-Records": str(self.count), "X-Left-Out": str(int(self.left_out > 0))}   # whether, not how many
         if self.format == "print":  # the record's words, escaped; a style and the Print button, nothing fetched
             h["Content-Security-Policy"] = ("default-src 'none'; style-src 'unsafe-inline'; "
                                             "script-src 'unsafe-inline'; img-src data:")
@@ -128,8 +129,8 @@ class Export:
 
 
 def left_out_words(n: int) -> str:
-    """'2 records you may not read were left out.'"""
-    return f"{n} record{'s' if n != 1 else ''} you may not read {'were' if n != 1 else 'was'} left out." if n else ""
+    """What a file, and the page that offers it, says of the ``n`` records left out of it: that there are some."""
+    return "Records you may not read were left out." if n else ""
 
 
 MAY_BE_MISSING = "Records limited to other people may be missing from this {}."
@@ -161,8 +162,9 @@ def csv_cell(v) -> str:
 
 
 # ================================================================================================ JSON
-def plain_json(rec: dict) -> dict:
-    """A record as the hub keeps it (its type, id and version too)."""
+def plain_json(hub, member, rec: dict, reach=None) -> dict:
+    """A record as the hub keeps it (its type, id and version too), but for what names a record the member may not open."""
+    rec = visibility.told(hub, member, rec, reach)
     meta = rec.get("meta") or {}
     return {"resourceType": rec.get("resourceType"), "id": rec.get("id"),
             **({"meta": {k: meta[k] for k in ("versionId", "lastUpdated", "withheld", "rows_left_out") if k in meta}} if meta else {}),
@@ -201,7 +203,7 @@ def _item_words(hub, member, f, item, reach=None) -> str:
     if isinstance(item, bool):
         return "yes" if item else "no"
     if isinstance(item, dict):
-        return schema.words(item)
+        return schema.words(visibility.told(hub, member, item, reach) or {})
     return str(item)
 
 
@@ -222,9 +224,15 @@ def ref_words(hub, member, ref: str, reach=None) -> str:
 
 def value_words(hub, member, f, rec, reach=None) -> str:
     vals = [v for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) if v not in (None, "", [], {})]
-    left = schema.rows_left_out(rec).get(f["name"])   # never silently fewer rows
+    left = f["name"] in schema.rows_left_out(rec)   # never silently fewer rows
+    if f["type"] == "table":
+        shown = [visibility.rows_shown(hub, member, f.get("columns") or [], v, reach) for v in vals if isinstance(v, list)]
+        vals, left = [rows for rows, _ in shown if rows], left or any(some for _, some in shown)
+    elif f["type"] == "markdown":
+        rt, shut = hub.record_type_for_reading(rec.get("resourceType") or ""), visibility.shut_to(hub, member, reach)
+        vals = [visibility.text_told(hub, rt, v, shut) if isinstance(v, str) else v for v in vals]
     return "; ".join([*views_access.once([w for w in (_item_words(hub, member, f, v, reach) for v in vals) if w]),
-                      *([f"{left} not shown: about {'a record' if left == 1 else 'records'} you may not open"] if left else [])])
+                      *(["some not shown: about records you may not open"] if left else [])])
 
 
 def record_rows(hub, member, rt, rec) -> list[tuple[str, str]]:
@@ -537,7 +545,7 @@ def record(hub, member, ref: str, fmt: str) -> Export:
         return Export(body, fmt, meta.get("name") or safe_filename(base, "bin"), 1, 0,
                       ctype=meta.get("contentType") or "application/octet-stream")
     if fmt == "json":
-        body = json.dumps(plain_json(rec), indent=1, ensure_ascii=False, default=decimals.jsonable).encode()
+        body = json.dumps(plain_json(hub, member, rec), indent=1, ensure_ascii=False, default=decimals.jsonable).encode()
     else:
         title = hub.title(rec)
         blocks = [("h1", title), ("note", f"{rt.label} · {_stamp(hub, member)}"), ("kv", record_rows(hub, member, rt, rec))]
@@ -774,8 +782,8 @@ def subject_file(hub, member, ref: str, fmt: str) -> Export:
     recs = _framed(hub, member, recs)
     line = limits_line(hub, member)
     if fmt == "json":
-        kept = [f"{r['resourceType']}/{r['id']}" for r in recs]
-        body = json.dumps({"subject": ref, **({"note": line} if line else {}), "records": [plain_json(r) for r in recs]}, indent=1,
+        kept, reach = [f"{r['resourceType']}/{r['id']}" for r in recs], hub.reach(member)
+        body = json.dumps({"subject": ref, **({"note": line} if line else {}), "records": [plain_json(hub, member, r, reach) for r in recs]}, indent=1,
                           ensure_ascii=False, default=decimals.jsonable).encode()
     else:
         kept = [f"{r['resourceType']}/{r['id']}" for r in recs]
@@ -806,6 +814,7 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     if fmt not in ("ndjson", "csv"):
         raise Invalid("the whole organization exports as ndjson or csv")
     files: dict[str, bytes] = {}
+    reach = hub.reach(member)
     output, left_out, refs = [], [], []
     for t, rt in hub.record_types().items():
         if hub.accounts_only(t) or t in hub.fixed_types():   # (accounts and definitions are no records of the work)
@@ -832,7 +841,7 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
             name, body = f"{t}.csv", csv_bytes(header, rows)
         else:
             name = f"{t}.ndjson"
-            body = "".join(json.dumps(plain_json(r), ensure_ascii=False, default=decimals.jsonable) + "\n"
+            body = "".join(json.dumps(plain_json(hub, member, r, reach), ensure_ascii=False, default=decimals.jsonable) + "\n"
                            for r in recs).encode()
         files[safe_filename(name.rsplit(".", 1)[0], name.rsplit(".", 1)[1])] = body
         output.append({"type": t, "url": name, "count": len(recs)})

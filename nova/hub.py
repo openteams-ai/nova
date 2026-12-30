@@ -11085,8 +11085,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_number_kept(rt, before, after)
             self._check_stamps_kept(rt, before, after)
             after = visibility.rows_put_back(self, member, rt, before, after)   # rows they were not shown are not theirs to take out
-            if not self._by_workflow(member, run_id):   # nor is what a limit keeps from them
-                after = visibility.limited_put_back(self, member, rt, before, after)
+            if not self._by_workflow(member, run_id):   # nor is anything else that names a record they may not open
+                after = visibility.put_back(self, member, rt, before, after, names=data)
             self._workflow_fields(rt, member, run_id, before, after)
             self._moved_fields(rt, member, run_id, before, after, _screen[0] if _screen else ())
             after = visibility.guard_write(self, member, rt, before, after)  # untouched: kept; changed: refused

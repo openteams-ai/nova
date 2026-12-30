@@ -4629,9 +4629,9 @@ def first(rec, path: str | None):
     return vals[0] if vals else None
 
 
-def rows_left_out(rec) -> dict[str, int]:
-    """How many rows a record was handed out without, by field (``visibility.redact``): each is about a record its reader may not open."""
-    return ((rec or {}).get("meta") or {}).get("rows_left_out") or {}
+def rows_left_out(rec) -> list[str]:
+    """The fields a record was handed out without some rows of (``visibility.redact``): each is about a record its reader may not open."""
+    return ((rec or {}).get("meta") or {}).get("rows_left_out") or []
 
 
 def holds(rec, f: dict) -> bool:

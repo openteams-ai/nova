@@ -220,11 +220,9 @@ def value_lines(hub, viewer, rec: dict | None, f: dict, rt=None, *, strict: bool
             if strict:
                 return reads.ref_text(ref)
             return str(ref_words(hub, viewer, ref)) if viewer else ref
-        if isinstance(x, dict):
-            return schema.words(x)
-        return x if isinstance(x, str) else str(x)
+        return schema.words(x) if isinstance(x, dict) else visibility.text_told(hub, rt, x, shut) if viewer and isinstance(x, str) else str(x)
 
-    out = []
+    out, shut = [], visibility.shut_to(hub, viewer, reads.reach) if viewer else None
     for v in (v for v in schema.get(rec, f["path"]) if v not in (None, "", [], {})):
         if viewer and f.get("type") in ("table", "object"):   # (not its rows about a record the viewer may not open)
             v = visibility.without_closed(hub, viewer, f, v, reads.reach)[0]
@@ -234,7 +232,10 @@ def value_lines(hub, viewer, rec: dict | None, f: dict, rt=None, *, strict: bool
                     for row in v if isinstance(row, dict)]
             continue
         for x in (v if isinstance(v, list) else [v]):
-            out.append(word(f, x))
+            x = visibility.told(hub, viewer, x, reads.reach) if viewer and isinstance(x, dict) and not schema.ref_of(x) else x
+            said = word(f, x) if x is not None else ""
+            if said and not (said in out and said == NOT_READABLE):   # (that there are some they may not read is said once, not how many)
+                out.append(said)
     return out
 
 
@@ -533,7 +534,7 @@ class HistoryMixin:
             if e["action"] == "comment.deleted":
                 out.append(b.row(**base, change=f"{kind} deleted"))
             else:
-                body = "" if item.get("deleted") else str(item.get("body") or "")
+                body = "" if item.get("deleted") else str(visibility.told(self, b.viewer, item.get("body"), b.reads.reach) or "")
                 out.append(b.row(**base, change=f"{kind} added", long=cut(body) != body,
                                  after=cut(body) if body else "This comment was deleted", full_after=body))
         return out

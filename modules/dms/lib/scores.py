@@ -700,20 +700,20 @@ def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
 
 def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a package's page with its suggestions: the open ones first, in order, each with a link to its document, its place there, what
-    to change and who can; then those that were acted on, with what was done. One on a document the reader may not read is only counted, and one
-    on a document that a limit keeps from them is not there. None where the page says them in a field."""
+    to change and who can; then those that were acted on, with what was done. Of those on documents the reader may not read it is only said that there
+    are some, and one on a document that a limit keeps from them is not there. None where the page says them in a field."""
     if _on_page(hub, rec):
         return None
     got = assessment_of(_whole(hub, rec))
     if any(not s.get("n") for s in got["suggestions"]):   # a review under way: not yet put in order or cut to the ones kept
         got["suggestions"] = [s for s in got["suggestions"] if s.get("n")]
-    rows, hidden, may, gone = [], 0, {}, _not_there(hub, member, (s["document"] for s in got["suggestions"]))
+    rows, hidden, may, gone = [], False, {}, _not_there(hub, member, (s["document"] for s in got["suggestions"]))
     for s in sorted(got["suggestions"], key=lambda s: (s["state"] != "open", s["n"])):
         at = s["document"]
         if at not in may:
             may[at] = _may_read(hub, member, at)
         if not may[at]:
-            hidden += at not in gone
+            hidden = hidden or at not in gone
             continue
         tags = [{"text": "Done", "tone": "done"}] if s["state"] == "done" else (
             [{"text": "May be wrong", "tone": "attention"}] if s.get("wrong") else []) + [{"text": GAINS[s["gain"]][:1].upper() + GAINS[s["gain"]][1:]}]
@@ -723,7 +723,7 @@ def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
     if not rows and not hidden:
         return None
     notes = [f"{got['left_out']} more of less worth were left out." if got.get("left_out") else "",
-             f"{hidden} more {'is' if hidden == 1 else 'are'} on documents you may not read." if hidden else "",
+             "There are some on documents you may not read." if hidden else "",
              IDEAS]
     return {"title": "Suggestions", "rows": rows, "note": [n for n in notes if n]}
 

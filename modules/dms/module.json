@@ -131,7 +131,7 @@
     "requires_core": "1.272",
     "id": "dms",
     "name": "Document control",
-    "version": "115",
+    "version": "116",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -234,6 +234,7 @@
       }
     },
     "changes": [
+      "116: the card with a package's suggestions says that there are some on documents its reader may not read, and no longer how many (#763). No stored data changes.",
       "115: its notices (overdue training, a form that could not be filled in) say what they are about in words for whoever reads them, as they read them (#760). No stored data changes. Needs core 1.272.",
       "114: its two skills are Markdown files (#770), with the words they had: an agent is told what it was told before, and the upgrade counts neither as changed. No stored data changes. Needs core 1.271.",
       "113: an organization that installs document control without groups or lists of its own for it gets two groups, Document author and Document controller, and who may do what with documents (#753), shown before the install. One that has its own keeps them. No stored data changes. Needs core 1.243.",

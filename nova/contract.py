@@ -329,6 +329,9 @@ CORE_CONTRACT = "1.275"  # 1.1: a decimal field (exact text) and a table field (
 #        as somebody may read them from ``Engine.item_told`` only (``viewer``: theirs, for a list). A list of work, of runs, and a view over either names a record's type only to who may open it (``Hub.ref_told``).
 # 1.265: an export of a list, of a file or of the whole organization, and the access report, say one line about limits (#762, ``export.limits_line(hub, member)``), once anybody has set one: the last row of a CSV or a
 #        spreadsheet, ``note`` in JSON and in the manifest, a note in a document. It goes by who asks and never by what is asked for. An import leaves that row out. A module that hands out a file of records says the same line in it.
+# 1.266: a link follows the access of the record it goes to, wherever it is shown (#763): what the API, an export, a tool, an agent's context and the portal hand out names no record that its reader may not open, in
+#        any form of a reference (``visibility.told``). ``meta.rows_left_out`` is a list of the fields that rows were left out of, no longer how many by field. A record sent back without what its sender was not shown keeps it, in its
+#        place; an answer to the API says so in ``meta.kept_unseen`` (``Type.field``), and one to a tool in ``kept`` (words).
 # 1.267: a message to somebody outside the organization about a limited record is held (#764): ``message.send`` is done, and the message has the status ``held`` in the outbox until a person who may open that
 #        record sends it, once no limit holds, or drops it (``dropped``). A connector is given none of either, and a claim of one answers that there is no such message. Whatever hands a message out asks
 #        ``Hub.hold_limited(rows)`` for those that may go. ``Hub.create_record`` takes ``sent_about``, the records that somebody outside sent something about: it starts with their limits,

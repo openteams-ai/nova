@@ -1308,10 +1308,11 @@ It names no record type. Each type that uses it says which of its names mean it,
 - **A type under another** takes its parent's screens, and shows the fields it adds in a last tab. A screen it names itself for the
   same name is used instead, as it is.
 - **A table's row about a record the reader may not open** (it refers to it, or holds its `Type/id` in a text column) is left out of the
-  record's page, which counts them under the table, and of its history. A table (or an object's lists) only a workflow writes is without
-  it wherever the record is read: a list, an export, the API, a chat's tool. A search doesn't find the record by
-  what they say. `meta.rows_left_out` says how many, by field; a record sent back as it was read keeps them (core 1.164). One about a
-  record that a limit keeps from the reader is counted nowhere, and a reference to it is left out of any field (core 1.228). A column that
+  record's page, which says under the table that there are some, and of its history, and wherever the record is read: a list, an export,
+  the API, a chat's tool. A search doesn't find the record by what they say. For a table (or an object's lists) only a workflow writes,
+  `meta.rows_left_out` lists the fields they were left out of, never how many (core 1.266). A table sent back without them keeps them, each
+  in its place, and whoever sent it is told so ([customizing.md](customizing.md#a-record-type)). Nothing says that there is one about a
+  record that a limit keeps from the reader, until they save the table; a reference to it is left out of any field (core 1.228). A column that
   says `"row_link": true` only links to its record: there the row stays, without the link
   ([customizing.md](customizing.md#a-record-type), core 1.218).
 - **A space may have its own** under any of a type's names, by its screen specification ([spaces.md](spaces.md)): a record is shown it, and

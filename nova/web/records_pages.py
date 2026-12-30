@@ -471,7 +471,7 @@ class RecordPages:
         rt = self.hub.record_type(t)
         if rt and rt.part_of and rid != "new":  # a part lives under its owner: /clients/7f3a/line-items/b147
             owner = self.hub.owner_ref(ref)
-            if owner:
+            if owner and not (self.reader() and self._shut(owner)):   # (one they may not open is not named in an address either)
                 return f"{self.record_href(owner)}/{rt.slug}/{rid}"
         return f"/records/{t}/{rid}"
 
@@ -515,6 +515,14 @@ class RecordPages:
         """Who this request is for: set per request, per thread."""
         local = getattr(self, "_local", None)
         return getattr(local, "me", None) if local is not None else None
+
+    def _shut(self, ref: str) -> bool:
+        """Whether whoever reads this page may not open the record ``ref`` (``visibility.shut_to``, asked once of each for the request)."""
+        me, held = self.reader(), getattr(self._local, "shut", None)
+        reach = self.reach_of(me)
+        if held is None or held[0] is not reach:
+            self._local.shut = held = (reach, visibility.shut_to(self.hub, me, reach))
+        return held[1](ref)
 
     def told(self, reasons) -> list[str]:
         """Reasons as the reader of the page may be told them (``specifications.told``), on what is drawn for them alone."""
@@ -739,11 +747,12 @@ class RecordPages:
     def _value_html(self, f, rec) -> str:
         vals = [v for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) if v not in (None, "", [], {})]
         if f["type"] == "table":
-            left = schema.rows_left_out(rec).get(f["name"], 0)
+            left = f["name"] in schema.rows_left_out(rec)
             return self._table_html(f, vals[0] if vals else [], left) if vals or left else "<span class='muted'>—</span>"
         out = []
         for v in vals:
             for item in (v if isinstance(v, list) else [v]):
+                item = visibility.text_told(self.hub, None, item, self._shut) if isinstance(item, str) and f["type"] != "markdown" else item
                 if f["type"] in ("decimal", "number") and decimals.number(item) is not None:
                     shown = decimals.words(item, f.get("unit")) if isinstance(item, decimals.Decimal) else str(item)
                     out.append(e(shown) + (f' <span class="unit">{e(f["unit"])}</span>' if f.get("unit") else ""))
@@ -754,7 +763,8 @@ class RecordPages:
                 elif f["type"] == "markdown" and isinstance(item, str):
                     out.append(self.markdown_html(item, rec))
                 elif f["type"] == "reference" and schema.ref_of(item):
-                    out.append(self.record_link(schema.ref_of(item)) + self._pin_html(f, rec, item))
+                    link = self.record_link(schema.ref_of(item)) + self._pin_html(f, rec, item)
+                    out += [link] if link not in out or "<a " in link else []   # (that there are some they may not open is said once, not how many)
                 elif (isinstance(item, str) and schema.REF_TEXT.fullmatch(item)
                       and self.hub.record_type(item.partition("/")[0])):  # a record kept as text (what posted it)
                     out.append(self._ref_text_html(item))
@@ -768,7 +778,7 @@ class RecordPages:
                       and self._display_of(rec, f, item)):  # the type's own words for a code come first
                     out.append(e(self._display_of(rec, f, item)))  # a coded value: its display, not its code
                 elif isinstance(item, (dict, list)):
-                    out.append(self._plain_html(item))
+                    out += [self._plain_html(told)] if (told := visibility.told(self.hub, self.reader(), item, self.reach_of(self.reader()))) else []
                 elif isinstance(item, str) and f.get("language"):
                     out.append(f'<pre class="code" tabindex="0">{e(item)}</pre>')
                 elif isinstance(item, str) and "\n" in item:
@@ -820,24 +830,23 @@ class RecordPages:
         """What a table row holds in column ``c``, as ``_value_html`` reads it: its values with the empty ones left out."""
         return [v for v in schema.get(row, schema.locate(row, c["path"], c.get("with"))) if v not in (None, "", [], {})]
 
-    def _table_html(self, f, rows, left: int = 0) -> str:
+    def _table_html(self, f, rows, left: bool = False) -> str:
         """A table field's rows as a table: a column's values right-aligned when they are numbers, and each column given
         room by what it holds. A date or a yes or no is no wider than its words (``col-short``), and so is a text column
         with nothing in any row, which would only take room to show a dash. A text column with words, or a string with
         a long value in these rows (a title), is given room to wrap at its spaces (``col-long``); the rest are
         ``col-mid``. A cell whose whole value is a web address is marked ``url``, so it may break anywhere (it has no
         spaces to wrap at), and one whose whole value is a short key, id or date is marked ``tok``, so it stays on one line. Each cell carries its column's label (``data-label``) for a phone, where a row is stacked.
-        A row about a record the reader may not open is left out, since its words are about that record, and counted with the
-        ``left`` ones the record was handed out without (``visibility.rows_shown``, which leaves a link to one out of a row that stays)."""
+        A row about a record the reader may not open is left out, since its words are about that record, and it is said that there are such rows,
+        not how many, here or where the record was handed out without some (``left``; ``visibility.rows_shown``, which leaves a link to one out
+        of a row that stays)."""
         if not isinstance(rows, list):
             return self._plain_html(rows)
         cols = f["columns"]
         every = [row for row in rows if isinstance(row, dict)]
         me = self.reader()
         rows, kept = visibility.rows_shown(self.hub, me, cols, every, self.reach_of(me) if me else None)
-        kept += left
-        said = (f'<p class="muted small">{kept} row{" is about a record" if kept == 1 else "s are about records"} you may not open, '
-                f'and {"is" if kept == 1 else "are"} not shown.</p>') if kept else ""
+        said = '<p class="muted small">Rows about records you may not open are not shown.</p>' if kept or left else ""
         if not rows and said:
             return said
 
@@ -1109,13 +1118,14 @@ class RecordPages:
         return ""
 
     def markdown_html(self, text: str, rec: dict | None, me: dict | None = None) -> str:
-        """Formatted text as HTML for the member reading it: a ``[[link]]`` to what they may not read shows only its
-        words, as a link that goes nowhere."""
+        """Formatted text as HTML for the member reading it: a ``[[link]]`` to what they may not open says "Not shown", and goes nowhere
+        (``visibility.text_told``)."""
         from .. import markup
         hub = self.hub
         me = me or self.reader()
         rt = hub.record_type((rec or {}).get("resourceType", "")) if rec else None
         reach = self.reach_of(me) if me is not None else None
+        text = visibility.text_told(hub, rt, str(text or ""), self._shut if me is self.reader() else visibility.shut_to(hub, me, reach))
 
         def resolve(target):
             if target.startswith("work:"):
@@ -1128,10 +1138,7 @@ class RecordPages:
             ref = hub.mention_ref(rt, target)  # no record (a draft's text): a ref or a key (DOC-9) still resolves
             if not ref:
                 return None
-            t = ref.split("/")[0]
-            if me is None or not hub.may(me, "view", ref, reach=reach):
-                return "", target, False
-            r = hub.records.read(*ref.split("/", 1))
+            r = hub.records.read(*ref.split("/", 1)) if me is not None and hub.may(me, "view", ref, reach=reach) else None
             return (self.record_href(ref), hub.title(r), True) if r else None
         members: dict = {}
 
@@ -1660,6 +1667,14 @@ class RecordPages:
             "Type a name or key; recent records are suggested, and any record you read can be found."]
         return self._labelled(f, ctl, cid, helps)
 
+    def _for_form(self, rec: dict | None, me: dict | None) -> dict | None:
+        """The record as a form shows it, and reads back what is sent beside it: without what names a record this member may not open
+        (``visibility.told``). Told once for all the fields of a form."""
+        kept = getattr(self._local, "in_form", None)
+        if kept is None or kept[0] is not rec or kept[1] != (me or {}).get("id"):
+            self._local.in_form = kept = (rec, (me or {}).get("id"), visibility.told(self.hub, me, rec, self.reach_of(me)) if me else rec)
+        return kept[2]
+
     def _input(self, f, rec, me) -> str:
         """A form control for a field, filled from the record (none for a field of a class they may not write). In a
         type's preview (``_preview``) it is drawn whoever reads it, and offers no person and no record."""
@@ -1667,8 +1682,10 @@ class RecordPages:
         if not preview and not visibility.may_field(self.hub, me, f, write=True):
             return ""
         name = f["path"].removesuffix(".*")
-        vals = [v for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) if v not in (None, "")] \
-            if rec else []
+        held = lambda r: [v for v in schema.get(r, schema.locate(r, f["path"], f.get("with"))) if v not in (None, "", [], {})]   # noqa: E731
+        vals = held(self._for_form(rec, me)) if rec else []
+        if rec and not vals and held(rec):   # it names what they may not open: it stays unless they choose another (``visibility.put_back``)
+            f = {**f, "required": False, "help": " ".join(filter(None, [f.get("help"), "It holds a record you may not open, which stays unless you choose another."]))}
         if f.get("required_unless") and rec:  # not required while the record is in the state that excuses it
             f = {**f, "required": schema.is_required(f, rec)}
         spec = {**f, "name": name}
@@ -1855,7 +1872,7 @@ class RecordPages:
                     notes.append(f"And more: the first {len(rows)} are shown. <a href=\"{href}\">Download the whole "
                                  f"trace</a> (CSV).")
                 if hidden:
-                    notes.append(f"And {hidden} you may not see.")
+                    notes.append("And some you may not see.")
                 note = "".join(f"<p class='muted'>{n}</p>" for n in notes)
                 out.append(f"<section class='section graph'><h2>{e(g[way])}</h2>"
                            + (f"<ul class='tree'>{''.join(items)}</ul>" if items else "") + note + "</section>")
@@ -2145,6 +2162,7 @@ class RecordPages:
             fields = [f for f in fields if f["name"] in only]
         if before is not None and before.get("id"):   # where a record is kept is changed by a move, not by a save
             fields = [f for f in fields if not self._is_moved_field(rt, f)]
+        before = self._for_form(before, self.reader())   # what the form showed
         # whole values first, then the plain values inside them, so a field for name.0.family edits the name
         fields = [f for f in fields if not NESTED.fullmatch(f["path"])] + [f for f in fields if NESTED.fullmatch(f["path"])]
         for f in fields:
@@ -2982,6 +3000,7 @@ class RecordPages:
         old = next((r["data"] for r in rows if str(r["version"]) == str(base)), None)
         if old is None:
             return changes, {}  # the version it started from is unknown: the hub refuses it, as it always has
+        before, old = (visibility.told(self.hub, me, r) for r in (before, old))   # as the forms showed them
         empty = lambda v: v in (None, "", [], {})
         same = lambda a, b: a == b or (empty(a) and empty(b))
         skip = ("resourceType", "id", "meta")
@@ -4651,8 +4670,9 @@ class RecordPages:
         its text a link to that record's page, and it is left out for a reader who may not open the record; ``link`` (and each of ``links``) is a page outside Nova, opened in a new tab; ``copy`` is a
         button that puts its text on the clipboard, with the text shown beside it. A panel whose code fails is left
         out, and the page still opens."""
-        out = []
-        for pid, spec in sorted((getattr(self.hub.pack, "panels", None) or {}).items()):
+        out, panels = [], sorted((getattr(self.hub.pack, "panels", None) or {}).items())
+        rec = visibility.told(self.hub, me, rec, self.reach_of(me)) if any(rt.is_a(spec["of"]) for _, spec in panels) else rec
+        for pid, spec in panels:
             if not rt.is_a(spec["of"]):
                 continue
             try:
@@ -6042,7 +6062,7 @@ class RecordPages:
         if not f or f["type"] != "markdown":
             return None
         from .. import markup
-        return markup.inline(val)
+        return markup.inline(visibility.text_told(self.hub, rt, val, self._shut))
 
     def _list_row(self, w, r, cols: list, change=None) -> str:
         """A list's row: its first column opens the record, the others that have a value beside it, and with ``change``

@@ -121,6 +121,10 @@ The code makes and cancels bookings in exactly one place each: `Portal._book` an
 What a person sees of a booking is when it is, with whom, the kind in the portal's words, and the state in the
 lifecycle's words. They never see why.
 
+A record of theirs is called there what Nova calls it, without the name of any other record in it that isn't theirs, one about another person
+or about nobody (a course, a kind of boat). So a type whose records a portal lists needs a `title` that is enough without them, with what
+names another record in brackets: `"{season} enrolment[ with {buddy}]"`.
+
 ### Records that are limited to some people
 
 A record can be limited to some people and groups (*Who may see or change one record: a limit* in `docs/customizing.md`). Nobody who signs

@@ -46,7 +46,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from . import clock as nova_clock
 from . import remarks
-from . import expr, filetext, limits, schema
+from . import expr, filetext, limits, schema, visibility
 from .store import RUNS_NEWEST
 
 KINDS_KEYS = {"label", "description", "mode", "workflow", "roles", "minutes", "horizon_days", "slot", "slot_input",
@@ -1800,25 +1800,29 @@ class Portal:
             own = self.hub.record_type(rec.get("resourceType") or rt.id) or rt  # its when reads its own fields
             if ab.get("when") and not expr.holds(ab["when"], schema.check_context(own, rec, today)):
                 continue
-            out.append({"ref": f"{own.id}/{rec['id']}", "title": self._title(own, rec)})
+            out.append({"ref": f"{own.id}/{rec['id']}", "title": self._title(person, rec)})
         return out
 
     def _theirs(self, person: str, rt) -> list[dict]:
         """The person's own records of a type (or of one under it), newest first, that they may be told of: none that is limited."""
         return self.hub.without_gone(self.hub.records.search(self.hub.family(rt.id), subject=person, limit=ABOUT_LIMIT, reach=limits.NO_LIMIT))
 
-    def _title(self, rt, rec: dict) -> str:
-        """What a record of theirs is called here: as the hub names it, without the name of any other record in it that is limited."""
-        named = set(schema.TITLE_PART.findall(rt.title or ""))
-        for f in rt.fields:
-            if f["name"] in named and f["type"] == "reference" and "*" not in f["path"]:
-                path = schema.locate(rec, f["path"], f.get("with"))
-                held = schema.first(rec, path)
-                each = held if isinstance(held, list) else [held]
-                if hidden := limits.limited(self.hub, [schema.ref_of(x) for x in each]):
-                    left = [x for x in each if schema.ref_of(x) not in hidden]
-                    rec = schema.set_in(rec, path.split("."), left or None)
-        return self.hub.title_for_the_record(rec)
+    def _not_theirs(self, person: str):
+        """``shut(ref)`` for :func:`visibility.told`: whether a record is one that the person can open nothing of here. What they are told of is
+        about them; any other record, about somebody else or about nobody, is not named to them, and nor is one that is limited."""
+        hub, known = self.hub, {}
+
+        def shut(ref: str) -> bool:
+            kind, _, rid = ref.partition("/")
+            if ref not in known:
+                rec = None if kind in hub.member_types() or hub.record_type_for_reading(kind) is None else hub.records.read(kind, rid)
+                known[ref] = rec is not None and (hub.subject_of(rec) != person or bool(limits.limited(hub, [ref])))
+            return known[ref]
+        return shut
+
+    def _title(self, person: str, rec: dict) -> str:
+        """What a record of theirs is called here: as the hub names it, without the name of any other record in it that is not theirs."""
+        return self.hub.title_for_the_record(visibility.told(self.hub, self.member, rec, shut=self._not_theirs(person)))
 
     def checklists(self, person: str) -> list[dict]:
         """What the person still has to send, per checklist and record of theirs it holds for now (its ``when``):
@@ -1850,8 +1854,8 @@ class Portal:
                 own = self.hub.record_type(rec.get("resourceType") or rt.id) or rt
                 if c.get("when") and not expr.holds(c["when"], schema.check_context(own, rec, today)):
                     continue
-                items = [str(x) for x in rec.get(c.get("items")) or [] if str(x).strip()]
-                out.append((f"{own.id}/{rec['id']}", {"id": cid, "label": c.get("label") or cid, "title": self._title(own, rec),
+                items = [str(x) for x in visibility.told(self.hub, self.member, rec.get(c.get("items")), shut=self._not_theirs(person)) or [] if str(x).strip()]
+                out.append((f"{own.id}/{rec['id']}", {"id": cid, "label": c.get("label") or cid, "title": self._title(person, rec),
                                                       "intro": c.get("intro") or "", "items": items, "done": c.get("done") or ""}))
         return out
 

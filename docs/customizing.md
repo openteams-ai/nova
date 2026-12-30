@@ -788,17 +788,25 @@ page lists, under those words, the records naming it there that the reader may r
 records under it are done, and none of those listed again under it), above a page's text and in a record's main
 column; and the record naming it shows the field's label and that record, by its key and title, beside its title.
 
-A row of a table is about each record it refers to. Whoever may not open that record is not shown the row, only that there is one
-more. Where the row is about something else and only links to the record, its reference column says `"row_link": true`:
+A row of a table is about each record it refers to. Whoever may not open that record is not shown the row, only that there are rows
+they can't see, and not how many. Where the row is about something else and only links to the record, its reference column says `"row_link": true`:
 
 ```json
 { "name": "submission", "type": "reference", "target": ["Submission"], "row_link": true }
 ```
 
 (a list of topics, each with the submission that came of it). The row then stays for them, without the link, and nothing says there
-is one: on the record's page and in its history, and, in a table only a workflow writes, in a list, an export, the API, a search and
-a chat's tool. Only a table's reference column can say it. Another column that refers to a record they may not open still takes the
-row out.
+is one: on the record's page and in its history, in a list, an export, the API, a search and a chat's tool. Only a table's reference
+column can say it. Another column that refers to a record they may not open still takes the row out.
+
+**A link follows the access of the record it goes to**, wherever it is written (core 1.266). The API, an export, a chat's tool, what an
+agent is given to work from and the portal hand a record out without what names one that its reader may not open: a field that refers to
+it is not there, a list is without that item, and a `[[link]]` in a text reads *Not shown*. A person's page does the same, and says
+beside a field that it refers to something they may not open, unless a limit keeps it from them. Whoever saves such a record loses
+nothing of it: a row they were not shown stays in its place among the others, and so does an item of a list, a reference and a link in
+a text. A field that holds one reference takes another that they choose. They are told that a row was kept, and nothing of what it is:
+on the page, in the API's `meta.kept_unseen` and in the `kept` of a tool's answer. In code there is one question for all of these,
+`visibility.told(hub, member, value)`, and one that puts it back, `visibility.put_back`.
 
 A type can extend one of the core's base types
 (`"extends": "Subject"` for whoever the organization serves, `"extends": "Booking"` for something on the calendar,
@@ -864,6 +872,7 @@ A limit only narrows. Being on one gives nobody what the permission specificatio
 see the record either. For somebody who is kept out the record isn't there: it is in no list, number or search, in no event, notice or
 message, and nothing that names it says so. A field that refers to it reads as an empty one, a list or a table is without that line, and no
 page counts it among what is "not open to you". What that person saves puts none of it out: the record keeps what they were not shown.
+Of a row of a table that was kept so they are told, in words that say nothing of what it is about.
 On the track, where the whole organization is audited, a policy owner who is kept out reads that something happened to *a limited record*, when and
 by whom, and nothing else of it: not which record, nor what was done. They count as many events as any other policy owner, and the chain of
 events and its signatures check for them with the same answer. Once the limit lets them in, or is lifted, the track says it all again.

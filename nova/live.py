@@ -228,7 +228,17 @@ class Live:
             rec = rec or self._record(ref)
             out["text"] = keep.framed_words(viewer, rec, out["text"])
             out["mode"] = "watch"
+        if viewer is not None and ref:
+            out["text"] = self._told_text(viewer, ref, out["text"])
         return out
+
+    def _told_text(self, viewer: dict, ref: str, text: str) -> str:
+        """The text as ``viewer`` is given it: a link to a record they may not open reads "Not shown", in as many characters as it has, since all
+        who have the text open count their places in the same one. What they type goes in beside it, and it stays."""
+        if "[[" not in text:
+            return text
+        rt = self.hub.record_type_for_reading(ref.partition("/")[0])
+        return visibility.text_told(self.hub, rt, text, visibility.shut_to(self.hub, viewer), as_long=True)
 
     def session(self, ref: str, field: str) -> dict | None:
         return self.db.live_sessions.get(self.sid(ref, field))
@@ -435,6 +445,7 @@ class Live:
                 text = (gone or {}).get("text")
                 if framed and text:
                     text = keep.framed_words(member, self._record(ref), text)
+                text = self._told_text(member, ref, text) if text else text
                 return {"ended": (gone or {}).get("reason") or "the session ended", "seq": since, "text": text}
             if not touched and member["id"] in (s.get("members") or {}) and not self._shut_out(member, ref):
                 self.db.live_sessions.update({"_id": sid}, {"$set": {f"members.{member['id']}.seen": self.clock()}})
@@ -602,7 +613,7 @@ class Live:
             rec = self._record(ref)
             cs = [{**c, "quote": keep.framed_words(member, rec, c["quote"])} if c.get("quote") and not c.get("file")
                   else c for c in cs]
-        return cs
+        return visibility.told(self.hub, member, cs) or []
 
     @property
     def mentions(self):

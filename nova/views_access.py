@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 from . import expr, person_paths, schema, visibility
 
-NOT_SHOWN = "Not shown"  # what stands for a record the viewer can't open
+NOT_SHOWN = visibility.NOT_SHOWN  # what stands for a record the viewer can't open
 
 
 @dataclass(frozen=True)

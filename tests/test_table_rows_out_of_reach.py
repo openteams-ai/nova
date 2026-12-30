@@ -1,6 +1,6 @@
 """A table's row about a record the reader may not open (nova/visibility.py ``row_shown``): its words are about that record, so it is not
-shown to them. A page and a history leave it out and the page says how many; a table only a workflow writes is without it wherever the
-record is read. The organization is the neutral yard of ``test_package_folder``."""
+shown to them. A page and a history leave it out and the page says that there are some, not how many; a table only a workflow writes is
+without it wherever the record is read. The organization is the neutral yard of ``test_package_folder``."""
 import json
 import re
 
@@ -56,7 +56,7 @@ def says_nothing_of(shut: dict, text: str) -> bool:
     return not any(x in text for x in ("Shut leaf", "Mend the shut one", "Named in words", ref(shut)))
 
 
-def test_a_row_about_a_record_the_reader_may_not_open_is_left_out_and_counted(yard, closed):  # noqa: F811
+def test_a_row_about_a_record_the_reader_may_not_open_is_left_out_and_it_is_said_that_there_are_some(yard, closed):  # noqa: F811
     """A table people fill in. Undo: keep every row (``rows = every``)."""
     h = yard
     put_type(h, _with(BINDER, WORK), "Binder")
@@ -69,7 +69,7 @@ def test_a_row_about_a_record_the_reader_may_not_open_is_left_out_and_counted(ya
     assert "Shut leaf" in every and "Named in words." in every and "not shown" not in every
     some = table("finn")
     assert "Mend the open one." in some and "Sweep the yard." in some and says_nothing_of(shut, some)
-    assert "2 rows are about records you may not open, and are not shown." in some
+    assert some.count("Rows about records you may not open are not shown.") == 1
     rt, rec = h.record_type("Binder"), h.records.read("Binder", b["id"])
     lines = lambda who: "\n".join(history.value_lines(h, M(h, who), rec, rt.field("work"), rt, strict=True))   # noqa: E731 - as its history says it
     assert "Named in words" in lines("una") and "Sweep the yard" in lines("finn") and says_nothing_of(shut, lines("finn"))
@@ -77,7 +77,7 @@ def test_a_row_about_a_record_the_reader_may_not_open_is_left_out_and_counted(ya
     assert h.read_record(M(h, "finn"), ref(b))["work"] == h.records.read("Binder", b["id"])["work"]
     closed.append(ref(a))
     h.records.update("Binder", b["id"], {**h.records.read("Binder", b["id"]), "work": rows(a, shut)[:1]})
-    assert table("finn") == '<p class="muted small">1 row is about a record you may not open, and is not shown.</p>'
+    assert table("finn") == '<p class="muted small">Rows about records you may not open are not shown.</p>'
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def noted(yard, closed):  # noqa: F811
     return h, b, a, shut
 
 
-def test_every_reading_of_a_table_only_a_workflow_writes_is_without_the_row_and_says_how_many(noted):
+def test_every_reading_of_a_table_only_a_workflow_writes_is_without_the_row_and_says_so(noted):
     """Undo: hand the record out as it is (``redact`` without ``_open_rows``)."""
     h, b, a, shut = noted
     finn, una, rt = M(h, "finn"), M(h, "una"), h.record_type("Binder")
@@ -118,11 +118,11 @@ def test_every_reading_of_a_table_only_a_workflow_writes_is_without_the_row_and_
     for way, text in ways("finn").items():
         assert "Sweep the yard" in text and says_nothing_of(shut, text), way
     rec = h.read_record(finn, ref(b))
-    assert rec["meta"]["rows_left_out"] == {"work": 2} and "rows_left_out" not in h.read_record(una, ref(b))["meta"]
-    assert "2 rows are about records you may not open, and are not shown." in page(h, b, "finn")
+    assert rec["meta"]["rows_left_out"] == ["work"] and "rows_left_out" not in h.read_record(una, ref(b))["meta"]
+    assert "Rows about records you may not open are not shown." in page(h, b, "finn")
     said = lambda who: dict(export.record_rows(h, M(h, who), rt, h.read_record(M(h, who), ref(b))))["Work to do"]   # noqa: E731
-    assert said("una") == "4 rows" and said("finn") == "2 rows; 2 not shown: about records you may not open"
-    assert schema.holds({"meta": {"rows_left_out": {"work": 1}}, "work": []}, rt.field("work")) and not schema.holds({"work": []}, rt.field("work"))
+    assert said("una") == "4 rows" and said("finn") == "2 rows; some not shown: about records you may not open"
+    assert schema.holds({"meta": {"rows_left_out": ["work"]}, "work": []}, rt.field("work")) and not schema.holds({"work": []}, rt.field("work"))
 
 
 def test_a_search_and_its_count_do_not_find_a_record_by_a_row_its_reader_is_not_shown(noted):
@@ -207,14 +207,14 @@ def test_a_row_that_only_links_to_a_record_stays_without_the_link_wherever_it_is
     for way, text in ways("finn").items():
         assert "Rig the mast." in text and (ref(a) in text or "Open leaf" in text), way               # its other links are there
         assert says_nothing_of(shut, text) and key not in text, way
-    assert "1 row is about a record you may not open, and is not shown." in page(h, b, "finn")          # the row that names it in words, and no other
+    assert "Rows about records you may not open are not shown." in page(h, b, "finn")          # the row that names it in words, and no other
     small = web(f"/records/{ref(b)}/compare?a={last - 2}&b={last - 1}", "finn")                         # where the link alone was written, nothing changed
     assert "These two versions say the same." in small and "Work to do" not in small
     if theirs:
         rec = h.read_record(me, ref(b))
         assert rec["work"] == [{"leaf": {"reference": ref(a)}, "words": "Paint the bow."}, {"words": "Rig the mast."}]
-        assert rec["meta"]["rows_left_out"] == {"work": 1}
-        assert dict(export.record_rows(h, me, rt, rec))["Work to do"] == "2 rows; 1 not shown: about a record you may not open"
+        assert rec["meta"]["rows_left_out"] == ["work"]
+        assert dict(export.record_rows(h, me, rt, rec))["Work to do"] == "2 rows; some not shown: about records you may not open"
 
 
 def test_a_link_left_out_of_a_row_is_not_said_not_found_and_not_lost(yard, closed):  # noqa: F811

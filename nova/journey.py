@@ -155,8 +155,8 @@ class JourneyMixin:
         outside_tool),
         "status", "found", "query" (None when the viewer may not read every document that came back: ``query_hidden``),
         "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "cited" (the step's answer cites it, ``[[KEY]]``), "passages": [{"n", "where"}], "placed"
-        (false: a call written before places were kept), "href"}], "unseen" (documents they may not read: counted, never
-        named), "span": [first, last] (of a read of several passages in one call), "outside": {"kind" (search, fetch, mcp),
+        (false: a call written before places were kept), "href"}], "unseen" (whether there are documents they may not read: neither
+        named nor counted), "span": [first, last] (of a read of several passages in one call), "outside": {"kind" (search, fetch, mcp),
         "query", "url", "href", "read" (whether it brought anything back to read), "start" (the character a page was read from),
         "server", "tool", "at", "version": None} | None}``; each document as it was in the version read."""
         rtype, _, rid = ref.partition("/")
