@@ -1,0 +1,150 @@
+"""What a screen specification says, drawn as what it means (#774): a line for each type with its screens side by side, and what the left panel
+lists in a space, from top to bottom. The rules are ``nova/specifications.py`` and ``nova/space_panel.py``; as in ``specification_lines.py``,
+the form sends what the tables' grids send, and a screen left to the usual says which one that is."""
+from __future__ import annotations
+
+import html
+
+from .. import schema, space_panel, specifications
+from .. import screens as screensmod
+from .. import specification_effects as effects
+from .assets import ICONS
+from .panel import type_icon
+
+e = html.escape
+SLOTS = {"create": "A new one", "view": "Its page", "edit": "A change"}
+HAS = {"type": (space_panel.KIND,), "view": (space_panel.VIEW, space_panel.KIND), "text": (space_panel.HEADING,)}   # what a line of the panel may have, by what it shows
+SHUT_VIEW = "a view that you may not open, or that is gone"
+PANEL_ICONS = {space_panel.VIEWS: "view", space_panel.VIEW: "view", space_panel.OUTLINE: "structure", space_panel.KINDS: "records"}
+
+
+class SpecificationScreens:
+    """Mixed into the web App, with ``SpecificationLines``."""
+
+    # ------------------------------------------------------------------------------------------ the screens of each type
+    def _usual_screen(self, me: dict, rt, name: str) -> str:
+        """The screen a type has under a name where nothing else is said, in words."""
+        sid = rt.shared_screens.get(name)
+        if sid:
+            return self._screen_called(me, sid)
+        return "the type's own" if rt.own_screen(name) is not None else "built from its fields"
+
+    def _screen_called(self, me: dict, sid: str) -> str:
+        if self._shut_definition(me, "screen", sid):
+            return "a screen you may not open"
+        sc = self.hub.screen(sid)
+        return sc.title if sc is not None else f"{sid}, which is not in force"
+
+    def _screen_types(self, given: list[dict]) -> list[str]:
+        """The types with a line, by their names: those a space may hold, and any a row still names."""
+        return sorted(dict.fromkeys([*self.hub.kept_in_spaces(), *(r["type"] for r in given)]),
+                      key=lambda t: specifications.label(self.hub, t).casefold())
+
+    def _screen_slots(self, rt, tid: str, given: list[dict]) -> list[str]:
+        return list(dict.fromkeys([*(effects.names(rt) if rt is not None else ()), *(r.get("action") for r in given if r["type"] == tid)]))
+
+    def _screens_form(self, me: dict, f: dict, rec: dict) -> str:
+        given, unlike = effects.rows(rec, f["name"]), self._unlike(me, specifications.SCREENS, rec)
+        standard = effects.comes_to(self.hub, specifications.SCREENS, specifications.says(self.hub, specifications.default(self.hub, specifications.SCREENS))) \
+            if unlike is not None else None
+        at, held, out = len(given), {(r["type"], r.get("action")): (i, r.get("screen")) for i, r in enumerate(given)}, []
+        for t in self._screen_types(given):
+            rt, slots = self.hub.record_type(t), []
+            for name in self._screen_slots(rt, t, given):
+                i, sid = held.get((t, name), (at, None))
+                at += i == at
+                slots.append(self._screen_slot(name, self._screen_choice(me, f"{f['path']}.{i}", t, rt, name, sid, standard)))
+            out.append(f'<li class="spec-line">{self._type_what(t)}<div class="spec-slots">{"".join(slots)}</div></li>')
+        return (f'<fieldset class="spec-follows spec-screens" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="lines">'
+                '<p class="muted">The screens each type of record is shown on in a space. One left as it is follows the type.</p>'
+                f'<ul class="spec-lines">{"".join(out)}</ul></fieldset>')
+
+    @staticmethod
+    def _screen_slot(name: str, said: str) -> str:
+        return f'<div class="spec-slot"><span class="spec-slot-name">{e(SLOTS.get(name, name))}</span>{said}</div>'
+
+    def _screen_choice(self, me: dict, at: str, tid: str, rt, name: str, held: str | None, standard: dict | None) -> str:
+        """The screen of one type under one name: a choice between the usual one and the shared screens that the type can show there. Where
+        there is no other, only what the usual one is."""
+        hub, usual = self.hub, rt.shared_screens.get(name) if rt is not None else None
+        words = f"As usual: {self._usual_screen(me, rt, name)}" if rt is not None else "As usual"
+        ways = [("", usual, words if usual or rt is None else "As usual: its own" if rt.own_screen(name) is not None else "As usual: its fields")]   # (short: a list is narrow)
+        for c in hub.kept_screens():
+            sid = c["value"]
+            if sid != usual and rt is not None and not self._shut_definition(me, "screen", sid) and not screensmod.misfits(rt, name, hub.screen(sid)):
+                ways.append((sid, sid, c["label"]))
+        if held and held not in [v for v, *_ in ways]:
+            ways.append((f"{self.KEPT}{at.rpartition('.')[2]}" if self._shut_definition(me, "screen", held) else held, held,
+                         self._screen_called(me, held) + (", also when its usual one changes" if held == usual else "")))
+        if len(ways) == 1:
+            return f'<span class="spec-usual">{e(words)}</span>'
+        now = next((w for w in ways if w[0] and w[1] == held), ways[0]) if held else ways[0]
+        was = standard.get((tid, name), usual) if standard is not None else None
+        opts = "".join(f'<option value="{e(v)}"{" selected" if (v, sid, said) == now else ""}{" data-unlike" if standard is not None and sid != was else ""}>{e(said)}</option>'
+                       for v, sid, said in ways)
+        what = f"{schema.mid_sentence(specifications.label(hub, tid))}: {schema.mid_sentence(SLOTS.get(name, name))}"
+        return (f'<input type="hidden" name="{e(at)}.type" value="{e(tid)}"><input type="hidden" name="{e(at)}.action" value="{e(name)}">'
+                f'<select name="{e(at)}.screen" aria-label="The screen of {e(what)}">{opts}</select>'
+                f'{self._unlike_mark(standard is not None and now[1] != was, may=standard is not None)}')
+
+    def _screens_said(self, me: dict, f: dict, rec: dict) -> str:
+        given, unlike = effects.rows(rec, f["name"]), self._unlike(me, specifications.SCREENS, rec) or ()
+        held = {(r["type"], r.get("action")): r.get("screen") for r in given}
+
+        def slot(t, rt, name):
+            sid = held.get((t, name))
+            said = f"<b>{e(self._screen_called(me, sid))}</b>" if sid else f'<span class="spec-usual">Not set: {e(self._usual_screen(me, rt, name))}</span>'
+            return self._screen_slot(name, said + self._unlike_mark((t, name) in unlike, may=False))
+        lines = "".join(f'<li class="spec-line">{self._type_what(t)}<div class="spec-slots">'
+                        f'{"".join(slot(t, rt, name) for rt in [self.hub.record_type(t)] for name in self._screen_slots(rt, t, given))}</div></li>'
+                        for t in self._screen_types(given))
+        return f'<h3>{e(f["label"])}</h3><ul class="spec-lines">{lines}</ul>'
+
+    # ------------------------------------------------------------------------------------------ the left panel
+    def _shut_view(self, me: dict, name: str) -> bool:
+        """Whether no space this reader may open has a view of that name, so that no line names it."""
+        return bool(name) and not space_panel.is_there(self.hub, name, me)
+
+    def _panel_row(self, me: dict, f: dict, i: int, r: dict, more: str = "") -> str:
+        """A line of the panel's form: what it shows, and what goes with that. What goes with something else is out of sight, by the choice
+        itself (the style sheet), and is not taken from the form (``lines_sent``)."""
+        at, cols = f"{f['path']}.{i}", {c["name"]: c for c in f["columns"]}
+        shows = "".join(f'<option value="{e(v)}"{" selected" if v == r.get("shows") else ""}>{e(w)}</option>' for v, w in space_panel.SHOWS.items())
+        kept = self.hub.kept_in_spaces()
+        types = "".join(f'<option value="{e(t)}"{" selected" if t == r.get("type") else ""}>{e(w)}</option>'
+                        for t, w in {**kept, **({r["type"]: specifications.label(self.hub, r["type"])} if r.get("type") else {})}.items())
+        text = lambda c: (f'<label class="p-{c}"><span>{e(cols[c]["label"])}</span><input type="text" name="{e(at)}.{c}" value="{e(str(r.get(c) or ""))}" '   # noqa: E731
+                          f'maxlength="{cols[c]["max_length"]}"></label>')
+        view = text("view") if not self._shut_view(me, str(r.get("view") or "")) else (
+            f'<span class="p-view"><input type="hidden" name="{e(at)}.view" value="{self.KEPT}{i}">{SHUT_VIEW}</span>')
+        return (f'<li{more}><label class="p-shows"><span>{e(cols["shows"]["label"])}</span><select name="{e(at)}.shows">'
+                f'<option value="">Choose what it shows</option>{shows}</select></label>'
+                f'<label class="p-type"><span>{e(cols["type"]["label"])}</span><select name="{e(at)}.type"><option value="">Choose one</option>{types}</select></label>'
+                f'{view}{text("text")}</li>')
+
+    def _panel_form(self, me: dict, f: dict, rec: dict) -> str:
+        rows = space_panel.rows_of(rec)
+        lines = "".join(self._panel_row(me, f, i, r) for i, r in enumerate(rows))
+        usual = "".join(self._panel_row(me, f, i, r) for i, r in enumerate(effects.panel_usual(self.hub)))
+        full = len(rows) >= space_panel.MAX_ROWS
+        return (f'<fieldset class="spec-follows spec-panel-form" data-spec-panel="{e(f["path"])}" data-max="{space_panel.MAX_ROWS}" data-wide><legend>{e(f["label"])}</legend>'
+                f'<input type="hidden" name="{e(f["path"])}" value="lines">'
+                '<p class="muted">What the left panel lists inside a space, from top to bottom. A heading is over what comes after it. With no line here it is as Standard has it.</p>'
+                f'<ol class="spec-ticks spec-panel-rows">{lines}{"" if full else self._panel_row(me, f, len(rows), {}, " data-new")}</ol>'
+                f'<template>{usual}</template></fieldset>')
+
+    def _panel_said(self, me: dict, f: dict, rec: dict) -> str:
+        rows, unlike = space_panel.rows_of(rec), self._unlike(me, specifications.SCREENS, rec) or ()
+        note = "" if rows else '<p class="muted">Nothing is said of it here, so it is as Standard has it:</p>'
+        return (f'<h3>{e(f["label"])} {self._unlike_mark(effects.PANEL in unlike, may=False)}</h3>{note}'
+                f'<ul class="spec-panel">{"".join(self._panel_entry(me, x) for x in space_panel.entries(rows or effects.panel_usual(self.hub)))}</ul>')
+
+    def _panel_entry(self, me: dict, x) -> str:
+        if x.shows == space_panel.HEADING:
+            return f'<li class="spec-panel-head"><b>{e(x.text)}</b><ul>{"".join(self._panel_entry(me, y) for y in x.under)}</ul></li>'
+        rt = self.hub.record_type(x.type) if x.type else None
+        view = SHUT_VIEW if self._shut_view(me, x.view) else f"the view “{x.view}”"
+        said = (f"{rt.plural if rt is not None else x.type}" + (f", as {view}" if x.view else "")) if x.shows == space_panel.KIND else \
+            view[:1].upper() + view[1:] if x.shows == space_panel.VIEW else space_panel.SHOWS[x.shows]
+        icon = ICONS[type_icon(self.hub, x.type) if rt is not None else PANEL_ICONS.get(x.shows, "records")]
+        return f'<li><svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg><span>{e(said)}</span></li>'

@@ -38,8 +38,26 @@ form .spec-tick{display:flex;flex:1 1 auto;gap:8px;align-items:flex-start;min-wi
 .spec-acts{display:flex;flex:none;gap:2px}.spec-acts button{width:32px;height:32px;min-height:0;padding:0;font-size:16px;line-height:1}
 .spec-acts button:disabled{background:none;opacity:.35}.spec-none{margin:0;padding:10px 0;color:var(--subtle)}
 form label.spec-add{display:block;max-width:480px;margin:12px 0 0}
+.spec-says>h3{margin:20px 0 6px;font-size:14px;line-height:20px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.spec-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;min-width:0}.spec-slot{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.spec-slot-name{font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}.spec-slot b{font-weight:500}.spec-slot select{width:100%;margin:0}.spec-usual{color:var(--subtle)}
+.spec-panel{max-width:360px;margin:0;padding:8px 12px;list-style:none;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--sunken)}
+.spec-panel ul{margin:0;padding:0;list-style:none}.spec-panel li{margin:0}.spec-panel li:not(.spec-panel-head){display:flex;gap:8px;align-items:center;padding:4px 0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.spec-panel-head{padding:4px 0}.spec-panel-head>b{font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}
+.spec-panel svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--subtle);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.spec-panel-rows>li{flex-wrap:wrap;align-items:flex-end;padding:8px 0}.spec-panel-rows label{display:block;flex:1 1 180px;min-width:0;margin:0;font-weight:400}.spec-panel-rows label.p-shows{flex:0 1 240px}
+.spec-panel-rows label>span{display:block;font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}.spec-panel-rows :is(input,select){width:100%;margin:0}
+.spec-panel-rows .spec-acts{margin-left:auto}.spec-panel-rows>li:not(:has(.p-shows option[value=kind]:checked)) .p-type,.spec-panel-rows>li:not(:has(.p-shows :is(option[value=kind],option[value=view]):checked)) .p-view,
+.spec-panel-rows>li:not(:has(.p-shows option[value=heading]:checked)) .p-text{display:none}
+.spec-more-lines{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.spec-may{padding:12px 0 14px;border-bottom:1px solid var(--border)}.permission-lines+p{margin-top:12px}.spec-may-of{display:flex;gap:8px 16px;align-items:center;justify-content:space-between}.spec-may-of h3{margin:0;min-width:0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.spec-may dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:4px 32px;margin:6px 0 0}.spec-may dl>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;align-items:start;padding:3px 0}
+.spec-may dt{margin:0;font-size:13px;line-height:24px;font-weight:600;color:var(--subtle)}.spec-may dd{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin:0;min-height:24px;min-width:0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+ul.spec-tags{display:flex;flex-wrap:wrap;gap:4px;margin:0;padding:0;list-style:none}.spec-tags li{margin:0;padding:0;min-width:0}.spec-tags .chip{height:auto;min-height:24px;max-width:100%;padding:0 8px;font-size:13px;line-height:20px;overflow-wrap:anywhere}
+fieldset.spec-who>p{flex:0 0 100%;margin:0}.spec-who .pick{flex:0 0 100%;min-width:0}.spec-who .pick>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}fieldset.spec-who:has(>.by-word>input:checked) :is(.pick,.pick-from){display:none}
 @media (max-width:640px){
 .spec-line{grid-template-columns:minmax(0,1fr);gap:6px}.spec-line>.spec-follow{padding-left:30px}
+.spec-line>.spec-slots{grid-template-columns:minmax(0,1fr);padding-left:30px}.spec-panel-rows label,.spec-panel-rows label.p-shows{flex:1 1 100%}.spec-slot select,.spec-panel-rows :is(input,select){min-height:44px}
 .spec-pick>summary{min-height:44px}.spec-acts button{width:44px;height:44px}.spec-now,.spec-said{flex-basis:180px}
 }
 """
@@ -123,6 +141,43 @@ SPECIFICATION_JS = r"""
     draw();
   }
 
+  // What the left panel lists: its lines, in an order. The blank one that the page has for whoever has no script is what "Add a line" adds.
+  function panel(set) {
+    if (set.dataset.ready) return;
+    set.dataset.ready = "1";
+    const list = set.querySelector(".spec-panel-rows"), usual = [...set.querySelector("template").content.children], name = set.dataset.specPanel;
+    const now = () => [...list.children], say = el("p", { class: "visually-hidden", role: "status" });
+    const title = (li) => { const s = li.querySelector(".p-shows select"), t = li.querySelector(".p-text input").value;
+      return s.value === "heading" && t ? "the heading " + t : s.value ? s.selectedOptions[0].text : "a line that says nothing yet"; };
+    const more = el("button", { type: "button", class: "btn subtle", onclick: () => { const li = blank(); put(li); changed("A line more."); li.querySelector("select").focus(); } }, "Add a line");
+    const start = el("button", { type: "button", class: "btn subtle", onclick: () => { usual.forEach((x) => put(x.cloneNode(true))); changed("Standard's lines are here to change."); now()[0].querySelector("select").focus(); } },
+      "Start with what Standard lists");
+    const order = ordered({ now, title, take: (li) => li.remove(), changed, after: () => more });
+    function blank() {
+      const li = usual[0].cloneNode(true);
+      li.querySelectorAll("select,input").forEach((x) => { x.value = ""; });
+      return li;
+    }
+    function put(li) { order.acts(li); list.append(li); window.PH.pickers(li); }
+    function draw() {
+      now().forEach((li, i) => li.querySelectorAll("[name]").forEach((x) => { x.name = name + "." + i + "." + x.name.split(".").pop(); }));
+      more.disabled = now().length >= +set.dataset.max; start.hidden = now().length > 0;
+      order.draw();
+    }
+    function changed(words) { draw(); say.textContent = words; list.dispatchEvent(new Event("change", { bubbles: true })); }
+    list.querySelectorAll("[data-new]").forEach((li) => li.remove());
+    now().forEach(order.acts);
+    list.addEventListener("change", (ev) => { if (ev.target !== list) order.draw(); });
+    set.append(el("div", { class: "spec-more-lines" }, more, start), say);
+    draw();
+  }
+
+  // A screen chosen for a type: whether that is what Standard has.
+  document.addEventListener("change", (ev) => {
+    const slot = ev.target.closest && ev.target.closest(".spec-slot"), mark = slot && slot.querySelector(".spec-mark");
+    if (mark) mark.hidden = !ev.target.selectedOptions[0].hasAttribute("data-unlike");
+  });
+
   // What was chosen for a line is said where it stands closed; a click on it closes the choices, the arrow keys go on through them.
   document.addEventListener("change", (ev) => {
     const at = ev.target.closest && ev.target.closest(".spec-opt"), pick = at && at.closest(".spec-pick");
@@ -136,6 +191,6 @@ SPECIFICATION_JS = r"""
     if (pick) setTimeout(() => { pick.open = false; pick.querySelector("summary").focus(); });
   });
 
-  window.PH.onDrawn((root) => { root.querySelectorAll("[data-spec-types]").forEach(offered); });
+  window.PH.onDrawn((root) => { root.querySelectorAll("[data-spec-types]").forEach(offered); root.querySelectorAll("[data-spec-panel]").forEach(panel); });
 })();
 """

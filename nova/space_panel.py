@@ -126,7 +126,7 @@ def problems(hub, rec: dict, member: dict | None = None) -> list[str]:
             out.append(f"{_label(hub, tid)} is not a type of record a space may hold: choose one that is")
         if shows == VIEW and not view:
             out.append(f"“{SHOWS[VIEW]}” says which: give the view's name")
-        if view and shows in (VIEW, KIND) and not _is_there(hub, view, member):
+        if view and shows in (VIEW, KIND) and not is_there(hub, view, member):
             out.append(f"there is no view called “{view}” in a space{' that you may open' if member is not None else ''}: make one there first, or name "
                        f"one that every space has: {_or(x for x, _ in _usual_views())}")
         if shows == HEADING and not text:
@@ -154,7 +154,7 @@ def _or(words) -> str:
     return f"{', '.join(most)} or {last}"
 
 
-def _is_there(hub, name: str, member: dict | None) -> bool:
+def is_there(hub, name: str, member: dict | None) -> bool:
     """Whether some space has a view of that name, for ``member``: the ones every space has are in all of them."""
     if name.casefold() in (t.casefold() for t, _ in _usual_views()):
         return True

@@ -1,5 +1,5 @@
 """What a specification says, drawn as what it means, on its page and in its form (#774): of a record specification the types it offers, of
-a workflow specification a line for each type with the workflow it follows. The rules are ``nova/specifications.py`` and what it comes to is
+a workflow specification a line for each type with the workflow it follows (of a screen specification: ``specification_screens.py``). The rules are ``nova/specifications.py`` and what it comes to is
 ``nova/specification_effects.py``; this only shows it, and takes a form back.
 
 * **The form sends what a table's grid sends** (``RecordPages._table_grid``: ``workflows.0.type``, ``workflows.0.workflow``), so what is
@@ -15,25 +15,30 @@ from __future__ import annotations
 import html
 import re
 
-from .. import schema, specifications
+from .. import schema, space_panel, specifications
 from .. import specification_effects as effects
 from ..hub import Invalid
 from .assets import ICONS
 from .panel import type_icon
+from .specification_screens import HAS
 
 e = html.escape
-LINES, KEPT = "lines", "="   # what a form with a line for each type says of its table; what a cell sends that holds what the reader may not open
+LINES, KEPT = "lines", "="   # what a form with a line for each type says of its table; and before the place of a row, what a cell sends that holds what the reader may not open
+SHUT = ("workflow", "screen", "view")   # the columns that may say so
 UNLIKE = "Differs from Standard"
 
 
 class SpecificationLines:
     """Mixed into the web App."""
+    KEPT = KEPT
 
     def _drawn_as(self, rt, f: dict):
         """How this draws a field of a specification, as ``(in its form, on its page)``, or None: a table it does not know, or that has a
         column it does not know."""
         known = {(specifications.RECORDS, "types"): ({"type"}, self._types_form, self._types_said),
-                 (specifications.WORKFLOWS, "workflows"): ({"type", "workflow"}, self._workflows_form, self._workflows_said)}
+                 (specifications.WORKFLOWS, "workflows"): ({"type", "workflow"}, self._workflows_form, self._workflows_said),
+                 (specifications.SCREENS, "screens"): ({"type", "action", "screen"}, self._screens_form, self._screens_said),
+                 (specifications.SCREENS, space_panel.FIELD["name"]): ({c["name"] for c in space_panel.FIELD["column"]}, self._panel_form, self._panel_said)}
         cols, form, said = known.get((rt.id, f["name"]), (None, None, None))
         return (form, said) if cols is not None and f["type"] == "table" and {c["name"] for c in f["columns"]} == cols else None
 
@@ -52,8 +57,8 @@ class SpecificationLines:
         return f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}</h2>{said}</section>' if said else ""
 
     def lines_sent(self, f: dict, form: dict, before) -> dict:
-        """A form as a table's grid would have sent it: without the lines left to the usual, and each cell that says :data:`KEPT` holding what
-        the row of the record says there."""
+        """A form as a table's grid would have sent it: without the lines left to the usual, each cell that says :data:`KEPT` holding what the
+        row of the record says there, and a line of the left panel without what goes with something else than it shows."""
         name = f["path"]
         if form.get(name) != LINES:
             return form
@@ -65,12 +70,16 @@ class SpecificationLines:
             else:
                 out[k] = v
         for i, row in rows.items():
-            told = {c: v for c, v in row.items() if v != KEPT}
-            if len(told) < len(row):
-                held = next((r for r in before or [] if all(r.get(c) == v for c, v in told.items())), None)
+            if f["name"] == space_panel.FIELD["name"]:
+                row = {c: v for c, v in row.items() if c not in HAS or row.get("shows") in HAS[c]}
+            kept = [int(v[1:]) for c, v in row.items() if c in SHUT and isinstance(v, str) and re.fullmatch(KEPT + r"\d{1,4}", v)]
+            told = {c: v for c, v in row.items() if c not in SHUT}
+            if kept:
+                was = [*(before or [])[kept[0]:][:1], *(before or [])]   # the row it was drawn for; that one may have another place since
+                held = next((r for r in was if all((r.get(c) or "") == v for c, v in told.items())), None)
                 if held is None:
                     raise Invalid(f"{f['label']}: somebody has changed it since. Open the page again")
-                row = {c: held.get(c) for c in row}
+                row = {c: held.get(c) or "" for c in row}
             if all(row.get(c["name"]) for c in f["columns"] if c.get("required")):
                 out.update({f"{name}.{i}.{c}": v for c, v in row.items()})
         return out
@@ -185,7 +194,7 @@ class SpecificationLines:
         ways = [("", usual, "its usual one" if usual else "")]
         ways += [(wf.id, wf.id, "") for wf in told if not why[wf.id] and wf.id != usual]
         if held and held not in [v for v, *_ in ways]:   # its usual one, said, is kept as said; so is one that is not offered
-            ways.append((KEPT if self._shut_definition(me, "workflow", held) else held, held, "also when its usual one changes" if held == usual else ""))
+            ways.append((f"{KEPT}{i}" if self._shut_definition(me, "workflow", held) else held, held, "also when its usual one changes" if held == usual else ""))
         now = next((w for w in ways if w[1] == held and w[0]), ways[0]) if held else ways[0]
         unlike = compared and now[1] != standard
         nots = "".join(f'<li><b>{e(wf.title)}</b>: {e("; ".join(self._why_not_followed(wf, p) for p in self.told(why[wf.id])))}</li>' for wf in told if why[wf.id] and wf.id not in (usual, held))

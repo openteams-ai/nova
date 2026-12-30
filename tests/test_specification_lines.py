@@ -157,7 +157,8 @@ def test_the_spaces_that_use_it_come_first_and_once_and_no_table_repeats_what_it
     shed = specs.space(yard, "Shed", record_specification=recs)
     main = _get(yard, "liam", f"/records/{recs}").partition("<main")[2]
     assert main.count(f'href="/records/{shed}"') == 1 and main.index("Spaces that use it") < main.index("What it says") < main.index("Details")
-    assert "<th>Types</th>" not in main
+    details = main.partition("Details")[2]
+    assert "Equipment loan" not in details.partition("All values")[0], details[:1500]
 
 
 def test_a_field_somebody_added_is_there_below_and_a_column_somebody_added_brings_the_grid_back(yard):

@@ -72,7 +72,7 @@ def browser_form(hub, who: str, path: str) -> dict[str, list[str]]:
     action = path.partition("?")[0].removesuffix("/new")
     form = re.search(rf'<form method="post" action="{re.escape(action)}(?:/edit)?"(?: enctype="[^"]*")? class="card stack.*?</form>', page, re.S)
     posted = _Posted()
-    posted.feed(form.group(0))
+    posted.feed(re.sub(r"<template>.*?</template>", "", form.group(0), flags=re.S))   # (what is in one is for a script: no browser sends it)
     return posted.fields
 
 
