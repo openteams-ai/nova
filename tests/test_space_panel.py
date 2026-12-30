@@ -14,7 +14,7 @@ from nova.specifications import SCREENS
 from specs import approve, change, draft, space
 
 STANDARD = (Entry(HEADING, text="Views", under=(Entry(VIEWS),)), Entry(HEADING, text="Contents", under=(Entry(OUTLINE), Entry(KINDS))))
-SHORT = {"id": "loan-short", "title": "Loan, short", "tab": [{"label": "Loan", "fields": ["item"]}]}
+SHORT = {"id": "loan-short", "title": "Loan, short", "shows": True, "tab": [{"label": "Loan", "fields": ["item"]}]}
 BOARD = {"shows": VIEW, "view": "Board"}
 
 

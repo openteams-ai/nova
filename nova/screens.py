@@ -4,16 +4,20 @@ A record has any number of screens, each under a name: ``create``, ``edit`` and 
 (``triage``, ``sign-off``) are the organization's. A type draws one for itself alone (``screen``, ``nova/schema.py``), or says in
 ``screens`` that a name means one of these:
 
-    {"id": "case-intake", "title": "Case intake", "summary": "What is known when a case comes in",
+    {"id": "case-intake", "title": "Case intake", "summary": "What is known when a case comes in", "for": "Case",
      "tab": [{"label": "Case", "fields": ["title", "client"]}, {"label": "Dates", "fields": ["received", "due"]}]}
 
 An entry of ``fields`` is a name, or ``{"field": "client", "width": 6}``: 1 to 12 columns, side by side in the order written. A
-screen shown only to view may place them, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab at a time.
+screen that is a page (``"shows": true``) may place them, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab
+at a time.
 Whatever reads a screen's text reads the names through ``schema.entry_names``; a tab that has been read has names in ``fields``
 and the layout beside them (``schema.tab_of``).
 
-Its text is versioned and approved as a view's is (``kind = "screen"``, ``screens/*.json`` in a module or an overlay). It names
-fields, and no record type: the types that use it name it. Each of them has every field it names (``misfits``, checked when the
+Its text is versioned and approved as a view's is (``kind = "screen"``, ``screens/*.json`` in a module or an overlay). ``for`` says
+which record type it is for: only that type and those under it can be given it (one written before there was the key may be given
+to any). ``shows`` says whether it is a page (true) or a form that is filled in (false): only a page may place its fields, and only
+a page can be a record's ``view`` (one written before there was the key is a page where somebody uses it as ``view``). Every type
+that uses it has every field it names (``misfits``, checked when the
 screen is approved and when the type is), so one change of it shows on all of them. How a field is asked (required, help,
 choices) stays with the field, and who may read or change it with its access scheme: a screen gives no access and holds no data.
 
@@ -36,7 +40,7 @@ from . import remarks, schema
 from .schema import Screen
 from .workflows import DefinitionError
 
-KEYS = {"id", "title", "summary", "tab"}
+KEYS = {"id", "title", "summary", "for", "shows", "tab"}
 ANSWER = "record"   # the key an answer to a piece of work gives the values of the record's screens under (``Engine.complete``)
 RESERVED = ("new", "together")   # words of the addresses its page is under (/define/screens/<id>)
 
@@ -55,6 +59,13 @@ def parse(source: str, catalog=None) -> Screen:
         problems.append("title: give the screen a title")
     if not isinstance(doc.get("summary", ""), str):
         problems.append("summary: text: what the screen is for")
+    of_type, shows = doc.get("for", ""), doc.get("shows")
+    if not isinstance(of_type, str) or "for" in doc and not of_type:
+        problems.append("for: the id of the record type the screen is for")
+        of_type = ""
+    if "shows" in doc and not isinstance(shows, bool):
+        problems.append('shows: true for a page that is shown, false for a form that is filled in')
+        shows = None
     said = doc.get("tab")
     if not said or not isinstance(said, list) or not all(isinstance(t, dict) for t in said):
         problems.append('tab: a list of the screen\'s tabs, each {"label": "Details", "fields": ["title"]}')
@@ -64,7 +75,10 @@ def parse(source: str, catalog=None) -> Screen:
     if said and not names:
         problems.append("tab: a screen shows at least one field")
     problems += [f"tab: {n} is on two tabs: a field is on one" for n in dict.fromkeys(names) if names.count(n) > 1]
-    sc = Screen(id=sid, title=str(doc.get("title") or ""), summary=str(doc.get("summary") or "").strip(), tabs=tabs, source=source)
+    if schema.placed(tabs) and shows is not True:
+        problems.append('shows: a screen that places its fields ("at") is a page: give it "shows": true')
+    sc = Screen(id=sid, title=str(doc.get("title") or ""), summary=str(doc.get("summary") or "").strip(), tabs=tabs, source=source,
+                of_type=of_type, shows=shows)
     if catalog is not None and not problems:
         problems += catalog.check_screen(sc)
     if problems:
@@ -123,11 +137,18 @@ def saying(rt, tabs: list[dict], rec: dict, by_hand=()) -> list[dict]:
 
 
 def misfits(rt, name: str, sc: Screen) -> list[str]:
-    """Why the type ``rt`` cannot show the screen under ``name``, each naming the type: a field it has not, a required one the
-    create screen leaves out, and one only a move gives on a form that is not that move's."""
-    out = [f"{rt.label} has no field {n!r}, which its {name} screen, {sc.title}, shows" for n in sc.fields if rt.own_field_name(n) is None]
+    """Why the type ``rt`` cannot show the screen under ``name``, each naming the type: a screen that is for another type, a form as
+    its page, a field it has not, a required one the create screen leaves out, and one only a move gives on a form that is not that
+    move's. ``name`` "": whether it has the fields the screen shows, under no name yet."""
+    if sc.of_type and not rt.is_a(sc.of_type):
+        return [f"the screen {sc.title} is for {sc.of_type} records, so {rt.label} cannot be given it"]
+    whose = f"its {name} screen, {sc.title}," if name else f"the screen {sc.title}"
+    out = [f"{rt.label} has no field {n!r}, which {whose} shows" for n in sc.fields if rt.own_field_name(n) is None]
     shown = as_shown(rt, name, sc).fields
-    if name != "view" and schema.placed(sc.tabs):
+    if name == "view" and sc.shows is False:
+        out.append(f"{rt.label}: the screen {sc.title} is filled in, not shown, so it cannot be a record's page: set it to Shown "
+                   f"(\"shows\": true)")
+    if name and name != "view" and schema.placed(sc.tabs):
         out.append(f"{rt.label} shows the screen {sc.title} as a form, under {name}, and it places fields (\"at\"), which {schema.FILLED_IN}")
     if name == "create":
         out += [f"{n} is required on {rt.label}, so its create screen, {sc.title}, shows it"

@@ -124,8 +124,9 @@ def _entry() -> dict:
 
 def _screen() -> dict:
     tab = _table(schema.KEYS["tab"], {"fields": _list(_entry())}, closed=True)
-    out = _table(screens.KEYS, {"tab": _list(tab), "id": {"type": "string"}, "title": {"type": "string"}, "summary": TEXT},
-                 closed=True, top=True, title="A Nova screen several record types may use")
+    out = _table(screens.KEYS, {"tab": _list(tab), "id": {"type": "string"}, "title": {"type": "string"}, "summary": TEXT,
+                                "for": {"type": "string"}, "shows": {"type": "boolean"}},
+                 closed=True, top=True, title="A Nova screen for the records of a type")
     out["required"] = ["id", "title", "tab"]
     return out
 

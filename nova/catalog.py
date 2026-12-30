@@ -27,7 +27,7 @@ from . import defaults, expr, finished, limits, notices, person_paths, places, s
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
-from . import permission_lines, setup_flow, specifications
+from . import approved, permission_lines, setup_flow, specifications
 from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access, who_changes
@@ -2306,10 +2306,56 @@ class CatalogMixin:
         """The screen specifications in force that give some type the shared screen ``sid``, by reference."""
         return list(dict.fromkeys(g["by"] for g in specifications.screens_given(self) if g["screen"] == sid))
 
+    def used_as_view(self, sid: str) -> bool:
+        """Whether a type in force, or a screen specification in force, has this shared screen as a record's page."""
+        return any(rt.shared_screens.get("view") == sid for rt in self.record_types().values()) \
+            or any(g["action"] == "view" and g["screen"] == sid for g in specifications.screens_given(self))
+
+    def can_be_page(self, sc: schema.Screen) -> bool:
+        """Whether a screen may be picked for a record's page: it says it is shown, or, written before it could say, it is one already."""
+        return sc.shows if sc.shows is not None else self.used_as_view(sc.id)
+
+    def screen_to_pick(self, sid: str, version: int, spec: str, tid: str, name: str) -> None:
+        """A screen made for a space: the version remembers where it is to be picked, which is done once it is in force."""
+        table = self.KINDS["screen"][0]
+        self.db[table].update({"_id": f"{sid}@{version}"}, {"$set": {"pick": {"spec": spec, "type": tid, "name": name}}})
+        self._screen_picked(sid, version)   # (one that came into force as it was proposed)
+
+    def _screen_picked(self, sid: str, version: int) -> None:
+        """The screen version that was made for a type's name in a screen specification is in force: the specification's change says
+        so, written as whoever made the screen, under the same checks as any change of theirs. One in force becomes a change that
+        is sent for approval; a draft gets the line and is left to whoever writes it; one that waits for approval stays as it is,
+        and the screen's page says where to pick it."""
+        from .hub import HubError
+        row = self.db[self.KINDS["screen"][0]].get(f"{sid}@{version}")
+        pick = (row or {}).get("pick")
+        if not pick or row["status"] != "active":
+            return
+        spec, tid, name = pick["spec"], pick["type"], pick["name"]
+        rec = self.records.read(*spec.split("/", 1))
+        who = next((m for m in self.members() if m["id"] == row["author"]), None)
+        if not rec or not who or rec.get(approved.STATUS) not in (approved.DRAFT, approved.IN_FORCE):
+            return
+        rows = [r for r in rec.get("screens") or [] if (r["type"], r.get("action")) != (tid, name)]
+        try:
+            with self.db:
+                was = rec[approved.STATUS]
+                if was == approved.IN_FORCE:
+                    self.move_record(who, spec, approved.DRAFT)
+                self.update_record(who, spec, {"screens": [*rows, {"type": tid, "action": name, "screen": sid}]})
+                if was == approved.IN_FORCE:
+                    self.move_record(who, spec, approved.REVIEW)
+        except (HubError, DefinitionError) as exc:
+            logging.getLogger(__name__).warning("screen %s was not picked in %s: %s", sid, spec, type(exc).__name__)
+
     def check_screen(self, sc: schema.Screen) -> list[str]:
         """Why a shared screen cannot come into force: each record type in force that uses it, or is given it by a screen specification,
-        can show it."""
-        return [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)] + [
+        can show it. One that says what type it is for: there is such a type, and it has the fields."""
+        out = []
+        if sc.of_type:
+            of = self.record_type(sc.of_type)
+            out = [f"for: there is no record type {sc.of_type!r} in force"] if of is None else screensmod.misfits(of, "", sc)
+        return out + [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)] + [
             specifications.reason(specifications.Of(g["by"]), f" gives it to a type that can't show it: {p}") for g in specifications.screens_given(self)
             if g["screen"] == sc.id and (rt := self.record_type(g["type"])) is not None for p in screensmod.misfits(rt, g["action"], sc)]
 
@@ -2875,6 +2921,8 @@ class CatalogMixin:
             if kind == "type":
                 self._scopes_given(before, did)
                 self._assignees_ready()
+        if kind == "screen":
+            self._screen_picked(did, version)
         if kind == "type":
             self.keep_own_types()
             self._upgrades_after(actor)   # what waited for this type: a pack upgrade (records of a merged type become this one), a shipped record
@@ -2976,7 +3024,7 @@ class CatalogMixin:
             used = [f"{rt.label} ({', '.join(names)})" for rt, names in self.shown_as(did)] \
                 + [specifications.reason("what ", specifications.Of(by), " gives it to") for by in self.given_as(did)]
             notes.append(specifications.reason("It is shown on ", *specifications.between(", ", used), ".") if used else
-                         "No record type uses it yet: one does once its screens name it.")
+                         "No record type uses it yet: one does once a screen specification picks it.")
             was, now = (sc.fields if sc is not None else [] for sc in (old, new))
             if old is not None and (more := [n for n in now if n not in was]):
                 notes.append(f"It shows {', '.join(more)} too.")
@@ -3472,6 +3520,9 @@ class CatalogMixin:
                 self._scopes_given(before[did], did)
         if types:
             self.keep_own_types()
+        for kind, did, row in rows:
+            if kind == "screen":
+                self._screen_picked(did, row["version"])
         self._upgrades_after(actor)  # once, for all of them
         return {"together": tid, "definitions": [{k: x[k] for k in ("kind", "id", "version")} for x in whole["definitions"]]}
 

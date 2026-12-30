@@ -375,7 +375,7 @@ def test_a_type_with_a_shared_screen_is_given_none_by_default():
 def test_a_screen_is_read_written_and_approved_on_its_own_pages(hub, server):  # noqa: F811
     rana, amara = token(hub, "rana"), token(hub, "amara")
     assert 'href="/records/ScreenDefinition"' in call(server, "GET", "/records/Setup/setup", rana)[1]
-    assert "How to write a screen" in call(server, "GET", "/define/screens/new", rana)[1]
+    assert "How to write a screen" in call(server, "GET", "/define/screens/new?as=json", rana)[1]
     code, page = call(server, "POST", "/define/screens/propose", rana, form={"source": json.dumps({**DESK, "tab": []}), "note": "x"})
     assert code == 200 and "a list of the screen's tabs" in html.unescape(page)
     code, _ = call(server, "POST", "/define/screens/propose", rana, form={"source": json.dumps(DESK), "note": "for the desk"})
@@ -393,22 +393,14 @@ def test_a_screen_is_read_written_and_approved_on_its_own_pages(hub, server):  #
     assert 'Create: <a href="/define/screens/desk-intake">Desk intake</a>' in page
 
 
-def test_the_type_builder_keeps_the_screens_a_type_shares(hub, server):  # noqa: F811
+def test_the_type_builder_says_nothing_of_the_screens_a_type_shares_and_keeps_them(hub, server):  # noqa: F811
     from test_type_form import _build, _BuilderForm, _own
     desk(hub)
     rana = token(hub, "rana")
     page = call(server, "GET", "/define/types/ToolLoan/edit", rana)[1]
-    assert "Shared with other record types: create is" in page and "forms show every field, in order" not in page
+    assert "b-screens" not in page and "desk-intake" not in page.partition('<form')[0]
     text = _own(_build(server, rana, _BuilderForm(page).pairs, "json"))
     assert text["screens"] == LOAN["screens"] and "screen" not in text
-
-
-@pytest.mark.parametrize("shares, added", [({"create": "desk-intake"}, ""), ({"edit": "desk-intake"}, "create")])
-def test_a_new_screen_is_the_create_screen_only_for_a_type_that_shares_none(hub, shares, added):
-    put(hub, "screen", DESK)
-    put(hub, "type", but(LOAN, screens=shares))
-    from test_type_screen_canvas import _page, boot   # here: it imports this file
-    assert boot(_page(hub, "rana", "/define/types/ToolLoan/new-screen"))["doc"]["screen"]["id"] == added
 
 
 # ---------------------------------------------------------------------------------------------------------- export and import
@@ -436,7 +428,7 @@ def test_an_export_from_before_there_were_screens_loads_as_it_did(hub, tmp_path,
 def test_only_the_hub_is_asked_which_screen_a_record_has():
     """A type answers for the screens it draws itself and for no other (``own_screen``), so a reader that asked it would show a
     record without the screen it shares. The pages of a specification also match: they say in words what a type's usual screen is, for the
-    list of screens they edit, and show no record on it. The canvas (``web/screen_kind.py``) edits the screens a type draws itself."""
+    list of screens they edit, and show no record on it. ``web/screen_kind.py`` asks it to make a screen written in a type one of its own."""
     top = Path(schema.__file__).parent
     asks = re.compile(r"\.own_screen\b|\.screens(\.(get|items|values)\b|\[)|\.shared_screens\.get\b")
     found = {p.relative_to(top.parent).as_posix() for d in (top, top.parent / "modules") for p in d.rglob("*.py") if asks.search(p.read_text())}

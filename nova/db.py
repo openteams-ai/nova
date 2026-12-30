@@ -148,7 +148,7 @@ SHAPES = {
                                            "approved_at module based_on replaced_by together was stage rules"),
     "screen_versions": ('"screen_id@version"', "screen_id version status source author note created_at approved_by "
                                                "approved_at module based_on replaced_by together was "
-                                               "kept_at begun_on drafted_at stage rules"),
+                                               "kept_at begun_on drafted_at stage rules pick"),
     "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
                                                "approved_at module based_on replaced_by together was "
                                                "kept_at begun_on drafted_at stage rules"),

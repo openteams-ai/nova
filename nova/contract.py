@@ -26,7 +26,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.284"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.287"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -357,7 +357,6 @@ CORE_CONTRACT = "1.284"  # 1.1: a decimal field (exact text) and a table field (
 # 1.275: the actions of 1.268 to 1.270 came with this number: a module that brings one says ``requires_core`` "1.275". The ``text`` of an action's ``notice`` may be pieces (#770, ``nova/notices.py``): ``[{"key": ref}, " was due"]``, where
 #        ``key`` names a record by its key and ``title`` by its title, for whoever reads it: the one it works on, or one it was given.
 # 1.276: a copy takes the contents only, and says what it was copied from (#758): the base types ``Page`` and ``SavedView`` have the field ``made_from``, "Copied from". Whatever makes a
-# 1.279: an entry of a screen's ``fields`` may be ``{"field": "client", "width": 6}``, 1 to 12 columns, beside a plain name; a screen shown only to view may place its fields, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab at a time (#766). A module whose screens say either says ``requires_core`` "1.279". What reads a screen's text reads the names through ``schema.entry_names``.
 #        copy gives ``copied_from`` (the original's ``Type/id``) to ``Hub.create_record``, or to ``Hub.update_record`` for a record that is there already, and no other write sets, changes or
 #        clears the field, a workflow's neither: a module that wrote ``made_from`` itself gives ``copied_from`` now. Who may not open the original is handed the copy without the field.
 # 1.278: whether a second person approves a definition, or its retirement, is said by Setup's workflow as gates (#772): ``not-earlier``
@@ -373,12 +372,13 @@ CORE_CONTRACT = "1.284"  # 1.1: a decimal field (exact text) and a table field (
 # ``in_force``, ``locked`` and ``put_aside``. What a type's lifecycle says (``in_use``, ``locked``, ``gone``) still counts.
 # ``Hub.at_start(record)``: whether it is in the state it is made in. An action's record has ``finished`` beside ``state``.
 # 1.282: a connector is installed in the browser (#771): a signed package may hold one (``connector.json`` in place of ``module.json``), and it is
-#        added, reviewed, installed, upgraded and removed as a module is, with a record of its own type ``NovaConnector``. Its ``[connector]`` table may
-#        say ``reaches`` (hosts, or ``{"setting": name}``; one with code says some) and ``settings`` (parameters; a secret names ``env``). A panel of an
-#        installed connector may show ``frame`` and ``image`` at those addresses, and the page's content security policy lets in those and no others.
 # 1.283: who approves what is asked for is said by workflows in Setup beside Setup's own (#772, ``nova/setup_flow.py``, ``ASKS``): kind ``setup``,
 #        ids ``people``, ``agents``, ``outside``, ``rules``. Each has the states ``asked`` and ``in-force`` and one move, whose ``groups`` and two gates an organization changes.
 #        A request keeps what was said when it was made (``Hub.kept_rule``).
+# 1.287: a screen of its own says what it is for and whether it is a page (#766): ``for``, a record type's id (only that type and those under it are given it), and ``shows``, true for a page and false for a form; only a page is picked for ``view``, and only a page places its fields. Both are optional in a text from before. A screen specification's "New screen" makes one that is picked there once approved (``Hub.screen_to_pick``), and a record type's screens have no address of their own. An entry of a screen's ``fields`` may be ``{"field": "client", "width": 6}``, 1 to 12 columns, beside a plain name; a page may place its fields, ``{"field": "client", "at": {"x": 0, "y": 2, "w": 6, "h": 2}}``, a whole tab at a time. A module whose screens say any of these says ``requires_core`` "1.287". What reads a screen's text reads the names through ``schema.entry_names``.
+#        added, reviewed, installed, upgraded and removed as a module is, with a record of its own type ``NovaConnector``. Its ``[connector]`` table may
+#        say ``reaches`` (hosts, or ``{"setting": name}``; one with code says some) and ``settings`` (parameters; a secret names ``env``). A panel of an
+#        installed connector may show ``frame`` and ``image`` at those addresses, and the page's content security policy lets in those and no others.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -23,7 +23,11 @@ from test_screens_on_moves import BIG, BIG_OFF, SIGN_OFF, flow, job, names, the_
 from test_screens_on_the_page import JOB, VIEW, panel
 from test_screens import put
 from test_structure_owners import TAG, propose, yard as shelves  # noqa: F401 - shelves is a fixture
-from test_type_screen_canvas import BERTH, _page, saved_unchanged, whole, in_force
+from test_screen_canvas import BERTH as BARE, in_force, saved_unchanged
+
+
+BERTH = {**BARE, "screen": [{"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": ["name", "depth"]},
+                                                                      {"label": "Dates", "fields": ["since"]}]}]}
 
 
 def at(x, y, w=6, h=2):
@@ -35,7 +39,7 @@ def a_screen(*tabs, **over):
 
 
 def parsed(*tabs):
-    return screens.parse(json.dumps(a_screen(*tabs)))
+    return screens.parse(json.dumps(a_screen(*tabs, shows=True)))
 
 
 def refused(text, of=screens.parse) -> str:
@@ -107,7 +111,7 @@ def test_a_view_screen_may_place_its_fields(screen):
 
 def test_a_shared_screen_that_places_is_shown_to_view_alone():
     boat = schema.parse(json.dumps({"id": "Boat", "scheme": "yardwork", "field": [{"name": "due", "type": "date"}]}))
-    sc = parsed(("A", [{"field": "due", "at": at(0, 0)}]))
+    sc = screens.parse(json.dumps(a_screen(("A", [{"field": "due", "at": at(0, 0)}]), shows=True)))
     assert screens.misfits(boat, "view", sc) == []
     for name in ("create", "edit", "sign-off"):
         assert "a form is filled in" in " ".join(screens.misfits(boat, name, sc))
@@ -160,7 +164,7 @@ def moves_hub(tmp_path_factory, monkeypatch):
 def test_a_dialog_for_work_lays_the_screens_fields_side_by_side(moves_hub):
     hub = moves_hub
     ref = to_checking(hub)
-    got = _page(hub, "bo", f"/items/{the_item(hub, ref)['id']}/answer?outcome=pass")
+    got = _get(hub, "bo", f"/items/{the_item(hub, ref)['id']}/answer?outcome=pass")
     got = got[got.index("<main"):]
     assert names(got)[:5] == ["outcome", "record:hours", "record:due", "record:slip_note", "record:paint"]
     assert got.count('class="scr-cell" style="grid-column:span 6"') == 4 and "Day rate" not in got
@@ -189,7 +193,7 @@ def test_the_screen_as_somebody_sees_it_names_no_field_they_may_not_read(moves_h
 
 # ---------------------------------------------------------------------------------------- the record's page, a new record, export
 def placed_view():
-    out = copy.deepcopy(VIEW)
+    out = {**copy.deepcopy(VIEW), "shows": True}
     out["tab"][0]["fields"] = [{"field": "hours", "width": 6}, {"field": "paint", "width": 6}]
     out["tab"][1]["fields"] = [{"field": "rate", "at": at(0, 0)}]
     out["tab"][2]["fields"] = [{"field": "due", "at": at(6, 0)}, {"field": "keeper", "at": at(0, 2)}]
@@ -230,7 +234,7 @@ def test_a_screen_a_space_s_specification_gives_is_laid_out_there(hub):
     specs.lending(hub)
     put(hub, "screen", {"id": "loan-intake", "title": "Intake", "tab": [{"label": "Intake", "fields": [
         {"field": "due", "width": 4}, {"field": "item", "width": 8}, "owned_by"]}]})
-    put(hub, "screen", {"id": "loan-face", "title": "Face", "tab": [{"label": "Face", "fields": [
+    put(hub, "screen", {"id": "loan-face", "title": "Face", "shows": True, "tab": [{"label": "Face", "fields": [
         {"field": "due", "at": at(6, 0)}, {"field": "item", "at": at(0, 0)}]}]})
     ref = specs.approve(hub, specs.draft(hub, specs.SCREENS, screens=[
         {"type": "EquipmentLoan", "action": "create", "screen": "loan-intake"}, {"type": "EquipmentLoan", "action": "view", "screen": "loan-face"}]))
@@ -264,18 +268,22 @@ def berth():
 
 
 def test_a_laid_out_screen_opened_and_saved_unchanged_keeps_its_text(hub):
-    put(hub, "type", berth())
-    for sid in ("create", "view"):
-        assert saved_unchanged(hub, "Berth", sid) == whole(in_force(hub, "Berth")), sid
+    put(hub, "type", BARE)
+    for sid, screen in (("made", {"tab": [{"label": "Main", "fields": [{"field": "name", "width": 6}, {"field": "depth", "width": 6}]}]}),
+                        ("face", {"shows": True, "tab": [{"label": "Main", "fields": [
+                            {"at": at(6, 0), "field": "depth"}, {"field": "name", "at": at(0, 0), "remark": "first"}]},
+                            {"label": "Dates", "fields": [{"field": "since"}]}]})):
+        put(hub, "screen", {"id": sid, "title": sid, "for": "Berth", **screen})
+        assert saved_unchanged(hub, sid) == in_force(hub, "screen", sid), sid
 
 
 def test_a_create_form_puts_two_fields_side_by_side_and_one_without_widths_is_as_before(hub):
     put(hub, "type", berth())
-    got = _page(hub, "amara", "/records/Berth/new")
+    got = _get(hub, "amara", "/records/Berth/new")
     assert got.count('class="scr-cell" style="grid-column:span 6"') == 2
     assert got.index('name="name"') < got.index('name="depth"')
     put(hub, "type", BERTH)
-    assert 'class="scr' not in _page(hub, "amara", "/records/Berth/new")
+    assert 'class="scr' not in _get(hub, "amara", "/records/Berth/new")
 
 
 def test_a_change_of_what_a_type_is_part_of_finds_the_field_on_its_screen_in_either_form(shelves):  # noqa: F811

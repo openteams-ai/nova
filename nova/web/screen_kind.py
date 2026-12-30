@@ -1,46 +1,38 @@
-"""One screen of one record type, made on the canvas (``canvas_pages.py``): tabs, and on each the fields in their order, chosen
-from the type's own and drawn by the form's (or the page's) own code for an empty record.
+"""A screen (``nova/screens.py``) made on the canvas (``canvas_pages.py``): tabs, and on each the fields in their order, chosen
+from those of the record type it is for and drawn by the form's (or the page's) own code for an empty record.
 
-The canvas edits the screen as it is written in the type's text, this one entry of ``screen``. Saving puts it into the type's draft
-(``draft_pages.py``), touching nothing else of the type: it takes effect once the type is approved. What a parent type or a module
-gives a screen is shown and locked. Screens several types share (``nova/screens.py``) are edited as text.
+The canvas edits the screen's own definition, and never a record type. Saving keeps a draft of the screen or sends it for approval,
+as any definition. What a type adds to a screen it takes from its parent is shown and locked. A field the person may not read is not
+in the palette; one the screen has is said to be there, without its name (``~0``, ``~1``), and stays.
 
-The canvas holds it as ``{"screen": the entry, "tabs": [...], "block": [{"field", "tab", "width" or "grid"}]}``; a tab that places
-its fields is marked ``$placed``, and a block written as more than a name keeps what was written under ``entry``. ``screen`` keeps every key of the
-entry, with ``fields`` and ``tab`` as places (so what is written keeps the order it had); the first tab of a screen that says
-``fields`` itself is marked ``$own``. A block or tab with ``locked`` is not the screen's to write. The script is ``screen_assets.py``.
+The canvas holds it as ``{"screen": the text without its tabs, "tabs": [...], "block": [{"field", "tab", "width" or "grid"}]}``; a
+tab that places its fields is marked ``$placed``, and a block written as more than a name keeps what was written under ``entry``. A
+block or tab with ``locked`` is not to be changed, and one with ``added`` is not the screen's to write. The script is
+``screen_assets.py``.
 """
 
 from __future__ import annotations
 
+import re
 import urllib.parse
 from html import escape as e
 
-from .. import definitions, remarks, schema
+from .. import remarks, schema, specifications, visibility
+from .. import screens as screensmod
 from ..workflows import DefinitionError
 from .canvas_pages import CanvasKind, canvas_draft, canvas_html
 
 GLYPHS = {"string": "Aa", "text": "¶", "markdown": "¶", "number": "12", "decimal": "1.5", "boolean": "✓", "date": "31", "datetime": "31",
           "choice": "☰", "member": "@", "reference": "→", "attachment": "⎙", "table": "▦", "list": "≡"}
-
-
-def shown_on(sc: dict) -> list[str]:
-    """The actions a screen's entry is shown for, as it is written."""
-    return [str(x) for x in schema._shown_for(sc) or []]
-
-
-def new_screen(doc: dict, parent, has_create: bool, asked_of_new) -> dict:
-    """The entry a new screen starts as: the create screen where there is none, with the fields a record must have."""
-    if not has_create:
-        return {"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": asked_of_new(doc, parent)}]}
-    return {"id": "", "tab": [{"fields": []}]}
+UNSEEN = "A field you can't see"
+ADDRESS = "/define/screens"
 
 
 def _entries(v) -> bool:
     return isinstance(v, list) and all(isinstance(x, str) or isinstance(x, dict) and isinstance(x.get("field"), str) for x in v)
 
 
-def _written(tab: dict) -> list:
+def written(tab: dict) -> list:
     """The entries of a tab that has been read (``schema.screen_tabs``), as they are written."""
     widths, at = tab.get("widths") or {}, tab.get("at") or {}
     return [{"field": n, "at": at[n]} if n in at else {"field": n, "width": widths[n]} if n in widths else n for n in tab.get("fields") or []]
@@ -62,11 +54,11 @@ def _entry(block: dict, placed: bool):
     return out["field"] if set(out) == {"field"} and set(was or ()) != {"field"} else out
 
 
-def _blocks(entries: list, tab: int, own_name, locked: str) -> list[dict]:
+def _blocks(entries: list, tab: int, own_name, more: dict) -> list[dict]:
     out = []
     for x in entries:
         name = schema.entry_name(x)
-        b = {"field": name, "is": own_name(name), "tab": tab, **({"locked": locked} if locked else {})}
+        b = {"field": name, "is": own_name(name), "tab": tab, **more}
         if isinstance(x, dict):
             b["entry"] = x
             if x.get("width") is not None:
@@ -94,128 +86,168 @@ def _place(tabs: list[dict], blocks: list[dict]) -> None:
                 under += 2
 
 
+def _renamed(sc: dict, names: dict) -> dict:
+    """The text's data with the fields of ``names`` called as it says."""
+    def entry(x):
+        if isinstance(x, str):
+            return names.get(x, x)
+        return {**x, "field": names.get(x["field"], x["field"])}
+    tabs = sc.get("tab")
+    if not isinstance(tabs, list):
+        return sc
+    return {**sc, "tab": [{**t, "fields": [entry(x) for x in t["fields"]]} if isinstance(t, dict) and _entries(t.get("fields")) else t
+                          for t in tabs]}
+
+
 class ScreenKind(CanvasKind):
-    """A screen of a record type on the canvas. ``rt``: the type as its text reads, to draw with; ``type_doc``: the text's data,
-    without what modules added; ``index``: the screen's place among ``screen`` there (None: it has none of its own yet);
-    ``locked``: ``(from whom, tab)`` for what a parent type or a module gives it."""
+    """A screen on the canvas, for the record type ``rt``. ``sid``: its id ("": a new one). ``base``: the text it is opened from
+    ("" for a new one). ``uses``: the names ``rt`` has it under, or is meant to have it under. ``unseen``: the fields of ``rt`` the
+    person may not read."""
 
     root, blocks, drawn = "screen-editor", "block", "widgets"
+    save_path = f"{ADDRESS}/canvas"
     not_a_document = "send the screen as {doc: {...}} or {source: '...'}"
     words = {"palette": "Add a field", "settings": "Settings", "canvas": "Fields on this tab", "save": "Propose", "note_required": True,
              "palette_help": "Click a field to put it on the tab shown, or drag it to its place. A field is on a screen once. On a field, "
              "the arrow keys move it and Enter goes to its settings.",
              "empty": "No field on this tab. Add one from the list of fields.",
-             "code": "This screen as JSON, as the record type&#39;s text has it. Change it here and go back to the canvas to see it.",
-             "noscript": "Edit the record type as text."}
+             "code": "This screen as JSON. Change it here and go back to the canvas to see it.",
+             "noscript": "Edit the screen as text."}
 
-    def __init__(self, app, did: str, rt, type_doc: dict, index: int | None, locked: list, sid: str):
-        self.app, self.hub, self.did, self.rt, self.type_doc, self.index, self.locked, self.sid = app, app.hub, did, rt, type_doc, index, locked, sid
-        self.save_path = f"/define/types/{urllib.parse.quote(did)}/screens"
+    def __init__(self, app, me: dict, rt, sid: str, base: str, used: tuple = (), intended: str = ""):
+        self.app, self.hub, self.me, self.rt, self.sid, self.base = app, app.hub, me, rt, sid, base
+        self.used, self.intended = tuple(used), intended   # the names the type has it under now; the one it is made for
+        self.uses = tuple(dict.fromkeys([*used, *([intended] if intended else ())]))
+        gone = {f["name"] for f in (*visibility.hidden_fields(app.hub, me, rt), *visibility.from_files(app.hub, me, rt))}
+        self.unseen = {n: f"~{i}" for i, n in enumerate(sorted(gone))}
+        self.seen_as = {v: k for k, v in self.unseen.items()}
         self.said: list[str] = []   # what the last check said, for the blocks it is about
-
-    @property
-    def whole_locked(self) -> str:
-        """Who the screen comes from, when nothing of it is the type's own."""
-        return self.locked[0][0] if self.locked and self.index is None and self.sid else ""
 
     def own_name(self, name: str) -> str:
         return self.rt.own_field_name(name) or name
 
+    # ------------------------------------------------------------------------------------------ what a reader may not be told
+    def mask(self, source: str) -> str:
+        """The text with each field the person may not read called by a sign in place of its name."""
+        if not self.unseen or not source:
+            return source
+        sc = remarks.raw(source)
+        names = {schema.entry_name(x): self.unseen[own] for t in sc.get("tab") or [] for x in t.get("fields") or []
+                 if (own := self.own_name(schema.entry_name(x))) in self.unseen}
+        return remarks.dumps(_renamed(sc, names)) if names else source
+
+    def unmask(self, source: str) -> str:
+        if not self.seen_as or "~" not in source:
+            return source
+        try:
+            sc = remarks.raw(source)
+        except remarks.TextError:
+            return source
+        return remarks.dumps(_renamed(sc, self.seen_as))
+
+    def scrubbed(self, words: list[str]) -> list[str]:
+        """Problems, with no field the person may not read named in them."""
+        gone = [w for n, sign in self.unseen.items() for w in (n, sign, str(self.rt.field(n)["label"]))]
+        out = []
+        for p in words:
+            for w in sorted(gone, key=len, reverse=True):
+                p = re.sub(rf"(?<![\w-])'?{re.escape(w)}'?(?![\w-])", UNSEEN.lower(), p)
+            out.append(p)
+        return list(dict.fromkeys(out))
+
     # ------------------------------------------------------------------------------------------ text and document
     def read(self, source: str) -> dict:
-        if self.whole_locked:
-            return self.doc({})
         try:
             sc = remarks.raw(source)
         except remarks.TextError as exc:
             raise DefinitionError([f"The screen is {exc}"]) from None
         tabs = sc.get("tab", [])
-        if not isinstance(tabs, list) or not all(isinstance(t, dict) and _entries(t.get("fields", [])) for t in tabs) \
-                or not _entries(sc.get("fields", [])):
+        if not isinstance(tabs, list) or not all(isinstance(t, dict) and _entries(t.get("fields", [])) for t in tabs):
             raise DefinitionError(['the screen: "tab" is a list of tabs, each {"label": "Details", "fields": ["title"]}'])
-        return self.doc(sc)
+        return self.doc(remarks.raw(self.mask(source)))
 
     def doc(self, sc: dict) -> dict:
-        """The entry ``sc`` as the canvas holds it, with what is locked."""
+        """The text's data as the canvas holds it, with what is locked."""
         meta, tabs, blocks = dict(sc), [], []
-
-        def add(tab: dict, entries: list, locked: str = "") -> None:
-            blocks.extend(_blocks(entries, len(tabs), self.own_name, locked))
-            tabs.append(tab)
-        if "fields" in sc:
-            meta["fields"] = []
-            add({**({"label": sc["label"]} if "label" in sc else {}), "fields": [], "$own": 1}, sc["fields"])
-        if "tab" in sc:
-            meta["tab"] = [] if sc["tab"] else "keep"
-            for t in sc["tab"]:
-                add({**t, **({"fields": []} if "fields" in t else {})}, t.get("fields", []))
-        for who, t in self.locked:
-            entries = _written(t) if "widths" in t or "at" in t else list(t.get("fields") or [])
+        for t in meta.pop("tab", []):
+            for b in _blocks(t.get("fields", []), len(tabs), self.own_name, {}):
+                if b["field"] in self.seen_as:
+                    b["locked"] = f"{UNSEEN}: it stays as it is."
+                blocks.append(b)
+            tabs.append({**t, **({"fields": []} if "fields" in t else {})})
+        for who, t in self._added():
             label = str(t.get("label") or "")
             same = next((i for i, x in enumerate(tabs) if str(x.get("label") or "") == label), None)
             if same is None:   # (two tabs of one label are one, as the form draws them)
-                add({"label": label, "locked": who}, entries, who)
-            else:
-                blocks.extend(_blocks(entries, same, self.own_name, who))
+                same = len(tabs)
+                tabs.append({"label": label, "locked": who})
+            entries = written(t) if "widths" in t or "at" in t else list(t.get("fields") or [])
+            entries = [self.unseen.get(self.own_name(schema.entry_name(x)), x) for x in entries]
+            blocks.extend(_blocks(entries, same, self.own_name, {"locked": who, "added": 1}))
         _place(tabs, blocks)
         return {"screen": meta, "tabs": tabs, "block": blocks}
 
+    def _added(self) -> list[tuple[str, dict]]:
+        """The tabs that the type and those it extends add to this screen under the names it has there."""
+        parent = self.hub.record_types().get(self.rt.extends) if self.rt.extends else None
+        who = f"Added by {self.rt.label}" + (f" or {parent.label}" if parent is not None else "")
+        tabs = []
+        for name in self.uses:
+            tabs += [t for t in self.rt.screen_adds.get(name, []) if t not in tabs]
+        return [(who, t) for t in tabs]
+
     def write(self, doc: dict) -> str:
-        if self.whole_locked:
-            return ""
+        """The text, with a sign for each field the person may not read. Nothing changed: the text as it was. Changed: it says
+        what type it is for."""
         try:
             sc, tabs = dict(doc["screen"]), []
             for i, t in enumerate(doc["tabs"]):
                 if t.get("locked"):
                     continue
-                names = [_entry(b, bool(t.get("$placed"))) for b in doc["block"] if b["tab"] == i and not b.get("locked")]
-                tab = {k: v for k, v in t.items() if k not in ("$own", "$placed")}
+                names = [_entry(b, bool(t.get("$placed"))) for b in doc["block"] if b["tab"] == i and not b.get("added")]
+                tab = {k: v for k, v in t.items() if k != "$placed"}
                 if names or "fields" in tab:
                     tab["fields"] = names
-                tabs.append((tab, "$own" in t))
-            if tabs and tabs[0][1]:   # the screen says its first tab itself
-                first = tabs.pop(0)[0]
-                sc["fields"] = first.get("fields", [])
-                if "label" in first:
-                    sc["label"] = first["label"]
-                else:
-                    sc.pop("label", None)
-            elif "fields" in sc:
-                del sc["fields"]
-                sc.pop("label", None)
-            if tabs or sc.get("tab") == "keep":
-                sc["tab"] = [t for t, _ in tabs]
-            else:
-                sc.pop("tab", None)
-            return remarks.dumps(sc)
+                tabs.append(tab)
+            sc["tab"] = tabs
+            sc = self._kept(_renamed(sc, self.seen_as))
+            was = remarks.raw(self.base) if self.base else None
+            if was is not None and {k: v for k, v in sc.items() if k != "for"} == {k: v for k, v in was.items() if k != "for"}:
+                return self.mask(self.base)
+            return self.mask(remarks.dumps(self._for(sc)))
         except (KeyError, TypeError, AttributeError, ValueError) as exc:
             raise DefinitionError([f"the screen is not shaped as expected ({type(exc).__name__})"]) from None
 
-    def type_with(self, source: str | None) -> dict:
-        """The type's data with this screen as ``source`` says it (None: without it)."""
-        screens = list(self.type_doc.get("screen") or [])
-        if source is None:
-            del screens[self.index]
-        else:
-            entry = remarks.raw(source)
-            if self.index is None:
-                screens.append(entry)
-            else:
-                screens[self.index] = entry
-        out = dict(self.type_doc)
-        if screens:
-            out["screen"] = screens
-        else:
-            out.pop("screen", None)
-        return out
+    def _kept(self, sc: dict) -> dict:
+        """``sc`` with every field it had that the person may not read, whatever was sent: each goes back on its tab."""
+        if not self.unseen or not self.base:
+            return sc
+        there = {self.own_name(schema.entry_name(x)) for t in sc["tab"] for x in t.get("fields") or []}
+        for i, t in enumerate(remarks.raw(self.base).get("tab") or []):
+            for x in t.get("fields") or []:
+                if (own := self.own_name(schema.entry_name(x))) in self.unseen and own not in there:
+                    if not sc["tab"]:
+                        sc["tab"].append({"label": t.get("label", "")})
+                    into = sc["tab"][min(i, len(sc["tab"]) - 1)]
+                    into["fields"] = [*(into.get("fields") or []), x]
+        return sc
+
+    def _for(self, sc: dict) -> dict:
+        if "for" in sc:
+            return sc
+        out = {}
+        for k in ("id", "title", "summary"):
+            if k in sc:
+                out[k] = sc[k]
+        return {**out, "for": self.rt.id, **{k: v for k, v in sc.items() if k not in out}}
 
     def taken(self, source: str) -> list[str]:
-        """Why a new screen cannot have the id its text gives it."""
+        """Why a new screen cannot have the id its text gives it, or an old one another."""
+        sid = str(remarks.raw(source).get("id") or "")
         if self.sid:
-            return []
-        sid = remarks.raw(source).get("id")
-        if any(isinstance(x, dict) and x.get("id") == sid for x in self.type_doc.get("screen") or []):
-            return [f"screen {sid}: the type has a screen of that id already: open that one"]
+            return [] if sid == self.sid else [f"screen {self.sid}: its id stays; change it in the screen's text"]
+        if sid and self.hub.definition_versions("screen", sid):
+            return [f"screen {sid}: there is a screen of that id already: open that one, or give this one another"]
         return []
 
     # ------------------------------------------------------------------------------------------ checks and drawing
@@ -225,53 +257,55 @@ class ScreenKind(CanvasKind):
         return doc if isinstance(doc, dict) and isinstance(doc.get("block"), list) and all(isinstance(b, dict) for b in doc["block"]) else None
 
     def check(self, req, source, space):
-        if self.whole_locked:
-            return []
+        real = self.unmask(source)
         problems: list[str] = []
         try:
-            problems += self.taken(source)
-            self.hub.check_definition("type", self.hub.with_module_additions("type", remarks.dumps(self.type_with(source))))
+            problems += self.taken(real)
+            self.hub.check_definition("screen", real)
         except Exception as exc:  # noqa: BLE001 - every problem, in plain words
-            problems += self.app.told(getattr(exc, "problems", None) or [str(exc)])
-        self.said = problems
-        return problems
+            problems += getattr(exc, "problems", None) or [str(exc)]
+        try:
+            sc = screensmod.parse(real)
+        except DefinitionError:
+            sc = None
+        if sc is not None and self.intended and self.intended not in self.used:
+            problems += [p for p in screensmod.misfits(self.rt, self.intended, sc)
+                         if not ("has no field" in p and any("has no field" in q for q in problems))]
+        self.said = self.scrubbed(self.app.told(problems))
+        return self.said
 
     def draw(self, req, source, space):
-        blocks = (space or self.read(source))["block"]
+        blocks = (space or self.read(self.unmask(source)))["block"]
         sc = remarks.raw(source) if source else {}
-        on = shown_on(sc) if source else list((self.rt.screens.get(self.sid) or {}).get("on") or [])
-        sid = str(sc.get("id") or self.sid)
-        return [self._block(str(b.get("field") or ""), on, sid) for b in blocks]
+        page = self.is_page(sc)
+        return [self._block(str(b.get("field") or ""), page) for b in blocks]
 
-    def _about(self, name: str, sid: str) -> list[str]:
-        """Those of the check's problems that are about this field on this screen."""
-        from .definitions_pages import locate
-        doc = self.type_doc
-        screens = [x for x in doc.get("screen") or [] if isinstance(x, dict)]
-        if self.index is None:
-            screens = [*screens, {"id": sid}]
-        doc = {**doc, "screen": screens}
-        mine = {f"b-s{i}" for i, x in enumerate(screens) if x.get("id") == sid}
-        fields = {f"b-f{i}" for i, x in enumerate(x for x in doc.get("field") or [] if isinstance(x, dict)) if x.get("name") == name}
-        out = []
-        for p in self.said:
-            where = locate(p, doc)
-            if where and (where in mine and (f"'{name}'" in p or f": {name} " in p) or any(where == f or where.startswith(f + "-") for f in fields)):
-                out.append(p)
-        return out
+    def is_page(self, sc: dict) -> bool:
+        """Whether the screen is drawn as a record's page: it says it is shown, or, written before it could, is used as one."""
+        if "shows" in sc:
+            return sc["shows"] is True
+        return bool(self.sid) and (self.hub.used_as_view(self.sid) or "view" in self.uses)
 
-    def _block(self, name: str, on: list[str], sid: str) -> dict:
+    def _about(self, name: str) -> list[str]:
+        """Those of the check's problems that are about this field."""
+        n = re.escape(name)
+        return [p for p in self.said if re.search(rf"'{n}'|^{n} |\btab: {n} |\b{n} (?:of|is) ", p)]
+
+    def _block(self, name: str, page: bool) -> dict:
+        if name in self.seen_as:
+            return {"html": f'<p class="muted">{e(UNSEEN)}</p>'}
         rt = self.rt
         f = rt.field(self.own_name(name))
-        notes = self._about(name, sid)
+        notes = self._about(name)
         said = "".join(f"<li>{e(p)}</li>" for p in notes)
         said = f'<ul class="dz-wp">{said}</ul>' if said else ""
         if f is None:
             return {"html": said or f'<ul class="dz-wp"><li>The record type has no field {e(name)}.</li></ul>', "bad": True}
-        return {"html": said + (self._on_page(f) if on == ["view"] or not on and sid == "view" else self._on_form(f, on)) + self._said_of(f, on),
-                "bad": bool(notes)}
+        if f["name"] in self.unseen:   # (written into the text by name: said no more of than one that was there)
+            return {"html": f'<p class="muted">{e(UNSEEN)}</p>'}
+        return {"html": said + (self._on_page(f) if page else self._on_form(f)) + self._said_of(f, page), "bad": bool(notes)}
 
-    def _on_form(self, f: dict, on: list[str]) -> str:
+    def _on_form(self, f: dict) -> str:
         rt, app = self.rt, self.app
         seed: dict | None = None
         for x in rt.fields:
@@ -289,10 +323,10 @@ class ScreenKind(CanvasKind):
         row = row.replace("<td></td>", f'<td class="muted">{e(f.get("empty") or "—")}</td>')
         return f'<table class="kv rec-details">{row}</table>'
 
-    def _said_of(self, f: dict, on: list[str]) -> str:
+    def _said_of(self, f: dict, page: bool) -> str:
         """What the control does not show of the field: its choices, and on a page its being required and its help."""
         words = []
-        if on == ["view"]:
+        if page:
             words += ["Required"] if f.get("required") else []
             words += [str(f["help"])] if f.get("help") else []
         if f["type"] == "choice" and f.get("choices"):
@@ -301,18 +335,22 @@ class ScreenKind(CanvasKind):
 
     # ------------------------------------------------------------------------------------------ what the script starts from
     def fields(self) -> dict:
-        """Each field of the type, by name: what the palette and the panel say of it."""
-        own = [x.get("name") for x in self.type_doc.get("field") or [] if isinstance(x, dict)]
+        """Each field of the type that the person may read, by name: what the palette and the panel say of it."""
+        row = self.hub.definition_versions("type", self.rt.id)
+        source = next((v["source"] for v in row if v["status"] == "active"), "")
+        own = [x.get("name") for x in (remarks.raw(schema.own_text(source)).get("field") or [] if source else []) if isinstance(x, dict)]
         parent = self.hub.record_types().get(self.rt.extends) if self.rt.extends else None
         out = {}
         for f in self.rt.fields:
             name = f["name"]
+            if name in self.unseen:
+                continue
             if name in own:
-                link = f"/define/types/{urllib.parse.quote(self.did)}/edit#b-f{own.index(name)}"
+                link = f"/define/types/{urllib.parse.quote(self.rt.id)}/edit#b-f{own.index(name)}"
                 whose = ""
             else:
                 of_parent = parent is not None and parent.field(name) is not None
-                link = f"/define/types/{urllib.parse.quote(parent.id if of_parent else self.did)}/edit"
+                link = f"/define/types/{urllib.parse.quote(parent.id if of_parent else self.rt.id)}/edit"
                 whose = f"It comes from {parent.label}." if of_parent else ""
             out[name] = {"label": f["label"], "type": f["type"], "kind": schema.field_type_words(f), "glyph": GLYPHS.get(f["type"], "Aa"),
                          "required": bool(f.get("required")), "help": str(f.get("help") or ""),
@@ -325,155 +363,200 @@ class ScreenPages:
     """Mixed into the web App."""
 
     def screen_routes(self, R):
-        R("GET", r"/define/types/(?P<did>[\w-]+)/screens/(?P<sid>[\w-]+)", self.page_screen)
-        R("GET", r"/define/types/(?P<did>[\w-]+)/new-screen", self.page_screen)
-        R("POST", r"/define/types/(?P<did>[\w-]+)/screens", self.post_screen)
-        R("POST", r"/api/define/types/(?P<did>[\w-]+)/screen-draft", self.api_screen_draft)
+        R("POST", r"/define/screens/canvas", self.post_screen)
+        R("POST", r"/api/define/screen-draft", self.api_screen_draft)
+        R("POST", r"/define/types/(?P<did>[\w-]+)/make-screen", self.post_make_screen)
+        # a record type's screens had pages of their own under it
+        for method, at in (("GET", r"screens/[\w-]+"), ("GET", "new-screen"), ("POST", "screens")):
+            R(method, rf"/define/types/(?P<did>[\w-]+)/{at}", self.page_screen_moved)
 
+    def page_screen_moved(self, req, did):
+        raise self._redirect(ADDRESS)
+
+    # ------------------------------------------------------------------------------------------ which screen, for which type
     def _screen_refusal(self, me: dict, did: str) -> None:
-        """Who may open a type's screen and save it: whoever may keep a change of the type, as its form asks."""
-        from ..hub import Denied, NotFound
-        if not self.hub.definition_versions("type", did):
-            raise NotFound(f"there is no record type {did!r}")
+        """Who may open a screen on the canvas and save it: whoever may keep a change of it."""
+        from ..hub import Denied
         if me.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
-        self.hub._check_writer("type", me, did, "{}")
-        if not self.hub.drafts("type", did, me["id"]) and (why := self.hub.begin_refusal(me, "type", did)):
-            raise Denied(why)
+        if did:
+            self.hub._check_writer("screen", me, did, "{}")
+            if not self.hub.drafts("screen", did, me["id"]) and (why := self.hub.begin_refusal(me, "screen", did)):
+                raise Denied(why)
 
-    def _screen_kind(self, me: dict, did: str, sid: str, begun: int | None = None) -> ScreenKind:
-        """The canvas's kind for the screen ``sid`` of the type ("": a new one), as the member would write it now: their draft of
-        the type, else the draft they carry on (``begun``), else the version in force."""
-        from ..hub import Invalid, NotFound
-        hub = self.hub
-        rows = hub.drafts("type", did)
-        mine = next((v for v in rows if v["author"] == me["id"]), None) or next((v for v in rows if v["version"] == begun), None)
-        active = next((v for v in hub.definition_versions("type", did) if v["status"] == "active"), None)
-        written = mine or active or (rows[0] if rows else None)
-        if written is None:
-            raise NotFound(f"there is no record type {did!r}")
-        text = schema.own_text(written["source"])
-        try:
-            doc = remarks.raw(text)
-        except remarks.TextError:
-            raise Invalid("the record type's text cannot be read: change it as text") from None
-        rt = self._type_to_draw(did, text, doc)
-        screens = doc.get("screen") if isinstance(doc.get("screen"), list) else []
-        at = [i for i, x in enumerate(screens) if isinstance(x, dict) and x.get("id") == sid] if sid else []
-        if len(at) > 1:
-            raise self._redirect(f"/define/types/{did}/edit?as=json")   # two entries make one screen: the text says how
-        locked = []
-        if sid and at:
-            for mid, frag in definitions.additions(active["source"] if active else ""):
-                for x in frag.get("screen") or []:
-                    if x.get("id") == sid:
-                        own = [{"label": x.get("label", ""), "fields": x["fields"]}] if "fields" in x else []
-                        locked += [(f"From the {mid} module", t) for t in [*own, *(x.get("tab") or [])]]
-        elif sid:
-            theirs = rt.screens.get(sid)
-            if theirs is None:
-                raise NotFound(f"the record type has no screen {sid!r} as you last kept it")
-            parent = hub.record_types().get(rt.extends) if rt.extends else None
-            who = f"From {parent.label}" if parent is not None and sid in parent.screens else "From a module"
-            locked = [(who, t) for t in theirs["tabs"]]
-        return ScreenKind(self, did, rt, doc, at[0] if at else None, locked, sid)
+    def screen_types(self) -> list:
+        """The record types a new screen can be for, by their names."""
+        return sorted((rt for rt in self.hub.record_types().values() if not rt.abstract), key=lambda rt: (rt.label.casefold(), rt.id))
 
-    def _type_to_draw(self, did: str, text: str, doc: dict):
-        """The type to draw its fields with. A draft's screen may have a mistake that keeps the type from being read: then
-        the type without its own screens, which the canvas does not draw from."""
+    def _screen_users(self, sid: str) -> list:
+        """The record types that use a screen: those that name it, and those a screen specification gives it."""
+        types = self.hub.record_types()
+        named = [rt.id for rt, _ in self.hub.shown_as(sid)]
+        given = [g["type"] for g in specifications.screens_given(self.hub) if g["screen"] == sid]
+        return [types[t] for t in dict.fromkeys([*named, *given]) if t in types]
+
+    def _screen_opened(self, req, did: str, begun: int | None) -> tuple[str, str, dict]:
+        """``(text, note, its row)`` of the screen as the member would write it now: their draft, else the one they carry on, else
+        the version in force, else the newest."""
+        from ..hub import NotFound
+        rows = self.hub.definition_versions("screen", did)
+        if not rows:
+            raise NotFound(f"there is no screen {did!r}")
+        drafts = self.hub.drafts("screen", did)
+        mine = next((v for v in drafts if v["author"] == req["me"]["id"]), None) or next((v for v in drafts if v["version"] == begun), None)
+        row = mine or next((v for v in rows if v["status"] == "active"), None) or max(rows, key=lambda v: v["version"])
+        return schema.own_text(row["source"]), (mine or {}).get("note", ""), row
+
+    def _screen_kind(self, req, sid: str, tid: str, use: str, begun: int | None) -> ScreenKind:
+        """The canvas's kind for the screen ``sid`` ("": a new one) on the type ``tid``, meant to be used there as ``use``."""
         from ..hub import Invalid
-        hub = self.hub
-        bare = {k: v for k, v in doc.items() if k != "screen"}
-        if isinstance(bare.get("lifecycle"), dict) and isinstance(bare["lifecycle"].get("transition"), list):
-            bare["lifecycle"] = {**bare["lifecycle"], "transition": [{k: v for k, v in t.items() if k != "screen"} if isinstance(t, dict) else t
-                                                                     for t in bare["lifecycle"]["transition"]]}
-        why: list = []
-        for source in (text, remarks.dumps(bare)):
-            try:
-                return hub.draft_type(hub.with_module_additions("type", source))
-            except Exception as exc:  # noqa: BLE001 - try the next, and say the problems if none reads
-                why = list(getattr(exc, "problems", None) or [str(exc)])
-        if rt := hub.record_types().get(did):
-            return rt
-        raise Invalid("the record type cannot be read yet: fix these on its form first", self.told(why))
+        rt = self.hub.record_types().get(tid)
+        if rt is None:
+            raise Invalid(f"there is no record type {tid!r} in force")
+        base = self._screen_opened(req, sid, begun)[0] if sid else ""
+        used = [*(n for n in rt.screen_names if rt.shared_screens.get(n) == sid),
+                *(g["action"] for g in specifications.screens_given(self.hub) if g["screen"] == sid and g["type"] == tid)] if sid else []
+        return ScreenKind(self, req["me"], rt, sid, base, tuple(dict.fromkeys(used)), use)
 
-    def page_screen(self, req, did, sid: str = "", *, source=None, note="", problems=None):
-        from .definitions_pages import _asked_of_new
+    # ------------------------------------------------------------------------------------------ the page
+    def page_screen(self, req, did: str = "", *, source=None, note="", problems=None, asked=None):
+        asked = asked or req["query"]
         me = req["me"]
+        did = did or ""
         self._screen_refusal(me, did)
-        begun = self._begun(req, "type", did)
-        kind = self._screen_kind(me, did, sid, begun)
-        if not sid:
-            doc = kind.type_doc
-            named = doc.get("screens") if isinstance(doc.get("screens"), dict) else {}
-            has = "create" in named or "create" in kind.rt.shared_screens or any(
-                "create" in s["on"] or s["id"] == "create" for s in kind.rt.screens.values())
-            first = new_screen(doc, self._parent_of(doc), has, _asked_of_new)
-        else:
-            first = None if kind.index is None else kind.type_doc["screen"][kind.index]
+        begun = self._begun(req, "screen", did or None)
+        tid, use, spec = (str(asked.get(k) or "") for k in ("for", "use", "in"))
+        types = self.hub.record_types()
+        row = None
+        if did:
+            text, kept_note, row = self._screen_opened(req, did, begun)
+            note = note or kept_note
+            try:
+                said = str(remarks.raw(text).get("for") or "")
+            except remarks.TextError:
+                return self.page_definition_edit({**req, "query": {**req["query"], "as": "json"}}, "screens", did)
+            users = self._screen_users(did)
+            tid = said if said in types else tid if tid in types else users[0].id if len(users) == 1 else ""
+            if pick := row.get("pick"):
+                use, spec = use or pick["name"], spec or pick["spec"]
+            if not tid:
+                return self.page_screen_type(req, did, users)
+        elif tid not in types:
+            return self.page_screen_type(req, "", [])
+        kind = self._screen_kind(req, did, tid, use, begun)
         if source is None:
-            source = remarks.dumps(first) if first is not None else ""
+            source = kind.mask(kind.base) if did else remarks.dumps(self._new_screen(kind.rt, use))
         try:
-            held = kind.read(source)
-        except DefinitionError as exc:   # text the canvas cannot read: the type's text, with why
-            return self.page_definition_edit(req, "types", did, problems=exc.problems)
-        name = self._name_of("type", did, self.hub.definition_versions("type", did))
-        boot = {"doc": held, "fields": kind.fields(), "problems": problems or [], "new": not sid, "whole": kind.whole_locked,
-                "draft": f"/api/define/types/{urllib.parse.quote(did)}/screen-draft", "extra": {"screen": sid, "begun_from": begun}}
+            held = kind.read(kind.unmask(source))
+        except DefinitionError as exc:   # text the canvas cannot read: the text, with why
+            return self.page_definition_edit({**req, "query": {**req["query"], "as": "json"}}, "screens", did or None, problems=exc.problems)
+        boot = {"doc": held, "fields": kind.fields(), "problems": problems or [], "new": not did, "for": kind.rt.label,
+                "page": kind.is_page(held["screen"]), "draft": "/api/define/screen-draft",
+                "extra": {"screen": did, "for": tid, "use": use, "begun_from": begun}}
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
-        actions = '<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button>' + (
-            '<button class="danger-subtle" name="remove" value="1" formnovalidate>Remove screen</button>' if kind.index is not None else "")
-        page = f"/define/types/{urllib.parse.quote(did)}"
-        said = (f'<p class="muted">{e(kind.whole_locked)}: it is shown here and changed there.</p>' if kind.whole_locked else
-                f'<p class="muted">The fields of {e(name)}, in the order they are asked. Required, help and choices belong to each '
-                f'field and are changed on <a href="{e(page)}/edit">the record type</a>. Nothing takes effect until the type is '
-                f'approved.</p>')
-        body = said + self._draft_said(me, "type", did, begun) + probs + canvas_html(
-            kind, boot=boot, text_link=f"{page}/edit?as=json", note=note, actions=actions, save=not kind.whole_locked,
-            hidden=f'<input type="hidden" name="screen" value="{e(sid)}">{self._begun_field(begun)}')
-        title = f"Screen: {sid}" if sid else "New screen"
-        return self.layout(req, title, body, crumbs=[("/define/types", "Record types"), (page, name)])
+        name = self._name_of("screen", did, self.hub.definition_versions("screen", did)) if did else ""
+        picked = ""
+        if spec and use and not self._record_closed(me, spec):
+            picked = (f'<p class="muted">Once it is approved, it is put into {self.record_link(spec)} as the screen of '
+                      f'{e(kind.rt.label)} for {e(specifications.ACTIONS.get(use, use))}, and that change waits for its own approval.</p>')
+        said = (f'<p class="muted">The fields of {e(kind.rt.label)}, in the order this screen asks them. Required, help and choices belong '
+                f'to each field and are changed on <a href="/define/types/{urllib.parse.quote(tid)}/edit">the record type</a>, which this '
+                f'leaves as it is. Nothing takes effect until the screen is approved.</p>')
+        hidden = "".join(f'<input type="hidden" name="{k}" value="{e(v)}">' for k, v in (("screen", did), ("for", tid), ("use", use), ("in", spec)))
+        body = said + picked + self._draft_said(me, "screen", did or None, begun) + probs + canvas_html(
+            kind, boot=boot, text_link=f"{ADDRESS}/{urllib.parse.quote(did) or 'new'}{'/edit' if did else ''}?as=json", note=note,
+            actions='<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button>',
+            hidden=hidden + self._begun_field(begun))
+        crumbs = [(ADDRESS, "Screens")] + ([(f"{ADDRESS}/{did}", name)] if did else [])
+        return self.layout(req, f"Screen: {name}" if did else "New screen", body, crumbs=crumbs, room="closed")
 
-    def post_screen(self, req, did):
-        """The screen as the canvas wrote it, into the type's draft, kept or sent for approval; or taken out of it."""
+    def page_screen_type(self, req, did: str, users: list):
+        """Which type a screen is for, asked before the canvas opens: a new one, or one written before it said."""
+        offered = users or self.screen_types()
+        options = "".join(f'<option value="{e(rt.id)}">{e(rt.label)}</option>' for rt in offered)
+        words = ("Several types of record use this screen. Choose the one whose fields to make it with." if len(users) > 1 else
+                 "A screen is for one type of record: its fields are what the screen can show.")
+        at = f"{ADDRESS}/{urllib.parse.quote(did)}/edit" if did else f"{ADDRESS}/new"
+        text = f"{at}?as=json"
+        body = (f'<p class="muted">{words}</p><form method="get" action="{at}" class="card"><label>Type of record '
+                f'<select name="for" required>{options}</select></label><div class="actions"><button class="primary">Continue</button>'
+                f'<a class="btn subtle" href="{text}">Edit as text instead</a></div></form>')
+        return self.layout(req, "Screen: which type of record" if did else "New screen", body, crumbs=[(ADDRESS, "Screens")])
+
+    def _new_screen(self, rt, use: str) -> dict:
+        """What a new screen starts as: for making a record, with the fields a record must have; else empty."""
+        sid = base = re.sub(r"[^a-z0-9-]+", "-", f"{rt.id}-{use or 'screen'}".lower())
+        n = 1
+        while self.hub.definition_versions("screen", sid):
+            n += 1
+            sid = f"{base}-{n}"
+        words = specifications.ACTIONS.get(use, use)
+        fields = schema.left_off_create(rt.fields, rt.lifecycle, set()) if use == "create" else []
+        return {"id": sid, "title": f"{rt.label}: {words}" if use else f"{rt.label} screen", "for": rt.id,
+                **({"shows": use == "view"}), "tab": [{"label": "Main", "fields": fields}]}
+
+    # ------------------------------------------------------------------------------------------ saving
+    def post_screen(self, req):
+        """The screen as the canvas wrote it, kept as a draft or sent for approval."""
         from ..hub import Invalid
         me, f = req["me"], self.form(req)
+        did, tid, use, spec = (str(f.get(k) or "") for k in ("screen", "for", "use", "in"))
         self._screen_refusal(me, did)
-        sid, begun = str(f.get("screen") or ""), self._begun(req, "type", did)
-        kind = self._screen_kind(me, did, sid, begun)
-        if kind.whole_locked:
-            raise Invalid(f"{kind.whole_locked}: it is changed there")
-        source, note, remove = str(f.get("source", "")), str(f.get("note", "")), bool(f.get("remove"))
-        again = lambda why: self.page_screen({**req, "method": "GET"}, did, sid, source=None if remove else source,  # noqa: E731
-                                             note=note, problems=why)
-        if remove and kind.index is None:
-            raise Invalid("the type has no screen of its own to remove")
-        if not remove:
-            try:
-                entry = remarks.raw(source)
-                taken = kind.taken(source)
-            except (remarks.TextError, AttributeError):
-                return self.page_screen({**req, "method": "GET"}, did, sid, note=note, problems=["The screen's text cannot be read."])
-            if taken:
-                return again(taken)
-            if sid and entry.get("id") != sid:
-                return again([f"screen {sid}: its id stays; change it in the type's text"])
+        begun = self._begun(req, "screen", did or None)
+        source, note = str(f.get("source", "")), str(f.get("note", ""))
+        kind = self._screen_kind(req, did, tid, use, begun)
+        again = lambda why: self.page_screen({**req, "method": "GET"}, did, source=source, note=note,  # noqa: E731
+                                             problems=kind.scrubbed(why), asked={"for": tid, "use": use, "in": spec})
         try:
-            out = self._kept_or_proposed(me, "type", remarks.dumps(kind.type_with(None if remove else source)), note, begun,
-                                         bool(f.get("keep")) or remove)
+            real = kind.unmask(kind.write(kind.read(kind.unmask(source))))   # (a field that is kept stays, whatever was sent)
+            if taken := kind.taken(real):
+                return again(taken)
+            out = self._kept_or_proposed(me, "screen", real, note, begun, bool(f.get("keep")))
         except Invalid as exc:
             return again(self.told(exc.problems or [str(exc)]))
         except DefinitionError as exc:
             return again(self.told(exc.problems))
-        raise self._redirect(f"/define/types/{out['type_id']}#v{out['version']}")
+        if spec and use and spec.partition("/")[0] == specifications.SCREENS and not self._record_closed(me, spec):
+            self.hub.screen_to_pick(out["screen_id"], out["version"], spec, tid, use)
+        raise self._redirect(f"{ADDRESS}/{out['screen_id']}#v{out['version']}")
 
-    def api_screen_draft(self, req, did):
-        """A draft from the canvas (``canvas_pages.canvas_draft``): checked in the type, each field drawn as the form draws it."""
+    def api_screen_draft(self, req):
+        """A draft from the canvas (``canvas_pages.canvas_draft``): checked, each field drawn as the form draws it."""
         from ..hub import Invalid
-        self._screen_refusal(req["me"], did)
         body = self.body_json(req)
-        sid, begun = body.get("screen"), body.get("begun_from")
-        if not isinstance(sid, str):
+        sid, tid, use, begun = (body.get(k) for k in ("screen", "for", "use", "begun_from"))
+        if not isinstance(sid, str) or not isinstance(tid, str):
             raise Invalid(ScreenKind.not_a_document)
-        return canvas_draft(self._screen_kind(req["me"], did, sid, begun if isinstance(begun, int) else None), req, body)
+        self._screen_refusal(req["me"], sid)
+        kind = self._screen_kind(req, sid, tid, use if isinstance(use, str) else "", begun if isinstance(begun, int) else None)
+        if isinstance(body.get("source"), str):
+            body = {**body, "source": body["source"]}
+        return canvas_draft(kind, req, body)
+
+    # ------------------------------------------------------------------------------------------ a screen written in a type
+    def post_make_screen(self, req, did):
+        """A screen written in a record type's text as a definition of its own, proposed: the same fields, tabs, widths and places.
+        The type keeps its own."""
+        from ..hub import Invalid, NotFound
+        me, sid = req["me"], str(self.form(req).get("make") or "")
+        rt = self.hub.record_types().get(did)
+        sc = rt.own_screen(sid) if rt is not None else None
+        if sc is None:
+            raise NotFound(f"there is no screen {sid!r} written in a record type {did!r} in force")
+        base = new = re.sub(r"[^a-z0-9-]+", "-", f"{did}-{sid}".lower())
+        n = 1
+        while rows := self.hub.definition_versions("screen", new):
+            if any(remarks.raw(schema.own_text(v["source"])).get("for") == did for v in rows):
+                raise self._redirect(f"{ADDRESS}/{new}")   # made already
+            n += 1
+            new = f"{base}-{n}"
+        on = set(rt.screens[sid].get("on") or [])
+        tabs = [{**({"label": t["label"]} if t.get("label") else {}), "fields": written(t)} for t in sc.tabs if t["fields"]]
+        doc = {"id": new, "title": f"{rt.label}: {sid}", "for": did,
+               **({"shows": True} if "view" in on or sid == "view" or schema.placed(sc.tabs) else {}), "tab": tabs}
+        try:
+            out = self.hub.propose("screen", me, remarks.dumps(doc), f"The {sid} screen of {rt.label}, as a screen of its own")
+        except Invalid as exc:
+            raise Invalid("it cannot be made a screen of its own", self.told(exc.problems or [str(exc)])) from None
+        raise self._redirect(f"{ADDRESS}/{out['screen_id']}#v{out['version']}")

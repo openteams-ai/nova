@@ -3,8 +3,14 @@
   "$id": "screen.json",
   "type": "object",
   "properties": {
+    "for": {
+      "type": "string"
+    },
     "id": {
       "type": "string"
+    },
+    "shows": {
+      "type": "boolean"
     },
     "summary": {
       "anyOf": [
@@ -126,7 +132,7 @@
       "type": "string"
     }
   },
-  "title": "A Nova screen several record types may use",
+  "title": "A Nova screen for the records of a type",
   "additionalProperties": false,
   "required": [
     "id",

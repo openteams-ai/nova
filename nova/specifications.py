@@ -154,6 +154,9 @@ def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
             out.append(f"{label(hub, t)} has no screen named {name!r}" + (f", only {_and(named)}" if named else ""))
         else:
             out += screensmod.misfits(hub.record_type(t), name, sc)
+            if name == "view" and sc.shows is None and not hub.can_be_page(sc):   # (one that says it is filled in: ``misfits``)
+                out.append(f"{label(hub, t)}: the screen {sc.title} is not one that is shown, so it cannot be a record's page: "
+                           f"set it to Shown")
     return (out or hub.given_screen_problems(rows)) + space_panel.problems(hub, rec, writer)
 
 

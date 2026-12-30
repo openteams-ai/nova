@@ -4,6 +4,7 @@ the form sends what the tables' grids send, and a screen left to the usual says 
 from __future__ import annotations
 
 import html
+import urllib.parse
 
 from .. import schema, space_panel, specifications
 from .. import screens as screensmod
@@ -35,6 +36,48 @@ class SpecificationScreens:
         sc = self.hub.screen(sid)
         return sc.title if sc is not None else f"{sid}, which is not in force"
 
+    def _type_screens(self, me: dict, rt) -> str:
+        """On a record type's page: for each screen specification that a space follows, which screens its records are shown on there."""
+        hub, out = self.hub, []
+        if rt.id in hub.kept_in_spaces() and hub.record_type(specifications.SCREENS):
+            default = specifications.default(hub, specifications.SCREENS)
+            refs = [f"{specifications.SCREENS}/{r['id']}" for r in hub.records.search(specifications.SCREENS, limit=None, aside=True)]
+            for ref in sorted(refs, key=lambda ref: ref != default):
+                said = specifications.says(hub, ref)
+                if said is None or ref != default and not specifications.spaces_using(hub, ref) or self._record_closed(me, ref):
+                    continue
+                given = effects.rows(said, "screens")
+                held = {r.get("action"): r.get("screen") for r in given if r["type"] == rt.id}
+                slots = "".join(self._screen_slot(name, self._screen_linked(me, rt, name, held.get(name)))
+                                for name in self._screen_slots(rt, rt.id, given))
+                out.append(f'<li class="spec-line"><span>{self.record_link(ref)}</span><div class="spec-slots">{slots}</div></li>')
+        if not out:   # no space holds it: what its text says
+            slots = "".join(f'<li>{e(schema.sentence(n))}: {self._screen_linked(me, rt, n, None)}</li>'
+                            for n in rt.screen_names if n in rt.shared_screens)
+            return f"<h3>Screens</h3><ul>{slots}</ul>" if slots else ""
+        return f'<h3>Screens</h3><ul class="spec-lines">{"".join(out)}</ul>'
+
+    def _screen_linked(self, me: dict, rt, name: str, held: str | None) -> str:
+        """The screen a type is shown on under a name, as a link where it is one of its own that the reader may open."""
+        sid = held or rt.shared_screens.get(name)
+        if not sid:
+            return f'<span class="spec-usual">{e(self._usual_screen(me, rt, name).capitalize())}</span>'
+        said = e(self._screen_called(me, sid))
+        return said if self._shut_definition(me, "screen", sid) else f'<a href="/define/screens/{e(sid)}">{said}</a>'
+
+    def _screen_acts(self, me: dict, rt, name: str, held: str | None, ref: str | None) -> str:
+        """Beside the screen a specification picks for a type: change it on the canvas, or make another to be picked there."""
+        if rt is None:
+            return ""
+        what = f"{schema.mid_sentence(rt.label)}: {schema.mid_sentence(SLOTS.get(name, name))}"
+        out, sid = [], held or rt.shared_screens.get(name)
+        if sid and not self._shut_definition(me, "screen", sid) and self.hub.screen(sid) is not None:
+            out.append(f'<a href="/define/screens/{e(sid)}/edit?for={e(urllib.parse.quote(rt.id))}" aria-label="Edit the screen of {e(what)}">Edit</a>')
+        if ref and self.hub.may_write(me, specifications.SCREENS):
+            query = urllib.parse.urlencode({"for": rt.id, "use": name, "in": ref})
+            out.append(f'<a href="/define/screens/new?{e(query)}" aria-label="New screen for {e(what)}">New screen for this</a>')
+        return f'<span class="spec-acts small">{" ".join(out)}</span>' if out else ""
+
     def _screen_types(self, given: list[dict]) -> list[str]:
         """The types with a line, by their names: those a space may hold, and any a row still names."""
         return sorted(dict.fromkeys([*self.hub.kept_in_spaces(), *(r["type"] for r in given)]),
@@ -48,12 +91,14 @@ class SpecificationScreens:
         standard = effects.comes_to(self.hub, specifications.SCREENS, specifications.says(self.hub, specifications.default(self.hub, specifications.SCREENS))) \
             if unlike is not None else None
         at, held, out = len(given), {(r["type"], r.get("action")): (i, r.get("screen")) for i, r in enumerate(given)}, []
+        ref = f"{specifications.SCREENS}/{rec['id']}" if rec.get("id") else None
         for t in self._screen_types(given):
             rt, slots = self.hub.record_type(t), []
             for name in self._screen_slots(rt, t, given):
                 i, sid = held.get((t, name), (at, None))
                 at += i == at
-                slots.append(self._screen_slot(name, self._screen_choice(me, f"{f['path']}.{i}", t, rt, name, sid, standard)))
+                slots.append(self._screen_slot(name, self._screen_choice(me, f"{f['path']}.{i}", t, rt, name, sid, standard)
+                                               + self._screen_acts(me, rt, name, sid, ref)))
             out.append(f'<li class="spec-line">{self._type_what(t)}<div class="spec-slots">{"".join(slots)}</div></li>')
         return (f'<fieldset class="spec-follows spec-screens" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="lines">'
                 '<p class="muted">The screens each type of record is shown on in a space. One left as it is follows the type.</p>'
@@ -71,7 +116,8 @@ class SpecificationScreens:
         ways = [("", usual, words if usual or rt is None else "As usual: its own" if rt.own_screen(name) is not None else "As usual: its fields")]   # (short: a list is narrow)
         for c in hub.kept_screens():
             sid = c["value"]
-            if sid != usual and rt is not None and not self._shut_definition(me, "screen", sid) and not screensmod.misfits(rt, name, hub.screen(sid)):
+            if sid != usual and rt is not None and not self._shut_definition(me, "screen", sid) and not screensmod.misfits(rt, name, hub.screen(sid)) \
+                    and (name != "view" or hub.can_be_page(hub.screen(sid))):
                 ways.append((sid, sid, c["label"]))
         if held and held not in [v for v, *_ in ways]:
             ways.append((f"{self.KEPT}{at.rpartition('.')[2]}" if self._shut_definition(me, "screen", held) else held, held,
@@ -90,11 +136,12 @@ class SpecificationScreens:
     def _screens_said(self, me: dict, f: dict, rec: dict) -> str:
         given, unlike = effects.rows(rec, f["name"]), self._unlike(me, specifications.SCREENS, rec) or ()
         held = {(r["type"], r.get("action")): r.get("screen") for r in given}
+        ref = f"{specifications.SCREENS}/{rec['id']}" if rec.get("id") else None
 
         def slot(t, rt, name):
             sid = held.get((t, name))
             said = f"<b>{e(self._screen_called(me, sid))}</b>" if sid else f'<span class="spec-usual">Not set: {e(self._usual_screen(me, rt, name))}</span>'
-            return self._screen_slot(name, said + self._unlike_mark((t, name) in unlike, may=False))
+            return self._screen_slot(name, said + self._unlike_mark((t, name) in unlike, may=False) + self._screen_acts(me, rt, name, sid, ref))
         lines = "".join(f'<li class="spec-line">{self._type_what(t)}<div class="spec-slots">'
                         f'{"".join(slot(t, rt, name) for rt in [self.hub.record_type(t)] for name in self._screen_slots(rt, t, given))}</div></li>'
                         for t in self._screen_types(given))

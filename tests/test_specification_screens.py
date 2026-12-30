@@ -75,7 +75,8 @@ def test_a_line_of_the_panel_added_changed_and_taken_out_is_saved_as_the_grid_sa
 # ------------------------------------------------------------------------------------------------ what it says
 def test_each_type_has_its_screens_side_by_side_and_one_not_set_says_which_is_used(yard):
     page = _get(yard, "liam", f"/records/{draft(yard, SCREENS, screens=SHOWN)}")
-    said = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", line(page, "Equipment loan")))
+    said = re.sub(r'<span class="spec-acts small">.*?</span>', "", line(page, "Equipment loan"))   # (but for the links beside each)
+    said = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", said))
     assert said.split("A new one")[1].split() == "Not set: built from its fields Its page Loan, short Differs from Standard A change Loan, short Differs from Standard".split()
     form = line(_get(yard, "liam", f"/records/{SCREENS}/new"), "Equipment loan")
     offered = re.findall(r'<select name="screens\.\d+\.screen" aria-label="The screen of equipment loan: its page">(.*?)</select>', form)[0]

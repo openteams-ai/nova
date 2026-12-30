@@ -640,6 +640,8 @@ class Screen:
     summary: str = ""
     tabs: list[dict] = field(default_factory=list)  # [{"label", "fields": [names]}]
     source: str = ""
+    of_type: str = ""   # a screen of its own: the record type it is for (its text's ``for``)
+    shows: bool | None = None   # whether it is a page rather than a form (``shows``); None: written before there was the key
 
     @property
     def fields(self) -> list[str]:

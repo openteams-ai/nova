@@ -18,8 +18,8 @@ from test_module_added_pages import _get, _post
 from test_spaces_follow import lend
 from test_screens import asks, but, put, refused
 
-SHORT = {"id": "loan-short", "title": "What is lent", "tab": [{"label": "Loan", "fields": ["item", "owned_by"]}]}
-SEEN = {"id": "loan-seen", "title": "When it is due", "tab": [{"label": "Dates", "fields": ["due"]}]}
+SHORT = {"id": "loan-short", "title": "What is lent", "shows": True, "tab": [{"label": "Loan", "fields": ["item", "owned_by"]}]}
+SEEN = {"id": "loan-seen", "title": "When it is due", "shows": True, "tab": [{"label": "Dates", "fields": ["due"]}]}
 
 
 def shown(*rows) -> list[dict]:

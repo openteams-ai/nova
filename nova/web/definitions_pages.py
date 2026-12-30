@@ -28,7 +28,7 @@ from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
 from . import setup_flow_pages
 from .draft_pages import DraftPages, Says, as_written
-from .screen_kind import ScreenPages, shown_on
+from .screen_kind import ScreenPages
 from .picker import Choice, option
 from .records_pages import Download, multipart
 from .setup_flow_pages import SetupFlowPages
@@ -247,8 +247,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         if active:
             text = (f'<details class="section"><summary>The text of v{active["version"]} (JSON)</summary>'
                     f'<pre class="code">{e(active["source"])}</pre></details>')
-            summary = self._type_summary(did, active["version"]) if kind == "type" else \
-                self._screen_summary(did, active["version"]) if kind == "screen" else \
+            summary = self._type_summary(me, did, active["version"]) if kind == "type" else \
+                self._screen_summary(me, did, active["version"]) if kind == "screen" else \
                 self.gate_summary(gates.parse(active["source"]), f"In force: v{active['version']}") if kind == "gate" else \
                 f'<div class="section"><h2>In force: v{active["version"]}</h2>{self.flow_text_said(active["source"])}</div>' if kind == setup_flow.KIND else ""
             main.append(summary + text if summary else
@@ -268,6 +268,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
                     impact = self.told(getattr(exc, "problems", [str(exc)]))
                 buttons = self.decision(me, kind, v, f"/define/{kinds}/{e(did)}/{v['version']}")
                 chat = self.from_chat_note(kind, did, v["version"], v["author"])
+                if kind == "screen" and (pick := v.get("pick")):
+                    chat += self._pick_said(me, pick)
                 was = hub.record_type(did) if kind == "type" and active else None
                 # below the table, not in it: a form in a table's cell does not fold to a phone's width
                 proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}'
@@ -291,7 +293,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
-        return Says(name, "".join(main), (f"/define/{kinds}", title), f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>'
+        return Says(name, "".join(main), (f"/define/{kinds}", title), f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">{"Edit" if kind == "screen" else "Propose a change"}</a>'
                     + (self.skill_file_link(did) if kind == "skill" and active else ""))
 
     @staticmethod
@@ -547,7 +549,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
                         held[st.role].append(said)
         return [((hub.db.roles.get(role) or {}).get("name") or role, what) for role, what in sorted(held.items())]
 
-    def _type_summary(self, did: str, version) -> str:
+    def _type_summary(self, me: dict, did: str, version) -> str:
         """A record type in force: its preview (its states and the form people meet, ``type_preview.py``), with what it keeps
         as a table folded under it, then what is signed and who decides, in words. Its JSON is one fold below
         (``page_definition``), and "Propose a change" opens the form."""
@@ -574,10 +576,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         if due:
             out.append(f'<p class="muted">A record is due by <b>{e(due)}</b>.</p>')
         out.append(self.type_preview(rt))
-        shared = [f'<li>{e(schema.sentence(name))}: <a href="/define/screens/{e(rt.shared_screens[name])}">{e(sc.title)}</a></li>'
-                  for name, sc in self.hub.screens_of(rt).items() if name in rt.shared_screens]
-        if shared:
-            out.append(f'<h3>Screens it shares</h3><ul>{"".join(shared)}</ul>')
+        out.append(self._type_screens(me, rt))
         rows = "".join(
             f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
             f'<td>{e(self._field_kind(f))}</td><td>{"Yes" if f.get("required") else ""}</td></tr>'
@@ -596,7 +595,15 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         out.append("</div>")
         return "".join(out)
 
-    def _screen_summary(self, did: str, version) -> str:
+    def _pick_said(self, me: dict, pick: dict) -> str:
+        """Where a screen that was made for a space goes once it is approved."""
+        rt = self.hub.record_type(pick["type"])
+        if rt is None or self._record_closed(me, pick["spec"]):
+            return ""
+        return (f'<p class="muted">Made for {e(rt.label)}, {e(specifications.ACTIONS.get(pick["name"], pick["name"]))}, in '
+                f'{self.record_link(pick["spec"])}: once approved it is put there, and that change waits for its own approval.</p>')
+
+    def _screen_summary(self, me: dict, did: str, version) -> str:
         """A screen in force: what it shows, tab by tab, and where it is used."""
         sc = self.hub.screen(did)
         used = "".join(f'<li><a href="/define/types/{e(rt.id)}">{e(rt.label)}</a>: {e(", ".join(names))}</li>'
@@ -608,9 +615,15 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
             return f' <span class="muted">{words}</span>' if words else ""
         tabs = "".join(f'<h3>{e(t["label"] or "Details")}</h3><ul>' + "".join(f"<li><code>{e(n)}</code>{laid(t, n)}</li>" for n in t["fields"])
                        + "</ul>" for t in sc.tabs)
-        return (f'<div class="section"><h2>In force: v{e(str(version))}</h2>' + (f"<p>{e(sc.summary)}</p>" if sc.summary else "")
+        of = self.hub.record_type(sc.of_type) if sc.of_type else None
+        is_for = f'<p>For <a href="/define/types/{e(of.id)}">{e(of.label)}</a>. ' if of is not None else "<p>"
+        is_for += ("" if sc.shows is None else "Shown as a record's page." if sc.shows else "Filled in as a form.") + "</p>"
+        pick = next((v.get("pick") for v in self.hub.definition_versions("screen", did) if v["version"] == version), None)
+        waits = self._pick_said(me, pick) if pick and not any(
+            g["by"] == pick["spec"] and g["screen"] == did for g in specifications.screens_given(self.hub)) else ""
+        return (f'<div class="section"><h2>In force: v{e(str(version))}</h2>' + (f"<p>{e(sc.summary)}</p>" if sc.summary else "") + is_for + waits
                 + f'{tabs}<h2>Where it is used</h2>' + (f"<ul>{used}</ul>" if used else '<p class="muted">No record type uses it yet: '
-                  'one does once its <code>screens</code> name it.</p>') + "</div>")
+                  'one does once a screen specification picks it.</p>') + "</div>")
 
     @staticmethod
     def _field_kind(f: dict) -> str:
@@ -840,6 +853,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         """The editor: for a record type the form-based builder (``?as=json``: the text); for others the text. Only
         what the organization owns is edited; what modules added is shown beside it, read only."""
         kind, title, noun = KINDS[kinds]
+        if kind == "screen" and source is None and req["query"].get("as") != "json":   # made on the canvas (``screen_kind.py``)
+            return self.page_screen(req, did or "")
         if kind == setup_flow.KIND:
             did = did or setup_flow.FLOW
             if source is None and req["query"].get("as") != "json":
@@ -1110,9 +1125,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         under = saved if saved is not None and saved.lifecycle else parent  # the lifecycle a type under another has
         in_force = list((under.lifecycle or {}).get("transition", [])) if parent is not None and parent.lifecycle \
             and under is not None else []
-        screens_above = [(sid, f"from {parent.label}") for sid in (parent.screens if parent is not None else {})] + [
-            (str(x.get("id")), f"from the {mid} module") for mid, t in additions for x in _doc(t).get("screen", []) if isinstance(x, dict)]
-        body = render_builder(doc, screens_above=list(dict(screens_above).items()), did=did, types=types, classes=classes, module_fields=mod_fields,
+        body = render_builder(doc, written=set(saved.screens) if saved is not None else set(), did=did, types=types, classes=classes, module_fields=mod_fields,
                               summaries={t: rt.summary for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None},
                               problems=self.told(problems or []), note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force, finished=finished,
@@ -1883,12 +1896,12 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
 
 def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
                    parent=None, workflow_moves=(), in_force_moves=(), above=(), kinds_of=None, spaces=(), finished=None,
-                   summaries=None, screens_above=()) -> str:
+                   summaries=None, written=()) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
     it extends, when that is one of the organization's (its lifecycle is its own: the form edits only the moves it
     narrows). ``above``: the fields it has without writing them (``schema.fields_above``), which are listed, each with a
-    button to change it for this type, and may be ticked wherever a field is named. ``screens_above``: the screens a parent
-    type or a module gives it, each with from whom. ``kinds_of``: which of ``types`` stand where
+    button to change it for this type, and may be ticked wherever a field is named. ``written``: the screens its
+    text in force draws itself, each of which may be made a screen of its own. ``kinds_of``: which of ``types`` stand where
     one of some types is asked for. ``summaries``: what each of ``types`` is, in a line. ``spaces``: those of ``types`` whose
     records are spaces. ``finished``: for each state its workflow in force has, whether that says the work is finished there."""
     fields = [x for x in doc.get("field") or [] if isinstance(x, dict)]
@@ -2376,37 +2389,19 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                         + '<div class="actions fb-row-actions">' + btn(f"del-check:{i}", "Remove",
                                                                         aria=f"Remove check {i + 1}") + '</div></fieldset>')
         form.append('<div class="actions">' + btn("add-check", "Add a check", cls="secondary") + '</div>')
-    # ---- screens
+    # ---- screens: one written in the type's text stays there until it is made one of its own (``screen_kind.py``)
     screens = [x for x in doc.get("screen") or [] if isinstance(x, dict)]
     carried = json.dumps({"screen": doc.get("screen") or []}, ensure_ascii=False, default=decimals.jsonable)
-    form.append(f'<h2 class="fb-h" id="b-screens">Screens</h2><input type="hidden" name="t.screen" value="{e(carried)}">')
-    shared = doc.get("screens") if isinstance(doc.get("screens"), dict) else {}
-    if shared:
-        form.append('<p class="muted">Shared with other record types: ' + ", ".join(
-            f'{e(str(n))} is <a href="/define/screens/{e(str(sid))}">{e(str(sid))}</a>' for n, sid in shared.items())
-            + '. Which ones it uses is changed under Text.</p>')
-    elif not screens and not screens_above:
-        form.append('<p class="muted">No screens: forms show every field, in order.</p>')
-    page = f"/define/types/{urllib.parse.quote(did)}" if did else ""
-    link = lambda sid, words: f'<a href="{e(page)}/screens/{e(urllib.parse.quote(sid))}">{e(words)}</a>' if page and sid else e(words)  # noqa: E731
+    form.append(f'<input type="hidden" name="t.screen" value="{e(carried)}">')
     rows = []
     for i, sc in enumerate(screens):
         a, sid = f"b-s{i}", str(sc.get("id") or "")
-        tabs = [t for t in [sc if "fields" in sc else None, *(sc.get("tab") or [])] if isinstance(t, dict)]
-        holds = ", ".join(f'{t.get("label") or "Details"} ({len(t.get("fields") or [])})' for t in tabs)
-        on = shown_on(sc)
-        said = " · ".join(x for x in (f'shown to {" and ".join(on)}' if on else "", holds) if x)
-        rows.append(f'<li{at(a)}>{link(sid, sid or f"Screen {i + 1}")} <span class="muted">{e(said)}</span>{err(a)}</li>')
-    own = {str(sc.get("id")) for sc in screens}
-    rows += [f'<li>{link(sid, sid)} <span class="muted">{e(whose)}</span></li>' for sid, whose in screens_above if sid not in own]
+        make = (f': <button type="submit" class="subtle" name="make" value="{e(sid)}" formnovalidate formaction="/define/types/'
+                f'{e(urllib.parse.quote(did))}/make-screen" aria-label="Make the {e(sid)} screen a screen of its own">Make it a screen of its own</button>'
+                ) if did and sid in written else ""
+        rows.append(f'<li{at(a)}><b>{e(sid or f"Screen {i + 1}")}</b>: <span class="muted">Written in the type\'s text</span>{make}{err(a)}</li>')
     if rows:
-        form.append(f'<ul class="fb-screens">{"".join(rows)}</ul>')
-    if page:
-        form.append(f'<p><a class="btn secondary" href="{e(page)}/new-screen">Add a screen</a></p><p class="muted">Each screen is '
-                    'drawn on a page of its own, from the record type as you last kept it: keep this form as a draft before you go '
-                    'there if you changed it.</p>')
-    else:
-        form.append('<p class="muted">Keep the record type as a draft first: its screens are then drawn on pages of their own.</p>')
+        form.append(f'<h2 class="fb-h" id="b-screens">Screens</h2><ul class="fb-screens">{"".join(rows)}</ul>')
     if keep:
         form.append(f'<input type="hidden" name="t.keep" value="{e(json.dumps(keep, ensure_ascii=False, default=str, sort_keys=True))}">'
                     '<details class="fb-keep"><summary>Other settings (change them under Text)</summary>'
