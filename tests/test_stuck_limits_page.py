@@ -57,6 +57,13 @@ def test_the_owner_puts_one_person_on_it_and_is_told_so(hub, shut):
     assert "Both have left" in words(ask(hub, "GET", f"/records/{shut}?tab=history", who="jo")[2])
 
 
+def test_the_other_policy_owners_are_told_with_a_link_they_may_open(hub, shut):
+    put(hub, shut)
+    told, = [i for i in hub.db.items.find({"kind": "notice", "assignee": "amara"}) if "nobody could open any more" in i["title"]]
+    code, _, page = ask(hub, "GET", told["output"]["where"], who="amara")
+    assert told["output"]["where"] == "/track?actor=rana" and code == 200 and "Zephyr" not in page and shut not in page
+
+
 @pytest.mark.parametrize("sent, says", [({"why": "  "}, "Say why"), ({"person": "sam"}, "Name one person who can sign in")])
 def test_a_refusal_is_said_in_its_own_form_and_keeps_what_was_typed(hub, shut, sent, says):
     code, _, page = put(hub, shut, **sent)

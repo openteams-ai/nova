@@ -765,7 +765,8 @@ class LimitsMixin:
             seq = self.track.append(member, "limit.opened", row["_id"], data={"kind": kind, "person": person, "why": new["why"]})
             what = f"{self._label_of(row['type'])}{' ' + row['key'] if row.get('key') else ''}"
             self._tell_approvers(member, seq, set(), f"{who['name']} was put on a limit that nobody could open any more",
-                                 f"{member['name']} did it as the organization's owner, on the {what}: {new['why']}", "/settings")
+                                 f"{member['name']} did it as the organization's owner, on the {what}: {new['why']}",
+                                 f"/track?actor={member['id']}")   # (what they did, as far as the reader may read it: the page of these limits is the owner's alone)
         return _limit(row["_id"], kind, new)
 
     def _may_open_limits(self, member: dict) -> bool:
