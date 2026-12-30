@@ -42,7 +42,8 @@ What holds:
 * The file is kept (``Hub.add_file``) and one ``records.imported`` event names it, with the counts; the event of
   each record it made or changed names the import and the row (``{"import": n, "row": "2"}``).
 * An exported list imports back as it was: a cell that starts with ``'`` and then ``=``, ``+``, ``-``, ``@``, a tab
-  or a return (which ``export.csv_cell`` adds so a spreadsheet does not read the cell as a formula) loses the ``'``.
+  or a return (which ``export.csv_cell`` adds so a spreadsheet does not read the cell as a formula) loses the ``'``, and
+  the row that says whether limited records may be missing (``export.limits_line``) is no record.
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ import json
 import re
 
 from . import decimals, remarks, schema
+from .export import LIMITS_LINES
 from .hub import Conflict, Denied, HubError, Invalid, MoveAsks, NotFound, _unique_value
 from .records import fold
 from .view_records import is_view_type
@@ -304,7 +306,8 @@ def read_rows(m: Mapping, data: bytes) -> list[tuple[str, dict]]:
             if twice:
                 raise Invalid(f"the file names {', '.join(map(repr, twice))} twice in its header")
             for n, cells in enumerate(reader, 2):
-                if not any(c.strip() for c in cells):
+                said = [c.strip() for c in cells if c.strip()]
+                if not said or len(said) == 1 and said[0] in LIMITS_LINES:
                     continue
                 if len(rows) >= MAX_ROWS:
                     raise Invalid(f"the file has more than {MAX_ROWS} rows; import it in parts")

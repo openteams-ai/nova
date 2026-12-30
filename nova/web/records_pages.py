@@ -292,7 +292,8 @@ class RecordPages:
                                            for f in fmts if f != "print"]))
         return self._export_page(req, f"Export {self._lower(rt.plural)}", f"Export {what}, with the list's columns, "
                                  "id, status and dates:", picks,
-                                 [("/records", "Records"), (f"/records/{rtype}", rt.plural), (None, "Export")])
+                                 [("/records", "Records"), (f"/records/{rtype}", rt.plural), (None, "Export")],
+                                 note=exportmod.limits_line(hub, me))
 
     # ------------------------------------------------------------------------------------------ import
     # Records from a file, as a mapping says (nova/importer.py): every row checked as a form's write is, and
@@ -438,7 +439,7 @@ class RecordPages:
                                  f" — the {e(word)}, what is part of the file and what links to it.", picks,
                                  [(f"/{sc['path']}", sc["plural"]),
                                   (f"/{sc['path']}/{pid}", name), (None, "Export")],
-                                 note=exportmod.left_out_words(hidden))
+                                 note=f"{exportmod.left_out_words(hidden)} {exportmod.limits_line(hub, me)}".strip())
 
     # ------------------------------------------------------------------------------------------ helpers
     @staticmethod

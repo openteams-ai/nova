@@ -7413,7 +7413,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if not subject:
             return self.layout(req, "Access report", (form + self._reported_none(me, typed, found)) if typed else
                                self._unreviewed_html() + form, crumbs=crumbs)
-        rows = self.hub.access_report(me, subject)
+        rows, line = self.hub.access_report(me, subject), exportmod.limits_line(self.hub, me, "report")
         if q.get("format") == "csv":
             import csv
             import io
@@ -7425,6 +7425,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 if re.match(r"(work item item|run run)-", str(r["how"])) and "<a " not in (said := self._how(r["how"], me, report=True)):
                     r = {**r, "how": html.unescape(said)}   # work they may not open: in the page's words, with no id of it
                 w.writerow([cell(r[k]) for k in ("at", "who", "name", "kind", "action", "record", "how", "seq")])
+            if line:
+                w.writerow([line])
             name = re.sub(r"[^\w.-]", "_", subject)
             return ({"Content-Type": "text/csv; charset=utf-8",
                      "Content-Disposition": f'attachment; filename="access-{name}.csv"'}, buf.getvalue().encode())
@@ -7440,7 +7442,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                  else "<p class='muted'>No one has opened or changed this file.</p>")
         dl = (f'<p><a class="btn secondary" href="/access?subject={urllib.parse.quote(subject)}&amp;format=csv">'
               f'Download CSV</a> <span class="muted">{schema.counted(len(rows), 'event')} across every record in the file, people '
-              f'and agents alike. Running this report is itself recorded.</span></p>')
+              f'and agents alike. Running this report is itself recorded.</span></p>'
+              + (f'<p class="muted" role="note">{e(line)}</p>' if line else ""))
         try:
             whose = None if self._reported_closed(me, subject) else self.hub.records.read(*subject.split("/", 1))
         except Exception:  # noqa: BLE001

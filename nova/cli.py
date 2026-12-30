@@ -1255,6 +1255,7 @@ def cmd_export(args):
         left = sum(x["count"] for x in manifest["left_out"])
         print(f"exported {n} records of {len(manifest['output'])} types into {out}/ (manifest.json lists them)"
               + (f"; {left} records you may not read were left out" if left else ""))
+        _say_of_limits(hub, me)
         return
     ext = out.suffix.lstrip(".").lower()  # the format the file's name says, else CSV
     fmt = args.format or (ext if ext in ("csv", "ods", "xlsx") else "csv")
@@ -1265,6 +1266,13 @@ def cmd_export(args):
         raise SystemExit(f"{out} exists; name a new file")
     out.write_bytes(x.body)
     print(f"exported {x.count} {args.type} records as {fmt} into {out}")
+    _say_of_limits(hub, me)
+
+
+def _say_of_limits(hub, me) -> None:
+    from . import export
+    if line := export.limits_line(hub, me):
+        print(line)
 
 
 def cmd_module_review(args):

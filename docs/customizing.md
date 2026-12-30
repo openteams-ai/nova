@@ -862,9 +862,20 @@ page counts it among what is "not open to you". What that person saves puts none
 A policy owner who is kept out finds it only where the whole organization is audited, on the track.
 
 **In files and exports it isn't there either.** The address of its file, typed by hand, answers as that of a file that never was: to open it, to
-see it in the editor, in an earlier version or attached to another record. An export has no line, no name and no count for it, not even for a
+see it in the editor, in an earlier version or attached to another record. An export has no row, no name and no count for it, not even for a
 policy owner who is kept out; an export by somebody who is on the limit has it, and a copy of the whole organization (`nova seed save`, a backup) is
 always whole.
+
+**An export says that records may be missing.** Once anybody has set a limit, every export of a list, of a customer's file or of the whole
+organization, and the access report, has one line about it:
+
+- *Records limited to other people may be missing from this export*, for whoever is not on every limit there is. It is the same whatever they export,
+  so it never says that something is missing, nor how much or what.
+- *As far as limits go, this export is complete*, for somebody who is on all of them.
+
+It stands where the export is chosen and in the file: as a note in a document or a printed page, as the last row of a list in CSV or a
+spreadsheet (an import leaves that row out), as `note` in JSON, and as `note` in the `manifest.json` of `nova export --all`. Where nobody has ever set a limit
+there is no such line. The views that a module brings for some groups have limits too.
 
 **What Nova and the agents write on a record is read by everybody who opens that record.** So nothing of what fewer people may see goes into it:
 

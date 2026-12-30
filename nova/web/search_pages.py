@@ -303,7 +303,7 @@ class SearchPages:
         note = "" if n is not None and n <= most else f"A search exports at most {most} records: narrow it, or change its order, for others."
         picks = self._export_pick([(self._query_href(src, names, to="/export", format=f), f, "") for f in exportmod.query_formats(hub)])
         return self._export_page(req, "Export", f"Export {what} this search finds, with the columns shown, id, status and dates:",
-                                 picks, crumbs, note)
+                                 picks, crumbs, f"{note} {exportmod.limits_line(hub, me)}".strip())
 
     # ------------------------------------------------------------------------------------------ help with writing it
     def page_query_suggest(self, req):

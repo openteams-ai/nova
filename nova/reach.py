@@ -418,6 +418,14 @@ class Reach:
             return False
         return not self._limits_here(kind)
 
+    def on_every_limit(self) -> bool:
+        """Whether the member is on every limit on seeing that there is, whatever it is on, so that none keeps anything from them. It is
+        asked of all of them, never of those on what somebody asked for: that would say whether there is one there."""
+        if not self._limits_here():
+            return True
+        named = [{"limits.see.people": self._id}, {"limits.see.groups": {"$in": sorted(self._held())}}]
+        return self._active and self.hub.db.records.find_one({"limits.see.at": {"$exists": True}, "$nor": named}, fields=["_id"]) is None
+
     def _opens(self) -> frozenset[str] | None:
         """The marks of what the member may open of what is limited, for a query over many records; None: nothing here is limited. Asked of
         the database once a request."""

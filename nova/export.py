@@ -18,6 +18,8 @@ The rules are the hub's, whatever the format:
   each time: an export is never folded into an earlier view.
 - What the member may not read is left out, and counted, never named. What a limit keeps from them (``nova/limits.py``) is not counted
   either: a file they are given is that of an organization without it.
+- A list, a file and the whole organization say one line about limits (``limits_line``), which goes by who asks and never by what is
+  asked for: that records may be missing, or, to whoever is on every limit, that none is. In a list it is the last row.
 - Exporting a list or a file is itself an event (``records.exported``: who, what, the format, how many).
 - A bulk export (every record of a type, or the whole hub) is for a policy owner: ``nova export --as <owner>``.
 
@@ -37,7 +39,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape as _xml_escape
 
-from . import office_write, schema, views_access, visibility
+from . import limits, office_write, schema, views_access, visibility
 from .db import utcnow
 from .hub import Invalid, NotFound
 from . import decimals
@@ -128,6 +130,19 @@ class Export:
 def left_out_words(n: int) -> str:
     """'2 records you may not read were left out.'"""
     return f"{n} record{'s' if n != 1 else ''} you may not read {'were' if n != 1 else 'was'} left out." if n else ""
+
+
+MAY_BE_MISSING = "Records limited to other people may be missing from this {}."
+NONE_MISSING = "As far as limits go, this {} is complete: no record is missing because it is limited to other people."
+LIMITS_LINES = frozenset(x.format("export") for x in (MAY_BE_MISSING, NONE_MISSING))   # a row an import leaves out (``nova/importer.py``)
+
+
+def limits_line(hub, member, what: str = "export") -> str:
+    """What an export, or a report, says of limits to ``member``: that records may be missing, never that one is and the same whatever they
+    asked for; to somebody who is on every limit, that none is missing. "" where nobody has ever set one."""
+    if not limits.ever(hub):
+        return ""
+    return (NONE_MISSING if hub.reach(member).on_every_limit() else MAY_BE_MISSING).format(what)
 
 
 def safe_filename(base: str, ext: str) -> str:
@@ -578,6 +593,8 @@ def trace(hub, member, ref: str, graph: str, way: str) -> Export:
         refs.append(r)
     if got["more"]:
         rows.append(["", "", f"and more: only the first {TRACE_ROWS} are in this file", "", "", "", ""])
+    if line := limits_line(hub, member):
+        rows.append([line])
     _log(hub, member, refs, "csv", what=ref, data={"trace": graph, "way": way, "left_out": got["hidden"]})
     name = safe_filename(f"{rtype}-{rid}-{group[way]}", FORMATS["csv"][2])
     return Export(csv_bytes(header, rows), "csv", name, len(refs), got["hidden"])
@@ -645,15 +662,15 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
 
 
 def _list_file(hub, member, fmt: str, name: str, what: str, table: tuple[list[str], list[list]], uncontrolled: str) -> bytes:
-    """A list as a file: its header and rows (``list_table``) as csv, a spreadsheet, or a page to print headed ``what``."""
+    """A list as a file: its header and rows (``list_table``) as csv, a spreadsheet, or a page to print headed ``what``. What it says of
+    limits (``limits_line``) is the last row, in a spreadsheet after an empty one, so that sorting the rows leaves it where it is."""
     header, rows = table
+    line = limits_line(hub, member)
     if fmt == "csv":
-        return csv_bytes(header, rows)
-    if fmt == "ods":
-        return ods(name, header, rows)
-    if fmt == "xlsx":
-        return office_write.xlsx(name, header, rows)
-    return print_html(name, [("h1", what), ("note", f"{len(rows)} records. {_stamp(hub, member)}"),
+        return csv_bytes(header, [*rows, *([[line]] if line else [])])
+    if fmt in SHEET.values():
+        return (ods if fmt == "ods" else office_write.xlsx)(name, header, [*rows, *([[""], [line]] if line else [])])
+    return print_html(name, [("h1", what), ("note", f"{len(rows)} records. {_stamp(hub, member)}"), *([("note", line)] if line else []),
                              ("table", header, rows)], uncontrolled=uncontrolled).encode()
 
 
@@ -755,9 +772,10 @@ def subject_file(hub, member, ref: str, fmt: str) -> Export:
     _check_format(fmt, accepted(hub, rtype, "file"), f"{a_label(rt)}'s file")
     recs, hidden = gather(hub, member, ref)
     recs = _framed(hub, member, recs)
+    line = limits_line(hub, member)
     if fmt == "json":
         kept = [f"{r['resourceType']}/{r['id']}" for r in recs]
-        body = json.dumps({"subject": ref, "records": [plain_json(r) for r in recs]}, indent=1,
+        body = json.dumps({"subject": ref, **({"note": line} if line else {}), "records": [plain_json(r) for r in recs]}, indent=1,
                           ensure_ascii=False, default=decimals.jsonable).encode()
     else:
         kept = [f"{r['resourceType']}/{r['id']}" for r in recs]
@@ -765,6 +783,8 @@ def subject_file(hub, member, ref: str, fmt: str) -> Export:
         blocks = [("h1", title), ("note", f"The {schema.mid_sentence(rt.label)}'s file: {len(recs)} records. {_stamp(hub, member)}")]
         if hidden:
             blocks.append(("note", left_out_words(hidden)))
+        if line:
+            blocks.append(("note", line))
         gap = sum(1 for r in recs if visibility.withheld(r))
         if gap:
             blocks.append(("note", f"Incomplete: {hub.restrictions.note(ref).lower()} "
@@ -781,7 +801,7 @@ def subject_file(hub, member, ref: str, fmt: str) -> Export:
 
 def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict]:
     """The whole hub, for a policy owner: one file per record type the owner may read (JSON lines in the hub's own
-    shape, or ``csv``), and a manifest. Types the owner may not read are left out and counted."""
+    shape, or ``csv``), and a manifest, whose ``note`` is the line about limits. Types the owner may not read are left out and counted."""
     hub.require(member, "policy_owner", "organization:main", "export the whole organization (a bulk export)")
     if fmt not in ("ndjson", "csv"):
         raise Invalid("the whole organization exports as ndjson or csv")
@@ -817,8 +837,9 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
         files[safe_filename(name.rsplit(".", 1)[0], name.rsplit(".", 1)[1])] = body
         output.append({"type": t, "url": name, "count": len(recs)})
         refs += [f"{t}/{r['id']}" for r in recs]
+    line = limits_line(hub, member)
     manifest = {"transactionTime": _instant(utcnow()), "requiresAccessToken": False, "output": output,
-                "error": [], "left_out": left_out, "exported_by": member["id"],
+                "error": [], "left_out": left_out, **({"note": line} if line else {}), "exported_by": member["id"],
                 "organization": hub.organization.get("name")}
     _log(hub, member, refs, fmt, what="records:*", data={"bulk": True, "scope": "hub",
                                                         "left_out": sum(x["count"] for x in left_out)})
@@ -828,4 +849,4 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
 
 __all__ = ["FORMATS", "Export", "offered", "record", "records_list",
            "subject_file", "gather", "everything", "csv_cell", "safe_filename", "odt", "ods", "print_html",
-           "left_out_words"]
+           "left_out_words", "limits_line"]
