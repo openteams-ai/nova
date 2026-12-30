@@ -90,6 +90,7 @@
           "default": {},
           "empty": {},
           "fact": {},
+          "format": {},
           "from_file": {},
           "graph": {},
           "help": {
