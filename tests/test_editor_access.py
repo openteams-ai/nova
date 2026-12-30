@@ -153,6 +153,18 @@ def test_a_draft_that_is_shown_to_its_writers_alone_is_closed_for_whoever_is_non
     assert at["in_force"] and {w.standing(who, at) for who in ("jo", "sam")} == {"read"}   # nobody writes in that one
 
 
+@pytest.mark.parametrize("no", ["not a member now", "not on the list", "kept from the record"])
+def test_each_question_closes_it_by_itself(desk, monkeypatch, no):
+    """The lists, the reach and the member are asked one by one, as one may say no where the others don't."""
+    w, h, r, fid, *_ = desk
+    monkeypatch.setattr(h, "listed", lambda *a, **k: no != "not on the list")
+    monkeypatch.setattr(h, "kept_from", lambda *a, **k: "a limit" if no == "kept from the record" else None)
+    if no == "not a member now":
+        me = M(h, "jo")
+        monkeypatch.setattr(h, "member", lambda mid: {**me, "status": "disabled"})
+    assert w.standing("jo", w.db.get(fid)) == ""
+
+
 def test_whoever_is_given_the_review_has_it_open_to_comment(desk, monkeypatch):
     w, h, r, fid, sams, jos, ask = desk
     monkeypatch.setattr(w, "_writes", lambda *a: False)

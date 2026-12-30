@@ -9,8 +9,10 @@ import pytest
 
 from conftest import M
 from dmslib import coedit, coolws, doorkeeper, office_pages
+from nova.limits import CHANGE
 from test_editor_access import OUT, READS, desk, info  # noqa: F401 - desk is a fixture
 from test_limits import yard  # noqa: F401 - a fixture of desk's
+from test_limits_open import keep_out
 from test_office import _call, _odt, mock_cool  # noqa: F401 - a fixture of desk's
 
 pytestmark = pytest.mark.usefixtures("at_a_page")
@@ -118,10 +120,23 @@ def test_whoever_may_only_read_it_now_loses_the_views_they_write_by(room, way):
     assert who(there) == [("sam", False)]
 
 
+def test_a_view_that_collabora_lets_only_read_stays_until_they_may_not_read_either(room):
+    """Opened to write, and only read there all the same (somebody else holds the file, say)."""
+    there, (w, h, r, fid, sams, jos, ask) = room
+    there.comes(sams)
+    there.views[there.comes(jos)]["ReadOnly"] = True
+    keep_out(h, r, CHANGE)
+    w.door.look()
+    assert who(there) == [("sam", False), ("jo", True)]
+    keep_out(h, r)
+    w.door.look()
+    assert who(there) == [("sam", False)]
+
+
 def test_a_document_that_nobody_has_open_any_more_is_not_opened_for_it(room):
     there, (w, h, r, fid, sams, jos, ask) = room
     there.goes(there.comes(jos))
-    next(OUT["a limit"](h, r)), h.set_status(M(h, "rana"), "jo", "disabled", "Left", stop="all", work={})
+    h.set_status(M(h, "rana"), "jo", "disabled", "Left", stop="all", work={})
     w.door.look()
     assert not there.views and there.joined == 1
     w.door.look()
@@ -200,8 +215,13 @@ def test_it_looks_while_nova_is_served_and_until_another_takes_its_place(room, m
     there.comes(sams)
     assert not begun   # (a command line, a test)
     monkeypatch.setattr(h, "jobs_async", True)
-    there.comes(sams), there.comes(jos), ask(sams)
+    ask(sams)   # a page that was open as Nova started
     assert len(begun) == 1
+    there.comes(sams), ask(sams)
+    assert len(begun) == 1   # one is enough
+    w.door._on = False
+    there.comes(jos)
+    assert len(begun) == 2
 
     def look():
         looks.append(len(looks))

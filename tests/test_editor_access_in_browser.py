@@ -24,7 +24,8 @@ FRAME = """<!doctype html><meta charset=utf-8><div id=paper contenteditable styl
 <script>window.token = %s;
 const say = (id, v) => parent.postMessage(JSON.stringify({MessageId: id, Values: v || {}}), '*');
 say('App_LoadingStatus', {Status: 'Document_Loaded'});
-say('View_Added', {ViewId: 1, UserId: 'jo', UserName: 'Jo Tremblay', ReadOnly: %s});
+const reads = %s;   // (a view that comes later has a number of its own)
+say('View_Added', {ViewId: reads ? 3 : 1, UserId: 'jo', UserName: 'Jo Tremblay', ReadOnly: reads});
 say('View_Added', {ViewId: 2, UserId: 'sam', UserName: 'Sam Comeau', ReadOnly: false});
 document.getElementById('paper').addEventListener('input', () => say('Doc_ModifiedStatus', {Modified: true}));</script>"""
 
@@ -82,11 +83,12 @@ def served(yard, cool_page, monkeypatch):  # noqa: F811
 
 
 class Page:
-    """Jo's page, once the document is open in it."""
+    """Jo's page, once the document is open in it. ``window.went``: every address it asks for from then on."""
 
     def __init__(self, chrome, tab, run):
         self.chrome, self.tab, self.run = chrome, tab, run
         self.until("document.getElementById('office-users').textContent.includes('Sam Comeau')")
+        run("const f = window.fetch; window.went = []; window.fetch = (...a) => { window.went.push(String(a[0])); return f(...a); }; true")
 
     def until(self, cond: str) -> None:
         assert self.run("new Promise(go => { const t0 = Date.now(); const look = () => { if (" + cond + ") go(true); "
@@ -103,8 +105,8 @@ class Page:
             self.press(c, ord(c.upper()), c)
 
     def asks(self) -> None:
-        """As when its tab is shown again."""
-        self.run("document.dispatchEvent(new Event('visibilitychange'))")
+        """Its tab is shown again, and it asks at once (unless it was just asking)."""
+        self.until("(n => { document.dispatchEvent(new Event('visibilitychange')); return window.went.length > n || !document.querySelector('iframe'); })(window.went.length)")
 
     @property
     def says(self) -> str:
@@ -149,6 +151,7 @@ def test_whoever_may_only_read_it_now_reads_on_in_the_same_page(served, tmp_path
         page.until(f"{token} && {token} !== {json.dumps(first)}")
         claims = w._claims(page.run(token))
         assert (claims["m"], claims["w"], w._claims(first)["w"]) == ("jo", 0, 1)
+        assert page.run("window.went.filter(x => x.endsWith('?view=1')).length") == 1   # the page to read, whatever they may do by then
         page.until("document.getElementById('office-users').textContent.includes('Jo Tremblay (reading)')")
         assert page.says.startswith("You can read this document, and not change it any more.")
         assert page.run("document.querySelector('.office-bar > .lozenge').textContent") == "Reading" and page.file(tmp_path) == "By Jo\n"
