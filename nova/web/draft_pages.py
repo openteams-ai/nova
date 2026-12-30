@@ -8,7 +8,7 @@ import difflib
 from html import escape as e
 from typing import NamedTuple
 
-from .. import remarks, schema
+from .. import remarks, schema, text_files
 from ..catalog import DEFINITIONS
 from ..definition_drafts import DRAFTED
 
@@ -16,6 +16,18 @@ from ..definition_drafts import DRAFTED
 def _own(kind: str, source: str) -> str:
     """What the organization wrote of a definition's text: without what modules added to one of the kinds they add to."""
     return schema.own_text(source) if kind in DEFINITIONS else source
+
+
+def as_written(kind: str, *sources: str) -> list[str]:
+    """Definitions' texts as people read and write them, all in one form so they can be compared: a skill's as Markdown
+    (``nova/text_files.py``), unless one of them says what that cannot, and every other kind's as it is kept."""
+    if kind != "skill":
+        return list(sources)
+    try:
+        texts = [text_files.write(remarks.raw(s)) if s.strip() else "" for s in sources]
+    except remarks.TextError:
+        return list(sources)
+    return list(sources) if None in texts else texts
 
 
 class Says(NamedTuple):
@@ -110,8 +122,8 @@ class DraftPages:
         """A draft on its definition's page: whose it is, what it changes in the text, and what this reader may do with it."""
         hub, did, own = self.hub, v[self.hub.KINDS[kind][1]], v["author"] == me["id"]
         active = next((x for x in versions if x["status"] == "active"), None)
-        diff = "\n".join(difflib.unified_diff((_own(kind, active["source"]) if active else "").splitlines(), _own(kind, v["source"]).splitlines(),
-                                              "in force", f"v{v['version']}", lineterm=""))
+        was, now = as_written(kind, _own(kind, active["source"]) if active else "", _own(kind, v["source"]))
+        diff = "\n".join(difflib.unified_diff(was.splitlines(), now.splitlines(), "in force", f"v{v['version']}", lineterm=""))
         page = e(self._page_of(kind, did))
         at = f"{page}/{v['version']}"
         newer = hub.draft_behind(kind, v)

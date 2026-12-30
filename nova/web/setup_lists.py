@@ -95,7 +95,8 @@ class SetupLists:
         change = "A change is in force once it is saved, and every version is kept." if kind == "view" else \
             "A change is proposed, and a policy owner who did not write it approves and signs it."
         more = {"type": self._beside_types, "gate": self._beside_gates, "workflow": self._beside_workflows, "block": self._beside_blocks,
-                "action": self._beside_actions, "screen": self._beside_screens, "view": self._beside_views}.get(kind)
+                "action": self._beside_actions, "screen": self._beside_screens, "view": self._beside_views,
+                "skill": lambda _: Beside(actions=self.skill_file_form())}.get(kind)
         x = more(me) if more else Beside()
         left = self.not_used_list(me, kind) if kind in ("workflow", "type", "view") else ""
         return Beside(f'{x.above}<p class="muted list-about">{e(said + change)}</p>', x.below + self._drafts_list(me, kind) + left, x.actions, x.columns)

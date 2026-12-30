@@ -20,12 +20,15 @@ from .. import decimals
 from .. import gates
 from .. import setup_flow
 from .. import specifications
+from .. import text_files
 from .. import type_changes
+from .. import view_files
 from ..definition_records import type_of
 from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
 from . import setup_flow_pages
-from .draft_pages import DraftPages, Says
+from .draft_pages import DraftPages, Says, as_written
+from .records_pages import Download, multipart
 from .setup_flow_pages import SetupFlowPages
 
 KINDS = {"types": ("type", "Record types", "record type"), "screens": ("screen", "Screens", "screen"),
@@ -67,8 +70,17 @@ HELP = {
              '(or <code>avg</code>, <code>min</code>, <code>max</code>). A line runs along <code>x</code>, a date by '
              '<code>:day</code>, <code>:week</code>, <code>:month</code>, <code>:quarter</code> or <code>:year</code>, with a line per <code>series</code>. '
              'A path may follow one reference (<code>customer.owner</code>).</li>'),
-    "skill": ('<li><code>instructions</code>: what an agent with this skill does; <code>"output"</code>: the shape of '
-              'its answer, checked like any answer.</li>'),
+    "skill": ('<li>The first line is <code>---</code>. The settings follow, one to a line as <code>name: value</code>, and another <code>---</code> ends '
+              'them. Everything under it is the instructions: what an agent with this skill does, in your own words, as Markdown.</li>'
+              '<li>The settings: <code>id</code>; <code>title</code>; <code>organization_rules: false</code> for a skill that the organization\'s own rules '
+              'for its agents are not put in front of; and <code>output</code>, the parts of its answer, which is checked like any answer: '
+              '<code>output: summary, urgency</code>, then a line for each thing a part says: <code>output.summary.type: text</code>, '
+              '<code>output.summary.required: true</code>, <code>output.urgency.type: choice</code>, <code>output.urgency.choices: soon, later</code>, '
+              '<code>output.urgency.help: what this is for</code>.</li>'
+              '<li>A value has no quotes or brackets. A list has commas, and yes or no is <code>true</code> or <code>false</code>.</li>'
+              '<li>To explain something, write <code>remark: ...</code> (again for another line). A remark is for people: it is read by nothing that runs, and '
+              'by no agent. A change of remarks or layout alone needs no approval.</li>'
+              '<li>A skill in JSON is taken here too. Only one that says how a picture is read (<code>reading</code>) has to be written so.</li>'),
     "gate": ('<li><code>id</code>, <code>title</code> and <code>types</code>: the record types it is for (<code>"Record"</code> for '
              'any).</li><li><code>about</code>: <code>"person"</code> (who makes the move) or <code>"record"</code>.</li>'
              '<li><code>must</code>: the condition that has to hold, over <code>record</code> and, about a person, <code>me</code>: '
@@ -79,7 +91,7 @@ HELP = {
 }
 
 
-# said under every kind's help: the text is JSON, and a table is explained in a remark of its own
+# said under the help of every kind but a skill: the text is JSON, and a table is explained in a remark of its own
 HELP_REMARK = ('<li>The text is JSON, written in one layout whatever you type. It has no comments: to explain a table, '
                'give it <code>"remark": "..."</code> (any table: a type, a field, a state, a widget; for more than one line, '
                'a list of lines). A remark is for people: it is read by nothing that runs, and by no agent. A change '
@@ -96,6 +108,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         R("POST", rf"/define/{k}/propose", self.post_definition_propose)
         R("POST", r"/define/(?P<kinds>types)/build", self.post_type_build)
         R("POST", rf"/api/define/{k}/check", self.api_definition_check)
+        R("POST", r"/define/skills/from-file", self.post_skill_file)
+        R("GET", r"/define/skills/(?P<did>[\w-]+)/file", self.page_skill_file)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)", self.page_definition)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)/edit", self.page_definition_edit)
         R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback|send|drop)".replace("|views", ""),
@@ -228,7 +242,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                 f'<div class="section"><h2>In force: v{active["version"]}</h2>{self.flow_text_said(active["source"])}</div>' if kind == setup_flow.KIND else ""
             main.append(summary + text if summary else
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
-                        f'<pre class="code">{e(active["source"])}</pre></div>')
+                        f'<pre class="code">{e(as_written(kind, active["source"])[0])}</pre></div>')
         rows, proposals = [], []
         alone = hub.versions_approved_alone(f"{kind}.approved", f"{kind}:{did}")
         for v in versions:
@@ -265,7 +279,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
-        return Says(name, "".join(main), (f"/define/{kinds}", title), f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+        return Says(name, "".join(main), (f"/define/{kinds}", title), f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>'
+                    + (self.skill_file_link(did) if kind == "skill" and active else ""))
 
     @staticmethod
     def _impact_notes(impact: list[str]) -> str:
@@ -276,8 +291,8 @@ class DefinitionPages(DraftPages, SetupFlowPages):
     def _proposed_text(self, kind: str, v: dict, active: dict | None, was, impact: str) -> str:
         """A proposed version as its approver reads it: a record type's preview, what it changes (``impact``, as HTML), and the
         text's diff, folded under a preview and open without one. ``was``: the record type in force."""
-        diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
-                                              v["source"].splitlines(), "in force", f"v{v['version']}", lineterm=""))
+        then, now = as_written(kind, active["source"] if active else "", v["source"])
+        diff = "\n".join(difflib.unified_diff(then.splitlines(), now.splitlines(), "in force", f"v{v['version']}", lineterm=""))
         preview = self._proposed_type(v["source"], active, was) if kind == "type" else self.flow_text_said(v["source"]) if kind == setup_flow.KIND else ""
         return (f'{preview}{impact}<details{"" if preview else " open"}><summary>Changes to the text</summary>'
                 f'<pre class="diff">{self._diff(diff)}</pre></details>')
@@ -834,14 +849,14 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         if kind == "gate" and source is None and req["query"].get("as") != "json" and self._as_condition(opens):
             return self.gate_form(req, did, remarks.raw(opens) if opens else {}, note=note)
         if source is None:
-            source = written if written is not None else schema.own_text(in_force) if in_force else ""
+            [source] = as_written(kind, written if written is not None else schema.own_text(in_force) if in_force else "")
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in self.told(problems)) + "</ul></div>") if problems else ""
         to_form = ('<button class="secondary" formaction="/define/views/design-from-text" formnovalidate>'
                    'Edit on the canvas</button>') if kind == "view" else ""
         views = self._type_views("json") if kind == "type" else ""
         editor = (f'<form method="post" action="/define/{kinds}/propose" class="card">{self._begun_field(begun)}{views}<label>{e(noun.capitalize())} '
-                  f'(JSON) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
+                  f'({"Markdown" if kind == "skill" else "JSON"}) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
                   f'data-check="/api/define/{kinds}/check{f"?space={e(urllib.parse.quote(space, safe=''))}" if space else ""}" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
                   f'data-checked="1">{self._check_status(kind, source, space)}</div>'
@@ -852,11 +867,53 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         said = "Everyone who sees the view sees the change once it is saved." if kind == "view" else \
             self.then_approved(req["me"])
         body = (f'<p class="muted">{said}</p>{self.view_for(req["me"], now) if kind == "view" else ""}{self._draft_said(req["me"], kind, did, begun)}{probs}'
-                f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
+                f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK if kind != "skill" else ""}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         name = did if did and kind == "view" else self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""
         crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", name)] if did else [])
-        return self.layout(req, f"{'Change' if kind == 'view' else 'Propose a change'}: {name}" if did else f"New {noun}", body, crumbs=crumbs)
+        return self.layout(req, f"{'Change' if kind == 'view' else 'Propose a change'}: {name}" if did else f"New {noun}", body, crumbs=crumbs,
+                           actions=self.skill_file_form() if kind == "skill" and not did else "")
+
+    # ------------------------------------------------------------------------------------------ a skill as a file
+    @staticmethod
+    def skill_file_link(sid: str) -> str:
+        return f'<a class="btn subtle" href="/define/skills/{e(sid)}/file" download>Save as a file</a>'
+
+    @staticmethod
+    def skill_file_form() -> str:
+        """Reading a skill's file into the editor."""
+        return ('<form method="post" action="/define/skills/from-file" enctype="multipart/form-data" class="inline">'
+                '<label class="btn secondary" style="cursor:pointer">From a file '
+                '<input type="file" name="file" accept=".md,.json,text/markdown,application/json" required '
+                'onchange="this.form.submit()" style="width:0;height:0;opacity:0;position:absolute"></label>'
+                '<noscript><button class="secondary">Read it in</button></noscript></form>')
+
+    def page_skill_file(self, req, did):
+        """The skill in force as a file that a module or an overlay may ship (``skills/<id>.md``), for whoever may read its page."""
+        from ..hub import NotFound
+        row = next((v for v in self.hub.definition_versions("skill", did) if v["status"] == "active"), None)
+        if row is None:
+            raise NotFound(f"there is no skill {did!r} in force")
+        [text] = as_written("skill", row["source"])
+        kind, suffix = ("text/markdown", "md") if text_files.is_markdown(text) else ("application/json", "json")
+        return Download(({"Content-Type": f"{kind}; charset=utf-8", "Content-Disposition": f'attachment; filename="{did}.{suffix}"',
+                          "Content-Security-Policy": "default-src 'none'; sandbox"}, text.encode("utf-8")))
+
+    def post_skill_file(self, req):
+        """A skill's file, Markdown or JSON, opened in the editor: nothing is saved until it is proposed there, as any change is."""
+        from ..hub import Invalid
+        f = multipart(req).get("file")
+        if not isinstance(f, tuple) or not f[2]:
+            raise Invalid("Choose a skill's file, a .md or a .json.")
+        if len(f[2]) > view_files.MAX_BYTES:
+            raise Invalid(f"the file is too large for a skill (over {view_files.MAX_BYTES // 1024} KB)")
+        try:
+            [text] = as_written("skill", f[2].decode("utf-8"))
+        except UnicodeDecodeError:
+            raise Invalid("the file could not be read as a skill: it is not a text file") from None
+        did = _doc(text).get("id")
+        did = did if isinstance(did, str) and self.hub.definition_versions("skill", did) else None
+        return self.page_definition_edit({**req, "method": "GET"}, "skills", did, source=text)
 
     @staticmethod
     def _as_condition(source: str | None) -> bool:
