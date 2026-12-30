@@ -131,6 +131,7 @@ EXPORTS = {  # every GET route that hands out a file made of records: what is as
     r"/api/records/(?P<rtype>[A-Za-z]+)/(?:\$|%24)export": ["/api/records/{type}/$export", "/api/records/{type}/$export?all=1", "/api/records/{type}/$export?_text={word}"],
     r"/api/file/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)": ["/api/file/{ref}"],
     "/define/views/(?P<vid>[\\w-]+)/file": ["/define/views/{view}/file"],
+    "/define/skills/(?P<did>[\\w-]+)/file": ["/define/skills/dms-document-values/file"],
     "/access": ["/access?subject={ref}&format=csv", "/access?subject={ref}"],
 }
 
