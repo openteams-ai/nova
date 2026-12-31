@@ -3832,7 +3832,7 @@ class CatalogMixin:
                 self.give_workflows(did)
             moving = []
             for kind, did, row in rows:
-                said, extra = self._signs(kind, row, self._read_to_sign(kind, row["source"]), meaning, self._others_together(kind, row))
+                said, extra = self._signs(kind, row, self._read_to_sign(kind, row["source"]), meaning, self._others_together(kind, row), actor=actor)
                 if kind == "workflow":
                     going, chose = state_moves.before_version(self, actor, did, row, self._read_to_sign(kind, row["source"]),
                                                               (records_seen or {}).get(did))

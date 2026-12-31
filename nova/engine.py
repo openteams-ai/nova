@@ -4572,7 +4572,9 @@ class Engine:
                 answer = {k: v for k, v in answer.items() if k != "output"}
             # (how far it is, said by one that read as the workflow, would be shown to who may not read what it read)
             later = self._later(run, step, block, going, cause, told and not step.as_workflow) if going else None
-            writes = actionsmod.check_writes(self.hub, dataclasses.replace(a, output=[]) if going else a, answer,
+            # (a space the definition names by name is the one its approval settled, by id and by nothing else)
+            named = dataclasses.replace(a, limits_from=self.hub.limits_from_kept(actionsmod.id_of(a.key), block.version)) if a.limits_from else a
+            writes = actionsmod.check_writes(self.hub, dataclasses.replace(named, output=[]) if going else named, answer,
                                              block.asks.wrote if block.asks is not None else 0)
             as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
             changed, written, made_refs = [], {}, []
@@ -4705,6 +4707,11 @@ class Engine:
                 output["made"] = made
             if untold:   # how many, and neither who nor why
                 output["summary"] = ". ".join(filter(None, [str(output.get("summary") or "").strip().rstrip("."), actionsays.left_words(untold)]))
+        said = output.get("reference")
+        if a.key.startswith(actionsmod.PREFIX) and self._makes(run, step) and said and output.get("made", True) \
+                and (schema.ref_of(said) or str(said)) not in made:
+            raise ValueError("the action answered with a record it did not make, for its run to be about: a run takes up only what the "
+                             "action made, or nothing (made: false)")
         return output, extra
 
     # ------------------------------------------------------------------ an action that goes on later (``goes_on``)

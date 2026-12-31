@@ -201,7 +201,8 @@ class Asks:
     def kept(self) -> bool:
         """Whether what it was given may be read by whoever reads the record it works on: what it says may be kept there then."""
         if not self.ref:   # (its run has no record yet: anybody's words may be kept from somebody)
-            return not self.apart and not self.elsewhere and not self.limits
+            return not (self.apart or self.elsewhere or self.limits or self.block.beyond or self.block.given_limits
+                        or limits.holding(self.hub, *self.given))
         under = limits.missing(self.hub, {*self.limits, *limits.holding(self.hub, *self.given)}, on=self.ref)
         if self.apart or not (under or self.elsewhere or self.block.beyond):
             return not self.apart

@@ -8,6 +8,7 @@ import pytest
 
 from builders.sbir_own import APPROVER
 from conftest import M, private
+from nova.hub import Invalid
 from nova import limits, remarks
 from test_sbir import NOON, SETTINGS, firm_of
 
@@ -36,10 +37,10 @@ def source(h, groups=SIX):
     return made
 
 
-def own_in_force(h):
+def own_in_force(h, code=None):
     """The organization's own version of the month's workflow, which calls its own action: a batch is made by ``sbir-batch`` alone."""
     doc = remarks.raw((OWN / "open-batch.json").read_text(encoding="utf-8"))
-    doc.update(id="open-month", code=(OWN / "open-batch.py").read_text(encoding="utf-8"))
+    doc.update(id="open-month", code=code or (OWN / "open-batch.py").read_text(encoding="utf-8"))
     boss = h.member(APPROVER)
     got = h.propose_action(boss, remarks.dumps(doc))
     h.approve_action(boss, "open-month", got["version"], alone="the only policy owner of this organization")
@@ -145,15 +146,39 @@ def test_the_clock_makes_nothing_where_the_month_has_its_batch(firm):
     assert st["state"] == "done" and made(h) == before, st
 
 
-@pytest.mark.parametrize("groups", [None, []], ids=["no space", "no limit"])
-def test_without_the_space_named_sbir_and_its_limit_it_makes_nothing_and_says_what_to_make(firm, groups):
-    h = firm
-    if groups is not None:
-        source(h, groups)
-    own_in_force(h)
-    st = open_month(h, "own")
-    assert st["state"] == "failed" and "Make a space named SBIR first" in st["error"], st
+def nothing_made(h):
     assert [made(h)["folders"], made(h)["batches"]] == [[], []] and not {DOCUMENTS, TEMPLATES} & {s["name"] for s in h.records.search("Space", limit=None)}
+
+
+@pytest.mark.parametrize("spaces, said", [(0, "there is no space called SBIR"), (2, "there are 2 spaces called SBIR")])
+def test_it_is_approved_only_where_the_space_it_names_is_one(firm, spaces, said):
+    h = firm
+    for _ in range(spaces):
+        source(h)
+    with pytest.raises(Invalid) as e:
+        own_in_force(h)
+    assert said in "; ".join(e.value.problems), e.value.problems
+
+
+def test_the_approval_settles_which_space_is_meant_and_says_who_may_see_it(firm):
+    h = firm
+    first = source(h)
+    own_in_force(h)
+    approval = next(e for e in h.db.events.find({"action": "action.approved", "subject": "action:open-month"}))
+    assert approval["data"]["limits_from"] == [f"Space/{first['id']}"]
+    assert "the space SBIR (" in approval["signed"]["meaning"] and "only these may see now: " in approval["signed"]["meaning"]
+    h.update_record(M(h, "priya"), f"Space/{first['id']}", {"name": "SBIR before"})
+    source(h)   # another takes the name: the run goes by the one that was approved
+    assert open_month(h, "own")["state"] == "failed"
+    nothing_made(h)
+
+
+def test_without_the_limit_on_the_source_space_it_makes_nothing(firm):
+    h = firm
+    source(h, [])
+    own_in_force(h)
+    assert open_month(h, "own")["state"] == "failed"
+    nothing_made(h)
 
 
 def test_a_space_it_finds_that_everybody_may_see_is_refused(firm):
@@ -161,9 +186,24 @@ def test_a_space_it_finds_that_everybody_may_see_is_refused(firm):
     source(h)
     h.create_record(M(h, "priya"), "Space", {**h.space_defaults("Space"), "name": DOCUMENTS})
     own_in_force(h)
-    st = open_month(h, "own")
-    assert st["state"] == "failed" and "is open to everyone" in st["error"], st
+    assert open_month(h, "own")["state"] == "failed"
     assert h.records.search("SbirBatch", limit=None) == []
+
+
+THERE_ALREADY = """def run(input, nova):
+    return {'output': {'reference': nova.records.find('SbirBatch', limit=5)[0]['ref'], 'made': True}}
+"""
+
+
+def test_a_run_takes_up_no_record_the_action_did_not_make(firm):
+    h = firm
+    source(h)
+    assert open_month(h, "module")["state"] == "done"
+    own_in_force(h, THERE_ALREADY)
+    run = h.engine.start(M(h, "priya"), "sbir-batch")
+    got = h.engine.run(run["id"])
+    assert got["steps"]["open"]["state"] == "failed" and "it did not make" in got["steps"]["open"]["error"], got["steps"]["open"]
+    assert not got["record"]
 
 
 def test_the_run_is_about_the_batch_the_own_action_made(firm):

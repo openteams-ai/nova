@@ -886,26 +886,6 @@ class OwnEngine:
             raise ActionRefused(str(exc), {**details_of(block), **exc.details}) from None
 
 
-def _is_named(hub, ref: str, named: list[str]) -> bool:
-    """Whether the space ``ref`` is one ``named`` says: by ``Type/id``, or as ``Type/`` and its name or key, when that is no other's."""
-    if ref in named:
-        return True
-    kind, _, rid = ref.partition("/")
-    rec = hub.records.read(kind, rid) if kind in hub.space_types() else None
-    if rec is None:
-        return False
-    fold = lambda v: " ".join(str(v or "").split()).casefold()   # noqa: E731
-    for entry in named:
-        t, _, name = entry.partition("/")
-        if t != kind:
-            continue
-        if hub.key_of(ref) == name:
-            return True
-        if fold(rec.get("name")) == fold(name) and sum(fold(r.get("name")) == fold(name) for r in hub.records.search(kind, limit=None)) == 1:
-            return True
-    return False
-
-
 def with_made(value, made: list[str]):
     """``value`` with each ``{"reference": "$2"}`` in it as the record the third item of ``create`` made (``made``: those made so far)."""
     if isinstance(value, list):
@@ -1076,7 +1056,7 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
             owner = (data.get("owned_by") or {}) if isinstance(data.get("owned_by"), dict) else {}
             if item["type"] not in hub.space_types():
                 raise ValueError(f"the action gave limits_from for {schema.a_an(ct.label)}, which is not a space")
-            if not isinstance(source, str) or source != owner.get("reference") and not _is_named(hub, source, a.limits_from):
+            if not isinstance(source, str) or source != owner.get("reference") and source not in a.limits_from:
                 raise ValueError("the action gave limits_from a space its definition does not name (limits_from) and that it does not make the new one in")
         if item["type"] in hub.space_types():   # as a person's form would: the organization's specifications, where it names none
             data = data if specifications.OLD_FIELD in data else {**hub.space_defaults(item["type"]), **data}

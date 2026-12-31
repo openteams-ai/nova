@@ -13746,7 +13746,51 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         notice with them."""
         return f"together:{row['together']}" if row.get("together") else f"{kind}:{row[self.KINDS[kind][1]]}@{row['version']}"
 
-    def _signs(self, kind: str, row: dict, d, meaning: str = "", others: str = "") -> tuple[str, dict]:
+    def _limits_from_settled(self, actor: dict, d) -> list[str]:
+        """Each space an own action's ``limits_from`` names, as ``Type/id``: what its approval keeps, and all a run goes by. One named by
+        its name or key is the one space the approver may open that is called so; none, or two, and the version is not approved."""
+        out, problems = [], []
+        for entry in d.limits_from:
+            kind, _, said = entry.partition("/")
+            if kind in self.space_types() and self.records.read(kind, said) is not None:
+                out.append(entry)
+                continue
+            fold = lambda v: " ".join(str(v or "").split()).casefold()   # noqa: E731
+            found = [ref for r in (self.records.search(kind, limit=None) if kind in self.space_types() else [])
+                     if not self.is_gone(r) and self.may(actor, "view", (ref := f"{kind}/{r['id']}"))
+                     and (self.key_of(ref) == said or fold(r.get("name")) == fold(said))]
+            if len(found) == 1:
+                out.append(found[0])
+            elif found:
+                problems.append(f"limits_from: there are {len(found)} spaces called {said} that you may open: rename all but one, "
+                                f"or name the one meant by its id")
+            else:
+                problems.append(f"limits_from: there is no space called {said} that you may open: make it first, and say who may see it")
+        if problems:
+            raise Invalid("the action can't be approved yet", problems)
+        return list(dict.fromkeys(out))
+
+    def limits_from_kept(self, aid: str, version: int) -> list[str]:
+        """The spaces the approval of this version of an own action settled (:meth:`_limits_from_settled`), from the sealed track."""
+        for e in self.track.trusted({"subject": f"action:{aid}", "action": "action.approved", "data.version": version}, sort=[("seq", DESC)]):
+            return list((e["data"] or {}).get("limits_from") or ())
+        return []
+
+    def spaces_in_words(self, refs: list[str]) -> str:
+        """Each space by name, and who may see it now."""
+        names = {r["id"]: r["name"] for r in self.roles()}
+        out = []
+        for ref in refs:
+            rec = self.records.read(*ref.split("/", 1)) or {}
+            see = [kept[limits.SEE] for r in self.db.records.get_many(sorted(limits.holding(self, ref))) if r
+                   and (kept := r.get("limits") or {}).get(limits.SEE)]
+            who = " and also ".join(", ".join([*(names.get(g, g) for g in x["groups"]), *((self.member(p) or {}).get("name", p) for p in x["people"])])
+                                    for x in see)
+            out.append(f"the space {rec.get('name', ref)} ({self.key_of(ref) or ref}), which "
+                       + (f"only these may see now: {who}" if see else "everyone who may see spaces may see now"))
+        return "; ".join(out)
+
+    def _signs(self, kind: str, row: dict, d, meaning: str = "", others: str = "", actor: dict | None = None) -> tuple[str, dict]:
         """What approving a proposed version signs, in words, and what its event says besides. ``d``: its text, read; ``others``: what it is
         approved together with, in words. Code is named by its digest whichever way it is approved. For an own action the words are
         always these, and a ``meaning`` the approver gives is added to them as their own note."""
@@ -13758,6 +13802,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     {"runtime": d.runtime, "code_sha256": d.code_sha256} if d.code else {"runtime": d.runtime})
         if kind == "action":
             flows = actionsmod.class_flows(self, d)["listed"]
+            spaces = self._limits_from_settled(actor, d) if d.limits_from else []
             return (f"{name}, including its Python code (sha256 {d.code_sha256}) and the writes it declares: {d.writes_in_words()}"
                     + (f"; and what it may ask Nova for while it runs: {d.asks_in_words(self)}" if d.asks else "")
                     + (f"; and the organization's settings it is given: {d.organization_in_words(self)}" if d.organization else "")
@@ -13765,7 +13810,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and the places on the internet it may fetch from: {'; '.join(d.fetches_in_words())}" if d.fetches else "")
                     + (f"; and that {actionsmod.GOES_ON}" if d.goes_on else "")
                     + (f"; and that what it shows a step holds words from outside the organization: {d.outside}" if d.outside else "")
-                    + (f"; and that a space it makes may take the limits of: {', '.join(d.limits_from)}" if d.limits_from else "")
+                    + (f"; and that a space it makes may take the limits of: {self.spaces_in_words(spaces)}" if spaces else "")
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
@@ -13773,7 +13818,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                      **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {}),
                      **({"goes_on": True} if d.goes_on else {}), **({"groups": d.groups} if d.groups else {}),
                      **({"outside": d.outside} if d.outside else {}),
-                  **({"limits_from": d.limits_from} if d.limits_from else {})})
+                  **({"limits_from": spaces} if spaces else {})})
         unread = agent_writes.told(self, d) if kind == "workflow" else []
         checked = self.checked_by_words(kind, d)
         return meaning or f"{name}{''.join(f'; {x}' for x in checked)}{whole}", {"unread": unread} if unread else {}
@@ -14629,7 +14674,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the action no longer validates", exc.problems) from None
         if broken := self._gate_use_problems(a):
             raise Invalid("approving this action would break gates the organization has", broken)
-        said, extra = self._signs("action", row, a, meaning)
+        said, extra = self._signs("action", row, a, meaning, actor=actor)
         held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
         with self._definitions_change():
             self._activate("action", actor, aid, version, row, said, extra=extra)

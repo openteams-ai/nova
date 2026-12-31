@@ -350,7 +350,7 @@ class ActionPages:
         raise _redirect(f"/actions/{out['action_id']}#v{out['version']}")
 
     # ------------------------------------------------------------------------------------------ review
-    def _action_body(self, a) -> str:
+    def _action_body(self, a, me: dict, version: int | None = None) -> str:
         flows = actionsmod.class_flows(self.hub, a)
         said = a.writes_in_words()
         listed = ("<h3>Data it may move to other readers</h3><ul>" + "".join(f"<li>{e(x)}</li>" for x in flows["listed"])
@@ -367,7 +367,13 @@ class ActionPages:
                   + "".join(f"<li>{e(x)}</li>" for x in a.fetches_in_words()) + "</ul>") if a.fetches else ""
         goes = f"<p>{e(actionsmod.GOES_ON[:1].upper() + actionsmod.GOES_ON[1:])}.</p>" if a.goes_on else ""
         who = f"<p>It may ask who is in {e(a.groups_in_words(self.hub))}: their names, and which of them are agents, those whoever set it going may see.</p>" if a.groups else ""
-        limited = f"<p>A space it makes may take the limits of: {e(', '.join(a.limits_from))}, or of the space it is made in.</p>" if a.limits_from else ""
+        limited = ""
+        if a.limits_from:
+            try:
+                meant = self.hub.spaces_in_words(self.hub.limits_from_kept(a.id, version) if version else self.hub._limits_from_settled(me, a))
+            except Invalid as exc:
+                meant = "; ".join(exc.problems)
+            limited = f"<p>A space it makes may take the limits of: {e(meant)}. Or of the space it is made in.</p>"
         strangers = f"<p>What it shows a step holds words from outside the organization: {e(a.outside)}.</p>" if a.outside else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
@@ -399,7 +405,7 @@ class ActionPages:
                         'Work that began with it finishes with the version it began with. A policy owner can bring it back '
                         'from its versions below.</p></div>')
         if act:
-            main.append(f'<h2>In force (v{active["version"]})</h2><p>{e(act.summary)}</p>{self._action_body(act)}')
+            main.append(f'<h2>In force (v{active["version"]})</h2><p>{e(act.summary)}</p>{self._action_body(act, me, active["version"])}')
         rows = []
         for v in versions:
             extra = ""
@@ -421,7 +427,7 @@ class ActionPages:
                 body = "".join(f"<div class='error'>{e(p)}</div>" for p in refusals)
                 if pact:
                     body += (f'<p>Version {v["version"]}: <b>{e(pact.title)}</b>. {e(pact.summary)}</p>'
-                             f'{self._action_body(pact)}{self._impact_notes(hub.action_impact_of(act, pact))}')
+                             f'{self._action_body(pact, me)}{self._impact_notes(hub.action_impact_of(act, pact))}')
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
                 buttons = self.decision(me, "action", v, f"/actions/{e(aid)}/{v['version']}")

@@ -116,3 +116,19 @@ def test_whoever_approves_a_change_that_stops_an_action_is_told_once(yard):
                                                       {"types": ["Space"], "view": ["everyone"]}])
     approve(hub, refs["spec"], by="rana")
     assert len(told()) == 1 and "Note the sketch" in json.dumps(told()[0]) and "What was written stays." in json.dumps(told()[0])
+
+
+def test_with_no_record_yet_what_was_given_is_kept_from_everybody_it_might_be_kept_from(yard, monkeypatch):
+    hub, refs = yard
+    ask, block = asker(hub, refs, "loan_yard")
+    ask.ref = ""
+    block.beyond = False
+    assert ask.kept()
+    block.beyond = True
+    assert not ask.kept()
+    block.beyond, block.given_limits = False, {refs["loan_yard"]}
+    assert not ask.kept()
+    block.given_limits, ask.given = set(), [refs["sketch_yard"]]
+    assert ask.kept()
+    monkeypatch.setattr(flows.limits, "holding", lambda hub, *refs: set(refs))   # a limit on what it was given
+    assert not ask.kept()
