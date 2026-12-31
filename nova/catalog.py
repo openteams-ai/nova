@@ -1203,7 +1203,8 @@ class CatalogMixin:
                     self._require_sealed("type", row)
                     if remarks.loads(row["source"]).get("lifecycle"):
                         if after is not None:
-                            got = schema.parse(row["source"], self), after.get("approved_at") or after.get("created_at") or "", after.get("note")
+                            # (as any stored version is read: checked when it was approved. To check it now would ask for every type, this one with them)
+                            got = self._def_of_row("type", row), after.get("approved_at") or after.get("created_at") or "", after.get("note")
                         break
                 except (DefinitionError, remarks.TextError, Invalid):
                     break

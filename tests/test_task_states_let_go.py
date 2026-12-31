@@ -211,6 +211,19 @@ def test_with_the_older_type_unreadable_nobody_gains_a_way(tmp_path, monkeypatch
     assert stored_states(hub, plain + own) == was
 
 
+def test_what_the_type_was_is_read_without_asking_for_every_type(tmp_path, monkeypatch):
+    """An older version is read as any stored one is. Checked as a new text would be, it would ask for all the types, itself among them,
+    and so on until Python gives up."""
+    hub = the_yard(tmp_path, monkeypatch, old=True)
+    own_workflow(hub, "tasks-task")   # a workflow of the yard's own: what the type was is asked for
+    upgrade(hub, tmp_path)
+    asked = []
+    real = type(hub).check_type
+    monkeypatch.setattr(type(hub), "check_type", lambda self, rt: asked.append(rt.id) or real(self, rt))
+    hub._defs_reset()
+    assert hub.record_types()["Task"].lifecycle["states"] and hub._former_states("Task")[0].lifecycle and asked == []
+
+
 def own_views_read(hub, ids) -> dict:
     """What each of the yard's own views, and its saved filters, show: the words of each group, and the records."""
     out = {}
