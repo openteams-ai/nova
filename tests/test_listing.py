@@ -12,7 +12,7 @@ from decimal import Decimal
 import pytest
 
 import panel_yard as py
-from conftest import M, off_the_list, private
+from conftest import M, off_the_list, private, snapshot_onto
 from nova import listing
 from nova import views as viewmod
 from nova.hub import Denied, Invalid, NotFound
@@ -86,6 +86,11 @@ def _in_force(hub, src, tid):
 @pytest.fixture
 def chores(hub):
     """Six chores, written by a technician (who reads every class here), the newest last."""
+    snapshot_onto(hub, "listing-chores", _six_chores)
+    return hub
+
+
+def _six_chores(hub):
     _in_force(hub, CHORE, "Chore")
     _in_force(hub, DOSSIER, "Dossier")
     amara = M(hub, "amara")
@@ -102,7 +107,6 @@ def chores(hub):
     ]
     for r in rows:
         hub.create_record(amara, "Chore", r)
-    return hub
 
 
 def titles(hub, who, query, rtype="Chore"):
@@ -492,6 +496,11 @@ choices = ["todo", "doing", "done"]
 @pytest.fixture
 def firms(hub):
     """Four clients (two share a name) and an audit or a review for most of them."""
+    hub.ids = snapshot_onto(hub, "listing-firms", _four_clients)
+    return hub
+
+
+def _four_clients(hub):
     for src in (CLIENT_T, ENGAGEMENT_T, 'id = "Audit"\nextends = "Engagement"\nlabel = "Audit"\nplural = "Audits"\n',
                 'id = "Review"\nextends = "Engagement"\nlabel = "Review"\nplural = "Reviews"\n'):
         _in_force(hub, src, re.search(r'id = "(\w+)"', src).group(1))
@@ -502,8 +511,7 @@ def firms(hub):
     for kind, title, code in (("Audit", "Web audit", "WEB"), ("Audit", "Ops audit", "OPS"), ("Review", "Web review", "WEB"),
                               ("Review", "Twin review", "TW1")):
         hub.create_record(amara, kind, {"title": title, "client": {"reference": ids[code]}, "status": "todo"})
-    hub.ids = ids
-    return hub
+    return ids
 
 
 def engaged(hub, query, rtype="Engagement"):
@@ -618,6 +626,11 @@ target = ["Vault"]
 def sealed(hub):
     """A matter in a file a directive withholds from all but one technician, one in an open file, a vault of a class
     the receptionist-grade reader cannot read, and a brief of each."""
+    hub.ids = snapshot_onto(hub, "listing-sealed", _matters_and_briefs)
+    return hub
+
+
+def _matters_and_briefs(hub):
     for src in (MATTER_T, VAULT_T, BRIEF_T):
         _in_force(hub, src, re.search(r'id = "(\w+)"', src).group(1))
     amara = M(hub, "amara")
@@ -629,8 +642,7 @@ def sealed(hub):
     for title, code in (("Sealed brief", "SEAL"), ("Open brief", "OPEN")):
         hub.create_record(amara, "Brief", {"title": title, "matter": {"reference": ids[code]}, "vault": {"reference": ids["VAULT"]}})
     _lockbox(hub, p1, withhold_classes=["workshop-visits"], allow_members=[{"reference": "Practitioner/amara"}])
-    hub.ids = ids
-    return hub
+    return ids
 
 
 def test_a_reference_filter_finds_no_record_the_reader_may_not_read_by_any_name_for_it(sealed):
