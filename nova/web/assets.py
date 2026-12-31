@@ -1028,6 +1028,10 @@ padding:8px 8px 8px 16px;border-radius:var(--radius);background:var(--overlay);c
 .wf-k{color:var(--subtle);font-weight:600}
 .wf-s,.wf-extra{display:block;color:var(--subtlest);font-size:12px;line-height:16px;margin-top:2px;white-space:pre-line}
 .wf-extra{color:var(--subtle)}
+.wf-rows{width:100%;margin-top:6px;border-collapse:collapse;table-layout:fixed;font-size:12px;line-height:16px}
+.wf-rows caption{text-align:left;font-weight:600;padding:0 0 2px}
+.wf-rows th,.wf-rows td{border-top:1px solid var(--line);padding:4px 6px 4px 0;text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere;white-space:pre-wrap}
+.wf-rows thead th{font-weight:600;color:var(--subtle)}
 .wf-item details{margin-top:2px;font-size:12px}.wf-more{white-space:pre-wrap;margin:4px 0 0;color:var(--subtle)}
 .wf-link{height:auto;padding:0;border:0;background:none;color:var(--link);text-align:left;font:inherit;display:inline;cursor:pointer}
 .wf-link:hover{text-decoration:underline}
@@ -2908,7 +2912,10 @@ function editor(root, boot) {
       return el("li", { class: "wf-item" + (it.id ? " do" : ""), "data-anchor": it.id || null },
         body, it.tag ? el("span", { class: "wf-tag" + (it.tag === "AI" ? " ai" : "") }, it.tag) : null,
         it.s ? el("small", { class: "wf-s" }, it.s) : null,
-        it.extra ? el("small", { class: "wf-extra" }, it.more) : it.more ? el("details", {}, el("summary", {}, "Show"), el("p", { class: "wf-more" }, it.more)) : null);
+        it.extra ? el("small", { class: "wf-extra" }, it.more) : it.more ? el("details", {}, el("summary", {}, "Show"), el("p", { class: "wf-more" }, it.more)) : null,
+        (it.tables || []).map((t) => el("table", { class: "wf-rows" }, el("caption", {}, t.h),
+          el("thead", {}, el("tr", {}, t.head.map((h) => el("th", { scope: "col" }, h)))),
+          el("tbody", {}, t.rows.map((r) => el("tr", {}, r.map((c, i) => el(i ? "td" : "th", i ? { "data-h": t.head[i] } : { scope: "row" }, c))))))));
     };
     detail.append(
       el("h3", { tabindex: "-1", id: "wfd-" + (++flowSeq) }, d.title),

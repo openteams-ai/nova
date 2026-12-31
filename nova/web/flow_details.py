@@ -21,6 +21,8 @@ ever markup.
 
 from __future__ import annotations
 
+import json
+
 import re
 
 from .. import person_paths
@@ -424,7 +426,40 @@ class FlowDetails:
             del item["more"]
         else:
             item["extra"] = True  # shown, not folded: what it only does when, where it sends the record
+        if tables := self._tables(ctx, a):
+            item["tables"] = tables
         return item
+
+    def _tables(self, ctx, a: dict) -> list[dict]:
+        """Each parameter of the automation that is rows (core 1.313), as a table: its columns' labels and a row for each entry,
+        what is read from the run said in words. One written some other way is one row that says it as it is written."""
+        action, pack = a.get("action"), self.hub.pack
+        specs = (pack.action_param_specs(action)[0] if action and pack else None) or []
+        out = []
+        for spec in specs:
+            value = (a.get("params") or {}).get(spec["name"])
+            if spec.get("type") != "rows" or value in (None, "", {}):
+                continue
+            cols = sorted(spec["columns"], key=lambda c: c["name"] != spec["key"])   # the key's column first
+
+            def said(col, v):
+                if isinstance(v, str):
+                    return (col.get("labels") or {}).get(v) or ctx.say(v)
+                return "" if v is None else json.dumps(v, ensure_ascii=False)
+            if not isinstance(value, dict):
+                head, rows = [spec.get("label") or spec["name"]], [[said({}, value)]]
+            else:
+                head = [c.get("label") or c["name"] for c in cols]
+                rows = []
+                for key, row in value.items():
+                    if spec.get("value"):
+                        rows.append([str(key), said(cols[1], row)])
+                    elif isinstance(row, dict) and set(row) <= {c["name"] for c in cols[1:]}:
+                        rows.append([str(key), *[said(c, row.get(c["name"])) for c in cols[1:]]])
+                    else:
+                        rows.append([str(key), json.dumps(row, ensure_ascii=False), *[""] * (len(cols) - 2)])
+            out.append({"h": spec.get("label") or spec["name"], "head": head, "rows": rows})
+        return out
 
     @staticmethod
     def _action_id(a: dict) -> str:

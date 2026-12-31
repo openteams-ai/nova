@@ -152,7 +152,7 @@ def test_a_table_is_told_to_the_editor_as_rows_with_its_columns(org):
     figures, values = specs["dms.fill-document"]["figures"], specs["dms.fill-template"]["values"]
     assert figures["type"] == "rows" and figures["key"] == "field" and figures["fields_of"] == "document"
     assert [c["name"] for c in figures["columns"]] == ["field", "kind", "source", "caption"]
-    assert values["value"] == "words" and values["fields_of"] == "template"
+    assert values["value"] == "words" and values["fields_of"] == "template" and (figures["one"], values["one"]) == ("a figure", "a value")
 
 
 FIGURE = {"approach": {"kind": "dot", "source": "{{run.record}}", "caption": "The approach"}}
@@ -182,3 +182,13 @@ def test_a_field_s_date_or_list_is_said_with_it(org):
     ref = release(org, "Proposal cover", worksheet())
     fields = {f["name"]: f for f in choices(org, "rana", FILL, fields=ref)["fields"]}
     assert fields["due"]["type"] == "date" and "type" not in fields["theme"]
+
+
+def test_an_approver_reads_the_rows_as_rows(org):
+    from nova import workflows
+    wf = workflows.parse(editor_text(model("dms.fill-document", figures=FIGURE, values={"theme": "Tides"})))
+    tables = {t["h"]: t for i in App(org, dev=True).flow_details(wf)["start"]["sections"] for x in i["items"] for t in x.get("tables", [])}
+    figures, values = tables["Figures"], tables["Values"]
+    assert figures["head"] == ["Put after the field", "Kind", "What it is drawn from", "Caption"]
+    assert figures["rows"][0][:2] == ["approach", "a diagram (Graphviz)"] and figures["rows"][0][3] == "The approach"
+    assert values["head"] == ["Field", "Words"] and values["rows"] == [["theme", "Tides"]]
