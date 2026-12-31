@@ -21,6 +21,8 @@ from nova.web.server import App, make_handler
 from test_by_space import DESK, quote, space, two  # noqa: F401 - two is a fixture
 from test_kept_in_a_place import places  # noqa: F401 - places is a fixture
 from test_module_added_pages import _at, _get
+import specs
+from specs import picking, space_specification
 
 ALL = [*lines.ACTS]
 
@@ -217,9 +219,10 @@ def test_a_refused_change_leaves_all_as_it_was(two):  # noqa: F811
     h.move_record(M(h, "rana"), spec, approved.REVIEW)
     h.move_record(M(h, "amara"), spec, approved.DRAFT, comment="Not yet")
     assert spec not in specifications.in_force_of(h, lines.TYPE) and not h.authz.read(obj=f"scheme:{spec}/0")
-    with pytest.raises(Invalid) as no:
-        space(h, "Early", spec)
-    assert "not in force" in "; ".join(no.value.problems)
+    with pytest.raises(Invalid) as no:   # no space specification in force names a draft, so no space is made with it
+        h.create_record(M(h, "rana"), "Space", {"name": "Early", "permission_specification": {"reference": spec}})
+    assert "None in force names all that is named here" in str(no.value)
+    assert "Early" not in [x.get("name") for x in h.records.search("Space")]
 
 
 def test_one_that_would_close_its_spaces_to_everybody_is_not_sent_nor_given(places):  # noqa: F811
@@ -256,10 +259,14 @@ def test_whoever_makes_a_space_picks_one_in_force_by_its_name_and_the_space_says
     spec, other = approve(h, draft(h)), draft(h, name="Not approved")
     h.authz.write([("group:document-controller", "member", "member:sam")])   # who makes spaces here
     assert not h.may(M(h, "sam"), "view", spec)
+    choice = space_specification(h, permission_specification=spec)
+    unapproved = specs.draft(h, specifications.SPACE, who="rana", name="Not approved yet", record_specification={"reference": specs.STD},
+                             permission_specification={"reference": lines.STANDARD})
     form = _get(h, "sam", "/records/Space/new")
-    chosen = form[form.find('name="permission_specification"'):].partition("</fieldset>")[0]
-    assert "Shed work" in chosen and spec in chosen and other not in chosen and "Not approved" not in chosen
-    shop = ref(h.create_record(M(h, "sam"), "Space", {**h.space_defaults("Space"), "name": "The shop", "permission_specification": {"reference": spec}}))
+    chosen = form[form.find('name="space_specification"'):].partition("</fieldset>")[0]
+    assert h.records.read(*choice.split("/"))["name"] in chosen and choice in chosen
+    assert unapproved not in chosen and other not in chosen and "Not approved" not in chosen
+    shop = ref(h.create_record(M(h, "sam"), "Space", {**h.space_defaults("Space"), "name": "The shop", **picking(h, {"permission_specification": {"reference": spec}})}))
     page = _get(h, "sam", f"/records/{shop}")
     assert "Shed work" in section(page, "specifications") and spec not in page
     assert f'href="/records/{spec}"' in _get(h, "rana", f"/records/{shop}")
@@ -291,10 +298,10 @@ def test_one_that_no_space_follows_is_retired_and_no_longer_offered(two):  # noq
     shop = space(h, "The shop", spec)
     with pytest.raises(Invalid) as no:
         h.move_record(M(h, "rana"), spec, approved.RETIRED, comment="Done with it")
-    assert "1 space" in "; ".join([str(no.value), *(no.value.problems or [])])
+    assert "names it: name another one there first" in "; ".join([str(no.value), *(no.value.problems or [])])
     unused = approve(h, draft(h, name="Unused"))
     assert h.authz.read(obj=f"scheme:{unused}/0")
-    h.move_record(M(h, "rana"), unused, approved.RETIRED, comment="Done with it")
+    specs.retire(h, unused, by="rana", who="amara", comment="Done with it")
     assert unused not in specifications.in_force_of(h, lines.TYPE) and not h.authz.read(obj=f"scheme:{unused}/0")
     assert h.may(M(h, "sam"), "view", shop)
 
