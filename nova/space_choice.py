@@ -11,7 +11,7 @@ of a space; ``permission_lines.usual``).
 """
 from __future__ import annotations
 
-from . import approved, flows, permission_lines, schema, specifications, state_moves
+from . import approved, closed_spaces, flows, permission_lines, schema, specifications, state_moves
 from .reach import Reach
 from .setup_flow import RULES
 
@@ -124,7 +124,8 @@ class SpaceChoiceMixin:
         self._may_propose(actor, KIND)
         if not permission_lines.holds(self, actor, "editor"):   # (a chat that acts for one too)
             raise Denied(f"which permission specification is followed is changed by {self.policy_owners_words()}, in person")
-        if ref != ORGANIZATION:
+        closed = ref != ORGANIZATION and bool(closed_spaces.why(self, ref))
+        if ref != ORGANIZATION and not closed:
             self.read_record(actor, ref, raw=True)   # refused as opening it is
         self._may_follow(ref, to)
         was, what = self.followed_choice(ref), _what(ref)
@@ -145,6 +146,8 @@ class SpaceChoiceMixin:
         if others:
             payload["also"] = others
         if ref != ORGANIZATION and (groups := state_moves.of_space(self, ref, before, after)):
+            if closed:   # nothing of what is there is said to who may not open it, so it stays as it is
+                move, picked = False, {}
             if move is None:
                 raise Invalid("say what becomes of the records that are there: move them, or leave them as they are")
             if move:

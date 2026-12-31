@@ -372,6 +372,8 @@ FUNCTIONS = {
     ("nova/specifications.py", "_spaces_said"): "which space specifications there are, by id, to read what each in force says at once; nobody is told of one by it",
     ("nova/specifications.py", "_linked_spaces"): "what each space says it follows, read to work out who may do what there; nobody is told of a space by it",
     ("nova/space_choice.py", "followed_choice"): "which specification a space names, as a reference, for whoever was let read the space before it is asked",
+    ("nova/closed_spaces.py", "why"): "whether nobody can open a space: which specification it names and whether that is in force; only the reason comes back, "
+                                      "which names nothing, and only policy owners are shown it",
     ("nova/specification_link.py", "_write_for"): "Nova's own, at an upgrade: whether an id of a space specification is taken; nothing comes back to anybody",
     ("nova/specification_link.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried; the history is all that is told of it",
     ("nova/specification_link.py", "_write"): "Nova's own, at its start: which ids of space specifications are taken; nothing comes back to anybody",
@@ -396,7 +398,7 @@ FUNCTIONS = {
     ("nova/space_choice.py", "permissions_followed"): "which permission specification a space follows: only that reference comes back, to a page or a "
                                                       "proposal that has asked who may open the space, and to an approval, which names no space",
     ("nova/space_choice.py", "_space_to_change"): "the space a proposal is about, for the proposal's own checks: whoever proposes has opened it "
-                                                  "(``read_record``), and an approver who may not is told only that it is one (``_what``)",
+                                                  "(``read_record``) or nobody can (``closed_spaces.why``), and whoever may not is told only that it is one (``_what``)",
     ("nova/specifications.py", "give"): "Nova's own bookkeeping, as the hub: each space that names no specification is given the first one; "
                                          "nothing is shown",
     ("nova/shown.py", "_who"): "whom the hub asks to fill a screen in: only the assignee is read of the record, and nobody is asked who may not "

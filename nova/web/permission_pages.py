@@ -6,9 +6,10 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import actions, approved, field_lines, flows, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, written_for
+from .. import actions, approved, closed_spaces, field_lines, flows, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, written_for
 from ..reach import Reach
 from ..setup_flow import RULES, another
+from ..setup_space import SETUP_REF
 from ..access_edit import ACTION_LABELS, EVERYONE, HELP
 from ..hub import Denied, Invalid, NotFound
 from ..groups import GROUP_TYPE
@@ -37,6 +38,57 @@ class PermissionPages:
         R("POST", rf"{HOME}/(?P<rid>[\w-]+)/copy", self.post_permission_copy)
         R("GET", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.page_space_permissions)
         R("POST", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.post_space_permissions)
+        R("GET", rf"{HOME}/closed/(?P<key>[\w-]+)", self.page_closed_space)
+        R("POST", rf"{HOME}/closed/(?P<key>[\w-]+)", self.post_closed_space)
+
+    # ------------------------------------------------------------------------------------------ a space nobody can open (#791)
+    def closed_spaces_section(self, me: dict) -> str:
+        """On Setup, for the policy owners: each space nobody can open, by its key and why, and the way to choose for it."""
+        if not self._owner(me) or not (found := closed_spaces.listed(self.hub)):
+            return ""
+        rows = "".join(f'<li><b>{e(key)}</b>: {e(why)}. <a href="{HOME}/closed/{e(key)}">Choose a space specification for {e(key)}</a></li>'
+                       for key, _, why in found)
+        count = "1 space" if len(found) == 1 else f"{len(found)} spaces"
+        return (f'<section class="children contents" id="closed-spaces" aria-labelledby="closed-spaces-h"><h2 id="closed-spaces-h">{count} '
+                f'can\'t be opened by anybody</h2><ul class="plain">{rows}</ul></section>')
+
+    def _closed_space(self, me: dict, key: str) -> tuple[str, str]:
+        """The reference and the reason of the space with this key that nobody can open, for a policy owner."""
+        from ..hub import NotFound
+        if not self._owner(me):
+            raise Denied(f"who may do what in a space is changed by {self.hub.policy_owners_words()}")
+        if found := next(((ref, why) for k, ref, why in closed_spaces.listed(self.hub) if k == key), None):
+            return found
+        raise NotFound(f"there is no space {key} that nobody can open")
+
+    def page_closed_space(self, req, key, error: str = "", kept: str = ""):
+        """The form that proposes a space specification for a space nobody can open. Nothing of the space is said."""
+        hub, me = self.hub, req["me"]
+        _, why = self._closed_space(me, key)
+        rows = ""
+        for r in sorted(r for r in specifications.in_force_of(hub, specifications.SPACE) if not hub.kept_from(me, r)):
+            said = specifications.says(hub, r)
+            lines = (specifications.says(hub, schema.ref_of(said.get("permission_specification"))) or {}).get("lines") or []
+            then = "".join(f"<li>{x}</li>" for x in self._compared([], lines))
+            rows += (f'<div class="choice-then space-pick-one"><label class="radio multi"><input type="radio" class="opt-input" name="to" value="{e(r)}" required'
+                     f'{" checked" if r == kept else ""}> {e(str(said.get("name")))}</label><details class="then"><summary>Who may do what then</summary>'
+                     + (f'<ul class="plain">{then}</ul>' if then else "<p>Nobody may do anything.</p>") + "</details></div>")
+        body = (f'{self._flash(error)}<form method="post" action="{HOME}/closed/{e(key)}" class="card stack access-form">'
+                f'<p>Nobody can open <b>{e(key)}</b>: {e(why)}.</p><fieldset class="choices options"><legend>From then on</legend>{rows}</fieldset>{NOTE}'
+                f'<div class="filters"><button class="primary">Propose this change</button><a class="btn secondary" href="/records/{SETUP_REF}">Cancel</a></div>'
+                '<p class="muted">The records there stay as they are. Another policy owner approves it.</p></form>')
+        return self.layout(req, f"Choose a space specification for {key}", body, crumbs=[(f"/records/{SETUP_REF}", "Setup"), (None, key)])
+
+    def post_closed_space(self, req, key):
+        hub, me, f = self.hub, req["me"], self.form(req)
+        ref, _ = self._closed_space(me, key)
+        to = str(f.get("to") or "")
+        try:
+            hub.propose_space_permissions(me, ref, to, str(f.get("note", "")))
+        except Invalid as exc:
+            self._render(req, self.page_closed_space, key=key, error=self._why(exc), kept=to)
+        from .server import Redirect
+        raise Redirect(self.record_href(to))
 
     # ------------------------------------------------------------------------------------------ what it says
     def permission_section(self, me: dict, ref: str, rec: dict) -> str:
@@ -468,6 +520,12 @@ class PermissionPages:
         ref = row["key"]
         if ref == space_choice.ORGANIZATION:
             which = ""
+        elif why := closed_spaces.why(self.hub, ref):   # nothing of it is said, and nothing counted
+            to = row["payload"]["to"]
+            lines = (specifications.says(self.hub, self.hub.lines_of_choice(ref, to)) or {}).get("lines") or []
+            then = "".join(f"<li>{x}</li>" for x in self._compared([], lines))
+            return (f"<p>It is the space {e(self.hub.key_of(ref) or '')}, which nobody can open: {e(why)}.</p>"
+                    + (f'<ul class="plain">{then}</ul>' if then else "<p>Nobody may do anything there.</p>"))
         else:
             told = self.hub.record_type(ref.partition("/")[0]) is not None and not self._record_closed(me, ref)
             which = f'<p>{f"The space is {self.record_link(ref)}." if told else "It is a space you may not open."}</p>'

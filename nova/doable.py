@@ -310,7 +310,7 @@ ENTRIES = (
     _e("space.listing", "Take out", "Change or end a space's listing of a record.", SPACE, "post_space_listing",
        tool("take_out_of_space"), "take_out_of_space"),
     _e("space.permissions", "What holds in it", "Propose another space specification for a space. It waits for one yes on the space's page.",
-       SPACE, "post_space_permissions", DO, "propose_space_permissions", needs=(Need("to", "record", "the space specification"),
+       SPACE, "post_space_permissions post_closed_space", DO, "propose_space_permissions", needs=(Need("to", "record", "the space specification"),
        Need("records", "choice", "where records would follow another workflow", False), Need("why", "text", "why, for whoever says yes", False)),
        may=more.may_space_permissions, run=more.space_permissions),
     # views

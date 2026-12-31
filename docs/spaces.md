@@ -277,6 +277,10 @@ the space specification for what it followed: the standard record specification 
 or one written as "<name>, as it was". Who may do what there is compared before and after for every member, act and type. A space where
 one answer would differ, or which once named a specification, is not guessed at: it stays closed, and the policy owners are told.
 
+**A space nobody can open** (it names no space specification, or one that is not in force, or whose permission specification is not) is
+listed on Setup for the policy owners, by its key and the reason and nothing else of it. One of them chooses a space specification in
+force there, and it is approved as any change of who may do what. The records in it stay as they are.
+
 ### A space specification and its four in one go
 
 A policy owner can write a space specification and what it names from one form.
