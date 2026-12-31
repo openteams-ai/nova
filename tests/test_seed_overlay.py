@@ -4,13 +4,14 @@ is Nova's own; the files are the ones the seed's track says. The overlay: the wo
 more script that leaves a mark when it is run."""
 
 import json
+import os
 import secrets
 import shutil
 from pathlib import Path
 
 import pytest
 
-from conftest import TEST_URI, M, workshop_overlay
+from conftest import TEST_URI, M, workshop_overlay, copy_of_database, put_database
 from nova import cli, overlay_store, pack as packmod, seed as seedmod
 from nova.hub import Hub
 from nova.store import client_for
@@ -20,25 +21,50 @@ from test_seed_trust import put_rows, reseal, rows, set_setting
 MARK_SCRIPT = "from pathlib import Path\nPath({!r}).write_text('ran')\n"
 
 
+def _build(tmp: Path, mark: Path) -> dict:
+    """The organization the tests load from, saved as a seed (a directory and one file), in ``tmp``; returns the pin of its
+    overlay. ``mark``: the file its own script writes when it runs, the same for every test."""
+    copy, state = Path(workshop_overlay(tmp / "shop")), tmp / "state"
+    (copy / "scripts" / "zz_mark.py").write_text(MARK_SCRIPT.format(str(mark)))
+    cli.main(["--state", str(state), "init", "--overlay", str(copy)])
+    digest = overlay_store.digest_of(overlay_store.read_folder(copy)[1])
+    cli.main(["--state", str(state), "seed", "save", str(tmp / "seed")])
+    cli.main(["--state", str(state), "seed", "save", "--hdf5", str(tmp / "seed.h5")])
+    shutil.copytree(copy, tmp / "elsewhere" / "workshop")  # a copy a test may name with --overlay
+    mark.unlink()  # the install ran it
+    database = copy_of_database(Hub(state))
+    mark.unlink(missing_ok=True)
+    shutil.rmtree(tmp / "shop")
+    return {"digest": digest, "database": database}
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """What the first test here made (``made``), for the others: its files, what its database held, and where the overlay's
+    script leaves its mark."""
+    folder = tmp_path_factory.mktemp("seed-overlay")
+    return {"folder": folder / "files", "mark": folder / "MARK"}
+
+
 @pytest.fixture
-def made(tmp_path, monkeypatch):
+def made(tmp_path, monkeypatch, built):
     """A workshop hub saved as a seed (a directory and one file), then everything it was set up from removed: no overlay
-    folder, none found by name."""
+    folder, none found by name. Made once, and each test is given a copy of its own of the files and of the database."""
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
     monkeypatch.delenv("NOVA_OVERLAY", raising=False)
     monkeypatch.delenv("NOVA_SEED_SHA256", raising=False)
     monkeypatch.setenv("NOVA_SECRET", "seed-overlay-secret")
-    copy, mark, state = Path(workshop_overlay(tmp_path / "shop")), tmp_path / "MARK", tmp_path / "state"
-    (copy / "scripts" / "zz_mark.py").write_text(MARK_SCRIPT.format(str(mark)))
-    cli.main(["--state", str(state), "init", "--overlay", str(copy)])
-    out = {"state": state, "copy": copy, "mark": mark, "digest": overlay_store.digest_of(overlay_store.read_folder(copy)[1])}
-    cli.main(["--state", str(state), "seed", "save", str(tmp_path / "seed")])
-    cli.main(["--state", str(state), "seed", "save", "--hdf5", str(tmp_path / "seed.h5")])
+    mark, state = built["mark"], tmp_path / "state"
+    mark.unlink(missing_ok=True)   # a test before this one ran the script
+    if "digest" not in built:
+        built.update(_build(tmp_path, mark))
+        shutil.copytree(tmp_path, built["folder"])
+    else:
+        shutil.copytree(built["folder"], tmp_path, dirs_exist_ok=True)
+        put_database(os.environ["NOVA_DATABASE_NAME"], built["database"])
+    out = {"state": state, "copy": tmp_path / "shop" / "workshop", "mark": mark, "digest": built["digest"]}
     elsewhere = tmp_path / "elsewhere" / "workshop"
-    shutil.copytree(copy, elsewhere)  # a copy a test may name with --overlay
-    shutil.rmtree(tmp_path / "shop")
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [tmp_path / "no-overlays"])
-    mark.unlink()  # the install ran it
     names = []
 
     def target() -> str:
