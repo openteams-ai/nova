@@ -548,6 +548,7 @@ class Step:
     # organization's ``access`` lists and a person may change. A step read by a hub is given that hub's way of finding
     # them (``Hub.work_takers``), a step read from files the pack's (``Pack.step_takers``); read alone, it has none.
     _resolve: object = field(default=None, repr=False, compare=False)
+    _waits: object = field(default=None, repr=False, compare=False)   # which of them the work waits for (``Hub.waits_under``)
     # whether the step reads what an action that fetches from the internet answered, as the hub that read it says now
     _fetched: object = field(default=None, repr=False, compare=False)
     # the permission specification of the space that the record of the run is in, where the workflow is read for a run (``Hub.placed``)
@@ -578,9 +579,11 @@ class Step:
 
     @property
     def role(self) -> str | None:
-        """The group the work waits for (the first that takes it), to name and to hold the item; None when no group takes
-        it, or when it is taken by everyone alone (``everyone`` is every person, not a group that holds work: given to one
+        """The group the work waits for (the first that takes it and can do it), to name and to hold the item; None when no group
+        takes it, or when it is taken by everyone alone (``everyone`` is every person, not a group that holds work: given to one
         person by name, it is that person's own)."""
+        if self._waits is not None:
+            return self._waits(self)
         return next((g for g in self.takers if g != "everyone"), None)
 
     @property

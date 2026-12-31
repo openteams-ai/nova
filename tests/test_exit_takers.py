@@ -371,3 +371,106 @@ def test_a_list_of_the_agents_group_alone_still_refuses_people(tmp_path, monkeyp
     _, open_item = at_the_gate(hub)
     ok, why = hub.engine.eligibility(M(hub, "bo"), hub.engine.item(open_item()["_id"]))
     assert not ok and "for agents only" in why
+
+
+def one_move_list(*move):
+    """No exit of the yard job lists a group, so the Move list takes every way out; it names ``move``, of a people-only group (mel's)
+    and an agents-only one (the estimating agent's)."""
+    def edit(doc):
+        doc["groups"] += [{"id": "night-watch", "name": "Night watch", "agents_only": True},
+                          {"id": "harbour-master", "name": "Harbour master", "people_only": True}]
+        for m in doc["members"]:
+            m["groups"] = [*m.get("groups", []), *({"mel": ["harbour-master"], "yard-agent": ["night-watch"]}.get(m["id"], []))]
+        doc["access"]["workflows"]["yard-job"].pop("exits", None)
+        doc["access"]["schemes"]["yardwork"]["move"] = list(move)
+    return edit
+
+
+def only_the_harbour_master_goes(path):
+    wf = path / "workflows" / "yard-job.json"
+    doc = json.loads(wf.read_text())
+    for e in doc["edge"]:
+        if e["id"] in ("go-ahead", "drop"):
+            e["gates"] = [{"gate": "in-group", "groups": ["harbour-master"]}]
+    wf.write_text(json.dumps(doc, indent=1))
+
+
+def a_job_asked(hub):
+    """A job made by the dock office, its run at the estimate (the agent's task): that run and the open item."""
+    mel = M(hub, "mel")
+    holder = hub.create_record(mel, "Holder", {"name": "Ida Rafuse", "berth": "C14", "phone": "902 555 0142"})
+    job = hub.create_record(mel, "Job", {"holder": {"reference": f"Holder/{holder['id']}"}, "what": "Antifoul the hull",
+                                        "asked": "2026-11-02", "stage": "estimating"})
+    run = hub.db.runs.find_one({"record": f"Job/{job['id']}"})
+    return run, lambda: hub.db.items.find_one({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
+
+
+def estimated(hub, item):
+    hub.engine.complete(M(hub, "mel"), item["_id"], {"hours": 3, "summary": "Two days on the hard"})
+
+
+@pytest.mark.parametrize("move", [("night-watch", "harbour-master"), ("harbour-master", "night-watch")])
+def test_work_waits_under_a_group_that_can_do_it(tmp_path, monkeypatch, move):
+    hub, _ = a_yard(tmp_path, monkeypatch, one_move_list(*move))
+    wf = hub.workflow("yard-job")[0]
+    assert wf.step("estimate").role == "night-watch" and wf.step("agree").role == "harbour-master"
+    _, open_item = a_job_asked(hub)
+    estimate = open_item()
+    assert (estimate["step_id"], estimate["role"]) == ("estimate", "night-watch")
+    assert hub.engine._to_people(hub.engine.item(estimate["_id"]))[0] == "harbour-master"   # handed on by the agent: to people
+    estimated(hub, estimate)
+    agree = open_item()
+    assert (agree["step_id"], agree["role"]) == ("agree", "harbour-master")
+    assert hub.engine.eligibility(M(hub, "mel"), hub.engine.item(agree["_id"]))[0]
+    assert not hub.engine.blocked_holders(hub.engine.item(agree["_id"]))
+    assert not notices_told(hub, {"title": {"$regex": "Nobody"}})
+
+    hub.db.items.set(agree["_id"], {"role": "night-watch"})   # as it was given before
+    assert hub.engine.rewait_work() == 1 and open_item()["role"] == "harbour-master"
+    assert hub.engine.rewait_work() == 0
+
+
+def test_a_decision_only_an_agents_group_and_everyone_take_is_held_by_no_group(tmp_path, monkeypatch):
+    hub, _ = a_yard(tmp_path, monkeypatch, one_move_list("everyone", "night-watch"))
+    step = hub.workflow("yard-job")[0].step("agree")
+    assert step.role is None and hub.everyone_alone_takes(step)
+    assert hub.workflow("yard-job")[0].step("estimate").role == "night-watch"
+
+
+def test_where_every_way_out_is_for_a_group_the_work_waits_under_it(tmp_path, monkeypatch):
+    hub, _ = a_yard(tmp_path, monkeypatch, one_move_list("yard-lead", "harbour-master"), only_the_harbour_master_goes)
+    wf = hub.workflow("yard-job")[0]
+    assert wf.step("agree").role == "harbour-master" and wf.step("estimate").role == "yard-lead"
+
+
+def test_a_decision_given_to_a_person_by_name_stays_theirs(tmp_path, monkeypatch):
+    hub, _ = a_yard(tmp_path, monkeypatch, one_move_list("night-watch", "harbour-master"), the_gate_goes_to("mel"))
+    _, open_item = a_job_asked(hub)
+    estimated(hub, open_item())
+    item = open_item()
+    assert (item["step_id"], item["assignee"], item["role"]) == ("agree", "mel", "harbour-master")
+    assert hub.engine.rewait_work() == 0 and open_item()["assignee"] == "mel"
+
+
+def sent_back_to_be_corrected(path):
+    """The dock office may send the estimate back: a task with no skill, for a person to do, and its way back."""
+    wf = path / "workflows" / "yard-job.json"
+    doc = json.loads(wf.read_text())
+    doc["state"].insert(2, {"id": "correcting", "label": "To correct", "tone": "attention",
+                            "work": [{"id": "correct", "title": "Correct the estimate and send it again", "kind": "task",
+                                      "fields": [{"name": "note", "label": "What changed", "type": "string", "required": False}]}]})
+    doc["edge"] += [{"id": "send-back", "label": "Send back", "from": "agreeing", "to": "correcting"},
+                    {"id": "resend", "label": "Send again", "from": "correcting", "to": "agreeing"}]
+    wf.write_text(json.dumps(doc, indent=1))
+
+
+@pytest.mark.parametrize("move", [("night-watch", "harbour-master"), ("harbour-master", "night-watch")])
+def test_a_task_sent_back_that_names_no_skill_waits_under_the_peoples_group(tmp_path, monkeypatch, move):
+    hub, _ = a_yard(tmp_path, monkeypatch, one_move_list(*move), sent_back_to_be_corrected)
+    _, open_item = a_job_asked(hub)
+    estimated(hub, open_item())
+    hub.engine.decide(M(hub, "mel"), open_item()["_id"], "send-back", "the hours are short")
+    item = open_item()
+    assert (item["step_id"], item["role"]) == ("correct", "harbour-master")
+    assert hub.engine.eligibility(M(hub, "mel"), hub.engine.item(item["_id"]))[0]
+    assert not notices_told(hub, {"title": {"$regex": "Nobody"}})

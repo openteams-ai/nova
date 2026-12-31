@@ -411,6 +411,7 @@ def start_job_loop(hub, workers: int = 3, interval: float = 5.0, delay: float = 
     hub.jobs_async = True
     hub.engine.job_delay = delay
     try:
+        hub.engine.rewait_work()
         cut = hub.engine.recover_jobs(startup=True)
         if cut:
             print(f"[jobs] {cut} job(s) were cut short when Nova last stopped", flush=True)

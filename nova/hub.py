@@ -5676,17 +5676,50 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {g for groups in own for g in groups} | (
             permission_lines.on(permission_lines.by_type_of(said.lines_at(self, getattr(step, "under", None)))(rt), "move") if rt is not None else set())
 
-    def work_role(self, step) -> str | None:
-        """The group a step's work waits for, to say so and to hold the item: the first of those that take it
-        (``work_takers``); None when everyone alone takes it (one person's own work, given by name) or nobody may take it."""
-        return next((g for g in self.work_takers(step) if g != EVERYONE), None)
+    def waits_under(self, wf, step) -> str | None:
+        """The group a step's work waits for, to say so and to hold the item: of the groups that take it (``work_takers``), the first that
+        can do it. It can where it takes the kind of member the work is for: an agent's task, one that names an agent, a skill, a block or
+        what an agent's answer must meet, is not for people only; any other work, a decision or a task for a person or an agent, is not for
+        agents only, so the people's group is named. And, where every way out is for groups it names, it is one of them. None fits: the first of them, and
+        nobody where ``everyone`` is among them and the work is a person's, who then finds it as work that everyone takes. None too when
+        everyone alone takes it, or nobody may."""
+        takers = self.work_takers(step)
+        groups = [g for g in takers if g != EVERYONE]
+        if not groups or len(takers) == 1:
+            return groups[0] if groups else None
+        for_agents = step.kind == "task" and step.agents_may and bool(
+            step.skill or step.block or step.agent_criteria
+            or step.assign_to and (self.db.members.get(step.assign_to) or {}).get("kind", "person") != "person")
+        other_kind = self.role_people_only if for_agents else self.role_agents_only
+        fit = [g for g in groups if not other_kind(g)]
+        only = self._ways_out_for(wf, step)
+        if only is not None:
+            fit = [g for g in fit if g in only]
+        if fit:
+            return fit[0]
+        return None if EVERYONE in takers and not for_agents else groups[0]
+
+    @staticmethod
+    def _ways_out_for(wf, step) -> set[str] | None:
+        """The groups that the gates of the ways out of a step's state name, where each of them is for groups it names; else None."""
+        edges = {e["id"]: e for e in (wf.shape or {}).get("edges") or []}
+        out: set[str] = set()
+        for exit_ in step.exits:
+            edge = edges.get(exit_) or {}
+            by = edge.get("only_by") or {}
+            named = next((x["groups"] for x in edge.get("gates") or [] if x.get("gate") == "in-group" and x.get("groups") and not x.get("fields")),
+                         by.get("roles") if not by.get("fields") else None)
+            if not named:
+                return None
+            out |= set(named)
+        return None if EVERYONE in out or not out else out
 
     def everyone_alone_takes(self, step) -> bool:
         """Whether ``everyone`` is all that takes a step's work: no group holds it, and every person may take it (the
         record's own access, the step's ``not_by`` and an assignment still apply). Not work the step itself gives to one
         person (``assign_to``, ``for_each``): that is theirs alone, whoever takes its exits (but for the work of whoever has the
         record, which is another's as soon as the record is)."""
-        return ((not step.assign_to or wfmod.goes_with_the_record(step)) and not step.for_each and not self.work_role(step) and EVERYONE in self.work_takers(step))
+        return ((not step.assign_to or wfmod.goes_with_the_record(step)) and not step.for_each and not step.role and EVERYONE in self.work_takers(step))
 
     def _is_work_role(self, step, role: str | None) -> bool:
         """Whether ``role`` is what the work was given to (None, or one of the groups that take it), not a group that took
@@ -13488,6 +13521,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``work_takers``), so a change to a list is read by the workflows already read."""
         for s in wf.steps:
             s._resolve, s._own = self.work_takers, partial(self.own_scheme, wf.record)
+            s._waits = partial(self.waits_under, wf)
             s._fetched = partial(self._reads_fetched, wf)
         return wf
 

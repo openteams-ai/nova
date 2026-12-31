@@ -3578,6 +3578,25 @@ class Engine:
                     hub.db.atomic(self._cut_short, row["id"], sid, st.get("job"))
         return found
 
+    def rewait_work(self) -> int:
+        """Open work that waits under a group which cannot do it, while another on the ways out can, waits under that one
+        (``Hub.waits_under``): the server does this as it starts. Returns how many moved."""
+        hub, moved = self.hub, 0
+        for row in hub.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}, "role": {"$ne": None}},
+                                     sort="n"):
+            try:
+                _, wf, step = self.step_of(row)
+            except Exception:  # noqa: BLE001 - work whose step cannot be read stays as it is
+                continue
+            role, has = step.role, row["role"]
+            if role == has or has not in hub.work_takers(step):   # (or it was passed up to a group that is none of them)
+                continue
+            agents = bool(row["persons_only"]) and role and hub.role_agents_only(role)   # (handed to people: not back to agents)
+            if not agents and (hub.role_agents_only(has) or hub.role_people_only(has) or hub._ways_out_for(wf, step) is not None):
+                hub.db.items.set(row["id"], {"role": role, "updated_at": utcnow()})
+                moved += 1
+        return moved
+
     def _cut_short(self, run_id: str, sid: str, token) -> None:
         hub = self.hub
         run = self.run(run_id)
@@ -7284,6 +7303,8 @@ class Engine:
         starter = starter if starter and starter["kind"] == "person" and starter["status"] == "active" \
             and reaches(starter) else None
         first = getattr(step, "people_role", None) or item["role"]
+        if first and self.hub.role_agents_only(first):   # an agents' group holds it: people take it in another group of the ways out
+            first = next((g for g in self.hub.work_takers(step) if g != "everyone" and not self.hub.role_agents_only(g)), first)
         if item["assignee"]:
             who = self.hub.member(item["assignee"])
             if who and who["kind"] == "person" and who["status"] == "active" and reaches(who):
