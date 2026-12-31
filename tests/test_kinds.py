@@ -30,7 +30,8 @@ TAKES = {
 
 @pytest.mark.parametrize("wanted", sorted(TAKES))
 def test_each_pair_of_kinds_is_allowed_or_refused_by_the_one_table(wanted):
-    assert set(TAKES) == PARAM_TYPES - {"json"} == set(kinds.FITS)   # no input type is left out of either list
+    assert set(TAKES) == PARAM_TYPES - {"json", "record", "rows"} == set(kinds.FITS)   # no input type is left out of either list
+    assert kinds.problem({"name": "x", "type": "rows"}, "{{a.b}}", {"type": "string", "choices": None, "empty": False})  # judged as an object
     assert kinds.VALUES == WRITTEN | {"boolean", "list", "object", "table", "attachment", "json"} == set(kinds.SAID)
     assert {v for v in kinds.VALUES if kinds.fits(v, wanted)} == TAKES[wanted] | {"json"}
     assert all(kinds.fits(v, "json") for v in kinds.VALUES)

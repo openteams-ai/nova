@@ -629,7 +629,7 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     out.refs = [...ins.options].map((o) => o.value);
     ins.value = "run.today"; fire(ins, "change");
     await wait(0);
-    const refParam = form().querySelector("[data-param=ref] input"); refParam.value = "{{run.record}}"; fire(refParam, "input");
+    const refParam = form().querySelector("[data-param=ref] input[data-picker]"); refParam.value = "{{run.record}}"; fire(refParam, "change");
     // the JSON shows what the form wrote; a name the form does not know is kept when the JSON is edited and the form comes back
     click(form().querySelector("[data-params-toggle]"));
     await until(() => form().querySelector("textarea[aria-label='Parameters (JSON)']"), "the JSON");

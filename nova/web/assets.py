@@ -3399,11 +3399,11 @@ function editor(root, boot) {
       for (const f of (cat.record_fields || {})[wf.record] || []) if (f.type === "attachment")
         add("file:" + f.name, "The file in " + f.label, "The record");
     const inputs = (wf.input || []).filter((f) => f.name);
-    if (inputs.length) add("input", "Everything the starter gave", "What the start gave");
+    add("input", "what the starter gave", "What the start gave");
     for (const f of inputs) add("input." + f.name, cap(f.label || f.name), "What the start gave");
     const earlier = earlierThan(s);
     for (const o of earlier.work) {
-      add(o.id, "All the answers of " + stepTitle(o), "Answers of earlier steps");
+      add(o.id, "answers of " + stepTitle(o), "Answers of earlier steps");
       for (const f of o.fields || []) if (f.name) add(o.id + "." + f.name, `${f.label || f.name}, from ${stepTitle(o)}`, "Answers of earlier steps");
     }
     for (const a of earlier.automations) {
@@ -3550,7 +3550,7 @@ function editor(root, boot) {
     const all = refs || runRefs(s), groups = [...new Set(all.map((r) => r[3]).filter(Boolean))];
     return el("select", { class: "run-ref", "aria-label": name, onchange: (ev) => {
         const v = ev.target.value; ev.target.value = ""; if (v) put(v === "mover" ? v : "{{" + v + "}}"); } },
-      el("option", { value: "" }, name === "Insert from the run" ? "Insert" : name),
+      el("option", { value: "" }, name.startsWith("Insert from the run") ? "Insert" : name),
       all.filter((r) => !r[3]).map(([v, t]) => el("option", { value: v }, t)),
       groups.map((g) => el("optgroup", { label: g }, all.filter((r) => r[3] === g).map((r) => el("option", { value: r[0] }, r[4])))));
   }
@@ -3685,7 +3685,19 @@ function editor(root, boot) {
         .catch(() => fill(address ? { held: { target: held, words: "A record that could not be looked up" } } : {}));
     }
     pickerFor(input);
-    input.addEventListener("change", () => { if (input.value !== (held || "")) put(input.value || undefined); });
+    // What is chosen or typed in the box is kept without the popup being drawn again, so the focus stays where it went; drawn
+    // again only for a parameter whose rows follow this one, and the focus is then put back where it was.
+    const followed = ((actionOf(s.action) || {}).params || []).some((x) => x.fields_of === f.name);
+    input.addEventListener("change", () => {
+      if (input.value === (asReference(s.params[f.name]) || "")) return;
+      setParam(s, f.name, input.value || undefined);
+      if (followed) setTimeout(() => {
+        const on = document.activeElement, at = on && panel.contains(on) && on.closest("[data-param]"), named = at && on.getAttribute("aria-label");
+        const back = at && `[data-param="${CSS.escape(at.dataset.param)}"] ` + (named ? `[aria-label="${CSS.escape(named)}"]` : on.tagName.toLowerCase());
+        renderPanel();
+        const to = back && panel.querySelector(back); if (to) to.focus();
+      });
+    });
     return el("div", { class: "with-ref" }, box, refs.length ? fromRun(s, put, refs) : null);
   }
   // ---- a parameter that is rows: a table whose entries the columns say, a row for each

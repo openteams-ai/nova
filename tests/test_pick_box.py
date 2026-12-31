@@ -25,7 +25,7 @@ from nova.web.server import App, make_handler
 from test_agent_frames import everyone, registry, yard  # noqa: F401 - registry and yard are fixtures
 from station import AGENT, COMPANY, HANDBOOK, SECRET, firm, space  # noqa: F401 - firm is the fixture
 from test_office_mentions import _page
-from test_workflow_editor_in_browser import FOCUS, Driven, done, editing, model, pick
+from test_workflow_editor_in_browser import CTRL, FOCUS, Driven, done, editing, model, pick
 
 TEAM = f"/team/{AGENT}"
 SKILLS, READS = '[data-pick-list="Skills it has"] + .pick', '[data-pick-list="What it may look in"] + .pick'
@@ -286,11 +286,15 @@ def test_in_the_workflow_editor_a_skill_and_what_the_work_reads_are_searched_for
         page.key("Enter")
         assert chips(page, SKILL) == [fill] and work(page, "review")["skill"] == "station-fill"
         # what is given with the work goes in its context, in the order the boxes kept
-        search(page, CONTEXT, "answers of read the draft")
+        search(page, CONTEXT, "answers of read the draft")          # a step that comes after this one is not offered
+        assert not rows(page, CONTEXT) or not any(r.startswith("answers of Read") for r in rows(page, CONTEXT))
+        page.key("Escape")
+        page.key("a", CTRL)
+        page.type("fields as its file")
         page.key("Enter")
         search(page, CONTEXT, "starter gave")
         page.key("Enter")
-        assert work(page, "review")["context"] == ["input", "look"]
+        assert work(page, "review")["context"] == ["input", "provider:dms-document-fields"]
         # a whole space goes in its sources, beside the one it had
         search(page, CONTEXT, "company doc")
         shows(page, CONTEXT, COMPANY)
@@ -322,7 +326,7 @@ def test_in_the_workflow_editor_a_skill_and_what_the_work_reads_are_searched_for
         now = work(page, "review")
         assert (now["sources"], now["sources_for"]) == (before["sources"], before["sources_for"])
         # and all of it taken off again is the work as it was, but for its skill
-        for chip in ("what the starter gave", "answers of Read the draft, then keep it or ask for another"):
+        for chip in ("what the starter gave", "The draft's fields as its file holds them"):
             page.click(f'{CONTEXT} button[aria-label="Take off {chip}"]')
         assert {k: v for k, v in work(page, "review").items() if k != "context"} == {**before, "skill": "station-fill"}
 
