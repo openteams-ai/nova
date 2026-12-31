@@ -114,6 +114,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         self.screen_routes(R)
         R("POST", rf"/api/define/{k}/check", self.api_definition_check)
         R("POST", r"/define/skills/from-file", self.post_skill_file)
+        R("POST", r"/define/skills/(?P<did>[\w-]+)/check", self.post_skill_check)
         R("GET", r"/define/skills/(?P<did>[\w-]+)/file", self.page_skill_file)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)", self.page_definition)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)/edit", self.page_definition_edit)
@@ -256,6 +257,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
             main.append(summary + text if summary else
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(as_written(kind, active["source"])[0])}</pre></div>')
+        if kind == "skill" and active:
+            main.append(self.skill_check_section(me, did, active["source"]))
         rows, proposals = [], []
         alone = hub.versions_approved_alone(f"{kind}.approved", f"{kind}:{did}")
         for v in versions:
@@ -335,6 +338,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         text's diff, folded under a preview and open without one. ``was``: the record type in force."""
         then, now = as_written(kind, active["source"] if active else "", v["source"])
         diff = "\n".join(difflib.unified_diff(then.splitlines(), now.splitlines(), "in force", f"v{v['version']}", lineterm=""))
+        impact = self.checked_note(kind, v["source"]) + impact
         preview = self._proposed_type(v["source"], active, was) if kind == "type" else self.flow_text_said(v["source"]) if kind == setup_flow.KIND else ""
         return (f'{preview}{impact}<details{"" if preview else " open"}><summary>Changes to the text</summary>'
                 f'<pre class="diff">{self._diff(diff)}</pre></details>')

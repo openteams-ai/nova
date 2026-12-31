@@ -3805,6 +3805,12 @@ function editor(root, boot) {
     return { get within() { return get("within"); }, set within(v) { set("within", v); },
       get escalate_to() { return get("escalate_to"); }, set escalate_to(v) { set("escalate_to", v); } };
   }
+  function checkPick(label, k, help) {  // an action that may check a start: one that reads a record only where the workflow is about one of its types
+    const offered = (cat.checks || []).filter((a) => a.types === null || a.types.includes(wf.record)).map((a) => [a.id, a.title]);
+    const now = wf.trigger[k];
+    if (now && !offered.some(([v]) => v === now)) offered.push([now, now]);  // what it names is kept and shown
+    return offered.length ? select(label, wf.trigger, k, offered, { blank: "no action", help }) : null;
+  }
   function workflowPanel() {
     wf.trigger = wf.trigger || {};
     const roles = cat.roles.map((r) => [r.id, r.name]);
@@ -3817,7 +3823,9 @@ function editor(root, boot) {
         el("p", { class: "muted" }, "Who may start it by hand: the workflow's Access tab."),
         text("Or when this event happens", wf.trigger, "event", { placeholder: "e.g. order.received", offers: recordEvents,
           help: "an event of the record it is about, offered here, or one sent from outside. Nobody fills in the start form then: it takes the record's fields of the same name" }),
-        text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
+        text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" }),
+        checkPick("Check a start with", "start_check", "an action of the organization that may refuse a start and say why"),
+        checkPick("Say above the start form", "start_note_check", "an action whose words are shown before starting; it refuses nothing")),
       el("fieldset", {}, el("legend", {}, "Deadline"),
         text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),
         select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" })),

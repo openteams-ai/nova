@@ -6,6 +6,7 @@ import pytest
 from conftest import M
 from gates_yard import a_task, a_yard, job_flow
 from test_gates_asked import ESTIMATE, FILES, a_job, the_item, the_job, the_yard, to_checking, do, stored, use
+from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 from nova import actions
 from nova.hub import Invalid
@@ -273,3 +274,24 @@ def test_a_note_is_said_above_the_form_and_refuses_nothing(hub):
 def test_a_workflow_names_only_an_action_that_may_check_it(hub, trigger, over, why):
     approve_action(hub, may_start(id="other", **over))
     assert why in str(refused(hub.propose_workflow, M(hub, "una"), json.dumps({**LOOK, "trigger": trigger})).problems)
+
+
+# ------------------------------------------------------------------------------------------------ on the pages
+
+def test_the_skills_page_picks_the_check_and_the_approver_sees_it(hub, server):  # noqa: F811
+    approve_action(hub, sane(id="other", title="Another look"))
+    approve_action(hub, sane(id="wordy", title="Says things", writes={"comment": True}, params=[{"name": "by", "type": "member"}]))
+    tok = token(hub, "una")
+    code, body = call(server, "GET", "/define/skills/job-estimate", tok)
+    assert code == 200 and "checked by the action “A sane estimate”" in body and "Another look" in body and "Says things" not in body
+    code, _ = call(server, "POST", "/define/skills/job-estimate/check", tok, form={"check": "other"})
+    assert code in (200, 303)
+    code, body = call(server, "GET", "/define/skills/job-estimate", token(hub, "finn"))
+    assert "Its answers are checked by the action “Another look”." in body
+
+
+def test_the_workflow_pages_say_which_action_checks_the_start(hub, server):  # noqa: F811
+    hub.propose_workflow(M(hub, "una"), json.dumps({**LOOK, "title": "Look over"}))
+    code, body = call(server, "GET", "/workflows/yard-look", token(hub, "finn"))
+    assert code == 200 and "Its start is checked by the action “Ready to look at”." in body
+    assert [sorted(x["types"]) for x in hub.start_checks() if x["id"] == "may-start"] == [["BigJob", "Job"]]

@@ -8,8 +8,11 @@ from __future__ import annotations
 import json
 from html import escape as e
 
-from .. import expr, gates, person_paths, schema, visibility
+from .. import expr, gates, person_paths, remarks, schema, text_files, visibility
+from .. import workflows as wfmod
 from ..bpmn import slug
+from ..hub import NotFound
+from ..pack import parse_skill
 from ..workflows import DefinitionError
 
 ASKS_OF = {"filled": "is filled in", "empty": "is empty", "equals": "is", "not": "is not", "above": "is above", "below": "is below",
@@ -37,6 +40,16 @@ def deep(listed):
         yield x
         for k in gates.GROUPS:
             yield from deep(x.get(k))
+
+
+def with_check(source: str, action: str) -> str:
+    """A skill's text with ``action`` as its check, or with none, written as it was (Markdown or JSON)."""
+    data = remarks.raw(source)
+    data.pop("check", None)
+    if action:
+        data["check"] = action
+    written = text_files.write(data) if text_files.is_markdown(source) else None
+    return written or json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
 class _Names:
@@ -170,12 +183,51 @@ class GatePages:
 
     def action_gates_html(self, aid: str) -> str:
         """On an action's page: the gates that ask it."""
-        asking = self.hub.gates_asking(aid)
-        if not asking:
+        out = ""
+        for heading, rows in (("Gates that ask it", [(g.title, f"/define/gates/{g.id}") for g in self.hub.gates_asking(aid)]),
+                              ("What has it check", list(dict.fromkeys((w, page) for w, page, _, _ in self.hub.checks_asking(aid))))):
+            if rows:
+                items = "".join(f'<li><a href="{e(page)}">{e(words)}</a></li>' for words, page in rows)
+                out += (f'<div class="section"><h2>{heading}</h2><ul>{items}</ul><p class="muted">While one does, a new version may '
+                        f'only answer, and the action is not retired.</p></div>')
+        return out
+
+    def checked_note(self, kind: str, source: str) -> str:
+        """For whoever approves a skill or a workflow: which actions check it, by their titles."""
+        if kind not in ("skill", "workflow"):
             return ""
-        rows = "".join(f'<li><a href="/define/gates/{e(g.id)}">{e(g.title)}</a></li>' for g in asking)
-        return (f'<div class="section"><h2>Gates that ask it</h2><ul>{rows}</ul><p class="muted">While one does, a new version may '
-                f'only answer, and the action is not retired.</p></div>')
+        try:
+            d = (parse_skill if kind == "skill" else wfmod.parse)(source)
+        except Exception:  # noqa: BLE001 - one that cannot be read says its problems elsewhere
+            return ""
+        return "".join(f'<p class="flash warning">{e(x[0].upper() + x[1:])}.</p>' for x in self.hub.checked_by_words(kind, d))
+
+    def skill_check_section(self, me: dict, sid: str, source: str) -> str:
+        """On a skill's page: which action checks its answers, and the form that proposes another."""
+        try:
+            now = parse_skill(source).check
+        except wfmod.DefinitionError:
+            return ""
+        offered = self.hub.may_check(gates.ANSWER)
+        if not offered and not now:
+            return ""
+        said = f"the action “{self.hub.action_title(now)}”" if now else "no action"
+        options = "".join(f'<option value="{e(a)}"{" selected" if a == now else ""}>{e(t)}</option>' for a, t in offered)
+        return (f'<div class="section"><h2>What checks its answers</h2><p>An agent\'s answer is checked by {e(said)}.</p>'
+                f'<form method="post" action="/define/skills/{e(sid)}/check" class="inline"><label>Check answers with '
+                f'<select name="check"><option value="">no action</option>{options}</select></label>'
+                f'<button class="secondary">Propose</button></form></div>')
+
+    def post_skill_check(self, req, did):
+        """Proposes the skill in force with another action as its check, or none."""
+        row = next((v for v in self.hub.definition_versions("skill", did) if v["status"] == "active"), None)
+        if row is None:
+            raise NotFound(f"there is no skill {did!r} in force")
+        chosen = str(self.form(req).get("check") or "").strip()
+        source = with_check(schema.own_text(row["source"]), chosen)
+        self.hub.propose("skill", req["me"], source,
+                         f"Answers are checked by {self.hub.action_title(chosen)}" if chosen else "Answers are checked by no action")
+        raise self._redirect(f"/define/skills/{did}")
 
     # the keys of an own gate the form has a control for; any other it was given is kept as it is
     OWN = ("title", "id", "summary", "types", "about", "must", "action", "message")

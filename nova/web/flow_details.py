@@ -474,6 +474,9 @@ class FlowDetails:
                                                       + (f", while {self._cond(ctx, wf.one_open_while, None)[5:]}" if wf.one_open_while else "")})
         if wf.ends_when_not:
             starts.append({"k": "Withdrawn", "t": "A run no one has begun is withdrawn if its record stops meeting the start condition"})
+        for k, named in (("Checked at the start by", wf.start_check), ("Note above the start's form by", wf.start_note_check)):
+            if named:
+                starts.append({"k": k, "t": f"the action \u201c{hub.action_title(named)}\u201d"})
         sections = [{"h": "How it starts", "items": starts}]
         if wf.deadline:
             who = wf.deadline_escalate_to or hub.organization.get("escalation_role")

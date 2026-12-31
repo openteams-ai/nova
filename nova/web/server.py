@@ -4859,6 +4859,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output]}
                        for s in self.hub.skills_now().values()},
             "actions": self._action_catalog(),
+            "checks": self.hub.start_checks(),
             "record_fields": self._record_fields(me),
             "people": person_paths.offered(self.hub),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
@@ -5264,7 +5265,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 if pwf.shape else self._flow(pwf, legend=False))
         except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
             pflow = ""
-        return f'{words}<h3>What changes for agents</h3>{impact}{pflow}'
+        return f'{words}{self.checked_note("workflow", v["source"])}<h3>What changes for agents</h3>{impact}{pflow}'
 
     @staticmethod
     def _stale_note(newer: int) -> str:
