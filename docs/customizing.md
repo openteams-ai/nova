@@ -1333,6 +1333,8 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - It goes when a person who may edit the record presses **I have read it**, finishes work that shows them what was written, or puts the
   record into force or signs a move of it themselves. No agent, automation or chat takes it off.
 - While it is there, only a person's own move puts the record into force, and they are told first.
+- An automation that copies what nobody has read (your own action, or `record.update`, `record.create` and `record.comment` quoting
+  `{{record...}}`) writes only into a draft, and what it writes into is marked too.
 
 **Reading as the workflow, after an agent's step.** Set going by an agent, an action is given only what the agent may read. A step may say
 `"as": "workflow"`: the action is then given, and changes, what both its definition and the step name, as when the clock set it going.
