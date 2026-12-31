@@ -435,10 +435,19 @@ first failing shard stops the others. A full run (no files named, with or withou
 the end too; `NOVA_TEST_FAST=1` (locally) or `gh workflow run tests.yml --ref <branch> -f fast=true` (CI) makes a full
 run stop at the first failure. `-f coverage=true` always runs everything.
 
+`.venv/bin/python -m pytest --near` is the spot check to use while you build: its size follows from your change. It runs the
+tests of the test files you added or changed (of a long one, the changed tests and those that use a changed fixture or helper),
+and for each function, constant, class or file you changed the tests that use it when 8 or fewer do, else the 4 nearest: those
+that name it, then those that run the least else, from different files. A name a definition no longer has gets one test of each
+test file that still says it. It never runs every test, and says in one line what it chose. It reads the same record as
+`--changed` below, and the newest one the nightly run made is fetched by `scripts/fetch-test-record.sh`. It can miss a test, so it
+never decides a merge.
+
 `.venv/bin/python -m pytest --changed` runs the tests that use what your branch changed since it left main, and no others: by
 function, as the last recorded full run saw them (`pytest --integration --record`, kept in `~/.cache/nova/test-uses` for every
 worktree; `tests/uses.py`). It says which changed file chose how many. `--since <commit>` compares with another commit. It is
-for trying a change while you build. It can miss a test, so it never decides a merge: `--critical --integration` does.
+wider than `--near`: most tests run most of the hub, so a change to it brings in nearly all of them. It can miss a test too, so it
+never decides a merge: `--critical --integration` does.
 
 Before committing, `pre-commit run` (or `pre-commit install` once, so every commit runs it): the checks in
 `.pre-commit-config.yaml` (file hygiene, JSON/YAML/TOML that parses, no private keys, ruff for syntax errors). CI runs

@@ -1,4 +1,4 @@
-"""``pytest --record`` and ``pytest --changed`` (tests/uses.py), tried in a small repository of their own."""
+"""``pytest --record``, ``pytest --changed`` and ``pytest --near`` (tests/uses.py), tried in small repositories of their own."""
 import os
 import subprocess
 import sys
@@ -97,15 +97,15 @@ def shared():
 
 
 class Repo:
-    def __init__(self, at: Path):
+    def __init__(self, at: Path, files: dict | None = None):
         self.at = at
         (at / "tests").mkdir(parents=True)
         (at / "scripts" / "many").mkdir(parents=True)
         (at / "tests" / "uses.py").write_text((HERE / "uses.py").read_text())
         (at / "tests" / "conftest.py").write_text(CONFTEST)
         (at / ".gitignore").write_text("__pycache__/\n")
-        for name, text in {**TESTS, "scripts/lib.py": LIB, "scripts/table.json": '{"a": 1}', "scripts/many/a.json": "1",
-                           "notes.css": "a", "loose.toml": "a", "words.md": "a"}.items():
+        for name, text in (files or {**TESTS, "scripts/lib.py": LIB, "scripts/table.json": '{"a": 1}', "scripts/many/a.json": "1",
+                                     "notes.css": "a", "loose.toml": "a", "words.md": "a"}).items():
             (at / name).write_text(text)
         self.git("init", "-q", "-b", "main")
         self.commit()
@@ -278,3 +278,89 @@ def test_a_copy_without_history_is_compared_with_the_recorded_files(repo):
         import shutil
         shutil.rmtree(repo.at / ".git")
         (repo.at / "kept.git").rename(repo.at / ".git")
+
+
+# ------------------------------------------------------------------------------------------------------------------ --near
+def _tests(n: int, file: str, does: str) -> str:
+    return "".join(f"def test_{file}_{i}(): assert {does}\n" for i in range(n))
+
+
+USE = """
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "scripts"))
+import lib
+"""
+WIDE = {
+    "scripts/lib.py": "def common(): return 1\ndef rare(): return 2\ndef shape(): return 3\n",
+    "scripts/shape.json": '{"fields": [{"name": "colour"}, {"name": "weight"}]}',
+    "notes.toml": "a",
+    "tests/aid.py": "def painted(): return 'colour'\n",
+    "tests/test_one.py": USE + _tests(4, "one", "lib.common()") + "def test_rare(): assert lib.rare()\n",
+    "tests/test_two.py": USE + "from aid import painted\n" + _tests(4, "two", "lib.common() and painted()"),
+    "tests/test_three.py": USE + "from aid import painted\n" + _tests(4, "three", "lib.common()")
+                           + "def test_painted(): assert painted() and lib.shape()\n"
+                           + "def test_later(): assert getattr(lib, 'fresh', 1)\n",
+    "tests/test_long.py": USE + "def number(): return 1\n" + _tests(15, "long", "lib.shape()") + "def test_helped(): assert number()\n",
+}
+
+
+@pytest.fixture(scope="module")
+def recorded_wide(tmp_path_factory):
+    repo = Repo(tmp_path_factory.mktemp("near") / "repo", WIDE)
+    r = repo.pytest("--record")
+    assert r.returncode == 0, r.stdout + r.stderr
+    return repo
+
+
+@pytest.fixture
+def wide(recorded_wide):
+    yield recorded_wide
+    recorded_wide.git("checkout", "-qf", "main")
+    recorded_wide.git("reset", "-q", "--hard", "start")
+    recorded_wide.git("clean", "-qfd")
+
+
+def test_near_runs_all_that_use_a_function_few_use(wide):
+    wide.change("scripts/lib.py", "return 2", "return 4")
+    assert wide.picks("--near") == {"test_rare"}
+    assert "--near: 1 tests: 0 of changed test files, 1 for 1 changed function (against" in wide.said
+
+
+def test_near_runs_the_nearest_of_a_function_many_use_from_different_files(wide):
+    wide.change("scripts/lib.py", "def common(): return 1", "def common(): return 5")
+    got = wide.picks("--near")
+    assert len(got) == 4 and {name.split("_")[1] for name in got} == {"one", "two", "three"}
+    assert "1 of them used by more than 8 tests" in wide.said
+    assert len(wide.picks("--changed")) == 12
+
+
+def test_near_looks_for_a_new_function_by_its_name(wide):
+    wide.change("scripts/lib.py", "def rare(): return 2", "def rare(): return 2\ndef fresh(): return 0")
+    assert wide.picks("--near") == {"test_later"}
+
+
+def test_near_never_runs_every_test_for_a_file_nobody_reads(wide):
+    wide.change("notes.toml", "a", "b")
+    assert wide.picks("--near") == set()
+
+
+def test_near_runs_one_test_of_each_file_that_still_says_a_name_a_definition_no_longer_has(wide):
+    wide.change("scripts/shape.json", '{"name": "colour"}, ', "")
+    got = wide.picks("--near")
+    assert {name.split("_")[1] for name in got} == {"two", "painted"} and len(got) == 2
+    assert "1 name gone from a definition" in wide.said
+
+
+@pytest.mark.parametrize("old, new, picks", [
+    pytest.param("def test_long_3(): assert lib.shape()", "def test_long_3(): assert lib.shape() == 3", {"test_long_3"}, id="one test"),
+    pytest.param("def number(): return 1", "def number(): return 2", {"test_helped"}, id="a helper"),
+    pytest.param("def test_helped(): assert number()", "def test_helped(): assert number()\ndef test_added(): pass", {"test_added"}, id="a new test"),
+])
+def test_near_runs_of_a_long_test_file_only_what_the_change_is_about(wide, old, new, picks):
+    wide.change("tests/test_long.py", old, new)
+    assert wide.picks("--near") == picks
+
+
+def test_near_runs_a_short_test_file_whole_and_goes_alone(wide):
+    wide.change("tests/test_one.py", "def test_rare(): assert lib.rare()", "def test_rare(): assert lib.rare() == 2")
+    assert wide.picks("--near") == {"test_one_0", "test_one_1", "test_one_2", "test_one_3", "test_rare"}
+    assert "give one of them" in wide.pytest("--near", "--changed").stderr

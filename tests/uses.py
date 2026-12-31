@@ -18,7 +18,14 @@ history, with those the record was made from), by what they say and not how they
 
 A changed file no test read is said by name to some tests: those run. One that nobody reads or names runs every test, unless it is
 only words or pictures (``QUIET``). It can miss something (what a process of its own did, what a cache outside a test kept), so it
-is for trying a change, and never decides a merge: ``--critical`` does."""
+is for trying a change, and never decides a merge: ``--critical`` does.
+
+**Spot checks** (``pytest --near``). Most tests run most of the hub, so ``--changed`` takes nearly all of them for a change to it.
+``--near`` chooses by the size of the change instead: the tests of the test files it adds or changes (of a long file, the changed
+tests and those that use a changed fixture or helper), and for each changed function, constant, class or file the tests that use it
+when few do (``FEW``), else the nearest ``NEAR``: those that name it, then those that ran the fewest other functions, from
+different files, quick ones first. What no test of the record used is looked for by its name in the tests' text. It never takes
+every test, and leaves out a test the record does not know unless its file is in the change."""
 
 from __future__ import annotations
 
@@ -31,10 +38,13 @@ import hashlib
 import itertools
 import json
 import os
+import pickle
+import re
 import subprocess
 import symtable
 import sys
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -107,6 +117,7 @@ class Recorder:
         self.loaded, self.caches = 0, []
         self.loading = ""                   # the test file being loaded
         self.imports = threading.local()    # the files each thread is importing
+        self.times: dict[str, float] = {}   # test -> the seconds it took
 
     def start(self) -> None:
         mon = sys.monitoring
@@ -176,7 +187,16 @@ class Recorder:
                 self.tests.setdefault(item.nodeid, set()).add("@" + fixture_key(defs[-1]))
         self.tests.setdefault(item.nodeid, set()).add("@loading " + item.nodeid.split("::", 1)[0])
         self.forget()
-        return self._into(self.tests, item.nodeid)
+        return self._timed(item.nodeid)
+
+    @contextlib.contextmanager
+    def _timed(self, test: str):
+        start = time.monotonic()
+        try:
+            with self._into(self.tests, test):
+                yield
+        finally:
+            self.times[test] = round(time.monotonic() - start, 3)
 
     @contextlib.contextmanager
     def file(self, path: str):
@@ -223,7 +243,7 @@ class Recorder:
             for u in self.tests[t]:
                 used[u] = used.get(u, 0) | 1 << i
         out = {"part": self.part, "tests": names, "used": {u: f"{bits:x}" for u, bits in used.items()},
-               "made": {k: sorted(v) for k, v in self.made.items()}, "code": all_units()}
+               "made": {k: sorted(v) for k, v in self.made.items()}, "code": all_units(), "times": self.times}
         d = where() / f"{_run_name()}-{self.part.partition('/')[2]}"   # (the same code in other parts is another run)
         d.mkdir(parents=True, exist_ok=True)
         path = d / f"{self.part.replace('/', '-of-')}.json.gz"
@@ -298,9 +318,45 @@ def _binds(node) -> list[str]:
     return out
 
 
+@functools.cache
+def _version() -> bytes:
+    return hashlib.sha256(Path(__file__).read_bytes() + sys.version.encode()).digest()
+
+
+def _kept(key: bytes, make, holds=lambda got: True):
+    """What ``make`` works out from what ``key`` says, kept beside the records: reading every file of the repository takes long.
+    ``holds``: whether what was kept is still so."""
+    held = where().parent / f"{where().name}-kept"
+    path = held / hashlib.sha256(_version() + key).hexdigest()[:32]
+    with contextlib.suppress(OSError, EOFError, ValueError, pickle.UnpicklingError):
+        got = pickle.loads(path.read_bytes())
+        if holds(got):
+            path.touch()
+            return got
+    got = make()
+    held.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}")
+    tmp.write_bytes(pickle.dumps(got, pickle.HIGHEST_PROTOCOL))
+    tmp.replace(path)
+    return got
+
+
+def _forget_old() -> None:
+    """What was not asked for in a week is kept no longer."""
+    old = time.time() - 7 * 86400
+    with contextlib.suppress(OSError):
+        for path in (where().parent / f"{where().name}-kept").iterdir():
+            if path.stat().st_mtime < old:
+                path.unlink(missing_ok=True)
+
+
 def units(source: str) -> dict[str, str]:
     """What a Python file is made of: ``{"f" or "C.f": the function's hash, "=NAME" or "C=NAME": what gives the name its value,
     "C:": the class's decorators and options, then the names of its bases, "!n": a statement that names nothing}``."""
+    return _kept(b"units\0" + source.encode(), lambda: _units(source))
+
+
+def _units(source: str) -> dict[str, str]:
     out: dict[str, str] = {}
 
     def put(k, h):
@@ -337,14 +393,15 @@ def _tracked() -> list[str]:
 @functools.cache
 def all_units() -> dict:
     """Of every file of the repository: a Python file's units, any other's hash."""
-    out = {}
-    for f in _tracked():
-        data = (ROOT / f).read_bytes()
-        try:
-            out[f] = units(data.decode()) if f.endswith(".py") and f.split("/", 1)[0] in CODE else hashlib.sha256(data).hexdigest()[:12]
-        except (SyntaxError, UnicodeDecodeError):
-            out[f] = hashlib.sha256(data).hexdigest()[:12]
-    return out
+    return {f: _file_units(f) for f in _tracked()}
+
+
+def _file_units(f: str):
+    data = (ROOT / f).read_bytes()
+    try:
+        return units(data.decode()) if f.endswith(".py") and f.split("/", 1)[0] in CODE else hashlib.sha256(data).hexdigest()[:12]
+    except (SyntaxError, UnicodeDecodeError):
+        return hashlib.sha256(data).hexdigest()[:12]
 
 
 def _outer_names(table) -> dict:
@@ -362,19 +419,19 @@ def _outer_names(table) -> dict:
     return out
 
 
-def _modules(body: list, path: str) -> dict[str, str]:
+def _modules(body: list, path: str, file_of) -> dict[str, str]:
     """The names a file imports modules under, each with the module's file; "" for what comes from outside the repository."""
     out, others = {}, set()
     for node in body:
         if isinstance(node, ast.Import):
             for a in node.names:
                 if a.asname or "." not in a.name:
-                    out[a.asname or a.name] = _file_of(a.name)
+                    out[a.asname or a.name] = file_of(a.name)
         elif isinstance(node, ast.ImportFrom):
             at = path.split("/")[:-node.level] if node.level else []
             for a in node.names:
                 name = ".".join([*at, *filter(None, [node.module]), a.name])
-                if (f := _file_of(name)) or not _file_of(name.rpartition(".")[0]):
+                if (f := file_of(name)) or not file_of(name.rpartition(".")[0]):
                     out[a.asname or a.name] = f
         else:
             others |= {*_binds(node)}
@@ -390,9 +447,27 @@ def _file_of(name: str) -> str:
 
 
 class Says:
-    """Who says which name, over the repository's Python as it is now: a function as ``path::f``, a constant as ``path::=NAME``."""
+    """Who says which name, over the repository's Python as it is now: a function as ``path::f``, a constant as ``path::=NAME``.
+    What one file says is kept beside the records, by the file's content, as reading them all takes long."""
+
+    HELD = ("names", "attrs", "through", "texts", "guards", "imports", "bases", "sets", "methods")
 
     def __init__(self):
+        self._blank()
+
+        def holds(got):   # (a module came or went: the same text says something else)
+            return all(_file_of(name) == file for name, file in got[0].items())
+        for f in _tracked():
+            if f.endswith(".py") and f.split("/", 1)[0] in CODE:
+                data = (ROOT / f).read_bytes()
+                got = _kept(b"says\0" + f.encode() + b"\0" + data, lambda: self._of(f, data), holds)
+                for held, theirs in zip(self.HELD, got[1]):
+                    mine = getattr(self, held)
+                    for k, v in theirs.items():
+                        mine.setdefault(k, set()).update(v)
+                self.asks |= got[2]
+
+    def _blank(self) -> None:
         self.names: dict[tuple, set] = {}     # (path, name) -> said there as a plain name
         self.attrs: dict[str, set] = {}       # name -> said as an attribute (self.NAME, x.NAME)
         self.through: dict[tuple, set] = {}   # (path, name) -> said as an attribute of that module (schema.NAME); "": of one from elsewhere
@@ -403,13 +478,21 @@ class Says:
         self.bases: dict[str, set] = {}       # class -> the names of its bases
         self.sets: dict[str, set] = {}        # class -> the names it gives a value to
         self.methods: dict[str, set] = {}     # function's name -> (its class, ``path::Class.function``) of each there is
-        for f in _tracked():
-            if f.endswith(".py") and f.split("/", 1)[0] in CODE:
-                with contextlib.suppress(SyntaxError, UnicodeDecodeError):
-                    text = (ROOT / f).read_text()
-                    self._outer, tree = _outer_names(symtable.symtable(text, f, "exec")), ast.parse(text)
-                    self._modules = _modules(tree.body, f)
-                    self._read(tree.body, f, "")
+
+    def _of(self, f: str, data: bytes) -> tuple:
+        """What one file says: (the modules looked for with the file of each, what goes into each of ``HELD``, ``asks``)."""
+        one, looked = Says.__new__(Says), {}
+        one._blank()
+
+        def file_of(name):
+            looked[name] = _file_of(name)
+            return looked[name]
+        with contextlib.suppress(SyntaxError, UnicodeDecodeError):
+            text = data.decode()
+            one._outer, tree = _outer_names(symtable.symtable(text, f, "exec")), ast.parse(text)
+            one._modules = _modules(tree.body, f, file_of)
+            one._read(tree.body, f, "")
+        return looked, [getattr(one, held) for held in self.HELD], one.asks
 
     def _note(self, tree, path: str, unit: str) -> None:
         inner = self._outer.get((getattr(tree, "name", ""), getattr(tree, "lineno", 0)))   # (for a function: not its own variables,
@@ -537,21 +620,22 @@ def critical(ref: str | None) -> tuple[set[str], str]:
 
 def changes(base: str | None, recorded: dict) -> dict:
     """``{file: (what it was, what it is)}``, each a Python file's units, a hash, or None where there is no such file."""
-    now = all_units()
     if base is None:
+        now = all_units()
         return {f: (recorded.get(f), now.get(f)) for f in sorted(set(recorded) | set(now)) if recorded.get(f) != now.get(f)}
     names = set((_git("diff", "--name-only", "--no-renames", base) or "").splitlines())
     names |= set((_git("ls-files", "-o", "--exclude-standard") or "").splitlines())
-    out = {}
+    out, there = {}, set(_tracked())
     for f in sorted(names):
+        now = _file_units(f) if f in there else None
         was = _git("show", f"{base}:{f}")
         if was is not None:
             try:
-                was = units(was) if isinstance(now.get(f), dict) or (f.endswith(".py") and f.split("/", 1)[0] in CODE) else "other"
+                was = units(was) if isinstance(now, dict) or (f.endswith(".py") and f.split("/", 1)[0] in CODE) else "other"
             except SyntaxError:
                 was = "other"
-        if was != now.get(f):
-            out[f] = (was, now.get(f))
+        if was != now:
+            out[f] = (was, now)
     return out
 
 
@@ -563,6 +647,7 @@ class Record:
         self.used: dict[str, int] = {}
         self.made: dict[str, set] = {}
         self.code: dict = {}
+        self.times: dict[str, float] = {}
         self.parts, self.of = set(), 0
         for path in sorted(directory.glob("*.json.gz")):
             with gzip.open(path, "rt") as f:
@@ -572,12 +657,14 @@ class Record:
             self.of, self.code = max(self.of, int(n or 1)), self.code or got["code"]
             at = len(self.tests)
             self.tests += got["tests"]
+            self.times.update(got.get("times", {}))
             for u, bits in got["used"].items():
                 self.used[u] = self.used.get(u, 0) | int(bits, 16) << at
             for k, v in got["made"].items():
                 self.made.setdefault(k, set()).update(v)
         self.files: dict[str, list] = {}    # file -> what was used of it
         self.at = {t: i for i, t in enumerate(self.tests)}
+        self.asked_of: dict[str, int] = {}
         self.from_: dict[str, set] = {}     # what making something used -> the things made
         for k, v in self.made.items():
             for u in v:
@@ -590,7 +677,10 @@ class Record:
 
     def users(self, used: str, seen=None) -> int:
         """The tests that used this, themselves or through what was made for them."""
-        seen = set() if seen is None else seen
+        if seen is None:
+            if used not in self.asked_of:
+                self.asked_of[used] = self.users(used, set())
+            return self.asked_of[used]
         bits = self.used.get(used, 0)
         if used.startswith("@import ") and used not in seen:   # whoever runs a function of the helper uses what its import did
             seen.add(used)
@@ -654,10 +744,14 @@ class Choice:
         return sum(1 << i for i, t in enumerate(self.record.tests) if t.startswith(f + "::"))
 
     def _code(self, f: str, was: dict, now: dict) -> int:
-        record, says, bits = self.record, self.says, 0
-        todo, seen = [], set()             # (file, name): what a name stands for is another
-        for u in {u for u in {*was, *now} if was.get(u) != now.get(u)}:
+        return functools.reduce(int.__or__, (bits for _, bits in self._each(f, was, now)), 0)
+
+    def _each(self, f: str, was: dict, now: dict):
+        """``(unit, the tests for it)`` of each unit of a Python file that changed."""
+        record, says = self.record, self.says
+        for u in sorted(u for u in {*was, *now} if was.get(u) != now.get(u)):
             of, _, last = u.rpartition(".")
+            bits, todo = 0, []                 # (file, name): what a name stands for is another
             if f"{f}::{u}" in GROWS and u in was and u in now:
                 bits |= functools.reduce(int.__or__, (record.users(k) for k in says.who(f, last[1:]) if k.startswith("tests/")), 0)
             elif last.startswith("=") and not of and u not in was:   # a new name of a module: before it, nobody could ask the module for it
@@ -682,6 +776,11 @@ class Choice:
             else:                          # a new function: run in place of an inherited one, or found by its name
                 for k in {*says.asked(last), *(says.alike(of.rpartition(".")[2], last) if of else says.names.get((f, last), ()))}:
                     bits |= record.users(k)
+            yield u, bits | self._through(todo)
+
+    def _through(self, todo: list) -> int:
+        """The tests that use whatever says these names, and what says those."""
+        record, says, bits, seen = self.record, self.says, 0, set()
         while todo:
             at = todo.pop()
             if at in seen:
@@ -753,12 +852,328 @@ class Choice:
     base: str | None = None
 
 
-def choice(ref: str | None) -> Choice:
+# ------------------------------------------------------------------------------------------------------------ spot checks
+def _ones(bits: int):
+    """The places of the ones in a number."""
+    text = bin(bits)[:1:-1]
+    i = text.find("1")
+    while i >= 0:
+        yield i
+        i = text.find("1", i + 1)
+
+
+def _is_test_file(f: str) -> bool:
+    return f.endswith(".py") and f.startswith("tests/") and f.rpartition("/")[2].startswith("test_")
+
+
+def _is_test(unit: str) -> bool:
+    return "=" not in unit and not unit.endswith(":") and unit.rpartition(".")[2].startswith("test_")
+
+
+class Near(Choice):
+    """``--near``: a choice whose size follows from the change. Each bound is of one changed thing, never of the whole choice."""
+
+    FEW = 8     # a changed thing used by no more tests than this has all of them run
+    NEAR = 4    # else this many of the nearest (twice as many, when so many name it)
+    LONG = 15   # a test file with more tests than this runs only those the change is about
+    GONE = 40   # for a name a definition no longer has: one test of each file that still says it, and no more files than this
+
+    def __init__(self, record: Record, changed: dict, seconds: dict | None = None, base: str | None = None):
+        self.base = base
+        self.record, self.changed, self.everything = record, changed, ""
+        self.bits, self.files, self.named = 0, set(), set()   # the recorded tests taken; whole files; (file, test) the change wrote
+        self.things, self.wide = {}, 0                        # kind -> how many changed things; how many of them more than FEW use
+        self.broad: list = []                                 # those of them: (their tests, the words they are named by, the file)
+        self.says = Says() if any(isinstance(b, dict) for _, b in changed.values()) else None
+        self.seconds = seconds or {}                          # test file -> its seconds, where the record has no times of its tests
+        self.in_file: dict[str, list] = {}                    # test file -> the places of its tests in the record
+        for i, t in enumerate(record.tests):
+            self.in_file.setdefault(t.partition("::")[0], []).append(i)
+        self._ran: list | None = None
+        self._said_in: dict[str, dict] = {}                   # test file -> {a word: the tests whose text has it}
+        for f, (was, now) in changed.items():
+            if _is_test_file(f):
+                self._test_file(f, was, now)
+                continue
+            name = f.rpartition("/")[2]
+            read = record.users(f)                            # the tests that read the file itself
+            if was is None or now is None:
+                read |= record.users(f.rpartition("/")[0] + "/")
+            if isinstance(was, dict) and now is None:
+                self._thing("file", record.of_file(f) | read, {name.removesuffix(".py")}, f)
+            elif isinstance(now, dict):
+                was = was if isinstance(was, dict) else {}
+                imported = self._imports_of(f)                # a new import: what uses it changed itself
+                for u, bits in self._each(f, was, now):
+                    if not (u not in was and u.rpartition(".")[2].removeprefix("=") in imported):
+                        self._unit(f, u, bits, u in was)
+                if read:
+                    self._thing("file", read, {name}, f)
+            else:
+                self._thing("file", read, {name, name.rsplit(".", 1)[0]}, f, ask=not read)
+        for bits, words, f in self.broad:                     # the narrow ones are in by now, and serve these too
+            self.bits |= self._nearest(bits, words, f)
+        for f, (was, _) in changed.items():
+            if was is not None and f.endswith(".json") and f.split("/", 1)[0] in CODE:
+                for name in self._gone(f):
+                    self._still_said(name)
+
+    def _gone(self, f: str) -> list:
+        """The fields and other things a definition named and names no longer."""
+        if not self.base or (old := _git("show", f"{self.base}:{f}")) is None:
+            return []
+        now = (ROOT / f).read_text(encoding="utf-8") if (ROOT / f).is_file() else ""
+        names = re.findall(r'"name":\s*"([A-Za-z_]\w{2,})"', old)
+        return sorted(n for n in {*names} if f'"{n}"' not in now)
+
+    def _still_said(self, word: str) -> None:
+        """What still says a name that is gone breaks, though no file of the change may say so: one test of each file that says
+        it, in its own text or through a helper."""
+        record, named = self.record, self._naming({word})
+        bits = functools.reduce(lambda got, i: got | 1 << i, named, 0)
+        has = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)")
+        for path in sorted((ROOT / "tests").glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            if not has.search(text):
+                continue
+            lines = text.splitlines()
+            with contextlib.suppress(SyntaxError):
+                for node in ast.parse(text).body:
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("test_"):
+                        if has.search("\n".join(lines[node.lineno - 1:node.end_lineno])):
+                            bits |= record.users(f"tests/{path.name}::{node.name}")
+        if not bits:
+            return
+        ran = self._counts()
+        best: dict[str, tuple] = {}
+        for i in _ones(bits):
+            file = record.tests[i].partition("::")[0]
+            key = (not self.bits >> i & 1, i not in named, ran[i], self._seconds(i), record.tests[i], i)
+            if file not in best or key < best[file]:
+                best[file] = key
+        self.things["name gone"] = self.things.get("name gone", 0) + 1
+        for key in sorted(best.values(), key=lambda k: (k[1], k[2:]))[:self.GONE]:
+            self.bits |= 1 << key[-1]
+
+    @staticmethod
+    def _imports_of(f: str) -> set:
+        with contextlib.suppress(SyntaxError, UnicodeDecodeError):
+            return {n for x in ast.parse((ROOT / f).read_text()).body if isinstance(x, (ast.Import, ast.ImportFrom)) for n in _binds(x)}
+        return set()
+
+    def _unit(self, f: str, u: str, bits: int, was_there: bool) -> None:
+        cls, _, last = u.rpartition(".")
+        kind = "constant" if "=" in last else "class" if last.endswith(":") else "function"
+        word = last.partition("=")[2] if "=" in last else last.rstrip(":")
+        if word.startswith("__"):
+            word = cls.rpartition(".")[2]
+        words = {word} if word.isidentifier() and len(word) > 2 else set()
+        if not bits and words and not self._naming(words) and was_there:   # there before, unknown to the record: its callers
+            bits = self._through([(f, word)])
+        self._thing(kind, bits, words, f, ask=not bits)
+
+    def _thing(self, kind: str, bits: int, words: set, f: str, ask: bool = False) -> None:
+        """Take the tests of one changed thing that ``bits`` use; ``ask``: nobody is known to, so those whose text names it."""
+        if ask:
+            bits = functools.reduce(lambda got, i: got | 1 << i, self._naming(words), 0)
+        if not bits:
+            return
+        self.things[kind] = self.things.get(kind, 0) + 1
+        if bits.bit_count() <= self.FEW:
+            self.bits |= bits
+            return
+        self.wide += 1
+        self.broad.append((bits, words, f))
+
+    def _nearest(self, bits: int, words: set, f: str) -> int:
+        record, named = self.record, self._naming(words)
+        ran, direct = self._counts(), self._ran_itself.get(f, 0)
+        stem = f.rpartition("/")[2].partition(".")[0].lstrip("_")
+
+        def key(i):
+            file = record.tests[i].partition("::")[0]
+            return (i not in named, not file.startswith(f"tests/test_{stem}"), not direct >> i & 1, ran[i], self._seconds(i), record.tests[i])
+        order = sorted(_ones(bits), key=key)
+
+        have = [i for i in order if self.bits >> i & 1]       # already taken for another changed thing: they run anyway
+        files = {record.tests[i].partition("::")[0] for i in have}
+
+        def spread(todo, n) -> list:
+            """The first ``n`` of ``todo``, one of each file before a second of any."""
+            seen = {file: 1 for file in files}
+            turns = []
+            for at, i in enumerate(todo):
+                file = record.tests[i].partition("::")[0]
+                turns.append((seen.get(file, 0), at, i))
+                seen[file] = seen.get(file, 0) + 1
+            return [i for _, _, i in sorted(turns)[:max(n, 0)]]
+        got = spread([i for i in order if i in named and not self.bits >> i & 1], 2 * self.NEAR - sum(i in named for i in have))
+        got += spread([i for i in order if i not in named and not self.bits >> i & 1], self.NEAR - len(have) - len(got))
+        return functools.reduce(lambda bits, i: bits | 1 << i, got, 0)
+
+    @functools.cached_property
+    def _ran_itself(self) -> dict:
+        """``{file: the tests that ran a function of it themselves, not only through what was made for them}``."""
+        out: dict[str, int] = {}
+        for u, bits in self.record.used.items():
+            file, sep, _ = u.partition("::")
+            if sep:
+                out[file] = out.get(file, 0) | bits
+        return out
+
+    def _counts(self) -> list:
+        """How many functions each test of the record ran itself: the masks are added up as columns of binary digits."""
+        if self._ran is None:
+            digits: list[int] = []
+            for u, carry in self.record.used.items():
+                if "::" not in u:
+                    continue
+                k = 0
+                while carry:
+                    if k == len(digits):
+                        digits.append(0)
+                    digits[k], carry = digits[k] ^ carry, digits[k] & carry
+                    k += 1
+            self._ran = [0] * len(self.record.tests)
+            for k, d in enumerate(digits):
+                for i in _ones(d):
+                    self._ran[i] += 1 << k
+        return self._ran
+
+    def _seconds(self, i: int) -> float:
+        t = self.record.tests[i]
+        if t in self.record.times:
+            return self.record.times[t]
+        file = t.partition("::")[0]
+        return self.seconds.get(file, 0.0) / len(self.in_file[file])
+
+    @functools.cached_property
+    def _words(self) -> dict:
+        """``{a word: the recorded tests whose own text has it}``."""
+        out: dict[str, set] = {}
+        for f, theirs in self.in_file.items():
+            if (ROOT / f).is_file():
+                said = self._words_of((ROOT / f).read_text(encoding="utf-8"))
+                for i in theirs:
+                    for word in said.get(self._function(self.record.tests[i])[1], ()):
+                        out.setdefault(word, set()).add(i)
+        return out
+
+    def _words_of(self, text: str) -> dict:
+        """``{test: the words of its text}`` of a test file."""
+        return _kept(b"words\0" + text.encode(), lambda: {name: set(re.findall(r"\w+", body)) for name, body in self._tests_of(text).items()})
+
+    def _naming(self, words: set) -> set:
+        """The recorded tests whose own text has one of these words."""
+        return set().union(*(self._words.get(word, set()) for word in words))
+
+    @staticmethod
+    def _tests_of(text: str) -> dict:
+        """``{test: its text, decorators and all}`` of a test file."""
+        lines, out = text.splitlines(), {}
+
+        def read(body, of):
+            for node in body:
+                if isinstance(node, ast.ClassDef):
+                    read(node.body, f"{of}{node.name}.")
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+                    first = min([node.lineno, *[d.lineno for d in node.decorator_list]])
+                    out[of + node.name] = "\n".join(lines[first - 1:node.end_lineno])
+        with contextlib.suppress(SyntaxError):
+            read(ast.parse(text).body, "")
+        return out
+
+    def _test_file(self, f: str, was, now) -> None:
+        if now is None:
+            return
+        tests = [u for u in now if _is_test(u)] if isinstance(now, dict) else []
+        changed = [u for u in {*was, *now} if was.get(u) != now.get(u)] if isinstance(was, dict) and tests else []
+        # a new file, a short one, or a change to what belongs to no name (a mark for the whole file): all of it
+        if not changed or len(tests) <= self.LONG or any(u.rpartition(".")[2].startswith(("!", "=pytestmark")) or u.endswith(":") for u in changed):
+            self.files.add(f)
+            return
+        here = functools.reduce(lambda got, i: got | 1 << i, self.in_file.get(f, ()), 0)
+        for u in changed:
+            last = u.rpartition(".")[2]
+            if _is_test(u):
+                if u in now:
+                    self.named.add((f, u))
+                continue
+            name = last.partition("=")[2] if "=" in last else last
+            bits = self._through([(f, name)]) if "=" in last else self.record.users(f"{f}::{u}")
+            self.bits |= bits & here                          # its users in this file
+            if bits & ~here:
+                self._thing("function", bits & ~here, {name}, f)
+
+    # -------------------------------------------------------------------------------------------------- what it takes
+    @staticmethod
+    def _function(nodeid: str) -> tuple[str, str]:
+        file, _, rest = nodeid.partition("::")
+        return file, rest.partition("[")[0].replace("::", ".")
+
+    def takes(self, nodeid: str) -> bool:
+        i = self.record.at.get(nodeid)
+        file, name = self._function(nodeid)
+        return file in self.files or (file, name) in self.named or i is not None and bool(self.bits >> i & 1)
+
+    def of_files(self, files: dict) -> dict:
+        out = {}
+        for f, written in files.items():
+            known = [self.record.tests[i] for i in self.in_file.get(f, ())]
+            new = {name for file, name in self.named if file == f} - {self._function(t)[1] for t in known}
+            if n := written if f in self.files else sum(map(self.takes, known)) + len(new):
+                out[f] = n
+        return out
+
+    def line(self) -> str:
+        """What was chosen and why, the same in every part of a run."""
+        theirs, others = 0, 0
+        known = set()
+        for i, t in enumerate(self.record.tests):
+            file, name = self._function(t)
+            now = self.changed.get(file, (None, None))[1]
+            if file in self.files or (file, name) in self.named:
+                theirs += 1
+                known.add((file, name))
+            elif self.bits >> i & 1 and (ROOT / file).is_file():
+                others += 1
+        for f in self.files:   # tests written since the record was made
+            now = self.changed[f][1]
+            theirs += sum(1 for u in now if _is_test(u) and (f, u) not in known) if isinstance(now, dict) else 0
+        theirs += len({x for x in self.named if x not in known and x[0] not in self.files})
+        said = f"--near: {theirs + others} tests: {theirs} of changed test files"
+        if self.things:
+            kinds = ", ".join(f"{n} {'name' if k == 'name gone' else 'changed ' + k}{('es' if k == 'class' else 's') if n > 1 else ''}"
+                              f"{' gone from a definition' if k == 'name gone' else ''}" for k, n in sorted(self.things.items()))
+            said += f", {others} for {kinds}"
+        if self.wide:
+            said += f"; {self.wide} of them used by more than {self.FEW} tests: the nearest ones each"
+        return said + f" (against {self.base[:9] if self.base else 'the recorded run'})"
+
+    def said(self, ran: int, of: int) -> list[str]:
+        out = [self.line()]
+        if self.record.of > len(self.record.parts):
+            out.append(f"  the record has only {len(self.record.parts)} of its run's {self.record.of} parts: a test of the others is not chosen")
+        return out
+
+
+def choice(ref: str | None, near: bool = False) -> Choice:
     record = Record.newest()
     if record is None:
-        raise ValueError(f"--changed: no full run has recorded which test uses which code (there is nothing in {where()}). "
-                         "Run the whole suite once with --record")
+        raise ValueError(f"--{'near' if near else 'changed'}: no full run has recorded which test uses which code (there is nothing in "
+                         f"{where()}). Fetch the nightly's (scripts/fetch-test-record.sh), if there is one. Run the whole suite once with --record")
     base = base_of(ref)
-    got = Choice(record, changes(base, record.code))
+    changed = changes(base, record.code)
+    got = Near(record, changed, _seconds(), base) if near else Choice(record, changed)
     got.base = base
+    _forget_old()
     return got
+
+
+def _seconds() -> dict:
+    """The seconds of each test file, from what NOVA_TEST_TIMES names; nothing when it isn't there or doesn't read."""
+    try:
+        measured = json.loads(Path(os.environ["NOVA_TEST_TIMES"]).read_text(encoding="utf-8"))
+        return {f: sum(float(of.get(f, 0)) for of in measured.values()) for of in measured.values() for f in of}
+    except (KeyError, OSError, ValueError, TypeError, AttributeError):
+        return {}

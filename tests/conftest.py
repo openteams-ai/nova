@@ -1414,7 +1414,7 @@ def follow_up_run(hub, run):
 
 
 _LEFT_OUT = pytest.StashKey()   # how many integration tests this run left out
-_CHOICE = pytest.StashKey()     # the tests --changed chooses (uses.Choice)
+_CHOICE = pytest.StashKey()     # the tests --changed or --near chooses (uses.Choice)
 _SAID = pytest.StashKey()       # what it says of them
 _CRITICAL = pytest.StashKey()   # the test files --critical runs
 
@@ -1425,14 +1425,15 @@ def pytest_configure(config):
     if USES and (config.getoption("-k") or config.getoption("-m") or config.getoption("--critical", False)
                  or any("::" in a or a.endswith(".py") for a in config.args)):
         raise pytest.UsageError("a record is of every test there is: --record goes without the names of files or tests, -k and -m")
-    if config.getoption("--changed", False):
+    changed, near = config.getoption("--changed", False), config.getoption("--near", False)
+    if sum(map(bool, (changed, near, config.getoption("--critical", False)))) > 1:
+        raise pytest.UsageError("--critical, --changed and --near each choose what runs: give one of them")
+    if changed or near:
         try:
-            config.stash[_CHOICE] = uses.choice(config.getoption("--since"))
+            config.stash[_CHOICE] = uses.choice(config.getoption("--since"), near=near)
         except ValueError as exc:
             raise pytest.UsageError(str(exc)) from None
     if config.getoption("--critical", False):
-        if config.getoption("--changed", False):
-            raise pytest.UsageError("--critical and --changed each choose what runs: give one of them")
         try:
             config.stash[_CRITICAL], said = uses.critical(config.getoption("--since"))
         except ValueError as exc:
@@ -1483,10 +1484,12 @@ def pytest_addoption(parser):
                      help="run the integration tests too (marked `integration`); without it only the unit tests run")
     parser.addoption("--changed", action="store_true",
                      help="run only the tests that use what this branch changed since it left main (tests/uses.py); never decides a merge")
+    parser.addoption("--near", action="store_true",
+                     help="spot checks: the tests of the changed test files and, for each changed thing, the nearest that use it (tests/uses.py)")
     parser.addoption("--critical", action="store_true",
                      help="run the files of tests/critical.txt and those this branch added or changed: what runs before a merge")
-    parser.addoption("--since", metavar="COMMIT", help="with --changed or --critical: what differs from COMMIT instead")
-    parser.addoption("--record", action="store_true", help="record which test uses which code, for --changed (or NOVA_TEST_RECORD=1)")
+    parser.addoption("--since", metavar="COMMIT", help="with --near, --changed or --critical: what differs from COMMIT instead")
+    parser.addoption("--record", action="store_true", help="record which test uses which code, for --near and --changed (or NOVA_TEST_RECORD=1)")
 
 
 # NOVA_SHARD=i/n runs the i-th of n parts of the tests asked for (scripts/test-parallel.sh and ci-shards.sh run them side by

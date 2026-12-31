@@ -83,9 +83,10 @@ something else. Refer to the issue in each PR (`Part of #N`, or `Closes #N` on t
   morning, before anything new is merged.
 - For every test before the merge (a change to the store, to the browser code, to how tests run):
   `gh workflow run tests.yml --repo openteams-ai/nova --ref <branch>`.
-- **Targeted tests while building.** While building or fixing, run targeted tests: the files or `-k` the change touches, plus
-  the tests that list the overlay's or a module's parts exactly (expected actions and skills, sidebar views, the access table,
-  the definitions layout). Targeted runs stop at the first failure (pytest `-x`). A full run (`scripts/test-parallel.sh` with no
+- **Spot checks while building.** `pytest --near --integration` chooses them from the diff: the tests of the changed test
+  files, and the nearest that use each changed thing (`AGENTS.md`, "Checks before you finish"). Only the nightly run runs
+  every test. Add the files or `-k` it can't tell from the diff: the tests that list the overlay's or a module's parts exactly
+  (expected actions and skills, sidebar views, the access table, the definitions layout). Targeted runs stop at the first failure (pytest `-x`). A full run (`scripts/test-parallel.sh` with no
   files named, with or without `--critical`, or CI) runs to the end and lists every failure, so all of them get fixed in one pass.
   `NOVA_TEST_ALL=1` makes a targeted run go to the end;
   `NOVA_TEST_FAST=1` locally, or `gh workflow run tests.yml --ref <branch> -f fast=true` on CI, makes a full run stop
