@@ -23,6 +23,7 @@ from nova.web.server import App, make_handler
 from test_office import _open, _page, _words, mock_cool  # noqa: F401 - mock_cool is a fixture
 
 SHIPPED = packmod.MODULES_DIR
+DMS = json.loads((SHIPPED / "dms" / "module.json").read_text())["module"]["version"]   # as it is shipped now
 ADDRESSES = [("GET", "/wopi/files/x"), ("POST", "/wopi/files/x/contents"), ("GET", "/cool/browser/x/cool.html"),
              ("GET", "/dms/office.js"), ("POST", "/dms/open")]
 
@@ -324,7 +325,7 @@ def test_the_upgrade_installs_the_connector_with_one_approval_and_saves_what_was
     page = _text(App(h, dev=True), "/modules/dms")
     assert "The Collabora connector is installed with it" in page and server in page
     h.upgrade_module(M(h, "rana"), "dms")
-    assert not h.module_problems and _stands(h)[1:] == ("121", ["collabora"]) and "collabora" in h.installed_modules()
+    assert not h.module_problems and _stands(h)[1:] == (DMS, ["collabora"]) and "collabora" in h.installed_modules()
     assert h.read_record(M(h, "rana"), ref)["file"]["blob"] == typed
     assert b"typed before" in _words(h, typed)
     app = App(h, dev=True)
@@ -343,7 +344,7 @@ def test_with_no_server_set_the_upgrade_installs_it_all_the_same(before):
     h.approve_module_code(M(h, "amara"), "dms")
     assert "The Collabora connector is installed with it" in _text(App(h, dev=True), "/modules/dms")
     h.upgrade_module(M(h, "rana"), "dms")
-    assert not h.module_problems and _stands(h)[1:] == ("121", ["collabora"]) and h.editor is None
+    assert not h.module_problems and _stands(h)[1:] == (DMS, ["collabora"]) and h.editor is None
     app = App(h, dev=True)
     page = _text(app, f"/records/{ref}")
     assert "<b>Visitors.odt</b>" in page and "download>Download</a>" in page and "<iframe" not in page
@@ -371,7 +372,7 @@ def test_the_upgrade_from_the_version_that_named_none_installs_it(from_119):
     h = from_119[1]()
     h.approve_module_code(M(h, "amara"), "dms")
     h.upgrade_module(M(h, "rana"), "dms")
-    assert _stands(h)[1:] == ("121", ["collabora"])
+    assert _stands(h)[1:] == (DMS, ["collabora"])
 
 
 def test_one_the_organization_removed_is_not_installed_by_an_upgrade(from_119):
@@ -382,7 +383,7 @@ def test_one_the_organization_removed_is_not_installed_by_an_upgrade(from_119):
     h.approve_module_code(M(h, "amara"), "dms")
     assert "brings-connector" not in _text(App(h, dev=True), "/modules/dms")
     h.upgrade_module(M(h, "rana"), "dms")
-    assert h.module_version("dms") == "121" and "collabora" not in h.installed_modules()
+    assert h.module_version("dms") == DMS and "collabora" not in h.installed_modules()
     assert [e["action"] for e in h.track.list(subject="module:collabora")].count("module.installed") == 1
 
 

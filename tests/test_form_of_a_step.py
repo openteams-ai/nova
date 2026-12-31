@@ -114,13 +114,13 @@ def test_who_ended_a_step_is_told_so_also_when_the_next_is_not_theirs_to_open_an
     path, form = _drawn(hub, ref, "press")
     assert ask(hub, "POST", path, form)[0] == 303
     seen, me = Viewer.step_visible, []
-    monkeypatch.setattr(Viewer, "step_visible", lambda self, wf, sid: (False, []) if (self.me["id"], sid) in me else seen(self, wf, sid))
+    monkeypatch.setattr(Viewer, "step_visible", lambda self, wf, sid, **how: (False, []) if (self.me["id"], sid) in me else seen(self, wf, sid, **how))
     monkeypatch.setattr(type(hub.engine), "open_to", lambda *a, **k: False)
     _refused_as_over(hub, ref, path, form, "Take it up")   # amara did it
     code, _, page = ask(hub, "POST", path, form, who="noor")   # and noor did not
     assert code == 404 and "Take it up" not in page
     monkeypatch.undo()
-    monkeypatch.setattr(Viewer, "step_visible", lambda self, wf, sid: (False, []) if (self.me["id"], sid) in me else seen(self, wf, sid))
+    monkeypatch.setattr(Viewer, "step_visible", lambda self, wf, sid, **how: (False, []) if (self.me["id"], sid) in me else seen(self, wf, sid, **how))
     me.append(("noor", "take"))
     code, _, page = ask(hub, "POST", path, form, who="noor")   # the work is theirs to open, and not that step of it
     said = _words(page)

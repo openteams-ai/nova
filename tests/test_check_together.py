@@ -79,7 +79,8 @@ def test_a_new_type_and_its_workflow_pass_together(hub):
     loan, flow = hub.check_together(pair())
     assert (loan["kind"], loan["id"], loan["problems"], loan["broken"]) == ("type", "EquipmentLoan", [], [])
     assert (flow["kind"], flow["id"], flow["problems"], flow["broken"]) == ("workflow", "equipment-loan", [], [])
-    assert loan["impact"][0] == "A new record type, Equipment loan, in the workshop-service scheme."
+    assert loan["impact"][0] == "A new record type, Equipment loan."
+    assert any(x.startswith("Standard gets a line for Equipment loan: ") for x in loan["impact"])
     # worked out as if both were in force: the type names the workflow, so nothing warns that its first move is refused
     assert flow["impact"] and not [n for n in flow["impact"] if "names no workflow" in n], flow["impact"]
     assert json.loads(flow["source"]) == FLOW

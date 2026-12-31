@@ -625,6 +625,21 @@ def new_lines(hub, lines: list[dict], types: dict, lists: dict[str, dict[str, se
     return out
 
 
+def _only_proposed(hub, tid: str) -> bool:
+    """Whether no version of the type ever came into force. One that is tried out with the others of a change (``Hub._as_if_in_force``) is as if in
+    force then, and nobody approved it."""
+    return not hub.db.type_versions.exists({"type_id": tid, "status": {"$in": ["active", "retired"]}, "approved_at": {"$ne": None}})
+
+
+def on_coming(hub, tid: str | None, act: str) -> set[str]:
+    """The groups that may ``act`` on records of the type ``tid`` once it is in force, while it is only proposed: Standard then gets a line for it
+    (:func:`new_lines`). Said beforehand, never asked of what somebody may do: nobody for a type that is in force, whose lines say it."""
+    rt = hub.record_type(tid) if tid else None
+    if rt is None or not written(hub) or not _only_proposed(hub, tid):
+        return set()
+    return on(by_type_of(new_lines(hub, in_force(hub, STANDARD), {tid: rt}, _scheme_subjects(hub)))(rt), act)
+
+
 def followed_by(lines: list[dict], was: dict, now: dict, under: dict | None = None) -> tuple[list[dict], list[tuple[dict, bool]]]:
     """``lines`` once the lists of the schemes are ``now`` and no longer ``was``: a line made from a scheme whose lists changed takes them, unless the
     organization changed the line since, when it stays. ``under``: what the lists were before under the schemes' names of now, where one was
@@ -850,7 +865,8 @@ def would(hub, sources: list[str], added=(), removed=()) -> list[str]:
     for line, takes in about:
         of = ", ".join(sorted((names.get(t, t) for t in line["types"]), key=str.casefold))
         out.append(f"Standard's line for {of} takes the change: {line_words(hub, line)}" if takes else _stands(hub, line["types"]))
-    raws = {raw["id"]: raw for raw in (remarks.raw(s) for s in sources) if raw.get("id") not in types}
+    raws = {raw["id"]: raw for raw in (remarks.raw(s) for s in sources)
+            if raw.get("id") not in types or lines and raw["id"] not in {t for x in lines for t in x["types"]} and _only_proposed(hub, raw["id"])}
     new = {}
 
     def read(tid: str):

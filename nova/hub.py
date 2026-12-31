@@ -5471,7 +5471,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the web after the files are read, and a module's workflow is read before the organization lists its groups."""
         out = []
         for s in wf.steps:
-            if s.kind in ("task", "gate") and s.exits and not self.work_takers(s, wf.record):
+            if s.kind in ("task", "gate") and s.exits and not self.work_takers(s, wf.record) and not permission_lines.on_coming(self, wf.record, "move"):
                 about = (f"nobody may move {schema.mid_sentence(self.record_type(wf.record).label) if self.record_type(wf.record) else wf.record} "
                          f"records" if wf.record else "the workflow is about no record type")
                 out.append(f"Nobody may take '{s.title}' in {wf.title}: none of the ways out of its state lists a group, and {about}.")
