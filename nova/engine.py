@@ -4285,11 +4285,26 @@ class Engine:
         return [rt.field(n) for n in (t or {}).get("requires", [])
                 if rt.field(n) and blank(schema.first(rec, rt.field(n)["path"]))]
 
+    def _check_given(self, actor: dict, ref: str, rec: dict, names: list[str], carried: dict) -> None:
+        """A retry's values are written by the workflow's move but are their giver's words: refused, as a screen that asks
+        them is, where the giver may not write the field, open what it names or name that person."""
+        from .hub import Denied
+        hub = self.hub
+        rt = hub.type_for(hub.record_type(ref.split("/", 1)[0]), rec)
+        refusal = hub.asked_refusal(actor, rt, ref, rec)
+        if why := next(filter(None, (refusal(rt.field(n)) for n in names)), None):
+            raise Denied(why)
+        after = copy.deepcopy(rec)
+        for path, v in carried.items():
+            after = schema.put(after, path, v)
+        hub._check_refs_readable(actor, rt, after, rec)
+        hub._check_people_named(actor, rt, after, rec, None)
+
     def retry(self, actor: dict, run_id: str, step_id: str, reason: str = "", values: dict | None = None) -> None:
         """Run a failed step again (after its module, block or the record it needed was fixed). Policy owners only:
         a retry acts with the workflow's authority, not the retrier's. ``values``: what the move of the record the step
         makes was missing (``missing_for_move``), by field name: written onto the record first, in the same go, so a
-        value left out is asked for and the try goes on with it."""
+        value left out is asked for and the try goes on with it. Each is one ``actor`` may write (``_check_given``)."""
         from .hub import Denied, Invalid
         if not self.hub.is_policy_owner(actor):
             raise Denied("only a policy owner may retry a failed step")
@@ -4310,6 +4325,7 @@ class Engine:
                 # written only as part of the move the step makes (``_move_record``), under that move's own checks: a plain
                 # write of them with the run's authority would skip a locked record's refusal and a field's own rules
                 carried = {asked[n]["path"]: str(v).strip() if isinstance(v, str) else v for n, v in values.items()}
+                self._check_given(actor, ref, rec, list(values), carried)
             if run["status"] != "running":
                 raise Invalid(f"only running work can be retried; this is {run['status']}")
             st = run["steps"].get(step_id)

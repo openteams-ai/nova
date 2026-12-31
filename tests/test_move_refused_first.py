@@ -14,7 +14,8 @@ code (``parcels.not-held``, a pack's code, standing in here) and ship asks for a
 import pytest
 
 from conftest import M, item_for, give_workflow_to, set_access, notices_told
-from nova.hub import Invalid
+from nova import acting, mcp
+from nova.hub import Denied, Invalid
 
 PARCEL = '''id = "Parcel"
 scheme = "workshop-visits"
@@ -456,3 +457,48 @@ def test_an_action_names_its_record_as_text_or_as_a_reference_value(parcels):
                        ("nobody", "does not name a record"), ({"reference": "nobody"}, "does not name a record")):
         with pytest.raises(ValueError, match=words):
             act_record_update(hub.engine, run, step, {"ref": bad, "set": {"hold": "x"}}, amara)
+
+
+def _stuck_for_a_tag(hub, monkeypatch, parcel=PARCEL):
+    from nova.states import ARRIVE
+    if parcel != PARCEL:
+        flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
+        hub.approve(M(hub, "amara"), "type", "Parcel", hub.propose("type", M(hub, "rana"), parcel.replace("{top}", flow), "narrowed")["version"])
+    monkeypatch.setattr(hub.engine, "_refused_move", lambda *a, **k: None)
+    ref, run, item = _parcel(hub)
+    hub.engine.complete(M(hub, "amara"), item, {"outcome": "ship"})
+    arrive = ARRIVE.format(edge="ship")
+    assert hub.engine.run(run["id"])["steps"][arrive]["state"] == "failed"
+    return ref, run, arrive
+
+
+def _chat(hub, mid, tool, args):
+    with acting.acting_for(hub, M(hub, mid), "desk-model") as me:
+        return mcp.call_tool(hub, "core", me, tool, args)
+
+
+def _retry_from_a_chat(hub, run, arrive):
+    return _chat(hub, "amara", "do_it", {"action": "work.retry", "of": run["id"], "with": {"step": arrive, "reason": "filled in", "values": {"tag": "T-7"}}})
+
+
+def test_a_value_a_chat_gives_at_a_retry_is_marked_as_the_chats_own_writing(parcels, monkeypatch):
+    hub = parcels
+    ref, run, arrive = _stuck_for_a_tag(hub, monkeypatch)
+    res = _retry_from_a_chat(hub, run, arrive)
+    assert not res["isError"], res["content"][0]["text"]
+    assert _row(hub, ref)["status"] == "shipped" and _row(hub, ref)["tag"] == "T-7"
+    mark = _row(hub, ref)["meta"]["kept"]
+    assert {k: v for k, v in mark.items() if k != "at"} == {"by": f"{M(hub, 'amara')['name']} (desk-model)", "outside": True, "model": True}
+    assert hub.records.changed_by_model(ref) == "desk-model"
+
+
+def test_a_value_given_at_a_retry_is_refused_where_its_giver_may_not_change_the_field(parcels, monkeypatch):
+    hub = parcels
+    narrowed = PARCEL.replace('name = "tag"\n', 'name = "tag"\nchange_by = { roles = ["workshop-billing"] }\n')
+    ref, run, arrive = _stuck_for_a_tag(hub, monkeypatch, narrowed)
+    res = _retry_from_a_chat(hub, run, arrive)
+    assert res["isError"] and "may change it" in res["content"][0]["text"], res["content"][0]["text"]
+    with pytest.raises(Denied, match="may change it"):  # the same words as the page
+        hub.engine.retry(M(hub, "amara"), run["id"], arrive, "filled in", {"tag": "T-7"})
+    assert not _row(hub, ref).get("tag") and _row(hub, ref)["status"] == "open"
+    assert hub.engine.run(run["id"])["steps"][arrive]["state"] == "failed"
