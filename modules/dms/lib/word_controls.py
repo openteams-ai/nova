@@ -202,20 +202,69 @@ def lines_of(value: str) -> list[str]:
     return [l for l in re.split(r"\r\n|\r|\n", str(value)) if l.strip()]
 
 
-def _paragraph(text: str, ppr: str, rpr: str) -> str:
-    runs = []
-    for i, piece in enumerate(_BAD_CHARS.sub("", text).split("\t")):
-        if i:
-            runs.append("<w:tab/>")
-        if piece:
-            runs.append(f'<w:t xml:space="preserve">{escape(piece)}</w:t>')
-    return f"<w:p>{ppr}<w:r>{rpr}{''.join(runs)}</w:r></w:p>"
+# ------------------------------------------------------------------------------------------------------------ bold words
+# ``**words**`` in one line, with no space or further asterisk right inside or outside the marks; any other asterisk stays as typed
+_BOLD = re.compile(r"(?<!\*)\*\*(?![\s*])((?:(?!\*\*)[^\r\n])+)(?<![\s*])\*\*(?!\*)")
+# said on a run made bold by the marks, so that the next fill takes the look without the bold
+_BOLD_RUN = ' w:rsidRPr="00B07D00"'
+_B = re.compile(r"<w:b(?:Cs)?(?:\s[^<>]*)?/>")
+_RUN = re.compile(r"<w:r(\s[^<>]*)?(?<!/)>\s*(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?((?:(?!</w:r>).)*)", re.S)
 
 
-def fill_paragraphs(xml: str, values: dict[int, str], controls: list[Control] | None = None) -> str:
+def plain_words(text) -> str:
+    """``text`` without the marks around bold words: what a plain field, a sheet or a slide holds, and what is counted."""
+    return _BOLD.sub(r"\1", str(text))
+
+
+def _is_bold(rpr: str) -> bool:
+    return re.search(r'<w:b(?:\s+w:val="(?:1|true|on)")?\s*/>', rpr.partition("<w:rPrChange")[0]) is not None
+
+
+def _bolded(rpr: str) -> str:
+    """Run properties with bold, said once, where Word keeps it: after the style and the fonts."""
+    head, change, tail = re.sub(r"^\s*<w:rPr>|</w:rPr>\s*$", "", rpr or "").partition("<w:rPrChange")
+    head = _B.sub("", head)
+    at = re.match(r"\s*(?:<w:rStyle\b[^<>]*/>\s*)?(?:<w:rFonts\b[^<>]*/>)?", head).end()
+    return f"<w:rPr>{head[:at]}<w:b/><w:bCs/>{head[at:]}{change}{tail}</w:rPr>"
+
+
+def _look(content: str) -> str:
+    """The run properties of the words a field holds, without its placeholder's look: those of its first run that has any, without
+    the bold that marks in the words gave it."""
+    runs = _RUN.findall(content)
+    attrs, rpr, _ = next((r for r in runs if r[1]), ("", "", ""))
+    if _BOLD_RUN in attrs:
+        rpr = f"<w:rPr>{_B.sub('', rpr[len('<w:rPr>'):-len('</w:rPr>')])}</w:rPr>"
+    elif _is_bold(rpr):   # an editor may drop what was said on the run: the look is that of words beside it that are not bold
+        rpr = next((r[1] for r in runs if "<w:t" in r[2] and not _is_bold(r[1])), rpr)
+    return _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", rpr))
+
+
+def _line_runs(line: str, rpr: str, bold: bool, lead: str = "") -> str:
+    """The runs of one line, tabs kept, in ``rpr``; with ``bold``, its ``**words**`` in runs of their own, bold. ``lead`` starts the first."""
+    pieces = [(p, i % 2 == 1) for i, p in enumerate(_BOLD.split(line)) if p] if bold else [(line, False)]
+    out = []
+    for piece, strong in pieces or [("", False)]:
+        parts = [] if out else [lead]
+        for i, words in enumerate(piece.split("\t")):
+            if i:
+                parts.append("<w:tab/>")
+            if words:
+                parts.append(f'<w:t xml:space="preserve">{escape(words)}</w:t>')
+        said, look = (("" if _is_bold(rpr) else _BOLD_RUN), _bolded(rpr)) if strong else ("", rpr)
+        out.append(f"<w:r{said}>{look}{''.join(parts)}</w:r>")
+    return "".join(out)
+
+
+def _paragraph(text: str, ppr: str, rpr: str, bold: bool = False) -> str:
+    return f"<w:p>{ppr}{_line_runs(_BAD_CHARS.sub('', text), rpr, bold)}</w:p>"
+
+
+def fill_paragraphs(xml: str, values: dict[int, str], controls: list[Control] | None = None, bold: bool = False) -> str:
     """``xml`` with each block-level rich-text control in ``values`` (``{index: text}``) holding one paragraph for each
     line of its text, in the paragraph properties and the run properties of the paragraph it held (a placeholder's
-    look is left off). A control that is not block-level, or has another control inside it, is left alone."""
+    look is left off). A control that is not block-level, or has another control inside it, is left alone. With ``bold``, the
+    text is an answer, and its ``**words**`` are bold."""
     controls = scan(xml) if controls is None else controls
     changes = []
     for c in controls:
@@ -228,9 +277,8 @@ def fill_paragraphs(xml: str, values: dict[int, str], controls: list[Control] | 
         body = first.group(1) if first else ""
         pm = re.match(r"\s*<w:pPr>.*?</w:pPr>", body, re.S)
         ppr = pm.group(0).strip() if pm else ""
-        run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", body[pm.end() if pm else 0:], re.S)
-        rpr = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", run.group(1))) if run else ""
-        paragraphs = "".join(_paragraph(l, ppr, rpr) for l in lines)
+        rpr = _look(body[pm.end() if pm else 0:])
+        paragraphs = "".join(_paragraph(l, ppr, rpr, bold) for l in lines)
         props = xml[c.open_end:c.open_end + len(c.props)]
         props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", props.replace("<w:showingPlcHdr/>", "")))
         changes.append((c.open_end, c.inner[1], props + xml[c.open_end + len(c.props):c.inner[0]] + _with_marks(paragraphs, starts, ends)))
@@ -242,14 +290,15 @@ def fill_paragraphs(xml: str, values: dict[int, str], controls: list[Control] | 
     return "".join(out)
 
 
-def fill_one(xml: str, c: Control, text: str) -> str | None:
+def fill_one(xml: str, c: Control, text: str, bold: bool = False) -> str | None:
     """``xml`` with the control ``c`` (found by :func:`scan` of this same text) holding one paragraph for each line of
     ``text``, or None when that cannot be done to it. A block-level control is rewritten in place. A control that Collabora
     has written as a plain-text field, alone in a paragraph (which is how it hands back a rich-text field on a line of its
     own), is made a block-level rich-text field again, holding the paragraphs, in the paragraph's properties; one that
-    shares its paragraph with other words is left as it is (its lines are line breaks)."""
+    shares its paragraph with other words is left as it is (its lines are line breaks). ``bold`` is as
+    :func:`fill_paragraphs` takes it."""
     if c.block:
-        return fill_paragraphs(xml, {c.index: text}, [c])
+        return fill_paragraphs(xml, {c.index: text}, [c], bold)
     if c.kids or not lines_of(text):
         return None
     opens = [m for m in re.finditer(r"<w:p[\s>]", xml[:c.start])]
@@ -268,10 +317,9 @@ def fill_one(xml: str, c: Control, text: str) -> str | None:
         return None
     _, starts, ends = _without_marks(para)
     inner = _without_marks(xml[c.inner[0]:c.inner[1]])[0]
-    rprs = [_EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", r)) for r in re.findall(r"<w:rPr>.*?</w:rPr>", inner, re.S)]
-    rpr = next((r for r in rprs if r.strip()), "")
+    rpr = _look(inner)
     props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", re.sub(r"<w:text(?:\s[^>]*)?/>", "", c.props.replace("<w:showingPlcHdr/>", ""))))
-    body = _with_marks("".join(_paragraph(l, ppr_text, rpr) for l in lines_of(text)), starts, ends)
+    body = _with_marks("".join(_paragraph(l, ppr_text, rpr, bold) for l in lines_of(text)), starts, ends)
     new = f"{xml[c.start:c.open_end]}{props}<w:sdtContent>{body}</w:sdtContent></w:sdt>"
     return xml[:ps] + new + xml[pe + 6:]
 
@@ -352,26 +400,21 @@ def _coloured(rpr: str, red: bool) -> str:
     return f"<w:rPr>{inner}</w:rPr>" if inner.strip() else ""
 
 
-def _runs(text: str, rpr: str) -> str:
-    """One run for each line of ``text`` (a line break between them), tabs kept, in ``rpr``."""
-    out = []
-    for n, line in enumerate(re.split(r"\r\n|\r|\n", _BAD_CHARS.sub("", str(text)))):
-        parts = ["<w:br/>"] if n else []
-        for i, piece in enumerate(line.split("\t")):
-            if i:
-                parts.append("<w:tab/>")
-            if piece:
-                parts.append(f'<w:t xml:space="preserve">{escape(piece)}</w:t>')
-        out.append(f"<w:r>{rpr}{''.join(parts)}</w:r>")
-    return "".join(out)
+def _runs(text: str, rpr: str, bold: bool = False) -> str:
+    """The runs of each line of ``text`` (:func:`_line_runs`), a line break between the lines."""
+    lines = re.split(r"\r\n|\r|\n", _BAD_CHARS.sub("", str(text)))
+    return "".join(_line_runs(line, rpr, bold, "<w:br/>" if n else "") for n, line in enumerate(lines))
 
 
-def set_text(xml: str, c: Control, text: str, red: bool = False) -> str | None:
+def set_text(xml: str, c: Control, text: str, red: bool = False, bold: bool = False) -> str | None:
     """``xml`` with the field ``c`` (found by :func:`scan` of this same text) holding ``text`` in the look of the words it held
     (its placeholder's look left off), in red when ``red``; None when it cannot be written so (a field that holds table cells or
     rows, or other fields). A field that holds paragraphs holds one for each line; an inline one holds the words in one run for
-    each line. A date field given an ISO date (2026-12-31) has that date set too."""
+    each line. A date field given an ISO date (2026-12-31) has that date set too. With ``bold``, the text is an answer: in a
+    rich-text field its ``**words**`` are bold, and in any other the marks are left off."""
     value = str(text if text is not None else "").strip()
+    if bold and c.kind != "rich-text":
+        value = plain_words(value)
     if not value or c.kids or c.inner[1] < c.inner[0]:
         return None
     if xml[:c.inner[0]].endswith("/>"):   # <w:sdtContent/>: nowhere to write
@@ -390,16 +433,14 @@ def set_text(xml: str, c: Control, text: str, red: bool = False) -> str | None:
         body = first.group(1) if first else ""
         pm = re.match(r"\s*<w:pPr>.*?</w:pPr>", body, re.S)
         ppr = pm.group(0).strip() if pm else ""
-        run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", body[pm.end() if pm else 0:], re.S)
-        rpr = _coloured(_EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", run.group(1))) if run else "", red)
+        rpr = _coloured(_look(body[pm.end() if pm else 0:]), red)
         if c.kind == "rich-text":
-            content = "".join(f"<w:p>{ppr}{_runs(line, rpr)}</w:p>" for line in (lines_of(value) or [value]))
+            content = "".join(f"<w:p>{ppr}{_runs(line, rpr, bold)}</w:p>" for line in (lines_of(value) or [value]))
         else:   # a plain-text field keeps its one paragraph: its lines are line breaks
             content = f"<w:p>{ppr}{_runs(value, rpr)}</w:p>"
     else:
-        run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", inside, re.S)
-        rpr = _coloured(_EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", run.group(1))) if run else "", red)
-        content = _runs(value, rpr)
+        rpr = _coloured(_look(inside), red)
+        content = _runs(value, rpr, bold and c.kind == "rich-text")
         before = xml[:c.start]
         opened = max(before.rfind("<w:p>"), before.rfind("<w:p "))
         if "<w:r" not in inside and opened <= before.rfind("</w:p>"):   # an empty field between paragraphs: a paragraph of its own
@@ -435,11 +476,11 @@ def _chosen(mark, tag: str) -> bool:
     return bool(mark)
 
 
-def write_fields(xml: str, values: dict, mark=False, over=()) -> tuple[str, list[str], list[str]]:
+def write_fields(xml: str, values: dict, mark=False, over=(), bold: bool = False) -> tuple[str, list[str], list[str]]:
     """``(xml, filled, marked)``: each field of ``xml`` that is still unfilled (:func:`unfilled`) given a value in ``values``
     (keyed by its tag; a blank value is no value) holds it; with ``mark``, each one still unfilled that was given none holds
     :data:`MARK` in red. ``mark`` is True (every such field) or a set of tags (only those of them). A field that holds words a
-    person or an earlier fill wrote is left as it is, but for the tags in ``over``: those are written again. ``filled`` and ``marked`` are the tags, each once, in document order."""
+    person or an earlier fill wrote is left as it is, but for the tags in ``over``: those are written again. ``filled`` and ``marked`` are the tags, each once, in document order. ``bold`` is as :func:`set_text` takes it."""
     by_tag = {str(k): v for k, v in (values or {}).items()}
     folded = {str(k).casefold(): v for k, v in (values or {}).items()}
     filled, marked = [], []
@@ -448,8 +489,8 @@ def write_fields(xml: str, values: dict, mark=False, over=()) -> tuple[str, list
             continue
         v = by_tag.get(c.tag, folded.get(c.tag.casefold()))
         v = "" if v is None else (v if isinstance(v, str) else str(v)).strip()
-        if v and v != MARK:
-            new = set_text(xml, c, v)
+        if v and (plain_words(v) if bold else v) != MARK:
+            new = set_text(xml, c, v, bold=bold)
             if new is not None:
                 xml = new
                 filled.append(c.tag)

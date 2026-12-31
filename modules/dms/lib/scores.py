@@ -468,10 +468,10 @@ def change_fields(hub, actor: dict, ref: str, values: dict, *, by: str, source: 
     stay. ``{"changed": [tags], "refused": [tags that are not an agent's to change]}``."""
     doc = hub.records.read(*ref.split("/", 1))
     may = agent_fields(hub, ref, doc) if doc else {}
-    mine = {k: v for k, v in values.items() if k in may and _one(v, len(str(v)) + 1) and _plain(v) != _plain(may[k])}
+    mine = {k: v for k, v in values.items() if k in may and _one(v, len(str(v)) + 1) and _plain(lib.word_controls.plain_words(v)) != _plain(may[k])}   # noqa: F821
     pf = lib.package_fields   # noqa: F821
     if mine:
-        pf.fill_document(hub, actor, ref, doc, mine, run_id=run_id, by=by, source={k: list((source or {}).get(k) or []) for k in mine}, over=set(mine))
+        pf.fill_document(hub, actor, ref, doc, mine, run_id=run_id, by=by, source={k: list((source or {}).get(k) or []) for k in mine}, over=set(mine), bold=True)
     file = pf.document_file(hub, hub.records.read(*ref.split("/", 1))) if mine else None
     now = pf.held_words(*file) if file else {}
     return {"changed": [k for k in mine if _plain(now.get(k)) != _plain(may[k])], "refused": [k for k in values if k not in may]}

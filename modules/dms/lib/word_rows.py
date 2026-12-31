@@ -181,7 +181,7 @@ def _named(value: str) -> str:
     return escape(value, {'"': "&quot;"})
 
 
-def add_row(xml: str, tag: str, cells: list) -> tuple[str, list[str]]:
+def add_row(xml: str, tag: str, cells: list, bold: bool = False) -> tuple[str, list[str]]:
     """``(xml, the tags of the new row's fields)``: ``xml`` with one row more after the row that holds the field ``tag``, a copy of it whose
     fields hold ``cells``, the words for each from the left. An empty one is marked for a person (``word_controls.MARK``, in red). A cell that
     counts the rows goes on by one. A :class:`RowError`, and nothing changed, when that row cannot be followed by one like it (``the row``
@@ -226,7 +226,7 @@ def add_row(xml: str, tag: str, cells: list) -> tuple[str, list[str]]:
         props = _TAG.sub(lambda m: m.group(1) + _named(tags[k]) + m.group(2), props)
         props = _ALIAS.sub(lambda m: m.group(1) + _named(title) + m.group(2), props)
         new = new[:c.open_end] + props + new[c.open_end + len(c.props):]
-        made = wc.set_text(new, wc.scan(new)[k], words[k] or wc.MARK, red=not words[k])
+        made = wc.set_text(new, wc.scan(new)[k], words[k] or wc.MARK, red=not words[k], bold=bold)
         if made is None:
             raise RowError("has a field that cannot be written")
         new = made

@@ -443,14 +443,15 @@ def fill_slides(data: bytes, values: dict) -> bytes:
     return pf.fill(data, todo) if todo else data
 
 
-def fill_template(data: bytes, ext: str, values: dict) -> bytes:
+def fill_template(data: bytes, ext: str, values: dict, bold: bool = False) -> bytes:
     """The ``.docx`` a Word template makes once filled: ``values`` is ``{tag: text}`` (a tag that is not the template's, or
     a template with nothing to write, is a ValueError in words; a blank text leaves its field as it is). ``ext``: ``docx``
     or ``dotx``; a template type has its main part's content type changed first (``template_to_document``), and Collabora is
     only asked about the document. A new line in a text is a line break (Collabora's own way); in a rich-text field that sits
     on a line of its own, Nova writes one paragraph for each line into the document part itself, after Collabora has
     filled the fields (Collabora hands such a field back as a plain-text one, with line breaks), so it is a rich-text field
-    again in its place and its paragraph style."""
+    again in its place and its paragraph style. ``bold``: the values are what an agent or a person answered, whose
+    ``**words**`` are bold (``package_fields.fill_file``)."""
     cool = _cool()
     doc, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821
     controls = cool.structure(doc, "docx")
@@ -459,16 +460,17 @@ def fill_template(data: bytes, ext: str, values: dict) -> bytes:
     if unknown:
         raise ValueError(f"These are not fields of the template: {', '.join(map(str, unknown))} "
                          f"(its fields are {', '.join(sorted(have))}).")
-    return _fill_controls(doc, controls, {k: str(v) for k, v in values.items()})
+    return _fill_controls(doc, controls, {k: str(v) for k, v in values.items()}, bold)
 
 
-def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
+def _fill_controls(doc: bytes, controls: list[dict], values: dict, bold: bool = False) -> bytes:
     """``doc`` (a ``.docx``) with its controls filled from ``values`` (by tag); ``controls``: what Collabora's structure
     said of ``doc``. Collabora's fill drops a comment marked inside a field it writes, so a field that holds one is written
     by Nova, in every place its tag is, with the marks kept. And Collabora, saving a file, leaves only the first paragraph
     inside a field that holds several and puts the others after it, whether or not it wrote the field: a document with such
     a field has every field written by Nova. So does a document that shows a figure Nova drew, which Collabora would draw
-    again at a third of its size."""
+    again at a third of its size. Collabora writes plain words only, so with ``bold`` a field whose words have marks is
+    written by Nova too."""
     cool, wc, flat = _cool(), lib.word_controls, lib.office_flip   # noqa: F821
     todo = {c["index"]: values[c["tag"]] for c in controls
             if c["tag"] in values and c["type"] in cool.FILLABLE and str(values[c["tag"]]).strip()}
@@ -483,6 +485,8 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
                for part in parts for c in wc.scan(part))
     if held or lib.word_figures.shows(xml):   # noqa: F821
         noted = asked   # Collabora would lose the paragraphs of such a field, or the print picture of a figure
+    if bold:
+        noted = noted | {c["tag"] for c in controls if c["index"] in todo and wc.plain_words(values[c["tag"]]) != str(values[c["tag"]])}
     blocks = {c.tag for c in wc.scan(xml) if c.tag in noted and c.block}
     todo = {c["index"]: todo[c["index"]] for c in controls if c["index"] in todo and c["tag"] not in noted}
     by_tag: dict[str, list] = {}
@@ -511,11 +515,11 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
                 xml = wc.fill_one(xml, mine[k], text) or xml
         out = flat.rewrite(out, {main: xml.encode("utf-8")})
     if noted:
-        out = _fill_noted(out, {t: str(values[t]) for t in noted}, blocks)
+        out = _fill_noted(out, {t: str(values[t]) for t in noted}, blocks, bold)
     return out
 
 
-def _fill_noted(doc: bytes, values: dict, blocks: set) -> bytes:
+def _fill_noted(doc: bytes, values: dict, blocks: set, bold: bool = False) -> bytes:
     """``doc`` with each field of ``values`` (``{tag: text}``) written by Nova, keeping the comment marks it holds;
     ``blocks``: the tags of the rich-text fields that were on a line of their own, which get a paragraph for each line."""
     wc, flat = lib.word_controls, lib.office_flip   # noqa: F821
@@ -528,10 +532,11 @@ def _fill_noted(doc: bytes, values: dict, blocks: set) -> bytes:
             if c.tag not in values or not wc.is_field(c):
                 continue
             text = values[c.tag]
-            choice = (next((v for w, v in wc.list_items(c) if text in (w, v)), None) if c.kind == "drop-down-list" else None)
+            said = wc.plain_words(text) if bold else text
+            choice = (next((v for w, v in wc.list_items(c) if said in (w, v)), None) if c.kind == "drop-down-list" else None)
             got = (wc.choose(xml, c, choice) if choice is not None else
-                   wc.fill_one(xml, c, text) if c.tag in blocks else None)
-            xml = got or wc.set_text(xml, c, text) or xml
+                   wc.fill_one(xml, c, text, bold) if c.tag in blocks else None)
+            xml = got or wc.set_text(xml, c, text, bold=bold) or xml
         if xml != was:
             changed[part] = xml.encode("utf-8")
     return flat.rewrite(doc, changed) if changed else doc
@@ -763,7 +768,13 @@ def _shown_fields(ctx) -> dict:
 
 
 def _words_of(text) -> str:
-    return lib.word_controls.kept_lines(text).strip()   # noqa: F821
+    """Words as compared with what a field holds: the marks of bold words aside."""
+    return lib.word_controls.kept_lines(lib.word_controls.plain_words(text or "")).strip()   # noqa: F821
+
+
+def _unbolded(values: dict) -> dict:
+    """An answer's values for a sheet or a slide, which show no marks."""
+    return {k: lib.word_controls.plain_words(v) if isinstance(v, str) else v for k, v in values.items()}   # noqa: F821
 
 
 def guard_values(values, ctx, hub=None) -> list[str]:
@@ -835,10 +846,11 @@ def act_fill(engine, run, step, params, actor):
         values, problems = _given(params, tags, partial=False)
     if problems:
         raise ValueError(" ".join(problems))
+    bold = params.get("answer") is not None   # only an answer's **words** are bold: ``values`` may hold words from anywhere
     if slides:
-        made = fill_slides(flipped, values)
+        made = fill_slides(flipped, _unbolded(values) if bold else values)
     else:
-        made = _fill_controls(flipped, controls, values) if not figures or any(str(v).strip() for v in values.values()) else flipped
+        made = _fill_controls(flipped, controls, values, bold) if not figures or any(str(v).strip() for v in values.values()) else flipped
         if figures:
             made = lib.word_figures.place(made, figures)   # noqa: F821 - after the words
     att = hub.add_file(actor, doc["resourceType"], made, f"{title}.{'pptx' if slides else 'docx'}",
@@ -1100,6 +1112,9 @@ def act_fill_document(engine, run, step, params, actor):
             left = [f["key"] for f in pf.file_fields(data, kind) or [] if f["state"] != "filled"]
             return {"reference": ref, "blob": doc["file"]["blob"], "left": left,
                     "summary": f"Nothing was written into {hub.short_title(doc)}." + (f" {clashed}" if clashed else "")}
+    bold = params.get("answer") is not None   # as in act_fill
+    if bold and (sheet or slides):
+        values = _unbolded(values)
     if sheet:   # a workbook's cells are written by Nova itself; the file stays a workbook
         made = fill_sheet(data, values)
         left = [f["key"] for f in pf.file_fields(made, "xlsx") or [] if f["state"] != "filled"]
@@ -1110,7 +1125,7 @@ def act_fill_document(engine, run, step, params, actor):
         wf = lib.word_figures   # noqa: F821
         written = [t for t, v in values.items() if str(v).strip()]
         # a field written again loses the figures drawn for it before
-        made = _fill_controls(wf.strip(data, written), controls, values) if written or not figures else data
+        made = _fill_controls(wf.strip(data, written), controls, values, bold) if written or not figures else data
         made = wf.tidy(_unmarked(made, written))   # a picture deleted from the file drops its source
         if figures:
             made = wf.place(made, figures)   # after the words are written

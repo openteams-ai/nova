@@ -103,6 +103,11 @@ def _lib(hub):
     return next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
 
 
+def _plain_words(hub, value: str) -> str:
+    """An answer without the marks of its bold words, which count toward no limit."""
+    return next(m.module for m in hub.pack.modules if m.id == "dms").lib.word_controls.plain_words(value) if hub else value
+
+
 def _templates(hub):
     return next(m.module for m in hub.pack.modules if m.id == "dms").lib.templates
 
@@ -347,7 +352,7 @@ def guard_fill(values, ctx, hub=None):
             addresses.append(tag)
         if HTML.search(value):
             tagged.append(tag)
-        if len(value) > limit:
+        if len(_plain_words(hub, value)) > limit:
             long.append(tag)
     if placeholders:
         problems.append("a placeholder is no answer: leave the field empty with TAG | and nothing after the bar instead of "
@@ -879,7 +884,7 @@ def act_fill_document(engine, run, step, params, actor):
     with hub.db:   # a document that cannot be written leaves the submission as it was
         got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said,
                                 source="" if by_person else sources,   # a person's words are said as they always were, with no source
-                                by=agent, notes=notes, rows=rows)
+                                by=agent, notes=notes, rows=rows, bold=True)
         written, marked = len((got or {}).get("filled") or []), len((got or {}).get("marked") or [])
         if not written and not marked:
             raise ValueError(f"Nothing could be written into {chunk.get('key') or docref}: the analyst's answers changed none of its fields")

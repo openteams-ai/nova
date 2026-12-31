@@ -712,12 +712,17 @@ def _chosen(mark, key: str) -> bool:
     return bool(mark)
 
 
-def fill_file(data: bytes, ext: str, values: dict, mark=False, over=()) -> tuple[bytes, list[str], list[str]]:
+def fill_file(data: bytes, ext: str, values: dict, mark=False, over=(), bold: bool = False) -> tuple[bytes, list[str], list[str]]:
     """``(file, filled, marked)``: the Word document or workbook with each unfilled field given a value in ``values`` (by tag,
     or by the ``fill_`` name) holding it, and, with ``mark``, each one still unfilled holding :data:`MARK` in red. ``mark``
     is True (every field left unfilled) or a set of tags (only those of them that are left unfilled after the write). What a
     field already holds is never written over, but for the keys in ``over`` (dms 85): a caller that knows whose words they
-    are says so. A figure under such a field stays. ``filled`` and ``marked`` are field keys."""
+    are says so. A figure under such a field stays. ``filled`` and ``marked`` are field keys.
+
+    ``bold`` says that ``values`` are what an agent or a person answered: their ``**words**`` are bold in a rich-text field of a
+    Word document, and the marks are left off everywhere else (dms 122). Without it every value is written as it stands."""
+    if bold and ext != "docx":
+        values = {k: lib.word_controls.plain_words(v) if isinstance(v, str) else v for k, v in (values or {}).items()}   # noqa: F821
     flat = lib.office_flip   # noqa: F821
     if ext == "docx":
         wc = lib.word_controls   # noqa: F821
@@ -725,7 +730,7 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False, over=()) -> tuple
         replace, filled, marked = {}, [], []
         for part in _word_parts(zf):
             xml = flat.xml_text(zf, part) or ""
-            new, f, m = wc.write_fields(xml, values, mark=mark, over=over)
+            new, f, m = wc.write_fields(xml, values, mark=mark, over=over, bold=bold)
             if new != xml:
                 replace[part] = new.encode("utf-8")
             filled += f
@@ -1008,7 +1013,8 @@ def sort_rows(hub, doc: dict, tables: list[dict], rows: list, values: dict) -> t
     defs = definitions_of_document(hub, doc)
     got = _file(hub, doc)
     held = {**(held_words(*got) if got else {}), **{k: v for k, v in (values or {}).items() if str(v or "").strip()}}
-    alike = lambda cells: tuple(" ".join(str(c or "").split()).casefold() for c in cells)   # noqa: E731
+    plain = lib.word_controls.plain_words   # noqa: F821
+    alike = lambda cells: tuple(" ".join(plain(c or "").split()).casefold() for c in cells)   # noqa: E731
     have = {name: [alike(held.get(tag) for tag in row) for row in t["rows"]] for name, t in by_name.items()}
     good, bad, added = [], [], {}
     for row in rows:
@@ -1045,7 +1051,7 @@ def sort_rows(hub, doc: dict, tables: list[dict], rows: list, values: dict) -> t
     return good, bad
 
 
-def _add_rows(data: bytes, ext: str, defs: dict, rows: list) -> tuple[bytes, list[dict], list[tuple[dict, str]]]:
+def _add_rows(data: bytes, ext: str, defs: dict, rows: list, bold: bool = False) -> tuple[bytes, list[dict], list[tuple[dict, str]]]:
     """``(file, the rows added, [(a row not added, why)])``: ``rows`` (as :func:`sort_rows` answers them) added to the tables of a Word file,
     each table's after its last row, in the order given. A row added has ``tags``, its fields', and ``empty``, those of them that were given
     no words and are marked, a person's column among them."""
@@ -1062,7 +1068,7 @@ def _add_rows(data: bytes, ext: str, defs: dict, rows: list) -> tuple[bytes, lis
             for place, words in zip(t["at"], row["cells"]):
                 cells[place] = str(words or "").strip()
             try:
-                xml, tags = lib.word_rows.add_row(xml, after.get(t["name"], t["name"]), cells)   # noqa: F821
+                xml, tags = lib.word_rows.add_row(xml, after.get(t["name"], t["name"]), cells, bold)   # noqa: F821
             except lib.word_rows.RowError as e:   # noqa: F821
                 left.append((row, f"cannot be added: the row above it {e}"))
                 continue
@@ -1077,7 +1083,7 @@ def _add_rows(data: bytes, ext: str, defs: dict, rows: list) -> tuple[bytes, lis
 
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=False, run_id=None,
                   said: str = "Filled", source: str | dict = "", by: str = "", notes: list | None = None, over=(),
-                  rows: list | None = None) -> dict | None:
+                  rows: list | None = None, bold: bool = False) -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. None when the document
     is not a draft, is marked as intentionally left blank, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
@@ -1112,7 +1118,10 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     answers them (which says of a row what is wrong with it; here one that cannot be added is only left out). Each is a copy of the
     table's last row, its cells ``cells``; ``from`` is the documents it was written from, with a ``source`` by tag. A cell with no words,
     and a column a person answers, is marked. The new cells are fields of the document from then on, ``<tag>.row3`` and so on, filled by
-    whoever filled the rest. The answer then has ``rows``, how many were added, and ``rows_left``, ``[(row, why)]``."""
+    whoever filled the rest. The answer then has ``rows``, how many were added, and ``rows_left``, ``[(row, why)]``.
+
+    ``bold``: ``values`` and the rows' cells are what an agent or a person answered (:func:`fill_file`). Leave it off for words from a
+    fact, a record or a page."""
     if not hub.at_start(doc) or lib.left_blank.is_blank(doc):   # noqa: F821 - its file says only that it is left blank
         return None
     got = _file(hub, doc)
@@ -1128,8 +1137,8 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
             left_to = {_folded(k) for k in person}
             values = {k: v for k, v in (values or {}).items() if _folded(k) not in left_to}
             mark = mark if mark is True else set(mark) | person   # marked as an unknown is: the same path
-    made, filled, marked = fill_file(data, ext, values, mark=mark, over=over)
-    made, grown, rows_left = _add_rows(made, ext, defs, rows) if rows else (made, [], [])
+    made, filled, marked = fill_file(data, ext, values, mark=mark, over=over, bold=bold)
+    made, grown, rows_left = _add_rows(made, ext, defs, rows, bold) if rows else (made, [], [])
     empty = [tag for r in grown for tag in r["empty"]]
     person |= {tag for tag in empty if (definition_of(defs, tag) or {}).get("by") == "person"}
     marked += empty
