@@ -1,0 +1,49 @@
+{
+  "remark": [
+    "sbir.load-export as an action of an organization's own (#770): the same rows, counts and snapshot from the file a person attached.",
+    "Topics another batch holds are looked for in the batches the person may see. The module does not run it yet."
+  ],
+  "id": "sbir.load-export",
+  "title": "Read the export attached to the batch",
+  "summary": "Reads the month's export attached to the batch and writes the new topics on it.",
+  "refuses": true,
+  "record": "SbirBatch",
+  "reads": [
+    "export",
+    "period",
+    "run"
+  ],
+  "organization": [
+    "sbir.programs",
+    "sbir.keywords",
+    "sbir.max_topics"
+  ],
+  "asks": {
+    "Agency": [
+      "name",
+      "identifier",
+      "part_of",
+      "retired"
+    ],
+    "SbirBatch": [
+      "export",
+      "topics"
+    ]
+  },
+  "writes": {
+    "set": [
+      "topics",
+      "topic_count",
+      "left_out",
+      "narrowed_to",
+      "snapshot",
+      "fetch_failures"
+    ]
+  },
+  "output": [
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}

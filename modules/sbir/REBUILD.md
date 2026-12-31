@@ -66,7 +66,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 |---|---|---|---|
 | stop-collecting | 15/25 | **action (moved)** | works |
 | open-batch | 31/188 | action | not moved: see the order below |
-| load-export | 10/328 | action | not moved: see the order below |
+| load-export | 10/328 | action | written (`own/load-export`); the module does not run it yet |
 | write-draft | 22/464 | action | G1, G5, G8 |
 | keep-review | 22/370 | action | G1, G3 |
 | pick-research | 19/62 | action + condition | G3, whether web reading is set up (G15), G10 |
@@ -149,8 +149,17 @@ finished without them.
      workflow's own version. It differs in this: its two spaces take their limit from a space named SBIR that a person makes by hand, so
      **the templates space is then open to the researcher and reviewer groups too**; a person who wants it as the module has it changes
      the limit on that space's page. Which space is meant is settled when the action is approved. It finds a space by its name as written.
-   - load-export: it needs `source.py`'s `parse_export`, `narrow`, `rows_of`, `own_pages` and `topic_key`, and `collect.py`'s `build`, which the
-     tick runs too: a copy would be a second source. (An action now reads the CSV itself: `nova.table`.)
+   - load-export is written as an organization's own (`own/load-export`) and the module's tests of loading run with it
+     (`tests/test_sbir_load_export_own.py`); the module does not run it yet. The reading of a file is `source.py`'s and `build` written
+     again, held together by a test. The step says no `refuses` (the action's definition does). It differs in this:
+     - it follows the organization's Agency records, and takes every agency where there is none: the settings' list of agencies is no
+       field of a settings form;
+     - a topic is left out as held by another batch only where whoever loads may see that batch, and two loads at the same moment can
+       both keep one;
+     - a CSV file is read by Nova (`nova.table`), which goes by its name: CSV in a file named `.json` is not read, and a quote left open
+       is refused;
+     - unassigned and private-use characters are dropped with the control characters;
+     - past 200 batches or agencies it refuses.
    - the tick: a form's answer is 2 MB at most (the module takes 10); `send` is fixed, so it cannot tick one box for each agency followed; `nova.keep`
      holds 64 KiB, fewer than the topics read page by page.
 2. **Views** (`screen.py`): the panel and page of what is still open. The card (`own/still-open`) and the page's list of documents (`own/open-documents`) are written; the page's six facts are not. (The month's page is a view.)
