@@ -1,6 +1,5 @@
-"""A space that code makes, where a second workflow specification is in force for the standard record specification (#785): the standard
-workflow and screen specification go with the standard record specification, since code has nobody to ask; who may do what is as it was; the
-chat and an import, which act for a person, ask which. All invented."""
+"""A space that code makes, where a second workflow specification is in force for the standard record specification (#791): it names the
+standard space specification, so it follows the standard four and nothing comes along by rule; who may do what is as it was. All invented."""
 import pytest
 
 import specs
@@ -16,7 +15,8 @@ from test_reach_core import _world
 from test_web import server  # noqa: F401 - a fixture ``notes`` stands on
 
 STANDARD = {"permission_specification": permission_lines.STANDARD, "workflow_specification": f"{WORKFLOWS}/standard",
-            "screen_specification": f"{SCREENS}/standard"}
+            "screen_specification": f"{SCREENS}/standard"}   # what a space of the standard space specification follows
+GIVEN = {"space_specification": {"reference": f"{specifications.SPACE}/standard"}}
 SECOND = f"{WORKFLOWS}/second"
 
 
@@ -29,18 +29,21 @@ def second(hub) -> None:
 
 
 def used(hub, ref: str) -> dict:
+    """What the space follows, of each kind that was a space's own to name."""
     rec = hub.records.read(*ref.split("/"))
-    return {name: (rec.get(name) or {}).get("reference") for name in STANDARD}
+    return {name: specifications.followed(hub, kind, rec) or None for kind, name in specifications.NAMES.items() if name in STANDARD}
 
 
-def test_what_code_is_given_is_the_standard_three_and_only_for_the_standard_record_specification(hub):
+def test_what_code_is_given_is_the_standard_space_specification_and_none_where_it_names_its_own(hub):
     specs.lending(hub)
     second(hub)
-    assert {n: v["reference"] for n, v in hub.space_defaults("Space").items()} == STANDARD
+    assert hub.space_defaults("Space") == GIVEN
     loans = specs.approve(hub, specs.draft(hub, specs.RECORDS, name="Loans", types=specs.offers("EquipmentLoan")))
     theirs = specs.written_for(hub, loans)
-    got = hub.space_defaults("Space", {"permission_specification": {"reference": theirs}})
-    assert set(got) == {"permission_specification"}   # its own are those written for it, where there is one
+    assert hub.space_defaults("Space", {"permission_specification": {"reference": theirs}}) == {}   # which says what the space is to follow
+    mine = specs.space_specification(hub, permission_specification=theirs)
+    made_ = hub.create_record(M(hub, "rana"), "Space", {"name": "Loft", "permission_specification": {"reference": theirs}})
+    assert made_["space_specification"]["reference"] == mine   # the one that names it
 
 
 def test_who_may_do_what_in_a_space_made_by_code_is_as_before_there_was_a_second(hub):
@@ -61,7 +64,7 @@ def test_who_may_do_what_in_a_space_made_by_code_is_as_before_there_was_a_second
     assert used(hub, before) == used(hub, after) == STANDARD
 
 
-def test_an_action_makes_its_space_with_the_standard_three(hub):
+def test_an_action_makes_its_space_with_the_standard_one(hub):
     refs = _world(hub)
     second(hub)
     st = run_it(hub, refs, making(None))
@@ -69,15 +72,17 @@ def test_an_action_makes_its_space_with_the_standard_three(hub):
     assert used(hub, f"Space/{made(hub)['id']}") == STANDARD
 
 
-def test_the_chat_is_asked_which_and_told_the_choices_it_may_read(hub):
+def test_the_chat_makes_it_with_the_standard_one_unless_it_names_what_one_in_force_names(hub):
     specs.lending(hub)
     second(hub)
-    said = refused(call(hub, "rana", "create_space", {"name": "Loft"}, sid="spaces"), "invalid", "Invalid")
-    assert "name the workflow specification: several in force are written for its record specification" in said
-    assert "Second way" in said and SECOND in said
-    ok(call(hub, "rana", "create_space", {"name": "Loft", "workflow_specification": SECOND}, sid="spaces"))
-    ref = next(f"Space/{r['id']}" for r in hub.records.search("Space", limit=None) if r.get("name") == "Loft")
-    assert used(hub, ref) == {**STANDARD, "workflow_specification": SECOND}
+    said = refused(call(hub, "rana", "create_space", {"name": "Loft", "workflow_specification": SECOND}, sid="spaces"), "invalid", "Invalid")
+    assert "None in force names all that is named here: name the space specification" in said
+    ok(call(hub, "rana", "create_space", {"name": "Loft"}, sid="spaces"))   # a second workflow specification comes to no space by itself
+    named = specs.space_specification(hub, workflow_specification=SECOND)
+    ok(call(hub, "rana", "create_space", {"name": "Barn", "space_specification": named}, sid="spaces"))
+    refs = {r["name"]: f"Space/{r['id']}" for r in hub.records.search("Space", limit=None)}
+    assert used(hub, refs["Loft"]) == STANDARD
+    assert used(hub, refs["Barn"]) == {**STANDARD, "workflow_specification": SECOND, "screen_specification": None}
 
 
 def test_the_chat_writes_each_kind_for_a_record_specification_with_the_page_s_refusals_and_approves_none(hub):
@@ -90,16 +95,19 @@ def test_the_chat_writes_each_kind_for_a_record_specification_with_the_page_s_re
         assert [r["status"] for r in hub.records.search(kind, limit=None) if r.get("name") == "Counter"] == [approved.DRAFT]
 
 
-def test_an_import_is_asked_which_as_a_person_is(hub):
+def test_an_import_is_asked_which_space_specification_as_a_person_is(hub):
     specs.lending(hub)
     second(hub)
-    spec = 'type = "Space"\nformat = "csv"\n[columns]\nname = "Name"\n'
-    got = importer.run(hub, M(hub, "rana"), spec, b"Name\nLoft\n")
-    assert not got["created"] and "name the workflow specification" in str(got), got
+    spec = 'type = "Space"\nformat = "csv"\n[columns]\nname = "Name"\nspace_specification = "Set up"\n'
+    got = importer.run(hub, M(hub, "rana"), spec, b"Name,Set up\nLoft,\n")
+    assert not got["created"] and "Space specification is required" in str(got["problems"]), got["problems"]
     assert not [r for r in hub.records.search("Space", limit=None) if r.get("name") == "Loft"]
+    got = importer.run(hub, M(hub, "rana"), spec, f"Name,Set up\nLoft,{specifications.SPACE}/standard\n".encode())
+    assert got["created"] and not got["problems"], got["problems"]
+    assert used(hub, next(f"Space/{r['id']}" for r in hub.records.search("Space", limit=None) if r.get("name") == "Loft")) == STANDARD
 
 
-def test_the_document_upgrade_makes_its_space_with_the_standard_three(dms):   # noqa: F811
+def test_the_document_upgrade_makes_its_space_with_the_standard_one(dms):   # noqa: F811
     hub = dms
     second(hub)
     _old(hub, "Kept from before")

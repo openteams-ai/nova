@@ -12,6 +12,7 @@ from nova import permission_lines as lines
 from nova.hub import Denied
 from nova.reach import Reach
 from nova.space_choice import KIND, ORGANIZATION
+from specs import following
 from tasks_yard import EVERY, a_yard, go, has, space, status, task, work
 from test_by_space import all_of
 from test_module_added_pages import _get
@@ -42,8 +43,13 @@ def _lines(types: dict) -> list[dict]:
 
 def follow(h, at: str, to: str) -> None:
     """Finn proposes that ``at`` follows ``to``, and Una approves it."""
-    h.propose_space_permissions(M(h, "finn"), at, to)
+    h.propose_space_permissions(M(h, "finn"), at, choice(h, at, to))
     h.approve_policy(M(h, "una"), KIND, at, h.policy_pending(KIND, at)["version"])
+
+
+def choice(h, at: str, to: str) -> str:
+    """What is proposed so that ``at`` follows the permission specification ``to``: a space names a space specification that names it."""
+    return to if at == ORGANIZATION else following(h, at, permission_specification=to)
 
 
 def begun(h, place: str, title: str, who: str = "bo") -> str:
@@ -218,11 +224,12 @@ def test_whoever_proposes_and_approves_it_is_told_how_much_changes_hands_and_nev
     home = space(hub, "Website")
     begun(hub, home, "Paint the sign"), begun(hub, home, "Dig the post in")
     led = specification(hub, "Led", **LED)
+    to = choice(hub, home, led)
     says = "2 pieces of open work go to others: whoever has them could not finish them, or not open them, any more."
     assert says in _get(hub, "finn", f"/settings/permissions/of/{home}")
-    hub.propose_space_permissions(M(hub, "finn"), home, led)
+    hub.propose_space_permissions(M(hub, "finn"), home, to)
     private(hub, home, ["mel", "bo"])
-    page = _get(hub, "una", f"/records/{led}")
+    page = _get(hub, "una", f"/records/{to}")   # where it is approved
     assert says in page and "It is a space you may not open." in page and "Website" not in page and "Paint the sign" not in page
     draft, other = specification(hub, "Yard work", Task=dict(EVERY)), space(hub, "Winter storage")
     follow(hub, other, draft)

@@ -12,7 +12,7 @@ import pytest
 
 from conftest import item_for, M
 from frames_registry import TOKEN, Registry
-from nova import acting, catalog, frames, mcp, policy
+from nova import acting, catalog, frames, mcp, policy, specifications
 from nova import module_package as mp
 from nova.hub import Denied, Hub, Invalid, member_ref
 from test_connector_install import _files, _installed  # an invented connector, installed
@@ -289,11 +289,14 @@ def test_which_permission_specification_is_followed(two, at):  # noqa: F811
     from nova.space_choice import KIND, ORGANIZATION
     hub, yard, shed = two
     ref, to = yard if at == "a space" else ORGANIZATION, hub.permissions_followed(shed)
+    want = to   # the lists that hold there afterwards
+    if at == "a space":   # which names a space specification: the one the other space names
+        to = specifications.named(hub.record_type("Space"), hub.records.read(*shed.split("/")), specifications.SPACE)
 
     def control(h, who):
         row = h.propose_space_permissions(M(h, who), ref, to)
         return (lambda actor, **kw: h.approve_policy(actor, KIND, ref, row["version"], **kw),
-                lambda: h.permissions_followed(ref) == to, "policy.approved")
+                lambda: h.permissions_followed(ref) == want, "policy.approved")
     _story(hub, control)
 
 

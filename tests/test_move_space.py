@@ -11,6 +11,7 @@ from nova import pack as packmod
 from nova.hub import Denied, Invalid, MoveAsks
 from nova.owners import MAX_OWNER_DEPTH
 from tasks_yard import a_yard, go, has, reviewed, space, status, stored, task, work
+from specs import space_specification
 from test_by_space import NOVA, specification
 
 
@@ -388,7 +389,7 @@ def test_what_only_a_workflow_makes_is_moved_by_whoever_may_edit_it_there(two):
 def with_lists(hub, name: str, Claim: dict | None = None, **task) -> str:
     """A space in which other lists hold for tasks (or claims) than anywhere else."""
     by = specification(hub, name, Task={a: ["everyone"] for a in ("view", "create", "edit", "move", "delete")} | task, **({"Claim": Claim} if Claim else {}))
-    return f"Space/{hub.create_record(NOVA, 'Space', {**hub.space_defaults('Space'), 'name': name, 'permission_specification': {'reference': by}})['id']}"
+    return f"Space/{hub.create_record(NOVA, 'Space', {'name': name, 'space_specification': {'reference': space_specification(hub, permission_specification=by)}})['id']}"
 
 
 def test_who_can_open_it_afterwards_is_said_by_the_lists_of_the_new_space(two):

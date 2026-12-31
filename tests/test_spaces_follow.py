@@ -32,8 +32,8 @@ def yard(hub):
 def two(yard):
     """(the hub, Yard: everything, as before; Shed: equipment loans alone, lent by post)."""
     records = approve(yard, draft(yard, RECORDS, name="Loans", types=offers("EquipmentLoan")))
-    approve(yard, draft(yard, WORKFLOWS, name="By post", record_specification={"reference": records}, workflows=follows(EquipmentLoan=POST)))
-    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=records)
+    post = approve(yard, draft(yard, WORKFLOWS, name="By post", record_specification={"reference": records}, workflows=follows(EquipmentLoan=POST)))
+    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=records, workflow_specification=post)
 
 
 def named(hub, home: str, kind: str) -> str:
@@ -122,8 +122,8 @@ def test_the_pages_offer_what_the_space_offers_in_its_order(two):
     assert (add(open_), add(shed)) == (["EquipmentLoan", "Sketch"], ["EquipmentLoan"])
     form = _get(hub, "amara", "/records/Sketch/new").split("<main", 1)[1]   # where a new one may be kept
     assert f'<option value="{open_}"' in form and shed not in form
-    said = lambda *types: {"resourceType": "Space", "id": "x", "permission_specification": {"reference": written_for(  # noqa: E731
-        hub, approve(hub, draft(hub, RECORDS, name="-".join(types), offers="every", types=offers(*types))))}}
+    said = lambda *types: {"resourceType": "Space", "id": "x", "space_specification": {"reference": specs.space_specification(  # noqa: E731
+        hub, record_specification=approve(hub, draft(hub, RECORDS, name="-".join(types), offers="every", types=offers(*types))))}}
     kinds = ["EquipmentLoan", "LoanNote", "Sketch"]
     assert specifications.in_order(hub, said("Sketch"), kinds) == ["Sketch", "EquipmentLoan", "LoanNote"]
     assert specifications.in_order(hub, None, kinds) == kinds

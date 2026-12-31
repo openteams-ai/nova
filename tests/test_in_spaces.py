@@ -4,7 +4,7 @@ from datetime import datetime
 
 import pytest
 from conftest import M, give_workflow_to, notices_told
-from specs import RECORDS, WORKFLOWS, approve, draft, follows, offers, space
+from specs import RECORDS, WORKFLOWS, approve, draft, follows, offers, space, space_specification
 from test_by_space import specification
 from test_subtasks import TYPE, edge, open_work, state, task
 
@@ -148,7 +148,7 @@ def failed_in(yard, at: str) -> dict:
 
 def test_before_its_record_a_run_is_seen_only_by_whoever_may_see_that_type_in_that_space(yard):
     by = specification(yard, "Shed", Writeup={a: ["workshop-front-desk"] for a in ("view", "create", "edit")})
-    shed = f"Space/{yard.create_record(NOVA, 'Space', {**yard.space_defaults('Space'), 'name': 'Shed', 'permission_specification': {'reference': by}})['id']}"
+    shed = f"Space/{yard.create_record(NOVA, 'Space', {'name': 'Shed', 'space_specification': {'reference': space_specification(yard, permission_specification=by)}})['id']}"
     run = failed_in(yard, shed)
     assert not run["record"]
     assert sees(yard, "jo", run) == (True, True, True, True)
@@ -168,7 +168,7 @@ def test_before_its_record_a_run_in_a_limited_space_is_seen_only_by_those_on_the
 
 def test_by_hand_it_starts_in_the_space_named_that_uses_it_and_that_they_may_make_one_in(yard):
     by = specification(yard, "Shed", Writeup={a: ["workshop-front-desk"] for a in ("view", "create", "edit")})
-    shed = f"Space/{yard.create_record(NOVA, 'Space', {**yard.space_defaults('Space'), 'name': 'Shed', 'permission_specification': {'reference': by}})['id']}"
+    shed = f"Space/{yard.create_record(NOVA, 'Space', {'name': 'Shed', 'space_specification': {'reference': space_specification(yard, permission_specification=by)}})['id']}"
     at = space(yard, "North shed")
     jo = M(yard, "jo")
     give_workflow_to(yard, "pieces-flow", "workshop-front-desk")
@@ -209,7 +209,7 @@ def test_record_create_that_names_no_place_makes_it_in_the_run_s_space(yard):
 
 def test_a_start_that_fails_is_told_to_who_manages_the_space_and_to_nobody_who_may_not_see_that_type_there(yard, monkeypatch):
     by = specification(yard, "Shed", Writeup={a: ["workshop-front-desk", "document-controller"] for a in ("view", "create", "edit")})
-    shed = f"Space/{yard.create_record(NOVA, 'Space', {**yard.space_defaults('Space'), 'name': 'Shed', 'permission_specification': {'reference': by}})['id']}"
+    shed = f"Space/{yard.create_record(NOVA, 'Space', {'name': 'Shed', 'space_specification': {'reference': space_specification(yard, permission_specification=by)}})['id']}"
     start = yard.engine.start
 
     def refused(*args, **kwargs):

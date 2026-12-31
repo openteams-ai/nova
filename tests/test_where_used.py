@@ -6,7 +6,7 @@ import pytest
 
 import specs
 from conftest import M, private
-from nova import approved, permission_lines, specifications
+from nova import approved, permission_lines, schema, specifications
 from nova.setup_space import SETUP_REF
 from nova.where_used import Reach
 from specs import HOME, RECORDS, SCREENS, STD, WORKFLOWS, approve, change, draft, follows, offers, space
@@ -137,7 +137,9 @@ def test_setups_page_lists_every_space_with_what_it_is_set_up_by_and_counts_thos
     private(yard, yard.shed, ["rana"])
     said = lambda who: re.search(r'<section class="children contents setup-spaces".*?</section>', _get(yard, who, f"/records/{SETUP_REF}"), re.S).group(0)   # noqa: E731
     row = re.search(r'<tr><th scope="row">(?:(?!</tr>).)*Shed.*?</tr>', said("rana"), re.S).group(0)
-    assert all(f'href="/records/{ref}"' in row for ref in (STD, yard.by_post, f"{SCREENS}/standard", permission_lines.STANDARD)), row   # its four
+    mine = schema.ref_of(yard.records.read(*yard.shed.split("/"))["space_specification"])
+    assert all(f'href="/records/{ref}"' in row for ref in (mine, STD, yard.by_post, permission_lines.STANDARD)), row   # its five, but for screens,
+    assert f"/records/{SCREENS}/" not in row and 'href="/records//"' not in row   # which it leaves to the usual
     assert "you may not open" not in said("amara") and "Shed" not in said("amara") and "Yard" in said("amara")
     managers = {a: ["workshop-manager"] for a in ("view", "create", "edit", "move", "delete")}
     plain(yard, "Cold store", permission_specification=specification(yard, "Managers' spaces", Space=managers))

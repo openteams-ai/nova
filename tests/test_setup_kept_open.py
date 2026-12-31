@@ -87,10 +87,10 @@ def test_record_specifications_stay_viewed_by_everyone_where_they_are(two, monke
         h.propose_access(M(h, "rana"), ("scheme", scheme), few)
 
 
-def test_the_form_of_a_new_space_takes_the_one_pick_and_says_the_other_two(two):  # noqa: F811
+def test_the_form_of_a_new_space_takes_the_one_pick_and_names_no_other_specification(two):  # noqa: F811
     form = _get(two[0], "rana", "/records/Space/new")
-    assert 'name="permission_specification"' in form and 'name="record_specification"' not in form
-    assert "Workflow specification: " in form and "Screen specification: " in form   # what comes with the pick
+    assert 'name="space_specification"' in form and 'value="SpaceSpecification/standard"' in form
+    assert not [f for f in ("record", "workflow", "screen", "permission") if f'name="{f}_specification"' in form]
 
 
 # ------------------------------------------------------------------------------------------------ an earlier version

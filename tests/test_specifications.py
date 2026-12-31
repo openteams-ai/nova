@@ -14,7 +14,6 @@ from specs import RECORDS, WORKFLOWS, approve, draft, follows, offers, space
 from test_check_together import in_force
 from test_module_added_pages import _get
 
-STANDARD = {f"{specifications.PERMISSIONS}/standard"}   # what a space names
 
 
 @pytest.fixture
@@ -30,14 +29,15 @@ def says(hub, ref: str) -> dict | None:
 # ------------------------------------------------------------------------------------------------ a space names its specifications
 def test_a_space_is_not_made_without_its_specifications(yard):
     rana = M(yard, "rana")
-    with pytest.raises(Invalid, match="problems") as no:
-        space(yard, permission_specification=None)
-    assert [p for p in no.value.problems if "permission" in p.lower()], no.value.problems
-    made = yard.records.read(*space(yard).split("/"))   # Nova fills in the other two
-    named = {k: schema.ref_of(made[f["name"]]) for k, f in specifications.fields_of(yard.record_type("Space")).items()}
-    assert named == {k: f"{k}/standard" for k in (specifications.PERMISSIONS, specifications.WORKFLOWS, specifications.SCREENS)}
+    with pytest.raises(Invalid) as no:
+        yard.create_record(rana, "Space", {"name": "Yard"})
+    assert "space specification" in "; ".join(no.value.problems).lower(), no.value.problems
+    made = yard.records.read(*space(yard).split("/"))
+    assert schema.ref_of(made["space_specification"]) == f"{specifications.SPACE}/standard"
+    followed = {k: specifications.followed(yard, k, made) for k in specifications.NAMES}
+    assert followed == {k: f"{k}/standard" for k in specifications.NAMES}
     with pytest.raises(Denied, match="not changed by editing the space"):   # nor does one lose it
-        yard.update_record(rana, f"Space/{made['id']}", {"permission_specification": None})
+        yard.update_record(rana, f"Space/{made['id']}", {"space_specification": None})
 
 
 # ------------------------------------------------------------------------------------------------ what one says is checked
@@ -161,17 +161,15 @@ def test_nova_brings_a_standard_one_of_each_kind_once(hub):
     assert hub.records.read(RECORDS, "standard")["name"] == "Ours"
 
 
-def test_a_space_from_before_is_given_standard_and_no_work_begins(yard):
+def test_a_space_that_names_no_space_specification_is_given_none_and_nobody_may_do_anything_there(yard):
+    """Which one it follows is who may do what there, so Nova picks none for anybody (#791), and no work begins."""
     home, other = space(yard), space(yard, "Shed")
-    fields = [f["name"] for f in specifications.fields_of(yard.record_type("Space")).values()]
-    yard.db.records.update({"_id": home}, {"$unset": {f"data.{f}": "" for f in fields}})
-    versions = {r: yard.record_version(r) for r in (home, other)}
+    assert yard.may(M(yard, "rana"), "view", home)
+    yard.db.records.update({"_id": home}, {"$unset": {"data.space_specification": ""}})
+    yard._request_forgets()
+    versions, seq = {r: yard.record_version(r) for r in (home, other)}, yard.db.events.max("seq")
     yard.keep_groups()
-    now = yard.records.read(*home.split("/"))
-    assert {schema.ref_of(now[f]) for f in fields if f in now} == STANDARD
-    assert yard.record_version(home) == versions[home] + 1 and yard.record_version(other) == versions[other]
-    ev = yard.db.events.find_one({"subject": home}, sort=[("seq", -1)])
-    assert (ev["action"], ev["actor"], ev["data"]["changed"]) == ("record.updated", "hub", ["permission_specification"])
-    assert specifications.spaces_using(yard, f"{RECORDS}/standard") == sorted([home, other])
-    yard.keep_groups()
-    assert yard.db.events.max("seq") == ev["seq"]
+    assert "space_specification" not in yard.records.read(*home.split("/"))
+    assert {r: yard.record_version(r) for r in (home, other)} == versions and yard.db.events.max("seq") == seq
+    assert not [m["id"] for m in yard.members() if yard.may(m, "view", home) and m["id"] != "amara"]
+    assert specifications.spaces_using(yard, f"{RECORDS}/standard") == [other]

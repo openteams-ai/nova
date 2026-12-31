@@ -155,13 +155,24 @@ def again(hub) -> None:
             written_for(hub, permission_lines.linked(row["data"]))
 
 
+def following(hub, at: str, **others) -> str:
+    """The space specification that names what the space ``at`` follows but for ``others`` (``permission_specification="Type/id"`` and so
+    on): what a space is given to follow one of them in place of the one it does. With a permission specification written for another
+    record specification go that one, and no workflow or screen specification but those given."""
+    names, rec = specifications.NAMES, hub.records.read(*at.split("/"))
+    now = {name: specifications.followed(hub, k, rec) for k, name in names.items()}
+    if (to := others.get(names[specifications.PERMISSIONS])) and \
+            (permission_lines.linked(specifications.says(hub, to) or {}) or STD) != now[names[RECORDS]]:
+        now = {}
+    return space_specification(hub, **{**now, **others})
+
+
 def use(hub, at: str, records: str, by: str = "rana", who: str = "amara") -> None:
     """The space ``at`` follows the specification ``records`` from now on, proposed and approved: a workflow specification, or a record
     specification, by the permission specification that is written for it."""
-    if records.partition("/")[0] == WORKFLOWS:
-        hub.propose_space_permissions(M(hub, by), at, hub.permissions_followed(at), also={WORKFLOWS: records})
-    else:
-        hub.propose_space_permissions(M(hub, by), at, written_for(hub, records))
+    others = {"workflow_specification": records} if records.partition("/")[0] == WORKFLOWS \
+        else {"permission_specification": written_for(hub, records)}
+    hub.propose_space_permissions(M(hub, by), at, following(hub, at, **others))
     hub.approve_policy(M(hub, who), space_choice.KIND, at, hub.policy_pending(space_choice.KIND, at)["version"])
 
 
