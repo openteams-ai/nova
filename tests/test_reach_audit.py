@@ -372,6 +372,7 @@ FUNCTIONS = {
     ("nova/specifications.py", "_spaces_said"): "which space specifications there are, by id, to read what each in force says at once; nobody is told of one by it",
     ("nova/specifications.py", "_linked_spaces"): "what each space says it follows, read to work out who may do what there; nobody is told of a space by it",
     ("nova/space_choice.py", "followed_choice"): "which specification a space names, as a reference, for whoever was let read the space before it is asked",
+    ("nova/specification_link.py", "_write_for"): "Nova's own, at an upgrade: whether an id of a space specification is taken; nothing comes back to anybody",
     ("nova/specification_link.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried; the history is all that is told of it",
     ("nova/specification_link.py", "_write"): "Nova's own, at its start: which ids of space specifications are taken; nothing comes back to anybody",
     ("nova/specification_link.py", "name_of"): "Nova's own, at its start: the name a space specification is given after what it names, none of them kept to some people",

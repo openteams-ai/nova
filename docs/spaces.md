@@ -272,6 +272,11 @@ or loads an export of one, it writes what they said into workflow and screen spe
 specification, approved as they stand. Every space then answers as it did, with no approval, since nothing that holds changes; if one answer
 would differ, nothing is changed, the policy owners are told, and it is tried again at the next start.
 
+**Spaces from before any specification** (core contract before #577) name none once the `spaces` module has the field. Each is given
+the space specification for what it followed: the standard record specification and the usual permission specification, so `Standard`,
+or one written as "<name>, as it was". Who may do what there is compared before and after for every member, act and type. A space where
+one answer would differ, or which once named a specification, is not guessed at: it stays closed, and the policy owners are told.
+
 ### A space specification and its four in one go
 
 A policy owner can write a space specification and what it names from one form.

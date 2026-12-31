@@ -34,6 +34,7 @@ The types are Nova's own, made once a type of spaces points at one (:func:`keep`
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -353,12 +354,19 @@ def closed(kind: str) -> str:
 def through(hub, rt, space: dict, kind: str) -> str:
     """The specification of a kind for a space of ``rt``, a type whose spaces name a space specification: the one that the version of it
     in force names. One that is missing, retired or not covered by its signature says nothing, and then nothing is followed (:func:`closed`)."""
+    if (assumed := getattr(ASSUMED, "of", None)) is not None and (then := assumed.get(f"{space['resourceType']}/{space.get('id')}")):
+        return then.get(kind, "")
     ref = named(rt, space, SPACE)
     if kind == SPACE:
         return ref or closed(kind)
     said = says(hub, ref) if ref and ref.partition("/")[0] == SPACE else None
     got = schema.ref_of((said or {}).get(NAMES[kind]))
     return got if got and got.partition("/")[0] == kind else closed(kind)
+
+
+# What a space that names no space specification is taken to follow while an upgrade works out who may do what there
+# (``specification_link.name_unnamed``): by the space, then by kind. Of this thread alone: no request sees it.
+ASSUMED = threading.local()
 
 
 def linking_types(hub) -> list[str]:

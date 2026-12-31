@@ -532,6 +532,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             specification_pick.join(self)   # then a space is left naming its permission specification alone (#785); it says why not
             specification_split.split_out(self)   # then workflows and screens are written into specifications of their own (#785)
             specification_link.join(self)   # then each space names one space specification, which names the four (#791)
+            specification_link.mend(self)   # and one that never named any, and was left closed, is given what it followed
         if self.pack and pack is None and self.pack.upgrades and self._pack_in_force() is not None:
             # an upgrade whose definitions were approved before this pack.py was running, or one a restart stopped
             # part way: the hub still opens if it fails, and the track says what did not happen
@@ -1910,6 +1911,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                               data={"error": str(exc)[:500]})
         self.shipped_after()   # a record a part ships whose type is in force now
+        specification_link.mend(self)   # a space type that came with an approval leaves no space closed
 
     UPGRADE_PROGRESS = "pack_upgrade_progress"  # setting: {upgrade id: {"batches": n, "state": {...}, "done": {...}}}
 
@@ -4417,6 +4419,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 before = self._who_may_now(given)
                 handed = self._hand_types_over(actor, given, root)
                 permission_lines.keep_in_step(self)   # Standard says the new names before anybody is asked about them
+                specification_link.name_unnamed(self)   # what comes to be a space never named a specification: closed, unless given one
                 self._same_as_before(given, before)   # what the version changes besides is its reviewer's to approve
                 plan = {**self.module_plan(name, new), **{k: plan[k] for k in ("handed_over", "along", "code_names")}}
             part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] in plan["roles"]],
@@ -4468,6 +4471,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.keep_groups()
             self._say_lines(actor, lines, had, root)
             self.keep_shipped(cause=root)   # one that needs what is only proposed waits for its approval
+            specification_link.name_unnamed(self)   # a space this version gives the field to stays as it was
         return {"module": new.id, "version": new.version, **defs, "plan": plan,
                 **({"retyped": retyped} if retyped else {}), "along": given.along if given else [],
                 "unread": web_access.unread_list(new), **reach}
