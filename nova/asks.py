@@ -7,7 +7,7 @@
     nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
     nova.fetch("topics", start=100)                                       a page from a place its definition names (``nova/fetches.py``)
     nova.file("Report/report-3", "file")                                  {"name", "content_type", "size", "bytes"} of the file there, or None
-    nova.group("sbir-lead")                                               [{"id", "name", "kind"}] of the people and agents in a group (``groups``)
+    nova.group("manager")                                                 [{"id", "name", "kind"}] of the people and agents in a group (``groups``)
     nova.later(5, "40 of 300 read")                                       not done: run this step again in 5 minutes (``goes_on``)
     nova.table("Report/report-3", "file", 1)                              the rows of its first table (Word) or sheet (Excel), or None
 
@@ -463,8 +463,11 @@ class Asks:
             if m["kind"] not in ("person", "agent"):
                 continue
             if member.get("kind") != "automation" and m["id"] != member["id"]:
-                ref = hub.member_ref_of(m)
-                if not hub.may_read(member, ref.partition("/")[0]) or self._read(member, hub.record_type(ref.partition("/")[0]), ref.partition("/")[2]) is None:
+                kind, _, rid = hub.member_ref_of(m).partition("/")
+                try:
+                    if self._read(member, hub.record_type(kind), rid) is None:
+                        continue
+                except Refused:   # they may read no record of that kind: it shows them nobody
                     continue
             out.append({"id": m["id"], "name": m["name"], "kind": m["kind"]})
         return sorted(out, key=lambda m: (m["name"].casefold(), m["id"]))

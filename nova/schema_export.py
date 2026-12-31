@@ -199,11 +199,14 @@ def _action() -> dict:
                               "help": TEXT, "choices": {"type": "array"}}, closed=False)
     writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}, "notice": {"type": "boolean"}, "change": {"type": "object", "additionalProperties": names}}, closed=True,
                     title="What the action may write")
-    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "writes", "output", "settings", "code"},
+    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "groups", "limits_from", "goes_on", "writes", "output", "settings", "code"},
                  {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},
                   "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec),
                   "reads": {**names, "title": f"The fields of its record it is given; a file field is given as name, type and size, and its bytes by nova.file: at most "
                                               f"{actions.MAX_FILE_BYTES // 2**20} MB a file and {actions.MAX_FILES_BYTES // 2**20} MB a run, read or written"},
+                  "groups": {**names, "title": "The groups whose people it may ask the names of"},
+                  "limits_from": {**names, "title": "Spaces, as Type/id, whose limits a space it makes may take"},
+                  "goes_on": {"type": "boolean", "title": "It may go on later: nova.later"},
                   "asks": {"type": "object", "additionalProperties": names, "title": "What it may ask Nova for while it runs: record types, each with the fields it reads"},
                   "fetches": _list(_table(fetches.KEYS - {"remark"}, {"id": {"type": "string"}, "address": {"type": "string"}, "values": {"type": "object"},
                                                                       "why": {"type": "string"}}, closed=True)),

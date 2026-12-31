@@ -37,6 +37,7 @@
           "id": {
             "type": "string"
           },
+          "send": {},
           "values": {
             "type": "object"
           },
@@ -60,9 +61,27 @@
         "additionalProperties": false
       }
     },
+    "goes_on": {
+      "type": "boolean",
+      "title": "It may go on later: nova.later"
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "The groups whose people it may ask the names of"
+    },
     "id": {
       "type": "string",
       "pattern": "^(?!own\\.)([a-z][a-z0-9-]{0,47}|[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]{0,47})$"
+    },
+    "limits_from": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "Spaces, as Type/id, whose limits a space it makes may take"
     },
     "organization": {
       "type": "array",

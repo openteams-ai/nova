@@ -4573,7 +4573,6 @@ class Engine:
             return None
         member = hub.member(ev["actor"])
         ref, action = str(run.get("record") or ""), ev["action"]
-        rt = ref.partition("/")[0]
         try:
             hub.read_record(member, ref)
             reads = True
@@ -4592,7 +4591,7 @@ class Engine:
         elif action == "step.retried":
             held["may"] = bool(hub.is_policy_owner(member))
         elif action.startswith("record."):
-            held["may"] = bool(hub.allowed(member, {"record.transitioned": "move", "record.created": "create"}.get(action, "edit"), ("type", rt)))
+            held["may"] = bool(hub.may(member, {"record.transitioned": "move", "record.created": "create"}.get(action, "edit"), ref))
         else:
             held["groups"] = sorted(member.get("roles") or [])
         return held
