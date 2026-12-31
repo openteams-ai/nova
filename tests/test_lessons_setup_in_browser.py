@@ -143,3 +143,22 @@ def test_the_workflow_to_propose_is_shown_with_what_nova_says_of_it_as_it_stands
             person.do(steps[at])
         said = person.inside("new Promise((go) => setTimeout(() => go(document.querySelector('main').innerText), 1500))")
         assert "Propose change" in said and "problem" not in said.lower() and "Checking" not in said
+
+
+def test_a_press_on_what_was_drawn_again_just_now_is_a_press_on_the_lit_part(secret):
+    """A page draws a part of itself again while it is lit: the press that follows at once is on the new one, and counts."""
+    hub = Hub(None, pack=str(world.PACK))
+    world.build(hub, "make-a-workflow")
+    steps = learn.lesson(hub, "make-a-workflow").steps
+    to_setup = next(n for n, s in enumerate(steps) if s.get("at") == {"link": "Setup", "in": "#side"})
+    with taking(hub, "make-a-workflow", "david", WIDE) as person:
+        at = None
+        while (at := int(person.step(at))) < to_setup:
+            person.do(steps[at])
+        # the light's own look every fifth of a second is put off for good, so that only the press can find the new one
+        person.inside("(() => { const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => ms === 200 ? 0 : later(f, ms, ...a);"
+                      " return new Promise((go) => later(go, 600)); })()")
+        person.inside("(() => { const old = document.querySelector('[data-lesson-here]'), now = old.cloneNode(true);"
+                      " now.removeAttribute('data-lesson-here'); now.id = 'drawn-again'; old.replaceWith(now); })()")
+        person.press_in_frame("#drawn-again")
+        assert int(person.step(at)) == to_setup + 1

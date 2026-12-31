@@ -141,6 +141,15 @@ FRAME_JS = r"""
   function say(what, more) { player.postMessage(Object.assign({ nova: "lesson", say: what }, more), "*"); }
   function soon(ms) { return new Promise(function (go) { setTimeout(go, ms); }); }
 
+  // what a body says, however it was come by: the same names in another order are the same
+  function saying(body) {
+    try {
+      return JSON.stringify(JSON.parse(body), function (k, v) {
+        return v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v).sort().reduce(function (o, n) { o[n] = v[n]; return o; }, {}) : v;
+      });
+    } catch (e) { return body; }
+  }
+
   // ---- what Nova's page script is given in place of the browser's: an address, and answers
   function to(address) { return new URL(address, here); }
   function go(address) {
@@ -165,7 +174,7 @@ FRAME_JS = r"""
     var dialog = new Headers(how.headers || {}).has("X-Modal");
     var fit = given.answers.filter(function (a) { return a.method === method && a.path === path && a.dialog === dialog; });
     var about = at.pathname.indexOf("/api/") === 0 && typeof how.body === "string" ? how.body : null;
-    if (about !== null) fit = fit.filter(function (x) { return x.body === about; });
+    if (about !== null) fit = fit.filter(function (x) { return saying(x.body) === saying(about); });
     var a = about === null && fit.filter(function (x) { return !x.given; })[0] || fit.pop();
     if (!a) return new Promise(function () {});
     a.given = true;
