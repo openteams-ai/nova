@@ -788,7 +788,11 @@
         " \"ends\": [\n",
         "  \"Reported\"\n",
         " ],\n",
-        " \"unnamed\": null,\n",
+        " \"unnamed\": {\n",
+        "  \"both\": false,\n",
+        "  \"says\": \"No workflow specification names it yet. Records follow it in the spaces whose workflow specification names it.\",\n",
+        "  \"href\": \"/records/WorkflowSpecification\"\n",
+        " },\n",
         " \"warnings\": []\n",
         "}"
       ]
@@ -1564,7 +1568,11 @@
         " \"ends\": [\n",
         "  \"Checked\"\n",
         " ],\n",
-        " \"unnamed\": null,\n",
+        " \"unnamed\": {\n",
+        "  \"both\": false,\n",
+        "  \"says\": \"No workflow specification names it yet. Records follow it in the spaces whose workflow specification names it.\",\n",
+        "  \"href\": \"/records/WorkflowSpecification\"\n",
+        " },\n",
         " \"warnings\": []\n",
         "}"
       ]
@@ -1666,7 +1674,11 @@
         " \"ends\": [\n",
         "  \"Checked\"\n",
         " ],\n",
-        " \"unnamed\": null,\n",
+        " \"unnamed\": {\n",
+        "  \"both\": false,\n",
+        "  \"says\": \"No workflow specification names it yet. Records follow it in the spaces whose workflow specification names it.\",\n",
+        "  \"href\": \"/records/WorkflowSpecification\"\n",
+        " },\n",
         " \"warnings\": []\n",
         "}"
       ]
@@ -1768,7 +1780,11 @@
         " \"ends\": [\n",
         "  \"Checked\"\n",
         " ],\n",
-        " \"unnamed\": null,\n",
+        " \"unnamed\": {\n",
+        "  \"both\": false,\n",
+        "  \"says\": \"No workflow specification names it yet. Records follow it in the spaces whose workflow specification names it.\",\n",
+        "  \"href\": \"/records/WorkflowSpecification\"\n",
+        " },\n",
         " \"warnings\": []\n",
         "}"
       ]
@@ -2067,6 +2083,7 @@
         "<li>New automation &#x27;Move to Reported&#x27; is added.</li>",
         "<li>New automation &#x27;Move to Being repaired&#x27; is added.</li>",
         "<li>New automation &#x27;Move to Checked&#x27; is added.</li>",
+        "<li>No workflow specification names it yet. Records follow it in the spaces whose workflow specification names it. <a href=\"/records/WorkflowSpecification\">Workflow specifications</a></li>",
         "<li>Warning: Nobody may take &#x27;Take the repair&#x27; in Repair: none of the ways out of its state lists a group, and nobody may move repair records.</li>",
         "<li>Warning: Nobody may take &#x27;Repair it&#x27; in Repair: none of the ways out of its state lists a group, and nobody may move repair records.</li></ul>",
         "<h3>The proposed flow</h3>",
