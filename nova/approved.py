@@ -15,8 +15,6 @@ The types are Nova's own, made in an organization once it uses them (:func:`keep
 """
 from __future__ import annotations
 
-from . import setup_flow
-
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 STATUS = "status"
 POWER = "policy_owner"
@@ -28,6 +26,7 @@ def lifecycle(meaning: str, needs=(), flow=None) -> dict:
     """The lifecycle of a type whose records are approved this way. ``needs``: the fields it is sent for review with; ``flow``: Setup's
     workflow (``nova/setup_flow.py``), for what is kept there, whose states and moves these are then."""
     if flow is not None:
+        from . import setup_flow   # not above: it leads back here, by the kinds that read ``opened`` as they are imported
         states = [s["id"] for s in flow.states]
         return {"field": STATUS, "states": states, "initial": DRAFT, "in_use": IN_FORCE, "locked": [s for s in states if s != DRAFT],
                 "labels": {s["id"]: s["label"] for s in flow.states}, "transition": setup_flow.lifecycle_moves(flow, meaning, needs)[0]}
@@ -47,8 +46,11 @@ def lifecycle(meaning: str, needs=(), flow=None) -> dict:
 
 def signature(meaning: str, flow=None) -> list[dict]:
     """What its records are signed with: the approval, which is a power's, and (``flow``) what else Setup's workflow asks a signature for."""
-    return [{"meaning": meaning, "power": POWER, "states": [REVIEW] if flow is None else flow.approves_from},
-            *(setup_flow.lifecycle_moves(flow, meaning)[1] if flow is not None else [])]
+    also = []
+    if flow is not None:
+        from . import setup_flow
+        also = setup_flow.lifecycle_moves(flow, meaning)[1]
+    return [{"meaning": meaning, "power": POWER, "states": [REVIEW] if flow is None else flow.approves_from}, *also]
 
 
 def opened(scheme: str) -> tuple:
