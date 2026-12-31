@@ -228,7 +228,7 @@ def answer(input, nova):
         row["submission"] = {"reference": f"${len(create)}"}
         create.append({"type": "SbirPackage", "data": {"title": title, "owned_by": {"reference": folder}, "parent": {"reference": folder},
                                                        "keeper": str(row["assignee"]), "every_field_required": True, "no_task": True, **data}})
-    if len(create) > MOST:
+    if len(new) >= MOST:   # (with the Submissions folder, where the month has none yet)
         raise Refusal(f"{NOT_ACCEPTED} {len(new)} topics are assigned that have no submission yet, and one accept makes at most {MOST - 1}. "
                       "Assign fewer topics; the rest wait for a later batch. Nothing was made.")
     made = ", ".join(words(r.get("topic_number")) for r in new)
