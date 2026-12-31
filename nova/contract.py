@@ -114,10 +114,10 @@ from . import decimals
 #        the workflow reads, each type and field beyond its own access named and said to the approver, "internet access" too. While it holds
 #        such work it writes that work's answer and nothing else, and what it was given is on no page. A limit a person set is never lifted.
 #        Also: a chat's list with no mapping takes the state's column, as the import page does.
-# 1.358: a lesson may say ``part`` (``{"of": "setup", "step": "config"}``: it stands in that step of a part of Learn Nova), ``real`` (the page where what it
+# 1.359: a lesson may say ``part`` (``{"of": "setup", "step": "config"}``: it stands in that step of a part of Learn Nova), ``real`` (the page where what it
 #        shows is done for real), ``draft`` (on no page until its pages are recorded) and ``for`` with ``{"power": "policy_owner"}``; a ``type`` step may
-#        say ``over`` (the text takes the place of what the field holds). A module whose lessons say any of these says ``requires_core`` "1.358".
-CORE_CONTRACT = "1.358"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+#        say ``over`` (the text takes the place of what the field holds). A module whose lessons say any of these says ``requires_core`` "1.359".
+CORE_CONTRACT = "1.359"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
