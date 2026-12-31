@@ -63,6 +63,9 @@ MODULES = {
 
 # (module, function) -> why that raw read is right.
 FUNCTIONS = {
+    ("nova/agent_writes.py", "carried"): "the mark alone is read, to say whether what an automation was given is unread; nothing is told",
+    ("nova/agent_writes.py", "flows_kept"): "whether an agent sees a field of the record just written, a yes or no; the refusal names types and fields, never a value",
+    ("nova/agent_writes.py", "_closed"): "which of the given fields a member may not read, asked of the record; names of types and fields come back, never a value",
     ("nova/agent_writes.py", "draft_only"): "the state of a record the action is about to write is checked; the refusal says its type and that it is no draft, nothing of its values",
     ("nova/agent_writes.py", "mark"): "the number of the write before is read from the mark, to count this one; nothing is told",
     ("nova/agent_writes.py", "read_refusal"): "asked by whoever opened the record (``read`` opens it first, a page draws it for them); what follows is asked of them by name",
