@@ -5,7 +5,7 @@ import pytest
 
 import access_records
 from conftest import M, private
-from nova import acting, permissions, specifications
+from nova import acting, permissions
 from test_access_same import BEFORE, world
 
 
@@ -26,8 +26,7 @@ def test_it_never_says_no_to_what_someone_can_do_and_says_who_may_open_each_reco
     before = json.loads(BEFORE.read_text())
     for name, member, chat in access_records.members_of(hub):
         for act in access_records.ACTS:
-            could = [n for n in (before[name].get(act) or {}).get("yes", []) if (act != "edit" or n != "Member")
-                     and n not in specifications.REPLACED]   # (a new organization has neither of the two kinds a record specification took in)
+            could = [n for n in (before[name].get(act) or {}).get("yes", []) if (act != "edit" or n != "Member")]
             if chat:
                 with acting.acting_for(hub, member, chat) as held:
                     may = {n for n, ref in records.items() if hub.may(held, act, ref)}

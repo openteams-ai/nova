@@ -65,7 +65,7 @@ def as_was(said):
 
 NAMED = [k for k in specifications.KINDS if k not in specifications.REPLACED]   # what a space names
 STANDARD = [{"reference": f"{k}/{specifications.STANDARD}"} for k in NAMED]
-READ = [k for k in NAMED if not specifications.KINDS[k].kept]   # (who may do what is Nova's to keep, and nobody has it)
+READ = [k for k, kind in specifications.KINDS.items() if not kind.kept]   # (who may do what is Nova's to keep, and nobody has it)
 
 
 def standard(h) -> bool:
