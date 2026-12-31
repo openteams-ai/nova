@@ -3,11 +3,7 @@
   "title": "SBIR topics and submissions",
   "summary": "Which topics are open to the organization, when they close and what the review said, and where each submission stands and who has it now.",
   "remark": "Each topic is here once: as its submission once it has one that its reader may see, and as an open topic until then.",
-  "roles": [
-    "sbir-lead",
-    "sbir-manager",
-    "sbir-sme"
-  ],
+  "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
   "widget": [
     {
       "kind": "count",
