@@ -125,17 +125,18 @@ def _source(s: str) -> str:
     return f"[{words}]({url})"
 
 
-def mark_kept(hub, ref: str, *, by: str, outside: bool) -> bool:
+def mark_kept(hub, ref: str, *, by: str, outside: bool, fetched: bool = False) -> bool:
     """Mark the record ``ref`` as made of an agent's kept words: ``meta.kept = {by, at, outside}``. Called by the core
     only, with what Nova worked out (``outside``: the agent read outside words first), never from a form, a tool, a
     model's words or a write's data: ``meta`` is no one's to write. A store that keeps no mark is
-    left as it is. No new version: the words are the same."""
+    left as it is. No new version: the words are the same. ``fetched``: an action wrote it that fetches from the internet (``by``: its
+    title, ``nova/fetches.py``), so every text of it is framed."""
     store = getattr(hub.records, "mark_kept", None)
     if store is None:
         return False
     rtype, rid = ref.split("/", 1)
     return store(rtype, rid, {"by": str(by or "")[:80], "at": utcnow(), "outside": bool(outside),
-                              **({"model": True} if acting.current() else {})})
+                              **({"fetched": True} if fetched else {}), **({"model": True} if acting.current() else {})})
 
 
 # --------------------------------------------------------------------------------------------------------- framed
@@ -147,6 +148,8 @@ def _outside_mark(member: dict, mark) -> dict | None:
 
 def _frame(mark: dict, text: str) -> str:
     by = " ".join(str(mark.get("by") or "an agent").split())[:80]
+    if mark.get("fetched"):
+        return web_access.framed(f"written by the action {by}, which fetches from the web", text)
     if mark.get("model"):
         return web_access.framed(f"written by a model acting for {by}", text)
     return web_access.framed(f"kept from {by}'s answer, written after it read the web", text)
@@ -165,8 +168,9 @@ def framed_for(hub, member: dict, rec: dict, mark: dict | None = None) -> dict:
     rt = hub.record_type_for_reading(rec.get("resourceType") or "")
     path = _text_path(rt)
     paths = [path] if path else []
-    if mark.get("model") and rt is not None:  # a model writes any field: all of its prose, not only the kept text
-        paths += [f["path"] for f in rt.fields if f["type"] in ("text", "markdown") and "*" not in f["path"]]
+    if (mark.get("model") or mark.get("fetched")) and rt is not None:  # a model writes any field: all of its prose, not only the kept text
+        kinds = ("text", "markdown", "string") if mark.get("fetched") else ("text", "markdown")   # (a title a stranger wrote is words too)
+        paths += [f["path"] for f in rt.fields if f["type"] in kinds and "*" not in f["path"]]
     if rt is not None and rt.strict and "body" not in rt.top_keys():  # a body a record still holds, its type having dropped it (1.46)
         paths.append("body")
     for p in dict.fromkeys(paths):

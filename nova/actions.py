@@ -18,6 +18,8 @@ Apart from Nova. The code runs in a process of its own (``nova/sandbox.py``: lim
 declared fields of the step's record as data. It has no way to the database: it says what it wants, and Nova checks that and does it, in the
 transaction of the step, all of it or none, through the same writing, history and events as anything else.
 
+It may fetch from the places its definition names (``fetches``, ``nova/fetches.py``), once the organization has approved each.
+
 It may ask Nova while it runs. ``def run(input, nova)`` is given a small set of calls (``nova/asks.py``), of the types and fields its
 definition names in ``asks`` and its step in ``reads``. A call is a message on the pipe the process has already, answered on Nova's side: from
 somebody's click with what they may read, from the clock with what the step names. An action holds no connection, no key and no address, so
@@ -39,7 +41,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import protocols, reach, remarks, sandbox, schema
+from . import fetches, protocols, reach, remarks, sandbox, schema
 from .fields import FieldError, check_spec, coerce, normalize
 from .people import names_all
 from .sandbox import check_code
@@ -80,6 +82,7 @@ class Action:
     set: list[str] = field(default_factory=list)
     create: list[str] = field(default_factory=list)
     change: dict[str, list[str]] = field(default_factory=dict)   # the records it may change while it runs, with ``nova.change``, and which of their fields
+    fetches: list[dict] = field(default_factory=list)   # the places on the internet it may fetch from (``nova/fetches.py``)
     comment: bool = False
     notice: bool = False   # it may tell whoever has the record
     output: list[dict] = field(default_factory=list)
@@ -105,6 +108,11 @@ class Action:
         """What it may ask for while it runs, for its approver."""
         return "; ".join(f"{schema.mid_sentence(rt.plural)}: {', '.join(names) or 'only that they are there, and their state'}"
                          for t, names in sorted(self.asks.items()) if (rt := hub.record_type(t)) is not None)
+
+    def fetches_in_words(self) -> list[str]:
+        """Each place it may fetch from, and why, for its approver."""
+        set_to = coerce(self.settings, {}) if self.fetches else {}
+        return [f"{p['id']}: {fetches.words(p, set_to)}" for p in self.fetches]
 
     def writes_in_words(self) -> str:
         said = []
@@ -205,6 +213,7 @@ def parse(source: str) -> Action:
     a = Action(id=aid, title=str(doc.get("title", "")), record=str(doc.get("record") or ""),
                summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"], settings=io["settings"],
                reads=_names(doc.get("reads"), "reads", problems), asks=_by_type(doc.get("asks"), "asks", problems), set=_names(writes.get("set"), "writes.set", problems),
+               fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
                change=_by_type(writes.get("change"), "writes.change", problems), code=code, source=source)
     if len(a.code) > MAX_CODE:
@@ -213,7 +222,7 @@ def parse(source: str) -> Action:
         problems += check_code(a.code, "action")
         if any(protocols.read(a.code)):
             problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
-        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change)) if on and not takes_nova(a.code)]:
+        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches)) if on and not takes_nova(a.code)]:
             problems.append(f"{where}: it asks through the second thing `run` is given: write `def run(input, nova):`")
     if problems:
         raise DefinitionError(problems)
@@ -355,7 +364,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": ()}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",)}
 
 
 def undeclared_asks(hub, a: Action) -> list[str]:
@@ -369,6 +378,11 @@ def undeclared_asks(hub, a: Action) -> list[str]:
         if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and (takes := CALLED.get(ast.unparse(n.func)))):
             continue
         given = {**dict(zip(takes, n.args)), **{k.arg: k.value for k in n.keywords}}
+        if n.func.attr == "fetch":
+            pid = _const_key(n.args[0]) if n.args else None
+            if pid is not None and pid not in {p["id"] for p in a.fetches}:
+                problems.append(f"code: line {n.lineno}: it fetches {pid}, which is not in fetches (add it to fetches)")
+            continue
         t = (_const_key(given.get("ref")) or "").partition("/")[0] or _const_key(given.get("type"))
         if t is None:
             continue

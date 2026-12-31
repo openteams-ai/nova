@@ -403,7 +403,7 @@ def _read(resp, limit: int, guard: _Guard) -> tuple[bytes, bool]:
 
 
 def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, accept: str, read_body=None,
-         https_only: bool = False, went: dict | None = None):
+         https_only: bool = False, went: dict | None = None, same_host: bool = False):
     """GET `url`, following checked redirects. Returns (final url, status, headers, body, truncated).
 
     `https_only` refuses any hop (the first or a redirect's) that is not https, before it is sent; an address the test
@@ -414,9 +414,11 @@ def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, 
     `read_body(headers)` may say no (returns False) to skip the body of a type that is not read."""
     guard = _Guard(timeout)
     idle = min(IDLE, timeout)
+    first = None   # the host first asked, which ``same_host`` keeps to
     try:
         for hop in range(MAX_REDIRECTS + 1):
             scheme, host, port, path, addresses = _check(url, cfg, trusted=trusted, timeout=max(0.5, guard.left()))
+            first = first or (host, port)
             if https_only and scheme != "https" and (host, port) not in _TEST_REACHABLE:
                 raise Blocked(f"{scheme}://{host} is refused: only https addresses are read")
             cls = _Secure if scheme == "https" else _Plain
@@ -438,10 +440,14 @@ def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, 
                     if hop == MAX_REDIRECTS:
                         raise Blocked(f"more than {MAX_REDIRECTS} redirects")
                     url = urljoin(f"{scheme}://{host}:{port}{path}", loc)
+                    if same_host and _split(url)[1:3] != first:
+                        raise Blocked("a redirect to another host is not followed")
                     continue
                 if read_body is not None and not read_body(headers):
                     return f"{scheme}://{host}:{port}{path}", resp.status, headers, b"", False
                 body, truncated = _read(resp, max_bytes, guard)
+                if went is not None:
+                    went["size"] = len(body)
                 final = f"{scheme}://{host}" + ("" if port == (443 if scheme == "https" else 80) else f":{port}") + path
                 return final, resp.status, headers, body, truncated
             except (OSError, http.client.HTTPException, ValueError) as e:
@@ -564,18 +570,19 @@ def _kind(content_type: str) -> str:
 
 
 def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 20, https_only: bool = False,
-          went: dict | None = None) -> dict:
+          went: dict | None = None, same_host: bool = False, raw: bool = False) -> dict:
     """GET a page and give it as readable text.
 
     Returns ``{"url": final url, "status", "content_type", "title", "text", "truncated"}``, and ``"unread": True`` where ``text`` only
     says why the page was not read (a scanned PDF, a picture). Raises :class:`Blocked` for
     a URL or host that is refused (at any redirect; with ``https_only``, any hop that is not https) and :class:`Failed` for a request that did not work.
-    ``went`` is :func:`_get`'s."""
+    ``went`` is :func:`_get`'s. ``same_host``: a redirect to another host is refused. ``raw``: a text of any kind is given as it was sent (an
+    HTML page with its markup, nothing tidied), up to ``max_bytes``."""
     cfg = cfg or {}
     final, status, headers, body, truncated = _get(
         url, cfg, trusted=False, max_bytes=max_bytes, timeout=timeout,
         accept="text/html,application/xhtml+xml,text/plain,application/json,application/pdf;q=0.8,*/*;q=0.1",
-        read_body=_reads, https_only=https_only, went=went)
+        read_body=_reads, https_only=https_only, went=went, same_host=same_host)
     ctype = headers.get("content-type", "")
     kind = _kind(ctype)
     if not body and kind != "other":
@@ -594,14 +601,16 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
         elif (filetext.pdf_page_count(body) or 0) > filetext.MAX_PAGES:
             truncated = True  # its later pages were not read
         title = ""
+    elif raw and kind in ("html", "text"):
+        title, text = "", _decode(body, ctype)
     elif kind == "html":
         title, text = _html_text(_decode(body, ctype))
     elif kind == "text":
         title, text = "", _tidy(_decode(body, ctype)) if "json" not in ctype else _decode(body, ctype).strip()
     else:
         unread, title, text = True, "", f"[{ctype.split(';', 1)[0].strip() or 'unknown type'}: not text, not read]"
-    if len(text) > MAX_TEXT:
-        text, truncated = text[:MAX_TEXT], True
+    if len(text) > (limit := max_bytes if raw else MAX_TEXT):
+        text, truncated = text[:limit], True
     return {"url": final, "status": status, "content_type": ctype.split(";", 1)[0].strip().lower(),
             "title": title, "text": text, "truncated": truncated, **({"unread": True} if unread else {})}
 

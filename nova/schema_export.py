@@ -183,7 +183,7 @@ def _action() -> dict:
                               "help": TEXT, "choices": {"type": "array"}}, closed=False)
     writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}, "notice": {"type": "boolean"}, "change": {"type": "object", "additionalProperties": names}}, closed=True,
                     title="What the action may write")
-    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "writes", "output", "settings", "code"},
+    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "writes", "output", "settings", "code"},
                  {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},
                   "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec), "reads": names,
                   "asks": {"type": "object", "additionalProperties": names, "title": "What it may ask Nova for while it runs: record types, each with the fields it reads"},

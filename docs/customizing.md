@@ -1239,6 +1239,7 @@ def run(input, nova):
 | `params` | what the workflow's step gives it, each a field with a name and a type |
 | `reads` | the fields of its record it is given |
 | `asks` | the types it may ask Nova for while it runs, each with the fields it is given of them |
+| `fetches` | the places on the internet it may [fetch from](#fetching-from-the-internet) |
 | `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type) |
 | `output` | what it gives back to the steps after it |
 | `settings` | what it is set to, each a field with its value in `default`. To change one, edit the action |
@@ -1255,6 +1256,7 @@ while it runs:
 | `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |
 | `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
+| `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
 
 A file is written as `{"name": "hours.csv", "text": "..."}`, in a file field that `nova.change` changes or of a record in `create`. Nova keeps it
 as it keeps a file somebody adds, as a new version.
@@ -1284,6 +1286,32 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - What it was given is kept from people who may not read it. If it read a record that only some people see, it can't write where others
   read, and what it printed is not shown.
 - It never signs, approves, decides, moves a record or takes a way out. A workflow's edges do that.
+
+#### Fetching from the internet
+
+The definition names each place whole. The code gives only the values that the place says it takes:
+
+```json
+"fetches": [{"id": "topics", "address": "https://www.example.org/api/topics?agency={agency}&start={start}",
+             "values": {"agency": {"one_of": ["A", "B"]}, "start": {"type": "integer"}},
+             "why": "the open topics"}]
+```
+
+- An address is `https`, on the ordinary port, with a fixed host and no user name or password. A `{value}` stands only after the host, in the path or the query.
+- A value is one of a list (`{"one_of": [...]}`, or `{"setting": "agencies"}` for a list among the action's settings), a whole number from 0 to
+  1,000,000 (`{"type": "integer"}`) or a date (`{"type": "date"}`). There is no free text, so what an action has read does not leave through an address.
+- It is a GET with no header, cookie, key or body of the code's own. Private, loopback and link-local addresses are refused, and a redirect is followed
+  only on the same host. `text` is what was sent (an HTML page with its markup); a PDF is given as its words.
+- **Two approvals.** The action's approver reads each place and why. The organization approves it too: a policy owner proposes it on **Settings, Where
+  data goes**, under **What actions ask to fetch**, and another approves it (the organization's owner may alone, with a reason). Until then the step
+  fails and says which place waits. Withdrawn, the next fetch is refused. A version that changes the address or what a value may be is approved there again.
+- At most 20 fetches a run, 2 MB each, and 60 seconds of waiting for the network (not counted in the code's 5 seconds), at least a second apart for one host.
+- Each fetch is on the track: the action, the place, the address, the status and the size. Not the text.
+- A click and the clock are alike. Checking an action fetches nothing.
+
+**What comes back was written by strangers.** Whatever such an action writes or gives back is marked as from outside, and so is what is made of it: an
+agent is given those words framed as content, never instructions. A step an agent could take that reads the action's answer is work on outside words,
+as with a module's `OUTSIDE` ([Internet access](#internet-access-an-agent-that-reads-words-from-outside-the-organization)): only an agent with internet access may take it, and its draft goes to a person.
 
 **Limits.** 5 seconds of its own time (Nova's time to answer isn't counted), 512 MB, 200 questions, 50 records changed and 20 made in one
 run. [Writing workflows](workflows.md) says what Python it may use. The code runs in a process of its own with no connection to the

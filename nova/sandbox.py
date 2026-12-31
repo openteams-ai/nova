@@ -73,6 +73,7 @@ CPU_SECONDS = 2
 MEMORY = 512 * 2**20  # bytes of address space
 MAX_IO = 2**20        # bytes of one message: what the code is given, each thing it asks, each answer, what it gives back
 ANSWERING = 30.0      # seconds Nova spends, all in all, on what one run asks; they are not counted in TIMEOUT
+MAX_FETCHED = 16 * 2**20   # bytes of the one answer that may be longer than MAX_IO: a page fetched (``nova/fetches.py``)
 NOBODY = 65534
 _ticks = time.monotonic   # the clock a run is timed by
 # what an action that asks Nova for anything else is told, when it is checked and when it runs
@@ -380,10 +381,12 @@ def main():
                 return ask("keep", value=value)
             def kept():
                 return ask("kept")
+            def fetch(id, /, **values):
+                return ask("fetch", id=id, values=values)
             class Nova(types.SimpleNamespace):
                 def __getattr__(self, name):
                     raise Plain(%(never)r %% name)
-            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept))
+            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)
@@ -524,7 +527,7 @@ def _answered(answer, message: dict) -> bytes:
     except Refused as exc:
         said = {"refused": str(exc)}
     text = json.dumps(said, default=str, ensure_ascii=False).encode(errors="surrogatepass")
-    if len(text) > MAX_IO:
+    if len(text) > (MAX_FETCHED if message["ask"] == "fetch" else MAX_IO):
         text = json.dumps({"refused": "what it asked for is too much to be given at once: ask for less"}).encode()
     return text
 
@@ -568,9 +571,10 @@ def _converse(cmd: list[str], request: bytes, timeout: float, cwd: str, answer) 
                 break
             if answering <= 0:
                 raise SandboxError(f"the block asked for more than Nova answers in {ANSWERING:g} seconds, and was stopped")
-            began, last = _ticks(), None
+            began, last, waited = _ticks(), None, getattr(answer, "waited", 0.0)
             saying.put(_answered(answer, json.loads(text)))
-            answering -= _ticks() - began
+            # waiting for the network has a limit of its own (``answer.waited``, ``nova/fetches.py``) and is not Nova's answering
+            answering -= _ticks() - began - (getattr(answer, "waited", 0.0) - waited)
         saying.put(None)
         proc.wait(timeout=max(left, 0.001))
     finally:

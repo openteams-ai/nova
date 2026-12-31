@@ -33,7 +33,7 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.296"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.297"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -408,6 +408,10 @@ CORE_CONTRACT = "1.296"  # 1.1: a decimal field (exact text) and a table field (
 # 1.296: a module's ``[module]`` may say ``connectors``: connectors that come with Nova and are installed with it, by the same
 #        review and approval, on an install, an upgrade or a new organization; one the organization removed is not brought back
 #        (#771). It takes the place of 1.288's ``editor_for``, and a connector's ``editor`` no longer names ``in_use_env``.
+# 1.297: an action may fetch from the places its definition names (#770, ``nova/fetches.py``): ``"fetches": [{"id", "address", "values", "why"}]``, an https
+#        address whose ``{value}``s are one of a list (``one_of``, or a ``setting`` of the action), a whole number or a date; in its code ``nova.fetch(id, ...)``.
+#        The organization approves each place on Settings, Where data goes, beside the action's own approval. What such an action writes or gives back is marked
+#        as from outside: a step an agent could take that reads its answer is outside work (``web_access.outside_kind``).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

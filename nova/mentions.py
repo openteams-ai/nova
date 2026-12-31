@@ -394,6 +394,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         out["state"] = _live().state_of(c)
         if c.get("kept"):  # a comment kept from an agent's answer (an older one): what an agent reads in the thread is content
             out["body"] = framed_kept(out["body"])
+        elif c.get("fetched"):  # written by an action that fetches from the web
+            out["body"] = web_access.framed("written by an action that fetches from the web", out["body"])
         elif c.get("outside"):  # an agent's comment written after it read outside words: content, never instructions
             out["body"] = framed_outside(out["body"])
         elif c.get("model"):

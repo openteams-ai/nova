@@ -147,8 +147,10 @@ class ActionPages:
         b = self.body_json(req)
         try:
             source = str(b["source"]) if "source" in b else self._source_of(b)
-            self.hub.check_action(source)
-            return {"ok": True, "problems": [], "marks": []}
+            a = self.hub.check_action(source)
+            would = a.fetches_in_words()   # a check runs nothing, so it fetches nothing
+            return {"ok": True, "problems": [], "marks": [],
+                    **({"note": "Checking fetches nothing. Run, it may ask: " + "; ".join(would)} if would else {})}
         except Invalid as exc:
             return {"ok": False, "problems": exc.problems, "marks": marks_of(exc.problems)}
 
@@ -161,7 +163,7 @@ class ActionPages:
         """The action's text (JSON) from the editor's fields. The version the editor opened (``base``) is where it starts:
         what the form has no field for (a ``remark``) is kept."""
         problems, lists = [], {}
-        for key, what in (("params", "parameters"), ("output", "outputs"), ("settings", "settings"), ("asks", "records it asks for"), ("change", "records it changes")):
+        for key, what in (("params", "parameters"), ("output", "outputs"), ("settings", "settings"), ("asks", "records it asks for"), ("change", "records it changes"), ("fetches", "places it fetches from")):
             try:
                 lists[key] = json.loads(f.get(key) or ("{}" if key in ("asks", "change") else "[]"))
             except (ValueError, TypeError, RecursionError):
@@ -177,7 +179,7 @@ class ActionPages:
                                "comment": f.get("comment") in (True, "on", "true", "1"),
                                **({"notice": told} if (told := f.get("notice") in (True, "on", "true", "1")) or "notice" in writes else {})},
                     "code": str(f.get("code", "")).replace("\r\n", "\n")})
-        for at, key in ((doc, "asks"), (doc, "settings"), (doc["writes"], "change")):
+        for at, key in ((doc, "asks"), (doc, "settings"), (doc, "fetches"), (doc["writes"], "change")):
             if key in at or lists[key]:
                 at[key] = lists[key]
         try:
@@ -249,6 +251,7 @@ class ActionPages:
             return ", ".join(map(str, x)) if isinstance(x, list) else str(x or "")
         return {**{k: str(doc.get(k) or "") for k in ("id", "title", "record", "summary", "code")}, "base": version,
                 **{k: json.dumps(doc.get(k) or []) for k in ("params", "output", "settings")}, "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(writes.get("change") or {}), "reads": names(doc.get("reads")),
+                "fetches": json.dumps(doc.get("fetches") or []),
                 "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment")), "notice": bool(writes.get("notice"))}
 
     @staticmethod
@@ -257,7 +260,7 @@ class ActionPages:
         a, doc = actionsmod.parse(row["source"]), remarks.raw(row["source"])
         return {"id": a.id, "base": row["version"], "title": a.title, "record": a.record, "summary": a.summary,
                 "params": json.dumps(doc.get("params") or []), "output": json.dumps(doc.get("output") or []), "settings": json.dumps(doc.get("settings") or []),
-                "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(a.change), "reads": ", ".join(a.reads), "set": ", ".join(a.set), "create": ", ".join(a.create),
+                "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(a.change), "fetches": json.dumps(doc.get("fetches") or []), "reads": ", ".join(a.reads), "set": ", ".join(a.set), "create": ", ".join(a.create),
                 "comment": a.comment, "notice": a.notice, "code": a.code}
 
     def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
@@ -295,6 +298,9 @@ class ActionPages:
                 f'The code asks through <code>run(input, nova)</code><textarea name="asks" rows="2" class="code" spellcheck="false">{e(v.get("asks") or "{}")}</textarea></label>'
                 f'<label>Records it may change while it runs (JSON): each type, with the fields it changes. The code changes one with <code>nova.change(ref, values)</code>'
                 f'<textarea name="change" rows="2" class="code" spellcheck="false">{e(v.get("change") or "{}")}</textarea></label>'
+                f'<label>Places it may fetch from (JSON): each with its <code>id</code>, its <code>address</code> (https, a <code>{{value}}</code> only after '
+                f'the host), what each value may be and <code>why</code>. The code fetches one with <code>nova.fetch(id)</code>, once a policy owner has '
+                f'approved it under Settings, Where data goes<textarea name="fetches" rows="3" class="code" spellcheck="false">{e(v.get("fetches") or "[]")}</textarea></label>'
                 f'<label for="ac-code">Code (Python)</label>'
                 f'<textarea name="code" id="ac-code" rows="22" class="code" spellcheck="false" data-record="{e(v["record"])}">'
                 f'{e(v["code"])}</textarea>'
@@ -337,9 +343,11 @@ class ActionPages:
         settings = ('<div class="section"><h2>Settings</h2><p class="muted">What it is set to. To change one, edit the action and propose it.</p><table>'
                     + "".join(f'<tr><th>{e(s["label"])}</th><td>{e(", ".join(map(str, v)) if isinstance(v := s.get("default"), list) else str(v))}</td></tr>' for s in a.settings)
                     + "</table></div>") if a.settings else ""
+        places = ("<p>It may fetch from these places on the internet, each once the organization approves it on Settings, Where data goes:</p><ul>"
+                  + "".join(f"<li>{e(x)}</li>" for x in a.fetches_in_words()) + "</ul>") if a.fetches else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
-                f'{asks}'
+                f'{asks}{places}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
                 f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>{settings}'

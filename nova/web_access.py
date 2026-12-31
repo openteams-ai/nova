@@ -737,7 +737,7 @@ def outside_kind(s, web_roles, outside) -> str | None:
         return None
     if s.internet or set(s.takers) & set(web_roles):
         return "web"
-    if any(c.startswith("provider:") and c[9:] in outside for c in s.context):
+    if s.reads_fetched or any(c.startswith("provider:") and c[9:] in outside for c in s.context):
         return "words"
     return None
 
@@ -834,7 +834,7 @@ def reads(s, sid: str) -> bool:
     if any(str(f.get("choices_from") or "").split(".")[0] == sid for f in s.fields):
         return True
     # (not ``dataclasses.asdict``: it would copy the hub a step finds its takers through)
-    d = {f.name: getattr(s, f.name) for f in dataclasses.fields(s) if f.name not in _STRUCTURE and f.name != "_resolve"}
+    d = {f.name: getattr(s, f.name) for f in dataclasses.fields(s) if f.name not in _STRUCTURE and f.name not in ("_resolve", "_fetched")}
     return _holds(json.dumps(d, default=str), sid)
 
 
@@ -899,8 +899,8 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     problems: list[str] = []
     if not out_of and not marked and not any(s.internet for s in steps):
         for s in steps:  # a decision an agent could take that reads what a stranger wrote
-            if s.kind == "gate" and agent_may(s) and any(c.startswith("provider:") and c[9:] in outside
-                                                         for c in s.context):
+            if s.kind == "gate" and agent_may(s) and (s.reads_fetched or any(c.startswith("provider:") and c[9:] in outside
+                                                                             for c in s.context)):
                 problems.append(f"step {s.id}: a decision an agent could take reads words strangers wrote: it is for "
                                 f"a person only ({A_PERSON}, or \"signer\": \"person\")")
         return problems
@@ -924,7 +924,7 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     tstate: dict = {}    # W's id -> the states of the person's work that decides on it (T, and F of an unread send)
     unreads: list = []
     for s in steps:
-        if s.kind == "gate" and agent_may(s) and any(c.startswith("provider:") and c[9:] in outside for c in s.context):
+        if s.kind == "gate" and agent_may(s) and (s.reads_fetched or any(c.startswith("provider:") and c[9:] in outside for c in s.context)):
             problems.append(f"step {s.id}: a decision an agent could take reads words strangers wrote: it is for a "
                             f"person only ({A_PERSON}, or \"signer\": \"person\")")
         if s.internet and not agent_may(s):

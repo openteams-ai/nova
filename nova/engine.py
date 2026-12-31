@@ -266,6 +266,21 @@ def _besides(besides) -> set:
     return {besides} if isinstance(besides, str) else set(besides)
 
 
+def _framed_values(value):
+    """An answer of a step that fetched from the internet, as an agent is given it: every text in it marked as words from outside."""
+    if isinstance(value, dict):
+        return {k: _framed_values(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_framed_values(v) for v in value]
+    return web_access.framed("what an action fetched from the web, or made of it", value) if isinstance(value, str) and value else value
+
+
+def _mark_fetched(engine, ref: str, by: str) -> None:
+    """Mark the record as holding what an action fetched from the internet, or what was made of it: an agent is given its words framed."""
+    from . import keep
+    keep.mark_kept(engine.hub, ref, by=by, outside=True, fetched=True)
+
+
 def act_record_create(engine, run, step, params, actor):
     rtype = params.get("type")
     data = params.get("data") or {}
@@ -275,6 +290,8 @@ def act_record_create(engine, run, step, params, actor):
     ref = f"{rtype}/{rec['id']}"
     if params.get("attest"):  # filed under a signature given earlier in this run (a note signed as a draft)
         engine.hub.attest(actor, ref, run, str(params["attest"]))
+    if engine._reads_outside(run, step):
+        _mark_fetched(engine, ref, step.title)
     return {"id": rec["id"], "reference": ref}
 
 
@@ -302,6 +319,13 @@ def _record_update_append(rec: dict, params: dict) -> dict:
 
 
 def act_record_update(engine, run, step, params, actor):
+    made = _record_update(engine, run, step, params, actor)
+    if engine._reads_outside(run, step):
+        _mark_fetched(engine, str(params.get("ref") if "ref" in step.params else run["record"]), step.title)
+    return made
+
+
+def _record_update(engine, run, step, params, actor):
     # a step that names its record must name one: an empty ref never falls back to the run's record
     ref = schema.record_named(params.get("ref") if "ref" in step.params else run["record"], "record.update")
     rtype, rid = ref.split("/", 1)
@@ -367,7 +391,10 @@ def _tell_whoever_has(engine, run, step, params, actor):
         text = [notices.when(said, ["Something about ", notices.key(ref), "."], step=step.id, opens=[ref])]
     else:
         text = text.strip()[:200]
-    engine.alert(run, step, text, assignee=engine._has_record(run), about=ref, priority="urgent" if params.get("urgent") else None)
+    has = engine._has_record(run)
+    if params.get("fetched") and isinstance(text, str) and (engine.hub.db.members.get(has) or {}).get("kind") == "agent":
+        text = web_access.framed(f"written by the action {params['fetched']}, which fetches from the web", text)
+    engine.alert(run, step, text, assignee=has, about=ref, priority="urgent" if params.get("urgent") else None)
 
 
 def _as_given_back(engine, run, step, ref: str, after: dict) -> dict:
@@ -478,7 +505,8 @@ def act_record_comment(engine, run, step, params, actor):
     if not body:
         return {"commented": False}
     from .live import live_of
-    made = live_of(engine.hub).comment(member, ref, body, run=str(run.get("id") or ""))
+    made = live_of(engine.hub).comment(member, ref, body, run=str(run.get("id") or ""),
+                                       fetched=bool(params.get("fetched")) or engine._reads_outside(run, step))
     return {"commented": True, "comment": made["id"]}
 
 
@@ -4268,10 +4296,16 @@ class Engine:
         block.follows = hub.reach(None).follows(ref)
         block.limits, block.given = limits.holding(hub, ref), self._own_given(run, step, params)
         block.given_limits = limits.holding(hub, *block.given)
-        block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"])
+        block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"], run["id"])
+        # (what it writes is marked as from outside when it fetches itself, or was given what an action fetched)
+        block.asks.outside = bool(a.fetches or (rec.get("meta", {}).get("kept") or {}).get("fetched")) or self._reads_outside(run, step)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
+
+    def _reads_outside(self, run: dict, step) -> bool:
+        """Whether the step reads what a step of this run answered that fetched from the internet, or was given what one fetched."""
+        return step is not None and any(web_access.reads(step, sid) for sid in ((run.get("ctx") or {}).get("run") or {}).get("outside") or ())
 
     def _own_given(self, run: dict, step, params: dict) -> list[str]:
         """The records, besides its own, whose words an own action's parameters may hold: those named in what the steps they quote gave or were
@@ -4345,6 +4379,8 @@ class Engine:
         then applied inside the step's savepoint as the automation: the record's fields, the records it makes, the
         comment. Returns the step's output and what the track keeps of the run."""
         a = block.action
+        outside = block.asks is not None and block.asks.outside
+        mark = (lambda ref: _mark_fetched(self, ref, a.title)) if outside else (lambda ref: None)
         told = block.asks is None or block.asks.kept()
         log = str(res.get("log") or "") if told else ""
         try:
@@ -4356,6 +4392,7 @@ class Engine:
                 sets = {f["path"]: actionsmod.kept_value(self.hub, actor, rt, f, v) for n, v in new.items() if (f := rt.field(n))}
                 as_run(act_record_update, {"ref": ref, "set": sets}, dataclasses.replace(step, params={"ref": ref}))
                 self._own_change_kept(run, block, ref, held)
+                mark(ref)
                 changed.append(rt.id)
             before = limits.holding(self.hub, str(run["record"]))
             if writes["set"]:
@@ -4368,6 +4405,7 @@ class Engine:
                 # not the record.update parameter of that name)
                 shown = {f["path"] for f in self.hub.record_type(a.record).fields if f.get("show") is not False}   # (what no page shows is no news to who follows it)
                 as_run(act_record_update, {"set": writes["set"], "_quiet": not shown & set(writes["set"])}, dataclasses.replace(step, params={}))
+                mark(str(run["record"]))
             if writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values()):
                 self._own_writes_kept(run, block, before, bool(writes["set"]))
             self._own_scope_kept(run, block, writes["create"])
@@ -4376,13 +4414,13 @@ class Engine:
                 for f in ct.fields:
                     if f["type"] == "attachment" and (written := schema.first(made["data"], f["path"])):
                         made = {**made, "data": schema.put(made["data"], f["path"], actionsmod.kept_value(self.hub, actor, ct, f, written))}
-                as_run(act_record_create, made)
+                mark(as_run(act_record_create, made)["reference"])
             if writes["comment"]:
-                as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"]})
+                as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"], **({"fetched": True} if outside else {})})
             if writes["notice"]:
                 if other := [r for p in writes["notice"]["text"] if isinstance(p, dict) for r in p.values() if r not in (str(run["record"]), *block.given)]:
                     raise ValueError(f"its notice names {', '.join(other)}, which it was not given")
-                as_run(_tell_whoever_has, writes["notice"])
+                as_run(_tell_whoever_has, {**writes["notice"], **({"fetched": a.title} if outside else {})})
             if block.asks is not None:
                 block.asks.keep_it(run["id"], utcnow())
         except Exception as exc:  # noqa: BLE001 - a refusal of any kind keeps nothing and carries the run's details
@@ -4395,6 +4433,10 @@ class Engine:
                             "comment": bool(writes["comment"]), **({"notice": True} if writes["notice"] else {}), **({"change": changed} if changed else {})}}
         if log:
             extra["log"] = log
+        if outside:   # what it gives back is from outside to whatever later reads it (``_reads_outside``, ``_build_step_view``)
+            said = run["ctx"].setdefault("run", {}).setdefault("outside", [])
+            if step.id not in said:
+                said.append(step.id)
         return writes["output"], extra
 
     def _block_call(self, run: dict, step, params: dict, cause=None) -> tuple:
@@ -7049,6 +7091,8 @@ class Engine:
                     per_visit.append(c)
             else:
                 data[c] = expr.lookup(run["ctx"], c)
+                if c.split(".")[0] in (run["ctx"].get("run") or {}).get("outside", ()) and acting.reads_as_model(member):
+                    data[c] = _framed_values(data[c])
         for c, recs in list(data.items()):  # what the member is shown is a view of each record in it
             if c.startswith("record:"):
                 for r in recs:
@@ -7071,6 +7115,8 @@ class Engine:
             fields = [*fields, *agent_screens.fields(self, member, run, step, self.open_outcomes(run, step, member, item) or [""])]
             fields = [{**f, "now": handed(f["now"])} if "now" in f else f for f in fields]
         draft = handed(run["ctx"].get(step.review_of)) if step.review_of else None
+        if draft and step.review_of in (run["ctx"].get("run") or {}).get("outside", ()) and acting.reads_as_model(member):
+            draft = _framed_values(draft)
         skill = self.skill_of(run, step)
         instructions = step.instructions
         block = self.block_of(run, step)
@@ -7086,7 +7132,7 @@ class Engine:
             literal |= {f["name"] for f in block.inputs if f["name"] not in step.params}
             for name, value in inputs.items():
                 if name not in literal:
-                    data[f"block-input.{name}"] = handed(value)
+                    data[f"block-input.{name}"] = handed(_framed_values(value) if self._reads_outside(run, step) else value)
             if block.protocol and (rt := hub.record_type_for_reading(str(run.get("record") or "").split("/", 1)[0])) is not None:
                 may = visibility.sees(hub, member, rt)   # of the fields it names, those this member may read
                 for name, value in protocols.held(block.protocol, rt, self._live_ctx(run)["record"] or {})[0].items():
@@ -7691,6 +7737,8 @@ class Engine:
         hub.note_view(member, ref, how="file")
         part = agent_reads.of(hub, member, ref, att)
         text = agent_reads.words(hub, part, att["blob"], data, att.get("name") or "", ctype, filetext.text_of)
+        if text and ((rec.get("meta") or {}).get("kept") or {}).get("fetched") and acting.reads_as_model(member):
+            text = web_access.framed("a file of a record that holds what an action fetched from the web", text)
         if part is not None:   # what it is given of it is words, never its pages or the picture itself
             return {**facts, "text": text, "picture": None}
         pages = filetext.scanned_pages(data) if text is None else 0

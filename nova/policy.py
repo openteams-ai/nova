@@ -26,6 +26,7 @@ from . import permission_lines
 from .credentials import CODE
 from .db import utcnow
 from .setup_flow import AGENTS, OUTSIDE, PEOPLE, RULES
+from . import actions as actionsmod
 from .store import DESC
 
 # which workflow of what is asked for says who approves a change of each kind (``nova/setup_flow.py``); any kind not named is ``RULES``'s
@@ -254,6 +255,10 @@ class PolicyMixin:
                              if p["comments"] else f"{who} does not answer mentions.")
             return {"title": f"Change what {who} may read on the internet" if p.get("tools") is not None
                     else f"Change whether {who} answers mentions", "lines": lines}
+        if key.startswith("fetch:"):
+            if p.get("drop"):
+                return {"title": f"Stop fetching: {p['title']}", "lines": [f"The action's next fetch from {p['spec']['address']} is refused."]}
+            return {"title": f"Approve fetching for {p['title']}", "lines": [self._place_said(p)]}
         if key != "allow_domains":
             if p.get("drop"):
                 return {"title": f"No agent may use this any more: {p['title']}",
@@ -776,6 +781,29 @@ class PolicyMixin:
             local.get("search") if name == "search" else web_access.same_server(have.get(name), x["spec"])) else "asked"}
                 for name, x in web_access.asked(self.pack).items()]
 
+    # ------------------------------------------------------------------ what actions ask to fetch
+    def places_asked(self) -> list[dict]:
+        """The places the actions in force fetch from (``nova/fetches.py``), each ``{"name", "title", "about", "by", "spec", "state",
+        "said"}``. ``state``: ``approved`` while what was approved is what the action says now, else ``asked``."""
+        approved = (self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("places") or {}
+        out = []
+        for row in self.db.action_versions.find({"status": "active"}, sort=[("action_id", 1)]):
+            a = actionsmod.parse(row["source"])
+            for p, said in zip(a.fetches, a.fetches_in_words()):
+                name, spec = f"fetch:{a.id}:{p['id']}", {"address": p["address"], "values": p["values"]}
+                out.append({"name": name, "title": f"{a.title}: {p['id']}", "about": p["why"], "by": [a.title], "spec": spec, "said": said,
+                            "state": "approved" if approved.get(name) == spec else "asked"})
+        return out
+
+    def place_approved(self, aid: str, place: dict) -> bool:
+        """Whether the organization approved this place as the action names it. Read at each fetch, so a withdrawal stops the next one."""
+        approved = (self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("places") or {}
+        return approved.get(f"fetch:{aid}:{place['id']}") == {"address": place["address"], "values": place["values"]}
+
+    @staticmethod
+    def _place_said(x: dict) -> str:
+        return f"The action {' and '.join(x['by'])} fetches from {x['said']}."
+
     def internet_tools_asked(self) -> list[dict]:
         """What an agent may be given only together with its approval, as ``internet_tools_available`` says a tool. No search while the
         server names no search engine: there is nothing to give."""
@@ -820,16 +848,18 @@ class PolicyMixin:
         """Propose to approve what a module asks to reach (``name``: ``search`` or ``mcp:<id>``), or to end that (``drop``). A second policy
         owner approves. No agent has it by that: ``propose_internet_agent``."""
         from .hub import Invalid
-        x = next((x for x in self.internet_asked() if x["name"] == name), None)
+        fetch = name.startswith("fetch:")
+        x = next((x for x in (self.places_asked() if fetch else self.internet_asked()) if x["name"] == name), None)
         if x is None:
-            raise Invalid("no module here asks for that: name one of those on the page")
+            raise Invalid("nothing here asks for that: name one of those on the page")
         if x["state"] == "overlay":
             raise Invalid(f"the organization's overlay says {x['title']} itself: it changes there")
         if (x["state"] == "approved") != bool(drop):
             raise Invalid("that is how it is: there is nothing to propose")
-        payload = {k: x[k] for k in ("name", "title", "about", "by", "spec")} | ({"drop": True} if drop else {})
+        payload = {k: x[k] for k in ("name", "title", "about", "by", "spec", *(("said",) if fetch else ()))} | ({"drop": True} if drop else {})
         words = self.policy_words({"kind": "internet", "key": name, "payload": payload})
-        return self._policy_propose(actor, "internet", name, payload, note, "A change to what agents may reach waits for your approval",
+        return self._policy_propose(actor, "internet", name, payload, note,
+                                    f"A change to what {'actions may fetch' if fetch else 'agents may reach'} waits for your approval",
                                     f"{actor.get('name') or actor['id']} proposed: {words['title']}. {self.approver_of(OUTSIDE, True)} approves it, on "
                                     f"Settings under Where data goes.", "/settings/data-location")
 
@@ -837,6 +867,13 @@ class PolicyMixin:
         p, local = row["payload"], dict(self.db.get_setting(self.INTERNET_LOCAL, {}) or {})
         if p.get("drop"):
             self._asked_ended(actor, [p["name"]], asked_by=row["author"])
+            return
+        if p["name"].startswith("fetch:"):
+            from .hub import Invalid
+            if not any(x["name"] == p["name"] and x["spec"] == p["spec"] for x in self.places_asked()):
+                raise Invalid(f"what {' and '.join(p['by'])} fetches is not what was proposed any more ({p['title']}): propose it again")
+            self._internet_local_is({**local, "places": {**(local.get("places") or {}), p["name"]: p["spec"]}})
+            self._asked_approved(actor, [p], row["author"])
             return
         xs = self._still_asked([p])
         self._internet_local_is(self._with_asked(local, xs))
@@ -853,6 +890,8 @@ class PolicyMixin:
         local["servers"] = {k: v for k, v in (local.get("servers") or {}).items() if f"mcp:{k}" not in names}
         if "search" in names:
             local["search"] = False
+        if "places" in local:
+            local["places"] = {k: v for k, v in local["places"].items() if k not in names}
         self._internet_local_is(local)
         for name in names:
             self.track.append(actor, "internet.asked_ended", "organization:main", cause=cause, data={"name": name, **data})
@@ -868,6 +907,8 @@ class PolicyMixin:
         local, now = self.db.get_setting(self.INTERNET_LOCAL, {}) or {}, web_access.asked(self.pack)
         over = [n for sid, s in (local.get("servers") or {}).items()
                 if not web_access.same_server(s, (now.get(n := f"mcp:{sid}") or {}).get("spec"))]
+        places = {x["name"]: x["spec"] for x in self.places_asked()}
+        over += [n for n, spec in (local.get("places") or {}).items() if places.get(n) != spec]
         if over := over + (["search"] if local.get("search") and "search" not in now else []):
             self._asked_ended(actor, over, cause=cause)
 

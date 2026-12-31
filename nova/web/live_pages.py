@@ -511,12 +511,14 @@ class LivePages:
         return (f'<form method="post" action="{action}" class="inline c-delete">{nxt}<button class="subtle" '
                 f'data-confirm="{e(self.DELETE_ASK)}" data-confirm-label="Delete" data-confirm-danger>Delete</button></form>')
 
+    FETCHED_NOTE = "Written by an action that fetches from the web: it may hold words written outside the organization."
     OUTSIDE_NOTE = ("An agent wrote it after reading words written outside the organization: check what it says before "
                     "you rely on it.")
 
     def _outside_note(self, x) -> str:
         """The note under a comment or reply an agent wrote after reading words from outside the organization."""
-        return f'<p class="muted c-outside">{e(self.OUTSIDE_NOTE)}</p>' if x.get("outside") else ""
+        said = self.FETCHED_NOTE if x.get("fetched") else self.OUTSIDE_NOTE
+        return f'<p class="muted c-outside">{e(said)}</p>' if x.get("outside") else ""
 
     def _comment_text(self, body: str, plain: bool = False) -> str:
         """``plain``: what an agent that read outside words wrote: its ``@`` names nobody, so none is drawn as a member."""

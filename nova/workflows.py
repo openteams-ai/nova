@@ -503,6 +503,8 @@ class Step:
     # organization's ``access`` lists and a person may change. A step read by a hub is given that hub's way of finding
     # them (``Hub.work_takers``), a step read from files the pack's (``Pack.step_takers``); read alone, it has none.
     _resolve: object = field(default=None, repr=False, compare=False)
+    # whether the step reads what an action that fetches from the internet answered, as the hub that read it says now
+    _fetched: object = field(default=None, repr=False, compare=False)
     # the permission specification of the space that the record of the run is in, where the workflow is read for a run (``Hub.placed``)
     under: str | None = field(default=None, repr=False, compare=False)
     # the scheme the type its workflow is about was given for its own, and the schemes that one was copied from
@@ -519,6 +521,10 @@ class Step:
     def schemes(self) -> set[str]:
         """Every scheme whose records the step's context reads (``record:<scheme>``): whoever does the step may view each."""
         return {x for c in self.context if c.startswith("record:") for x in self.gives(c[7:])}
+
+    @property
+    def reads_fetched(self) -> bool:
+        return bool(self._fetched(self)) if self._fetched is not None else False
 
     @property
     def takers(self) -> list[str]:

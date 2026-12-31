@@ -390,7 +390,7 @@ class PolicyPages:
                         f'<td>{e(", ".join(t["label"] for t in st["available"] if t["name"] in st["tools"]) or "none")}</td>'
                         f'<td>{"yes" if st["comments"] else ("no" if st["web"] else "any agent answers a mention")}</td>'
                         f'<td>{"changed under Settings" if st["here"] else "the overlay\'s" if st["web"] else ""}</td><td>{change}</td></tr>')
-        net_rows = self._asked_rows(owner) + ((f'<p>An agent with internet access writes nothing in Nova but the draft of a step a person then decides. '
+        net_rows = self._place_rows(owner) + self._asked_rows(owner) + ((f'<p>An agent with internet access writes nothing in Nova but the draft of a step a person then decides. '
                      f'It reads only through the tools below.</p><div class="tablewrap"><table><thead><tr>'
                      f'<th scope="col">Agent</th><th scope="col">{e(has["internet_tools"].label)}</th>'
                      f'<th scope="col">May answer a mention</th><th scope="col">Set by</th><th scope="col"></th></tr></thead>'
@@ -431,6 +431,21 @@ class PolicyPages:
         return ('<h3 id="modules-ask">What modules ask to reach</h3><div class="tablewrap"><table><thead><tr><th scope="col">What</th>'
                 '<th scope="col">Asked for by</th><th scope="col">What is there</th><th scope="col">Reached at</th><th scope="col">Now</th>'
                 f'<th scope="col"></th></tr></thead><tbody>{"".join(out)}</tbody></table></div><h3>What each agent reads with</h3>') if out else ""
+
+    def _place_rows(self, owner: bool) -> str:
+        """What the actions ask to fetch, and whether the organization approved it (``Hub.places_asked``)."""
+        out = []
+        for x in self.hub.places_asked():
+            on = x["state"] == "approved"
+            act = "" if not owner else (
+                f'<details><summary>{"End it" if on else "Approve it"}</summary><form method="post" action="/settings/data-location/internet-asked" '
+                f'class="stack"><input type="hidden" name="name" value="{e(x["name"])}"><input type="hidden" name="drop" value="{"1" if on else ""}">{NOTE}'
+                f'<div class="filters"><button class="primary">Propose {"that it is not fetched" if on else "to approve it"}</button></div></form></details>')
+            out.append(f'<tr><th scope="row">{e(x["title"])}</th><td>{e(x["said"].partition(": ")[2])}</td>'
+                       f'<td>{"approved: the action may fetch it" if on else "not approved: the action cannot fetch it"}</td><td>{act}</td></tr>')
+        return ('<h3 id="actions-fetch">What actions ask to fetch</h3><div class="tablewrap"><table><thead><tr><th scope="col">Action and place</th>'
+                '<th scope="col">Address, and why</th><th scope="col">Now</th><th scope="col"></th></tr></thead>'
+                f'<tbody>{"".join(out)}</tbody></table></div>') if out else ""
 
     def post_data_location(self, req, what: str):
         f, hub, me = self.form(req), self.hub, req["me"]

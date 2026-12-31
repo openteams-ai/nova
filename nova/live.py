@@ -644,7 +644,7 @@ class Live:
         return bool(row) and str(row.get("record") or "") == ref and member.get("id") == self.hub.engine.automation_actor(row)["id"]
 
     def comment(self, member: dict, ref: str, body: str, *, quote: str = "", before: str = "", after: str = "",
-                field: str = "", run: str = "", outside: bool = False, cause: int | None = None) -> dict:
+                field: str = "", run: str = "", outside: bool = False, cause: int | None = None, fetched: bool = False) -> dict:
         """A comment on the record: on a quoted piece of its text (with a little of the text either side, to find it
         again after edits), or on the whole page. Anyone who may read the record may comment. A comment is never on
         a file the record holds: a person comments on the record, in words (a thread stored before that, on a file, is
@@ -679,7 +679,8 @@ class Live:
                "before": (before or "")[-60:], "after": (after or "")[:60], "body": body, "by": member["id"],
                "agent": member["kind"] == "agent", "at": utcnow(), "replies": [], "resolved": False,
                "mentions": [m["id"] for m in who],
-               **({"outside": True} if outside or self.hub.is_web_agent(member) else {}), **({"run": run} if run else {}),
+               **({"outside": True} if outside or fetched or self.hub.is_web_agent(member) else {}), **({"run": run} if run else {}),
+               **({"fetched": True} if fetched else {}),
                **({"model": True} if acting.is_model(member) else {})}
         with self.db:
             seq = self.hub.track.append(member, "comment.added", ref, cause=cause, data={

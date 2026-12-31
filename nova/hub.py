@@ -4718,7 +4718,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 a = actionsmod.check_definition(self, src, brought=True)
             except wfmod.DefinitionError as exc:
                 raise problems_of("action", aid, exc) from None
-            put("action", aid, src, a.title, {"code_sha256": a.code_sha256, "writes": a.declared_writes(), **({"asks": a.asks} if a.asks else {})})
+            put("action", aid, src, a.title, {"code_sha256": a.code_sha256, "writes": a.declared_writes(), **({"asks": a.asks} if a.asks else {}),
+                                              **({"fetches": a.fetches} if a.fetches else {})})
         walked, read = [], {}  # the record types this part's workflows are about; the workflows
         for wid, src in p.workflow_sources.items():
             try:
@@ -13108,7 +13109,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``work_takers``), so a change to a list is read by the workflows already read."""
         for s in wf.steps:
             s._resolve, s._own = self.work_takers, partial(self.own_scheme, wf.record)
+            s._fetched = partial(self._reads_fetched, wf)
         return wf
+
+    def _reads_fetched(self, wf: wfmod.Workflow, step) -> bool:
+        """Whether the step reads what a step of an action that fetches from the internet answered: words strangers wrote."""
+        return any(s.kind == "automation" and self.action_fetches(s.action) and web_access.reads(step, s.id) for s in wf.steps)
+
+    def action_fetches(self, key: str | None) -> bool:
+        """Whether the action a step names fetches from the internet, in its version in force."""
+        if not self.action_is_written(key):
+            return False
+        try:
+            return bool(self.action(actionsmod.id_of(key))[0].fetches)
+        except (NotFound, Invalid):
+            return False
 
     def _parsed_workflow(self, source: str):
         """A workflow's text read by today's rules: each text once (``_defs``), as ``workflows`` reads them."""
@@ -13558,9 +13573,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             flows = actionsmod.class_flows(self, d)["listed"]
             return (f"{name}, including its Python code (sha256 {d.code_sha256}) and the writes it declares: {d.writes_in_words()}"
                     + (f"; and what it may ask Nova for while it runs: {d.asks_in_words(self)}" if d.asks else "")
+                    + (f"; and the places on the internet it may fetch from: {'; '.join(d.fetches_in_words())}" if d.fetches else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
-                    {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {})})
+                    {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
+                     **({"fetches": d.fetches} if d.fetches else {})})
         unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []
         return meaning or f"{name}{whole}", {"unread": unread} if unread else {}
 
@@ -14381,6 +14398,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"What it writes changes. Until now: {old.writes_in_words()}.")
         if old is not None and old.asks != new.asks:
             notes.append(f"What it may ask Nova for while it runs changes. Until now: {old.asks_in_words(self) or 'nothing'}.")
+        if old is not None and old.fetches != new.fetches:
+            notes.append(f"Where it may fetch from changes. Until now: {'; '.join(old.fetches_in_words()) or 'nowhere'}. A new address must also "
+                         f"be approved on Settings, Where data goes.")
         if users := [w["workflow"].title for w in self.workflows() if any(s.action == new.key for s in w["workflow"].steps)]:
             notes.append(f"New runs of these workflows will use it: {', '.join(users)}.")
         return notes

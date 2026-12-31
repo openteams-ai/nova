@@ -5,6 +5,7 @@
     nova.text("Report/report-3", "file")                                  the words of the file in that field, or None
     nova.change("Task/task-12", {"due": "2027-01-04"})                    a change of another record, or of the one it works on
     nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
+    nova.fetch("topics", start=100)                                       a page from a place its definition names (``nova/fetches.py``)
 
 A question goes over the pipe the action's process has (``nova/sandbox.py``), as data, and is answered here, on Nova's side: the action has no
 connection to the database and never gets one. So sealing its process off further changes nothing for an action.
@@ -32,8 +33,9 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 
-from . import acting, decimals, limits, listing, schema, visibility
+from . import acting, decimals, fetches, internet, limits, listing, schema, visibility
 from .actions import file_of, given_as, held_value, unchangeable
+from .fields import coerce
 from .records import TooCostly
 from .sandbox import NEVER, Refused
 
@@ -65,8 +67,11 @@ def set_going_by(hub, cause: int | None) -> dict | None:
 class Asks:
     """The answers for one call of an action. ``Asks(...)(what, given)`` is ``sandbox.run_code``'s ``answer``."""
 
-    def __init__(self, hub, block, step, ref: str, actor: dict, cause: int | None, flow: str = ""):
+    def __init__(self, hub, block, step, ref: str, actor: dict, cause: int | None, flow: str = "", run_id: str = ""):
         self.hub, self.block, self.a, self.step, self.ref = hub, block, block.action, step, ref
+        self.run_id = run_id
+        self.fetched, self.waited = 0, 0.0   # how often it fetched, and the seconds it waited for the network
+        self.outside = False   # it was given a record that holds what an action fetched
         self.actor, self.cause, self.flow = actor, cause, flow
         self.asked = 0
         self.given: list[str] = []   # the records it was given, besides the one it works on
@@ -133,6 +138,7 @@ class Asks:
             return None
         hub, ref = self.hub, f"{face['resourceType']}/{face['id']}"
         rt = hub.record_type(face["resourceType"])
+        self.outside = self.outside or bool(((face.get("meta") or {}).get("kept") or {}).get("fetched"))
         if ref != self.ref and ref not in self.given:
             self.given.append(ref)
             self.limits |= limits.holding(hub, ref)
@@ -268,6 +274,41 @@ class Asks:
                 self._may_change(member, rt, ref, rec, new)
             yield ref, rt, new
 
+    # ------------------------------------------------------------------------------------------------ what it may fetch
+    def fetch(self, member: dict, id=None, values=None) -> dict:
+        """A GET from a place the definition names, approved by the organization: the same for a click and for an automation."""
+        hub = self.hub
+        place = next((p for p in self.a.fetches if p["id"] == id), None)
+        if place is None:
+            raise Refused(f"it fetches {str(id)[:48]!r}, which its definition does not name (fetches)")
+        address = fetches.address(place, values or {}, coerce(self.a.settings, {}))
+        if not hub.db.action_versions.exists({"action_id": self.a.id, "status": "active"}):
+            raise Refused(f"{self.a.title} is not an approved action any more: it fetches nothing")
+        if not hub.place_approved(self.a.id, place):
+            raise Refused(f"{place['id']} of {self.a.title} waits for the organization's approval: a policy owner proposes and approves it on "
+                          f"Settings, Where data goes, under What actions ask to fetch ({place['address']})")
+        if self.fetched >= fetches.MAX_FETCHES:
+            raise Refused(f"an action fetches at most {fetches.MAX_FETCHES} times in one run")
+        self.fetched += 1
+        began, got, went, failed = fetches._clock(), None, {}, ""
+        try:
+            fetches.turn(internet._split(address)[1])
+            if (left := fetches.WAIT - self.waited - (fetches._clock() - began)) <= 0:
+                raise Refused(f"it waited {fetches.WAIT:g} seconds for the network in one run, and fetches no more")
+            got = internet.fetch(address, {}, https_only=True, same_host=True, raw=True, max_bytes=fetches.MAX_BYTES,
+                                 timeout=min(fetches.EACH, left), went=went)
+        except internet.InternetError as exc:
+            failed = type(exc).__name__
+            raise Refused(f"{place['id']} was not fetched: {exc}") from None
+        finally:
+            self.waited += fetches._clock() - began
+            if got is not None or failed:   # what was asked for and how it went, never what came back
+                data = {"action": self.a.key, "version": self.block.version, "place": place["id"], "address": address,
+                        "status": got["status"] if got else None, "size": went.get("size", 0), **({"error": failed} if failed else {})}
+                # it was asked for whether or not the step is kept, so the event stays when the step is undone
+                hub.db.surviving(lambda: hub.track.append(self.actor, "action.fetched", self.ref, run_id=self.run_id, cause=self.cause, data=data))
+        return {k: got[k] for k in ("status", "content_type", "text", "truncated")}
+
     # ------------------------------------------------------------------------------------------------ where it stopped
     def _place(self) -> str:
         """What it keeps is for the same action in the same step on the same record, set going by the same member (or the clock) in the same way:
@@ -303,7 +344,7 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall}
+CALLS = {"fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall}
 
 
 def _filter(value) -> str:
