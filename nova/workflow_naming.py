@@ -74,6 +74,22 @@ def _said(says: list, listed: bool = True, nameable: bool = False) -> dict:
 # ------------------------------------------------------------------ proposing the workflow and naming it, as one change
 # While this is set, the specification's next version is being approved with the workflow it names.
 _APPROVING: ContextVar[str] = ContextVar("nova_specification_approved_with_a_workflow", default="")
+# While this is set, the specification is sent for review as a part of a change whose approvers are told of the whole.
+_SENDING: ContextVar[str] = ContextVar("nova_specification_sent_with_a_workflow", default="")
+
+
+@contextlib.contextmanager
+def _waits_with(ref: str):
+    token = _SENDING.set(ref)
+    try:
+        yield
+    finally:
+        _SENDING.reset(token)
+
+
+def told_with_the_whole(ref: str) -> bool:
+    """Whether those who approve are told of ``ref`` in the notice of the whole change it is being sent with, and of it alone."""
+    return _SENDING.get() == ref
 
 
 def offer(hub, member: dict, wf) -> tuple[list[dict], list[str], list[str]]:
@@ -134,7 +150,8 @@ def write(hub, actor: dict, ref: str, versions: list[dict]) -> None:
         lines = [r for r in rec.get("workflows") or [] if r.get("type") != wf.record]
         hub.update_record(actor, ref, {"workflows": [*lines, {"type": wf.record, "workflow": wf.id}],
                                        "moves": [r for r in rec.get("moves") or [] if r.get("type") != wf.record]})
-        hub.move_record(actor, ref, approved.REVIEW)
+        with _waits_with(ref):
+            hub.move_record(actor, ref, approved.REVIEW)
     if _waiting_move(hub, ref) is None:
         raise Invalid("Setup’s workflow has more steps before a specification is approved: propose the workflow on its own, "
                       "then change the specification on its page")

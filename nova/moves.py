@@ -799,9 +799,10 @@ class MovesMixin:
     def _power_follows(self, member: dict, rt, ref: str, moved: tuple, rec: dict, cause: int) -> None:
         """A record moved to where a power signs it on: those who may are told, on their work; moved on, or deleted there
         (``moved[1]`` None), that notice is answered. Restored there (``moved[0]`` None), it waits again and they are told again."""
+        from . import workflow_naming   # (which imports this)
         if moved[0] and self.power_moves(rt, moved[0]):
             self._settle_approval(f"record:{ref}")
-        if moved[1] and self.power_moves(rt, moved[1]):
+        if moved[1] and self.power_moves(rt, moved[1]) and not workflow_naming.told_with_the_whole(ref):
             label = schema.mid_sentence(rt.label)
             did = "sent" if moved[0] else "restored"
             self._tell_approvers(member, cause, self.revision_authors(ref), notices.when([f"{rt.label} to approve: ", notices.named(ref)], f"Something to approve: {notices.RECORD}", opens=[ref]),
