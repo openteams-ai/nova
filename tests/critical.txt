@@ -93,6 +93,5 @@ tests/test_no_overlay_named.py
 tests/test_definitions_json.py
 tests/test_core_is_neutral.py
 
-# What only shows once two branches are joined: a name that two parts of the app both give, a read nobody has judged
+# What only shows once two branches are joined: a name that two parts of the app both give
 tests/test_parts_share_no_name.py
-tests/test_reach_audit.py

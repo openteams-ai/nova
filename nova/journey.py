@@ -430,7 +430,7 @@ class _Journey:
                     "ms": (steps.get(sid) or {}).get("ms"),
                     "since": (steps.get(sid) or {}).get("started_at") or (steps.get(sid) or {}).get("queued_at"),
                     "error": self.view.step_error(wf, run, sid) if status == "failed" and not withheld and not named else None,
-                    "said": (hub.engine.goes_on_words(steps[sid]) if (steps.get(sid) or {}).get("state") == "waiting"   # it goes on later
+                    "said": (hub.engine.goes_on_words(steps[sid]) if (steps.get(sid) or {}).get("state") == "waiting" and "later" in steps[sid]   # it goes on later
                              else said_of(self.view.step_output(wf, run, sid)) if status == "done" else None)
                     if not withheld and not named else None,
                     "retried": [{"at": e["at"], "by": self.who(e["actor"], e.get("actor_kind")),

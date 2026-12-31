@@ -210,8 +210,8 @@ class ActivityMixin:
                     settled = False
                 ok = view.step_visible(wf, sid)[0]
                 said = said_of(view.step_output(wf, run, sid)) if state == "done" and ok and not withheld and not named else None
-                if (steps.get(sid) or {}).get("state") == "waiting" and ok and not withheld and not named:   # it goes on later
-                    said = self.hub.engine.goes_on_words(steps[sid])
+                if (steps.get(sid) or {}).get("state") == "waiting" and "later" in steps[sid] and ok and not withheld and not named:   # it goes on later
+                    said = self.engine.goes_on_words(steps[sid])
                 try:
                     title = wf.step(sid).title or sid
                 except KeyError:

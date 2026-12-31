@@ -480,9 +480,27 @@ def test_no_web_agent_path_reaches_the_outside_client(name):
     assert _names_used(ROOT / name) == set(), f"nova/{name} reaches the credentialed outside client"
 
 
+# the two others that name the module, and all they use of it: neither can reach a service that has a key
+BESIDES = {"asks.py": {"Service", "Blocked", "Failed", "RateLimited", "Refused"},   # an action's form, at the address its approval says
+           "internet.py": {"_wait_until"}}   # one reading of what a service says about waiting
+
+
 def test_only_the_hub_hands_out_the_client_and_nothing_else_in_the_core_calls_it():
-    users = {p.name: _names_used(p) for p in ROOT.rglob("*.py") if p.name not in ("outside.py", "hub.py")}
+    users = {p.name: _names_used(p) for p in ROOT.rglob("*.py") if p.name not in ("outside.py", "hub.py", *BESIDES)}
     assert {k: v for k, v in users.items() if v} == {}, "the outside client is reached only through Hub.outside"
+
+
+def test_what_else_names_the_client_makes_public_services_alone():
+    for name, may in BESIDES.items():
+        tree = ast.parse((ROOT / name).read_text())
+        assert not any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "outside" for n in ast.walk(tree)), name
+        used = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "outside" for a in n.names}
+        used |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "outside"}
+        assert used == may, name
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "Service":
+                said = {k.arg: ast.unparse(k.value) for k in n.keywords}
+                assert said.get("public") == "True" and set(said) == {"public", "forms"}, name
 
 
 def test_the_client_is_pure_it_imports_no_hub():

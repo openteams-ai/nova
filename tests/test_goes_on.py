@@ -87,6 +87,8 @@ def test_the_history_of_the_record_says_how_far_it_is(world):
     stages = hub.record_journey(M(hub, "liam"), refs["audit_cove"])["stages"]
     said = json.dumps(stages, default=str)
     assert "1 of 3 read, goes on at " in said, (run, said)
+    listed = json.dumps(hub.record_activity(M(hub, "liam"), refs["audit_cove"]), default=str)
+    assert "1 of 3 read, goes on at " in listed, (run, listed)
 
 
 def test_a_worker_goes_on_with_it_and_it_is_still_there_after_a_restart(world, monkeypatch):
