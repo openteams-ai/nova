@@ -313,8 +313,7 @@ def test_a_new_workflow_with_a_schedule_and_a_record_has_in_each_space_ticked_an
         page.click(pick("start"))
         page.click("dialog.sp [data-key='schedule event:schedule'] + span")
         page.until("document.querySelector('dialog.sp [data-k=type] select option[value=Document]')")
-        page.run("(() => { const s = document.querySelector('dialog.sp [data-k=type] select'); s.value = 'Document'; "
-                 "s.dispatchEvent(new Event('change')); })()")
+        option(page, "dialog.sp [data-k=type] select", "Controlled document")
         page.until(f"document.querySelector('{box}') && document.querySelector('{box}').checked")
         assert not page.run(f"!!document.querySelector('{place}')") and model(page)["trigger"]["in_spaces"] is True
         page.click(box)

@@ -34,7 +34,8 @@ def a_yard(tmp_path_factory, monkeypatch, *, edit=None, key="tasks-yard"):
 
 def space(hub, name="Website", who="mel", people=(), **says) -> str:
     """A space, private to these people when there are any."""
-    says = {**hub.space_defaults('Space'), 'name': name, **says}
+    usual = {'workflow_specification': {"reference": f"{specifications.WORKFLOWS}/standard"}}   # (named: there may be several, ``reviewed``)
+    says = {**hub.space_defaults('Space'), **(usual if 'record_specification' not in says else {}), 'name': name, **says}
     if 'record_specification' in says:   # a space names the permission specification written for it (#785)
         from specs import written_for   # (here: ``specs`` imports tests that import this)
         says['permission_specification'] = {"reference": written_for(hub, says.pop('record_specification'))}

@@ -12,7 +12,7 @@ from dmstree import decide, doc, pdf, read, ref
 from nova import pack as packmod
 from nova import views as viewmod
 from nova.hub import Invalid
-from specs import RECORDS, approve, draft, follows, offers
+from specs import RECORDS, SCREENS, WORKFLOWS, approve, draft, follows, offers
 from test_carried_workflow import carried
 from test_check_together import in_force
 from test_screens import put
@@ -30,9 +30,12 @@ def two(hub):
     next(s for s in own["state"] if s["id"] == "review")["work"][0]["title"] = CHECK
     in_force(hub, ("workflow", own))
     put(hub, "screen", {"id": "form-page", "title": "A form's page", "shows": True, "tab": [{"fields": ["number", "keeper"]}]})
-    says = {"record_specification": approve(hub, draft(hub, RECORDS, name="Forms", types=offers("Document"), workflows=follows(Document=FORMS),
-                                                    screens=[{"type": "Document", "action": "view", "screen": "form-page"}]))}
-    return hub, specs.space(hub, "Policies"), specs.space(hub, "Forms", **says)
+    records = approve(hub, draft(hub, RECORDS, name="Forms", types=offers("Document")))
+    of = {"name": "Forms", "record_specification": {"reference": records}}
+    flows = approve(hub, draft(hub, WORKFLOWS, **of, workflows=follows(Document=FORMS)))
+    pages = approve(hub, draft(hub, SCREENS, **of, screens=[{"type": "Document", "action": "view", "screen": "form-page"}]))
+    return hub, specs.space(hub, "Policies"), specs.space(hub, "Forms", record_specification=records, workflow_specification=flows,
+                                                          screen_specification=pages)
 
 
 def sent_for_review(h, title: str, home: str) -> str:
