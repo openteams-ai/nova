@@ -463,6 +463,18 @@ def page(hub, member, thing, given):
     return on_the_page(got, "what that page does is done on it:")
 
 
+def may_module(hub, member, thing):
+    """Who manages modules is offered those here, by id."""
+    return {"module": {m: m for m in hub.modules_here()}} if member.get("kind") == "person" and hub.is_policy_owner(member) else None
+
+
+def module(hub, member, thing, given):
+    mid = str(given["module"])
+    if may_module(hub, member, thing) is None or mid not in hub.modules_here():
+        raise NotFound("there is no such module")
+    return on_the_page(f"/modules/{mid}", "a module is added, upgraded and removed on its page:")
+
+
 # ------------------------------------------------------------------------------------------------- the fields of a file
 def may_fill(hub, member, ref):
     got = hooks.file_fields_told(hub, member, ref)

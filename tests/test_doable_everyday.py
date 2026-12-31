@@ -217,3 +217,16 @@ def test_a_modules_page_is_linked_and_a_lesson_put_off(yard, monkeypatch):
     if "lesson.later" in offered(hub, "mel"):
         ok(do(hub, "mel", "lesson.later"))
     assert "lesson.later" not in offered(hub, "mel") and "no lesson" in refused(do(hub, "mel", "lesson.later"), "invalid")
+
+
+def test_a_module_is_added_on_its_page_and_the_chat_gives_the_address(yard):
+    hub, _, _ = yard
+    before = hub.installed_modules()
+    mid = hub.modules_here()[0]
+    owners = [m["_id"] for m in hub.db.members.find({"kind": "person"}) if hub.is_policy_owner(M(hub, m["_id"]))]
+    assert owners and "bo" not in owners
+    who = owners[0]
+    out = ok(do(hub, who, "module.add", module=mid))
+    assert out["done"] is False and out["link"] == f"/modules/{mid}" and hub.installed_modules() == before
+    assert refused(do(hub, who, "module.add", module="no-such"), "not_found")
+    assert "module.add" not in offered(hub, "bo") and refused(do(hub, "bo", "module.add", module=mid), "not_found")

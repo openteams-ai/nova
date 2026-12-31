@@ -434,10 +434,11 @@ ENTRIES = (
     _e("outbox.drop", "Drop", "Drop a held message: it is never sent.", ORGANIZATION, "post_outbox_held:drop", REMOVE, "outbox_drop",
        needs=(more.MESSAGE,), may=more.may_drop, run=more.drop),
     _e("outbox.send", "Send", "Release a held message to be sent.", ORGANIZATION, "post_outbox_held:send", never(APPROVAL), "outbox_delivered_by_hand"),
-    _e("module.add", "Add or upgrade a module", "Install, upgrade, remove or configure a module.", ORGANIZATION,
+    _e("module.add", "Add or upgrade a module", "Install, upgrade, remove or configure a module: on its page, whose address this gives.",
+       ORGANIZATION,
        "post_module post_module_package post_upgrade_waiting post_module_verb:upgrade post_module_verb:remove post_module_verb:drop "
        "post_module_verb:settings post_module_verb:give-role post_module_verb:withdraw-removal post_module_verb:withdraw-settings",
-       later(2), "uninstall_module"),
+       DO, "uninstall_module", needs=(Need("module", "text", "the module's id"),), may=more.may_module, run=more.module),
     _e("module.approve", "Approve a module change", "Approve a module's code, removal or settings.", ORGANIZATION,
        "post_module_verb:review-code post_module_verb:approve-removal post_module_verb:approve-settings", never(APPROVAL), "approve_module_code"),
 )
