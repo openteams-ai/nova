@@ -122,7 +122,10 @@ from . import decimals
 #        declines needs no right to write the specification. A record set back to what its approved revision says has no authors from before.
 # 1.361: a type's ask may be ``{"fields": [...], "leaves_out": true}``: records the action may not be given are left out, unsaid.
 #        A write with no who-answered said counts as an agent's when it quotes the answer of work an agent did.
-CORE_CONTRACT = "1.361"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.362: ``writes.set`` may name a file field that only a workflow writes, on the record the action works on: kept as a file a person adds is,
+#        and never from an agent's words nobody has read (#770). ``nova.agent_for`` answers ``room`` too, the characters the work's prompt
+#        still holds, and may be asked by an action that shows a step.
+CORE_CONTRACT = "1.362"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

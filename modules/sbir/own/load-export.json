@@ -8,37 +8,14 @@
   "summary": "Reads the month's export attached to the batch and writes the new topics on it.",
   "refuses": true,
   "record": "SbirBatch",
-  "reads": [
-    "export",
-    "period",
-    "run"
-  ],
-  "organization": [
-    "sbir.programs",
-    "sbir.keywords",
-    "sbir.max_topics"
-  ],
+  "reads": ["export", "period", "run"],
+  "organization": ["sbir.programs", "sbir.keywords", "sbir.max_topics"],
   "asks": {
-    "Agency": [
-      "name",
-      "identifier",
-      "part_of",
-      "retired"
-    ],
-    "SbirBatch": [
-      "export",
-      "topics"
-    ]
+    "Agency": ["name", "identifier", "part_of", "retired"],
+    "SbirBatch": ["export", "topics"]
   },
   "writes": {
-    "set": [
-      "topics",
-      "topic_count",
-      "left_out",
-      "narrowed_to",
-      "snapshot",
-      "fetch_failures"
-    ]
+    "set": ["topics", "topic_count", "left_out", "narrowed_to", "snapshot", "fetch_failures"]
   },
   "output": [
     {
