@@ -64,7 +64,8 @@ def space(hub, name: str = "Yard", who: str = "rana", **by) -> str:
     records = by.get("record_specification")
     if records and "permission_specification" not in by and hub.record_type("Space").field("record_specification") is None:
         by["permission_specification"] = written_for(hub, by.pop("record_specification"))
-    says = {**hub.space_defaults("Space"), **{k: {"reference": v} if v else v for k, v in by.items()}}
+    given = {k: {"reference": v} if v else v for k, v in by.items()}
+    says = {**hub.space_defaults("Space", given), **given}
     return f"Space/{hub.create_record(M(hub, who), 'Space', {'name': name, **{k: v for k, v in says.items() if v}})['id']}"
 
 

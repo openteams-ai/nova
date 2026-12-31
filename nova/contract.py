@@ -41,7 +41,8 @@ from . import decimals
 #        on a record specification is refused. A module whose type of spaces declares the two says ``requires_core`` "1.323".
 # 1.330: ``Hub.space_defaults(type, data)`` also names the standard workflow and screen specification for a space whose record specification is
 #        the standard one (#785): code has nobody to ask where more than one is in force. ``data`` is what the code says of the space itself,
-#        so that nothing is named for a space of another record specification.
+#        so that nothing is named for a space of another record specification: a caller that says another permission specification passes it
+#        there, or the standard ones are named beside it and the space is refused.
 CORE_CONTRACT = "1.330"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
