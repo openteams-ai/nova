@@ -5278,7 +5278,7 @@ function kindFields(root) {
     const sync = () => {
       const on = kinds.includes(kind.value);
       box.hidden = !on;
-      if (ctl) { ctl.required = on; ctl.disabled = !on; }
+      if (ctl) { ctl.required = on && !!mark; ctl.disabled = !on; }   // asked for only where the page marks it so
       if (hint) hint.hidden = true;
       if (mark) mark.hidden = !on;
     };

@@ -323,3 +323,19 @@ def test_an_agent_is_added_from_setup_with_the_keyboard_alone_and_no_page_runs_o
         httpd.shutdown()
         httpd.server_close()
         t.join()
+
+
+@pytest.mark.integration   # a browser
+def test_an_agent_is_added_with_novas_own_model_and_no_skill_ticked(team):
+    """Only a field the page marks as required is asked for: a model left at Nova's own and no skill are answers too."""
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(team, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}/team/new?kind=agent", cookie=("nova_as", "una"), window=(1440, 900)) as (_, _, run):
+            asked = run("[...document.querySelectorAll('form select[name=model], form input[name=skills], form [name=sponsor]')].filter(c => c.required).map(c => c.name)")
+            assert "model" not in asked and "skills" not in asked
+            assert run("document.querySelector('select[name=model]').selectedOptions[0].text") == "Nova's own"
+            assert run("""(() => { const f = document.querySelector('select[name=model]').form; f.name.value = 'Tally helper';
+                return [...f.elements].filter(c => c.willValidate && !c.checkValidity()).map(c => c.name) })()""") in ([], ["sponsor"])
+    finally:
+        httpd.shutdown()
