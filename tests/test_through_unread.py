@@ -1,17 +1,21 @@
 """An agent's answer through an action that changes nothing, into a document (#770, ``nova/through.py``): ``through`` on the one unread
 automation of the way out of the agent's work. All invented: the bid of ``tests/test_dms_required_fields.py`` and the sheets of
 ``tests/builders/agent_writes.py``."""
+import io
 import json
+import zipfile
 from types import SimpleNamespace
 
 import pytest
 
 from builders import agent_writes as world
 from builders.agent_writes import AGENT, drafted
+from coedit_host import require_collabora
 from conftest import M, set_access
 from dmstree import read
 from nova import agent_writes, web_access
 from nova.hub import Invalid
+from dmslib import collabora as cool
 from dmstree import ref, space
 from test_dms_fill_comments import attach, cover, history
 from test_dms_required_fields import dlib, dms, docs_of, file_of, made  # noqa: F401 - dms is a fixture
@@ -525,3 +529,30 @@ def test_who_answered_is_said_by_nova_never_by_the_workflow_s_words(made_, by):
     taken = SimpleNamespace(action="dms.fill-document", params={"by": by})
     with pytest.raises(ValueError, match="says who answered"):
         h.engine._said_who_answered(run, taken, {"by": M(h, "amara")["id"]})
+
+
+FIGURE = {"approach": {"kind": "chart", "source": {"type": "gantt", "title": "Plan", "tasks": [{"name": "Design", "start": 1, "end": 3}]},
+                       "caption": "The plan"}}
+DRAWN = CODE.replace("{'client': p['body']})", "{'client': p['body']}), 'figures': json.dumps(" + repr(FIGURE) + ")")
+
+
+@pytest.mark.integration   # a real Collabora
+@pytest.mark.parametrize("answered", ["the field is the agent's", "the field is a person's"])
+def test_a_figure_worked_out_from_an_answer_is_drawn_with_a_real_collabora(made_, monkeypatch, answered):
+    url = require_collabora()
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", url)
+    cool.reset_conversion()
+    h, refs, letter = made_
+    if "person" in answered:
+        a_person_answers(h, monkeypatch, "approach")
+    approved(h, work_out(output=[*OUTPUT, {"name": "figures", "type": "text"}], code=DRAWN))
+    step = writing(letter)
+    step["params"] = {**step["params"], "figures": "{{through.figures}}"}
+    run, st = run_(h, refs, step)
+    assert st["state"] == "done", st
+    data = file_of(h, letter)
+    assert any(SECRET in str(v) for v in dlib(h).package_fields.held_words(data, "docx").values())
+    xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
+    assert xml.count("<w:drawing") == (0 if "person" in answered else 1)
+    assert agent_writes.mark_of(read(h, letter))["by"] == M(h, AGENT)["name"]
+    assert ("The plan" in xml) == ("person" not in answered)
