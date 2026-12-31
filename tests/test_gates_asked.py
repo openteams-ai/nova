@@ -507,6 +507,8 @@ WRITES = {
     ("nova/view_records.py", "ViewRecordsMixin._view_column"): "in which space a view is found, beside the record",
     ("nova/view_records.py", "ViewRecordsMixin._view_goes_by_limit"): "an upgrade's: whom the view is for is its limit; a view has no states",
     ("nova/view_records.py", "ViewRecordsMixin._views_say_types"): "an upgrade's: the views name the type by its new name; a view has no states",
+    ("nova/workflow_naming.py", "withdraw"): "a specification sent for review with a workflow goes back to the draft that says what is in force, when that "
+                                             "change is declined or taken back: Nova's own, whoever declines, who needs no right to write it",
     ("nova/specifications.py", "take_on"): "which specification a space names; a space's state is not touched",
     ("nova/specification_pick.py", "_point"): "an upgrade's: which specification a space names",
     ("nova/specification_split.py", "_point"): "an upgrade's: which specifications a space names",

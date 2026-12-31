@@ -210,7 +210,8 @@ def test_who_wrote_the_text_a_draft_was_begun_from_is_no_second_person_for_it(ya
         with pytest.raises(Invalid, match=why):
             call()
     keep(hub, "finn", id="yard-fast", title="Fast job")   # with its record type's change it would be proposed without saying so: not that way
-    code, _, page = pages("una", "/workflows/propose", source=job(hub, id="yard-fast", title="Fast job"), note="x", both="1", begun_from="1")
+    code, _, page = pages("una", "/workflows/propose", source=job(hub, id="yard-fast", title="Fast job"), note="x", both="1", begun_from="1",
+                         specification="WorkflowSpecification/standard")
     assert code == 200 and "is proposed on its own" in page and [v["status"] for v in hub.versions("yard-fast")] == ["draft"]
 
 

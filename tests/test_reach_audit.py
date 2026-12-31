@@ -75,6 +75,9 @@ FUNCTIONS = {
                                          "back with that line, by Nova itself; nothing comes back",
     ("nova/field_schemes.py", "_unborn"): "the same upgrade: which permission specifications were never in force, by reference, for Nova itself",
     ("nova/workflow_naming.py", "offer"): "the workflow specifications in force, to offer one for a line: only one the member may view and edit is named",
+    ("nova/workflow_naming.py", "withdraw"): "the specification read to write it back to what is in force, by Nova itself: nothing comes back",
+    ("nova/web/definitions_pages.py", "_named_line"): "what a specification's own page tells its approver, shown on the page of the change it is a part of, "
+                                                      "only to whom the record is open (``_record_closed``)",
     ("nova/workflow_naming.py", "approve"): "the digest of the specification that the approval signs, after whoever approves was judged: nothing of it is said",
     ("nova/workflow_naming.py", "pending"): "whether a specification still has the line that waits with a workflow: yes or no, and which change it waits in",
     ("nova/written_for.py", "unborn"): "whether a specification was never in force: yes or no, to judge a draft that names it; nothing it says comes back",
