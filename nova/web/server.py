@@ -4803,6 +4803,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                     continue
                 out.append({"id": aid, "title": a.title, "source": "own" if aid.startswith(actionsmod.PREFIX) else "module", "open": False,
                             "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in a.params] or None,
+                            **({"output": [{k: v for k, v in spec.items() if k in ("name", "label", "type", "list")} for spec in a.output]} if a.output else {}),
                             **{k: [[t, self.hub.records_words(t)] for t in named] for k, named in (("asks", a.asks), ("changes", a.change)) if named}})
                 continue
             specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
@@ -4882,6 +4883,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             "actions": self._action_catalog(),
             "checks": self.hub.start_checks(),
             "record_fields": self._record_fields(me),
+            "record_schemes": {t["id"]: rt.scheme for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None},
             "people": person_paths.offered(self.hub),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "sources": source_words.offer_types(self.hub, me) if me else [],

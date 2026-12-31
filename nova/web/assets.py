@@ -915,7 +915,7 @@ dialog.sp::backdrop{background:var(--backdrop)}
 .sp-foot button{min-height:36px}
 .sp-foot .sp-remove{background:transparent;color:var(--danger-fg);box-shadow:none}
 .sp-foot .sp-remove:hover{background:var(--danger-bg)}
-.sp-body label{font-size:14px;line-height:20px;font-weight:600;color:var(--fg);margin:16px 0 0}
+.sp-body label,.sp-body div[data-param]{font-size:14px;line-height:20px;font-weight:600;color:var(--fg);margin:16px 0 0}
 .sp-body label small,.sp-body fieldset small,.sp-body .sp-title small,.sp-body .sp-hint{display:block;font-size:13px;line-height:18px;font-weight:400;color:var(--subtle)}
 .sp-body :is(input:not([type=checkbox],[type=radio]),select,textarea){min-height:40px;margin-top:6px;padding:8px 10px}
 .sp-body input.sp-name{margin:4px 0 0;padding:4px 0;border:0;border-bottom:2px solid var(--border);border-radius:0;background:transparent;
@@ -949,6 +949,9 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp .obj-row>:nth-child(1){flex:0 1 11em}.sp .obj-row>:nth-child(2),.sp .with-ref>:first-child{flex:1 1 0}
 .sp .obj-row>.run-ref,.sp .with-ref>.run-ref{flex:0 0 6.5em;width:6.5em}
 .sp .obj-row>button{flex:none}
+.sp .obj-row>.with-ref{margin:0}
+.sp .run-chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:2px 4px 2px 10px;border:1px solid var(--line);border-radius:999px}
+.sp .with-ref>.run-chip{flex:0 1 auto;font-weight:400}.sp .run-chip>button{margin:0;flex:none}
 .sp-gate-add{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.sp-gate-add .pick{flex:1 1 240px}
 /* in a workflow's graph and its key, a kind of work is the picture its popup has, over the letter that says it */
 .ng .ng-mark:is(.k-task,.k-gate,.k-automation),.legend-fold .ki:is(.task,.gate,.automation){position:relative;font-size:0}
@@ -3407,24 +3410,70 @@ function editor(root, boot) {
   function actionOf(id) { return (cat.actions || []).find((a) => a.id === id) || null; }
   // whom every record names, and their managers (reporter.manager), but not where the type has a field of that name
   const namedPeople = (had) => wf.record ? (cat.people || []).filter(([p]) => !had.some(([x]) => x === p)) : [];
+  // Each is [path, words, kind of value when it is declared]; what an earlier automation gives also has its name and the value's.
   function runRefs(s) {  // what a parameter may read from the run: {{...}} placeholders
-    const refs = [["run.record", "the run's record"], ["run.today", "today's date"]];
-    for (const f of wf.input || []) if (f.name) refs.push(["input." + f.name, "what the starter gave: " + (f.label || f.name)]);
-    for (const f of (cat.record_fields || {})[wf.record] || []) refs.push(["record." + f.name, "the record: " + f.label]);
-    refs.push(...namedPeople(refs));
+    const kindOf = (f) => (f.list ? "list" : f.type);
+    const refs = [["run.record", "the run's record", "reference"], ["run.today", "today's date", "date"]];
+    for (const f of wf.input || []) if (f.name) refs.push(["input." + f.name, "what the starter gave: " + (f.label || f.name), kindOf(f)]);
+    for (const f of (cat.record_fields || {})[wf.record] || []) refs.push(["record." + f.name, "the record: " + f.label, kindOf(f)]);
+    refs.push(...namedPeople(refs).map(([v, t]) => [v, t, "member"]));
     for (const o of allSteps()) {
-      if (o === s || !o.id) continue;
-      refs.push([o.id + ".by", `${o.title || o.id}: who did it`], [o.id + ".outcome", `${o.title || o.id}: how it ended`]);
-      for (const f of o.fields || []) if (f.name) refs.push([o.id + "." + f.name, `${o.title || o.id}: ${f.label || f.name}`]);
+      if (o === s || !o.id || [wf.start, ...wf.edge].some((e) => e.do.includes(o))) continue;
+      refs.push([o.id + ".by", `${o.title || o.id}: who did it`, "member"], [o.id + ".outcome", `${o.title || o.id}: how it ended`, "choice"]);
+      for (const f of o.fields || []) if (f.name) refs.push([o.id + "." + f.name, `${o.title || o.id}: ${f.label || f.name}`, kindOf(f)]);
+    }
+    for (const a of ranBefore(s)) {  // what each gives back, under its name
+      const from = a.title || actionWords(actionOf(a.action));
+      for (const o of actionOf(a.action).output)
+        refs.push([a.id + "." + o.name, `${from}: ${o.label}`, kindOf(o), from, o.label]);
     }
     return refs;
   }
+  // The automations certainly run by the time ``s``, an automation, is, whose action says what it gives back: those before it on
+  // its own way out or start, those of the start, and those of a way out every way to here takes. One with a condition is not
+  // certain. None for an organization's action where the workflow reads a scheme besides its record's: the server would refuse.
+  function ranBefore(s) {
+    const own = wf.start.do.includes(s) ? wf.start : wf.edge.find((e) => e.do.includes(s));
+    if (!own) return [];
+    const taker = actionOf(s.action), scheme = (cat.record_schemes || {})[wf.record];
+    if (taker && taker.output && allSteps().some((o) => list(o.context).some((c) => c.startsWith("record:") && c.slice(7) !== scheme))) return [];
+    const until = (L) => { const i = L.findIndex((a) => a.on_fail); return i < 0 ? L : L.slice(0, i + 1); };
+    const before = own.do.slice(0, own.do.indexOf(s));
+    let ran = before;
+    if (own !== wf.start) {
+      // a diversion (``to``) has run every automation of its way out; a failure (``on_fail``) may have run none after it
+      const arcs = wf.edge.flatMap((e) => [[e, e.from, e.to], ...e.do.flatMap((a) => [[e, e.from, a.to], [null, e.from, a.on_fail]])]);
+      const reached = (without) => {
+        const seen = new Set([wf.start.to, ...wf.start.do.flatMap((a) => [a.to, a.on_fail])]);
+        for (const at of seen) for (const [e, from, to] of arcs) if (from === at && to && e !== without) seen.add(to);
+        return seen.has(own.from);
+      };
+      const every = wf.edge.filter((e) => e !== own && e.do.length && !pullsBack(e) && !reached(e));
+      ran = [...until(wf.start.do), ...every.flatMap((e) => e.do), ...before];
+    }
+    return ran.filter((a) => a.id && !a.when && !a.for_each && ((actionOf(a.action) || {}).output || []).length);
+  }
+  // A box for a number, a date, a choice or yes/no takes a value of the run in place of its own: chosen from the list beside
+  // it, it is shown as a chip with its words, and taking the chip off brings the plain box back.
+  const RUN_KINDS = { number: ["number", "decimal"], date: ["date", "datetime"], choice: ["choice", "string", "text"], boolean: ["boolean"] };
+  const wantedKind = (t) => (t === "decimal" ? "number" : t === "datetime" ? "date" : t in RUN_KINDS ? t : "");
+  function fromTheRun(s, held, want, box, put) {
+    const refs = runRefs(s).filter(([, , kind]) => !kind || RUN_KINDS[want].includes(kind));
+    const path = typeof held === "string" && /^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/.exec(held);
+    const ref = path && refs.find(([v]) => v === path[1]);
+    if (!ref) return el("div", { class: "with-ref" }, box, fromRun(s, put, refs));
+    const words = ref[3] ? `${ref[4]}, from ${ref[3]}` : ref[1];
+    return el("div", { class: "with-ref" }, el("span", { class: "run-chip" }, el("span", {}, words),
+      el("button", { type: "button", class: "subtle", "aria-label": "Remove " + words, title: "Remove", onclick: () => put(undefined) }, "×")));
+  }
   function fromRun(s, put, refs, name) {  // "Insert from the run": adds a placeholder to what a control holds
     name = name || "Insert from the run";
+    const all = refs || runRefs(s), groups = [...new Set(all.map((r) => r[3]).filter(Boolean))];
     return el("select", { class: "run-ref", "aria-label": name, onchange: (ev) => {
         const v = ev.target.value; ev.target.value = ""; if (v) put(v === "mover" ? v : "{{" + v + "}}"); } },
       el("option", { value: "" }, name === "Insert from the run" ? "Insert" : name),
-      (refs || runRefs(s)).map(([v, t]) => el("option", { value: v }, t)));
+      all.filter((r) => !r[3]).map(([v, t]) => el("option", { value: v }, t)),
+      groups.map((g) => el("optgroup", { label: g }, all.filter((r) => r[3] === g).map((r) => el("option", { value: r[0] }, r[4])))));
   }
   function setParam(s, name, v) { if (v === undefined) delete s.params[name]; else s.params[name] = v; changed(false); }
   const placeholder = (t) => /^\{\{[^{}]*\}\}$/.test(t.trim());
@@ -3488,9 +3537,16 @@ function editor(root, boot) {
             { value: v, selected: v === key ? "selected" : null, disabled: v !== key && v in obj }, t)))
           : el("input", { type: "text", "aria-label": "name", value: key, list: datalist ? listId : null, onchange: rename });
         const val = control(key, was);
-        row.append(name, val, fromRun(s, (t) => {  // written into a text box; a control of another kind takes it in its place
+        const field = known.find((k) => k.name === key);
+        const want = field && !field.list ? wantedKind(field.choices ? "choice" : field.type) : "";
+        const put = (t) => { s.params[f.name][key] = t === undefined ? "" : t; changed(false); draw();
+          const at = wrap.querySelectorAll(".obj-row")[Object.keys(s.params[f.name]).filter((k) => !(f.skip || []).includes(k)).indexOf(key)];
+          const to = at && (at.querySelector(".run-chip button") || at.querySelector("[aria-label^='value of']"));
+          if (to) to.focus(); };
+        const taken = want ? fromTheRun(s, s.params[f.name][key], want, val, put) : null;
+        row.append(name, ...(taken ? [taken] : [val, fromRun(s, (t) => {  // written into a text box; another control takes it in its place
           if (val.tagName === "INPUT" && val.type === "text") { val.value += t; val.dispatchEvent(new Event("input", { bubbles: true })); }
-          else { s.params[f.name][key] = t; changed(false); draw(); } }),
+          else put(t); })]),
           el("button", { type: "button", class: "subtle", "aria-label": "Remove " + key, title: "Remove", onclick: () => {
             delete s.params[f.name][key]; if (!Object.keys(s.params[f.name]).length) delete s.params[f.name]; changed(false); draw(); } }, "×"));
         wrap.append(row);
@@ -3505,7 +3561,10 @@ function editor(root, boot) {
     return el("div", {}, wrap, datalist);
   }
   function paramControl(s, f) {  // one declared parameter as the control its type asks for
-    const cur = s.params[f.name], t = f.type || "string";
+    const cur = s.params[f.name], t = f.type || "string", want = f.list ? "" : wantedKind(t);
+    const put = (v) => { setParam(s, f.name, v); renderPanel();
+      const to = panel.querySelector(`[data-param="${CSS.escape(f.name)}"] .run-chip button, [data-param="${CSS.escape(f.name)}"] input, [data-param="${CSS.escape(f.name)}"] select`);
+      if (to) to.focus(); };
     const asText = (v) => v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
     if (t === "object") return objectControl(s, f);
     if (t === "json" || t === "list") {
@@ -3522,19 +3581,20 @@ function editor(root, boot) {
         el("option", { value: "" }, "not set"), el("option", { value: "true" }, "yes"), el("option", { value: "false" }, "no"));
       if (cur !== undefined && typeof cur !== "boolean") selb.append(el("option", { value: asText(cur) }, asText(cur)));
       selb.value = cur === undefined ? "" : asText(cur);
-      return selb;
+      return fromTheRun(s, cur, want, selb, put);
     }
     if (t === "choice" && f.choices) {
       const selc = el("select", { "aria-label": f.label || f.name, onchange: (ev) => setParam(s, f.name, ev.target.value || undefined) },
         el("option", { value: "" }, "not set"), f.choices.map((c) => el("option", { value: c }, (f.labels || {})[c] || c)));
       if (cur !== undefined && !f.choices.includes(cur)) selc.append(el("option", { value: asText(cur) }, asText(cur)));
       selc.value = asText(cur);
-      return selc;
+      return want ? fromTheRun(s, cur, want, selc, put) : selc;
     }
     const input = t === "text" ? el("textarea", { rows: 2, "aria-label": f.label || f.name }) : el("input", { type: "text", "aria-label": f.label || f.name });
     input.value = asText(cur);
     input.addEventListener("input", () => setParam(s, f.name, cur !== undefined && input.value === asText(cur) ? cur : paramValue(f, input.value)));
     if (f.name === "type") input.addEventListener("change", () => renderPanel());  // the names ``data`` offers are the type's
+    if (want) return fromTheRun(s, cur, want, input, put);
     return el("div", { class: "with-ref" }, input, fromRun(s, (v) => { input.value += v; input.dispatchEvent(new Event("input", { bubbles: true })); }));
   }
   function actionForm(s) {
@@ -3553,9 +3613,11 @@ function editor(root, boot) {
       if (asJson) jsonMode.delete(s); else jsonMode.add(s); renderPanel(); } }, asJson ? "Use the form" : "Edit as JSON") : null;
     const rows = asJson ? [el("label", {}, "Parameters (JSON)", json,
       el("small", {}, "Values in double braces, e.g. {{run.record}} or {{sort.reason}}, are filled in from the run, as data."))]
-      : a.params.map((f) => el("label", { "data-param": f.name },
-          el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
-          paramControl(s, f), f.help ? el("small", {}, f.help) : null));
+      : a.params.map((f) => {
+          const control = paramControl(s, f);
+          return el(control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
+            el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
+            control, f.help ? el("small", {}, f.help) : null); });
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),
       select("Action", s, "action", (cat.actions || []).map((x) => [x.id, actionWords(x)]).sort((p, q) => p[1].localeCompare(q[1])),
         { blank: "choose", rebuild: true }),

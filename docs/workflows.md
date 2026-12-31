@@ -1818,6 +1818,11 @@ and never evaluated. `{{<work>.by}}` inside a sentence (`"{{run.today}}, {{revie
 name, as a reader knows them; where it is the whole value, sits only beside other placeholders, or is part of a
 reference (`Practitioner/{{sign.by}}`), it is the member's id, as a member field or a reference needs.
 
+An automation reads what an earlier one's action gave back as `{{<automation>.<output>}}`. In the workflow editor,
+**Insert** offers them by their labels under that automation's name, for the automations certain to have run by then:
+those before it on the same way out or start, those of the start, and those of a way out that every way to here takes,
+none with an `only when`. A box for a number, a date, a choice or yes/no takes one in place of its own value.
+
 A `record.update` may add to a number: `"increment": ["revision"]` (each up by one), or an object `"increment": { "hours":
 1.5 }`, `"decrement": { "on_hand": "{{record.quantity}}" }` (the amount a number or one placeholder). A decimal is added
 exactly, never as a float: a decimal field's value and its exact text (`"0.30"`) are added as the decimals they are

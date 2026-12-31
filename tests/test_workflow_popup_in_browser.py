@@ -13,9 +13,12 @@ from pathlib import Path
 import pytest
 
 from chrome_helper import chrome_tab
-from conftest import tree_org
+from conftest import M, tree_org
 from nova import remarks
+from nova.hub import Invalid
 from nova.web.server import App, make_handler
+from gates_yard import a_task
+from test_own_actions import approved
 from test_workflow_editor_in_browser import CTRL, FOCUS, MODEL, READY, Driven, card, editing, model, node, pick, tab_to, ways
 
 pytestmark = pytest.mark.integration   # a browser
@@ -316,3 +319,114 @@ def test_the_first_automation_on_the_way_in_is_set_as_what_makes_the_record(hub)
         page.click(PRIMARY)
         shut(page)
         assert "makes" not in model(page)["start"] and not model(page)["start"].get("do")
+
+
+# ------------------------------------------------------------------------------------ what an earlier automation gives back
+SUMS = [{"name": "won", "label": "Won", "type": "decimal", "scale": 2}, {"name": "open_deals", "label": "Open deals", "type": "number"},
+        {"name": "week", "label": "Week", "type": "date"}]
+CODE = "def run(input):\n    return {}\n"
+
+
+def organization_action(hub, aid, title, **over):
+    source = json.dumps({"id": aid, "title": title, "record": "Customer", "params": [], "reads": ["given"], "writes": {}, "code": CODE, **over})
+    try:
+        approved(hub, source)
+    except Invalid as exc:
+        raise AssertionError(exc.problems) from None
+
+
+def adding(aid, title):
+    return {"id": aid, "title": title, "action": "own.add-up", "params": {}}
+
+
+@pytest.fixture
+def deals(hub):
+    """A workflow with automations that give values back, before the one that takes them and on the branch beside it."""
+    organization_action(hub, "add-up", "Add up the deals", output=SUMS)
+    organization_action(hub, "mark", "Mark the deals", writes={"notice": True},
+                        params=[{"name": "amount", "label": "Amount", "type": "decimal", "scale": 2}, {"name": "day", "label": "Day", "type": "date"},
+                                {"name": "note", "label": "Note", "type": "string"}])
+    mark = {"id": "mark", "title": "Mark", "action": "own.mark", "params": {}}
+    wf = {"id": "deals", "title": "Deals", "record": "Customer", "trigger": {},
+          "start": {"to": "asked", "do": [adding("opening", "Opening sums")]},
+          "state": [{"id": "asked", "label": "Asked", "work": [a_task("ask")]}, {"id": "counted", "label": "Counted", "work": [a_task("look")]},
+                    {"id": "done", "label": "Done", "terminal": True}, {"id": "parked", "label": "Parked", "terminal": True}],
+          "edge": [{"id": "count", "from": "asked", "to": "counted", "do": [adding("tally", "Count them")]},
+                   {"id": "finish", "label": "Finish", "from": "counted", "to": "done", "do": [adding("early", "Early sums"), mark]},
+                   {"id": "aside", "label": "Set aside", "from": "counted", "to": "parked",
+                    "do": [adding("beside", "Sums beside"), dict(mark, id="mark-aside")]}]}
+    out = hub.propose_workflow(M(hub, "jo"), json.dumps(wf), "count")
+    hub.approve_workflow(M(hub, "rana"), "deals", out["version"])
+    return hub
+
+
+def open_part(page, key):
+    """By the keyboard: a box of a long diagram may be out of the canvas's sight."""
+    page.run(f"document.querySelector({json.dumps(pick(key))}).focus()")
+    page.key("Enter")
+    page.until(OPEN)
+
+
+def offered(page, name):
+    """The list beside a parameter's box, as ``{group: [value]}``; "" for what no earlier automation gives."""
+    return page.run(f"""(() => {{ const out = {{}}; for (const o of document.querySelector('#wf-panel [data-param={name}] select.run-ref').options)
+        if (o.value) (out[o.parentElement.label || ''] = out[o.parentElement.label || ''] || []).push(o.value); return out; }})()""")
+
+
+def insert(page, name, value):
+    page.run(f"(() => {{ const s = document.querySelector('#wf-panel [data-param={name}] select.run-ref'); s.value = {json.dumps(value)}; "
+             "s.dispatchEvent(new Event('change', { bubbles: true })); })()")
+
+
+def sums(group):
+    return [f"{group}.won", f"{group}.open_deals", f"{group}.week"]
+
+
+def test_insert_offers_what_automations_that_have_run_give_back_and_none_of_another_branch(deals):
+    with editing(deals, "/workflows/deals/edit") as page:
+        open_part(page, "do:finish:mark")
+        page.until("document.querySelector('#wf-panel [data-param=note] select.run-ref')")
+        notes = offered(page, "note")
+        assert {g: v for g, v in notes.items() if g} == {
+            "Opening sums": sums("opening"), "Count them": sums("tally"), "Early sums": sums("early")}
+        amounts, days = offered(page, "amount"), offered(page, "day")
+        assert amounts["Count them"] == ["tally.won", "tally.open_deals"] and days["Count them"] == ["tally.week"]
+        assert "run.today" in days[""] and "run.today" not in amounts.get("", [])
+        page.click(PRIMARY)
+        shut(page)
+        open_part(page, "do:aside:mark-aside")                                   # the other branch: its own, not Early sums
+        page.until("document.querySelector('#wf-panel [data-param=note] select.run-ref')")
+        assert [g for g in offered(page, "note") if g] == ["Opening sums", "Count them", "Sums beside"]
+    # the server takes every one that is offered
+    source = json.loads(deals.workflow("deals")[1]["source"])
+    for name, listed in (("note", notes), ("amount", amounts), ("day", days)):
+        for value in [v for g, values in listed.items() if g for v in values]:
+            source["edge"][1]["do"][1]["params"] = {name: "{{" + value + "}}"}
+            deals.check_workflow(json.dumps(source), approving=True)
+
+
+def test_a_value_of_the_run_in_a_number_box_is_a_chip_and_is_read_back_as_the_same_definition(deals):
+    with editing(deals, "/workflows/deals/edit") as page:
+        open_part(page, "do:finish:mark")
+        page.until("document.querySelector('#wf-panel [data-param=amount] select.run-ref')")
+        insert(page, "amount", "tally.won")
+        chip = "#wf-panel [data-param=amount] .run-chip"
+        page.until(f"document.querySelector('{chip}')")
+        assert page.run(f"document.querySelector('{chip} > span').textContent") == "Won, from Count them"
+        assert page.run("!document.querySelector('#wf-panel [data-param=amount] input')")
+        page.click(PRIMARY)
+        shut(page)
+        written = page.run(MODEL)
+        assert json.loads(written)["edge"][1]["do"][1]["params"] == {"amount": "{{tally.won}}"}
+        open_part(page, "do:finish:mark")                                        # read back: the chip, and Done changes nothing
+        page.until(f"document.querySelector('{chip}')")
+        page.click(PRIMARY)
+        shut(page)
+        assert page.run(MODEL) == written
+        open_part(page, "do:finish:mark")
+        page.click(f"{chip} button")
+        page.until("document.querySelector('#wf-panel [data-param=amount] input')")
+        assert page.run("document.querySelector('#wf-panel [data-param=amount] input').value") == ""
+        page.click(PRIMARY)
+        shut(page)
+        assert json.loads(page.run(MODEL))["edge"][1]["do"][1]["params"] == {}
