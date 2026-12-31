@@ -25,7 +25,8 @@ is for trying a change, and never decides a merge: ``--critical`` does.
 tests and those that use a changed fixture or helper), and for each changed function, constant, class or file the tests that use it
 when few do (``FEW``), else the nearest ``NEAR`` (twice as many when so many name it): those that name it, then those that ran the fewest other functions, from
 different files, quick ones first. What no test of the record used is looked for by its name in the tests' text. It never takes
-every test, and leaves out a test the record does not know unless its file is in the change."""
+every test, and leaves out a test the record does not know unless its file is in the change. Without a record it goes by
+what the test files import (``Imports``)."""
 
 from __future__ import annotations
 
@@ -261,7 +262,8 @@ class Recorder:
 
 def begin() -> "Recorder | None":
     """A recorder, when this run is asked to record: called before Nova is imported, as what runs then counts too."""
-    if "--record" not in sys.argv and os.environ.get("NOVA_TEST_RECORD") != "1":
+    asked = os.environ.pop("NOVA_TEST_RECORD", None) == "1"   # of this run: not of a pytest that one of its tests starts
+    if "--record" not in sys.argv and not asked:
         return None
     got = Recorder(os.environ.get("NOVA_SHARD") or "0/1")
     got.start()
@@ -703,6 +705,45 @@ class Record:
             if "::" in u:
                 bits |= self.users(u, set() if seen is None else seen)
         return bits
+
+
+class Imports(Record):
+    """What stands in for a record where no run has made one: of each file the tests whose test file imports it, itself or
+    through a helper of the tests. Nothing says what a test ran, so ``Near`` picks by what names a change, and by file."""
+
+    def __init__(self):
+        self.tests, self.used, self.made, self.code, self.times = [], {}, {}, {}, {}
+        self.parts, self.of, self.asked_of = set(), 0, {}
+        theirs: dict[str, int] = {}
+        for f in _tracked():
+            if _is_test_file(f):
+                at = len(self.tests)
+                self.tests += [f"{f}::{name.replace('.', '::')}" for name in Near._tests_of((ROOT / f).read_text(encoding="utf-8"))]
+                bits = (1 << len(self.tests)) - (1 << at)
+                for path in {f, *_helpers(f)}:
+                    for module in _imported(path):
+                        theirs[module] = theirs.get(module, 0) | bits
+        self.used = {f"{module}::": bits for module, bits in theirs.items()}
+        self.at = {t: i for i, t in enumerate(self.tests)}
+
+    def users(self, used: str, seen=None) -> int:
+        path, sep, _ = used.partition("::")
+        return self.used.get(f"{path}::", 0) if sep else 0
+
+    def of_file(self, path: str, seen=None) -> int:
+        return self.used.get(f"{path}::", 0)
+
+
+def _imported(path: str) -> set:
+    """The files of the repository that the file ``path`` imports, wherever in it that is said."""
+    out = set()
+    with contextlib.suppress(SyntaxError, UnicodeDecodeError):
+        for node in ast.walk(ast.parse((ROOT / path).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                out |= {_file_of(a.name) for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                out |= {_file_of(f"{node.module}.{a.name}") or _file_of(node.module) for a in node.names}
+    return out - {""}
 
 
 class Choice:
@@ -1148,7 +1189,10 @@ class Near(Choice):
             said += f", {others} for {kinds}"
         if self.wide:
             said += f"; {self.wide} of them used by more than {self.FEW} tests: the nearest ones each"
-        return said + f" (against {self.base[:9] if self.base else 'the recorded run'})"
+        said += f" (against {self.base[:9] if self.base else 'the recorded run'})"
+        if isinstance(self.record, Imports):
+            said += "; no record of which test uses what, so chosen by imports and names (scripts/fetch-test-record.sh gets one)"
+        return said
 
     def said(self, ran: int, of: int) -> list[str]:
         out = [self.line()]
@@ -1158,11 +1202,11 @@ class Near(Choice):
 
 
 def choice(ref: str | None, near: bool = False) -> Choice:
-    record = Record.newest()
-    if record is None:
+    record, base = Record.newest(), base_of(ref)
+    if record is None and not (near and base):
         raise ValueError(f"--{'near' if near else 'changed'}: no full run has recorded which test uses which code (there is nothing in "
-                         f"{where()}). Fetch the nightly's (scripts/fetch-test-record.sh), if there is one. Run the whole suite once with --record")
-    base = base_of(ref)
+                         f"{where()}). Fetch the nightly's (scripts/fetch-test-record.sh). Run the whole suite once with --record")
+    record = record or Imports()
     changed = changes(base, record.code)
     got = Near(record, changed, _seconds(), base) if near else Choice(record, changed)
     got.base = base

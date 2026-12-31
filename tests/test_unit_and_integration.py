@@ -126,3 +126,4 @@ def test_github_runs_the_critical_tests_of_a_change_and_every_test_each_night():
     assert "EVERY: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}" in said
     assert 'cron: "17 5 * * *"' in said and 'chosen="--critical --since $BEFORE"' in said and "fetch-depth: 0" in said
     assert said.count('"$RUNNER_TEMP/logs" --integration $chosen\n') == 1
+    assert "if: env.EVERY == 'true' && !inputs.coverage" in said and "name: test-uses-${{ matrix.job }}" in said   # for `pytest --near`

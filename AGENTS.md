@@ -441,8 +441,8 @@ and for each function, constant, class or file you changed the tests that use it
 as many name it): those
 that name it, then those that run the least else, from different files. A name a definition no longer has gets one test of each
 test file that still says it. It never runs every test, and says in one line what it chose. It reads the same record as
-`--changed` below, and the newest one the nightly run made is fetched by `scripts/fetch-test-record.sh`. It can miss a test, so it
-never decides a merge.
+`--changed` below; the nightly run makes one and `scripts/fetch-test-record.sh` fetches the newest. Without a record it goes by
+what the test files import, and says so. It can miss a test, so it never decides a merge.
 
 `.venv/bin/python -m pytest --changed` runs the tests that use what your branch changed since it left main, and no others: by
 function, as the last recorded full run saw them (`pytest --integration --record`, kept in `~/.cache/nova/test-uses` for every

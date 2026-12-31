@@ -295,7 +295,8 @@ WIDE = {
     "notes.toml": "a",
     "tests/aid.py": "def painted(): return 'colour'\n",
     "tests/test_one.py": USE + _tests(4, "one", "lib.common()") + "def test_rare(): assert lib.rare()\n",
-    "tests/test_two.py": USE + "from aid import painted\n" + _tests(4, "two", "lib.common() and painted()"),
+    "tests/test_two.py": USE + "from aid import painted\n" + _tests(4, "two", "lib.common() and painted()")
+                         + "def test_two_rare(): assert lib.rare() == 2\n",
     "tests/test_three.py": USE + "from aid import painted\n" + _tests(4, "three", "lib.common()")
                            + "def test_painted(): assert painted() and lib.shape()\n"
                            + "def test_later(): assert getattr(lib, 'fresh', 1)\n",
@@ -320,9 +321,9 @@ def wide(recorded_wide):
 
 
 def test_near_runs_all_that_use_a_function_few_use(wide):
-    wide.change("scripts/lib.py", "return 2", "return 4")
-    assert wide.picks("--near") == {"test_rare"}
-    assert "--near: 1 tests: 0 of changed test files, 1 for 1 changed function (against" in wide.said
+    wide.change("scripts/lib.py", "def rare(): return 2", "def rare(): return 4 - 2")
+    assert wide.picks("--near") == {"test_rare", "test_two_rare"}
+    assert "--near: 2 tests: 0 of changed test files, 2 for 1 changed function (against" in wide.said
 
 
 def test_near_runs_the_nearest_of_a_function_many_use_from_different_files(wide):
@@ -331,6 +332,15 @@ def test_near_runs_the_nearest_of_a_function_many_use_from_different_files(wide)
     assert len(got) == 8 and {name.split("_")[1] for name in got} == {"one", "two", "three"}    # (twice 4: all name it)
     assert "1 of them used by more than 8 tests" in wide.said
     assert len(wide.picks("--changed")) == 12
+
+
+def test_near_goes_by_imports_and_names_where_no_run_has_made_a_record(wide, tmp_path):
+    wide.change("scripts/lib.py", "def rare(): return 2", "def rare(): return 4 - 2")
+    env = {"NOVA_TEST_USES": str(tmp_path / "uses")}
+    got = wide.picks("--near", **env)
+    assert {"test_rare", "test_two_rare"} <= got and len(got) == 4
+    assert "no record of which test uses what" in wide.said
+    assert "Run the whole suite once with --record" in wide.pytest("--changed", **env).stderr
 
 
 def test_near_looks_for_a_new_function_by_its_name(wide):
@@ -364,3 +374,20 @@ def test_near_runs_a_short_test_file_whole_and_goes_alone(wide):
     wide.change("tests/test_one.py", "def test_rare(): assert lib.rare()", "def test_rare(): assert lib.rare() == 2")
     assert wide.picks("--near") == {"test_one_0", "test_one_1", "test_one_2", "test_one_3", "test_rare"}
     assert "give one of them" in wide.pytest("--near", "--changed").stderr
+
+
+def test_the_newest_record_of_a_run_is_fetched_and_copied_to_where_tests_run(tmp_path):
+    """With ``gh``, ``ssh`` and ``scp`` standing in: what the script downloads and where it takes it."""
+    said = tmp_path / "said"
+    for name, does in (("gh", 'case $1 in api) echo 42;; *) while [ "$1" != --dir ]; do shift; done; mkdir -p "$2/test-uses-0/abc-32" '
+                              '"$2/test-uses-1/abc-32"; : >"$2/test-uses-0/abc-32/0-of-32.json.gz"; : >"$2/test-uses-1/abc-32/4-of-32.json.gz";; esac'),
+                       ("ssh", f'echo "ssh $*" >>{said}'), ("scp", f'echo "scp $*" >>{said}')):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{does}\n")
+        (tmp_path / name).chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(tmp_path), "NOVA_TEST_USES": str(tmp_path / "uses"), "TMPDIR": str(tmp_path)}
+    done = subprocess.run(["sh", str(HERE.parent / "scripts" / "fetch-test-record.sh"), "me@one:2221", "me@two"], env=env,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in (tmp_path / "uses" / "run-42").iterdir()) == ["0-of-32.json.gz", "4-of-32.json.gz"]
+    assert [line.split()[-2 if line.startswith("scp") else 5] for line in said.read_text().splitlines()] == \
+        ["2221", str(tmp_path / "uses" / "run-42"), "22", str(tmp_path / "uses" / "run-42")]

@@ -132,6 +132,14 @@ jobs:
           .venv/bin/pip install coverage
           echo "NOVA_CI_COVERAGE=1" >> "$GITHUB_ENV"
 
+      # A run of every test also records which test uses which code (tests/uses.py), for `pytest --near` while building
+      # (scripts/fetch-test-record.sh gets it)
+      - name: Record which test uses which code
+        if: env.EVERY == 'true' && !inputs.coverage && !(inputs.fast == true)
+        run: |
+          echo "NOVA_TEST_RECORD=1" >> "$GITHUB_ENV"
+          echo "NOVA_TEST_USES=$RUNNER_TEMP/test-uses" >> "$GITHUB_ENV"
+
       - name: Test
         run: |
           . .venv/bin/activate
@@ -148,6 +156,15 @@ jobs:
       - name: Summary
         if: always()
         run: scripts/ci-summary.sh "$RUNNER_TEMP/logs" >> "$GITHUB_STEP_SUMMARY"
+
+      # also of a night that fails: what its tests ran is as good to choose by
+      - name: Keep the record
+        if: always() && env.NOVA_TEST_RECORD == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-uses-${{ matrix.job }}
+          path: ${{ runner.temp }}/test-uses
+          retention-days: 14
 
       - name: Keep the logs of a failure
         if: failure()
