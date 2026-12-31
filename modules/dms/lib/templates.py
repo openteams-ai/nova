@@ -1335,24 +1335,24 @@ def _notes_to_leave(params: dict, data: bytes, ext: str, values: dict, shown: li
 
 
 def _write_to(engine, ref: str) -> None:
-    """Before a draft's file is written with what an agent answered and nobody has read (``through``): it must be one a person could
-    fill now, and Nova is told which it is, which marks it. Nothing otherwise."""
+    """Before a draft's file is written with what an agent answered and nobody has read (``through``): Nova is told which it is, which refuses
+    one that is no draft or is not there for whoever answered, and marks it; then it must be one a person could fill now. The refusals name no
+    document: the answer may have chosen it, and whoever reads the run may not. Nothing otherwise."""
     if engine.writing_unread() is None:
         return
     hub = engine.hub
+    engine.about_to_write(ref)
     doc = _document(hub, ref)
     if not hub.at_start(doc):
-        raise KeptApart(f"{hub.short_title(doc)} is {doc.get('status')}: only a draft is filled.")
+        raise KeptApart("the document is not a draft: only a draft is filled, and nothing was written")
     if doc.get("template"):
-        raise KeptApart(f"{hub.short_title(doc)} is a template: it keeps its fields.")
+        raise KeptApart("the document is a template, which keeps its fields: nothing was written")
     if not (doc.get("file") or {}).get("blob") or _ext(doc["file"]) not in ("docx", "xlsx"):
-        raise KeptApart(f"{hub.short_title(doc)} has no Word document or workbook to fill.")
+        raise KeptApart("the document has no Word document or workbook to fill: nothing was written")
     if lib.left_blank.is_blank(doc):   # noqa: F821
-        raise KeptApart(f"{hub.short_title(doc)} is marked as intentionally left blank.")
+        raise KeptApart("the document is marked as intentionally left blank: nothing was written")
     if hooks.held_open(hub, ref, "file", doc["file"]["blob"]):
-        raise KeptApart(f"{hub.short_title(doc)} is open in the editor: it is not replaced while somebody has it open. Run this again "
-                        f"once it is closed.")
-    engine.about_to_write(ref)
+        raise KeptApart("the document is open in the editor, and is not replaced while somebody has it open: run this again once it is closed")
 
 
 def _fill_each(engine, run, step, params: dict, actor) -> dict:
@@ -1363,6 +1363,8 @@ def _fill_each(engine, run, step, params: dict, actor) -> dict:
         raise ValueError("documents goes with values, mark, notes, sources, said and by, and nothing else.")
     refs = list(dict.fromkeys(_ref(r) for r in (params["documents"] if isinstance(params["documents"], list) else [params["documents"]]) if r))
     values = lib.package_fields._values(params.get("values"))   # noqa: F821
+    for ref in refs:
+        _write_to(engine, ref)
     tags = {r: [f["key"] for f in pf.file_fields(*got) or []] for r in refs if (got := pf.document_file(hub, _document(hub, r)))}
     if unknown := sorted(set(values) - {t for found in tags.values() for t in found}):
         raise ValueError(f"values: no document of those has the field {', '.join(unknown)}.")

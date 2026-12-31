@@ -1499,7 +1499,13 @@ automation is then a document action, and `through` names an action of your own 
 - What it gives back is kept nowhere: it goes into the document and is gone. No step, run page, history or export holds it, and what it
   printed or raised is not shown, for it may quote the agent.
 - It goes only into drafts that a person could fill now, and each then says **Written by an agent, not read yet**. Several documents at
-  once (`documents`) are all written or none.
+  once (`documents`) are all written or none. A field that already holds words is not written over.
+- The answer may choose the document. Without `as`, it is one that whoever answered may open (an agent that reads the web opens none);
+  with `"as": "workflow"`, the run's record, one it belongs to or one belonging to it. Any other is refused in the words of one that isn't
+  there, and no refusal names a document.
+- The action runs with no transaction open, as a job of a worker's where there is one (on a way out and on a `save` alike), and what it
+  gives is written in one short transaction after. If the answer, the run's record or a record it was given changed in between, it is
+  worked out once more, and then refused. A worker that stops in between leaves nothing written, and the job runs again.
 - What the action reads goes into the document only where an action of your own that copied it could: asked at approval, and again at
   every write, of the records themselves. With `"as": "workflow"` it takes `tells_agent` as any step does.
 - Nova says who answered (`by`); the action cannot.

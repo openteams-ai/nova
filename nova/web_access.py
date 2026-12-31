@@ -646,9 +646,9 @@ def table_problems(pack) -> list[str]:
 def _through_spec(said) -> bool:
     """``UNREAD[action]["through"]``: the action writes only what an action that changes nothing worked out (``nova/through.py``).
     ``into``: the type and fields it writes. ``answered_by``: the parameter Nova fills with who answered. ``keeps``: what of its answer is kept."""
-    return (isinstance(said, dict) and not set(said) - {"into", "answered_by", "keeps"} and isinstance(said.get("into"), dict) and bool(said["into"])
+    return (isinstance(said, dict) and not set(said) - {"into", "answered_by", "keeps", "target"} and isinstance(said.get("into"), dict) and bool(said["into"])
             and all(isinstance(t, str) and isinstance(n, list) and n and all(isinstance(x, str) for x in n) for t, n in said["into"].items())
-            and isinstance(said.get("answered_by", ""), str) and isinstance(said.get("keeps", []), list))
+            and isinstance(said.get("answered_by", ""), str) and isinstance(said.get("keeps", []), list) and isinstance(said.get("target", []), list))
 
 
 def check_pack(pack) -> None:

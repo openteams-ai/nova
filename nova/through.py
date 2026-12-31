@@ -5,9 +5,10 @@ way out of an agent's work.
      "through": {"action": "own.work-out", "params": {"body": "{{draft.body}}"}, "reads": ["Document"]},
      "params": {"document": "{{through.document}}", "values": "{{through.values}}"}}
 
-One automation, not two, so that what the action works out is never at rest: it is made, taken by the one write and dropped, in one
-transaction. No step, field, notice, run page, history, chat or export holds it, and ``{{through....}}`` means something only in the
-parameters of the automation that says ``through``.
+One automation, not two, so that what the action works out is never at rest. It runs in two halves (:func:`prepare`, :func:`write`): the action
+runs with no transaction open, as a job of a worker's where there is one, and what it gives stays in memory until the one short transaction that
+writes it, which first asks that nothing moved in between (:func:`moved`). No step, field, notice, run page, history, chat or export holds it,
+and ``{{through....}}`` means something only in the parameters of the automation that says ``through``.
 
 The action changes nothing and reaches nothing outside (:func:`not_pure`), asked of its definition when the workflow is checked and again as it
 runs, where it is refused what only a call can do too (``Asks.pure``). The write goes only into drafts, is marked as not read by anybody, carries
@@ -17,8 +18,11 @@ the writing action tries to do on the way is undone with it (:data:`WRITES`)."""
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import json
 
 from . import actions, agent_writes, field_lines, flows, keep, limits, schema, visibility, web_access
+from .asks import set_going_by
 from .workflows import TEMPLATE
 
 HEAD = "through"
@@ -129,8 +133,11 @@ def lines(hub, wf, step) -> list[str]:
     for t, n in sources:
         types.setdefault(t, []).extend([n] if n else [])
     reads = "; ".join(f"{agent_writes._said(hub, t)} ({', '.join(names) or 'that they are there'})" for t, names in types.items())
+    chosen = [str(v) for k, v in (step.params or {}).items() if k in spec.get("target", ())]
+    where = (f"into whichever draft documents {a.title} names, chosen from the agent's answer: {into}" if any("{{" in v for v in chosen) else
+             f"into {into} the step names")
     out = [f"workflow {wf.id}: {step.title}: {' and '.join(answers) or 'what the step is given'} goes through {a.title}, which changes "
-           f"nothing, into {into}, only while each is a draft, and each then says that nobody has read it yet, until a person has",
+           f"nothing, {where}, only while each is a draft, and each then says that nobody has read it yet, until a person has",
            f"workflow {wf.id}: {step.title}: what {a.title} reads may go into that too: {reads or 'nothing but what it is given'}; only "
            f"where everybody who may read the document may read it, asked at each write"]
     if s.as_workflow:
@@ -143,6 +150,13 @@ def lines(hub, wf, step) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------------ running
+NOT_THERE = "there is no document there for this to write: nothing was written"
+NOT_DRAFT = "the document is not a draft: only a draft is filled, and nothing was written"
+MOVED = "what it was given changed while what goes into the document was being worked out, twice over: nothing was written. Try it again"
+# what says that a record a call was given is not as it was
+CHANGES = ("record.created", "record.updated", "record.deleted", "record.restored", "record.moved", "file.added", "file.commented")
+
+
 @dataclasses.dataclass
 class Writing:
     """The one write under way: which records the writing action has said it writes, and what each is marked with."""
@@ -151,14 +165,21 @@ class Writing:
     step: str
     by: str | None
     outside: bool
+    members: tuple = ()   # who chose what is written where: each must be able to open a record it goes into
+    around: str = ""   # as the workflow (``as``): only the record the run works on, those it belongs to and those belonging to it, instead
     written: dict = dataclasses.field(default_factory=dict)   # ref -> (the limits that held before, the unread mark it had)
 
     def about_to(self, ref: str) -> None:
         hub = self.engine.hub
         if ref in self.written:
             return
-        agent_writes.draft_only(hub, ref)
-        rec = hub.records.read(*ref.split("/", 1))
+        kind, _, rid = str(ref).partition("/")
+        rec = hub.records.read(kind, rid) if rid and hub.record_type_for_reading(kind) is not None else None
+        # (one kept from whoever answered is refused in the words of one that is not there: the answer chose it)
+        if rec is None or hub.is_gone(rec) or not self._may_choose(ref):
+            raise actions.KeptApart(NOT_THERE)
+        if agent_writes.not_a_draft(hub, rec):
+            raise actions.KeptApart(NOT_DRAFT)
         self.written[ref] = (limits.holding(hub, ref), agent_writes.mark_of(rec))
         if self.by:   # before the write, so that nothing the write sets going finds it unmarked
             agent_writes.mark(hub, ref, by=self.by, step=self.step, run=self.run_id, fields=[], words=True)
@@ -166,41 +187,115 @@ class Writing:
             keep.mark_kept(hub, ref, by=self.by or self.step, outside=True)
 
 
-def run(engine, run_: dict, wf, step, live: dict, actor: dict, cause) -> tuple[dict, dict]:
-    """The automation ``step``, which says ``through``: ``(its output, what the track keeps)``. Called inside the step's savepoint, so all of
-    it is kept or none."""
-    hub, s = engine.hub, step.through
-    spec = spec_of(hub.pack, step.action)
-    title = step.title or step.id
-    if spec is None:
-        raise actions.KeptApart(f"{step.action} no longer writes what another action works out: nothing was written")
-    block = engine._own_block(run_, s)
+    def _may_choose(self, ref: str) -> bool:
+        """As own actions are: set going by an agent's work or a person, only what that one may open; as the workflow, after an agent's answer,
+        only the run's record, those it belongs to and those belonging to it (``Asks._not_named``)."""
+        hub = self.engine.hub
+        if self.around:
+            return ref == self.around or agent_writes.related(hub, ref, self.around)
+        return all(agent_writes._opens(hub, m, ref) for m in self.members)
+
+
+@dataclasses.dataclass
+class Prepared:
+    """What the first half made, in memory only."""
+    block: object
+    inputs: dict
+    meta: dict
+    head: int          # the track's last event when the action was given what it was given
+    answered: str      # a digest of the answers it quotes
+    again: bool = False
+
+
+def _heads(s) -> list[str]:
+    return list(dict.fromkeys(m.group(1).split(".")[0] for v in s.params.values() for m in TEMPLATE.finditer(str(v))))
+
+
+def _answers(run_: dict, s) -> list[dict]:
+    return [got for sid in _heads(s) if isinstance(got := (run_.get("ctx") or {}).get(sid), dict) and sid in (run_.get("steps") or {})]
+
+
+def _digest(run_: dict, s) -> str:
+    return hashlib.sha256(json.dumps(_answers(run_, s), sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _pure_now(hub, s, block) -> None:
     now = hub.written_action(s.action)
     for a in (block.action, now or block.action):
         if why := not_pure(a):
             raise actions.KeptApart(f"{a.title} is between the agent's answer and the document only while it changes nothing and reaches "
                                     f"nothing outside, and it now {why}: nothing was written")
+
+
+def not_worked_out(block) -> actions.KeptApart:
+    """(its error's words may quote the agent's answer or what was read, and a step's error is shown further)"""
+    title = block.action.title if block is not None else "the action it goes through"
+    return actions.KeptApart(f"{title} could not work out what goes into the document, and nothing was written. Why is not said: it may "
+                             f"quote the agent's answer")
+
+
+def prepare(engine, run_: dict, wf, step, live: dict, cause) -> Prepared:
+    """The first half: what the action is given. It reads, and writes nothing; the action has not run yet (:func:`call`)."""
+    hub, s = engine.hub, step.through
+    if spec_of(hub.pack, step.action) is None:
+        raise actions.KeptApart(f"{step.action} no longer writes what another action works out: nothing was written")
+    head = hub.track.head()["_id"]
+    block = None
     try:
-        block, runner, inputs, _ = engine._own_call(run_, s, engine._render(s.params, live), cause)
-        block.asks.pure = True
-        answer = actions.check_writes(hub, block.action, runner.run(block, inputs, {}).get("output"), 0)
+        _pure_now(hub, s, engine._own_block(run_, s))
+        block, _, inputs, meta = engine._own_call(run_, s, engine._render(s.params, live), cause)
     except actions.KeptApart:
         raise
-    except Exception:  # noqa: BLE001 - its words may quote the agent's answer or what was read, and a step's error is shown further
-        raise actions.KeptApart(f"{block.action.title} could not work out what goes into the document, and nothing was written. Why is not "
-                                f"said: it may quote the agent's answer") from None
+    except Exception:  # noqa: BLE001
+        raise not_worked_out(block) from None
+    block.asks.pure = True
+    # (what is recorded of the call is the placeholders, never what they stood for)
+    return Prepared(block, inputs, {**meta, "params": dict(s.params)}, head, _digest(run_, s))
+
+
+def call(prepared: Prepared, runner) -> dict:
+    """Run the action. No transaction is needed: this is the part that takes time."""
+    try:
+        return runner.run(prepared.block, prepared.inputs, prepared.meta)
+    except Exception:  # noqa: BLE001
+        raise not_worked_out(prepared.block) from None
+
+
+def moved(engine, run_: dict, step, p: Prepared) -> bool:
+    """Whether something the action was given is not as it was: the answer, the run's record, or a record it named or asked for."""
+    hub = engine.hub
+    refs = [r for r in (str(run_.get("record") or ""), *p.block.given, *p.block.asks.read_for) if r]
+    return _digest(run_, step.through) != p.answered or bool(refs) and hub.db.events.exists(
+        {"_id": {"$gt": p.head}, "subject": {"$in": refs}, "action": {"$in": list(CHANGES)}})
+
+
+def write(engine, run_: dict, wf, step, live: dict, p: Prepared, res: dict, actor: dict, cause) -> tuple[dict, dict]:
+    """The second half, in one transaction (the step's savepoint): what the action gave is checked and written. ``(the step's output, what
+    the track keeps)``."""
+    hub, s, block = engine.hub, step.through, p.block
+    spec = spec_of(hub.pack, step.action)
+    title = step.title or step.id
+    if spec is None:
+        raise actions.KeptApart(f"{step.action} no longer writes what another action works out: nothing was written")
+    _pure_now(hub, s, block)
+    try:
+        answer = actions.check_writes(hub, block.action, (res or {}).get("output"), 0)
+    except Exception:  # noqa: BLE001
+        raise not_worked_out(block) from None
     block.beyond = True   # every write is asked who may read the document against who may read what it was made of
     by = agent_writes.author(engine, run_, s, cause)
     taken = agent_writes.given_to(hub, run_, block)
     if found := agent_writes.carried(hub, taken):
         by = by or found["by"]
-    heads = dict.fromkeys(m.group(1).split(".")[0] for v in s.params.values() for m in TEMPLATE.finditer(str(v)))
-    answered = [got for sid in heads if isinstance(got := (run_.get("ctx") or {}).get(sid), dict) and sid in (run_.get("steps") or {})]
+    answered = _answers(run_, s)
     params = engine._render(step.params, {**live, HEAD: answer["output"]})
     if name := spec.get("answered_by"):   # (who answered is Nova's to say, never the action's: what an agent may not do hangs on it)
         params[name] = next((got["by"] for got in answered if got.get("by")), "")
     outside = block.asks.outside or any(isinstance(got.get("outside"), dict) and got["outside"].get("kind") for got in answered)
-    writing = Writing(engine, run_["id"], title, by, outside)
+    going = set_going_by(hub, cause)
+    choosers = {got.get("by") for got in answered} | ({going["actor"]} if going else set())
+    writing = Writing(engine, run_["id"], title, by, outside, tuple(m for c in choosers if c and (m := hub.db.members.get(c))),
+                      str(run_.get("record") or "") if s.as_workflow else "")
     head = hub.track.head()["_id"]
     before, engine._local.writing = getattr(engine._local, "writing", None), writing
     try:

@@ -2286,6 +2286,11 @@ class Engine:
         self._save(run)  # the picks the move that sent it back made are kept (``_picks``), for the work it sets going
         return True
 
+    def _with_left(self, run_id: str, wf, step, output: dict) -> dict:
+        """``output``, with what is left of the work whose sub-task this step keeps (``save``)."""
+        listed = wf.step(step.answers) if step.answers and wf.step(step.answers).subtasks else None
+        return {**output, "left": self._left(self.run(run_id), listed)} if listed else output
+
     def _left(self, run: dict, step) -> list[str]:
         """What is left of work done as sub-tasks (``subtasks``), as its provider lists it now: the title of each, in the order they are
         done. One provider's answer for everyone, so it is read for no one in particular."""
@@ -3349,15 +3354,16 @@ class Engine:
             self._local.inline -= 1
 
     def _in_background(self, step) -> bool:
-        return (bool(step.block) or self._is_own(step)) and bool(getattr(self.hub, "jobs_async", False)) \
+        return (bool(step.block) or bool(step.through) or self._is_own(step)) and bool(getattr(self.hub, "jobs_async", False)) \
             and not getattr(self._local, "inline", 0)
 
     def _queue_job(self, run: dict, wf, step, actor: dict, cause) -> None:
         hub = self.hub
         st = run["steps"][step.id]
         try:
-            block = self._own_block(run, step) if self._is_own(step) else self.block_of(run, step)
-            engine = actionsmod.OwnEngine.name if self._is_own(step) else backend_for(block).name
+            own = step.through or (step if self._is_own(step) else None)
+            block = self._own_block(run, own) if own else self.block_of(run, step)
+            engine = actionsmod.OwnEngine.name if own else backend_for(block).name
         except Exception as exc:  # no such block, no engine for it: it fails where it stands
             self._step_failed(run, wf, step, actor, exc, cause)
             return
@@ -3394,9 +3400,15 @@ class Engine:
             wf, _ = hub.workflow_of(run)
             step = wf.step(step_id)
             actor = self.automation_actor(run)
+            prepared = None
             try:
-                params = self._render(step.params, self._live_ctx(run))
-                block, engine, inputs, meta = self._block_call(run, step, params, st.get("cause"))
+                if step.through:   # (the first half of a write of what an action works out: ``nova/through.py``)
+                    prepared = through.prepare(self, run, wf, step, self._live_ctx(run), st.get("cause"))
+                    block, engine, inputs, meta = prepared.block, actionsmod.OwnEngine, prepared.inputs, prepared.meta
+                    params, prepared.again = step.params, bool(st.get("again"))
+                else:
+                    params = self._render(step.params, self._live_ctx(run))
+                    block, engine, inputs, meta = self._block_call(run, step, params, st.get("cause"))
             except Exception as exc:
                 with acting.caused_by(st.get("model")):
                     seq = self._step_failed(run, wf, step, actor, exc, st.get("cause"),
@@ -3414,7 +3426,7 @@ class Engine:
             if run.get("item"):
                 self._place(run_id, seq)  # its item says what it waits on
             return {"run": run_id, "step": step_id, "token": token, "block": block, "engine": engine,
-                    "inputs": inputs, "meta": meta, "params": params, "cause": seq}
+                    "inputs": inputs, "meta": meta, "params": params, "cause": seq, "prepared": prepared}
         return hub.db.atomic(take)
 
     def job_call(self, job: dict) -> tuple[dict | None, Exception | None, int]:
@@ -3424,7 +3436,9 @@ class Engine:
             time.sleep(self.job_delay)
         began = time.monotonic()
         try:
-            res, exc = job["engine"].run(job["block"], job["inputs"], job["meta"]), None
+            res = through.call(job["prepared"], job["engine"]) if job.get("prepared") else \
+                job["engine"].run(job["block"], job["inputs"], job["meta"])
+            exc = None
         except Exception as e:  # noqa: BLE001 - whatever went wrong on the engine is the step's failure
             res, exc = None, e
         return res, exc, int((time.monotonic() - began) * 1000)
@@ -3465,11 +3479,26 @@ class Engine:
                                  data={**late, "why": "cancelled"})
                 return
             failed, output, extra = exc, {}, {}
+            if failed is None and (p := job.get("prepared")) and through.moved(self, run, step, p) and not p.again:
+                seq = hub.track.append(actor, "step.requeued", f"step:{sid}", run_id=run_id, cause=job["cause"],
+                                       data={"step": sid, "attempt": int(st.get("attempt") or 1) + 1,
+                                             "why": "what it was given changed while it was worked out"})
+                run["steps"][sid] = {"state": "queued", "queued_at": utcnow(), "engine": job["engine"].name, "again": True,
+                                     "attempt": int(st.get("attempt") or 1) + 1, "cause": seq, **{k: st[k] for k in ("model",) if k in st}}
+                self._save(run)
+                hub.wake_jobs()
+                return
             if failed is None:
                 try:
                     with hub.db:  # a savepoint: outputs that do not fit, or a move refused, leave nothing behind
-                        output, extra = self._block_result(run, block, job["engine"], res or {}, step=step, actor=actor,
-                                                           cause=job["cause"])
+                        if p := job.get("prepared"):
+                            if through.moved(self, run, step, p):
+                                raise actionsmod.KeptApart(through.MOVED)
+                            output, extra = through.write(self, run, wf, step, self._live_ctx(run), p, res, actor, job["cause"])
+                            output = self._with_left(run_id, wf, step, output)
+                        else:
+                            output, extra = self._block_result(run, block, job["engine"], res or {}, step=step, actor=actor,
+                                                               cause=job["cause"])
                         if step.id == wf.makes and "later" not in extra:
                             self._take_made(run, wf, step, output)
                             run = self.run(run_id)
@@ -3670,11 +3699,10 @@ class Engine:
                                 if step.id == wf.makes and "later" not in extra:
                                     self._take_made(run, wf, step, output)
                             elif step.through:   # (what is recorded of it: the placeholders, never what they stood for)
-                                params = step.params
-                                output, extra = through.run(self, run, wf, step, live, actor, mine)
-                                listed = wf.step(step.answers) if step.answers and wf.step(step.answers).subtasks else None
-                                if listed:
-                                    output = {**output, "left": self._left(self.run(run_id), listed)}
+                                params = step.params   # (no worker: both halves here, one after the other)
+                                p = through.prepare(self, run, wf, step, live, mine)
+                                output, extra = through.write(self, run, wf, step, live, p, through.call(p, actionsmod.OwnEngine), actor, mine)
+                                output = self._with_left(run_id, wf, step, output)
                             elif not step.action:  # a step that only moves the record, or chooses the way on
                                 output = {"edge": next((e for e, c in step.route if expr.holds(c, live)), None)} \
                                     if step.route else {}

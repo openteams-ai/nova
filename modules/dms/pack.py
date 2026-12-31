@@ -1280,7 +1280,7 @@ UNREAD = {"dms.fill-document": {
     "params": ["document", "documents", "next_part", "values", "figures", "notes", "table_rows", "sources", "mark", "said", "by", "left_blank"],
     "words": "writes what an action that changes nothing worked out from the agent's answer into draft documents' own files, each of which then "
              "says that nobody has read it",
-    "through": {"into": {"Document": ["file", "left_blank", "blank_because"]}, "answered_by": "by",
+    "through": {"into": {"Document": ["file", "left_blank", "blank_because"]}, "target": ["document", "documents"], "answered_by": "by",
                 "keeps": ["document", "reference", "documents", "more", "left_blank", "rows", "noted"]}}}
 
 ACTION_PARAMS = {

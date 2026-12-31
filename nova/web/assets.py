@@ -3998,6 +3998,7 @@ function editor(root, boot) {
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),
       select("Action", s, "action", (cat.actions || []).map((x) => [x.id, actionWords(x), x.from]).sort((p, q) => p[1].localeCompare(q[1])),
         { blank: "choose", rebuild: true }),
+      throughNote(s),
       ...rows,
       a && a.open && !asJson ? el("small", { class: "muted" }, "It keeps any name it is given: add them in the JSON.") : null,
       other.length ? el("small", { class: "muted" }, `Also kept, not on this form: ${other.join(", ")}. Edit as JSON to change them.`) : null,
@@ -4005,6 +4006,13 @@ function editor(root, boot) {
       a && (a.asks || []).length ? checks("May ask Nova for, while it runs", s, "reads", a.asks, { help: "Whoever approves this workflow reads them here." }) : null,
       a && a.also ? el("small", { class: "muted", "data-k": "also" }, `It ${a.also}.`) : null,
       a && (a.changes || []).length ? checks(a.also ? "May change, comment on or move" : "May change", s, "writes", a.changes, { help: "Whoever approves this workflow reads them here." }) : null);
+  }
+  // what an automation (or the script that keeps a task's answer) sends through an action first (``nova/through.py``), in words: read only
+  function throughNote(s) {
+    if (!s || !s.through) return null;
+    const named = (id) => actionWords((cat.actions || []).find((x) => x.id === id) || { id });
+    return el("p", { class: "muted", "data-k": "through" }, `The agent's answer goes through ${named(s.through.action)}, which changes nothing, ` +
+      `into what ${named(s.action)} writes, before anybody has read it. Change this as JSON.`);
   }
   // under "More", for an action of the organization's own that runs after a step an agent may take (``nova/agent_writes.py``)
   function afterAgent(s, type, owner) {
@@ -4941,7 +4949,7 @@ function editor(root, boot) {
           add: (way) => { s.skill = way.value; changed(false); }, drop: () => { s.skill = undefined; changed(false); } }),
         s.from_their_chat || (kind === "task" && /^\{\{\s*(run\.)?record\.meta\.assignee\s*\}\}$/.test(s.assign_to || ""))
           ? bool("Whoever has the record may do it from their own chat too", s, "from_their_chat", { rebuild: false }) : null,
-        workGates(s, kind)));
+        throughNote(s.save), workGates(s, kind)));
     }
     const odd = !!who && (who.open || due.open || (!!asked && asked.open));
     put(F.more(!!s.when || odd || !!s.unread || !!s.as || !!(single && single.querySelector("input").value),
