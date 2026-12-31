@@ -5707,7 +5707,7 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         for wid in {w for m in p.modules for w in m.workflow_sources} & set(flows):
             for st in flows[wid].steps:
                 st._resolve = st._resolve or p.step_takers
-    walked, unreached, parents = 0, {}, {tid: rt for tid, rt, _ in types}
+    walked, unreached, parents, said_by_workflow = set(), {}, {tid: rt for tid, rt, _ in types}, set()
 
     def fixed_by_parent(tid, rt):  # a kind whose states are its parent's, as the kind rules keep them (none of its own)
         parent = parents.get(rt.extends or "")
@@ -5715,17 +5715,20 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
 
     for tid, rt, beside in types:
         lc = rt.lifecycle
-        if not lc:
-            continue
         wf_id = (rt.workflow or {}).get("id")
         own = beside.get(wf_id) or flows.get(wf_id)
         # its own: about the type, or about an abstract type above it (a workflow walks the types under it)
         assert not rt.workflow or (own is not None and own.record in (tid, *rt.ancestors)), \
             f"{tid} names a workflow that is not its own"
+        if not lc:   # its states, if it has any, are the ones its workflow says: what both say must still fit
+            if own is not None:
+                assert lifecycle_fit(rt, own) == [], tid
+                said_by_workflow.add(tid)
+            continue
         reached = {lc["initial"], *lc["starts"], *lc["abandoned"].values(), *(t["to"] for t in lc["transition"]),
                    *(g["moves_to"] for g in rt.signatures if g.get("moves_to"))}
         if own is not None:
-            walked += 1
+            walked.add(tid)
             assert lifecycle_fit(rt, own) == [], tid
             run_only = [s["id"] for s in own.shape["states"] if s["id"] not in lc["states"]]
             run_only = [s for s in run_only if s not in _stops_that_decide_on_a_draft(own, packs[own.id], run_only)]
@@ -5745,7 +5748,8 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         if fixed_by_parent(tid, rt):   # its parent's states: a status the parent's own workflow reaches is reached for its kinds too
             never &= unreached.get(rt.extends, never)
         assert never == STANDARD_CODES.get(tid, set()), f"{tid}: nothing reaches {sorted(never)}"
-    assert walked >= 4 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}  # dms's own four workflows' types, and the overlays'
+    assert "Document" in walked and set(STANDARD_CODES) <= {tid for tid, _, _ in types}
+    assert {"DocumentFolder", "DocumentPackage", "Template", "TrainingRecord"} <= said_by_workflow   # dms's others say no states
     # the exception is that narrow: with the agent's drafting steps made to read a stranger's words (the station's own read
     # only its documents), only the stops where a person alone reads such a draft qualify; the stop after that decision and
     # the states worked by nobody do not, nor a stop a send back also leads into (the pack's "With the QA reader")

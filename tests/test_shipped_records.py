@@ -363,7 +363,19 @@ def test_what_nova_keeps_itself_is_there_before_what_an_organization_starts_with
     d = the_yard(tmp_path)
     h = Hub(tmp_path / "state", pack=str(d))
     h.install(str(d))
-    assert written_once(h, named) and written_once(Hub(tmp_path / "state"), named)
+    assert written_once(h, named)
+    again = Hub(tmp_path / "state")
+    if of(named) == "RecordSpecification":
+        assert written_once(again, named)
+        return
+    # a space that names its permission specification itself is given, at the next start, a space specification that names it (#791):
+    # one version more of the dock and of its type, once
+    was = [versions(again, r) for r in (DOCK, "TypeDefinition/Dock", "GateDefinition/yard-noted")]
+    spec = the(again, DOCK)["space_specification"]["reference"]
+    assert specifications.says(again, spec)["permission_specification"] == named["rules"] and was == [2, 2, 1]
+    once_more = Hub(tmp_path / "state")
+    assert [versions(once_more, r) for r in (DOCK, "TypeDefinition/Dock", "GateDefinition/yard-noted")] == was
+    assert once_more.shipped_waiting("yard") == [] and once_more.db.events.count({"action": "record.created", "subject": DOCK}) == 1
 
 
 @EITHER

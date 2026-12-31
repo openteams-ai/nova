@@ -230,7 +230,7 @@ def test_the_modules_page_offers_install_alone_only_to_the_owner_who_reviewed_it
     firm.approve_module_code(lee, "gamma")
     mine = str(App(firm, dev=False).page_module(_req(lee), "gamma"))
     assert "Install alone, as the organization" in mine and "You reviewed it: another policy owner" in mine
-    assert "puts it into force, or you alone, as the organization's owner, with a reason." in mine
+    assert "puts it into force. Or you alone, as the organization's owner, with a reason." in mine
     theirs = str(App(firm, dev=False).page_module(_req(kai), "gamma"))
     assert 'class="primary"' in theirs and "Install alone" not in theirs      # kai installs plainly
     make_module(modules_dir, "delta")
