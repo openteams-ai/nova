@@ -35,7 +35,7 @@ def row(page: str, name: str) -> list[str]:
 
 def may_do(page: str, name: str) -> dict[str, str]:
     """Who a specification's page says may do each thing with ``name``: the line that names it, alone or among others."""
-    for found in re.findall(r'<li class="spec-may">.*?</dl></li>', page, re.S):
+    for found in re.findall(r'<li class="spec-may"[^>]*>.*?</dl>', page, re.S):   # (the line's own lists: its fields follow)
         words = lambda x: " ".join(re.sub(r"<[^>]+>", " ", x).split())   # noqa: E731
         if name in words(re.search(r"<h3>(.*?)</h3>", found, re.S).group(1)).split(", "):
             return {words(k): words(v.partition('<span class="spec-mark"')[0]) for k, v in re.findall(r"<div><dt>(.*?)</dt><dd>(.*?)</dd></div>", found, re.S)}
