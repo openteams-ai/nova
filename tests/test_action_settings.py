@@ -103,3 +103,10 @@ def test_the_page_says_which_settings_it_is_given(world):
     approved(hub, naming("dock.harbour"))
     body = App(hub, dev=True).handle("GET", "/actions/look", {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin"}, b"")[2].decode()
     assert "Harbour of Dock work (dock.harbour)" in body
+
+
+def test_the_editor_keeps_the_settings_it_names(world):
+    from nova.web.server import App
+    hub, _ = world
+    source = App(hub, dev=True)._source_of({"id": "look", "title": "Look", "record": "Audit", "organization": "dock.berths, dock.harbour", "code": CODE})
+    assert actions.parse(source).organization == ["dock.berths", "dock.harbour"]

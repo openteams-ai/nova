@@ -100,7 +100,10 @@ def test_the_fields_only_the_hub_writes_are_not_read_or_set(hub, monkeypatch):
     for name, why in (("status", "lifecycle"), ("closed_by", "stamps"), ("number", "number"), ("file", "a file"),
                       ("code", "key")):
         a_problem(problems(hub, action(record="Note", reads=[], writes={"set": [name]}, params=[])), why)
-        a_problem(problems(hub, action(record="Note", reads=[name], writes={}, params=[])), why)
+        if name != "file":
+            a_problem(problems(hub, action(record="Note", reads=[name], writes={}, params=[])), why)
+    # a file is read, as its name, kind and size (its bytes by ``nova.file``), and is never set
+    assert hub.check_action(action(record="Note", reads=["file"], writes={"set": ["body"]}, params=[])).reads == ["file"]
 
 
 # ------------------------------------------------------------------------------------- access schemes: how data flows

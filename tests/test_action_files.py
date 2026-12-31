@@ -192,6 +192,10 @@ def test_only_a_field_its_definition_names_is_opened(world):
     ask = asks.Asks(hub, block, step, ref, {"id": "clock", "kind": "automation", "name": "Nova"}, None)
     with pytest.raises(sandbox.Refused, match="does not name"):
         ask("file", {"ref": ref, "field": "scan"})
+    block = actions.OwnBlock(actions.parse(copying(reads=[], asks={"Filing": ["title"]})), 1)   # the type is named, the file's field is not
+    block.follows = hub.reach(None).follows(ref)
+    with pytest.raises(sandbox.Refused, match="it asks for the file in 'scan'"):
+        asks.Asks(hub, block, step, ref, {"id": "clock", "kind": "automation", "name": "Nova"}, None)("file", {"ref": ref, "field": "scan"})
     a_problem(problems(hub, copying(asks={"Filing": []}, reads=[], code="def run(input, nova):\n    nova.file('Filing/x', 'scan')\n    return {}\n")),
               "it asks for the file in scan")
 

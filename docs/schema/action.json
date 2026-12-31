@@ -237,7 +237,8 @@
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "The fields of its record it is given; a file field is given as name, type and size, and its bytes by nova.file: at most 20 MB a file and 40 MB a run, read or written"
     },
     "record": {
       "type": "string"
