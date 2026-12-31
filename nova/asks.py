@@ -292,13 +292,13 @@ class Asks:
         if self.fetched >= fetches.MAX_FETCHES:
             raise Refused(f"an action fetches at most {fetches.MAX_FETCHES} times in one run")
         self.fetched += 1
-        began, got, went, failed = fetches._clock(), None, {}, ""
+        began, got, failed = fetches._clock(), None, ""
         try:
             fetches.turn(internet._split(address)[1])
             if (left := fetches.WAIT - self.waited - (fetches._clock() - began)) <= 0:
                 raise Refused(f"it waited {fetches.WAIT:g} seconds for the network in one run, and fetches no more")
             got = internet.fetch(address, {}, https_only=True, same_host=True, raw=True, max_bytes=fetches.MAX_BYTES,
-                                 timeout=min(fetches.EACH, left), went=went)
+                                 timeout=min(fetches.EACH, left))
         except internet.InternetError as exc:
             failed = type(exc).__name__
             raise Refused(f"{place['id']} was not fetched: {exc}") from None
@@ -306,7 +306,7 @@ class Asks:
             self.waited += fetches._clock() - began
             if got is not None or failed:   # what was asked for and how it went, never what came back
                 data = {"action": self.a.key, "version": self.block.version, "place": place["id"], "address": address,
-                        "status": got["status"] if got else None, "size": went.get("size", 0), **({"error": failed} if failed else {})}
+                        "status": got["status"] if got else None, "size": got["size"] if got else 0, **({"error": failed} if failed else {})}
                 # it was asked for whether or not the step is kept, so the event stays when the step is undone
                 hub.db.surviving(lambda: hub.track.append(self.actor, "action.fetched", self.ref, run_id=self.run_id, cause=self.cause, data=data))
         return {k: got[k] for k in ("status", "content_type", "text", "truncated")}

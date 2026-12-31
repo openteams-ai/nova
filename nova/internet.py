@@ -446,8 +446,6 @@ def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, 
                 if read_body is not None and not read_body(headers):
                     return f"{scheme}://{host}:{port}{path}", resp.status, headers, b"", False
                 body, truncated = _read(resp, max_bytes, guard)
-                if went is not None:
-                    went["size"] = len(body)
                 final = f"{scheme}://{host}" + ("" if port == (443 if scheme == "https" else 80) else f":{port}") + path
                 return final, resp.status, headers, body, truncated
             except (OSError, http.client.HTTPException, ValueError) as e:
@@ -612,7 +610,8 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
     if len(text) > (limit := max_bytes if raw else MAX_TEXT):
         text, truncated = text[:limit], True
     return {"url": final, "status": status, "content_type": ctype.split(";", 1)[0].strip().lower(),
-            "title": title, "text": text, "truncated": truncated, **({"unread": True} if unread else {})}
+            "title": title, "text": text, "truncated": truncated, **({"unread": True} if unread else {}),
+            **({"size": len(body)} if raw else {})}
 
 
 # ------------------------------------------------------------------------------------------------- search

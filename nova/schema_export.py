@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from . import pack as packmod
-from . import actions, blocks, fields, gates, prompts, schema, screens, states, views, web_access
+from . import actions, blocks, fetches, fields, gates, prompts, schema, screens, states, views, web_access
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 TEXT = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}   # text, or its lines
@@ -187,6 +187,8 @@ def _action() -> dict:
                  {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},
                   "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec), "reads": names,
                   "asks": {"type": "object", "additionalProperties": names, "title": "What it may ask Nova for while it runs: record types, each with the fields it reads"},
+                  "fetches": _list(_table(fetches.KEYS - {"remark"}, {"id": {"type": "string"}, "address": {"type": "string"}, "values": {"type": "object"},
+                                                                      "why": {"type": "string"}}, closed=True)),
                   "writes": writes, "output": _list(spec), "settings": _list(spec)}, closed=False, top=True, title="A Nova action")
     out["required"] = ["id", "title", "record"]
     return out

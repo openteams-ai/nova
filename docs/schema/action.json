@@ -26,6 +26,40 @@
         }
       ]
     },
+    "fetches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object"
+          },
+          "why": {
+            "type": "string"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "id": {
       "type": "string",
       "pattern": "^(?!own\\.)([a-z][a-z0-9-]{0,47}|[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]{0,47})$"
