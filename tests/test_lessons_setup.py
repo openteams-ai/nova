@@ -85,7 +85,7 @@ def test_a_part_a_page_and_a_draft_written_wrong_say_what_is_wrong(change, said)
 
 def test_a_step_may_write_over_what_a_field_holds():
     step = {"say": "Write", "do": "type", "at": {"field": "Name"}, "text": "Jobs", "over": True}
-    assert learn.problems({**RIGHT, "step": [step]}) == []
+    assert learn.problems({**RIGHT, "step": [step, *RIGHT["step"]]}) == []
 
 
 def test_a_walk_keeps_a_form_sent_again_and_drops_the_page_a_redirect_leads_to():
