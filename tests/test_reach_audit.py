@@ -71,6 +71,9 @@ FUNCTIONS = {
                                           "of it is said to anybody",
     ("nova/workflow_naming.py", "of"): "how many records its type once gave a workflow still follow it: a count, told of a definition to whoever writes or approves "
                                        "it, as the approval's notes always have",
+    ("nova/field_schemes.py", "_write"): "the upgrade that says a field's limit in the permission specifications: what a specification says is read to write it "
+                                         "back with that line, by Nova itself; nothing comes back",
+    ("nova/field_schemes.py", "_unborn"): "the same upgrade: which permission specifications were never in force, by reference, for Nova itself",
     ("nova/written_for.py", "unborn"): "whether a specification was never in force: yes or no, to judge a draft that names it; nothing it says comes back",
     ("nova/written_for.py", "said"): "what a specification says, for writing and judging one that names it: asked by the checks of a write, and by pages that "
                                      "have asked whether the reader may open it",
