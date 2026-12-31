@@ -11,6 +11,7 @@ import pytest
 from conftest import M
 from gates_yard import write
 from nova import permission_lines as lines
+from nova import state_moves
 from nova.access_edit import AccessEditMixin
 from nova.limited_work import Said
 from tasks_yard import a_yard, go, has, space, status, task, work
@@ -41,6 +42,7 @@ def approved_(h, row: dict) -> None:
 
 def _in_force(h, flow: dict) -> None:
     out = h.propose_workflow(M(h, "finn"), json.dumps(flow))
+    state_moves.say_for_version(h, M(h, "finn"), out["workflow_id"], out["version"], False, {})   # work under way stays on its version
     h.approve_workflow(M(h, "una"), out["workflow_id"], out["version"])
 
 
