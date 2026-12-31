@@ -38,26 +38,20 @@
       }
     },
     {
-      "say": "It is written for one record specification, and Nova starts with Standard. Press Written for another.",
-      "do": "press",
-      "at": {
-        "button": "Written for another"
-      }
-    },
-    {
-      "say": "Choose Repairs.",
-      "do": "press",
-      "at": {
-        "link": "Repairs"
-      }
-    },
-    {
       "say": "Call it \"Repairs\".",
       "do": "type",
       "at": {
         "field": "Name *"
       },
       "text": "Repairs"
+    },
+    {
+      "say": "It is written for one record specification, and Nova starts with Standard. Choose Repairs, the draft.",
+      "do": "choose",
+      "at": {
+        "field": "Record specification"
+      },
+      "text": "Repairs (draft: approved together with this one)"
     },
     {
       "say": "For a new repair, choose your screen.",

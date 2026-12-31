@@ -184,30 +184,6 @@
       "text": "To keep track of repairs"
     },
     {
-      "say": "Say who may see repairs, or nobody could make a workflow for them. Press Change it.",
-      "do": "press",
-      "at": {
-        "button": "Change it",
-        "in": ".new-lines"
-      }
-    },
-    {
-      "say": "Under View, tick Coordinator.",
-      "do": "press",
-      "at": {
-        "choice": "Coordinator",
-        "in": ".new-lines .line-act"
-      }
-    },
-    {
-      "say": "Tick Caretakers too.",
-      "do": "press",
-      "at": {
-        "choice": "Caretakers",
-        "in": ".new-lines .line-act"
-      }
-    },
-    {
       "say": "Press Propose. Nothing is used until it is approved.",
       "do": "press",
       "at": {
@@ -215,7 +191,7 @@
       }
     },
     {
-      "say": "The type waits for a second coordinator to approve it. The lesson \"Approve a change\" shows how. The rest, such as a key or help for a field, can wait.",
+      "say": "The type waits for a second coordinator to approve it. The lesson \"Approve a change\" shows how. The type holds fields only: who may see and change repairs is said later, in a permission specification.",
       "do": "read"
     }
   ]

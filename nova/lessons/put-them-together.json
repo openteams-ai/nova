@@ -38,18 +38,20 @@
       }
     },
     {
-      "say": "Say what the space holds. It starts as Standard. Press For another.",
-      "do": "press",
+      "say": "Call it \"Repairs\".",
+      "do": "type",
       "at": {
-        "button": "For another"
-      }
+        "field": "Name *"
+      },
+      "text": "Repairs"
     },
     {
-      "say": "Choose Repairs.",
-      "do": "press",
+      "say": "Say what the space holds. It starts as Standard. Choose Repairs, the draft.",
+      "do": "choose",
       "at": {
-        "link": "Repairs"
-      }
+        "field": "Record specification"
+      },
+      "text": "Repairs (draft: approved together with this one)"
     },
     {
       "say": "Nova has filled in the three that are written for it: permission, workflow and screen specification.",
@@ -57,14 +59,6 @@
       "at": {
         "field": "Permission specification"
       }
-    },
-    {
-      "say": "Call it \"Repairs\".",
-      "do": "type",
-      "at": {
-        "field": "Name *"
-      },
-      "text": "Repairs"
     },
     {
       "say": "Press Create.",

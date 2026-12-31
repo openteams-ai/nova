@@ -34,9 +34,8 @@ SCREEN = {"id": "report-a-repair", "title": "Report a repair", "summary": "What 
 NAME = "Repairs"   # of the specifications, the space and the dashboard
 EVERYONE = ["everyone"]
 FIXERS = ["coordinator", "caretakers"]   # who moves a repair on, and back
-TYPE_LINES = {"view": FIXERS}   # who may see repairs, said as the type is made: who may read a type is offered it in a workflow
 LINES = [{"types": ["Repair"], "view": EVERYONE, "comment": "view", "create": EVERYONE, "edit": ["caretakers"], "move": FIXERS},
-         {"types": ["Space"], "view": EVERYONE, "edit": ["coordinator"], "move": ["coordinator"]}]
+         {"types": ["Space"], "view": EVERYONE, "create": ["coordinator"], "edit": ["coordinator"], "move": ["coordinator"]}]
 SAFETY_CHECK = "Weekly safety check"
 EVERY_MONDAY = "weekly mon 08:00"
 DASHBOARD = {"id": "repairs", "title": NAME,
@@ -80,8 +79,8 @@ class Centre:
 
     # -------------------------------------------------------------------------------------------- what each lesson makes
     def record_type(self) -> None:
-        """The type, and who may see its records, said on the form that makes it."""
-        self.approve("type", TYPE, lines=TYPE_LINES)
+        """The type: its fields. Nobody but the owner opens its records until a permission specification says who may."""
+        self.approve("type", TYPE)
 
     def workflow(self) -> None:
         self.approve("workflow", WORKFLOW)

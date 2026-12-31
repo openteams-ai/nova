@@ -22,7 +22,7 @@
       "if_shown": true
     },
     {
-      "say": "A new type of record is closed to everybody until somebody says who may use it. A permission specification says that. Open Setup.",
+      "say": "A new type of record is closed until somebody says who may use it. A permission specification says that. Open Setup.",
       "do": "press",
       "at": {
         "link": "Setup",
@@ -61,14 +61,29 @@
       }
     },
     {
-      "say": "It starts as a copy of Standard, where everyone may see repairs and nobody may do more. Press Change Repair.",
+      "say": "Nobody may open repairs yet. Press Add a line for Repair.",
       "do": "press",
       "at": {
-        "link": "Change Repair"
+        "link": "Add a line for Repair"
       }
     },
     {
-      "say": "First, who may report one. Write \"Every\" beside Create.",
+      "say": "First, who may see repairs. Write \"Every\" beside View.",
+      "do": "type",
+      "at": {
+        "field": "View: groups"
+      },
+      "text": "Every"
+    },
+    {
+      "say": "Everyone may see them. Choose Everyone.",
+      "do": "press",
+      "at": {
+        "choice": "Everyone"
+      }
+    },
+    {
+      "say": "Next, who may report one. Write \"Every\" beside Create.",
       "do": "type",
       "at": {
         "field": "Create: groups"
@@ -83,7 +98,7 @@
       }
     },
     {
-      "say": "Next, who may change a repair. Write \"Care\" beside Edit.",
+      "say": "Who may change a repair? Write \"Care\" beside Edit.",
       "do": "type",
       "at": {
         "field": "Edit: groups"
@@ -128,7 +143,7 @@
       }
     },
     {
-      "say": "Press Save. Commenting, deleting and limits can wait.",
+      "say": "Press Save. Commenting and deleting can wait.",
       "do": "press",
       "at": {
         "button": "Save"
