@@ -288,7 +288,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                 # below the table, not in it: a form in a table's cell does not fold to a phone's width
                 proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}'
                                  f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}'
-                    f'{self._still_to_say(v["source"], None) if kind == "type" else ""}'
+                    f'{self._still_to_say(v["source"], None, v.get("lines")) if kind == "type" else ""}'
                                  f'{self.views_note(hub.fields_removed_by(did, v["source"])) if kind == "type" else ""}{self.reach_note(me, [(kind, did)])}'
                                  f'<div class="filters">{buttons}</div>{self._join_form(me, kind, v)}</div>')
             back = ""
@@ -314,10 +314,11 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">{"Edit" if kind == "screen" else "Propose a change"}</a>'
         return Says(name, "".join(main), (f"/define/{kinds}", title), edit + (self.skill_file_link(did) if kind == "skill" and active else ""))
 
-    def _still_to_say(self, source: str, in_force: str | None) -> str:
+    def _still_to_say(self, source: str, in_force: str | None, lines: dict | None = None) -> str:
         """Of a type that names no access scheme (#783), what is still to be said of its records, a line each with where: the
         states they move through, while it has no lifecycle and no workflow is given it, and who may see and make them, while
-        nobody is on a list. ``in_force``: the type's id where ``source`` is the version in force; None for a proposed one."""
+        nobody is on a list. ``in_force``: the type's id where ``source`` is the version in force; None for a proposed one. ``lines``: of a
+        proposed new type, who may do what with its records, written in Standard as it is approved."""
         hub = self.hub
         try:
             rt = hub.record_types()[in_force] if in_force else \
@@ -332,10 +333,15 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             kind = specifications.kind_of(hub, specifications.WORKFLOWS)
             out.append('Its records have no states until a workflow is applied to them: give it one of the <a href="/workflows">workflows</a> '
                        f'in a <a href="/records/{kind}">{schema.mid_sentence(specifications.KINDS[kind].label)}</a>.')
-        if not in_force or not any(hub.scheme_viewers(x.partition(":")[2]) for x in hub.lists_anywhere(rt.id)):
+        nobody = []   # what of seeing and making its records nobody will be able to do
+        if rt.id not in hub.record_types():
+            nobody = [verb for act, verb in (("view", "see"), ("create", "make")) if not (lines or {}).get(act)]
+        elif not any(hub.scheme_viewers(x.partition(":")[2]) for x in hub.lists_anywhere(rt.id)):
+            nobody = ["see", "make"]
+        if nobody:
             where = '<a href="/records/PermissionSpecification">permission specification</a>'
             tab = f': say who on its <a href="/define/types/{e(urllib.parse.quote(rt.id))}/access">Access tab</a>' if in_force else ""
-            out.append(f"Nobody may see or make its records until a {where} says who{tab}.")
+            out.append(f"Nobody may {' or '.join(nobody)} its records until a {where} says who{tab}.")
         return "".join(f'<div class="flash warning fb-still"><p>{x}</p></div>' for x in out)
 
     @staticmethod

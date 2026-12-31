@@ -1,8 +1,11 @@
 """A record type that waits for its first approval is called by its label wherever it is listed, never by the pattern that names its
 records (``title``). The organization is invented."""
+import html
 import json
 import re
 from urllib.parse import urlencode
+
+import pytest
 
 from nova import permission_lines as lines
 from nova.web.server import App
@@ -29,3 +32,16 @@ def test_it_is_called_by_its_label_beside_its_page_and_in_what_its_approver_is_t
     work = _get(yard, "amara", "/")
     assert "Berth" in work and "{skipper}" not in work
     assert yard._definition_name("type", "Berth", BERTH) == "Berth"
+
+
+@pytest.mark.parametrize("chosen, warned", [
+    ({}, "Nobody may see or make its records until"),
+    ({"view": "everyone"}, "Nobody may make its records until"),
+    ({"create": "document-controller"}, "Nobody may see its records until"),
+    ({"view": "everyone", "create": "document-controller"}, None),
+])
+def test_it_warns_only_of_what_the_proposal_gives_nobody(yard, chosen, warned):  # noqa: F811
+    propose(yard, **chosen)
+    page = html.unescape(_get(yard, "amara", "/define/types/Berth"))
+    said = re.findall(r"Nobody may [\w ]+ its records until", re.sub(r"<[^>]+>", "", page[page.find("Before you approve"):]))
+    assert said == ([warned] if warned else [])
