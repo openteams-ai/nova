@@ -697,10 +697,12 @@ def may_access(hub, member, thing):
 
 
 def access(hub, member, thing, given):
-    said = str(given["type"]).strip()
-    if not hub.record_type(said) or not hub.may_read(member, said):
-        raise NotFound(f"there is no record type {said}")
-    return on_the_page(f"/define/types/{said}/access", "Who may is proposed on this page:")
+    said = str(given["workflow"]).strip()
+    try:
+        hub.workflow(said)
+    except NotFound:
+        raise NotFound(f"there is no workflow {said}") from None
+    return on_the_page(f"/workflows/{said}/access", "Who may is proposed on this page:")
 
 
 def may_connections(hub, member, thing):

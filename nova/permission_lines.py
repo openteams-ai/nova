@@ -229,7 +229,7 @@ def problems(hub, rec: dict) -> list[str]:
     ref = f"{TYPE}/{rec.get('id')}"
     standard_ = ref == STANDARD
     if standard_ and not written(hub):
-        return ["Nova keeps it in step with the access lists: who may do what is changed on the Access tab of a record type"]
+        return ["Nova keeps it in step with the access lists: it is not written by hand until then"]
     lines = rec.get("lines") or []
     if not isinstance(lines, list) or any(not isinstance(x, dict) or not isinstance(x.get("types"), list) or not x["types"] for x in lines):
         return ["each line names the types it is about"]
@@ -948,8 +948,8 @@ def _put_in_step(hub, change: dict | None) -> list[dict]:
 
 
 def _keep_unsaid(hub) -> None:
-    """The scheme of each type that names none (``schema.unsaid_scheme``), made with nobody on its lists: Standard has its line, the
-    type's Access tab changes it, and an agent is put on it as on any restricted one."""
+    """The scheme of each type that names none (``schema.unsaid_scheme``), made with nobody on its lists: Standard has its line,
+    which is changed there, and an agent is put on it as on any restricted one."""
     for t, rt in hub.record_types_for_reading().items():
         if rt.data_class == schema.unsaid_scheme(t) and hub.db.data_classes.get(rt.data_class) is None:
             hub.db.data_classes.insert({"_id": rt.data_class, "id": rt.data_class, "name": rt.plural,   # (``made_by``: no overlay declares it)

@@ -1167,6 +1167,36 @@ def scheme_delete(hub, tuples) -> None:
     _on_lists(hub, tuples, False)
 
 
+def copied_lists_from_before(hub, did: str, by: str = "rana", approver: str = "amara") -> str:
+    """The record type ``did`` has a copy of the lists it shares, as a Nova to core contract 1.350 made one: a scheme that says what it
+    was copied from, and a version of the type that names it (``by`` writes it, ``approver`` approves). No page or call makes one now,
+    and one that was made is read as it was."""
+    from nova import remarks
+    old, plural = hub.record_type(did).data_class, hub.record_type(did).plural
+    new = re.sub(r"[^a-z0-9]+", "-", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", did).lower()).strip("-")
+    hub.db.data_classes.insert({"_id": new, "id": new, "name": plural, "description": "", "module": "", "made_by": by, "copy_of": old,
+                                **({} if old in hub.restricted_classes() else {"restricted": False})})
+    hub.authz.write([(f"scheme:{new}", rel, sub) for (_, rel, sub) in hub.authz.read(obj=f"scheme:{old}")])
+    local = copy.deepcopy(hub.access_local())
+    local.setdefault("schemes", {})[new] = hub.scheme_lists(new)
+    hub.db.set_setting("access_local", local)
+    hub._defs_reset()
+    hub.pack.access = hub.access_in_force(hub.pack.access)
+    text = remarks.dumps({**remarks.raw(hub._active_row("type", did)["source"]), "scheme": new})
+    hub.approve(M(hub, approver), "type", did, hub.propose("type", M(hub, by), text)["version"])
+    return new
+
+
+def own_access_asked_before(hub, did: str, by: str = "rana") -> dict:
+    """A proposal that ``did`` have lists of its own, waiting since a Nova to core contract 1.350."""
+    from nova.db import utcnow
+    row = {"_id": f"own_access|{did}@1", "kind": "own_access", "key": did, "version": 1, "status": "proposed",
+           "payload": {"from": hub.record_type(did).data_class, "scheme": did.lower(), "name": did}, "author": by, "note": "",
+           "created_at": utcnow(), "approved_by": None, "approved_at": None, "rule": hub.kept_rule("rules", None)}
+    hub.db.policy_changes.insert(row)
+    return row
+
+
 def as_before_782(hub) -> None:
     """Standard as a Nova that kept it in step with the access schemes had it, with no lists of its own."""
     from nova import approved, permission_lines

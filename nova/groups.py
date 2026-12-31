@@ -229,7 +229,7 @@ class GroupsMixin:
             "Only people may be in it, never an agent or a service." if p["people_only"]
             else "Only agents and services can be in it, never a person." if p.get("agents_only")
             else "An agent or a service may be put in it too.",
-            "It may do nothing until a list names it: on a record type's or a workflow's Access tab, a change of its own."]
+            "It may do nothing until a list names it: in a permission specification or on a workflow's Access tab, a change of its own."]
         return {"title": f"A new group, {p['name']}", "lines": lines}
 
     def _apply_group(self, actor: dict, row: dict) -> None:

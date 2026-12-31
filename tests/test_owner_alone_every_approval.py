@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-from conftest import item_for, kept_by_schemes, M
+from conftest import item_for, M
 from frames_registry import TOKEN, Registry
 from nova import acting, catalog, frames, mcp, policy
 from nova import module_package as mp
@@ -136,12 +136,6 @@ def new_group(hub, who):
             lambda: "night-shift" in M(hub, "liam")["roles"], "policy.approved")
 
 
-def own_access(hub, who):
-    row = hub.propose_own_access(M(hub, who), "Reading")
-    return (lambda actor, **kw: hub.approve_policy(actor, "own_access", "Reading", row["version"], **kw),
-            lambda: hub.record_type("Reading").data_class == "reading", "policy.approved")
-
-
 def drawing(hub, who):
     """A record a power signs into force (``Hub.approve_record``): the code of a drawing."""
     from test_drawings import Wall
@@ -163,7 +157,7 @@ def setup_code(hub, who):
 
 
 CONTROLS = [groups, switch_off, profile, mcp_access, record_type, skill, workflow, block, own_action, together, retirement,
-            setting, access_list, sign_in_groups, new_group, own_access, drawing, setup_code]
+            setting, access_list, sign_in_groups, new_group, drawing, setup_code]
 
 
 # ------------------------------------------------------------------------------------------------ the one story
@@ -212,15 +206,11 @@ def _story(hub, control, owner="rana", other="amara", waits=True):
 
 @pytest.mark.parametrize("control", CONTROLS)
 def test_only_the_owner_approves_alone_what_they_asked_for(hub, control, monkeypatch):
-    if control is own_access:
-        kept_by_schemes(hub, monkeypatch)
     _story(hub, control)
 
 
 @pytest.mark.parametrize("control", CONTROLS)
 def test_a_second_policy_owner_never_approves_alone_what_they_asked_for_and_the_owner_does_so_plainly(hub, control, monkeypatch):
-    if control is own_access:
-        kept_by_schemes(hub, monkeypatch)
     amara, rana = M(hub, "amara"), M(hub, "rana")
     approve, in_force, said = control(hub, "amara")
     for kw in ({}, {"alone": WHY}):
@@ -418,7 +408,7 @@ def test_every_way_to_approve_alone_is_walked_here():
                      "approve_together", "approve_workflow", "approve_access", "approve_record",
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_overlay", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
-    assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in", "group", "own_access",
+    assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in", "group",
                                  "space_permissions", "code"}
     approves = {n for n, _ in inspect.getmembers(Hub, callable) if re.match(r"approve(_|$)", n)} - {"approve_refusal"}   # (it only says why not)
     plain = approves - named

@@ -114,7 +114,7 @@ def test_the_page_follows_a_change_to_the_lists_and_names_everyone_where_the_lis
 def test_the_pages_read_in_a_narrow_window(yard):  # noqa: F811
     hub, _ = yard
     for path in ("/settings/access", "/settings/access?by=person&id=bo", "/settings/access?by=group&id=yard-lead",
-                 "/define/types/Job/access", "/workflows/yard-job/access", "/records/UserGroup/yard-lead"):
+                 "/workflows/yard-job/access", "/records/UserGroup/yard-lead"):
         _, _, page = _get(hub, "una", path)
         text = page.decode()
         assert 'name="viewport"' in text and "width=device-width" in text

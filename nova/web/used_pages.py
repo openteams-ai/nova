@@ -45,7 +45,9 @@ class UsedPages:
                 if permission_lines.by_type_of((specifications.says(hub, ref) or {}).get("lines") or [])(rt) is not None]
         if refs:
             links = "".join(f"<li>{self.record_link(ref)}</li>" for ref in refs if hub.may(me, "view", ref))
-            return f'<p>Who may do what with its records is said by:</p><ul class="plain permission-naming">{links}</ul>' if links else ""
+            if not links:
+                return "<p>Who may do what with its records is said by permission specifications you may not open.</p>"
+            return f'<p>Who may do what with its records is said by:</p><ul class="plain permission-naming">{links}</ul>'
         if rt.abstract or not rt.data_class or not permission_lines.written(hub):
             return ""
         return ("<p>No permission specification names it yet, so nobody but the organization's owner opens its records. "

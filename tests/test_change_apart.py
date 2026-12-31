@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from conftest import kept_by_schemes, M
+from conftest import M
 from nova import groups
 from nova.hub import Hub
 from test_check_together import FLOW, LOAN, in_force
@@ -112,17 +112,6 @@ def test_a_list_of_who_may_take_an_exit(hub, other, monkeypatch):
         hub.approve_policy(M(hub, "amara"), "access", row["key"], row["version"])
     undone_then_made(hub, other, monkeypatch, approve, "policy.approved")
     assert hub.exit_groups("equipment-loan", "handed") == ["workshop-technician"]
-
-
-def test_a_record_type_s_own_copy_of_the_lists_it_shares(hub, other, monkeypatch):
-    kept_by_schemes(hub, monkeypatch)
-    row, lists = hub.propose_own_access(M(hub, "rana"), "Reading"), hub.pack.access
-
-    def approve():
-        assert hub.pack.access == lists
-        hub.approve_policy(M(hub, "amara"), "own_access", row["key"], row["version"])
-    undone_then_made(hub, other, monkeypatch, approve, "access.changed")
-    assert hub.pack.access["schemes"]["reading"] == hub.scheme_lists("reading") and "reading" not in lists["schemes"]
 
 
 def test_an_address_agents_may_read_that_is_not_approved_after_all(org, other, monkeypatch):  # noqa: F811

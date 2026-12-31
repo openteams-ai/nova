@@ -6,18 +6,18 @@ organization is installed; a change made afterwards is a proposal of the ``acces
 owner proposes it, another approves it, signed, and only then do the tuples change. What was changed here is kept
 (``access_local``, a setting) and put back after anything that writes the pack's lists again (an upgrade of the
 organization, a module), so an upgrade never undoes it: the lists changed here are the organization's own. A record type that
-shares its lists with others is given a copy of them the same way (``propose_own_access``).
+was given a copy of the lists it shared, in an older Nova, goes on by that copy.
 
 ``everyone`` (every person, never an agent) may be named in a scheme's or a workflow's lists, not in the organization's.
 """
 from __future__ import annotations
 
 import copy
-import re
 
-from . import flows, permission_lines, remarks, schema
+from . import approved, flows, permission_lines, schema
 from .authz import LIST_RELATIONS
 from .db import utcnow
+from .policy import OWN_ACCESS_GONE
 from .setup_flow import RULES
 from .view_records import is_view_type
 
@@ -352,8 +352,23 @@ class AccessEditMixin:
         self.keep_own_types(actor)
         self.sync_member_records(actor)
         permission_lines.keep(self, actor)
+        self._close_own_access()
         self.sync_definition_records(actor)
         self.sync_module_records()
+
+    def _close_own_access(self) -> None:
+        """A proposal that a record type have lists of its own, waiting from an older Nova: it is closed, and whoever made it is told where
+        who may do what is said now. Idempotent: the upgrade that finds none does nothing."""
+        for row in self.policy_waiting("own_access"):
+            rt = self.record_types().get(row["key"])
+            label, author = rt.label if rt else row["key"], self.db.members.get(row["author"])
+            with self.db:
+                self._withdraw_policy(approved.HUB, row, OWN_ACCESS_GONE)
+                self._settle_approval(f"policy:own_access:{row['key']}")
+                if author:
+                    self._tell_approvers(approved.HUB, None, set(), f"Your proposal about who may do what with {label} records was closed",
+                                         [f"You proposed that {label} records have their own access. {OWN_ACCESS_GONE} Nothing was changed."],
+                                         f"/records/{permission_lines.TYPE}", to=[self.member(row["author"])])
 
     # ------------------------------------------------------------------ proposing a change
     def _clean_groups(self, groups, *, org: bool = False) -> list[str]:
@@ -422,7 +437,7 @@ class AccessEditMixin:
             raise Invalid("those are the lists as they are: there is nothing to propose")
         return self._policy_propose(actor, "access", key, payload, note, f"A change to {what} waits for your approval",
                                     f"{actor.get('name') or actor['id']} proposed a change to {what}. {self.approver_of(RULES, True)} "
-                                    f"approves it, on its Access tab.", self.access_href(key))
+                                    f"approves it, {'on its Access tab' if kind == 'workflow' else 'on the page it is read on'}.", self.access_href(key))
 
     def _field_schemes(self) -> set[str]:
         """The schemes that fields are kept in, apart from their record's."""
@@ -437,8 +452,6 @@ class AccessEditMixin:
         """Whether a waiting change was proposed to say who may do what with records, which Standard says now: approving it is refused."""
         if not permission_lines.written(self):
             return False
-        if row["kind"] == "own_access":
-            return True
         p = row["payload"]
         if p.get("target") != "scheme" or p.get("fields"):
             return False
@@ -578,9 +591,9 @@ class AccessEditMixin:
                           data={"target": p["target"], "id": p.get("id", ""), "before": before,
                                 "after": {f"{o}#{r}": g for (o, r), g in want.items()}, "asked_by": row["author"]})
 
-    # ------------------------------------------------------------------ a record type's own lists
-    # A type that shares a scheme with others is given a copy of it: a scheme like any other, named by a new version of the type,
-    # so its lists are read and changed on its Access tab as before, and a change there touches no other type.
+    # ------------------------------------------------------------------ lists copied for a type, in an older Nova
+    # A type that shared a scheme with others could be given a copy of it (1.150 to 1.350): a scheme like any other, named by a version
+    # of the type. No such copy is made now; one that was is read as it was read.
     def _copied_from(self) -> dict[str, str]:
         """``{scheme: the one it was copied from}``, read once until a definition changes."""
         return self._worked_out(("copied schemes",), lambda: {r["id"]: self.renamed_scheme(r["copy_of"])
@@ -604,146 +617,6 @@ class AccessEditMixin:
         rt = self.record_type(rtype) if rtype and self._copied_from() else None
         origins = self._scheme_origins(rt.data_class) if rt is not None else []
         return (rt.data_class, origins) if origins else ("", [])
-
-    def _goes_along(self, did: str) -> list[str]:
-        """The types under this one that take their scheme from it: they name none, nor does a type between."""
-        def names_one(t):
-            return bool(remarks.raw((self._active_row("type", t) or {}).get("source") or "{}").get("scheme"))
-        types = self.record_types()
-        return [t for t in self.family(did) if t != did and t in types and not any(
-            names_one(x) for x in (t, *(a for a in types[t].ancestors if a in types and did in types[a].ancestors)))]
-
-    def _reading(self, sid: str) -> list:
-        """The workflows in force with a step whose context names this scheme."""
-        return [w["workflow"] for w in self.workflows() if any(f"record:{sid}" in s.context for s in w["workflow"].steps)]
-
-    def own_access_refusal(self, did: str) -> str:
-        """Why a record type is not given lists of its own, or nothing."""
-        rt = self.record_types().get(did)
-        if rt is None or not rt.data_class or self._active_row("type", did) is None:
-            return f"there is no record type {did}"
-        if not set(self.types_of_scheme(rt.data_class)) - {did, *self._goes_along(did)}:
-            return "its lists are its own already: no other record type uses them"
-        above = next((wf for wf in self._reading(rt.data_class) if wf.record in rt.ancestors), None)
-        if above:   # a step of it is given a record by the scheme it names: for this kind alone it could not be told
-            label = self.record_type(above.record).label
-            return f"its work runs {above.title}, which is written about {label}: give {label} its own access"
-        return ""
-
-    def _scheme_id_free(self, sid: str) -> bool:
-        """Whether a scheme may be made under this id: one that was handed over goes on meaning what it became (``renamed_scheme``)."""
-        return sid not in self.data_class_ids() and self.renamed_scheme(sid) == sid and not self.authz.read(obj=f"scheme:{sid}")
-
-    def propose_own_access(self, actor: dict, did: str, note: str = "") -> dict:
-        """Propose that a record type have lists of its own, a copy of those it shares today. A second policy owner approves it
-        (the organization's owner may alone, with a reason)."""
-        from .hub import Invalid
-        self._may_propose(actor, "own_access")
-        if permission_lines.written(self):
-            raise Invalid(permission_lines.CHANGE_THERE)
-        why = self.own_access_refusal(did)
-        if why:
-            raise Invalid(why)
-        rt = self.record_type(did)
-        base = re.sub(r"[^a-z0-9]+", "-", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", did).lower()).strip("-")
-        n, sid = 1, base
-        while not self._scheme_id_free(sid):
-            n += 1
-            sid = f"{base}-{n}"
-        p = {"from": rt.data_class, "scheme": sid, "name": rt.plural or rt.label}
-        self._own_access_tried(did, p, actor["id"])
-        return self._policy_propose(actor, "own_access", did, p, note,
-                                    f"{rt.label} records having their own access waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed that {rt.label} records have their own access. "
-                                    f"{self.approver_of(RULES, True)} approves it, on the type's Access tab.", f"/define/types/{did}/access")
-
-    def _own_scheme_made(self, did: str, p: dict, author: str) -> str:
-        """Makes the scheme, with the shared one's lists as they stand, and returns the type's text naming it."""
-        old, new = p["from"], p["scheme"]
-        self.db.data_classes.insert({"_id": new, "id": new, "name": p["name"], "description": f"The {self.record_type(did).label} records.",
-                                     "module": "", "made_by": author, "copy_of": old,
-                                     **({} if old in self.restricted_classes() else {"restricted": False})})
-        self.authz.write([(f"scheme:{new}", rel, sub) for (_, rel, sub) in self.authz.read(obj=f"scheme:{old}")])
-        self._defs_reset()
-        return remarks.dumps({**remarks.raw(self._active_row("type", did)["source"]), "scheme": new})
-
-    def _own_access_tried(self, did: str, p: dict, author: str) -> None:
-        """Refuses a proposal that its approval would refuse (a type's text that has problems, a workflow it would break): the
-        change is made and undone, for this thread alone."""
-        from .hub import Invalid
-        from .schema import DefinitionError
-
-        class Undone(Exception):
-            pass
-        problems: list[str] = []
-        try:
-            with self._definitions_apart(), self.db:
-                text = self._own_scheme_made(did, p, author)
-                try:
-                    self.check_definition("type", self.with_module_additions("type", text))
-                    problems = self.broken_by_text("type", did, text)
-                except DefinitionError as exc:
-                    problems = exc.problems
-                raise Undone
-        except Undone:
-            pass
-        if problems:
-            raise Invalid(f"{self.record_type(did).label} records can't have lists of their own as things are", problems)
-
-    def _own_access_words(self, row: dict) -> dict:
-        did, p = row["key"], row["payload"]
-        types, names = self.record_types(), self.group_names()
-        rt = types.get(did)
-        label = rt.label if rt else did
-        old, lists = self._class_label(p["from"]), self.scheme_lists(p["from"])
-        along = self._goes_along(did) if rt else []
-        others = [types[t].label for t in self.types_of_scheme(p["from"]) if t not in (did, *along)]
-        lines = [f"{label} records leave the lists of {old}, shared with {', '.join(others) or 'no other type'}, and start from a copy "
-                 f"of them. Nobody gains or loses anything by it."]
-        editors = permission_lines.limited_by_editors(self, did)
-        lines += [f"Who may {VERBS[a]} them: "
-                  f"{'whoever may edit them' if a == 'limit' and editors else ', '.join(names.get(g, g) for g in lists[a]) or 'nobody'}" for a in LISTS]
-        if along:
-            lines.append(f"The same lists decide the records of its kinds: {', '.join(types[t].label for t in along)}.")
-        mine, rest = [], []
-        for wf in self._reading(p["from"]):
-            (mine if wf.record in (did, *along) else rest).append(wf.title)
-        if mine:
-            lines.append(f"The work of {', '.join(mine)} goes on. Its steps name {old}, so whoever does them needs View on both "
-                         f"lists until the steps name {p['name']}.")
-        if rest:
-            lines.append(f"Take care: {', '.join(rest)}: steps that name {old} are no longer given {label} records. A step that needs "
-                         f"them names {p['name']} too.")
-        if self.records_too(row):
-            lines.append(f"Approving this is refused. {permission_lines.CHANGE_THERE}")
-        return {"title": f"Give {label} records their own access", "lines": lines}
-
-    def _apply_own_access(self, actor: dict, row: dict) -> None:
-        """The approved copy: the scheme, its lists as the shared ones stand now, and a version of the type that names it."""
-        from .hub import Invalid
-        did, p = row["key"], row["payload"]
-        if self.records_too(row):
-            raise Invalid(permission_lines.CHANGE_THERE)
-        rt = self.record_types().get(did)
-        if rt is None or rt.data_class != p["from"] or not self._scheme_id_free(p["scheme"]):
-            raise Invalid("the type's access changed since: propose this again")
-        why = self.own_access_refusal(did)
-        if why:
-            raise Invalid(why)
-        old, new = p["from"], p["scheme"]
-        said = self._own_scheme_made(did, p, row["author"])
-        lists, local = self.scheme_lists(new), copy.deepcopy(self.access_local())
-        local.setdefault("schemes", {})[new] = lists
-        self.db.set_setting("access_local", local)
-        self._defs_reset()
-        if self.pack is not None:
-            self.pack.access = self.access_in_force(self.pack.access)
-        made = self.propose("type", self.member(row["author"]), said, "Its own access, a copy of the lists it shared",
-                            shortcut=False)
-        self.approve(actor, "type", did, made["version"], alone=row.get("_alone") or "")
-        self.track.append(actor, "access.changed", f"policy:own_access:{did}",
-                          data={"target": "scheme", "id": new, "copy_of": old, "before": {},
-                                "after": {f"scheme:{new}#{LIST_RELATIONS[a]}": g for a, g in lists.items()}, "asked_by": row["author"]})
 
     # ------------------------------------------------------------------ the review: what each person and group may do
     def _types_for_review(self) -> list:

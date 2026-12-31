@@ -1,11 +1,10 @@
-"""Groups and access on the web: the page of a group (who is in it), the Access tab of a record type and of a workflow
-(who may do what, and a change to it proposed for a second policy owner to approve), and the read-only page of who may
+"""Groups and access on the web: the page of a group (who is in it), the Access tab of a workflow (who may start it and
+take each way out, and a change to it proposed for a second policy owner to approve), and the read-only page of who may
 do what, by person and by group, where a new group is proposed too. Mixed into the web App.
 
-The lists are groups (``nova/authz.py``): a record type's scheme lists who may view, create, edit, delete, move and limit its
-records; a workflow lists who may start it and each exit; the organization lists who holds each of its powers. A change
-to any list is proposed on its tab and put in force when another policy owner approves it (``nova/access_edit.py``,
-the way a change under Settings is)."""
+The lists are groups (``nova/authz.py``). Who may do what with records is said by permission specifications
+(``nova/permission_lines.py``), not on a page about a record type (#782); a workflow lists who may start it and each
+exit; the organization lists who holds each of its powers."""
 
 from __future__ import annotations
 
@@ -13,8 +12,8 @@ import html
 import re
 import urllib.parse
 
-from .. import acting, permission_lines
-from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, LISTS, POWER_LABELS, POWER_WORDS, POWERS
+from .. import acting
+from ..access_edit import ACTION_LABELS, EVERYONE, LISTS, POWER_LABELS, POWER_WORDS, POWERS
 from ..groups import GROUP_TYPE
 from ..hub import KEY_TEXT, Denied, Invalid, NotFound
 from ..setup_flow import RULES, another
@@ -36,8 +35,6 @@ class AccessPages:
 
     def access_routes(self, R):
         R("GET", r"/define/types/(?P<did>[\w-]+)/access", self.page_old_type_access)
-        R("POST", r"/define/types/(?P<did>[\w-]+)/access", self.post_type_access)
-        R("POST", r"/define/types/(?P<did>[\w-]+)/access/own", self.post_own_access)
         R("GET", r"/workflows/(?P<wid>[\w-]+)/access", self.page_workflow_access)
         R("POST", r"/workflows/(?P<wid>[\w-]+)/access", self.post_workflow_access)
         R("GET", r"/settings/access", self.page_access_review)
@@ -214,17 +211,6 @@ class AccessPages:
         return (f'<div class="access-list"><h3>{e(legend)}</h3><p class="muted">{e(help_)}</p>'
                 f'<p>{shown}</p>{warning}</div>')
 
-    def _limit_block(self, types: list[str], groups: list[str], editing: bool) -> str:
-        """The Limit list of an access scheme, on the page about ``types`` of it; for those it says nothing of, who may limit them in words."""
-        said = permission_lines.limit_said(self.hub, types)
-        if said:
-            return (f'<div class="access-list"><h3>{e(ACTION_LABELS["limit"])}</h3><p class="muted">{e(HELP["limit"])}</p><p>{e(said)}</p></div>')
-        return self._list_block("limit", ACTION_LABELS["limit"], HELP["limit"], groups, editing)
-
-    def _lists_given(self, f: dict, types: list[str]) -> dict[str, list[str]]:
-        """The lists of a scheme as a form about ``types`` of it gives them: the Limit list only where the form has one (no box ticked reads as nobody)."""
-        return {a: _many(f.get(a)) for a in LISTS if a != "limit" or not permission_lines.limit_said(self.hub, types)}
-
     def access_tabs(self, req, href: str, current: str, first: str) -> str:
         """The tabs of a workflow's page: the page itself and its Access tab, which only those who may read
         who may do what (``_may_review_access``) are offered."""
@@ -244,9 +230,9 @@ class AccessPages:
     def _access_done(self, req, done: str, error: str) -> str:
         return self._flash(error, done, req)
 
-    # ------------------------------------------------------------------------------------------ a record type's Access tab
+    # ------------------------------------------------------------------------------------------ where a record type's Access tab was
     def _require_review(self, me) -> None:
-        """The Access tabs are read by whoever may read /settings/access, and refused to the rest in the same words."""
+        """A workflow's Access tab is read by whoever may read /settings/access, and refused to the rest in the same words."""
         if not self._may_review_access(me):
             raise Denied(self.REVIEW_DENIED)
 
@@ -260,84 +246,7 @@ class AccessPages:
         rt = self.hub.record_types().get(did)
         if rt is None or not rt.data_class or not self._may_review_access(req["me"]):
             return ""
-        return self._waiting(req, "own_access", did) + self._waiting(req, "access", f"scheme:{rt.data_class}")
-
-    def page_type_access(self, req, did, error: str = "", done: str = "", kept: dict | None = None):
-        hub, me = self.hub, req["me"]
-        self._require_review(me)
-        rt = hub.record_types().get(did)
-        written = permission_lines.written(hub)
-        if rt is None or not (rt.data_class or written):
-            raise NotFound(f"there is no record type {did!r}")
-        sid = rt.data_class
-        crumbs = [("/define/types", "Record types"), (f"/define/types/{did}", rt.label), (None, "Access")]
-        tabs = self.access_tabs(req, f"/define/types/{did}", "access", "Definition")
-        if sid == permission_lines.SCHEME:
-            return self.layout(req, f"{rt.label}: access", tabs + f"<p>{e(permission_lines.WHO_WRITES)}. That is not changed here.</p>", crumbs=crumbs)
-        waiting = self._waiting(req, "own_access", did) + self._waiting(req, "access", f"scheme:{sid}") if sid else ""
-        fields = hub.fields_of_scheme(sid) if written and sid else []
-        if written:
-            said = (f'<p>Who may do what with <b>{e(rt.label)}</b> records is said in permission specifications, one for each space. '
-                    f'It is changed there.</p>') + self._by_specification(rt)
-            about = (f'<h2>Fields with fewer readers</h2><p>These lists are about these fields only: {e(", ".join(fields))}. '
-                     f'They change nothing about who may do what with records.</p>') if fields else ""
-        else:
-            sharing = [hub.record_types()[t].label for t in hub.types_of_scheme(sid) if t != did]
-            said = (f'<p>Who may do what with <b>{e(rt.label)}</b> records. The lists are groups of people, and they belong to '
-                    f'the scheme <b>{e(hub._class_label(sid))}</b>.'
-                    + (f" The same lists decide the records of {e(', '.join(sharing))}, so a change here changes them too." if sharing else "")
-                    + f' They are what the permission specification <a href="/records/{permission_lines.STANDARD}">Standard</a> says: '
-                      f'a change made here is made there too. They hold {self._where_standard_holds()}.</p>'
-                    + (self._own_access_card(did) if sharing and self._owner(me) else ""))
-            about = ""
-        form = ""
-        if not written or fields:
-            lists = {**hub.scheme_lists(sid), **{a: _many(kept.get(a)) for a in LISTS if a in (kept or {})}}
-            owner = self._owner(me)
-            blocks = [self._list_block(a, ACTION_LABELS[a], HELP[a], lists[a], owner,
-                                       warn=hub.list_warning(rt.label, a, lists[a])) for a in ACTIONS] + [self._limit_block([did], lists["limit"], owner)]
-            if owner:
-                form = (f'<form method="post" action="/define/types/{e(did)}/access" class="card stack access-form">'
-                        f'{"".join(blocks)}{NOTE}<div class="filters"><button class="primary">Propose this change</button></div>'
-                        f'<p class="muted">A change is proposed by one policy owner and put in force when {another(self.hub.ask_rule(RULES)[0])} approves it.</p>'
-                        f'</form>')
-            else:
-                form = (f'<div class="card stack">{"".join(blocks)}</div>'
-                        f'<p class="muted">A policy owner proposes changes here; {another(self.hub.ask_rule(RULES)[0])} approves them. You may read what is in force.</p>')
-        page = (self._flash(error, done, req) + tabs + said + waiting + about + form + (self._last_change(f"scheme:{sid}") if form else ""))
-        return self.layout(req, f"{rt.label}: access", page, crumbs=crumbs)
-
-    def post_type_access(self, req, did):
-        f, hub = self.form(req), self.hub
-        rt = hub.record_types().get(did)
-        if rt is None or not rt.data_class:
-            raise NotFound(f"there is no record type {did!r}")
-        lists = self._lists_given(f, [did])
-        try:
-            hub.propose_access(req["me"], ("scheme", rt.data_class), lists, str(f.get("note", "")))
-        except (Invalid, Denied) as exc:
-            self._render(req, self.page_type_access, did=did, error=str(exc), kept=lists)
-        return self.page_type_access(req, did, done=f"Proposed. {self.hub.approver_of(RULES, True)} approves it.")
-
-    def _own_access_card(self, did: str) -> str:
-        """For a type that shares its lists: the way to a copy of its own, or why it can't have one."""
-        if self.hub.policy_pending("own_access", did):
-            return ""
-        why = self.hub.own_access_refusal(did)
-        if why:
-            return f'<p class="muted">It is not given lists of its own: {e(why)}.</p>'
-        return (f'<form method="post" action="/define/types/{e(did)}/access/own" class="card stack"><p>It can have lists of its own, '
-                f'starting from a copy of these. A change to them then changes no other type.</p>{NOTE}<div class="filters">'
-                f'<button>Give this type its own access</button></div></form>')
-
-    def post_own_access(self, req, did):
-        try:
-            self.hub.propose_own_access(req["me"], did, str(self.form(req).get("note", "")))
-        except Invalid as exc:
-            why = [] if exc.problems == [str(exc)] else exc.problems
-            self._render(req, self.page_type_access, did=did, error=": ".join(x for x in (str(exc), "; ".join(why)) if x))
-        from .server import Redirect
-        raise Redirect(f"/define/types/{did}?done=proposed")
+        return self._waiting(req, "access", f"scheme:{rt.data_class}")
 
     # ------------------------------------------------------------------------------------------ a workflow's Access tab
     def page_workflow_access(self, req, wid, error: str = "", done: str = "", kept: dict | None = None):

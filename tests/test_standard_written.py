@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import own_access_asked_before
 from conftest import as_before_782, M, tree_org
 from dmstree import in_force, link, ref
 from nova import approved, field_lines, permission_lines as lines, specifications, visibility
@@ -158,8 +159,6 @@ def test_a_type_s_scheme_changed_changes_no_access(org):
     assert org.record_version(lines.STANDARD) == version
     with pytest.raises(Invalid, match="Standard"):
         org.propose_access(M(org, "rana"), ("scheme", "workshop-billing"), {"view": ["everyone"]})
-    with pytest.raises(Invalid, match="Standard"):
-        org.propose_own_access(M(org, "rana"), "Quote")
 
 
 # ------------------------------------------------------------------------------------------------ what comes in new
@@ -254,14 +253,14 @@ def test_a_proposal_from_before_is_shown_withdrawn_and_not_approved(org):
     in_force(org, QUOTE)
     as_before_782(org)
     row = org.propose_access(M(org, "rana"), ("scheme", "workshop-billing"), {"view": ["everyone"]})
-    own = org.propose_own_access(M(org, "rana"), "Quote")
+    own = own_access_asked_before(org, "Quote")
     org.keep_groups()
     assert lines.written(org)
     page = _get(org, "amara", "/define/types/Quote")
     assert "Waiting for approval" in page and "Approve and sign" not in page and f'href="/records/{lines.STANDARD}"' in page
-    for r in (row, own):
-        with pytest.raises(Invalid, match="Standard"):
-            org.approve_policy(M(org, "amara"), r["kind"], r["key"], r["version"])
+    with pytest.raises(Invalid, match="Standard"):
+        org.approve_policy(M(org, "amara"), row["kind"], row["key"], row["version"])
+    assert org.db.policy_changes.get(own["_id"])["status"] == "withdrawn"   # closed at the upgrade: none is made now
     assert not org.may(M(org, "jo"), "view", "Quote")
     org.withdraw_policy(M(org, "rana"), "access", row["key"], row["version"], "no longer")
 

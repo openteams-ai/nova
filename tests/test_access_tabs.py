@@ -6,7 +6,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import kept_by_schemes, M, say_access
+from conftest import kept_by_schemes, M
 from nova import pack as packmod
 from nova.hub import Denied, Invalid
 from test_core_is_neutral import yard as built_yard  # noqa: F401
@@ -193,8 +193,10 @@ def test_a_change_proposed_on_the_tab_waits_on_the_page_and_the_second_owner_app
     pairs = [("view", g) for g in ("dock-office", "yard-lead")] + [("create", "yard-lead"), ("edit", "yard-lead"),
                                                                     ("delete", "yard-lead"), ("move", "yard-lead"),
                                                                     ("note", "only the lead edits")]
-    code, _, page = _post(app, "una", "/define/types/Job/access", pairs)
-    assert code == 200 and b"Proposed" in page and b"Waiting for approval" in page and b"Approve and sign" not in page
+    hub.propose_access(M(hub, "una"), ("scheme", "yardwork"), {a: [g for x, g in pairs if x == a] for a in ("view", "create", "edit", "delete", "move")},
+                       "only the lead edits")
+    code, _, page = _get(app, "una", "/define/types/Job")
+    assert code == 200 and b"Waiting for approval" in page and b"Approve and sign" not in page
     assert b"You proposed it: another policy owner approves it, or you alone, as the organization's owner" in page
     assert hub.scheme_lists("yardwork")["edit"] != ["yard-lead"]
     code, _, page = _get(app, "finn", "/define/types/Job")
@@ -204,14 +206,28 @@ def test_a_change_proposed_on_the_tab_waits_on_the_page_and_the_second_owner_app
     assert hub.scheme_lists("yardwork")["edit"] == ["yard-lead"]
 
 
-def test_a_tab_that_changes_nothing_says_so_and_a_person_who_is_no_owner_is_refused(yard):  # noqa: F811
+def test_lists_as_they_are_are_nothing_to_propose_and_a_person_who_is_no_owner_is_refused(yard):  # noqa: F811
+    hub, _ = yard
+    with pytest.raises(Invalid, match="nothing to propose"):
+        hub.propose_access(M(hub, "una"), ("scheme", "yardwork"), hub.scheme_lists("yardwork"))
+    with pytest.raises(Denied):
+        hub.propose_access(M(hub, "mel"), ("scheme", "yardwork"), {"edit": ["yard-lead"]})
+
+
+def test_no_record_type_s_page_says_a_scheme_or_takes_a_list(yard):  # noqa: F811
     hub, _ = yard
     app = _app(hub)
-    same = [(a, g) for a, gs in hub.scheme_lists("yardwork").items() for g in gs]
-    code, _, page = _post(app, "una", "/define/types/Job/access", same)
-    assert code == 422 and b"nothing to propose" in page
-    code, _, page = _post(app, "mel", "/define/types/Job/access", [("edit", "yard-lead")])
-    assert code in (403, 422) and b"may not" in page
+    said = (b"Access scheme", b"own access", b"Propose this change", b'/access"', b"/access/own")
+    for tid in hub.record_types():
+        code, _, page = _get(app, "una", f"/define/types/{tid}")
+        main = page.partition(b"<main")[2]
+        assert code == 200 and not [x for x in said if x in main], tid
+    for path in ("/define/types/new", "/define/types/Job/edit"):
+        code, _, page = _get(app, "una", path)
+        assert code == 200 and not [x for x in said if x in page.partition(b"<main")[2]], path
+    for path in ("/define/types/Job/access", "/define/types/Job/access/own"):
+        assert _post(app, "una", path, [("edit", "yard-lead")])[0] in (404, 405)
+    assert not hub.policy_waiting()
 
 
 def test_a_workflows_access_tab_lists_start_and_each_exit_and_proposes_a_change(yard):  # noqa: F811
@@ -234,10 +250,11 @@ def test_a_workflows_access_tab_lists_start_and_each_exit_and_proposes_a_change(
     assert code == 422 and b"nothing to propose" in page
 
 
-def test_a_list_nobody_may_take_is_warned_of_on_the_tab(yard):  # noqa: F811
+def test_a_list_nobody_may_take_is_warned_of_before_it_is_approved(yard):  # noqa: F811
     hub, _ = yard
     app = _app(hub)
-    say_access(hub, "yardwork", {"view": ["yard-lead"], "move": [], "delete": []}, by="una", approver="finn")
-    code, _, page = _post(app, "una", "/define/types/Job/access", [(a, g) for a, gs in hub.scheme_lists("yardwork").items() for g in gs])
-    assert b"Nobody may move Yard job records: its move list names no group." in page.replace(b"&#x27;", b"'")
-    assert b"Nobody may delete Yard job records" in page
+    row = hub.propose_access(M(hub, "una"), ("scheme", "yardwork"), {"view": ["yard-lead"], "move": [], "delete": []})
+    words = hub.policy_words(row)["lines"]
+    assert "Take care: Nobody may move Yard jobs records: its move list names no group." in words
+    assert any(x.startswith("Take care: Nobody may delete Yard jobs records") for x in words)
+    assert b"Take care: Nobody may move Yard jobs records" in _get(app, "finn", "/define/types/Job")[2]

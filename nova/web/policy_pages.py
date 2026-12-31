@@ -66,7 +66,7 @@ class PolicyPages:
             barred = two and mine   # theirs, and a second person is asked
             groups = hub.policy_ask_refusal(me, r["kind"])
             refused = "" if barred else hub.approval_refusal(me, r) or groups   # the same check as the approval itself
-            old = kind in ("access", "own_access") and hub.records_too(r)   # proposed before Standard had lists of its own
+            old = kind == "access" and hub.records_too(r)   # proposed before Standard had lists of its own
             buttons, texts = "", ""
             if kind == "frames":
                 texts, read = self._frames_to_read(me, hub.frame_changes(r["payload"].get("was") or [], r["payload"]["frames"]))

@@ -113,7 +113,7 @@ SHAPES = {
     # changed_by: the person who proposed the organization's change to a role or data class its own pack brought (approved by
     # another); pack_text: what the pack said of it when that was first changed, which an upgrade of the pack is compared with
     "roles": ("id", "id name description module people_only agents_only made_by changed_by pack_text"),
-    # copy_of: the scheme whose lists a record type's own one was copied from (``Hub.propose_own_access``); restricted: as the overlay says it;
+    # copy_of: the scheme whose lists a record type's own one was copied from (to core contract 1.350); restricted: as the overlay says it;
     # in_step: the version of the standard permission specification kept with the lists (``nova/permission_lines.py``), on its own scheme only,
     # where ``usual`` is the one chosen for records in no space, ``written`` says that Standard has lists of its own, and ``has_fields`` that
     # some specification limits a field

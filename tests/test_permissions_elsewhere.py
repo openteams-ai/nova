@@ -21,6 +21,14 @@ def test_the_type_s_page_lists_each_permission_specification_with_a_line_for_it(
     assert STANDARD in listed and "Shed" in listed and "Narrow" not in listed and f'href="/records/{unapproved}"' not in listed
 
 
+def test_a_reader_who_may_open_none_of_them_is_told_that_some_say_it(two, monkeypatch):  # noqa: F811
+    h = two[0]
+    may = h.may
+    monkeypatch.setattr(h, "may", lambda who, act, ref: not ref.startswith(f"{lines.TYPE}/") and may(who, act, ref))
+    page = _get(h, "rana", "/define/types/Quote")
+    assert "said by permission specifications you may not open." in page and "permission-naming" not in page and "Shed" not in page
+
+
 def test_a_policy_owner_is_told_how_many_records_nobody_is_shown(two):  # noqa: F811
     h, yard, _ = two
     narrow = space(h, "The attic", specification(h, "Narrow", Quote=None))

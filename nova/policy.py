@@ -37,7 +37,9 @@ ASK_OF = {CODE: PEOPLE, "frames": AGENTS, "internet": OUTSIDE, "hosted": OUTSIDE
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
          "frames": "Frames every agent is given", "sign_in": "groups people get by signing in", "group": "groups",
-         "own_access": "access list", "space_permissions": "permission specification of a space", CODE: "way in of a member"}
+         "space_permissions": "permission specification of a space", CODE: "way in of a member"}
+# why a proposal of the kind ``own_access`` (a record type's own lists, to 1.350) is closed and not approved
+OWN_ACCESS_GONE = "Who may do what with a record type's records is said in permission specifications now, not by lists of the type."
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 
 
@@ -138,9 +140,11 @@ class PolicyMixin:
         row = self.db.policy_changes.get(f"{kind}|{key}@{int(version)}")
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed change can be approved")
+        if kind == "own_access":
+            raise Invalid(OWN_ACCESS_GONE)
         if kind not in KINDS:
             raise Invalid("a role or an access class asked for in an older Nova is no longer changed here: propose a new group "
-                          "on Who may do what, and who may do what on the Access tabs")
+                          "on Who may do what, and who may do what in a permission specification")
         words = self.policy_words(row)
         title = str(words.get("title") or "")
         # a change to who may do what says which one in the refusal, not "the organization's settings"
@@ -202,8 +206,9 @@ class PolicyMixin:
             return self._code_words(row)
         if kind == "group":
             return self._group_words(row)
-        if kind == "own_access":
-            return self._own_access_words(row)
+        if kind == "own_access":   # made in an older Nova: read in the history
+            rt = self.record_types().get(key)
+            return {"title": f"Give {rt.label if rt else key} records their own access", "lines": [OWN_ACCESS_GONE]}
         if kind == "frames":
             return self._frames_words(row)
         if kind == "space_permissions":

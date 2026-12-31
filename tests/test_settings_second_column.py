@@ -50,7 +50,7 @@ def test_the_page_of_one_has_the_others_of_its_kind_beside_it_with_the_open_one_
         assert 'class="shell has-subnav"' in page and page.index('id="side"') < page.index('id="subnav"') < page.index('id="main"')
         assert re.search(r'<button[^>]*data-col="nav"[^>]*aria-label="Hide the list of ', page)
     # a page about one of them (its access, its editor) keeps it lit
-    for path, name in (("/define/types/Customer/access", "Customer"), ("/workflows/workshop-referral/edit", "Referral to a specialist")):
+    for path, name in (("/define/types/Customer", "Customer"), ("/workflows/workshop-referral/edit", "Referral to a specialist")):
         assert lit(column(get(path))) == [name], path
     # a list of a kind is the list itself, and a single page, the audit's pages and a page of the work have none
     for path in ("/records/WorkflowDefinition", "/records/TypeDefinition", "/records/NovaModule", "/settings", "/settings/organization", "/settings/data-location",

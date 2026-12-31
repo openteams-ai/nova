@@ -79,7 +79,11 @@ from . import decimals
 # 1.350 also: a value of an own answer's ``set`` may name a record the same answer makes (``{"reference": "$0"}``), as ``create`` may.
 # 1.350 also: ``nova.records.find(..., whole=True)`` gives ``None`` where more records match than ``limit``, so that code can tell a list was cut.
 #        A module whose code asks it says ``requires_core`` "1.350".
-CORE_CONTRACT = "1.350"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.351: a record type has no Access tab (#782): ``/define/types/<id>/access`` leads to its page, which lists the permission specifications
+#        that name it. The pages' routes that wrote a type's lists are gone, and so is a type's own lists (1.150, ``propose_own_access``,
+#        the policy change ``own_access``): one waiting is closed at the upgrade and its author told. A copy made before is read as it
+#        was. The chat's ``propose_access`` takes a ``workflow``, not a ``type``.
+CORE_CONTRACT = "1.351"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

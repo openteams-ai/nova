@@ -363,24 +363,6 @@ class PermissionPages:
         none = "no space" if permission_lines.usual(self.hub) == permission_lines.STANDARD else "no space, of a type that no space holds"
         return f"in the spaces that follow Standard, and for records in {none}"
 
-    def _by_specification(self, rt) -> str:
-        """On a type's Access tab: what each permission specification that is followed says of its records, with a link to the line there."""
-        hub = self.hub
-        refs = [permission_lines.STANDARD, permission_lines.usual_for(hub, rt.id),
-                *(permission_lines.elsewhere(hub).values() if rt.id in permission_lines.held(hub) else ())]
-        out = ""
-        for ref in dict.fromkeys([refs[0], *sorted(refs[1:])]):
-            lines = (specifications.says(hub, ref) or {}).get("lines") or []
-            line = permission_lines.by_type_of(lines)(rt)
-            cells = "" if line is None else "".join(f"<div><dt>{e(LABELS[a])}</dt><dd>{self._line_cell(line, a)}</dd></div>" for a in ACTS)
-            href = self.record_href(ref) + ("#who-may-h" if line is None else f"#line-{lines.index(line)}")
-            n = len(specifications.spaces_using(hub, ref))
-            where = f'{schema.counted(n, "space")}{", and records in no space" if ref == permission_lines.usual_for(hub, rt.id) else ""}'
-            out += (f'<li class="spec-may"><div class="spec-may-of"><h3>{self.record_link(ref)}</h3><a class="btn subtle" href="{e(href)}" '
-                    f'aria-label="The line in {e(str((specifications.says(hub, ref) or {}).get("name") or ref))}">Its line</a></div>'
-                    f'<p class="muted">{e(where)}</p>' + (f"<dl>{cells}</dl>" if cells else "<p>Closed to everybody: no line of it is about them.</p>") + "</li>")
-        return f'<ul class="spec-lines permission-lines">{out}</ul>'
-
     def _shown_to_nobody(self, me: dict, ref: str) -> str:
         """On a space's page, to a policy owner: how many of its records nobody is shown, because what it follows says nothing of their type."""
         if not self._owner(me):

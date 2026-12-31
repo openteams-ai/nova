@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from auth_mongo import auth_mongo
+from conftest import copied_lists_from_before
 from conftest import TEST_URI, M, kept_by_schemes, workshop_overlay
 from nova import cli, db as dbmod, pack as packmod, seed as seedmod, seed_h5
 from nova.hub import Denied, Hub
@@ -119,8 +120,7 @@ def test_a_group_made_here_and_what_it_may_do_are_exported_with_the_organization
     seen = hub.scheme_lists("workshop-service")["view"]
     lists = hub.propose_access(rana, ("scheme", "workshop-service"), {"view": [*seen, "night-shift"]})
     hub.approve_policy(amara, "access", lists["key"], lists["version"])
-    own = hub.propose_own_access(rana, "Reading")          # and a type given a copy of the lists it shared, since changed
-    hub.approve_policy(amara, "own_access", "Reading", own["version"])
+    copied_lists_from_before(hub, "Reading")               # and a type given a copy of the lists it shared, since changed
     lists = hub.propose_access(rana, ("scheme", "reading"), {"view": ["night-shift"]})
     hub.approve_policy(amara, "access", lists["key"], lists["version"])
     path, _ = exported(App(hub, dev=True), cookie("rana"), tmp_path)
