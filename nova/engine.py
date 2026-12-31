@@ -2699,8 +2699,11 @@ class Engine:
         hub = self.hub
         rtype, _, rid = ref.partition("/")
         last = hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", DESC)])
-        signer, who = (hub.member(m)["name"] for m in (signed["by"], last["actor"]))
-        words = f"{signed.get('changed_by') or who} changed the record after {signer} signed it: read it again and sign"
+        if last.get("run_id") == run["id"] and signed.get("changed_by"):
+            who = signed["changed_by"]
+        else:
+            who = (hub.db.members.get(last["actor"]) or {}).get("name") or "Other work"
+        words = f"{who} changed the record after {hub.member(signed['by'])['name']} signed it: read it again and sign"
         run["steps"][task] = {"state": "pending", "again": words}
         run["ctx"].pop(task, None)
         self._save(run)
@@ -3169,8 +3172,11 @@ class Engine:
         for st in run["steps"].values():   # a signed move waits: the first automation to change what was signed is named
             if (signed := st.get("signed")) and not signed.get("changed_by") and st.get("state") == "done":
                 ref = run.get("record") or ""
-                rec = self.hub.records.read(*ref.split("/", 1))
-                if rec is not None and not step.state and not self._says_what_was_signed(signed, ref, rec):
+                rtype, _, rid = ref.partition("/")
+                last = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", DESC)])
+                rec = self.hub.records.read(rtype, rid)   # its own write, not one somebody else made meanwhile
+                if rec is not None and last and last.get("run_id") == run_id and last["version"] >= signed["version"] \
+                        and not step.state and not self._says_what_was_signed(signed, ref, rec):
                     signed["changed_by"] = f"“{step.title}”"
         self._save(run)
         self._hist_note(run, step, outcome="done", by=actor["id"])
