@@ -176,23 +176,15 @@ def test_the_organizations_lists_change_by_approval_and_never_give_an_agent_a_po
 
 
 # ------------------------------------------------------------------------------------------ on the pages
-def test_a_record_types_access_tab_lists_its_five_lists_and_only_a_policy_owner_gets_the_form(yard):  # noqa: F811
+def test_a_record_type_has_no_access_tab_and_its_page_lists_the_permission_specifications_that_name_it(yard):  # noqa: F811
     hub, _ = yard
     app = _app(hub)
-    code, _, page = _get(app, "mel", "/define/types/Job/access")
-    assert code == 403 and b"read by the policy owners" in page      # as the access page is: not read by who owns no policy
-    assert b'href="/define/types/Job/access"' not in _get(app, "mel", "/define/types/Job")[2]
-    code, _, page = _get(app, "una", "/define/types/Job/access")
-    assert code == 200 and b"Access" in page
-    for word in (b"View", b"Create", b"Edit", b"Delete", b"Move"):
-        assert word in page
-    assert b"Yard lead" in page
-    code, _, page = _get(app, "una", "/define/types/Job/access")
-    assert b'action="/define/types/Job/access"' in page and b'name="edit" value="yard-lead" checked' in page
-    assert b'name="edit" value="everyone"' in page and b"Propose this change" in page
-    code, _, tab = _get(app, "una", "/define/types/Job")
-    assert b'href="/define/types/Job/access"' in tab                   # the record type's page links its Access tab
-    assert _get(app, "una", "/define/types/Nothing/access")[0] == 404
+    for who in ("mel", "una"):
+        code, headers, _ = _get(app, who, "/define/types/Job/access")   # an address from before
+        assert code == 303 and dict(headers).get("Location") == "/define/types/Job"
+        code, _, page = _get(app, who, "/define/types/Job")
+        assert code == 200 and b'href="/define/types/Job/access"' not in page and b"Propose this change" not in page
+    assert b'href="/records/PermissionSpecification/standard"' in _get(app, "una", "/define/types/Job")[2]
 
 
 def test_a_change_proposed_on_the_tab_waits_on_the_page_and_the_second_owner_approves_it_there(yard):  # noqa: F811
@@ -205,13 +197,11 @@ def test_a_change_proposed_on_the_tab_waits_on_the_page_and_the_second_owner_app
     assert code == 200 and b"Proposed" in page and b"Waiting for approval" in page and b"Approve and sign" not in page
     assert b"You proposed it: another policy owner approves it, or you alone, as the organization's owner" in page
     assert hub.scheme_lists("yardwork")["edit"] != ["yard-lead"]
-    code, _, page = _get(app, "finn", "/define/types/Job/access")
+    code, _, page = _get(app, "finn", "/define/types/Job")
     assert b"Approve and sign" in page and b"Who may edit Yard jobs records: Yard lead" in page and b"Proposed by Una" in page
     code, headers, _ = _post(app, "finn", "/settings/policy/approve", [("kind", "access"), ("key", "scheme:yardwork"), ("version", "1")])
-    assert code == 303 and str(dict(headers).get("Location", "")).split("?")[0].endswith("/define/types/Job/access")
+    assert code == 303 and str(dict(headers).get("Location", "")).split("?")[0].endswith("/define/types/Job")
     assert hub.scheme_lists("yardwork")["edit"] == ["yard-lead"]
-    code, _, page = _get(app, "una", "/define/types/Job/access")
-    assert b"Last changed here" in page
 
 
 def test_a_tab_that_changes_nothing_says_so_and_a_person_who_is_no_owner_is_refused(yard):  # noqa: F811
@@ -248,6 +238,6 @@ def test_a_list_nobody_may_take_is_warned_of_on_the_tab(yard):  # noqa: F811
     hub, _ = yard
     app = _app(hub)
     say_access(hub, "yardwork", {"view": ["yard-lead"], "move": [], "delete": []}, by="una", approver="finn")
-    code, _, page = _get(app, "una", "/define/types/Job/access")
+    code, _, page = _post(app, "una", "/define/types/Job/access", [(a, g) for a, gs in hub.scheme_lists("yardwork").items() for g in gs])
     assert b"Nobody may move Yard job records: its move list names no group." in page.replace(b"&#x27;", b"'")
     assert b"Nobody may delete Yard job records" in page

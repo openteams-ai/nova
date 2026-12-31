@@ -129,11 +129,18 @@ def test_being_on_the_limit_list_lets_nobody_read(two, monkeypatch):  # noqa: F8
 
 
 # ------------------------------------------------------------------------------------------------ the Limit list of a scheme
+def drawn(h, did: str) -> str:
+    """The form of a type's lists, which no page leads to any more (#782): as the answer to a post that changes nothing draws it."""
+    now = h.scheme_lists(h.record_type(did).data_class)
+    said = lines.limit_said(h, [did])
+    return post(h, "rana", f"/define/types/{did}/access", **{a: g for a, g in now.items() if a != "limit" or not said})[2]
+
+
 def test_the_limit_list_starts_empty_is_proposed_on_the_access_tab_and_counts_once_approved(two, monkeypatch):  # noqa: F811
     kept_by_schemes(two[0], monkeypatch)
     h, yard = two[0], two[1]
     tab, there = "/define/types/Quote/access", quote(h, "sam", yard, "In the yard")
-    page = _get(h, "rana", tab)
+    page = drawn(h, "Quote")
     assert "<legend>Limit</legend>" in page and "limit list names no group" not in page   # (nobody is on it, and that is no warning)
     now = h.scheme_lists("workshop-billing")
     assert now["limit"] == [] and list(now) == list(LISTS)
@@ -141,7 +148,7 @@ def test_the_limit_list_starts_empty_is_proposed_on_the_access_tab_and_counts_on
     waits, = h.policy_waiting("access")
     assert waits["payload"]["lists"] == {"limit": BILLING} and h.scheme_lists("workshop-billing") == now and not limits_it(h, "sam", there)
     name = h._class_label("workshop-billing")
-    assert f"Who may limit {name} records, if they may edit them too: {h.group_name(BILLING[0])} (now nobody)" in _get(h, "amara", tab)
+    assert f"Who may limit {name} records, if they may edit them too: {h.group_name(BILLING[0])} (now nobody)" in _get(h, "amara", "/define/types/Quote")
     with pytest.raises(Denied):
         h.approve_policy(M(h, "rana"), "access", waits["key"], waits["version"])
     assert not limits_it(h, "sam", there)
@@ -173,8 +180,8 @@ def test_a_space_has_no_limit_list_and_a_change_beside_it_leaves_the_one_it_shar
     assert h.record_type("Space").data_class == h.record_type("SpacePicture").data_class == "spaces"
     limit_list(h, "spaces", CONTROL)   # of the pictures
     tab = "/define/types/Space/access"
-    page = _get(h, "rana", tab)
-    assert "Whoever may edit it." in page and 'name="limit"' not in page and 'name="limit"' in _get(h, "rana", "/define/types/SpacePicture/access")
+    page = drawn(h, "Space")
+    assert "Whoever may edit it." in page and 'name="limit"' not in page and 'name="limit"' in drawn(h, "SpacePicture")
     now = h.scheme_lists("spaces")
     assert post(h, "rana", tab, **{**{a: now[a] for a in ACTIONS}, "create": [*CONTROL, *DESK]})[0] == 200
     waits, = h.policy_waiting("access")
@@ -190,7 +197,7 @@ def test_a_list_that_would_say_nothing_is_not_proposed(two, monkeypatch):  # noq
     said = lines.limit_said(h, [of_setup.id])
     assert said.startswith("Nobody: Nova keeps") and lines.limit_said(h, ["Quote"]) == "" == lines.limit_said(h, ["Space", "Quote"])
     assert lines.limit_said(h, ["Space"]) == "Whoever may edit it."
-    tab = _get(h, "rana", f"/define/types/{of_setup.id}/access")
+    tab = drawn(h, of_setup.id)
     assert said in tab and 'name="limit"' not in tab
     with pytest.raises(Invalid, match="is not a list. Nobody: Nova keeps"):
         h.propose_access(M(h, "rana"), ("scheme", of_setup.data_class), {"limit": BILLING})

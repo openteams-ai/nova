@@ -91,7 +91,7 @@ def test_policy_owners_write_one_in_person_and_whoever_manages_members_reads_it(
     assert not h.may(M(h, "jo"), "view", spec)   # a group on the type's own list changes nothing
     with pytest.raises(Invalid, match="not changed here"):   # and nobody proposes one
         h.propose_access(M(h, "rana"), ("scheme", lines.SCHEME), {"edit": DESK})
-    assert "Propose" not in (tab := _get(h, "rana", f"/define/types/{lines.TYPE}/access")) and "in person" in tab
+    assert "Propose this change" not in (said_there := _get(h, "rana", f"/define/types/{lines.TYPE}")) and "in person" in said_there
     with acting.acting_for(h, M(h, "rana"), "a chat"):
         assert not h.may(M(h, "rana"), "edit", spec) and not h.may(M(h, "rana"), "create", lines.TYPE)
         with pytest.raises(Denied):
@@ -112,7 +112,7 @@ def test_who_writes_them_is_said_as_it_is_and_not_as_a_list_of_groups(places, mo
     for who, group, expected in (("rana", owners, everything), ("sam", "document-author", {**nothing, "view": True}), ("jo", EVERYONE, nothing)):
         assert can(h.access_of_member(M(h, who))) == can(h.access_of_group(group)) == expected, who
     page = _get(h, "rana", f"/settings/access?by=group&id={owners}")
-    row = re.search(r'<tr><th scope="row"><a href="/define/types/PermissionSpecification/access">.*?</tr>', page, re.S).group(0)
+    row = re.search(r'<tr><th scope="row"><a href="/define/types/PermissionSpecification">.*?</tr>', page, re.S).group(0)
     assert 'aria-label="may create Permission specification">Yes<' in row
     with pytest.raises(Denied, match="moving a permission specification is for .*, in person"):
         h.move_record(M(h, "sam"), spec, approved.REVIEW)

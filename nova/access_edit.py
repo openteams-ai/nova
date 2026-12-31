@@ -454,7 +454,7 @@ class AccessEditMixin:
         """The page a change to these lists is read and approved on."""
         if key.startswith("scheme:"):
             types = self.types_of_scheme(key[7:])
-            return f"/define/types/{types[0]}/access" if types else "/settings/access"
+            return f"/define/types/{types[0]}" if types else "/settings/access"
         if key.startswith("workflow:"):
             return f"/workflows/{key[9:]}/access"
         return "/settings/access"

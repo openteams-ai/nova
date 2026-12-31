@@ -35,7 +35,7 @@ class AccessPages:
     REVIEW_DENIED = "who may do what is read by the policy owners and the people who manage members"
 
     def access_routes(self, R):
-        R("GET", r"/define/types/(?P<did>[\w-]+)/access", self.page_type_access)
+        R("GET", r"/define/types/(?P<did>[\w-]+)/access", self.page_old_type_access)
         R("POST", r"/define/types/(?P<did>[\w-]+)/access", self.post_type_access)
         R("POST", r"/define/types/(?P<did>[\w-]+)/access/own", self.post_own_access)
         R("GET", r"/workflows/(?P<wid>[\w-]+)/access", self.page_workflow_access)
@@ -166,8 +166,8 @@ class AccessPages:
                 f'put in a group on their own page, once it is made.</p>{people}</fieldset>'
                 f'<fieldset class="choices options"><legend>Who can be in it</legend>{kinds}</fieldset>'
                 f'{NOTE}<div class="filters"><button class="primary">Propose this group</button></div>'
-                f'<p class="muted">Another policy owner approves it. A new group may do nothing until a list names it, on a record '
-                f'type\'s or a workflow\'s Access tab.</p></form></div>')
+                f'<p class="muted">Another policy owner approves it. A new group may do nothing until a list names it, in a permission '
+                f'specification or on a workflow\'s Access tab.</p></form></div>')
         up = (f"/records/{GROUP_TYPE}", "Groups") if self.of_setup(me, req["path"]) else (hub.GROUPS_HREF, "Who may do what")
         return self.layout(req, "New group", body, crumbs=[("/settings", "Settings"), up, (None, "New group")])
 
@@ -226,7 +226,7 @@ class AccessPages:
         return {a: _many(f.get(a)) for a in LISTS if a != "limit" or not permission_lines.limit_said(self.hub, types)}
 
     def access_tabs(self, req, href: str, current: str, first: str) -> str:
-        """The tabs of a type's or a workflow's page: the page itself and its Access tab, which only those who may read
+        """The tabs of a workflow's page: the page itself and its Access tab, which only those who may read
         who may do what (``_may_review_access``) are offered."""
         if not self._may_review_access(req["me"]):
             return ""
@@ -249,6 +249,18 @@ class AccessPages:
         """The Access tabs are read by whoever may read /settings/access, and refused to the rest in the same words."""
         if not self._may_review_access(me):
             raise Denied(self.REVIEW_DENIED)
+
+    def page_old_type_access(self, req, did):
+        """Where a type's Access tab was: the type has none (#782), so this leads to its page."""
+        from .server import Redirect
+        raise Redirect(f"/define/types/{did}")
+
+    def type_access_waiting(self, req, did: str) -> str:
+        """On a record type's page, what waits for approval about its lists (as proposed by the chat, or before it had no Access tab)."""
+        rt = self.hub.record_types().get(did)
+        if rt is None or not rt.data_class or not self._may_review_access(req["me"]):
+            return ""
+        return self._waiting(req, "own_access", did) + self._waiting(req, "access", f"scheme:{rt.data_class}")
 
     def page_type_access(self, req, did, error: str = "", done: str = "", kept: dict | None = None):
         hub, me = self.hub, req["me"]
@@ -325,7 +337,7 @@ class AccessPages:
             why = [] if exc.problems == [str(exc)] else exc.problems
             self._render(req, self.page_type_access, did=did, error=": ".join(x for x in (str(exc), "; ".join(why)) if x))
         from .server import Redirect
-        raise Redirect(f"/define/types/{did}/access?done=proposed")
+        raise Redirect(f"/define/types/{did}?done=proposed")
 
     # ------------------------------------------------------------------------------------------ a workflow's Access tab
     def page_workflow_access(self, req, wid, error: str = "", done: str = "", kept: dict | None = None):
@@ -406,7 +418,7 @@ class AccessPages:
         """The three tables of what one person or group may do: record types, workflows, the organization's powers."""
         head = "".join(f'<th scope="col">{e(ACTION_LABELS[a])}</th>' for a in LISTS)
         rows = "".join(
-            f'<tr><th scope="row"><a href="/define/types/{e(t["id"])}/access">{e(t["label"])}</a>'
+            f'<tr><th scope="row"><a href="/define/types/{e(t["id"])}">{e(t["label"])}</a>'
             f'<div class="muted">{e(t["scheme_name"])}</div></th>'
             + "".join(f'<td>{self._yes(t["can"][a], a + " " + t["label"])}</td>' for a in LISTS) + "</tr>"
             for t in got["types"])
@@ -438,7 +450,7 @@ class AccessPages:
                 f'<a href="/settings/access?by=person"{" aria-current=page" if by == "person" else ""}>By person</a>'
                 f'<a href="/settings/access?by=group"{" aria-current=page" if by == "group" else ""}>By group</a></nav>')
         intro = ('<p class="muted">What each person and each group may do, as the lists say. Read-only: change who may do '
-                 'what on a record type\'s or a workflow\'s Access tab, and who is in a group on a person\'s page.</p>')
+                 'what in a permission specification or on a workflow\'s Access tab, and who is in a group on a person\'s page.</p>')
         if by == "person" and who:
             body = self._access_of_person(req, who)
         elif by == "group" and who:

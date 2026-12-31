@@ -143,8 +143,7 @@ def test_what_a_type_says_besides_its_fields_is_listed_closed_with_where_it_is_s
     page = desk.show(SAYS)
     listed = html.unescape(re.search(r'<details class="fb-keep">.*?</details>', page, re.S).group(0))
     for words, where in (("States: open, done", "/workflows"), ("1 check a record must meet", "/define/gates"),
-                         ("Screen: create", "/define/screens"), ("Access scheme: Plain", "/records/PermissionSpecification"),
-                         ("Who has a record: the field lead", "/workflows"),
+                         ("Screen: create", "/define/screens"), ("Who has a record: the field lead", "/workflows"),
                          ("When a record is due: the field wanted", "/workflows"), ("Where it sits in lists: 4", "/define/screens"),
                          ("No two records may have the same lead and wanted together", "")):
         line = re.search(rf"<li><b>{re.escape(words)}</b>.*?</li>", listed).group(0)
@@ -158,7 +157,7 @@ def test_what_a_type_says_besides_its_fields_is_listed_closed_with_where_it_is_s
     desk = Desk(YARD, SAYS)
     kind = html.unescape(desk.show({"id": "Rush", "extends": "Errand", "label": "Rush", "plural": "Rushes"}))
     assert re.search(r'<li><b>States: open, done</b> <span class="muted"><a href="/define/types/Errand">Errand</a>\'s\. ', kind)
-    assert "fb-keep" not in desk.show(YARD | {"id": "Lot"}) or "Access scheme" in desk.show(YARD | {"id": "Lot"})
+    assert "Access scheme" not in desk.show(YARD | {"id": "Lot"}) and "Access scheme" not in page
 
 
 def test_a_new_type_is_asked_for_its_fields_only_and_its_id_is_made_from_its_name():
@@ -199,7 +198,7 @@ def test_a_type_that_names_no_scheme_says_on_its_page_what_is_still_to_be_said(h
         assert "until a <a href=\"/records/PermissionSpecification\">permission specification</a> says who." in page
     hub.approve(M(hub, "amara"), "type", "SiteNote", p["version"])
     page = call(server, "GET", "/define/types/SiteNote", amara)[1]
-    assert "no states until a workflow" in page and 'says who: say who on its <a href="/define/types/SiteNote/access">Access tab</a>.' in page
+    assert "no states until a workflow" in page and "says who." in page and "/define/types/SiteNote/access" not in page
     group = next(g for g in hub.roles_of("rana") if not hub.role_agents_only(g))
     say_access(hub, "type-SiteNote", {"view": [group]})
     page = call(server, "GET", "/define/types/SiteNote", amara)[1]

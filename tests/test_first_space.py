@@ -175,7 +175,7 @@ def test_the_only_person_who_manages_members_is_told_how_someone_else_can_put_th
     said = content(page(hub, "maya"))
     assert (f'{WHO} Nobody changes their own groups, and nobody else here manages members: on the <a href="/team">Team page</a>, put '
             'someone else in a group that does, and they can put you in the group. Or a policy owner changes who may make one, in '
-            '<a href="/define/types/Space/access">Settings</a>.</p>') in said
+            'a <a href="/records/PermissionSpecification">permission specification</a>.</p>') in said
     person(hub, "noor")
     hub.db.members.set("maya", {"status": "disabled"})   # nobody to name (no page lets it come to that)
     assert f"{WHO} To be put in the group, ask a member admin.</p>" in content(page(hub, "noor"))
@@ -184,14 +184,12 @@ def test_the_only_person_who_manages_members_is_told_how_someone_else_can_put_th
 def test_a_create_list_that_names_no_group_is_said_with_where_it_is_changed(org, monkeypatch):
     kept_by_schemes(org, monkeypatch)
     lists(org, "spaces", create=[])
-    nobody = "<p>Nobody may make a space yet: no group is on the list of who may. A policy owner changes the access lists in "
+    nobody = "<p>Nobody may make a space yet: no group is on the list of who may. A policy owner says who may in a "
     for who in ("noor", "cara"):
         html = page(org, who)
-        assert nobody + "Settings.</p>" in content(html) and "/access" not in content(html), who
+        assert nobody + "permission specification.</p>" in content(html) and "/access" not in content(html), who
         assert "/records/Space/new" not in html
-    there = "/define/types/Space/access"
-    assert f'{nobody}<a href="{there}">Settings</a>.</p>' in content(page(org, "maya"))
-    assert "Who may do what with <b>Space</b> records" in page(org, "maya", there)
+    assert f'{nobody}<a href="/records/PermissionSpecification">permission specification</a>.</p>' in content(page(org, "maya"))
     lists(org, "spaces", create=["everyone"])
     assert NEW in content(page(org, "noor"))
 

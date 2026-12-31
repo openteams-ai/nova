@@ -308,8 +308,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         name = self._name_of(kind, did, versions)
         if kind == "type" and active:
             main.insert(0, self._still_to_say(active["source"], did))
-        if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
-            main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
+        if kind == "type":
+            main.insert(0, self._flash(req=req) + self.type_access_waiting(req, did))
         edit = "" if kind == "settings" and not owner else \
             f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">{"Edit" if kind == "screen" else "Propose a change"}</a>'
         return Says(name, "".join(main), (f"/define/{kinds}", title), edit + (self.skill_file_link(did) if kind == "skill" and active else ""))
@@ -353,8 +353,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             nobody = ["see", "make"]
         if nobody:
             where = '<a href="/records/PermissionSpecification">permission specification</a>'
-            tab = f': say who on its <a href="/define/types/{e(urllib.parse.quote(rt.id))}/access">Access tab</a>' if in_force else ""
-            out.append(f"Nobody may {' or '.join(nobody)} its records until a {where} says who{tab}.")
+            out.append(f"Nobody may {' or '.join(nobody)} its records until a {where} says who.")
         return inherited + "".join(f'<div class="flash warning fb-still"><p>{x}</p></div>' for x in out)
 
     @staticmethod
@@ -1694,8 +1693,6 @@ def also_written(doc: dict, parent, field_words, classes) -> list[tuple[str, str
             return schema.counted(len(v), "check") + " a record must meet"
         if key == "screens":
             return "Screens shared with other record types"
-        if key == "scheme":
-            return f"Access scheme: {dict(classes).get(v, v)}"
         if key == "part_of":
             return f"Its records are part of another, through {field_words(str(v))}"
         if key in ("assignee", "due"):
@@ -1713,6 +1710,8 @@ def also_written(doc: dict, parent, field_words, classes) -> list[tuple[str, str
     def lines(src: dict, keys, of: str) -> list[tuple[str, str, str]]:
         out = []
         for k in keys:
+            if k == "scheme":   # who may do what is a permission specification's to say (#782)
+                continue
             if k == "screen" and isinstance(src[k], list):  # a line each
                 out += [(SCREEN_OF + str(x.get("id")), "screen", of) for x in src[k] if isinstance(x, dict)]
                 continue

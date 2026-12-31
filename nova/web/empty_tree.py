@@ -36,10 +36,11 @@ def _who_may(pages, me: dict, rt) -> str:
     gone = hub.undefined_role_ids()   # a group no definition offers any more gives nothing (``Hub.can``)
     groups = [g for g in dict.fromkeys(g for x in hub.lists_anywhere(rt.id) for g in hub.scheme_lists(x.partition(":")[2])["create"]) if g not in gone]
     one = e(schema.a_an(pages._lower(rt.label)))
-    settings = (f'<a href="/define/types/{e(rt.id)}/access">Settings</a>' if pages._may_review_access(me) else "Settings")
+    spec = (f'<a href="/records/PermissionSpecification">permission specification</a>' if pages._may_review_access(me)
+            else "permission specification")
     if not groups:
-        return (f"<p>Nobody may make {one} yet: no group is on the list of who may. A policy owner changes the access lists in "
-                f"{settings}.</p>")
+        return (f"<p>Nobody may make {one} yet: no group is on the list of who may. A policy owner says who may in a "
+                f"{spec}.</p>")
     if EVERYONE in groups or hub.allowed(me, "create", ("type", rt.id)):   # an agent: it is not the list that keeps it from one
         return ""
     said = f"<p>Only the {e(hub.role_name(groups))} may make {one}."
@@ -54,4 +55,4 @@ def _who_may(pages, me: dict, rt) -> str:
     # the reader is the only one who could put them there, and nobody changes their own groups
     return (f'{said} Nobody changes their own groups, and nobody else here manages members: on the <a href="/team">Team page</a>, '
             f"put someone else in a group that does, and they can put you in {into}. Or a policy owner changes who may make one, "
-            f"in {settings}.</p>")
+            f"in a {spec}.</p>")

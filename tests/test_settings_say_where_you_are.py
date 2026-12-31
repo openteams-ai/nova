@@ -11,7 +11,7 @@ from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 def test_lists_several_types_share_are_approved_back_onto_the_type_they_were_read_on(yard, monkeypatch):  # noqa: F811
     kept_by_schemes(yard[0], monkeypatch)
     hub, _ = yard
-    app, tab = _app(hub), "/define/types/Vessel/access"
+    app, tab = _app(hub), "/define/types/Vessel"
     hub.propose_access(M(hub, "una"), ("scheme", "berths"), {"edit": ["yard-lead"]})
     row = next(r for r in hub.policy_waiting("access"))
     assert not hub.policy_href(row).startswith(tab)   # the change is of the lists, which another type is read by

@@ -482,7 +482,7 @@ class PolicyMixin:
         if row["kind"] == CODE:
             return f"/team/{row['key']}"
         if row["kind"] == "own_access":
-            return f"/define/types/{row['key']}/access"
+            return f"/define/types/{row['key']}"
         if row["kind"] == "frames":
             return "/settings/frames"
         if row["kind"] == "space_permissions":   # the space may be one its approver may not open

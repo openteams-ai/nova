@@ -73,7 +73,7 @@ def test_the_copy_is_in_force_once_a_second_policy_owner_approves_and_changes_wh
     row = _propose(hub)
     assert hub.record_type("Survey").data_class == "berths" and row["payload"] == {"from": "berths", "scheme": "survey", "name": "Surveys"}
     (waiting,) = hub.waiting_approvals(M(hub, "finn"))
-    assert waiting["what"] == "Give Survey records their own access" and waiting["href"] == "/define/types/Survey/access"
+    assert waiting["what"] == "Give Survey records their own access" and waiting["href"] == "/define/types/Survey"
     with pytest.raises(Denied):
         _approve(hub, row, "una")                                   # not by who proposed it
     assert hub.db.data_classes.get("survey") is None
@@ -133,20 +133,18 @@ def test_what_changed_since_it_was_proposed_is_proposed_again_and_lists_that_are
     assert not hub.authz.read(obj="scheme:survey")
 
 
-def test_it_is_asked_for_and_approved_on_the_types_access_tab(yard):  # noqa: F811
+def test_it_is_approved_on_the_types_page(yard):  # noqa: F811
     hub, _ = yard
-    app, tab = _app(hub), "/define/types/Survey/access"
-    page = _get(app, "una", tab)[2].decode()
-    assert "Give this type its own access" in page and "Give this type its own access" not in _get(app, "una", "/define/types/Job/access")[2].decode()
-    code, headers, _ = _post(app, "una", tab + "/own", [("note", "surveys are for the lead")])
-    assert code == 303 and headers["Location"] == tab + "?done=proposed"
-    page = _get(app, "finn", tab)[2].decode()
+    app, there = _app(hub), "/define/types/Survey"
+    code, headers, _ = _post(app, "una", there + "/access/own", [("note", "surveys are for the lead")])
+    assert code == 303 and headers["Location"] == there + "?done=proposed"
+    page = _get(app, "finn", there)[2].decode()
     assert "Approve and sign" in page and "shared with Berth holder, Haul-out, Vessel" in page and "surveys are for the lead" in page
-    assert "Give this type its own access" not in page                                    # it waits already
     code, headers, _ = _post(app, "finn", "/settings/policy/approve", [("kind", "own_access"), ("key", "Survey"), ("version", "1")])
-    assert code == 303 and headers["Location"] == tab + "?done=approved"
-    page = _get(app, "una", tab)[2].decode()
-    assert "The same lists decide" not in page and "Give this type its own access" not in page and 'name="view"' in page
+    assert code == 303 and headers["Location"] == there + "?done=approved"
+    page = _get(app, "una", there)[2].decode()
+    assert "Give this type its own access" not in page and "Waiting for approval" not in page
+    assert hub.record_type("Survey").data_class == "survey"
 
 
 # ------------------------------------------------------------------------------------------ what named the shared lists

@@ -159,7 +159,7 @@ def test_everyone_never_covers_a_group_of_agents(firm):  # noqa: F811
 
 # ------------------------------------------------------------------------------------------ F8: who reads the Access tabs
 def test_the_access_tabs_are_read_by_whoever_may_read_the_access_page_and_by_no_one_else(firm):  # noqa: F811
-    paths = ("/define/types/Document/access", "/workflows/dms-document/access")
+    paths = ("/workflows/dms-document/access",)
     for who in ("sophie", "daniel"):   # the policy owners
         assert _get(firm, who, "/settings/access")[0] == 200
         assert all(_get(firm, who, p)[0] == 200 for p in paths)
@@ -170,8 +170,10 @@ def test_the_access_tabs_are_read_by_whoever_may_read_the_access_page_and_by_no_
             code, tab = _get(firm, who, p)
             assert code == 403 and SAME_AS_ACCESS in tab, (who, p)
     # the page of a type or a workflow offers the tab only to those who may read it
-    assert 'href="/define/types/Document/access"' in _get(firm, "sophie", "/define/types/Document")[1]
-    assert 'href="/define/types/Document/access"' not in _get(firm, "chloe", "/define/types/Document")[1]
+    # a type has no such tab (#782): its old address leads to its page
+    for who in ("sophie", "chloe"):
+        assert _get(firm, who, "/define/types/Document/access")[0] == 303
+        assert 'href="/define/types/Document/access"' not in _get(firm, who, "/define/types/Document")[1]
     assert 'href="/workflows/dms-document/access"' in _get(firm, "sophie", "/workflows/dms-document")[1]
     assert 'href="/workflows/dms-document/access"' not in _get(firm, "chloe", "/workflows/dms-document")[1]
 

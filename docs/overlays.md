@@ -491,7 +491,7 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   member admin; putting someone into a group on the policy owner or member admin list still waits for a second
   policy owner, and so does putting an agent or a service into a group on a restricted scheme's lists. Standard's page, workflows' Access tabs and the groups propose these; they do not
   change them on the spot.
-- **Reading it.** Each type's page has an Access tab (what each permission specification says of it), each workflow's page has one (Start and each
+- **Reading it.** Each type's page lists, under Where it is used, the permission specifications that name it, each workflow's page has an Access tab (Start and each
   exit), the people page shows each person's groups, and `/settings/access` shows who may do what, by person and by group.
 - **Warnings.** An action nobody may take (a Delete list that names no group, a workflow nobody may start, an exit nobody
   may take) is warned about in plain words (`warning: access: ...` when Nova starts, and with a workflow's change when it is proposed), and so is a Limit

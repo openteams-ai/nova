@@ -85,7 +85,7 @@ PAGES = ["/", "/settings", "/settings/organization", "/settings/access", "/setti
          "/settings/access?by=group&id=scout", "/settings/data-location", "/settings/connections",
          "/settings/analytics", "/team", "/team/new", "/team/chloe", "/team/scout", "/records/NovaModule", "/modules/dms",
          "/records/WorkflowDefinition", "/workflows/dms-document", "/workflows/dms-document/access", "/records/TypeDefinition",
-         "/define/types/Document", "/define/types/Document/access", "/records/View", "/records/SkillDefinition", "/records",
+         "/define/types/Document", "/records/View", "/records/SkillDefinition", "/records",
          "/records/UserGroup", "/track", "/access", "/outbox", "/me/settings", "/search?q=group", "/settings/nothing"]
 
 

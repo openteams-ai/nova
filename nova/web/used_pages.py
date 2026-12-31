@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 
-from .. import schema, setup_flow, specifications, visibility
+from .. import permission_lines, schema, setup_flow, specifications, visibility
 from ..hub import _and
 
 e = html.escape
@@ -24,9 +24,32 @@ class UsedPages:
         if kind in ("view", "settings", setup_flow.KIND):
             return ""
         named = [ref for k, d in hub.used_by(kind, did) if (ref := f"{k}/{d}" if k in specifications.KINDS else hub.definition_ref(k, d))]
+        may_say = ""
+        if kind == "type":
+            named = [ref for ref in named if ref.partition("/")[0] != permission_lines.TYPE]
+            may_say = self._permissions_naming(me, did)
         links = "".join(f"<li>{e(hub.record_type(r.partition('/')[0]).label)}: {self.record_link(r)}</li>" for r in named)
         return (f'<div class="section" id="used"><h2>Where it is used</h2>{self._reached(me, [(kind, did)])}'
-                + (f'<p>These name it:</p><ul class="plain">{links}</ul>' if links else "") + "</div>")
+                + (f'<p>These name it:</p><ul class="plain">{links}</ul>' if links else "") + may_say + "</div>")
+
+    def _permissions_naming(self, me: dict, did: str) -> str:
+        """Of a record type: the permission specifications with a line for it, each for whoever may read it, and where none has one, that
+        its records are closed."""
+        hub = self.hub
+        rt = hub.record_types().get(did)
+        if rt is None:
+            return ""
+        if rt.data_class == permission_lines.SCHEME:
+            return f"<p>{e(permission_lines.WHO_WRITES)}.</p>"
+        refs = [ref for ref in dict.fromkeys([permission_lines.STANDARD, *sorted(permission_lines.said(hub))])
+                if permission_lines.by_type_of((specifications.says(hub, ref) or {}).get("lines") or [])(rt) is not None]
+        if refs:
+            links = "".join(f"<li>{self.record_link(ref)}</li>" for ref in refs if hub.may(me, "view", ref))
+            return f'<p>Who may do what with its records is said by:</p><ul class="plain permission-naming">{links}</ul>' if links else ""
+        if rt.abstract or not rt.data_class or not permission_lines.written(hub):
+            return ""
+        return ("<p>No permission specification names it yet, so nobody but the organization's owner opens its records. "
+                f'<a href="/records/{permission_lines.TYPE}">Permission specifications</a></p>')
 
     def reach_note(self, me: dict, parts: list[tuple[str, str]]) -> str:
         """For whoever may approve a change of these definitions: what it reaches, before they sign."""

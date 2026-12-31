@@ -12,14 +12,13 @@ from test_permission_pages import draft, section
 STANDARD = f'href="/records/{lines.STANDARD}"'
 
 
-def test_the_access_tab_says_what_each_one_that_is_followed_says_of_the_type(two):  # noqa: F811
+def test_the_type_s_page_lists_each_permission_specification_with_a_line_for_it(two):  # noqa: F811
     h = two[0]
     specification(h, "Narrow", Quote=None)
     unapproved = draft(h, name="Not yet approved")
-    page = _get(h, "rana", "/define/types/Quote/access")
-    said = " ".join(re.sub(r"<[^>]+>", " ", page).split())
-    assert STANDARD in page and "Shed" in said and "1 space" in said and "Front desk" in said
-    assert "Narrow" not in said and "Not yet approved" not in said and unapproved   # no space follows either
+    page = _get(h, "rana", "/define/types/Quote")
+    listed = re.search(r'<ul class="plain permission-naming">(.*?)</ul>', page, re.S).group(1)
+    assert STANDARD in listed and "Shed" in listed and "Narrow" not in listed and f'href="/records/{unapproved}"' not in listed
 
 
 def test_a_policy_owner_is_told_how_many_records_nobody_is_shown(two):  # noqa: F811

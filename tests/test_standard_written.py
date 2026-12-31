@@ -246,8 +246,8 @@ def test_and_the_organization_s_stands_where_it_was_changed(tmp_path, modules): 
 # ------------------------------------------------------------------------------------------------ the pages and an old proposal
 def test_the_type_s_access_tab_shows_each_one_followed_and_changes_nothing(two):  # noqa: F811
     h, yard_, _ = two
-    page = _get(h, "rana", "/define/types/Quote/access")
-    assert f"/records/{lines.STANDARD}#line-" in page and "Shed" in page and "Propose this change" not in page
+    page = _get(h, "rana", "/define/types/Quote")
+    assert f'href="/records/{lines.STANDARD}"' in page and "Shed" in page and "Propose this change" not in page
 
 
 def test_a_proposal_from_before_is_shown_withdrawn_and_not_approved(org):
@@ -257,7 +257,7 @@ def test_a_proposal_from_before_is_shown_withdrawn_and_not_approved(org):
     own = org.propose_own_access(M(org, "rana"), "Quote")
     org.keep_groups()
     assert lines.written(org)
-    page = _get(org, "amara", "/define/types/Quote/access")
+    page = _get(org, "amara", "/define/types/Quote")
     assert "Waiting for approval" in page and "Approve and sign" not in page and f'href="/records/{lines.STANDARD}"' in page
     for r in (row, own):
         with pytest.raises(Invalid, match="Standard"):
