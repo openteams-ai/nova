@@ -114,7 +114,7 @@
       }
     },
     {
-      "say": "Say why.",
+      "say": "Say why: \"A safety check every week\".",
       "do": "type",
       "at": {
         "field": "What changes, and why"

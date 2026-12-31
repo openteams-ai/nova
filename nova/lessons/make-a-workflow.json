@@ -63,7 +63,7 @@
       "text": "a repair"
     },
     {
-      "say": "Say what it is for, so that others know.",
+      "say": "Say what it is for, so that others know: \"A caretaker repairs what is reported, and the coordinator looks.\"",
       "do": "type",
       "at": {
         "field": "What it is for"
@@ -139,7 +139,7 @@
       "text": "Being repaired"
     },
     {
-      "say": "Write what the caretaker presses to get here.",
+      "say": "Name the button a caretaker presses to take it: \"I have it\".",
       "do": "type",
       "at": {
         "field": "The button people press"
@@ -192,7 +192,7 @@
       "text": "Checked"
     },
     {
-      "say": "Write what the caretaker presses when it is done.",
+      "say": "Name the button the caretaker presses when the work is done: \"Repaired\".",
       "do": "type",
       "at": {
         "field": "The button people press"
@@ -228,7 +228,7 @@
       }
     },
     {
-      "say": "Write what the coordinator presses when it still is broken.",
+      "say": "Name the button for something still broken: \"Not fixed yet\".",
       "do": "type",
       "at": {
         "field": "Label"
@@ -259,7 +259,7 @@
       }
     },
     {
-      "say": "Say why you make this workflow.",
+      "say": "Say why: \"So that nothing reported is forgotten\".",
       "do": "type",
       "at": {
         "field": "What changes, and why"

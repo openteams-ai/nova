@@ -131,7 +131,7 @@
       }
     },
     {
-      "say": "Write the answers people pick from, with commas between them.",
+      "say": "Write the answers people pick from, with commas between them: \"low, soon, today\".",
       "do": "type",
       "at": {
         "part": "#b-f2-add"
@@ -177,7 +177,7 @@
       }
     },
     {
-      "say": "Nova keeps who changed what and why. Say why you make this type.",
+      "say": "Nova keeps who changed what and why. Say why: \"To keep track of repairs\".",
       "do": "type",
       "at": {
         "field": "What changes and why *"

@@ -104,7 +104,7 @@
       }
     },
     {
-      "say": "Say why you make this screen.",
+      "say": "Say why you make this screen: \"So that reporting is quick\".",
       "do": "type",
       "at": {
         "field": "What changes and why"

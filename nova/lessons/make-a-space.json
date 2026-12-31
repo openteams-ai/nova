@@ -86,7 +86,7 @@
       }
     },
     {
-      "say": "Write what is broken.",
+      "say": "Write what is broken: \"The back door does not close\".",
       "do": "type",
       "at": {
         "field": "What is broken *"
