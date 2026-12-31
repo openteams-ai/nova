@@ -44,6 +44,8 @@ class DashboardPages:
             if rt.abstract and not names_all(rt):
                 continue
             flows = state_keys.of(hub, me, rt) if me else None
+            # where its records keep a state that no field of it says, with a field for it, when the reader is told of one
+            own, rt = rt, state_keys.viewed(hub, tid) if me is None or flows or rt.lifecycle else rt
             said = {k: words for k, words, _, _ in flows.options()} if flows else {st: rt.state_label(st) for st in rt.states()}
             states = list(said)
             fields = []
@@ -51,7 +53,7 @@ class DashboardPages:
                 d = {"name": f["name"], "path": f["path"], "label": f["label"], "type": f["type"],
                      "choices": list(f.get("choices") or [])}
                 d["labels"] = {c: schema.choice_words(f, c) for c in d["choices"]}  # a choice in its own words
-                if rt.lifecycle and f["path"] == rt.lifecycle["path"] and states:
+                if rt.lifecycle and f["path"] == rt.lifecycle["path"] and (states or rt is not own):
                     d["choices"] = states
                     d["labels"] = said
                 # a filter reads the stored value at a plain path: not a list's entry, a list or an object

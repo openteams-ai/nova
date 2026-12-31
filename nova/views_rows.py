@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-from . import acting, schema, views_access, visibility
+from . import acting, schema, state_keys, views_access, visibility
 
 LISTS = ("table", "list")   # the kinds that list the rows, a line each
 LINE = "_line"
@@ -29,7 +29,9 @@ def table(hub, w: dict) -> dict | None:
 
 
 def resolved(hub, w: dict) -> dict:
-    """The widget with every ``row.<column>`` it names written as the views read it. Asked again, it changes nothing."""
+    """The widget with every ``row.<column>`` it names, and ``state`` (``state_keys.spelled``), written as the views read it.
+    Asked again, it changes nothing."""
+    w = state_keys.spelled(hub, w)
     t = table(hub, w)
     if t is None:
         return w

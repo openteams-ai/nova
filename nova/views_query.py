@@ -41,6 +41,7 @@ as a whole is not counted, and the widget says how many were not; nor is a row a
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -311,7 +312,7 @@ def computed(hub, w: dict) -> bool:
         return False
     if ":" in g:
         return True
-    rt = hub.record_type(w["type"]) if w["source"] == "records" and w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if w["source"] == "records" and w.get("type") else None
     if rt is None:
         return False
     try:
@@ -756,9 +757,31 @@ def reference_words(hub, member, rt, node, fixed: dict | None = None):
             refs += named_refs(hub, member, f, lit[1].strip()) if wordy(lit) else [hub.own_ref(lit[1])] if former(lit) else [lit[1]]
         return ("list", [("lit", r) for r in dict.fromkeys(refs)])
 
+    flows = state_keys.of(hub, member, rt) if rt is not None else None
+    states = {f"{root}.{p}" for root in ("record", "row") for p in (flows.path(rt), (rt.lifecycle or {}).get("field"))} if flows else set()
+
+    def keys(lit):
+        """The keys a text compared with a state names, as a search takes it; itself where it names none."""
+        if lit[0] != "lit" or not isinstance(lit[1], str):
+            return [lit]
+        try:
+            return [("lit", k) for k in flows.resolve(lit[1])] or [lit]
+        except state_keys.Ambiguous as exc:
+            raise NoPlace(str(exc)) from None
+
     def walk(n):
         if not isinstance(n, tuple) or not n:
             return n
+        if n[0] == "cmp" and n[1] in ("==", "!=", "in") and n[2][0] == "path" and n[2][1] in states:
+            sym, a, b = n[1], n[2], n[3]
+            lits = b[1] if b[0] == "list" else [b] if sym != "in" else None
+            if lits is None:
+                return n
+            said = [k for x in lits for k in keys(x)]
+            if said == lits:
+                return n
+            node_in = ("cmp", "in", a, ("list", said))
+            return ("not", node_in) if sym == "!=" else node_in
         if n[:2] == ("cmp", "under"):
             return ("cmp", "in", n[2], ("lit", places_of(hub, member, n[3], hub.place_types(rt), fixed)))
         if n[0] == "cmp" and n[1] in ("==", "!=", "in"):
@@ -1316,7 +1339,7 @@ class Labels:
         if col.type == "member":
             return self.member_name(k)
         if col.type == "choice" and col.field is not None:
-            rt = self.hub.record_type(col.owner)
+            rt = state_keys.viewed(self.hub, col.owner)
             if rt is not None and rt.lifecycle and col.field["path"] == rt.lifecycle["path"]:
                 return state_keys.of(self.hub, self.member, rt).words().get(k) or rt.state_label(k)
             words = schema.choice_words(col.field, k)
@@ -1344,7 +1367,7 @@ def order(hub, col: Col, keys, names: dict) -> list:
         return sorted(keys, key=lambda k: (k is None, str(k or "")))
     rank: dict = {}
     if col.type == "choice":
-        rt = hub.record_type(col.owner)
+        rt = state_keys.viewed(hub, col.owner)
         if rt is not None and rt.lifecycle and (col.field or {}).get("path") == rt.lifecycle["path"]:
             rank = {s: i for i, s in enumerate(state_keys.all_keys(hub, rt))}
         elif col.field is not None and not col.field.get("list"):  # a choice in the order its field lists them
@@ -1433,7 +1456,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
     from .views import scope
     from . import clock
     from .records import LocalRecordStore
-    rt = hub.record_type(w["type"]) if w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if w.get("type") else None
     if rt is None:
         return empty(f"there is no record type {w.get('type')!r}"), []
     seen = seen or views_access.seen_by(hub, member, w, ctx)
@@ -1442,7 +1465,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
     if not isinstance(hub.records, LocalRecordStore):
         return empty("it is worked out in Nova's own record store, and this organization keeps its records elsewhere"), []
     try:
-        cols = columns_of(hub.record_type, rt, w)
+        cols = columns_of(functools.partial(state_keys.viewed, hub), rt, w)
         node = expr.Parser(w["where"]).parse() if w.get("where") else None
     except (ValueError, expr.ExprError) as exc:
         return empty(f"it cannot be worked out: {exc}"), []

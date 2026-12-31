@@ -1,0 +1,169 @@
+"""A view over a type that lists no states reads the states of the workflows its records follow, or will follow (#768)."""
+import json
+import re
+
+import pytest
+
+from conftest import M, item_for, tree_org
+from nova import views
+from nova.workflows import DefinitionError
+from specs import WORKFLOWS, approve, draft, follows, space
+from test_check_together import in_force
+from test_module_workflows import open_run
+from test_web import browser, call, server, token  # noqa: F401 - server is a fixture
+
+DEAL = {"id": "Deal", "extends": "Page", "scheme": "documents", "owner": ["Space"], "key": "DEAL", "label": "Deal", "plural": "Deals",
+        "field": [{"name": "customer", "type": "string", "required": True}, {"name": "value", "type": "number"}]}
+NOTE = {"id": "Scrap", "extends": "Page", "scheme": "documents", "owner": ["Space"], "key": "SCR", "label": "Scrap", "plural": "Scraps",
+        "field": [{"name": "customer", "type": "string", "required": True}]}
+
+
+def flow(fid: str, title: str, *states) -> dict:
+    """A workflow of ``states`` (``(id, label, tone, finished)``), each moved by hand to the next, and to each finished one."""
+    ids = [s[0] for s in states]
+    ends = {s[0] for s in states if s[3]}
+    edges = [(a, b) for i, a in enumerate(ids) if a not in ends for b in {*ids[i + 1:i + 2], *ends} if b != a]
+    return {"id": fid, "title": title, "record": "Deal", "summary": "A deal, followed to its end.", "start": {"to": ids[0]},
+            "state": [{"id": i, "label": label, "tone": tone, **({"terminal": True} if end else {"work": [
+                {"id": f"follow-{i}", "title": "Follow it up", "kind": "task", "default_to": ["mover"], "gates": [{"gate": "a-person"}]}]})}
+                for i, label, tone, end in states],
+            "edge": [{"id": f"{a}-{b}", "from": a, "to": b, "label": f"To {b}"} for a, b in sorted(edges)]}
+
+
+SALES = flow("sales-flow", "Sell", ("lead", "Lead", "neutral", False), ("qualified", "Qualified", "active", False),
+             ("proposal", "Proposal", "attention", False), ("won", "Won", "done", True), ("lost", "Lost", "neutral", True))
+SERVICE = flow("service-flow", "Serve", ("asked", "Asked", "neutral", False), ("doing", "Doing", "active", False),
+               ("won", "Won", "done", True))
+
+
+@pytest.fixture
+def shop(hub):
+    tree_org(hub)
+    try:
+        in_force(hub, ("type", DEAL), ("type", NOTE), ("workflow", SALES), ("workflow", SERVICE))
+    except Exception as exc:
+        raise AssertionError(exc.problems)
+    spaces = {}
+    for name, fid in (("Yard", "sales-flow"), ("Dock", "service-flow")):
+        spec = approve(hub, draft(hub, WORKFLOWS, workflows=follows(Deal=fid)))
+        spaces[name] = space(hub, name, workflow_specification=spec)
+    return hub, spaces
+
+
+def deal(hub, where: str, customer: str, *moves: str, value: int = 10) -> str:
+    try:
+        ref = "Deal/" + hub.create_record(M(hub, "rana"), "Deal", {"title": customer, "customer": customer, "value": value, "owned_by": {"reference": where}})["id"]
+    except Exception as exc:
+        raise AssertionError(exc.problems)
+    at = hub.records.read(*ref.split("/", 1))["status"]
+    for to in moves:   # the work of the state it is in moves it on
+        item = item_for(hub, open_run(hub, hub.records.read(*ref.split("/", 1))["meta"]["workflow"], ref), f"follow-{at}")
+        hub.engine.complete(M(hub, "rana"), item, {"outcome": f"{at}-{to}"})
+        at = to
+        assert hub.records.read(*ref.split("/", 1))["status"] == to
+    return ref
+
+
+def widgets(hub, who: str, *made: dict, **view) -> list[dict]:
+    source = json.dumps({"id": "deals", "title": "Deals", "widget": [{"source": "records", "type": "Deal", **w} for w in made]}, **view)
+    return views.compute(hub, M(hub, who), views.parse(source, hub))
+
+
+CHART = {"kind": "chart", "group_by": "status"}
+BOARD = {"kind": "board", "group_by": "status"}
+TABLE = {"kind": "table", "columns": ["customer", "status"], "sort": "status"}
+
+
+def said(d: dict) -> list[tuple]:
+    """A chart's bars or a board's columns, each with its words and number."""
+    return [(d["stage_words"].get(k, k), n) for k, n in d["counts"].items()]
+
+
+def columns(d: dict) -> list[str]:
+    return [d["stage_words"][k] for k in d["reach"]]
+
+
+def test_a_chart_a_board_a_table_and_a_number_read_the_workflow_s_states(shop):
+    hub, at = shop
+    deal(hub, at["Yard"], "Roy", "qualified", "proposal", "won")
+    deal(hub, at["Yard"], "Tremblay")
+    deal(hub, at["Yard"], "Gagnon", "qualified")
+    chart, board, table, count = widgets(hub, "rana", CHART, BOARD, TABLE,
+                                         {"kind": "count", "where": "record.status != 'sales-flow/won'"})
+    assert said(chart) == [("Lead", 1), ("Qualified", 1), ("Won (Sell)", 1)]
+    assert columns(board) == ["Lead", "Qualified", "Proposal", "Won (Sell)", "Lost", "Asked", "Doing", "Won (Serve)"]
+    assert [(table["value"](r, "customer"), table["value"](r, "status")) for r in table["rows"]] == [
+        ("Tremblay", "Lead"), ("Gagnon", "Qualified"), ("Roy", "Won (Sell)")]
+    assert count["total"] == 2
+
+
+def test_state_is_taken_as_status_is_and_so_are_a_state_s_words(shop, at_a_page):
+    hub, at = shop
+    hub.set_limit(M(hub, "rana"), at["Dock"], "see", ["rana"])   # sam reads the one space, so one workflow
+    deal(hub, at["Yard"], "Roy", "qualified", "proposal", "won")
+    deal(hub, at["Yard"], "Tremblay", value=5)
+    chart, table, worked, numbers, quick = widgets(
+        hub, "sam", {"kind": "chart", "group_by": "state"}, {"kind": "table", "columns": ["state"], "where": "record.state == 'Lead'"},
+        {"kind": "chart", "group_by": "state", "measure": "sum(value)"}, {"kind": "count", "where": "record.status in ['Won']"},
+        {"kind": "table", "columns": ["status"], "where": "record.status != 'Lead'"})
+    assert said(chart) == [("Lead", 1), ("Won", 1)]
+    assert [table["value"](r, "status") for r in table["rows"]] == ["Lead"]
+    assert list(worked["counts"].items()) == [("Lead", 5), ("Won", 10)]
+    assert numbers["total"] == 1 and [r["customer"] for r in quick["rows"]] == ["Roy"]
+
+
+def test_a_board_with_no_card_has_the_states_of_the_workflow_a_space_gives(shop):
+    hub, _ = shop
+    board, = widgets(hub, "rana", BOARD)
+    assert sorted(columns(board)) == sorted(["Lead", "Qualified", "Proposal", "Won (Sell)", "Lost", "Asked", "Doing", "Won (Serve)"])
+
+
+def test_two_spaces_with_different_workflows_in_one_view(shop):
+    hub, at = shop
+    deal(hub, at["Yard"], "Roy", "qualified", "proposal", "won")
+    deal(hub, at["Dock"], "Tremblay", "doing", "won")
+    deal(hub, at["Dock"], "Gagnon")
+    chart, board = widgets(hub, "rana", CHART, BOARD)
+    assert said(chart) == [("Won (Sell)", 1), ("Asked", 1), ("Won (Serve)", 1)]
+    assert columns(board) == ["Lead", "Qualified", "Proposal", "Won (Sell)", "Lost", "Asked", "Doing", "Won (Serve)"]
+    asked, = widgets(hub, "rana", {"kind": "count", "where": "record.status == 'won'"})
+    assert "more than one workflow has a state 'won'" in asked["note"]
+
+
+def test_a_reader_of_one_space_is_told_that_space_s_states_and_counts_its_records(shop, at_a_page):
+    hub, at = shop
+    deal(hub, at["Yard"], "Roy")
+    deal(hub, at["Dock"], "Tremblay", "doing")
+    hub.set_limit(M(hub, "rana"), at["Dock"], "see", ["rana"])
+    chart, board, count = widgets(hub, "sam", CHART, BOARD, {"kind": "count", "where": "record.status != 'Won'"})
+    assert said(chart) == [("Lead", 1)] and count["total"] == 1
+    assert columns(board) == ["Lead", "Qualified", "Proposal", "Won", "Lost"]
+    assert set(board["stage_words"].values()) == {"Lead", "Qualified", "Proposal", "Won", "Lost"}
+
+
+def test_a_type_that_follows_no_workflow_has_no_status(shop):
+    hub, _ = shop
+    with pytest.raises(DefinitionError) as no:
+        views.parse(json.dumps({"id": "scraps", "title": "Scraps", "widget": [
+            {"kind": "board", "source": "records", "type": "Scrap", "group_by": "status"}]}), hub)
+    assert "Scrap has no field 'status'" in " ".join(no.value.problems)
+
+
+def test_the_view_builder_offers_state_and_saves_it(shop, server):
+    hub, at = shop
+    deal(hub, at["Yard"], "Roy")
+    code, page = call(server, "GET", "/define/views/new", token(hub, "rana"))
+    boot = json.loads(re.search(r'id="dz-boot">(.*?)</script>', page, re.S).group(1))
+    offered = {t["id"]: t for t in boot["catalog"]["types"]}
+    state = next(f for f in offered["Deal"]["fields"] if f["name"] == "status")
+    assert state["filter"] and offered["Deal"]["lifecycle"] == "status"
+    assert state["labels"]["sales-flow/lead"] == "Lead" and state["labels"]["service-flow/won"] == "Won (Serve)"
+    assert not [f for f in offered["Scrap"]["fields"] if f["name"] == "status"] and offered["Scrap"]["lifecycle"] is None
+    source = views.to_text({"id": "pipeline", "title": "Pipeline", "widget": [
+        {"kind": "board", "type": "Deal", "group_by": "status",
+         "filter": {"match": "all", "rules": [{"path": "status", "op": "!=", "value": "sales-flow/won"}]}}]})
+    send = browser(server, f"nova_session={hub.start_session(M(hub, 'rana'))}")
+    code, _ = send("POST", "/define/views/design", {"source": source, "note": ""})
+    assert code == 303 and hub.view("pipeline").widgets[0]["group_by"] == "status"
+    code, page = call(server, "GET", "/views/pipeline", token(hub, "rana"))
+    assert code == 200 and "Qualified" in page and "sales-flow/qualified</" not in page

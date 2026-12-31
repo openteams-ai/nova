@@ -37,9 +37,9 @@ def link(hub, member: dict, w: dict, ctx: dict | None, rows: list[dict], *, colu
 
     def first(rt, said: dict) -> None:
         asked = {p.partition(".")[2] for p in expr.paths(w["where"])} if w.get("where") else set()
-        _put(said, *_column(hub, rt, w["group_by"], rows, column, places, others, w["group_by"] in asked))
+        _put(said, *_column(hub, member, rt, w["group_by"], rows, column, places, others, w["group_by"] in asked))
         if lane is not None:
-            _put(said, *_column(hub, rt, w["lanes"], rows, lane, None, False, w["lanes"] in asked))
+            _put(said, *_column(hub, member, rt, w["lanes"], rows, lane, None, False, w["lanes"] in asked))
     return _address(hub, member, w, ctx, len(rows), first)
 
 
@@ -110,7 +110,7 @@ def _text(f: dict, v) -> str:
     if text != text.strip() or "," in text or ".." in text or text.startswith("!") \
             or text.lower() in ("none", listing.ME, listing.TODAY, *listing.REVISING_WORDS):
         raise _Unsaid
-    if f["type"] == "choice" and next((c for c in f.get("choices") or [text] if str(c).lower() == text.lower()), None) != v:
+    if f["type"] == "choice" and f.get("choices") != [] and next((c for c in f.get("choices") or [text] if str(c).lower() == text.lower()), None) != v:
         raise _Unsaid  # not one of its choices any more, or another that differs only by its capitals
     return text
 
@@ -123,7 +123,7 @@ def _any(f: dict, values: list) -> str:
 
 
 # ------------------------------------------------------------------------------------------ the column and the lane
-def _column(hub, rt, path: str, rows: list, keys: list, places, others: bool,
+def _column(hub, member, rt, path: str, rows: list, keys: list, places, others: bool,
             asked: bool) -> tuple[str, str]:
     """The filter of the records in one column (or lane): the values its records hold, and those a column of states
     holds with no record in them now (``asked``: not those, the widget's own condition reads the field)."""
@@ -133,10 +133,13 @@ def _column(hub, rt, path: str, rows: list, keys: list, places, others: bool,
     lc = rt.lifecycle or {}
     states = bool(lc) and f["path"] == lc["path"]
     in_force = hub.in_force_states(rows) if states and lc.get("in_use") else {}
+    flows = state_keys.of(hub, member, rt) if states else None
 
     def held(r):
         ref = f"{r.get('resourceType') or rt.id}/{r.get('id')}"
         v = in_force.get(ref) or schema.first(r, f["path"])
+        if states and flows:
+            v = flows.key(r, v, rt.id)
         if states and places is not None and places(r) != str(v or "none"):
             raise _Unsaid  # drawn at a stage of its work, which its state (what a list reads) does not say
         return v
@@ -150,6 +153,8 @@ def _column(hub, rt, path: str, rows: list, keys: list, places, others: bool,
     if any(v == 0 and isinstance(v, (int, float)) for v in filled):
         raise _Unsaid  # a board has nought with what is not set
     choices = f.get("choices") or []
+    if states and flows:
+        choices = [k for k, *_ in flows.states(rt)]
     empty = len(filled) < len(values)
     if f["type"] == "choice" and not asked:  # (a condition on the field itself may keep one of them out)
         filled += [k for k in keys if k in choices]

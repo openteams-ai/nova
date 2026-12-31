@@ -5,7 +5,13 @@ across workflows by name or id. So wherever records are gathered a state of the 
 is a workflow's own by ``<workflow>/<state>``: its **key**. A query, a filter, a board's column and a group all hold keys. Where no
 record a reader may see follows a workflow with states of its own, every key is the state's id."""
 
+import copy
+import re
+
 from . import schema
+
+# ``record.state`` and ``row.state`` in a condition, outside quoted words
+_STATE = re.compile(r"""'[^']*'|"[^"]*"|(?<![\w.])(record|row)\.state(?![\w.])""")
 
 
 class Ambiguous(ValueError):
@@ -25,6 +31,7 @@ class Flows:
         db = getattr(hub.records, "db", None)
         if db is None or not self.types:
             return
+        self._given()
         kin = sorted(self.types)
         with hub.definitions_read_once():
             # where each type keeps a state: ``status``, but for the few that say otherwise
@@ -72,6 +79,19 @@ class Flows:
                     rec = schema.put({"resourceType": t, "meta": {"workflow": w, "versionId": "1"}},
                                      (rt.lifecycle or {}).get("path", schema.STATE_KEY), state)
                     self.left.setdefault(t, {})[w if own is not None else None, state] = hub.type_for(rt, rec)
+
+    def _given(self) -> None:
+        """A type that lists no states has, before any record of it, those of the workflow each space the member may open gives it."""
+        from . import specifications
+        hub, member = self.hub, self.member
+        bare = {t: rt for t, rt in self.types.items() if not rt.lifecycle}
+        if not bare or not any(g["type"] in bare for g in specifications.workflows_given(hub)):
+            return
+        spaces = [s for t in sorted(hub.space_types()) if hub.may_read(member, t) for s in hub.search_records(member, t, limit=None)]
+        for t, rt in bare.items():
+            for wid in sorted({w for s in spaces if (w := specifications.workflow_of(hub, rt, s))}):
+                if own := followed(hub, rt, wid):
+                    self.of.setdefault(t, {})[wid] = own
 
     def dropped(self) -> set[str]:
         """The keys of the states that only records left in them have."""
@@ -167,6 +187,66 @@ class Flows:
             if hits:
                 return hits
         return []
+
+
+def followed(hub, rt, wid: str):
+    """The type ``rt`` as a record of it under the workflow ``wid`` has it, where its states are that workflow's own; else None."""
+    own = hub._as_followed(rt, {"resourceType": rt.id, "meta": {"workflow": wid}})
+    return own if own is not rt and own.states_by else None
+
+
+def viewed(hub, tid):
+    """The type ``tid`` as a view reads it. Where its records keep a state that no field of it says, it has a field for it
+    (``status``); a type that lists no states has it when a workflow its records follow, or a space gives it, has some. Such a
+    type's lifecycle names no state of its own: the words and tones of each key are looked up there, and which states a reader
+    is offered is ``of``'s to say."""
+    rt = hub.record_type(tid) if tid else None
+    if rt is None or rt.id == schema.ROOT:
+        return rt
+
+    def read():
+        lc = rt.lifecycle
+        if not lc:
+            from . import specifications
+            given = specifications.workflows_given(hub)
+            own = [o for t in hub.family(rt.id) if (krt := hub.record_type(t)) is not None
+                   for w in sorted(hub.carried_workflows(krt) | {g["workflow"] for g in given if g["type"] == t})
+                   if (o := followed(hub, krt, w))]
+            if not own:
+                return rt
+            keys = [(f"{o.states_by}/{s}", o, s) for o in own for s in o.states()]
+            lc = {**own[0].lifecycle, "states": [], "initial": None, "locked": [], "terminal": [], "in_use": None,
+                  "labels": {k: o.state_label(s) for k, o, s in keys},
+                  "tones": {k: tone for k, o, s in keys if (tone := o.lifecycle["tones"].get(s))}}
+        top = lc["path"].split(".")[0]
+        if any(f["path"].split(".")[0] == top or f["name"] == lc.get("field") for f in rt.fields):
+            return rt
+        out = copy.copy(rt)
+        out.lifecycle = lc
+        out.fields = [*rt.fields, {"name": lc["path"], "path": lc["path"], "label": "Status", "type": "choice", "choices": []}]
+        return out
+    return hub._row_once(("viewed type", rt.id), read)
+
+
+def spelled(hub, w: dict) -> dict:
+    """A records widget with ``state`` written as the field its type keeps a state in, as a search takes either. A type
+    with a field of its own called ``state`` means that field."""
+    if w.get("source", "records") != "records" or not w.get("type"):
+        return w
+    rt = viewed(hub, w["type"])
+    if rt is None or not rt.lifecycle or any("state" in (f["name"], f["path"].split(".")[0]) for f in rt.fields):
+        return w
+    path = rt.lifecycle["path"]
+
+    def named(text):
+        return _STATE.sub(lambda m: f"{m.group(1)}.{path}" if m.group(1) else m.group(0), text) if text else text
+    out = {**w, "where": named(w.get("where"))}
+    out.update({k: path for k in ("sort", "group_by", "lanes", "x", "series") if w.get(k) == "state"})
+    if w.get("columns"):
+        out["columns"] = [{**c, "path": path} if c["path"] == "state" else c for c in w["columns"]]
+    if w.get("quick"):
+        out["quick"] = [{**q, "where": named(q.get("where"))} for q in w["quick"]]
+    return out
 
 
 def of(hub, member, rt) -> Flows:

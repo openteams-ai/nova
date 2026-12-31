@@ -5843,13 +5843,13 @@ class RecordPages:
             texts = w.get("texts") or {}
             size = {k: abs(float(decimals.number(n) or 0)) for k, n in w["counts"].items()}
             top = max(size.values(), default=0) or 1
-            srt = hub.record_type(w["type"]) if w["source"] == "records" and w.get("type") and w.get("groups") else None
+            srt = state_keys.viewed(hub, w["type"]) if w["source"] == "records" and w.get("type") and w.get("groups") else None
             lifecycle = bool(srt and srt.lifecycle and w["group_by"] in (srt.lifecycle["path"],
                                                                          srt.lifecycle.get("field")))
             named = (lambda k: self._state_words(srt, k)) if lifecycle else (  # a state or a choice in its words
                 (lambda k: self._group_words(srt, w, k)) if srt is not None else str)
             counts = w["counts"]
-            lrt = srt or (hub.record_type(w["type"]) if w["source"] == "records" and w.get("type") else None)
+            lrt = srt or (state_keys.viewed(hub, w["type"]) if w["source"] == "records" and w.get("type") else None)
             if lrt and lrt.lifecycle and w["group_by"] in (lrt.lifecycle["path"], lrt.lifecycle.get("field")):
                 # its states in the lifecycle's order, whether counted (by code) or worked out (in words)
                 rank = {x: i for i, s in enumerate(state_keys.all_keys(hub, lrt)) for x in (s, state_keys.label(hub, lrt, s))}
@@ -5875,7 +5875,7 @@ class RecordPages:
                 cols = "".join(self._board_column(c, schema.PROGRESS.get, w, live, back, me, req=req) for c in viewmod.board_columns([], groups, counts))
                 return f"<div class='section'>{head}{self._quick_chips(req, w)}<div class='board'>{cols}</div></div>"
             moving = self._board_moves(me, w) if live else None
-            srt = hub.record_type(w["type"]) if w["source"] == "records" and w.get("type") else None
+            srt = state_keys.viewed(hub, w["type"]) if w["source"] == "records" and w.get("type") else None
             groups, counts = self._board_order(groups, counts, moving, w.get("reach"))
             lifecycle = bool(srt and srt.lifecycle and w["group_by"] in (srt.lifecycle["path"],
                                                                          srt.lifecycle.get("field")))
@@ -5971,7 +5971,8 @@ class RecordPages:
             n, text = num(rest)
             parts.append({"label": "Other", "n": n, "text": text, "tone": "default"})
         elif not spec:
-            code = {srt.state_label(s): s for s in srt.states()} if srt else {}  # a worked-out chart's are in words
+            said = ((srt.lifecycle or {}).get("labels") or {}) if srt else {}   # a worked-out chart's are in words
+            code = {**{words: k for k, words in said.items()}, **({srt.state_label(s): s for s in srt.states()} if srt else {})}
             parts = [{"label": named(k), "n": num([k])[0], "text": num([k])[1],
                       "tone": self._state_tone(code.get(k, k), srt) if srt else ""} for k in counts]
         top = sum((abs(p["n"]) for p in parts), Decimal(0))
@@ -6020,7 +6021,7 @@ class RecordPages:
         if placing:
             attrs += " data-slot"
             if len(c["states"]) > 1:  # one order over the states it holds (a rank is no one state's)
-                path = self.hub.record_type(w["type"]).field(w["rank"])["path"]
+                path = state_keys.viewed(self.hub, w["type"]).field(w["rank"])["path"]
                 rows = sorted(rows, key=lambda r: (not (v := schema.first(r, path)), v or ""))
         return (f'<section class="col{" over" if over else ""}"{attrs} aria-label="{e(label)}"><header>'
                 f'<span class="col-name">{e(label)}</span>{n}</header>'
@@ -6047,7 +6048,7 @@ class RecordPages:
         lane; a column's limit counts it across all the lanes and is said once, in a head above the lanes, not in
         each."""
         from .. import views as viewmod
-        srt = self.hub.record_type(w["type"]) if w["source"] == "records" and w.get("type") else None
+        srt = state_keys.viewed(self.hub, w["type"]) if w["source"] == "records" and w.get("type") else None
         spec = w.get("board_columns") or []
         plain = [{**c, "wip": None} for c in spec]  # the limit is the head's: a lane shows only how many it holds
         out = []
@@ -6090,7 +6091,7 @@ class RecordPages:
         """A list in manual order (``order = "rank"``), as it is split into sections when it says (``sections``): a
         section for each record the field may point at, then one for the rows that point at none. Whoever may edit
         the type drags a row to a place, and to another section, which sets the field with its place."""
-        rt = self.hub.record_type(w["type"])
+        rt = state_keys.viewed(self.hub, w["type"])
         may = bool(live and rt and self._may_write(me, rt.id))
         split = w.get("split")
         shown = [*w["rows"], *(r for x in split["sections"] for r in x["rows"]), *split["unsectioned"]] if split else w["rows"]
@@ -6208,7 +6209,7 @@ class RecordPages:
         marks); None for any other column. Raw marks such as ``[words](https://…)`` never show in a cell."""
         if not isinstance(val, str) or w.get("source") != "records" or not w.get("type"):
             return None
-        rt = self.hub.record_type(w["type"])
+        rt = state_keys.viewed(self.hub, w["type"])
         f = next((x for x in rt.fields if x["path"] == path), None) if rt else None
         if not f or f["type"] != "markdown":
             return None
@@ -6243,7 +6244,7 @@ class RecordPages:
         its records; else None."""
         if w["kind"] != "board" or w["source"] != "records":
             return None
-        rt = self.hub.record_type(w["type"])
+        rt = state_keys.viewed(self.hub, w["type"])
         lc = rt.lifecycle if rt else None
         if not lc or w["group_by"] not in (lc["path"], lc.get("field")) or not self._may_write(me, rt.id):
             return None

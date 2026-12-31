@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import expr, field_lines, person_paths, schema, views_rows, views_words, visibility
+from . import expr, field_lines, person_paths, schema, state_keys, views_rows, views_words, visibility
 
 NOT_SHOWN = visibility.NOT_SHOWN  # what stands for a record the viewer can't open
 
@@ -163,7 +163,7 @@ def _loses(asks: _Losing, w: dict, ctx: dict | None) -> bool:
     if is_any(w):   # of who has a record it may read more, and of the types its query names their own fields
         people = [*(p.partition(".")[2] for c in (w.get("where"), *(q["where"] for q in w.get("quick") or [])) for p in _read_by(c)), f"{w.get('sort')}.name"]
         return any(asks.person(p) for p in people) or any(asks.path(asks.kinds(rt.id), rt, name) for rt, name in named(hub, w))
-    rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
     if rt is None:
         return False
     w = views_rows.resolved(hub, w)
@@ -193,7 +193,7 @@ def seen_by(hub, member: dict, w: dict, ctx: dict | None = None) -> Seen:
         if w.get("sort") and asks.person(f"{w['sort']}.name"):
             w = {**w, "sort": None}
         return Seen(note if kinds else "needs access to a type of record", kinds, w)
-    rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
     if rt is None:
         return Seen(None, (), w)
     w = views_rows.resolved(hub, w)
@@ -367,6 +367,6 @@ def pointed_at(rt, row: dict, path: str | None) -> str | None:
 def group_of(hub, member: dict, w: dict, path: str, rows: list[dict], plain):
     """What puts each of ``rows`` in its group by ``path``: ``plain(row)``, or ``NOT_SHOWN`` for one that points at a
     record the viewer can't open."""
-    rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
     shut = closed(hub, member, {pointed_at(rt, r, path) for r in rows})
     return (lambda r: NOT_SHOWN if pointed_at(rt, r, path) in shut else plain(r)) if shut else plain

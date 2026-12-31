@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import difflib
+import functools
 import hashlib
 import logging
 import re
@@ -28,6 +29,7 @@ from . import reach as reachmod
 from . import screen_widgets
 from . import screens as screensmod
 from . import shown as shownmod
+from . import state_keys
 from . import approved, permission_lines, setup_flow, specification_join, specifications
 from . import state_moves, type_changes
 from . import views as viewmod
@@ -2680,7 +2682,7 @@ class CatalogMixin:
             elif w["source"] in ("records", "signatures") and w["type"] and w["type"] not in types:
                 problems.append(f"{where}: there is no record type {w['type']!r}")
             elif w["source"] == "records" and w["type"]:
-                rt = self.record_type(w["type"])
+                rt = state_keys.viewed(self, w["type"]) if not hist else self.record_type(w["type"])
                 if w.get("via") and rt is not None and v.of in types:  # the field that points at the viewed record
                     why = views_query.via_problem(self.record_type, rt, w["via"], v.of)
                     if why:
@@ -2735,7 +2737,7 @@ class CatalogMixin:
                     problems += views_words.problems(rt, w, views_rows.table(self, w), where)
                 if rt and worked:
                     try:
-                        views_query.columns_of(self.record_type, rt, w)
+                        views_query.columns_of(functools.partial(state_keys.viewed, self), rt, w)
                     except ValueError as exc:
                         problems.append(f"{where}: {exc}")
                 edit = self.screen_for(rt, "edit") if rt and w.get("edit") else None

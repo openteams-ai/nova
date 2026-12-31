@@ -55,7 +55,8 @@ own notes):
 - ``where``: a condition over ``record`` (records) or ``row`` (items and runs), and ``today`` (the organization's date:
   ``record.due <= today + 7d``).
 - ``group_by``: board and chart, one column or bar per value; ``lanes`` (board): a row of columns for each value of a
-  field (none last), as written.
+  field (none last), as written. A record's state is ``status``, or ``state``: of a type that lists no states, the
+  states of the workflows its records follow or a space gives it, each workflow's in its own order (``state_keys``).
 - ``sort`` and ``descending`` (table and list): the field the rows are ordered by (else newest first), largest or latest
   first.
 - ``order`` (list and board of records): the order people gave them by dragging (the type's field with ``rank``: true; a
@@ -264,7 +265,7 @@ from . import remarks
 from . import expr
 from . import person_paths
 from . import schema
-from . import state_keys
+from . import specifications, state_keys
 from . import views_access
 from . import views_calendar
 from . import views_query
@@ -766,7 +767,7 @@ def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None)
     that is no state (Collecting items, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
     Accepted, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
     plain = _grouped(hub, member, w, w["group_by"], rows)
-    rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if w.get("source") == "records" and w.get("type") else None
     flows = state_keys.of(hub, member, rt) if rt else None
     if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
         return plain
@@ -1448,7 +1449,7 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False,
                 own[t] = _words_value(hub, member, t, people=people)
             return own[t](row, path)
         return of_kind
-    rt = hub.record_type(rtype) if rtype else None
+    rt = state_keys.viewed(hub, rtype) if rtype else None
     reach = hub.reach(member)
     cells = {c["path"]: c for c in rt.cells()} if rt else {}
     people = people or person_paths.People(hub, member)
@@ -1506,8 +1507,8 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False,
                                                                  if g["path"] == f["path"] + ".*"), None)
         raw = schema.first(row, f["path"])
         if item is not None and isinstance(raw, list):
-            said = [one(item, x) for x in raw]
-            return ", ".join(str(x) for x in views_access.once(said) if x not in (None, "")) or None
+            each = [one(item, x) for x in raw]
+            return ", ".join(str(x) for x in views_access.once(each) if x not in (None, "")) or None
         if f["type"] not in ("reference", "member", "choice") and not f.get("people"):
             return _value(row, f["path"])
         return one(f, _value(row, f["path"]) if f["type"] == "choice" else raw)
@@ -1740,7 +1741,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
         rows = hub.without_patterns(rows)  # what a pattern package holds is its own: not among the records in use
         rows = views_access.open_rows(hub, member, rows, left)
         today = hub.engine.now().date().isoformat()
-        rt = hub.record_type(w["type"])
+        rt = state_keys.viewed(hub, w["type"])
         table = views_rows.table(hub, w) if w["kind"] in views_rows.LISTS else None
         if table:   # a line for each row, so the condition, the order and the number are the lines'
             rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
@@ -1916,7 +1917,7 @@ def choice_rank(hub, rtype: str | None, path: str | None) -> dict | None:
     """The place of each value of a choice field in its own order (the order its field lists them, a lifecycle's states in
     the lifecycle's order), by the field's ``path`` or name; None when the path is no choice of the type. A board's columns,
     a list's sort and a chart's bars follow it, not the alphabet."""
-    rt = hub.record_type(rtype) if rtype and path else None
+    rt = state_keys.viewed(hub, rtype) if rtype and path else None
     f = (rt.field(path) or next((g for g in rt.fields if g["path"] == path), None)) if rt else None
     if f is None or f["type"] != "choice" or f.get("list"):
         return None
@@ -1986,7 +1987,7 @@ def _labelled(hub, w: dict) -> dict:
     """The widget with each column that has no label of its own headed by its field's label (``Item count`` of
     ``item_count`` is the field's "Items found"), not by its path put into words. A path the type has no field for keeps
     the words made of it."""
-    rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if w.get("source") == "records" and w.get("type") else None
     if rt is None or not w.get("columns"):
         return w
     out = []
@@ -2122,12 +2123,14 @@ def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None, stops: dict
     """The states a board's cards can be in or be moved to (``card_states``), when it is of a lifecycle's states; its
     own columns for states none of them can reach are not drawn. A board of the records of the one a view is of, by
     the field that chooses their workflow, has that record's choice too, with no card yet."""
-    rt = hub.record_type(w["type"]) if w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if w.get("type") else None
     if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
         return None
     scope_field = schema.scope_of(rt) if rt.workflow else None
     scope = (ctx or {}).get("of") if scope_field and w.get("via") == scope_field[0] else None
     states = card_states(hub, rt, rows, scope, outcomes=True)
+    if not hub.record_type(rt.id).lifecycle:   # a type that lists no states: those of the workflows its records will follow too
+        states = list(dict.fromkeys([*_spaces_states(hub, member, rt, rows, ctx), *states]))
     placed: dict[str, list[str]] = {}
     for stop in _running_stops(hub, member, rt, rows, stops):  # a stage a card waits at: after the status it is in
         if stop["at"] in states:
@@ -2136,6 +2139,21 @@ def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None, stops: dict
         states.insert(max(near, default=len(states) - 1) + 1, stop["at"])
         placed.setdefault(stop["status"], []).append(stop["at"])
     return states
+
+
+def _spaces_states(hub, member: dict, rt, rows: list, ctx: dict | None) -> list[str]:
+    """The keys of the states of the workflows that records of ``rt`` follow, or a space the member may open gives it, in each
+    workflow's order (``state_keys``). A view of something in one space: that space's, and those its ``rows`` follow."""
+    flows = state_keys.of(hub, member, rt)
+    space = specifications.space_of(hub, (ctx or {}).get("of"))
+    held = {(r.get("meta") or {}).get("workflow") for r in rows}
+    out: list[str] = []
+    for t in hub.family(rt.id):
+        near = specifications.workflow_of(hub, flows.types[t], space) if space and t in flows.types else None
+        for wid, own in sorted(flows.of.get(t, {}).items()):
+            if not space or wid in held or wid == near:
+                out += [f"{wid}/{s}" for s in own.states()]
+    return out
 
 
 def _running_stops(hub, member: dict, rt, rows: list, stops: dict | None = None) -> list[dict]:
@@ -2162,7 +2180,7 @@ def _stage_words(hub, member: dict, w: dict, rows: list, stops: dict | None = No
 def _grouped(hub, member: dict, w: dict, path: str, rows: list):
     """What puts each of ``rows`` in its group by ``path``: its value as written ("none" for none), and those that point at a
     record the member can't open together (``views_access.group_of``)."""
-    rt = hub.record_type(w["type"]) if hub is not None and w.get("source", "records") == "records" and w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if hub is not None and w.get("source", "records") == "records" and w.get("type") else None
     path = person_paths.BY_NAME[path]["path"] if rt and path in person_paths.BY_NAME and person_paths.reaches(rt, path) else path
 
     flows = state_keys.of(hub, member, rt) if rt else None
@@ -2176,7 +2194,7 @@ def _grouped(hub, member: dict, w: dict, path: str, rows: list):
 
 def _field_at(hub, w: dict, path: str) -> dict | None:
     """The field a widget groups its records by, named or by its path; None for none it has."""
-    rt = hub.record_type(w["type"]) if hub is not None and w.get("type") else None
+    rt = state_keys.viewed(hub, w["type"]) if hub is not None and w.get("type") else None
     return (rt.field(path) or next((g for g in rt.fields if g["path"] == path), None) or person_paths.person_field(rt, path)) if rt else None
 
 
@@ -2387,9 +2405,10 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             empty = [r for r in rows if value(r, w["sort"]) in (None, "")]
             order_of = choice_rank(hub, w.get("type"), w["sort"]) if w["source"] == "records" else None
             if order_of:  # a choice sorts in its own order, not by the words
-                at = (hub.record_type(w["type"]).field(w["sort"]) or {"path": w["sort"]})["path"]
-                flows = state_keys.of(hub, member, hub.record_type(w["type"]))
-                raw = (lambda r: flows.key(r, _value(r, at), w["type"])) if at == flows.path(hub.record_type(w["type"])) else (
+                rt = state_keys.viewed(hub, w["type"])
+                at = (rt.field(w["sort"]) or {"path": w["sort"]})["path"]
+                flows = state_keys.of(hub, member, rt)
+                raw = (lambda r: flows.key(r, _value(r, at), w["type"])) if at == flows.path(rt) else (
                     lambda r: _value(r, at))
                 rows = sorted(filled, key=lambda r: order_of.get(str(raw(r)), len(order_of)),
                               reverse=w.get("descending", False))
