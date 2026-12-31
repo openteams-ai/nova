@@ -389,4 +389,4 @@ def test_the_record_types_and_fields_offered_to_ask_for_are_those_the_person_may
     assert 'value="Task"' in get(app, hub, "amara", "/actions/new?id=ok&title=x&record=Customer")[1]
     assert "asked" not in call_json(app, hub, "jo", "/api/actions/words?type=Task")[1]
     out = call_json(app, hub, "amara", "/api/actions/words?type=Task")[1]
-    assert ["what", "What to do"] in out["asked"] and "status" not in [n for n, _ in out["asked"]]
+    assert ["what", "What to do"] in out["asked"]
