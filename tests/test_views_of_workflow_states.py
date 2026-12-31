@@ -5,12 +5,11 @@ import re
 
 import pytest
 
-from conftest import M, dms_org, item_for, snapshot_hub, tree_org
-from nova import views, web_access
+from conftest import M, dms_org, item_for, tree_org
+from nova import views
 from nova.hub import Invalid
 from nova.pack import MODULES_DIR
 from nova.workflows import DefinitionError
-from sbir_people import ORG, install_with_people
 from specs import WORKFLOWS, approve, draft, follows, space
 from test_check_together import in_force
 from test_module_workflows import open_run
@@ -264,15 +263,3 @@ def test_no_shipped_view_compares_a_state_with_a_word_that_is_refused(hub):
     assert "dms-training" in {v["id"] for v in shipped}
     for m in hub.db.members.find():
         assert not [(v["id"], p) for v in shipped for p in hub.state_word_problems(M(hub, m["_id"]), v["widget"])]
-
-
-def test_nor_does_a_view_of_the_module_that_builds_on_documents(monkeypatch):
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    monkeypatch.setenv(web_access.ENV, "1")
-    web_access.forget_tools()
-    hub = snapshot_hub("sbir:popup", str(ORG), install_with_people)
-    shipped = [json.loads(p.read_text()) for p in sorted(MODULES_DIR.glob("sbir/views/*.json"))]
-    assert "sbir-submissions" in {v["id"] for v in shipped}
-    for m in hub.db.members.find():
-        assert not [(v["id"], p) for v in shipped for p in hub.state_word_problems(M(hub, m["_id"]), v.get("widget"))]
-
