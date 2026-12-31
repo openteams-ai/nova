@@ -85,7 +85,11 @@ from . import decimals
 #        was. The chat's ``propose_access`` takes a ``workflow``, not a ``type``.
 # 1.352: ``by_hand`` on the way a state's one task takes, or on a way a run only waits for, offers that move and leaves it the run's; a move by hand asks and requires what its ``field-value`` gates say is filled.
 #        Also: a step inside a state (``within``) may say ``terminal``, where the work ends there.
-CORE_CONTRACT = "1.352"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.353: an action may ask ``nova.comments`` for the comments left in a file it may be given, and ``nova.fields`` says who answers each field (``by``),
+#        from a module's ``FILE_ANSWERS``.
+# 1.353 also: ``through`` on the unread automation (or ``save``) of the way out of an agent's work: an own action that changes nothing works out
+#        what a module's writing action, listed so in ``UNREAD``, puts into drafts (``nova/through.py``).
+CORE_CONTRACT = "1.353"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
