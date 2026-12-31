@@ -24,7 +24,8 @@ def at(place: str) -> dict:
 
 
 def space(hub, name: str, who: str = "una", **says) -> str:
-    return ref(hub.create_record(M(hub, who), "Space", {**hub.space_defaults("Space"), "name": name, **says}))
+    from specs import picking   # (here: ``specs`` imports tests that import this)
+    return ref(hub.create_record(M(hub, who), "Space", {**hub.space_defaults("Space"), "name": name, **picking(hub, says)}))
 
 
 def folder(hub, title: str, place: str, who: str = "una") -> str:

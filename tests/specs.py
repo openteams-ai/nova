@@ -1,4 +1,5 @@
 """Specifications for the tests that need some: equipment loans kept in spaces, lent by hand or by post, each with notes (all invented)."""
+import hashlib
 import json
 import re
 from urllib.parse import urlencode
@@ -43,6 +44,12 @@ def approve(hub, ref: str, who: str = "amara", by: str = "liam") -> str:
     return ref
 
 
+def retire(hub, ref: str, by: str = "liam", who: str = "amara", comment: str = "Not wanted") -> None:
+    """Retired by two people: one asks, a second agrees."""
+    for actor in (by, who):
+        hub.move_record(M(hub, actor), ref, approved.RETIRED, comment=comment)
+
+
 def change(hub, ref: str, by: str = "liam", **says) -> str:
     """A change of one in force, written and not approved."""
     hub.move_record(M(hub, by), ref, approved.DRAFT)
@@ -59,14 +66,46 @@ def follows(**workflows) -> list[dict]:
 
 
 def space(hub, name: str = "Yard", who: str = "rana", **by) -> str:
-    """A space, set up by Nova's standard specifications but for those given (``record_specification="Type/id"``: by a permission
-    specification with Standard's lines that is written for it, where the type of spaces names none, as it does not since #785)."""
-    records = by.get("record_specification")
-    if records and "permission_specification" not in by and hub.record_type("Space").field("record_specification") is None:
-        by["permission_specification"] = written_for(hub, by.pop("record_specification"))
-    given = {k: {"reference": v} if v else v for k, v in by.items()}
+    """A space, set up by Nova's standard specifications but for those given (``record_specification="Type/id"``,
+    ``permission_specification=…``): by the space specification that names them (:func:`space_specification`)."""
+    given = picking(hub, {k: {"reference": v} if v else v for k, v in by.items()})
     says = {**hub.space_defaults("Space", given), **given}
     return f"Space/{hub.create_record(M(hub, who), 'Space', {'name': name, **{k: v for k, v in says.items() if v}})['id']}"
+
+
+def space_specification(hub, **named) -> str:
+    """The space specification in force that names ``named`` (``permission_specification="Type/id"`` and so on, as references or as a record
+    says them); where only a record specification is named, the permission specification written for it (:func:`written_for`), and where
+    none is, the record specification the others are written for. Written the first time it is asked for, as Nova brings one (nothing is
+    signed). Standard, where it names all of that."""
+    names = specifications.NAMES
+    named = {k: v["reference"] if isinstance(v, dict) else v for k, v in named.items() if v}
+    records = named.get(names[RECORDS]) or next(
+        (to for k, v in named.items() if (to := permission_lines.linked(specifications.says(hub, v) or {}))), STD)
+    four = {**named, names[RECORDS]: records}
+    four.setdefault(names[specifications.PERMISSIONS], written_for(hub, records))
+    standard = f"{specifications.SPACE}/standard"
+    said = specifications.says(hub, standard) or {}
+    if set(four) <= set(names.values()) and all((said.get(k) or {}).get("reference") == v for k, v in four.items()):
+        return standard
+    rid = "of-" + hashlib.sha256(json.dumps(four, sort_keys=True).encode()).hexdigest()[:12]
+    if hub.records.read(specifications.SPACE, rid) is None:
+        with hub._definitions_change():
+            approved.put(hub, [(specifications.SPACE, rid, {"name": f"Set-up {rid[3:]}", **{k: {"reference": v} for k, v in four.items()}})])
+        hub._request_forgets()
+    return f"{specifications.SPACE}/{rid}"
+
+
+def picking(hub, says: dict, rtype: str = "Space") -> dict:
+    """``says`` of a new space, with what it names one by one (``…_specification``) named by the one space specification that has it all."""
+    fields = specifications.fields_of(hub.record_type(rtype))
+    old = {k: v for k, v in says.items() if k in specifications.NAMES.values()}
+    if specifications.SPACE not in fields or not old:
+        return says
+    rest = {k: v for k, v in says.items() if k not in old}
+    if not any(old.values()):
+        return rest
+    return {**rest, fields[specifications.SPACE]["name"]: {"reference": space_specification(hub, **old)}}
 
 
 OLD = "record_specification"

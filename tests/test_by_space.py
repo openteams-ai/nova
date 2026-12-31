@@ -35,7 +35,8 @@ def specification(h, name: str, **types) -> str:
 
 def space(h, name: str, by: str) -> str:
     """A space that follows ``by``. Nova makes it: nobody is shown one but Standard yet, so nobody names it."""
-    return ref(h.create_record(NOVA, "Space", {**h.space_defaults("Space"), "name": name, "permission_specification": {"reference": by}}))
+    from specs import picking   # (here: ``specs`` imports tests that import this)
+    return ref(h.create_record(NOVA, "Space", {**h.space_defaults("Space"), **picking(h, {"permission_specification": {"reference": by}}), "name": name}))
 
 
 def all_of(groups: list[str]) -> dict:
