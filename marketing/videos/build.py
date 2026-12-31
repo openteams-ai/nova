@@ -70,12 +70,15 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cards as C  # noqa: E402
+import numpy as np  # noqa: E402
+import soundfile as sf  # noqa: E402
 from playwright.sync_api import Error as PageError  # noqa: E402
 from pipeline import assemble as A  # noqa: E402
 from pipeline import conform as CF  # noqa: E402
@@ -84,6 +87,7 @@ from pipeline import gpu as G  # noqa: E402
 from pipeline import inset as INS  # noqa: E402
 from pipeline import loading as LOAD  # noqa: E402
 from pipeline import narration as N  # noqa: E402
+from pipeline import overlap as OV  # noqa: E402
 from pipeline import pace as P  # noqa: E402
 from pipeline import script as S  # noqa: E402
 from pipeline import seedcache as SEED  # noqa: E402
@@ -728,6 +732,27 @@ def director_notes(s: S.Scene, steps: dict, least: float, f, n_sentences: int, s
     return notes
 
 
+def voice_faults(placed: list, rows: list, film: Path | None) -> list[dict]:
+    """Where the voice and the timeline disagree (pipeline/overlap.py): each piece where it is laid, against the
+    planned sentences; and, when there is a film, its own sound too."""
+    pieces = []
+    for wav, at in placed:
+        if wav:  # a sentence not yet spoken has no sound
+            samples, rate = sf.read(wav, dtype="float32")
+            pieces.append((at, OV.voiced(samples if samples.ndim == 1 else samples.mean(axis=1), rate)))
+    if not pieces:
+        return []
+    mixed = None
+    if film:
+        pcm = subprocess.run([N.ffmpeg(), "-v", "error", "-i", str(film), "-vn", "-ac", "1", "-ar", "48000", "-f",
+                              "f32le", "-"], capture_output=True, check=True).stdout
+        mixed = OV.voiced(np.frombuffer(pcm, np.float32), 48000)
+    said = [(x["at"], x["at"] + x["seconds"]) for r in rows for x in r["sentences"] if x["spoken"]]
+    return [{"what": what, "from": round(a, 2), "to": round(b, 2),
+             "scene": next((r["scene"] for r in reversed(rows) if r["start"] <= a), None)}
+            for what, a, b in OV.faults(pieces, said, mixed)]
+
+
 def timeline_files(sc, a, scenes, shots, fitted, plans, timing, results, cards, out: Path, work: Path, only, hub,
                    voice, pace: float, floors: dict, capture: dict | None = None):
     """The video, or its rehearsal, on its timeline: the picture fitted to the voice (pipeline/conform.py), the
@@ -841,6 +866,11 @@ def timeline_files(sc, a, scenes, shots, fitted, plans, timing, results, cards, 
             info = A.probe(final)
             report.update({"seconds": info["seconds"], "streams": info["streams"]})
             report["files"] = [str(final), str(caps)] + ([str(burned)] if burned else [])
+    heard = Path(report["files"][0]) if pictures and (a.voiced or not a.rehearse) else None  # the film with a voice
+    faults = voice_faults(placed, rows, heard)
+    report["voice_faults"] = faults
+    report["summary"]["voice_faults"] = len(faults)
+    report["summary"]["ok"] = report["summary"]["ok"] and not faults
     if not (a.keep_footage or a.footage):
         shutil.rmtree(work / "frames", ignore_errors=True)
     (out / f"{name}.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
@@ -873,7 +903,9 @@ def timeline_files(sc, a, scenes, shots, fitted, plans, timing, results, cards, 
         + f"; {out / (name + '.json')}" + (f", sheets in {work}" if a.rehearse else ""))
     for d in director:
         log(f"  director, scene {d['scene']}: {d['note']}")
-    if a.rehearse and sm["failed"] and not a.loose:
+    for f in faults:
+        log(f"  VOICE FAULT, scene {f['scene']}: {f['what']} from {f['from']:g}s to {f['to']:g}s")
+    if faults or (a.rehearse and sm["failed"] and not a.loose):
         sys.exit(1)
 
 
