@@ -166,7 +166,8 @@ def test_the_approval_settles_which_space_is_meant_and_says_who_may_see_it(firm)
     own_in_force(h)
     approval = next(e for e in h.db.events.find({"action": "action.approved", "subject": "action:open-month"}))
     assert approval["data"]["limits_from"] == [f"Space/{first['id']}"]
-    assert "the space SBIR (" in approval["signed"]["meaning"] and "only these may see now: " in approval["signed"]["meaning"]
+    meaning = (approval.get("signed") or approval["data"]["signed"])["meaning"]
+    assert "the space SBIR (" in meaning and "only these may see now: " in meaning
     h.update_record(M(h, "priya"), f"Space/{first['id']}", {"name": "SBIR before"})
     source(h)   # another takes the name: the run goes by the one that was approved
     assert open_month(h, "own")["state"] == "failed"

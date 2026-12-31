@@ -13782,8 +13782,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out = []
         for ref in refs:
             rec = self.records.read(*ref.split("/", 1)) or {}
-            see = [kept[limits.SEE] for r in self.db.records.get_many(sorted(limits.holding(self, ref))) if r
-                   and (kept := r.get("limits") or {}).get(limits.SEE)]
+            see = [kept[limitsmod.SEE] for r in self.db.records.get_many(sorted(limitsmod.holding(self, ref))) if r
+                   and (kept := r.get("limits") or {}).get(limitsmod.SEE)]
             who = " and also ".join(", ".join([*(names.get(g, g) for g in x["groups"]), *((self.member(p) or {}).get("name", p) for p in x["people"])])
                                     for x in see)
             out.append(f"the space {rec.get('name', ref)} ({self.key_of(ref) or ref}), which "

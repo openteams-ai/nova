@@ -4694,6 +4694,11 @@ class Engine:
         if self._makes(run, step) and not output.get("reference"):   # (the one of its own records the run is about from now on)
             mine = self.hub.workflow_of(run)[0].record
             output["reference"] = next((r for r in made_refs if self.hub.is_a(r.partition("/")[0], mine)), None)
+        said = output.get("reference")
+        if a.key.startswith(actionsmod.PREFIX) and self._makes(run, step) and said and output.get("made", True) \
+                and (schema.ref_of(said) or str(said)) not in made:
+            raise ValueError("the action answered with a record it did not make, for its run to be about: a run takes up only what the "
+                             "action made, or nothing (made: false)")
         if not run["record"] and output:
             if self._makes(run, step) and output.get("reference") in made_refs:   # what it answers is read by whoever reads that record
                 self._own_writes_kept({**run, "record": output["reference"]}, block, set(), False)
@@ -4707,11 +4712,6 @@ class Engine:
                 output["made"] = made
             if untold:   # how many, and neither who nor why
                 output["summary"] = ". ".join(filter(None, [str(output.get("summary") or "").strip().rstrip("."), actionsays.left_words(untold)]))
-        said = output.get("reference")
-        if a.key.startswith(actionsmod.PREFIX) and self._makes(run, step) and said and output.get("made", True) \
-                and (schema.ref_of(said) or str(said)) not in made:
-            raise ValueError("the action answered with a record it did not make, for its run to be about: a run takes up only what the "
-                             "action made, or nothing (made: false)")
         return output, extra
 
     # ------------------------------------------------------------------ an action that goes on later (``goes_on``)
