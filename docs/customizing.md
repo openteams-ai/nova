@@ -151,6 +151,12 @@ To try it: sign in as a policy owner, open **Workflows**, choose a workflow and 
 work or add a task, and save. Then another policy owner approves it (or the organization's owner, alone, with a reason). Runs that had already started finish on the
 version they started with.
 
+In a workflow's diagram, selecting a state, its work, an automation, a way out, the start or **Workflow settings** opens its
+settings in a popup; **Add a state** opens it for the new one, which is in the diagram only after **Add state**. **Done** applies what
+was changed, as one step for Undo. **Cancel** and Escape leave the definition as it was, and **Bring them back** returns what was left
+out. A state's work and ways out open one level in, with a way back. What is set less often, and what is written as text, is under
+**More**. A definition somebody may not change opens in the same popup, read only.
+
 The editors check a definition as you type and list every problem in words. [Writing workflows](workflows.md) is the
 reference for what a workflow can say.
 

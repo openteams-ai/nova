@@ -316,7 +316,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   colour is for the eye. A workflow in force since before the mark goes on as it was, and its states with no edge
   out count as marked; the next change to it marks them.
 
-  In the workflow editor it is a tick on the state, **The work is finished here**, and the state's box says "finished". A new
+  In the workflow editor it is a switch on the state, **It is finished**, and the state's box says "finished". A new
   state with no way out asks for the tick, or for a way out, before the workflow can be proposed.
 - **Pulling a record back** (core contract 1.183). An edge out of a marked state that holds no work, to a state that is not marked,
   is a *pull back*: `{ "id": "pull-back", "label": "Pull back", "from": "withdrawn", "to": "draft" }`. No run takes it, since the work
@@ -332,7 +332,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
     `"trigger": { "event": "record.transitioned:Task", "when": "event.pulled_back == true" }`, and take the one above up again
     (`record.update` on `{{record.owned_by.reference}}`). What a released package or template holds is locked, so that is taken up first.
 
-  In the workflow editor a ticked state offers **+ Pull back** in place of **+ Way out**. Leave it out where a record must not come back.
+  In the workflow editor a finished state offers **Add a pull back** in place of **Add a way out**. Leave it out where a record must not come back.
 - **Taking a record back.** Whoever sent a record on (did the work, decided, or moved it by hand) may take it back from its page
   (**Take back…**), until somebody else has acted on it: claimed or finished the work there, or changed, signed or moved the record. A
   comment is no act. It goes back to the state it was sent from, with the same work, theirs again, and nobody is asked why. The gates of
@@ -653,7 +653,7 @@ list keeps out stays out.
 - They are not asked when a deleted record is restored, and when a record is converted or an organization upgraded: none of these takes
   a way out.
 
-**In the workflow editor.** Select a way out: its form has "Who may take it, and when". It starts with the groups of the access list
+**In the workflow editor.** Select a way out: its popup has **Only if**. It starts with the groups of the access list
 (the way out's own, or the record type's Move list) and with what the record type itself asks of that move, because all of these have to
 hold together. Under them are the gates, each in words: "Only the assignee", "Only the Director group", "Due is filled in".
 
@@ -677,9 +677,8 @@ field you may not see is only "a field of the record".
 A workflow's page draws its states and edges as a graph, and the graph opens its details (the same graph is drawn under
 each proposed version, so an approver reads what an automation does before signing). Select a stage, a way out (an
 edge's name), an automation box or where a record enters (**Enters**), by a click, a tap, or the keyboard (Tab to it,
-then Enter or Space). Its details open in the page's right-hand column on a wide window and under the graph on a
-narrow one; the graph stays in view with the selection marked. Escape or **Close** puts them away and gives focus back
-to what was selected; selecting the same thing again does too.
+then Enter or Space). Its details open in a popup, which on a narrow window fills the screen; the selection stays marked
+in the graph. Escape or **Close** puts them away and gives focus back to what was selected.
 
 Under **Versions**, each proposed version says **What changes** from the version in force, in the order of the flow:
 stages, work, ways out and automations that are new, changed or removed, and settings such as the title or the deadline.
@@ -2353,11 +2352,12 @@ whoever does it, or cancelled with its run, or the item has moved on to another 
 track as `notice.closed`), and the next tick closes any whose work ended another way. A due time counts from when the
 work opens, in real time.
 
-In the workflow editor a task's or decision's form has these under **When it is due** (`due`, `priority`,
-`escalate_to`) and **Who gets it** (`assign_to`, `default_to`, and a task's `people_role`). "Give it to" lists whoever
-started the run, the member fields of the record and of what the starter gave, and whoever did an earlier piece of work
-(`{{<id>.by}}`); "Due" is typed, with the run's date fields to pick from. A value the form does not list (a member's id, a
-longer placeholder) is shown as written and kept; `reassign_by` is written in the Text tab.
+In the workflow editor a task's or decision's popup has **Who does it** (`assign_to`, `default_to`), **Done within**
+(`due`), **Priority** and **When it is overdue, tell** (`escalate_to`). "Who does it" offers whoever moves the record,
+whoever started the run, the member fields of the record and of what the starter gave, and whoever did an earlier piece of
+work (`{{<id>.by}}`). Under **More** are "Give it to" and "Or offer first" as written, a task's `people_role`, and "Due" as
+text, with the run's date fields to pick from. A value the form does not list (a member's id, a longer placeholder) is
+shown as written and kept; `reassign_by` is written in the Text tab.
 
 ```json
 {

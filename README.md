@@ -502,8 +502,8 @@ type that sets none takes one from its label (Request: `REQ`, Change order: `CO`
 type keeps it: a new label does not change it, no other type may take it, even after the type is retired, and no
 type's key is ever the organization's code.
 
-The diagram editor's step panel sets a wait's condition, duration, moment and timeout; the workflow panel its
-schedule and deadline. The workflow's page says them in words.
+In the diagram editor a wait's popup sets its condition, duration, moment and timeout, the start's popup the schedule
+and the record the start makes, and **Workflow settings** the deadline. The workflow's page says them in words.
 A workflow's page also draws its graph read only, and a click or a key on a state, a way out or where a record
 enters opens what it does in words beside it: who works there (an agent by name, with its model, thinking and risk),
 each automation in order, how an automatic way out is taken. The proposed version under it works the same
