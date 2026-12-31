@@ -246,7 +246,7 @@ _REASON = Need("reason", "text", "why (kept on the track)")
 ENTRIES = (
     # records
     _e("record.create", "Create", "Make a new record.", RECORD,
-       "post_record_create api_create_record post_add_here post_subject post_booking_new", tool("create_{type}"), "create_record"),
+       "post_record_create api_create_record post_add_here post_subject post_booking_new post_specification_copy", tool("create_{type}"), "create_record"),
     _e("record.update", "Edit", "Change a record's fields.", RECORD,
        "api_update_record post_field api_record_title post_record:edit api_live_ops api_live_done", tool("update_{type}"), "update_record"),
     _e("record.move", "Move", "Take a record to another state of its lifecycle.", RECORD, "post_record:move", tool("move_{type}"), "move_record"),

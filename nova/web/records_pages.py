@@ -2877,7 +2877,7 @@ class RecordPages:
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {why}")
         under = q.get("parent", "") or (kept or {}).get("_parent", "")
         picked = q.get("from") == "start" or bool((kept or {}).get("_from"))  # opened from the Create list: it has a way back
-        seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files", "_from", "_in", "_limit")} or None
+        seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files", "_from", "_in", "_limit", "_for_space")} or None
         if rt.parent and under.split("/", 1)[0] in hub.concrete(rt.field(rt.parent)["target"]):
             seed = {"resourceType": rtype, **(seed or {}), **schema.put({}, rt.parent, {"reference": under})}
         for f in rt.fields:  # a link named in the address (New visit, from a client's page): filled in
@@ -2915,11 +2915,15 @@ class RecordPages:
         seed = self._seed_from_links(me, rt, seed, kept)
         seed, like = self._seed_like(me, rt, seed, kept, q)
         seed = self._seed_defaults(me, rt, seed, kept, q)
+        seed = self.draft_seed(me, rt, seed, kept, q)
         seed = self.specification_seed(me, rt, seed, kept, q)
+        seed = self.draft_over(me, rt, seed, q)
         start = f' It starts as <b>{e(schema.mid_sentence(rt.state_label(lc["initial"])))}</b>.' if lc and lc.get("initial") else ""
         start += f" It starts with the specifications of <b>{e(like)}</b>." if like else ""
         place = self._form_place(me, rt, seed, kept)
         own += f'<input type="hidden" name="_in" value="{e(place)}">' if rt.owner else ""
+        own += self.draft_mark(me, rtype, q, kept)
+        own += self.copy_link(me) if rtype == specifications.SPACE else ""
         files = self._new_files_html(rt, me, kept, self._kept_in(rt, place))
         limit = self.limit_at_start(me, rt, (kept or {}).get("_limit"))
         enc = ' enctype="multipart/form-data"' if files else ""
@@ -3272,6 +3276,8 @@ class RecordPages:
         blank = None   # (field name, blob) of a blank file made for the new record: its page opens in the editor
         chosen: dict[str, str] = {}   # what each office field's drop-down said, kept when the form is shown again
         try:
+            if rtype == specifications.SPACE and f.get("_new"):   # **New** beside one of its four: that kind's form
+                raise self._redirect(self.new_part(me, "", f))
             data = self._from_form(rt, f, partial=False, op="create")
             if of and of["path"] not in data and f.get(of["path"]):  # the owner, set before the form (not on its screen)
                 data[of["path"]] = self._coerce(of, f[of["path"]])
@@ -3309,11 +3315,15 @@ class RecordPages:
                 kept["_from"] = "start"
             if isinstance(f.get("_in"), str):
                 kept["_in"] = f["_in"]
+            if f.get("_for_space"):
+                kept["_for_space"] = "1"
             if any(isinstance(v, tuple) and v[2] for v in f.values()):
                 kept["_files"] = True
             kept["_blank"], kept["_limit"] = chosen, self.limit_asked(f)
             raise Rendered(409 if isinstance(exc, Conflict) else 422,
                            self.page_record_new({**req, "query": {}}, rtype, kept=kept, error=exc)) from None
+        if f.get("_for_space") and (back := self.draft_made(me, f"{rtype}/{rec['id']}")):   # made for a space specification: back to it
+            raise self._redirect(back)
         if self._unseen_by_maker(me, f"{rtype}/{rec['id']}"):
             return self._made_unseen(req, rt, rec["id"])
         if blank and self.hub.may(me, "edit", f"{rtype}/{rec['id']}"):  # started from a blank file: open it in the editor
@@ -4670,6 +4680,7 @@ class RecordPages:
             skip = hub.member_fields_kept(me, ref, rt, rec) if someone else (rt.part_of["field"],) if rt.part_of else ()
             if rt.id == specifications.SPACE and (other := req["query"].get("record_specification")) in self._record_choices(me):
                 shown = {**shown, "record_specification": {"reference": other}}   # the form, started over for another
+            shown = self.draft_over(me, rt, shown, req["query"])
             inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=skip), error)
             cancel = self._cancel_to(req, url, kept)
             body = (f'{refused}{self.reached_by_editing(me, rt, ref)}<form method="post" action="{url}/edit" class="card stack editing" id="edit" data-leave-guard>'
@@ -5539,6 +5550,8 @@ class RecordPages:
             base = f.get("_base") or f.get("_version") or None  # the version this form was opened from
             found: dict = {}
             try:
+                if rtype == specifications.SPACE and f.get("_new"):
+                    raise self._redirect(self.new_part(me, rid, f))
                 changes = self._from_form(rt, f, partial=True, before=before, op="edit")
                 changes, found = self._merge_edit(me, ref, f, changes, before, base)
                 if found.get("conflicts"):

@@ -128,7 +128,7 @@ def copy_of(hub, ref: str, records: str | None = None) -> list[dict]:
     """The lines of the specification ``ref`` as it is in force, to begin another with: of what a space holds, and no more. ``records``: the
     record specification the other is written for, whose types alone are taken, with what comes along with them (:func:`unlisted`)."""
     from . import specifications
-    said = specifications.says(hub, records) if records else None
+    said = written_for.said(hub, records)
     left = unlisted(hub, said) if said else lambda t: False
     may = {t for t in nameable(hub) if not left(t)}
     out = []

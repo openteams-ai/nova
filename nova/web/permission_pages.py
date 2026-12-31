@@ -589,13 +589,16 @@ class PermissionPages:
         which = picker("like", [Choice(r, str(x.get("name")), str(x.get("about") or "")) for r, x in said.items()], like, blank=None)
         records = ""
         if permission_lines.linkable(hub):
-            choices = [Choice(r, str(specifications.says(hub, r).get("name")), str(specifications.says(hub, r).get("about") or ""))
-                       for r in self._record_choices(req["me"])]
+            asked = kept.get(permission_lines.LINK) or req["query"].get(permission_lines.LINK)
+            choices = [Choice(r, str(written_for.said(hub, r).get("name")), str(written_for.said(hub, r).get("about") or ""))
+                       for r in self._record_choices(req["me"], also=asked)]
             chosen = kept.get(permission_lines.LINK) or req["query"].get(permission_lines.LINK) or permission_lines.STANDARD_RECORDS
             records = (f'<label>Record specification{picker(permission_lines.LINK, choices, chosen, blank=None)}</label>'
                        '<p class="muted">The types it has a line for.</p>')
-        body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}" class="card stack" id="new">'
-                f'<label>Name<input name="name" required maxlength="100" value="{e(str(kept.get("name", "")))}"></label>'
+        mark_ = self.draft_mark(req["me"], permission_lines.TYPE, req["query"], kept)
+        name = kept.get("name", "") or (self.draft_name(req["me"], permission_lines.TYPE) if mark_ else "")
+        body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}" class="card stack" id="new">{mark_}'
+                f'<label>Name<input name="name" required maxlength="100" value="{e(str(name))}"></label>'
                 f'<label>What it is for<textarea name="about" maxlength="1000" rows="3">{e(str(kept.get("about", "")))}</textarea></label>'
                 f'{records}<label>Copy the lines of{which}</label><p class="muted">For the types both have.</p>'
                 f'<p class="muted">It is a draft. It counts once {another(self.hub.ask_rule(RULES)[0])} has approved it'
@@ -605,9 +608,13 @@ class PermissionPages:
         rt = hub.record_type(permission_lines.TYPE)
         return self.layout(req, f"New {self._lower(rt.label)}", body, crumbs=[("/settings", "Settings"), (f"/records/{rt.id}", rt.plural), (None, "New")])
 
-    def _record_choices(self, me: dict) -> list[str]:
-        """The record specifications in force that this person may name: those they may open."""
-        return [r for r in specifications.in_force_of(self.hub, specifications.RECORDS) if not self._record_closed(me, r)]
+    def _record_choices(self, me: dict, also: str | None = None) -> list[str]:
+        """The record specifications in force that this person may name: those they may open. ``also``: one that was never in force, which a
+        draft may name, to be approved with it."""
+        refs = specifications.in_force_of(self.hub, specifications.RECORDS)
+        if also and also.partition("/")[0] == specifications.RECORDS and also not in refs and written_for.unborn(self.hub, also):
+            refs.append(also)
+        return [r for r in refs if not self._record_closed(me, r)]
 
     def post_permissions_new(self, req):
         f, hub = self.form(req), self.hub
@@ -619,15 +626,18 @@ class PermissionPages:
             if kept["like"] not in self._copy_choices(req["me"]):
                 raise Invalid("choose one that is in force to start with")
             records = kept[permission_lines.LINK] if permission_lines.linkable(hub) else ""
-            if records and records not in self._record_choices(req["me"]):
+            if records and records not in self._record_choices(req["me"], also=records):
                 raise Invalid("choose a record specification that is in force")
             made = hub.create_record(req["me"], permission_lines.TYPE, {
                 "name": kept["name"], **({"about": kept["about"]} if kept["about"] else {}),
                 **({permission_lines.LINK: {"reference": records}} if records else {}),
                 "lines": permission_lines.copy_of(hub, kept["like"], records or None)})
         except Invalid as exc:
+            kept["_for_space"] = str(f.get("_for_space") or "")
             self._render(req, self.page_permissions_new, error=self._why(exc), kept=kept)
         from .server import Redirect
+        if f.get("_for_space"):
+            self.draft_made(req["me"], f"{permission_lines.TYPE}/{made['id']}")
         raise Redirect(f"/records/{permission_lines.TYPE}/{made['id']}")
 
     @staticmethod

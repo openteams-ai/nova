@@ -269,6 +269,20 @@ or loads an export of one, it writes what they said into workflow and screen spe
 specification, approved as they stand. Every space then answers as it did, with no approval, since nothing that holds changes; if one answer
 would differ, nothing is changed, the policy owners are told, and it is tried again at the next start.
 
+### A space specification and its four in one go
+
+A policy owner can write a space specification and what it names from one form.
+
+- **New**, beside each of the four, opens that kind's own form, written for the record specification chosen or just made there, and
+  comes back with it filled in. What was typed is kept as the writer's own draft.
+- **Start from a copy of…** takes a space specification in force that the writer may open, and copies those of its four they tick; the
+  others stay shared. A copy of the record specification needs a copy of the others, which are written for it. A copy is a draft, and
+  nothing follows it before it is approved.
+- A draft may name a specification that was never in force. **Approve all together**, on the space specification's page, sends every
+  such part and then approves them in one step, or none. Each is signed as on its own. Who wrote or sent any part approves none of it
+  where a second person is asked; the organization's owner alone may, with a reason. A part that changed since it was sent stops the
+  whole.
+
 ### What the left panel lists inside a space
 
 The left panel has **Your work** at the top, then the spaces: Setup and the others by name (the first 25, and the way to all of them).

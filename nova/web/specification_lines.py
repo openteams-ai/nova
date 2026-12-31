@@ -16,7 +16,7 @@ import html
 import re
 import urllib.parse
 
-from .. import approved, schema, space_panel, specifications, written_for
+from .. import approved, permission_lines, schema, space_panel, specifications, written_for
 from .. import specification_effects as effects
 from ..hub import Invalid
 from .assets import ICONS
@@ -81,7 +81,7 @@ class SpecificationLines:
     def _written_for(self, me: dict, rec: dict) -> dict | None:
         """What the record specification that ``rec`` names says, for a reader who may open it."""
         records = written_for.linked(rec)
-        return None if not records or self._record_closed(me, records) else specifications.says(self.hub, records)
+        return None if not records or self._record_closed(me, records) else written_for.said(self.hub, records)
 
     def _shown_types(self, me: dict, rec: dict, with_lines) -> tuple[list[str], set[str]] | None:
         """The types a workflow or screen specification shows: those of its record specification, in its order, then any other with a line
@@ -131,11 +131,11 @@ class SpecificationLines:
         label = f"<b>{e(f['label'])}:</b>"
         if rec.get("id"):
             return f'<div class="spec-link" data-wide><p>{label} {self.record_link(ref)}</p></div>' if ref else ""
-        choices = self._record_choices(me)
+        choices = self._record_choices(me, also=ref)
         if ref not in choices:
             return ""   # (the form every record has: nothing to choose among that the reader may open)
         base = f"/records/{rt.id}/new"
-        name = lambda r: e(str(specifications.says(self.hub, r).get("name")))   # noqa: E731
+        name = lambda r: e(self._spec_name(r))   # noqa: E731
         link = lambda query, text: f'<li><a href="{base}?{e(urllib.parse.urlencode(query))}" data-modal>{text}</a></li>'   # noqa: E731
         others = "".join(link({written_for.LINK: r}, name(r)) for r in choices if r != ref)
         others = f'<details><summary>Written for another</summary><ul class="plain">{others}</ul></details>' if others else ""
@@ -152,8 +152,11 @@ class SpecificationLines:
         hub = self.hub
         kind = next(k for k, name in specifications.NAMES.items() if name == f["name"])
         records = written_for.linked(rec)
-        choices = self._record_choices(me)
-        name = lambda r: str(specifications.says(hub, r).get("name")) if specifications.says(hub, r) else r   # noqa: E731
+        choices = self._record_choices(me, also=records)
+        name = lambda r: self._spec_name(r)   # noqa: E731
+        new = (f'<button class="btn subtle" name="_new" value="{e(kind)}" formnovalidate '
+               f'aria-label="New {e(schema.mid_sentence(specifications.KINDS[kind].label))}">New</button>'
+               if permission_lines.holds(hub, me, "editor") else "")
         if kind == specifications.RECORDS:
             if records not in choices:
                 return ""   # (the form every record has)
@@ -161,12 +164,16 @@ class SpecificationLines:
             others = "".join(f'<li><a href="{e(base)}?{e(urllib.parse.urlencode({written_for.LINK: r}))}" data-modal>{e(name(r))}</a></li>'
                              for r in choices if r != records)
             others = f'<details><summary>For another</summary><ul class="plain">{others}</ul></details>' if others else ""
-            return (f'<div class="spec-link" data-wide><p><b>{e(f["label"])}:</b> {e(name(records))}</p>'
+            # (a button that Enter in the form presses, in front of each **New**: Enter saves)
+            first = '<button class="visually-hidden" tabindex="-1" aria-hidden="true">Save</button>' if new else ""
+            return (f'<div class="spec-link" data-wide>{first}<p><b>{e(f["label"])}:</b> {e(name(records))} {new}</p>'
                     f'<input type="hidden" name="{e(f["path"])}" value="{e(records)}">'
                     f'<p class="muted">The types a space holds. The three below are those written for it.</p>{others}</div>')
         if not records:
             return ""
-        offered = [r for r in written_for.written_against(hub, kind, records) if not hub.kept_from(me, r)]
+        waiting = [f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True) if written_for.linked(r) == records]
+        offered = [r for r in dict.fromkeys([*written_for.written_against(hub, kind, records), *waiting])
+                   if not hub.kept_from(me, r) and (specifications.says(hub, r) or written_for.unborn(hub, r) and not self._record_closed(me, r))]
         picked = schema.ref_of(rec.get(f["name"]))
         if picked not in offered:
             picked = offered[0] if len(offered) == 1 else ""
@@ -175,7 +182,14 @@ class SpecificationLines:
             f'<option value="{e(r)}"{" selected" if r == picked else ""}>{e(name(r))}</option>' for r in offered)
         required = " required" if kind in specifications.NEEDED else ""
         none = "" if offered else '<small class="muted">None in force is written for it.</small>'
-        return f'<label><span>{e(f["label"])}</span><select name="{e(f["path"])}"{required}>{options}</select>{none}</label>'
+        return f'<div class="spec-new"><label><span>{e(f["label"])}</span><select name="{e(f["path"])}"{required}>{options}</select>{none}</label>{new}</div>'
+
+    def _spec_name(self, ref: str) -> str:
+        """A specification by name, in a form: one that was never in force says so."""
+        said = written_for.said(self.hub, ref)
+        if said is None:
+            return ref
+        return str(said.get("name")) + (" (draft)" if written_for.unborn(self.hub, ref) else "")
 
     def specification_seed(self, me: dict, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
         """What a new workflow or screen specification's form starts with: the record specification named in the address, else Standard, else
@@ -184,7 +198,7 @@ class SpecificationLines:
             return seed
         seed = dict(seed or {})
         if not written_for.linked(seed):
-            choices = self._record_choices(me)
+            choices = self._record_choices(me, also=q.get(written_for.LINK))
             ref = next((r for r in (q.get(written_for.LINK), written_for.STANDARD_RECORDS, *choices) if r in choices), None)
             if ref:
                 seed[written_for.LINK] = {"reference": ref}
