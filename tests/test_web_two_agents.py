@@ -115,7 +115,7 @@ def test_a_declared_group_counts_for_that_sentence_alone_and_the_answer_kept_fol
     assert web_access.checked(h, wf) == []
     plain = {"id": PLAIN, "kind": "agent", "roles": ["scribe"]}
     assert "only one with internet access" in web_access.plain_barred(h, plain, wf.step("write"))
-    text = SimpleNamespace(kind="task", internet=[], takers=["scribe"], agents_may=True, skill="find", block=None, context=[])
+    text = SimpleNamespace(kind="task", internet=[], takers=["scribe"], agents_may=True, skill="find", block=None, context=[], reads_fetched=False)
     assert web_access.outside_kind(text, h.web_roles(), {}) is None     # the declared group makes nothing else outside work
     for part in h.pack.all_parts():
         monkeypatch.setattr(part, "members", [m for m in part.members if m["id"] != SCRIBE])

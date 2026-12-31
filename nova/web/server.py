@@ -4307,7 +4307,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     FEED_WORDS = {   # what somebody did, after their name in an activity feed
         "run.started": "started this work", "run.completed": "finished this work", "run.cancelled": "cancelled this work",
         "run.deadline_missed": "noted that this work missed its deadline",
-        "run.moved_version": "moved this work to the version of its workflow in force", "action.ran": "did an automatic step",
+        "run.moved_version": "moved this work to the version of its workflow in force", "action.ran": "did an automatic step", "action.fetched": "read something from the web",
         "step.activated": "started a step", "step.done": "finished a step", "step.skipped": "found a step not needed",
         "step.waiting": "is waiting", "step.failed": "could not do a step", "step.retried": "tried a step again",
         "step.queued": "put an automatic step in the queue", "step.started": "began an automatic step",

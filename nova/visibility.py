@@ -994,7 +994,7 @@ def input_classes(hub, wf: Workflow) -> dict[str, set[str]]:
     reads the field, a change of the record fills it from the field (``Engine.on_record``), or ``new_record`` or a step writes
     it there. Read from the workflow as written, so it holds for runs already stored; what someone types into any other input
     can't be told apart. A name the record type no longer has counts as every scheme of the type."""
-    out: dict[str, set[str]] = step_given(hub, wf)
+    out: dict[str, set[str]] = {k: set(v) for k, v in step_given(hub, wf).items()}   # its own: what was worked out is kept for the next
     if not wf.inputs:
         return out
 
@@ -1240,7 +1240,8 @@ def may_see_item(hub, me: dict, item: dict, run: dict, reach=None) -> bool:
         viewer = Viewer(hub, me)
         wf = viewer.workflow_of_run(run["id"])
         ok = item.get("assignee") == me.get("id") or (bool(wf) and (
-            viewer.step_visible(wf, item["step_id"])[0] if item.get("step_id") else True))  # between steps: the run
+            viewer.step_visible(wf, item["step_id"], unanswered=item.get("status") in ("open", "claimed"))[0]   # (as the lists that offer it ask)
+            if item.get("step_id") else True))  # between steps: the run
     if item["kind"] == "notice" and item.get("assignee") == me.get("id"):
         return True  # told by name (a break-glass review goes to whom it is for)
     if item.get("assignee") == me.get("id") or (ok and item.get("role") and item["role"] in (me.get("roles") or [])):
