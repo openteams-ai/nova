@@ -89,7 +89,14 @@ from . import decimals
 #        from a module's ``FILE_ANSWERS``.
 # 1.353 also: ``through`` on the unread automation (or ``save``) of the way out of an agent's work: an own action that changes nothing works out
 #        what a module's writing action, listed so in ``UNREAD``, puts into drafts (``nova/through.py``).
-CORE_CONTRACT = "1.353"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.354: a field kept in an access list of its own is read by the permission specifications (#782, ``nova/field_schemes.py``). When Nova
+#        opens, each specification with a line for its type says of the field what the list said, where nobody may then see or change
+#        more or less, the list holds no records of a type and names groups only; the fields of one list move together. Each keeps the
+#        list's name as its class, which restrictions, steps and messages go by. Other fields are read as before, and Standard's page
+#        says which and why. A specification that was never in force says it too. Where one says nothing, or otherwise, of a field that
+#        Standard or its version in force limits, its page, its approval and its words say so. No page or chat tool offers a list for a
+#        field; a text that names one is read.
+CORE_CONTRACT = "1.354"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
