@@ -163,7 +163,7 @@ class ScreenKind(CanvasKind):
         self.app, self.hub, self.me, self.rt, self.sid, self.base = app, app.hub, me, rt, sid, base
         self.used, self.intended = tuple(used), intended   # the names the type has it under now; the one it is made for
         self.uses = tuple(dict.fromkeys([*used, *([intended] if intended else ())]))
-        gone = {f["name"] for f in (*visibility.hidden_fields(app.hub, me, rt), *visibility.from_files(app.hub, me, rt))}
+        gone = {f["name"] for f in (*app.hub.fields_not_named(me, rt), *visibility.from_files(app.hub, me, rt))}
         self.unseen = {n: f"~{i}" for i, n in enumerate(sorted(gone))}
         self.seen_as = {v: k for k, v in self.unseen.items()}
         # a condition reads a field where it is kept, which may be another word than its name
