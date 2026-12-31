@@ -118,7 +118,7 @@ def whole(h, spaces: list[str]) -> dict:
             out[ref, t] = h.lists_for(t, {"resourceType": t, "owned_by": {"reference": ref}})
             out.update({(ref, m["id"], t): bool(h.may(m, "create", t, at={"resourceType": t, "owned_by": {"reference": ref}})) for m in h.members()
                         if h.record_type(t).owner})
-        out[ref] = at.get("permission_specification")
+        out[ref] = at.get("space_specification"), specifications.followed(h, lines.TYPE, at)
     return out
 
 
@@ -140,7 +140,10 @@ def test_nobody_does_more_or_less_when_the_link_is_set_changed_or_cleared(yard):
     name_records(yard, lines.STANDARD, STANDARD_RECORDS)
     assert whole(yard, [shed, home]) == was
     yard.move_record(M(yard, "rana"), spec, approved.DRAFT)   # and by an approval, as anybody changes it
-    yard.update_record(M(yard, "rana"), spec, {LINK: {"reference": loans}})
+    # its space specification names Standard's record specification beside it, so it cannot be linked to another one (#791)
+    assert "names it beside another one" in refused(lambda: yard.update_record(M(yard, "rana"), spec, {LINK: {"reference": loans}}))
+    assert whole(yard, [shed, home]) == was
+    yard.update_record(M(yard, "rana"), spec, {LINK: {"reference": STANDARD_RECORDS}})   # linked to the one named beside it
     assert whole(yard, [shed, home]) == was
     approve(yard, spec, by="rana")
     assert whole(yard, [shed, home]) == was

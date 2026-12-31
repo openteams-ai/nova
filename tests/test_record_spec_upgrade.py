@@ -7,7 +7,7 @@ from conftest import M
 from nova import approved, remarks, schema, space_panel, specification_join, specifications
 from nova.hub import Denied, Invalid
 from nova.web.server import App
-from specs import POSTED, RECORDS, approve, draft, follows, offers, space
+from specs import POSTED, RECORDS, approve, as_then, draft, follows, offers, space
 from test_check_together import in_force
 from test_screens import put
 from test_seed_export import cookie, exported, restore, target  # noqa: F401 (a fixture)
@@ -23,6 +23,7 @@ PANEL = [{"shows": "views"}, {"shows": "kinds"}]
 def add_the_fields(hub):
     """The type of spaces as it was before the record specification said workflows and screens: it names one of each."""
     doc = remarks.raw(hub._active_row("type", "Space")["source"])
+    as_then(doc)
     doc["field"] += [{"name": name, "label": label, "type": "reference", "target": [kind], "required": True}
                      for name, label, kind in (("record_specification", "Record specification", RECORDS),
                                                ("workflow_specification", "Workflow specification", WORKFLOWS),

@@ -111,9 +111,18 @@ def picking(hub, says: dict, rtype: str = "Space") -> dict:
 OLD = "record_specification"
 
 
+def as_then(doc: dict) -> None:
+    """The type of spaces with a permission specification of its own, as before a space named a space specification (#791)."""
+    doc["field"] = [f for f in doc["field"] if f["name"] != "space_specification"]
+    if not any(f["name"] == "permission_specification" for f in doc["field"]):
+        doc["field"].append({"name": "permission_specification", "label": "Permission specification", "type": "reference",
+                             "target": [permission_lines.TYPE], "required": True})
+
+
 def add_the_field(hub):
-    """The type of spaces as it was when a space named a record specification beside its permission specification."""
+    """The type of spaces as it was when a space named a record specification beside its permission specification, and no space specification."""
     doc = remarks.raw(hub._active_row("type", "Space")["source"])
+    as_then(doc)
     doc["field"] += [{"name": OLD, "label": "Record specification", "type": "reference", "target": [RECORDS], "required": True}]
     in_force(hub, ("type", doc))
 

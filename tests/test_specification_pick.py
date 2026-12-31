@@ -71,7 +71,7 @@ def held(hub, ref: str) -> dict:
 
 
 def by(hub, ref: str) -> str:
-    return schema.ref_of(held(hub, ref)["permission_specification"])
+    return specifications.followed(hub, lines.TYPE, held(hub, ref))
 
 
 def answers(hub) -> tuple:
@@ -216,7 +216,8 @@ def test_a_move_between_spaces_that_shared_one_asks_no_more_than_before_while_th
         """An own action at work on the loan here, making a note on the one there."""
         old._request_forgets()
         block = SimpleNamespace(asks=None, follows=old.reach(None).follows(loan), limits=set(), given=[], given_limits=set(), beyond=False,
-                                action=SimpleNamespace(reads=["item"]), when_read=lambda own: {})
+                                action=SimpleNamespace(reads=["item"]), when_read=lambda own: {},
+                                quoted={})
         old.engine._own_scope_kept({"record": loan}, block, {"type": "LoanNote", "data": {"owned_by": {"reference": far}}}, note_there)
     automation_writes_a_note_there()
     noor = M(old, "noor")   # on the Create list for loans and not for what the loan holds
