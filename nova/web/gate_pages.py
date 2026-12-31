@@ -340,7 +340,7 @@ class GatePages:
         except NotFound:
             edges = []
         own = {e["id"]: hub.group_words(groups) for e in edges if (groups := hub.exit_groups(wid, e["id"]))}
-        roles = [r["id"] for p in (hub.pack.all_parts() if hub.pack else []) for r in p.roles]
+        roles = [r["id"] for r in hub.roles()]
         only = _Names(self, {})
         return {"list": listed, "groups": {r: self.gate_said({"gate": "in-group", "groups": [r]}, only) for r in roles}, "fields": fields,
                 "above": above, "goes": {k: list(v) for k, v in gates.KINDS_FOR.items()}, "compared": list(gates.COMPARED), "later": list(gates.NOT_AT_START), "own": own,

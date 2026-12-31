@@ -4945,8 +4945,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             "words": {"contents_go_on": said.CONTENTS_GO_ON_SAID, "signatures": said.SIGNATURES_SAID, "out_of_use": said.OUT_OF_USE_SAID,
                       "escalation": said.ESCALATION_SAID, "writes": said.WRITES_SAID, "drop_revision": said.DROPS_SAID},
             "types": self._workflow_types(me), "said": self._family_about(me, wid),
-            "roles": [{"id": r["id"], "name": r.get("name", r["id"]), "from": self.hub.origin("group", r["id"])}
-                      for p in (pack.all_parts() if pack else []) for r in p.roles],
+            "roles": [{"id": r["id"], "name": r.get("name", r["id"]), "from": self.hub.origin("group", r["id"])} for r in self.hub.roles()],
             "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output], "from": self.hub.origin("skill", s.id)}
                        for s in self.hub.skills_now().values()},
             "actions": self._action_catalog(),

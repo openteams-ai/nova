@@ -365,6 +365,17 @@ def test_a_field_in_a_scheme_a_person_may_not_read_is_not_offered_to_them(hub):
     assert all(not paths & set(names) and names for names in hidden.values()), hidden
 
 
+def test_the_editors_group_list_offers_every_group_in_force_the_organizations_own_among_them(hub, server):  # noqa: F811
+    assert "night-shift" not in [r["id"] for r in _boot(hub, server)["catalog"]["roles"]]
+    one, other = [m for m in hub.members() if hub.is_policy_owner(m) and m["kind"] == "person" and m["status"] == "active"][:2]
+    row = hub.propose_group(one, "Night shift")
+    assert "night-shift" not in [r["id"] for r in _boot(hub, server)["catalog"]["roles"]]   # (not yet approved)
+    hub.approve_policy(other, "group", row["key"], row["version"])
+    cat = _boot(hub, server)["catalog"]
+    assert {r["id"] for r in cat["roles"]} == {r["id"] for r in hub.roles()} and "night-shift" in [r["id"] for r in cat["roles"]]
+    assert "night-shift" in cat["gates"]["groups"]
+
+
 def test_a_key_whose_blank_says_something_is_written_as_it_is():
     model = {"id": "held", "title": "Held", "state": [{"id": "here", "label": "Here", "signatures": [], "work": []}],
              "edge": [{"id": "go", "from": "here", "to": "here", "out_of_use": {}, "drop_revision": {"clear": []}}]}
