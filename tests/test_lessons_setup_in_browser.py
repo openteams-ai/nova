@@ -87,3 +87,11 @@ def test_the_part_is_the_same_where_motion_is_turned_down(hub, few, path):
         assert run("matchMedia('(prefers-reduced-motion:reduce)').matches")
         assert run(STEPS) == as_it_was
         assert run("document.getAnimations().length") == 0
+
+
+@pytest.mark.parametrize("window", [PHONE, WIDE])
+def test_each_heading_of_the_picture_stands_over_its_own_steps(hub, few, window):
+    with opened(hub, "/learn/setup", window) as (_, _, run):
+        top = "((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))"
+        set_up, runs, spaces, execution = (run(f"{top}({x!r})") for x in (".flow-set", ".flow-runs", "#setup-spaces", "#setup-execution"))
+        assert set_up < runs < execution if window == PHONE else set_up == runs < spaces == execution

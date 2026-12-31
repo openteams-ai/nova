@@ -91,12 +91,13 @@ class LearnPages:
         part = learn.PARTS["setup"]
         those = learn.of_part(learn.lessons(self.hub), "setup")
         over, *steps = part.steps
+        runs = {"execution": '<p class="flow-over flow-runs">It runs</p>'}   # (before its first step, where they stand one under another)
         columns = "".join(
-            f'<section class="flow-col" id="setup-{step.id}" aria-labelledby="setup-{step.id}-h"><h2 class="flow-head" id="setup-{step.id}-h">'
+            f'{runs.get(step.id, "")}<section class="flow-col" id="setup-{step.id}" aria-labelledby="setup-{step.id}-h"><h2 class="flow-head" id="setup-{step.id}-h">'
             f'{e(step.name)}</h2><p>{e(step.say)}</p>{_PICTURE[step.id]}{_in_step(those, step, done)}</section>' for step in steps)
         body = ('<p>An example: somebody reports that something is broken at a community centre, a caretaker repairs it, and the '
                 f'coordinator looks at it.</p>{_in_step(those, over, done)}<div class="flow"><div class="flow-grid">'
-                f'<p class="flow-over flow-set">You set it up</p><p class="flow-over flow-runs">It runs</p>{columns}</div></div>')
+                f'<p class="flow-over flow-set">You set it up</p>{columns}</div></div>')
         return self.layout(req, "How Nova fits together", body, crumbs=[("/learn", "Learn Nova")], wide=True)
 
     def lesson_offer(self, me: dict) -> str:
