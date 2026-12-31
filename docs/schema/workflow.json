@@ -262,6 +262,9 @@
             "type": "boolean"
           },
           "tone": {},
+          "uncounted": {
+            "type": "boolean"
+          },
           "work": {
             "type": "array",
             "items": {

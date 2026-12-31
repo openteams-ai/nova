@@ -689,6 +689,8 @@ class RecordType:
     #   run finishes on the version it started on (``Hub.type_for``)
     as_named: RecordType | None = field(default=None, repr=False, compare=False)  # for the type as a record that carries another
     #   workflow has it (``Hub.type_for``): the type itself, with the workflow it names
+    lent: "RecordType | None" = None  # the type as written, which names no states, where ``lifecycle`` is the one an earlier
+    # version of it said, for a workflow written beside that one (``CatalogMixin._as_before``)
     states_by: str | None = None  # the workflow whose states it has, all and only, in place of its own (``catalog.takes_states``);
     #   then nothing it says of a state is in it, and ``written`` is the type as it was before
     written: RecordType | None = field(default=None, repr=False, compare=False)

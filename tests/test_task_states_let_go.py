@@ -1,0 +1,172 @@
+"""The task's record type lists no state: the workflow a task follows says them all, and the moves made by hand (#768). An organization
+from before has the same states, the same ways on for the same people, and reads no more. In the neutral boatyard (``tasks_yard``)."""
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from conftest import M, set_access, snapshot_hub
+from gates_yard import as_written, write
+from nova import state_moves
+from nova import pack as packmod
+from nova import restrictions, specifications, store
+from nova.workflows import DefinitionError
+from states_let_go import refused, stored_states, table
+from tasks_yard import EVERY, go, reviewed, space, task
+from test_core_is_neutral import NEUTRAL
+from test_module_added_pages import _get
+
+BEFORE = Path(__file__).parent / "data" / "tasks_before"
+NOW = packmod.MODULES_DIR / "tasks"
+STATES = ("to-do", "in-progress", "in-review", "done", "wont-do")
+PEOPLE = ("bo", "mel", "una", "finn", "yard-agent")
+
+
+def module_files(to: Path, source: Path) -> None:
+    for f in source.rglob("*.json"):
+        shutil.copy(f, to / f.relative_to(source))
+
+
+def the_yard(tmp_path, monkeypatch, *, old: bool):
+    """The yard with the module as it was before the type let go of its states, or as it is now."""
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")   # (this copy is the one installed, not the shipped one)
+    path = tmp_path / "yard"
+    shutil.copytree(NEUTRAL, path)
+    shutil.rmtree(path / "views")
+    doc = json.loads((path / "pack.json").read_text())
+    doc.pop("portal")
+    doc["requires"] = ["tasks"]
+    doc["access"]["schemes"].update(spaces=dict(EVERY), tasks=dict(EVERY))
+    write(path / "pack.json", doc)
+    shutil.copytree(NOW, tmp_path / "modules" / "tasks", ignore=shutil.ignore_patterns("__pycache__"))
+    if old:
+        module_files(tmp_path / "modules" / "tasks", BEFORE)
+    hub = snapshot_hub(as_written(f"tasks-let-go-{old}", tmp_path), str(path), lambda h: h.install(str(path)) and None)
+    assert hub.module_version("tasks") == ("9" if old else "11")
+    assert bool(hub.record_type("Task").states_by) != old   # (old: the type says its states itself)
+    return hub
+
+
+def upgrade(hub, tmp_path) -> None:
+    module_files(tmp_path / "modules" / "tasks", NOW)
+    hub.approve_module_code(M(hub, "una"), "tasks")
+    hub.upgrade_module(M(hub, "finn"), "tasks")
+
+
+def in_each_state(hub, where, approve: bool) -> list:
+    """A task of the space in each state its workflow takes a task to."""
+    out = [task(hub, where, "Waiting")]
+    going = task(hub, where, "Going")
+    go(hub, "bo", going, "begin")
+    dropped = task(hub, where, "Dropped")
+    go(hub, "bo", dropped, "drop")
+    done = task(hub, where, "Done")
+    if approve:
+        looked = task(hub, where, "Looked at")
+        go(hub, "bo", looked, "begin", "send")
+        go(hub, "bo", done, "begin", "send")
+        go(hub, "mel", done, "approve")
+        out.append(looked)
+    else:
+        go(hub, "bo", done, "begin", "finish")
+    return [*out, going, dropped, done]
+
+
+def own_workflow(hub, wid: str, **says) -> None:
+    """A workflow of the yard's own about tasks, written as one was before: the type said the moves by hand."""
+    doc = {**json.loads((BEFORE / "workflows" / "tasks-simple.json").read_text()), "id": wid, **says}
+    version = hub.propose_workflow(M(hub, "finn"), json.dumps(doc))["version"]
+    row = hub.db.workflow_versions.get(f"{doc['id']}@{version}")
+    if row and row["status"] == "proposed" and state_moves.of_version(hub, doc["id"], hub.workflow_of(row)[0]):
+        state_moves.say_for_version(hub, M(hub, "finn"), doc["id"], version, False, {})
+    hub.approve_workflow(M(hub, "una"), doc["id"], version)
+
+
+def moves(hub, refs) -> dict:
+    return {(ref, who): refused(hub, who, ref, STATES) for ref in refs for who in PEOPLE}
+
+
+@pytest.mark.parametrize("kept", [False, True], ids=["as-shipped", "with-workflows-of-its-own"])
+def test_an_organization_from_before_has_the_same_states_and_the_same_ways_for_the_same_people(tmp_path, monkeypatch, kept):
+    hub = the_yard(tmp_path, monkeypatch, old=True)
+    if kept:   # one of Nova's that the yard changed and keeps, and one it wrote
+        own_workflow(hub, "tasks-simple", title="A yard job")
+        own_workflow(hub, "yard-errand", title="Another yard job")
+        set_access(hub, "yard-errand", start=["everyone"], exits={"drop": ["everyone"]}, by="finn", approved_by="una")
+    refs = in_each_state(hub, space(hub), approve=False) + in_each_state(hub, reviewed(hub, "Slip"), approve=True)
+    if kept:
+        refs += in_each_state(hub, reviewed(hub, "Loft", workflow="yard-errand"), approve=False)
+    was = table(hub, refs, PEOPLE), moves(hub, refs), stored_states(hub, refs)
+
+    upgrade(hub, tmp_path)
+
+    assert hub.module_version("tasks") != "9"
+    now = hub.record_type("Task")
+    assert (now.written is None) == kept   # kept: the yard's own tasks-simple lists no way, so its tasks move as they did
+    assert not any(f["name"] == "status" and not f.get("of_workflow") for f in (now.written or now).fields) or kept
+    assert table(hub, refs, PEOPLE) == was[0]
+    assert moves(hub, refs) == was[1]
+    assert stored_states(hub, refs) == was[2]
+
+
+def test_what_is_opened_again_is_the_workflow_s_to_say(tmp_path, monkeypatch):
+    hub = the_yard(tmp_path, monkeypatch, old=False)
+    simple, review = in_each_state(hub, space(hub), approve=False), in_each_state(hub, reviewed(hub, "Slip"), approve=True)
+    assert "lifecycle" not in json.loads((NOW / "types" / "Task.json").read_text())
+    for refs in (simple, review):
+        done, dropped = refs[-1], refs[-2]
+        assert hub.db.runs.count({"record": done, "status": "running"}) == 0   # nothing under way, and still opened again
+        hub.move_record(M(hub, "bo"), done, "in-progress", comment="Not yet")
+        hub.move_record(M(hub, "bo"), dropped, "to-do", comment="Wanted after all")
+        assert stored_states(hub, [done, dropped]) == {done: "in-progress", dropped: "to-do"}
+    assert stored_states(hub, review)[review[1]] == "in-review"
+    assert [t["why"] for t in _ways(hub, "bo", review[1]) if t["t"]["to"] == "done"]
+
+
+def _ways(hub, who, ref):
+    rec = hub.records.read(*ref.split("/", 1))
+    return hub.move_options(M(hub, who), hub.type_for(hub.record_type("Task"), rec), ref, rec)
+
+
+def test_a_workflow_written_after_has_only_the_ways_it_says(tmp_path, monkeypatch):
+    hub = the_yard(tmp_path, monkeypatch, old=True)
+    upgrade(hub, tmp_path)
+    own_workflow(hub, "yard-errand", title="A yard job")   # nothing in it opens a task again
+    set_access(hub, "yard-errand", start=["everyone"], exits={"drop": ["everyone"]}, by="finn", approved_by="una")
+    done = in_each_state(hub, reviewed(hub, "Loft", workflow="yard-errand"), approve=False)[-1]
+    assert _ways(hub, "bo", done) == []
+
+
+def test_a_field_an_edge_stamps_has_to_be_there(tmp_path, monkeypatch):
+    hub = the_yard(tmp_path, monkeypatch, old=False)
+    doc = json.loads((NOW / "workflows" / "tasks-simple.json").read_text())
+    next(e for e in doc["edge"] if e["id"] == "finish")["stamp"] = ["no_such"]
+    with pytest.raises(DefinitionError) as wrong:
+        hub.check_workflow(json.dumps(doc))
+    assert any("no field 'no_such'" in p for p in wrong.value.problems), wrong.value.problems
+
+
+def test_a_list_of_200_tasks_reads_no_more_than_before(tmp_path, monkeypatch):
+    hub = the_yard(tmp_path, monkeypatch, old=True)
+    monkeypatch.setattr(restrictions, "_TTL", float("inf"))
+    where = space(hub)
+    for n in range(200):
+        task(hub, where, f"Job {n}")
+
+    def reads() -> int:
+        _get(hub, "bo", "/records/Task")
+        asked = []
+        with monkeypatch.context() as m:
+            for name in ("find", "find_one", "get", "count", "aggregate"):
+                real = getattr(store.Collection, name)
+                m.setattr(store.Collection, name, (lambda real: lambda self, *a, **k: (asked.append(self.name), real(self, *a, **k))[1])(real))
+            _get(hub, "bo", "/records/Task")
+        return len(asked)
+
+    before = reads()
+    upgrade(hub, tmp_path)
+    after = reads()
+    print(f"reads for a list of 200 tasks: {before} before, {after} after")
+    assert after <= before, (before, after)

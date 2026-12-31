@@ -16,6 +16,7 @@ import copy
 import difflib
 import functools
 import hashlib
+import json
 import logging
 import re
 import threading
@@ -65,7 +66,7 @@ def takes_states(rt: schema.RecordType, wf) -> bool:
     if not states or schema.scope_of(rt):
         return False
     if not rt.lifecycle:
-        return not any(f["path"].split(".")[0] == schema.STATE_KEY for f in rt.fields)
+        return not any(f["path"].split(".")[0] == schema.STATE_KEY for f in rt.fields if not f.get("of_workflow"))
     w = rt.workflow or {}
     named = w["default"] if "default" in w else w.get("id")
     return wf.id != named and not w.get("before") and any(st["id"] not in rt.lifecycle["states"] for st in states)
@@ -90,14 +91,19 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     states = [st["id"] for st in wf.shape["states"]]
     path = lc.get("path", schema.STATE_KEY)
     live = marked_states(wf.shape, "in_force")
+    said = {st["id"]: st for st in wf.shape["states"]}
     out = copy.copy(rt)
     out.states_by, out.written, out.bare_lifecycle = wf.id, rt, None
     out.lifecycle = {"field": lc.get("field", schema.STATE_KEY), "path": path, "states": states,
-                     "initial": (wf.shape.get("start") or {}).get("to") or states[0], "tones": {}, "progress": {}, "uncounted": [],
+                     "initial": (wf.shape.get("start") or {}).get("to") or states[0], "tones": {}, "progress": {},
+                     "uncounted": [s for s in states if said[s].get("uncounted")],
                      "starts": [], "transition": [], "locked": [], "final": [], "gone": [], "terminal": [], "unmarked": [],
                      "abandoned": {}, "in_use": None, "revising": [], "labels": {}, "edit_by": None, "comment_by": None,
                      "obsolete": None, "drop_revision": None}
     out.fields = [{**f, "choices": states} if f["path"] == path and f.get("choices") else f for f in rt.fields]
+    if not any(f["path"] == path for f in out.fields):   # the state, for whatever asks for a field by name: a view, a query, an import
+        made, _ = schema._spec({"name": out.lifecycle["field"], "label": "Status", "type": "choice", "choices": states}, len(out.fields))
+        out.fields.append({**made, "of_workflow": True})
     out.signatures = [{**g, "moves_to": None, "states": ([*live] if lc.get("in_use") in g["states"] and live else [None])
                        if g["states"] else []} for g in rt.signatures]
     return out
@@ -110,10 +116,14 @@ def _as_written(rt: schema.RecordType) -> schema.RecordType:
         was = rt.written
         base.lifecycle, base.signatures, base.states_by, base.written = was.lifecycle, was.signatures, None, None
         path = (was.lifecycle or {}).get("path", schema.STATE_KEY)
-        base.fields = [next((w for w in was.fields if w["name"] == f["name"]), f) if f["path"] == path else f for f in rt.fields]
+        base.fields = [next((w for w in was.fields if w["name"] == f["name"]), f) if f["path"] == path else f
+                       for f in rt.fields if not f.get("of_workflow")]
     else:
         base.lifecycle = rt.bare_lifecycle or rt.lifecycle
     base.bare_lifecycle = None
+    lent = (rt.written if rt.states_by else rt).lent
+    if lent is not None:   # what was lent for one workflow is not handed on to another
+        base.lifecycle, base.signatures, base.fields, base.lent = lent.lifecycle, lent.signatures, lent.fields, None
     return base
 
 
@@ -137,7 +147,10 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
       names a state in use (``lifecycle.in_use``) that the workflow has too, the workflow marks no other ``in_force``; and no
       move of the type's leaves a state the workflow marks ``put_aside``."""
     lc, shape = rt.lifecycle, getattr(wf, "shape", None) or {}
-    if not lc or not shape.get("states") or takes_states(rt, wf):   # (its states are the workflow's: nothing of the type's to fit)
+    if shape.get("states") and takes_states(rt, wf):   # (its states are the workflow's: only what its edges name has to be there)
+        return [f"edge {e['id']} of the {wf.id} workflow: stamp: there is no field {n!r} on {schema.a_an(schema.mid_sentence(rt.label))}"
+                for e in ways(shape) for n in e.get("stamp") or [] if rt.field(n) is None]
+    if not lc or not shape.get("states"):
         return []
     problems = []
     has = {s["id"] for s in shape["states"]}
@@ -855,6 +868,8 @@ class CatalogMixin:
         the version in force no longer has is read by the last version that had it (``_state_left``)."""
         if not rec:
             return rt
+        if rt.as_named and not rec.get("id") and not (rec.get("meta") or {}).get("workflow"):
+            return rt  # what is being made has no workflow written on it yet: it is read as whoever asks already chose
         rt = rt.as_named or rt
         w, wid = rt.workflow or {}, (rec.get("meta") or {}).get("workflow")
         if not wid or wid == w.get("id"):
@@ -871,12 +886,12 @@ class CatalogMixin:
                 return rt  # a module or an overlay took it away, and no work of it is left: the record follows its type's
 
         def work():  # the type it was made from is kept beside it: its id is never another's
-            base = _as_written(rt)
+            wf = self._active_workflow(wid, kept)
+            base = self._as_before(_as_written(rt), wf)
             base.as_named, base.on_version = rt, kept
             # one its scope chose starts as the type says of its default; one the type named before, as it said of it then
             said = w if w.get("from") else self._said_of_workflow(rt, wid)
             base.workflow = {"when": None, **said, "id": wid, "default": w.get("id")}
-            wf = self._active_workflow(wid, kept)
             if wf is not None and kept is None and self._held_before(base, wf):
                 base.workflow["before"] = True
             if wf is not None and takes_states(base, wf):
@@ -893,7 +908,7 @@ class CatalogMixin:
         st = schema.first(rec, (rt.lifecycle or {}).get("path", schema.STATE_KEY))
         if st is None or now is None or not (rec.get("meta") or {}).get("versionId") or any(x["id"] == st for x in now.shape.get("states") or []):
             return None
-        base = _as_written(rt)
+        base = self._as_before(_as_written(rt), now)
         base.workflow = {"when": None, "id": wid, "default": None if wid == (rt.workflow or {}).get("id") else (rt.workflow or {}).get("id")}
         if not takes_states(base, now) or self._held_before(base, now) or self._walked_by(wid, rt, rec):
             return None
@@ -944,7 +959,7 @@ class CatalogMixin:
         row = self.db.workflow_versions.find_one({"workflow_id": wid, "status": "retired"}, sort=[("version", DESC)],
                                                  fields=["version"])
         wf = self._active_workflow(wid, row["version"]) if row else None
-        base = _as_written(rt)
+        base = self._as_before(_as_written(rt), wf)
         base.workflow = {"when": None, "id": wid, "default": (rt.workflow or {}).get("id")}
         return row["version"] if wf is not None and takes_states(base, wf) else None
 
@@ -1148,6 +1163,50 @@ class CatalogMixin:
                 return False
         return holds
 
+    def _as_before(self, rt, wf):
+        """``rt``, which lists no state, with the states, moves and state field an earlier version of it said, for a workflow written
+        beside that one: one that was there before the type let them go, and of which no module has put a version in force since
+        (an organization's own workflow, and one of Nova's that it changed and kept), and for a version of any from before it, which
+        a run under way goes on with (``rt.on_version``). Those records move as they did. Else ``rt``."""
+        if rt.lifecycle or not (getattr(wf, "shape", None) or {}).get("states"):
+            return rt
+        former = self._former_states(rt.id)
+        if former is None:
+            return rt
+        was, since, note = former
+        key = ("written beside", rt.id, wf.id, rt.on_version)
+        if key not in self._defs:
+            rows = list(self.db.workflow_versions.find({"workflow_id": wf.id, "status": {"$in": ["active", "retired"]}}))
+            when = [(r.get("approved_at") or r.get("created_at") or "", r) for r in rows]
+            older = any(r["version"] == rt.on_version and at < since for at, r in when)
+            self._defs[key] = older or any(at < since for at, _ in when) and not any(
+                r.get("module") and (at >= since or r.get("note") == note) for at, r in when)
+        if not self._defs[key]:
+            return rt
+        out = copy.copy(rt)
+        out.lifecycle, out.lent = was.lifecycle, rt
+        out.fields = [*rt.fields, *(f for f in was.fields if f["path"] == was.lifecycle["path"] and rt.field(f["name"]) is None)]
+        return out
+
+    def _former_states(self, tid: str):
+        """``(the type as it was, when it let go, the note of the version that did)`` for the newest version of the type that was in force and listed states, where
+        the one in force lists none; else None."""
+        key = ("former states", tid)
+        if key not in self._defs:
+            got, after = None, None
+            for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}}, sort=[("version", DESC)]):
+                try:
+                    self._require_sealed("type", row)
+                    if remarks.loads(row["source"]).get("lifecycle"):
+                        if after is not None:
+                            got = schema.parse(row["source"], self), after.get("approved_at") or after.get("created_at") or "", after.get("note")
+                        break
+                except (DefinitionError, remarks.TextError):
+                    break
+                after = row
+            self._defs[key] = got
+        return self._defs[key]
+
     def _with_workflow_moves(self, rt, row: dict | None, wf=None):
         """A type whose workflow is written as states and edges (``nova/states.py``) moves as that workflow
         says: its active version's edges are the type's moves by the workflow (each from the state it leaves to
@@ -1161,10 +1220,12 @@ class CatalogMixin:
         wf = wf or self._own_workflow(rt)
         if wf is None:
             return rt
+        rt = self._as_before(rt, wf)
         own_states = takes_states(rt, wf)
         if not own_states and not rt.lifecycle:
             return rt
-        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), own_states, repr(rt.workflow))
+        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), own_states, repr(rt.workflow),
+               rt.lent is not None)
         defs = self._defs
         if key in defs:
             return defs[key]
@@ -2113,7 +2174,7 @@ class CatalogMixin:
             return [f"is about {wf.record or 'nothing'}, not {rt.id}"]
         if not shape.get("states"):
             return ["is not written as states and edges"]
-        asked = _as_written(rt)
+        asked = self._as_before(_as_written(rt), wf)
         asked.workflow = {**(rt.workflow or {"when": None}), "id": wf.id, "default": (rt.workflow or {}).get("id")}
         if self._held_before(asked, wf):
             marks = {"in_force": "in force", "locked": "locked", "put_aside": "put aside"}
@@ -2123,11 +2184,11 @@ class CatalogMixin:
             by = "its package holds what is below it" if rt.package else None
             return [] if by is None else [f"has states of its own, and {schema.a_an(schema.mid_sentence(rt.label))} cannot follow "
                                           f"such a workflow yet: {by} by the states its type lists"]
-        if not rt.lifecycle:
+        if not asked.lifecycle:
             return [f"cannot be followed: {schema.a_an(schema.mid_sentence(rt.label))} keeps a field {schema.STATE_KEY!r} of its own, "
                     f"which is where a record's state is kept"]
-        start, first = (shape.get("start") or {}).get("to"), (rt.lifecycle or {}).get("initial")
-        return self.stray_states(rt, wf) + ([] if start == first else [
+        start, first = (shape.get("start") or {}).get("to"), asked.lifecycle.get("initial")
+        return self.stray_states(asked, wf) + ([] if start == first else [
             f"starts a record in {start!r}, where {schema.a_an(schema.mid_sentence(rt.label))} starts in {first!r}"])
 
     def other_workflow_problems(self, tid: str, wid: str | None) -> list[str]:

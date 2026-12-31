@@ -948,13 +948,18 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for si, s in enumerate(raw_states):
         since = len(problems)
         sid = str(s.get("id", ""))
-        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal", *MARK_KEYS}:
+        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal", "uncounted", *MARK_KEYS}:
             problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help, work (what is done there), in_order (its work "
-                            f"is done one piece after the other), terminal (the work on its record is finished there), in_force (it is the "
+                            f"is done one piece after the other), terminal (the work on its record is finished there), uncounted (that work was never "
+                            f"done), in_force (it is the "
                             f"one people work from), locked (people change nothing there) and put_aside (it is left out of what lists "
                             f"the work)")
         if not isinstance(s.get("terminal", False), bool):
             problems.append(f"{state_said(sid)}: terminal is true or false")
+        if not isinstance(s.get("uncounted", False), bool):
+            problems.append(f"{state_said(sid)}: uncounted is true or false")
+        elif s.get("uncounted") and s.get("terminal") is not True:
+            problems.append(f"{state_said(sid)}: uncounted says the work ended there without being done: mark the state terminal too")
         problems += [f"{state_said(sid)}: {k} is true or false" for k in MARK_KEYS if not isinstance(s.get(k, False), bool)]
         if s.get("in_force") is True:
             if s.get("put_aside") is True:
@@ -1071,6 +1076,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                              "work": [w.get("id") for w in compiled], "out": [e["id"] for e in every],
                              **({"in_order": True} if turns else {}),
                              **({"terminal": s["terminal"]} if isinstance(s.get("terminal"), bool) else {}),
+                             **({"uncounted": True} if s.get("uncounted") is True else {}),
                              **{k: True for k in MARK_KEYS if s.get(k) is True},
                              **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail") if a.get(k)}
                                                for a in scripts[sid]}} if sid in scripts else {}),

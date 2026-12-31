@@ -150,7 +150,7 @@ def test_a_type_with_no_states_has_those_of_its_workflow(yard):
     rec = hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}})
     one = ref(rec)
     rt = hub.type_for(hub.record_type("Gadget"), held(hub, one))
-    assert held(hub, one)["status"] == "open" and rt.states() == ["open", "shut"] and rt.field("status") is None
+    assert held(hub, one)["status"] == "open" and rt.states() == ["open", "shut"] and rt.field("status")["choices"] == ["open", "shut"]
     assert hub.at_start(held(hub, one))
     with pytest.raises(Invalid):
         hub.update_record(M(hub, "rana"), one, {"status": "released"})

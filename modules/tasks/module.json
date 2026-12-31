@@ -12,10 +12,10 @@
     "8: its one action is a definition and its Python (actions/), a record an organization can read and change like one of its own. It has no pack.py."
   ],
   "module": {
-    "requires_core": "1.281",
+    "requires_core": "1.308",
     "id": "tasks",
     "name": "Tasks",
-    "version": "9",
+    "version": "11",
     "starts_with": {
       "schemes": {
         "tasks": {
@@ -28,6 +28,7 @@
       }
     },
     "changes": [
+      "11: a task's states, and opening one again, are said by the workflow it follows; the record type lists none (#768). Records stay in the state they are in. Needs core 1.308.",
       "9: telling whoever has a late task asks whether the work is finished, whatever the state is called (#768). No stored data changes. Needs core 1.281.",
       "8: telling whoever has a late task is an action you can read and change, under Actions (#770). It does what it did. No stored data changes. Needs core 1.275.",
       "7: its notice of an overdue task names the task in words for whoever reads it, as they read it (#760). No stored data changes. Needs core 1.272.",

@@ -1,0 +1,92 @@
+{
+  "remark": [
+    "The usual way of a task: whoever has it starts it and finishes it, each on one press.",
+    "under-finished: a task is not done while something under it is open; one that will not be done takes nothing along."
+  ],
+  "id": "tasks-simple",
+  "title": "Task",
+  "summary": "To do, in progress, done: whoever has the task starts it and finishes it.",
+  "record": "Task",
+  "start": {
+    "to": "to-do"
+  },
+  "state": [
+    {
+      "id": "to-do",
+      "label": "To do",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "waits",
+          "title": "Start it",
+          "kind": "task",
+          "assign_to": "{{record.meta.assignee}}",
+          "from_their_chat": true
+        }
+      ]
+    },
+    {
+      "id": "in-progress",
+      "label": "In progress",
+      "tone": "active",
+      "work": [
+        {
+          "id": "do",
+          "title": "Do it",
+          "kind": "task",
+          "assign_to": "{{record.meta.assignee}}",
+          "from_their_chat": true
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "label": "Done",
+      "tone": "done",
+      "terminal": true
+    },
+    {
+      "id": "wont-do",
+      "label": "Won't do",
+      "tone": "ended",
+      "terminal": true
+    }
+  ],
+  "edge": [
+    {
+      "id": "begin",
+      "label": "Start",
+      "from": "to-do",
+      "to": "in-progress"
+    },
+    {
+      "id": "finish",
+      "label": "Done",
+      "from": "in-progress",
+      "to": "done",
+      "gates": [
+        {
+          "gate": "under-finished"
+        }
+      ]
+    },
+    {
+      "id": "put-back",
+      "label": "Back to to do",
+      "from": "in-progress",
+      "to": "to-do"
+    },
+    {
+      "id": "drop",
+      "label": "Won't do",
+      "from": "to-do",
+      "to": "wont-do"
+    },
+    {
+      "id": "stop",
+      "label": "Won't do",
+      "from": "in-progress",
+      "to": "wont-do"
+    }
+  ]
+}

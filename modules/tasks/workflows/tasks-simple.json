@@ -1,5 +1,6 @@
 {
   "remark": [
+    "reopen: what is done, or will not be, is opened again by hand. uncounted: work that will not be done is no part of how far the work above it is.",
     "The usual way of a task: whoever has it starts it and finishes it, each on one press.",
     "under-finished: a task is not done while something under it is open; one that will not be done takes nothing along."
   ],
@@ -49,7 +50,8 @@
       "id": "wont-do",
       "label": "Won't do",
       "tone": "ended",
-      "terminal": true
+      "terminal": true,
+      "uncounted": true
     }
   ],
   "edge": [
@@ -87,6 +89,18 @@
       "label": "Won't do",
       "from": "in-progress",
       "to": "wont-do"
+    },
+    {
+      "id": "reopen",
+      "label": "Reopen",
+      "from": "done",
+      "to": "in-progress"
+    },
+    {
+      "id": "take-up",
+      "label": "Reopen",
+      "from": "wont-do",
+      "to": "to-do"
     }
   ]
 }

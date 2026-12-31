@@ -34,6 +34,7 @@ WORDS = {
     "moves": "moves by hand", "requires_links": "the links it needs", "label": "name", "open": "the record it opens", "makes": "the record it makes",
     "terminal": "whether the work is finished there", "in_force": "whether it is in force there",
     "locked": "whether it is locked there", "put_aside": "whether a record is put aside there",
+    "uncounted": "whether work that ended there counts",
 }
 SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "how it starts",
             "input": "what the starter gives", "new_record": "the record it makes", "on_cancel": "what cancelling does",

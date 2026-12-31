@@ -5,8 +5,7 @@
     "Who has it is the core's assignee, never a field of this type; so is who asked for it.",
     "agent_drafts: an agent may write a first draft beside whoever has the task, in its comments; the person finishes it.",
     "workflow: the usual one. A space gives its tasks another by its record specification: tasks-review here, or one an organization writes.",
-    "abandoned: a task whose work is cancelled stays where it is.",
-    "transition: a workflow moves a task on; back out of a stage the work is over in is a person's move by hand, which says why."
+    "Where a task stands is no field of it: the workflow it follows says which states it has and how it goes between them."
   ],
   "id": "Task",
   "extends": "Record",
@@ -70,12 +69,6 @@
       "help": "a point the plan is read by, rather than a piece of work"
     },
     {
-      "name": "status",
-      "label": "Status",
-      "type": "choice",
-      "choices": ["to-do", "in-progress", "in-review", "done", "wont-do"]
-    },
-    {
       "name": "approved_by",
       "label": "Approved by",
       "type": "member",
@@ -89,35 +82,5 @@
       "by": "workflow",
       "show": false
     }
-  ],
-  "lifecycle": {
-    "field": "status",
-    "initial": "to-do",
-    "terminal": ["done", "wont-do"],
-    "uncounted": ["wont-do"],
-    "abandoned": {
-      "to-do": "to-do",
-      "in-progress": "in-progress",
-      "in-review": "in-review"
-    },
-    "transition": [
-      {
-        "from": ["in-review"],
-        "to": "done",
-        "by": "workflow",
-        "label": "Approve",
-        "stamp": ["approved_by"]
-      },
-      {
-        "from": ["done"],
-        "to": "in-progress",
-        "label": "Reopen"
-      },
-      {
-        "from": ["wont-do"],
-        "to": "to-do",
-        "label": "Reopen"
-      }
-    ]
-  }
+  ]
 }

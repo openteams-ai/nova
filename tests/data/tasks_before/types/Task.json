@@ -1,0 +1,123 @@
+{
+  "remark": [
+    "A task: something to do, in a space or under another task. Its place is one record (owner and parent are the same field), so what is under a task",
+    "is part of it, and all of it has the numbers of the space (key), to the last level.",
+    "Who has it is the core's assignee, never a field of this type; so is who asked for it.",
+    "agent_drafts: an agent may write a first draft beside whoever has the task, in its comments; the person finishes it.",
+    "workflow: the usual one. A space gives its tasks another by its workflow specification: tasks-review here, or one an organization writes.",
+    "abandoned: a task whose work is cancelled stays where it is.",
+    "transition: a workflow moves a task on; back out of a stage the work is over in is a person's move by hand, which says why."
+  ],
+  "id": "Task",
+  "extends": "Record",
+  "owner": ["Space", "Task"],
+  "parent": "owned_by",
+  "key": {
+    "from": "owner"
+  },
+  "label": "Task",
+  "plural": "Tasks",
+  "scheme": "tasks",
+  "title": "{title}",
+  "order": 20,
+  "summary": "Something to do, by someone and by a date: in a space, or part of another task.",
+  "due": "due",
+  "agent_drafts": true,
+  "navigator": {
+    "tops": "Spaces"
+  },
+  "workflow": {
+    "id": "tasks-simple"
+  },
+  "field": [
+    {
+      "name": "title",
+      "label": "Title",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "owned_by",
+      "label": "Location",
+      "help": "where it is kept: a space, or the task it is part of"
+    },
+    {
+      "remark": "section: one of the space's own, so a task under another task has none; where a task is listed is no part of what it says",
+      "name": "section",
+      "label": "Section",
+      "type": "reference",
+      "target": ["Section"],
+      "rel": "section",
+      "section": true,
+      "same": "owned_by",
+      "help": "the part of the space's list it is shown in"
+    },
+    {
+      "name": "due",
+      "label": "Due",
+      "type": "date"
+    },
+    {
+      "name": "description",
+      "label": "Description",
+      "type": "markdown",
+      "max_length": 20000
+    },
+    {
+      "name": "milestone",
+      "label": "Milestone",
+      "type": "boolean",
+      "help": "a point the plan is read by, rather than a piece of work"
+    },
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "choice",
+      "choices": ["to-do", "in-progress", "in-review", "done", "wont-do"]
+    },
+    {
+      "name": "approved_by",
+      "label": "Approved by",
+      "type": "member",
+      "show": "record.status == 'done'"
+    },
+    {
+      "remark": "overdue_told: the due date whoever has it was told about, so they are told once, and again only of a new date",
+      "name": "overdue_told",
+      "label": "Told it is overdue",
+      "type": "date",
+      "by": "workflow",
+      "show": false
+    }
+  ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "to-do",
+    "terminal": ["done", "wont-do"],
+    "uncounted": ["wont-do"],
+    "abandoned": {
+      "to-do": "to-do",
+      "in-progress": "in-progress",
+      "in-review": "in-review"
+    },
+    "transition": [
+      {
+        "from": ["in-review"],
+        "to": "done",
+        "by": "workflow",
+        "label": "Approve",
+        "stamp": ["approved_by"]
+      },
+      {
+        "from": ["done"],
+        "to": "in-progress",
+        "label": "Reopen"
+      },
+      {
+        "from": ["wont-do"],
+        "to": "to-do",
+        "label": "Reopen"
+      }
+    ]
+  }
+}
