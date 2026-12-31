@@ -60,6 +60,7 @@ def test_what_the_page_refuses_the_chat_refuses(dms, monkeypatch):  # noqa: F811
     assert "is a template" in refused(fill(hub, "sam", one, VALUES), "invalid")
     hub.update_record(M(hub, "sam"), one, {"template": False})
     hub.update_record(M(hub, "sam"), one, {"status": "review"})
+    assert "record.fill_fields" not in chat.offered(hub, "sam", one)
     assert "in review is not edited" in refused(fill(hub, "sam", one, VALUES), "denied")
     private(hub, one, ["sam"])
     for res in (fields(hub, "liam", one), fill(hub, "liam", one, VALUES)):
@@ -73,7 +74,7 @@ def test_an_answer_holds_only_for_the_fields_as_they_were_shown(dms):  # noqa: F
     other = ok(fill(hub, "sam", one, {"rate": "85.5"}))
     ok(fill(hub, "sam", one, {"rate": "85.5"}, confirm=other["confirm"]))   # the field holds other words now
     again = ok(fill(hub, "sam", one, {"rate": "90"}, confirm=first["confirm"]))
-    assert again["done"] is False and again["changes"][0]["was"] == "85.5" and again["confirm"] != first["confirm"]
+    assert again["done"] is False and "85.5" in (was := again["changes"][0]["was"]) and was != "85.5" and was in again["question"] and again["confirm"] != first["confirm"]
 
 
 def test_a_part_that_brings_half_of_it_is_refused_in_words():

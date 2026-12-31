@@ -73,6 +73,9 @@ FUNCTIONS = {
     ("nova/web/specification_set_pages.py", "page_specification_set"): "drawn after ``_set_parts`` has asked whether the reader may open every part",
     ("nova/web/specification_set_pages.py", "_set_list"): "each part it draws is one ``_set_parts`` found the reader may open",
     ("nova/web/specification_set_pages.py", "_set_acts"): "the digest alone of each part ``_set_parts`` found the reader may open, to say what they sign",
+    ("nova/doable_more.py", "may_fill"): "asked after hooks.file_fields_told, which opens the record and its file as the person: whether they may edit it now",
+    ("nova/doable_more.py", "_was_framed"): "the record's mark of words from outside, to frame what the person was already given of its file",
+    ("nova/mcp_reading.py", "_fields"): "the record's mark of words from outside, to frame what hooks.file_fields_told gave the person of its file",
     ("nova/doable_more.py", "_rec"): "the record's state and its type, to work out whether the chat's person may do one thing to it: the answer is that or nothing, "
                                      "and each asks the record's own rule for the person",
     ("nova/web/records_pages.py", "_withdraw_ask"): "the state alone, to tell the Retire move of the page that is open; nothing of the record is shown",

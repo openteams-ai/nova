@@ -231,7 +231,7 @@ BY_READING = {
         r"/records/R/spaces/(?P<stype>[A-Za-z][\w]*)/(?P<sid>[\w.-]+)", r"/records/R/started-from", r"/records/R/strip", r"/records/R/tab",
         r"/records/R/take-back", r"/records/(?P<rtype>[A-Za-z][\w]*)/import", r"/records/(?P<rtype>[A-Za-z][\w]*)/new"],
     "page": [r"/login", r"/logout", r"/setup", r"/me/passphrase", r"/items/(?P<iid>[\w-]+)/answer", r"/items/(?P<iid>[\w-]+)/decide",
-        r"/items/(?P<iid>[\w-]+)/ask-again"],
+        r"/items/(?P<iid>[\w-]+)/ask-again", r"/specification-sets/(?P<rid>[\w.-]+)"],   # (a set is approved there; each part is a record, read_*)
     "building": [r"/actions", r"/actions/(?P<aid>[A-Za-z0-9_.\-]+)", r"/actions/(?P<aid>[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?)", r"/blocks",
         r"/blocks/(?P<bid>[\w-]+)", r"/workflows", r"/workflows/(?P<wid>[\w-]+)", r"/workflows/(?P<wid>[\w-]+)/bpmn",
         r"/workflows/(?P<wid>[\w-]+)/access", r"/define/structure", r"/define/together/(?P<tid>[\w-]+)", r"/define/skills/(?P<did>[\w-]+)/file",
