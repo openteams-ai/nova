@@ -51,6 +51,12 @@ def _actions() -> dict[str, str]:
     return out
 
 
+def own_action(aid: str) -> str:
+    """An action written as an organization's own from the start (modules/sbir/own/): its definition with its code."""
+    doc = remarks.raw((MODULE / "own" / f"{aid}.json").read_text(encoding="utf-8"))
+    return remarks.dumps({**doc, "code": (MODULE / "own" / f"{aid}.py").read_text(encoding="utf-8")})
+
+
 def _renamed(text: str) -> str:
     for aid in _actions():
         text = text.replace(f'"sbir.{aid}"', f'"own.{aid}"')

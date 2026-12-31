@@ -1,0 +1,33 @@
+{
+  "remark": [
+    "The card \"Ready in time?\" of a submission as an organization's own action gives it (#770): the same rows as lib/screen.py's panel,",
+    "for a screen's widget {\"widget\": \"list\", \"action\": \"own.still-open\"}. Its code is still-open.py beside it."
+  ],
+  "id": "still-open",
+  "title": "Ready in time?",
+  "record": "SbirPackage",
+  "gives": "list",
+  "reads": ["every_field_required", "limits", "sme", "submitted_on", "result", "made_from"],
+  "asks": {
+    "Document": ["title", "file", "left_blank", "owned_by"],
+    "SbirTemplate": ["field_definitions"]
+  },
+  "groups": ["sbir-sme", "sbir-analyst"],
+  "output": [
+    {
+      "name": "about",
+      "type": "string",
+      "label": "About"
+    },
+    {
+      "name": "says",
+      "type": "string",
+      "label": "Now"
+    },
+    {
+      "name": "detail",
+      "type": "text",
+      "label": "Detail"
+    }
+  ]
+}
