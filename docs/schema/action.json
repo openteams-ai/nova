@@ -378,14 +378,27 @@
         "comment": {
           "type": "boolean"
         },
-        "comments": {},
+        "comments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "create": {
           "type": "array",
           "items": {
             "type": "string"
           }
         },
-        "move": {},
+        "move": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
         "notice": {
           "type": "boolean"
         },
@@ -395,7 +408,37 @@
             "type": "string"
           }
         },
-        "tells": {},
+        "tells": {
+          "type": "object",
+          "properties": {
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "people": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "remark": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "remark": {
           "anyOf": [
             {

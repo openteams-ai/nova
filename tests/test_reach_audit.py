@@ -88,6 +88,12 @@ FUNCTIONS = {
     ("nova/asks.py", "change"): "the record is read as whoever set the action going first (``_read``), and it is refused as not there where they may not open "
                                 "it; what is read raw after that is only compared and checked (``Hub.change_refusal``), and the code is told nothing of it",
     ("nova/asks.py", "changes_to_make"): "the same, asked again as the changes are made",
+    ("nova/action_says.py", "moves"): "the record is opened as whoever set the action going first (``_record``), and one they may not open reads as not there; "
+                                      "what is read raw is its state, and nothing of it is told",
+    ("nova/action_says.py", "_people_read"): "the person fields of records the action was already given, to hold a name it answers with to them; "
+                                             "none is told to anybody but that person, who is asked whether they may open the record (``_may_hear``)",
+    ("nova/action_says.py", "_may_hear"): "asks whether the person may see the fields the action was given (``agent_writes._sees``), after whether "
+                                          "they may open the record; nothing of it is told",
     ("nova/web/permission_pages.py", "_shut_group"): "whether a group has a page that its reader may not open: that alone is answered, and nothing of the group is told",
     ("nova/places_told.py", "_called"): "which records are called by a name that a picture's or a view's text says: only whether they are shut "
                                         "to somebody is asked of them (``views_access.rows_shut``), and nothing of them is told",

@@ -198,7 +198,9 @@ def _action() -> dict:
     spec = _table(SPEC_KEYS, {"name": {"type": "string"}, "label": {"type": "string"},
                               "type": {"enum": sorted(fields.TYPES)}, "required": {"type": "boolean"},
                               "help": TEXT, "choices": {"type": "array"}}, closed=False)
-    writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}, "notice": {"type": "boolean"}, "change": {"type": "object", "additionalProperties": names}}, closed=True,
+    writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}, "notice": {"type": "boolean"}, "change": {"type": "object", "additionalProperties": names},
+                                          "comments": names, "tells": _table({"groups", "people"}, {"groups": names, "people": names}, closed=True),
+                                          "move": {"type": "object", "additionalProperties": names}}, closed=True,
                     title="What the action may write")
     out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "groups", "limits_from", "goes_on", "writes", "output", "settings", "outside", "code"},
                  {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},

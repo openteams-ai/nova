@@ -4502,7 +4502,7 @@ class Engine:
                 if by:
                     agent_writes.mark(self.hub, ref, **says, fields=[n for n in names if n != "comment"], words=words)
 
-            other = actionsays.Says(self, run, step, block, note=note, mark=mark, outside=outside, cause=cause)
+            said_of_others = actionsays.Says(self, run, step, block, note=note, mark=mark, outside=outside, cause=cause)
             for ref, rt, new in block.asks.changes_to_make() if block.asks is not None else ():
                 if unread:
                     agent_writes.draft_only(self.hub, ref)
@@ -4563,9 +4563,9 @@ class Engine:
                 if other := [r for p in writes["notice"]["text"] if isinstance(p, dict) for r in p.values() if r not in (str(run["record"]), *block.given)]:
                     raise ValueError(f"its notice names {', '.join(other)}, which it was not given")
                 as_run(_tell_whoever_has, {**writes["notice"], **({"fetched": a.title} if outside else {})})
-            other.comments(writes["comments"])
-            left = other.notices(writes["notices"])
-            moved_types = other.moves(writes["moves"], lambda name, p: as_run(act_record_update, p, actionsays.step_for(step, p["ref"])))
+            said_of_others.comments(writes["comments"])
+            left = said_of_others.notices(writes["notices"])
+            moved_types = said_of_others.moves(writes["moves"], lambda name, p: as_run(act_record_update, p, actionsays.step_for(step, p["ref"])))
             if step.as_workflow and block.asks is not None:
                 agent_writes.flows_kept(self.hub, run, block, step, written, made_refs)
             if block.asks is not None:
