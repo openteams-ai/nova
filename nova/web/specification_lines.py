@@ -106,10 +106,10 @@ class SpecificationLines:
             label = specifications.KINDS[kind].label
             found = [r for r in hub.records.search(kind, limit=None, aside=True)
                      if written_for.linked(r) == ref and r.get(approved.STATUS) != approved.RETIRED]
-            refs = sorted((f"{kind}/{r['id']}" for r in found), key=lambda x: str((hub.records.read(*x.split("/")) or {}).get("name")).casefold())
-            shut = sum(1 for r in refs if self._record_closed(me, r))
-            said = [f'{self.record_link(r)}{"" if approved.in_force(hub, r) else " <span class=muted>not in force yet</span>"}'
-                    for r in refs if not self._record_closed(me, r)]
+            refs = [f"{kind}/{r['id']}" for r in found]
+            opened = sorted((r for r in refs if not self._record_closed(me, r)), key=lambda r: str((self._seen(me, r) or {}).get("name")).casefold())
+            shut = len(refs) - len(opened)
+            said = [f'{self.record_link(r)}{"" if approved.in_force(hub, r) else " <span class=muted>not in force yet</span>"}' for r in opened]
             if shut:
                 said.append(e(f"{shut} you may not open"))
             if not refs:

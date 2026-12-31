@@ -7,7 +7,7 @@ import pytest
 import specs
 from conftest import M, private, say_access
 from nova import approved, specifications
-from specs import RECORDS, SCREENS, WORKFLOWS, approve, change, draft, follows, offers, space
+from specs import RECORDS, SCREENS, WORKFLOWS, approve, change, draft, follows, offers, space, browser_form, send
 from test_by_space import specification
 from test_carried_workflow import POST, carried
 from test_module_added_pages import _get, _post
@@ -37,7 +37,7 @@ def test_a_space_says_what_it_is_set_up_by_and_a_specification_which_spaces_use_
     home, shed = space(yard), space(yard, "Shed", record_specification=loans)
     lent = specs.written_for(yard, loans)
     said = section(_get(yard, "amara", f"/records/{shed}"), "specifications")
-    assert "Only the types listed. Types: Equipment loan" in said and "Workflow specification" not in said
+    assert "Only the types listed. Types: Equipment loan" in said and "Workflow specification:</b> None" in said
     assert f'href="/records/{loans}"' in said and f'href="/records/{lent}"' in said
     used = section(_get(yard, "amara", f"/records/{loans}"), "spaces-using")
     assert "It sets up 1 space." in used and f'href="/records/{shed}"' in used and home not in used
@@ -93,11 +93,15 @@ def test_the_settings_lead_to_them_and_the_lines_hold_any_kind(yard):
 def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_the_browser(yard):
     """The issue's own test: two spaces share a specification, and one change of it, once approved, changes both."""
     hub = yard
-    row = lambda wf: {"offers": "every", "workflows": "rows", "workflows.0.type": "EquipmentLoan", "workflows.0.workflow": wf}   # noqa: E731
-    new = _get(hub, "liam", f"/records/{WORKFLOWS}/new")
-    assert all(f'name="{name}"' in new for name in row(POST)) and f'name="workflows.0.workflow" value="{POST}"' in new   # what the form sends, and offers
-    at = sent(hub, "liam", f"/records/{WORKFLOWS}", name="By post", **row(POST))
-    flows = at.removeprefix("/records/")
+
+    def row(path: str, wf: str) -> dict:
+        """What the form sends, with the loans' workflow chosen."""
+        fields = browser_form(hub, "liam", path)
+        at = next(k.removesuffix(".type") for k, v in fields.items() if k.startswith("workflows.") and k.endswith(".type") and v == ["EquipmentLoan"])
+        return {**fields, f"{at}.workflow": wf}
+    assert f'value="{POST}"' in _get(hub, "liam", f"/records/{WORKFLOWS}/new")   # offered
+    at = send(hub, "liam", f"/records/{WORKFLOWS}", {**row(f"/records/{WORKFLOWS}/new", POST), "name": "By post"})
+    flows = at.removeprefix("/records/").partition("?")[0]
     assert hub.records.read(*flows.split("/"))["workflows"] == follows(EquipmentLoan=POST)
 
     def moved(who: str, to: str, **more) -> None:
@@ -113,12 +117,11 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
     for name in ("Yard", "Shed"):
         page = _get(hub, "rana", "/records/Space/new")
         assert re.search(rf'name="permission_specification" value="{specifications.PERMISSIONS}/standard"[^>]* checked', page)   # Standard is chosen already
-        homes.append(sent(hub, "rana", "/records/Space", name=name,
-                          permission_specification=specs.written_for(hub, flows)).removeprefix("/records/"))
+        homes.append(sent(hub, "rana", "/records/Space", name=name, permission_specification=f"{specifications.PERMISSIONS}/standard",
+                          workflow_specification=flows).removeprefix("/records/"))
     assert [carried(hub, lend(hub, h)) for h in homes] == [POST] * 2
     moved("liam", approved.DRAFT)
-    now = hub.records.read(*flows.split("/"))
-    sent(hub, "liam", f"/records/{flows}/edit", _version=str(now["meta"]["versionId"]), name="By hand", **row("equipment-loan"))
+    send(hub, "liam", f"/records/{flows}/edit", {**row(f"/records/{flows}?edit=1", "equipment-loan"), "name": "By hand"})
     assert [carried(hub, lend(hub, h, "Rope")) for h in homes] == [POST] * 2   # not before it is approved
     sent(hub, "liam", f"/records/{flows}/records-there", records="leave")   # what becomes of the loans that are there
     moved("liam", approved.REVIEW)
