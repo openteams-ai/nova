@@ -4,7 +4,7 @@ nothing in Setup yet. Each of those lessons starts where the one before it ended
 import json
 from pathlib import Path
 
-from nova import approved, state_moves
+from nova import approved, permission_lines, specifications, state_moves
 
 PACK = Path(__file__).with_name("setup")
 PEOPLE = (("david", "David Wilson", "coordinator"), ("sarah", "Sarah Martin", "coordinator"), ("emily", "Emily Clark", "staff"),
@@ -33,9 +33,8 @@ SCREEN = {"id": "report-a-repair", "title": "Report a repair", "summary": "What 
           "tab": [{"fields": ["what", "where", "urgent", "photo", "owned_by"]}]}
 NAME = "Repairs"   # of the specifications, the space and the dashboard
 EVERYONE = ["everyone"]
-FIXERS = ["coordinator", "caretakers"]
-LINES = [{"types": ["Repair"], "view": EVERYONE, "comment": "view", "create": EVERYONE, "edit": FIXERS, "move": FIXERS,
-          "delete": ["coordinator"]},
+FIXERS = ["coordinator", "caretakers"]   # who moves a repair on, and back
+LINES = [{"types": ["Repair"], "view": EVERYONE, "comment": "view", "create": EVERYONE, "edit": ["caretakers"], "move": FIXERS},
          {"types": ["Space"], "view": EVERYONE, "edit": ["coordinator"], "move": ["coordinator"]}]
 SAFETY_CHECK = "Weekly safety check"
 EVERY_MONDAY = "weekly mon 08:00"
@@ -90,7 +89,12 @@ class Centre:
 
     # -------------------------------------------------------------------------------------------- what each lesson makes
     def record_type(self) -> None:
+        """The type, and who may see its records, said in the permission specification Standard: Nova's workflow editor offers only the
+        types its writer may see, and nobody sees a new type's records until a specification says who."""
         self.approve("type", TYPE)
+        lines = specifications.says(self.hub, permission_lines.STANDARD)["lines"]   # it has a line for the new type, naming nobody
+        others = [{**x, "types": rest} for x in lines if (rest := [t for t in x["types"] if t != "Repair"])]
+        self.again(permission_lines.STANDARD, lines=[*others, {"types": ["Repair"], "view": EVERYONE}])
 
     def workflow(self) -> None:
         self.approve("workflow", WORKFLOW)

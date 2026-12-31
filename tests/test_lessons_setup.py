@@ -75,10 +75,24 @@ def links(page: str) -> list[str]:
     ({"real": "define/types/new"}, "real is"),
     ({"real": "//example.org/x"}, "real is"),
     ({"draft": "yes"}, "draft is"),
+    ({"step": [{"say": "Press", "do": "press", "at": {"link": "Jobs"}, "over": True}]}, "over goes with type"),
+    ({"step": [{"say": "Write", "do": "type", "at": {"field": "Name"}, "text": "Jobs", "over": "yes"}]}, "over goes with type"),
 ])
 def test_a_part_a_page_and_a_draft_written_wrong_say_what_is_wrong(change, said):
     assert learn.problems({**RIGHT, **in_step("result"), "real": "/start", "draft": True, "for": {"power": "policy_owner"}}) == []
     assert any(said in p for p in learn.problems({**RIGHT, **change})), learn.problems({**RIGHT, **change})
+
+
+def test_a_step_may_write_over_what_a_field_holds():
+    step = {"say": "Write", "do": "type", "at": {"field": "Name"}, "text": "Jobs", "over": True}
+    assert learn.problems({**RIGHT, "step": [step]}) == []
+
+
+def test_a_walk_keeps_a_form_sent_again_and_drops_the_page_a_redirect_leads_to():
+    def asked(method: str, path: str, page: bool = True) -> dict:
+        return {"method": method, "path": path, "page": page}
+    sent = [asked("GET", "/new"), asked("POST", "/build"), asked("POST", "/build"), asked("GET", "/made"), asked("GET", "/x", page=False)]
+    assert test_lessons.record.without_redirects(sent) == [sent[0], sent[1], sent[2], sent[4]]
 
 
 # ------------------------------------------------------------------------------------------------ a draft

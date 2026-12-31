@@ -1,0 +1,281 @@
+{
+  "title": "Make a workflow",
+  "summary": "Say who does what with a repair, from the report to the check.",
+  "minutes": 4,
+  "order": 20,
+  "as": "david",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "config"
+  },
+  "real": "/workflows/new",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "Sarah Martin has approved the type Repair and, in the permission specification Standard, let everyone see repairs: Nova offers a workflow only the types you may see. Now you say what happens to a repair. Nova calls that a workflow. Open Setup.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press New workflow.",
+      "do": "press",
+      "at": {
+        "link": "New workflow",
+        "in": "main"
+      }
+    },
+    {
+      "say": "First say what it is called and what it is about. Press Workflow settings.",
+      "do": "press",
+      "at": {
+        "button": "Workflow settings"
+      }
+    },
+    {
+      "say": "Call it \"Repair\".",
+      "do": "type",
+      "at": {
+        "field": "Title"
+      },
+      "text": "Repair",
+      "over": true
+    },
+    {
+      "say": "It is about repairs. Choose \"a repair\".",
+      "do": "choose",
+      "at": {
+        "field": "What it is about"
+      },
+      "text": "a repair"
+    },
+    {
+      "say": "Say what it is for, so that others know.",
+      "do": "type",
+      "at": {
+        "field": "What it is for"
+      },
+      "text": "A caretaker repairs what is reported, and the coordinator looks.",
+      "over": true
+    },
+    {
+      "say": "Press Done.",
+      "do": "press",
+      "at": {
+        "button": "Done"
+      }
+    },
+    {
+      "say": "A state is where a repair stands for now. Press Add a state.",
+      "do": "press",
+      "at": {
+        "button": "Add a state"
+      }
+    },
+    {
+      "say": "Call it \"Reported\".",
+      "do": "type",
+      "at": {
+        "field": "Name"
+      },
+      "text": "Reported"
+    },
+    {
+      "say": "A caretaker has to take it. Press Task.",
+      "do": "press",
+      "at": {
+        "button": "Task"
+      }
+    },
+    {
+      "say": "Name the work, so the person knows what is asked. Write \"Take the repair\".",
+      "do": "type",
+      "at": {
+        "field": "Title"
+      },
+      "text": "Take the repair",
+      "over": true
+    },
+    {
+      "say": "Press Back to the state.",
+      "do": "press",
+      "at": {
+        "button": "Back to the state"
+      }
+    },
+    {
+      "say": "Press Add state.",
+      "do": "press",
+      "at": {
+        "button": "Add state"
+      }
+    },
+    {
+      "say": "Add the state after it. Press Add a state.",
+      "do": "press",
+      "at": {
+        "button": "Add a state"
+      }
+    },
+    {
+      "say": "Call it \"Being repaired\".",
+      "do": "type",
+      "at": {
+        "field": "Name"
+      },
+      "text": "Being repaired"
+    },
+    {
+      "say": "Write what the caretaker presses to get here.",
+      "do": "type",
+      "at": {
+        "field": "The button people press"
+      },
+      "text": "I have it"
+    },
+    {
+      "say": "The caretaker has to do the repair. Press Task.",
+      "do": "press",
+      "at": {
+        "button": "Task"
+      }
+    },
+    {
+      "say": "Name the work, so the person knows what is asked. Write \"Repair it\".",
+      "do": "type",
+      "at": {
+        "field": "Title"
+      },
+      "text": "Repair it",
+      "over": true
+    },
+    {
+      "say": "Press Back to the state.",
+      "do": "press",
+      "at": {
+        "button": "Back to the state"
+      }
+    },
+    {
+      "say": "Press Add state.",
+      "do": "press",
+      "at": {
+        "button": "Add state"
+      }
+    },
+    {
+      "say": "Add the last state. Press Add a state.",
+      "do": "press",
+      "at": {
+        "button": "Add a state"
+      }
+    },
+    {
+      "say": "Call it \"Checked\".",
+      "do": "type",
+      "at": {
+        "field": "Name"
+      },
+      "text": "Checked"
+    },
+    {
+      "say": "Write what the caretaker presses when it is done.",
+      "do": "type",
+      "at": {
+        "field": "The button people press"
+      },
+      "text": "Repaired"
+    },
+    {
+      "say": "The work ends here. Tick \"It is finished\".",
+      "do": "press",
+      "at": {
+        "choice": "It is finished"
+      }
+    },
+    {
+      "say": "Press Add state.",
+      "do": "press",
+      "at": {
+        "button": "Add state"
+      }
+    },
+    {
+      "say": "The coordinator looks at each finished repair and may send it back. Press the Checked state.",
+      "do": "press",
+      "at": {
+        "button": "State: Checked"
+      }
+    },
+    {
+      "say": "A finished repair is not worked on again unless it is pulled back. Press Add a pull back.",
+      "do": "press",
+      "at": {
+        "button": "Add a pull back"
+      }
+    },
+    {
+      "say": "Write what the coordinator presses when it still is broken.",
+      "do": "type",
+      "at": {
+        "field": "Label"
+      },
+      "text": "Not fixed yet",
+      "over": true
+    },
+    {
+      "say": "It goes back to the caretaker. Choose \"Being repaired\".",
+      "do": "choose",
+      "at": {
+        "field": "To"
+      },
+      "text": "Being repaired"
+    },
+    {
+      "say": "Press Back to the state.",
+      "do": "press",
+      "at": {
+        "button": "Back to the state"
+      }
+    },
+    {
+      "say": "Press Done.",
+      "do": "press",
+      "at": {
+        "button": "Done"
+      }
+    },
+    {
+      "say": "Say why you make this workflow.",
+      "do": "type",
+      "at": {
+        "field": "What changes, and why"
+      },
+      "text": "So that nothing reported is forgotten"
+    },
+    {
+      "say": "Press Propose change.",
+      "do": "press",
+      "at": {
+        "button": "Propose change"
+      }
+    },
+    {
+      "say": "The workflow waits to be approved. From then on Nova moves each repair along it and asks the right person at each state.",
+      "do": "read"
+    }
+  ]
+}

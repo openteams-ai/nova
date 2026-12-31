@@ -1,0 +1,73 @@
+{
+  "title": "How Nova fits together",
+  "summary": "The five steps from nothing to work that runs, on one picture.",
+  "minutes": 2,
+  "order": 10,
+  "as": "david",
+  "part": {
+    "of": "setup",
+    "step": "overview"
+  },
+  "draft": true,
+  "step": [
+    {
+      "say": "You are David Wilson, coordinator of an invented community centre. Things break there, and somebody has to see to each one. Press your name, at the top right, to begin.",
+      "do": "press",
+      "at": {
+        "button": "David Wilson",
+        "in": "header.top"
+      }
+    },
+    {
+      "say": "Open Learn Nova.",
+      "do": "press",
+      "at": {
+        "link": "Learn Nova",
+        "in": "#me-menu"
+      }
+    },
+    {
+      "say": "Open the picture of the five steps.",
+      "do": "press",
+      "at": {
+        "link": "See how the five steps fit together",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Config comes first: you make the parts. Here they are a record type for a repair, how it moves, a screen and a group of caretakers. Nova uses each part once it is approved.",
+      "do": "read",
+      "at": {
+        "part": "#setup-config"
+      }
+    },
+    {
+      "say": "In Specification you say which parts belong together, and who may do what with them.",
+      "do": "read",
+      "at": {
+        "part": "#setup-specification"
+      }
+    },
+    {
+      "say": "A space is where the work is done and where you find it. You give it a name and pick its specifications.",
+      "do": "read",
+      "at": {
+        "part": "#setup-spaces"
+      }
+    },
+    {
+      "say": "In Execution, Nova makes a safety check every Monday, and each repair waits for whoever does the next thing.",
+      "do": "read",
+      "at": {
+        "part": "#setup-execution"
+      }
+    },
+    {
+      "say": "Result is what you see at the end: how many repairs are open and where they stand, without asking anybody.",
+      "do": "read",
+      "at": {
+        "part": "#setup-result"
+      }
+    }
+  ]
+}

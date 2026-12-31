@@ -16,7 +16,7 @@ A step says ``say`` (the words), ``do`` and, but for ``read``, ``at``:
 
 * ``read``: read the words, then press Next (``at`` may name what they are about);
 * ``press``: press it;
-* ``type``: write ``text`` in it, after what is there;
+* ``type``: write ``text`` in it, after what is there; with ``"over": true``, in place of it, for a field that is filled in already;
 * ``choose``: choose ``text`` in it, a list of choices;
 * ``send``: press Enter in it;
 * ``file``: press it, a field for a file: an invented file named ``text`` is put in it, and nothing of the person's own is asked for.
@@ -58,7 +58,7 @@ KEYS = {"title", "summary", "minutes", "order", "for", "as", "step", "part", "re
 OPTIONAL = {"order", "for", "part", "real", "draft"}
 POWER = "policy_owner"
 OFFER = ""   # stands for the offer of a lesson where a lesson's id does (``put_offer_away``)
-STEP_KEYS = {"say", "do", "at", "text", "if_shown"}
+STEP_KEYS = {"say", "do", "at", "text", "over", "if_shown"}
 
 
 @dataclass(frozen=True)
@@ -145,6 +145,8 @@ def problems(data) -> list[str]:
             out.append(f"step {n} does not say where (at)")
         if at is not None and (not isinstance(at, dict) or set(at) - {"in", *SORTS} or len(set(at) & set(SORTS)) != 1):
             out.append(f"step {n}: at names one {', '.join(SORTS[:-1])} or {SORTS[-1]}, and may say where it is (in)")
+        if "over" in step and (do != "type" or step["over"] is not True):
+            out.append(f"step {n}: over goes with type, and is true")
         if (do in ("type", "choose", "file")) != bool(step.get("text")):
             out.append(f"step {n}: text goes with type, choose and file, and they with text")
     if not steps or steps[-1].get("do") != "read":

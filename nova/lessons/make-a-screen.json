@@ -1,0 +1,126 @@
+{
+  "title": "Make a screen",
+  "summary": "Choose what people fill in when they report something.",
+  "minutes": 3,
+  "order": 30,
+  "as": "david",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "config"
+  },
+  "real": "/define/screens/new",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "A screen is the form a person fills in. You make the one for reporting a repair, so that it asks only what matters. Open Setup.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press New screen.",
+      "do": "press",
+      "at": {
+        "link": "New screen",
+        "in": "main"
+      }
+    },
+    {
+      "say": "A screen is for one type of record. Press Type of record.",
+      "do": "press",
+      "at": {
+        "field": "Type of record"
+      }
+    },
+    {
+      "say": "Choose Repair.",
+      "do": "press",
+      "at": {
+        "choice": "Repair"
+      }
+    },
+    {
+      "say": "Press Continue.",
+      "do": "press",
+      "at": {
+        "button": "Continue"
+      }
+    },
+    {
+      "say": "Call the screen \"Report a repair\".",
+      "do": "type",
+      "at": {
+        "field": "Title"
+      },
+      "text": "Report a repair",
+      "over": true
+    },
+    {
+      "say": "Add the fields in the order you want them asked. Press \"What is broken\".",
+      "do": "press",
+      "at": {
+        "button": "Add what is broken"
+      }
+    },
+    {
+      "say": "Press \"Where\".",
+      "do": "press",
+      "at": {
+        "button": "Add where"
+      }
+    },
+    {
+      "say": "Press \"How urgent\".",
+      "do": "press",
+      "at": {
+        "button": "Add how urgent"
+      }
+    },
+    {
+      "say": "Press \"Photo\".",
+      "do": "press",
+      "at": {
+        "button": "Add photo"
+      }
+    },
+    {
+      "say": "Each repair belongs to a space, so the form has to ask which. Press \"Belongs to\".",
+      "do": "press",
+      "at": {
+        "button": "Add belongs to"
+      }
+    },
+    {
+      "say": "Say why you make this screen.",
+      "do": "type",
+      "at": {
+        "field": "What changes and why"
+      },
+      "text": "So that reporting is quick"
+    },
+    {
+      "say": "Press Propose.",
+      "do": "press",
+      "at": {
+        "button": "Propose"
+      }
+    },
+    {
+      "say": "The screen waits to be approved. Next, you see what somebody reads before they approve it.",
+      "do": "read"
+    }
+  ]
+}

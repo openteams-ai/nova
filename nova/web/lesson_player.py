@@ -99,7 +99,7 @@ var NovaHands = (function () {
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     } else if (step["do"] === "type") {
-      var before = held(el), n = slowly ? 0 : step.text.length;
+      var before = step.over ? "" : held(el), n = slowly ? 0 : step.text.length;
       el.focus();
       return new Promise(function (go) {
         (function next() {

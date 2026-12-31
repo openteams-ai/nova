@@ -1,0 +1,199 @@
+{
+  "title": "Make a record type",
+  "summary": "Say what you write down about a repair.",
+  "minutes": 4,
+  "order": 10,
+  "as": "david",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "config"
+  },
+  "real": "/define/types/new",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "Things break at the centre, and you want each one written down and seen to. A record holds one of them. Open Setup, on the left, to say what a record of a repair holds.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Setup holds the parts your work is made of. Press New record type.",
+      "do": "press",
+      "at": {
+        "link": "New record type",
+        "in": "main"
+      }
+    },
+    {
+      "say": "A record type says what you write down about one kind of thing. Call this one \"Repair\". Nova works out the other names from it.",
+      "do": "type",
+      "at": {
+        "part": "#b-label"
+      },
+      "text": "Repair"
+    },
+    {
+      "say": "A field is one thing you write down. Press Add field.",
+      "do": "press",
+      "at": {
+        "button": "Add field"
+      }
+    },
+    {
+      "say": "Write \"What is broken\" as its label: the words people see.",
+      "do": "type",
+      "at": {
+        "part": "#b-f0-label"
+      },
+      "text": "What is broken"
+    },
+    {
+      "say": "Nova also needs a short name with no spaces. Write \"what\".",
+      "do": "type",
+      "at": {
+        "part": "#b-f0-name"
+      },
+      "text": "what"
+    },
+    {
+      "say": "Add a second field, for the place.",
+      "do": "press",
+      "at": {
+        "button": "Add field"
+      }
+    },
+    {
+      "say": "Write \"Where\" as its label: the words people see.",
+      "do": "type",
+      "at": {
+        "part": "#b-f1-label"
+      },
+      "text": "Where"
+    },
+    {
+      "say": "Nova also needs a short name with no spaces. Write \"where\".",
+      "do": "type",
+      "at": {
+        "part": "#b-f1-name"
+      },
+      "text": "where"
+    },
+    {
+      "say": "Add a third, for how urgent it is.",
+      "do": "press",
+      "at": {
+        "button": "Add field"
+      }
+    },
+    {
+      "say": "Write \"How urgent\" as its label.",
+      "do": "type",
+      "at": {
+        "part": "#b-f2-label"
+      },
+      "text": "How urgent"
+    },
+    {
+      "say": "Write \"urgent\" as its short name.",
+      "do": "type",
+      "at": {
+        "part": "#b-f2-name"
+      },
+      "text": "urgent"
+    },
+    {
+      "say": "This answer is picked from a list, not written. Press Type.",
+      "do": "press",
+      "at": {
+        "field": "Type",
+        "in": "details:has(#b-f2-type)"
+      }
+    },
+    {
+      "say": "Choose \"One of a list\".",
+      "do": "press",
+      "at": {
+        "choice": "One of a list"
+      }
+    },
+    {
+      "say": "Write the answers people pick from, with commas between them.",
+      "do": "type",
+      "at": {
+        "part": "#b-f2-add"
+      },
+      "text": "low, soon, today"
+    },
+    {
+      "say": "Add a last field, for a picture of the damage.",
+      "do": "press",
+      "at": {
+        "button": "Add field"
+      }
+    },
+    {
+      "say": "Write \"Photo\" as its label.",
+      "do": "type",
+      "at": {
+        "part": "#b-f3-label"
+      },
+      "text": "Photo"
+    },
+    {
+      "say": "Write \"photo\" as its short name.",
+      "do": "type",
+      "at": {
+        "part": "#b-f3-name"
+      },
+      "text": "photo"
+    },
+    {
+      "say": "Press Type.",
+      "do": "press",
+      "at": {
+        "field": "Type",
+        "in": "details:has(#b-f3-type)"
+      }
+    },
+    {
+      "say": "Choose \"A file\".",
+      "do": "press",
+      "at": {
+        "choice": "A file"
+      }
+    },
+    {
+      "say": "Nova keeps who changed what and why. Say why you make this type.",
+      "do": "type",
+      "at": {
+        "field": "What changes and why *"
+      },
+      "text": "To keep track of repairs"
+    },
+    {
+      "say": "Press Propose. Nothing is used until it is approved.",
+      "do": "press",
+      "at": {
+        "button": "Propose"
+      }
+    },
+    {
+      "say": "The type waits for a second coordinator to approve it. The lesson \"Approve a change\" shows how. The rest, such as a key or help for a field, can wait.",
+      "do": "read"
+    }
+  ]
+}

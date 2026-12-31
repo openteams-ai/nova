@@ -206,10 +206,15 @@ def walked(it: learn.Lesson) -> list[dict]:
                                          + run("document.body.innerText")[:1500])
                     time.sleep(0.4 + 0.08 * len(step.get("text", "")))
                     last[0] = max(last[0], time.monotonic() - 0.4)
-    # a redirect is followed by Nova's own answer when the pages are drawn (``ask``)
+    return without_redirects(asked)
+
+
+def without_redirects(asked: list[dict]) -> list[dict]:
+    """``asked`` without the page a browser asks for when a form it sent is answered with a redirect: Nova's own answer is followed when the
+    pages are drawn (``ask``). A form sent again from the page the last one drew is kept."""
     out = []
     for a in asked:
-        if out and out[-1]["method"] == "POST" and out[-1]["page"] and a["page"]:
+        if out and out[-1]["method"] == "POST" and out[-1]["page"] and a["page"] and a["method"] == "GET":
             continue
         out.append(a)
     return out
