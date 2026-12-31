@@ -14081,11 +14081,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and that what it shows a step holds words from outside the organization: {d.outside}" if d.outside else "")
                     + (f"; and that a space it makes may take the limits of: {self.spaces_in_words(spaces, actor)}" if spaces else "")
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
+                    + (f"; and that it may ask {d.agents_in_words()}" if d.asks_agents else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
                     {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
                      **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {}),
                      **({"goes_on": True} if d.goes_on else {}), **({"groups": d.groups} if d.groups else {}),
+                     **({"asks_agents": d.asks_agents} if d.asks_agents else {}),
                      **({"outside": d.outside} if d.outside else {}),
                   **({"limits_from": spaces} if spaces else {})})
         unread = agent_writes.told(self, d) if kind == "workflow" else []
@@ -15079,6 +15081,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"Whose limits a space it makes may take changes. Until now: {', '.join(old.limits_from) or 'none named'}.")
         if old is not None and set(old.groups) != set(new.groups):
             notes.append(f"Whose names it may ask for changes. Until now: {old.groups_in_words(self) or 'nobody'}.")
+        if old is not None and set(old.asks_agents) != set(new.asks_agents):
+            notes.append(f"What it may ask about the agents here changes. Until now: {old.agents_in_words() if old.asks_agents else 'nothing'}.")
         if old is not None and old.goes_on != new.goes_on:
             notes.append(f"Now {actionsmod.GOES_ON}." if new.goes_on else "It no longer goes on by itself.")
         if old is not None and old.outside != new.outside:

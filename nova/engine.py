@@ -4741,6 +4741,7 @@ class Engine:
         block.given_limits = limits.holding(hub, *block.given)
         block.given_under = {given: hub.reach(None).follows(given) for given in block.given}
         block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"], run["id"])
+        block.asks.run = run
         block.asks.steered = bool(step.as_workflow) and agent_writes.steered(self, run, step)
         # (what it writes is marked as from outside when it fetches itself, or was given what an action fetched)
         block.asks.outside = bool(a.fetches or ((rec or {}).get("meta", {}).get("kept") or {}).get("fetched")) or self._reads_outside(run, step)

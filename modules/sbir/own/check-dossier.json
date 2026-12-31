@@ -1,0 +1,34 @@
+{
+  "remark": [
+    "sbir.check-dossier as an action of an organization's own (#770): whether the submission goes to the deep research, and when it does not,",
+    "why, on the submission. The research areas are an SBIR setting of the organization (a list, or its JSON as text where the settings form",
+    "has only text for it). The module does not run it yet."
+  ],
+  "id": "sbir.check-dossier",
+  "title": "See whether the submission can be researched in depth",
+  "summary": "Says whether the submission is researched on the web before it is filled, and if not, why on the submission.",
+  "record": "SbirPackage",
+  "reads": ["dossier"],
+  "organization": ["sbir.research_areas"],
+  "asks_agents": ["dossier"],
+  "params": [
+    {
+      "name": "by",
+      "type": "member"
+    }
+  ],
+  "writes": {
+    "set": ["dossier_note"],
+    "comment": true
+  },
+  "output": [
+    {
+      "name": "research",
+      "type": "boolean"
+    },
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}

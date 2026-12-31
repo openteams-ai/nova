@@ -1,0 +1,24 @@
+{
+  "remark": "sbir.without-dossier as an action of an organization's own (#770): the fill goes on though the research could not be saved, and the submission says so. The module does not run it yet.",
+  "id": "sbir.without-dossier",
+  "title": "Go on to the fill without the research",
+  "summary": "Says on the submission that it goes on to the fill with no deep research.",
+  "record": "SbirPackage",
+  "reads": ["dossier"],
+  "params": [
+    {
+      "name": "by",
+      "type": "member"
+    }
+  ],
+  "writes": {
+    "set": ["dossier_note"],
+    "comment": true
+  },
+  "output": [
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}

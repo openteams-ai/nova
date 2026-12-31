@@ -91,6 +91,7 @@ class Asks:
     def __init__(self, hub, block, step, ref: str, actor: dict, cause: int | None, flow: str = "", run_id: str = ""):
         self.hub, self.block, self.a, self.step, self.ref = hub, block, block.action, step, ref
         self.run_id = run_id
+        self.run: dict | None = None   # the run itself, where it runs in one: what ``agent_for`` finds the work in
         self.pure = False   # it stands between an agent's answer and what is written (``nova/through.py``)
         self.fetched, self.waited = 0, 0.0   # how often it fetched, and the seconds it waited for the network
         self.outside = False   # it was given a record that holds what an action fetched
@@ -574,6 +575,20 @@ class Asks:
             raise Refused(f"there is no {ref} for whoever set it going")
         return bool(limits.holding(self.hub, str(ref)))
 
+    def agent_for(self, member: dict, work=None) -> dict:
+        """Whether an agent here can do a work of the workflow this runs in: ``{"web": this server lets an agent read the web, "agent":
+        some active agent here could take the work, "search": one of those could both search and read a page there}``. Yes or no,
+        never who, how many or why not; it gives nobody work."""
+        if work not in self.a.asks_agents:
+            raise Refused(f"it asks whether an agent can do {str(work)[:48]!r}, which its definition does not name (asks_agents)")
+        run = self.run
+        step = self.hub.workflow_of(run)[0].step(str(work)) if run else None
+        if step is None:
+            raise Refused(f"the workflow it runs in has no work {str(work)[:48]!r}")
+        able = self.hub.engine.agents_that_could(step)
+        return {"web": web_access.server_allows(), "agent": bool(able),
+                "search": any({"web_search", "web_fetch"} <= {t["name"] for t in web_access.step_tools(self.hub, m, step)} for m in able)}
+
     def group(self, member: dict, id=None) -> list[dict]:
         """Who is in a group the definition names, by name: the people and agents switched on whose own record the one it runs for may read
         (the clock: every one). Their name and which they are, and nothing else of them. It gives nobody work."""
@@ -614,7 +629,7 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "limited": Asks.limited}
+CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "agent_for": Asks.agent_for, "limited": Asks.limited}
 CHANGING = ("change", "keep", "kept", "later", "fetch")   # what one that changes nothing and reaches nothing outside is not given
 
 

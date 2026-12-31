@@ -56,6 +56,7 @@ MAX_SAID = 20   # the comments, the notices and the moves of other records one a
 MAX_CREATES = 20   # the records one answer may make, of an action that declares no other number (``writes.creates``)
 MOST_CREATES = 200   # the most it may declare
 MAX_ORGANIZATION = 30   # the organization's settings one action may name
+MAX_AGENT_WORKS = 5   # the works of which it may ask whether an agent here can do them (``nova.agent_for``)
 MAX_GROUPS = 10   # the groups whose people it may name
 MAX_LIMITS_FROM = 10   # the spaces whose limits a space it makes may take
 ORGANIZATION_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")   # ``<group>.<field>`` of a settings form
@@ -126,6 +127,7 @@ class Action:
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
     groups: list[str] = field(default_factory=list)   # the groups whose people it may ask the names of (``nova.group``)
+    asks_agents: list[str] = field(default_factory=list)   # the works it may ask about: can an agent here do them (``nova.agent_for``)
     limits_from: list[str] = field(default_factory=list)   # the spaces, ``Type/id``, whose limits a space it makes may take
     code: str = ""
     source: str = ""
@@ -157,6 +159,11 @@ class Action:
     def groups_in_words(self, hub) -> str:
         """The groups whose people it may name, for its approver."""
         return ", ".join(hub._role_name(g) for g in self.groups)
+
+    def agents_in_words(self) -> str:
+        """What it may learn of the organization's agents, for its approver."""
+        return (f"whether an agent here can do the work {', '.join(self.asks_agents)} of the workflow it runs in, and search the web "
+                f"there (yes or no, never who)")
 
     def fetches_in_words(self) -> list[str]:
         """Each place it may fetch from, and why, for its approver."""
@@ -335,7 +342,8 @@ def parse(source: str) -> Action:
                fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True, creates=creates,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
-               groups=_names(doc.get("groups"), "groups", problems), comments=_names(writes.get("comments"), "writes.comments", problems),
+               groups=_names(doc.get("groups"), "groups", problems),
+               asks_agents=_names(doc.get("asks_agents"), "asks_agents", problems), comments=_names(writes.get("comments"), "writes.comments", problems),
                tell_groups=_names(tells.get("groups"), "writes.tells.groups", problems),
                tell_people=_names(tells.get("people"), "writes.tells.people", problems),
                move=_by_type(writes.get("move"), "writes.move", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
@@ -349,6 +357,8 @@ def parse(source: str) -> Action:
         problems += _list_problems(a)
     if len(a.limits_from) > MAX_LIMITS_FROM or not all(isinstance(r, str) and r.count("/") == 1 for r in a.limits_from):
         problems.append(f"limits_from: at most {MAX_LIMITS_FROM} spaces, each as \"Type/id\"")
+    if len(a.asks_agents) > MAX_AGENT_WORKS:
+        problems.append(f"asks_agents: at most {MAX_AGENT_WORKS} works")
     if len(a.groups) > MAX_GROUPS:
         problems.append(f"groups: at most {MAX_GROUPS}")
     if len(a.organization) > MAX_ORGANIZATION:
@@ -360,7 +370,7 @@ def parse(source: str) -> Action:
         problems += check_code(a.code, "action")
         if any(protocols.read(a.code)):
             problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
-        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on), ("groups", a.groups),
+        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on), ("groups", a.groups), ("asks_agents", a.asks_agents),
                                      ("limits_from", a.limits_from)) if on and not takes_nova(a.code)]:
             problems.append(f"{where}: it asks through the second thing `run` is given: write `def run(input, nova):`")
     if problems:
@@ -531,7 +541,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.limited": ("ref",)}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.agent_for": ("work",), "nova.limited": ("ref",)}
 
 
 def wrong_files(a: Action) -> list[str]:
@@ -554,6 +564,10 @@ def undeclared_asks(hub, a: Action) -> list[str]:
         if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and (takes := CALLED.get(ast.unparse(n.func)))):
             continue
         given = {**dict(zip(takes, n.args)), **{k.arg: k.value for k in n.keywords}}
+        if n.func.attr == "agent_for":
+            if isinstance(named := given.get("work"), ast.Constant) and named.value not in a.asks_agents:
+                problems.append(f"code: line {n.lineno}: it asks whether an agent can do {named.value!r}, which is not in asks_agents")
+            continue
         if n.func.attr == "group":
             if isinstance(named := given.get("id"), ast.Constant) and named.value not in a.groups:
                 problems.append(f"code: line {n.lineno}: it asks who is in the group {named.value!r}, which is not in groups")

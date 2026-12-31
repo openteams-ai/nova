@@ -13,6 +13,13 @@
       },
       "title": "What it may ask Nova for while it runs: record types, each with the fields it reads"
     },
+    "asks_agents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "The works of which it may ask whether an agent here can do them: nova.agent_for"
+    },
     "code": {
       "anyOf": [
         {
