@@ -23,7 +23,7 @@ is for trying a change, and never decides a merge: ``--critical`` does.
 **Spot checks** (``pytest --near``). Most tests run most of the hub, so ``--changed`` takes nearly all of them for a change to it.
 ``--near`` chooses by the size of the change instead: the tests of the test files it adds or changes (of a long file, the changed
 tests and those that use a changed fixture or helper), and for each changed function, constant, class or file the tests that use it
-when few do (``FEW``), else the nearest ``NEAR``: those that name it, then those that ran the fewest other functions, from
+when few do (``FEW``), else the nearest ``NEAR`` (twice as many when so many name it): those that name it, then those that ran the fewest other functions, from
 different files, quick ones first. What no test of the record used is looked for by its name in the tests' text. It never takes
 every test, and leaves out a test the record does not know unless its file is in the change."""
 

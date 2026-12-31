@@ -291,7 +291,7 @@ import lib
 """
 WIDE = {
     "scripts/lib.py": "def common(): return 1\ndef rare(): return 2\ndef shape(): return 3\n",
-    "scripts/shape.json": '{"fields": [{"name": "colour"}, {"name": "weight"}]}',
+    "scripts/form.json": '{"fields": [{"name": "colour"}, {"name": "weight"}]}',
     "notes.toml": "a",
     "tests/aid.py": "def painted(): return 'colour'\n",
     "tests/test_one.py": USE + _tests(4, "one", "lib.common()") + "def test_rare(): assert lib.rare()\n",
@@ -328,7 +328,7 @@ def test_near_runs_all_that_use_a_function_few_use(wide):
 def test_near_runs_the_nearest_of_a_function_many_use_from_different_files(wide):
     wide.change("scripts/lib.py", "def common(): return 1", "def common(): return 5")
     got = wide.picks("--near")
-    assert len(got) == 4 and {name.split("_")[1] for name in got} == {"one", "two", "three"}
+    assert len(got) == 8 and {name.split("_")[1] for name in got} == {"one", "two", "three"}    # (twice 4: all name it)
     assert "1 of them used by more than 8 tests" in wide.said
     assert len(wide.picks("--changed")) == 12
 
@@ -344,7 +344,7 @@ def test_near_never_runs_every_test_for_a_file_nobody_reads(wide):
 
 
 def test_near_runs_one_test_of_each_file_that_still_says_a_name_a_definition_no_longer_has(wide):
-    wide.change("scripts/shape.json", '{"name": "colour"}, ', "")
+    wide.change("scripts/form.json", '{"name": "colour"}, ', "")
     got = wide.picks("--near")
     assert {name.split("_")[1] for name in got} == {"two", "painted"} and len(got) == 2
     assert "1 name gone from a definition" in wide.said

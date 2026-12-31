@@ -437,7 +437,8 @@ run stop at the first failure. `-f coverage=true` always runs everything.
 
 `.venv/bin/python -m pytest --near` is the spot check to use while you build: its size follows from your change. It runs the
 tests of the test files you added or changed (of a long one, the changed tests and those that use a changed fixture or helper),
-and for each function, constant, class or file you changed the tests that use it when 8 or fewer do, else the 4 nearest: those
+and for each function, constant, class or file you changed the tests that use it when 8 or fewer do, else the 4 nearest (8 when
+as many name it): those
 that name it, then those that run the least else, from different files. A name a definition no longer has gets one test of each
 test file that still says it. It never runs every test, and says in one line what it chose. It reads the same record as
 `--changed` below, and the newest one the nightly run made is fetched by `scripts/fetch-test-record.sh`. It can miss a test, so it
