@@ -225,6 +225,7 @@ def test_a_signed_move_is_made_after_the_automation_by_whoever_signed(hub, filin
         answer(hub, ref, "finn", note="fine")   # Done is no signature
     signs(hub, ref)
     assert act.seen == ["looking"] and stored(hub, ref)["stage"] == "looking"
+    assert hub.db.events.count({"action": "step.failed", "subject": "step:look"}) == 0   # the task's end tried no move
     act.fails = False
     hub.engine.retry(M(hub, "finn"), run_of(hub, ref)["id"], "file", "unlocked")
     assert stored(hub, ref)["stage"] == "done"
@@ -242,3 +243,21 @@ def test_a_signed_move_is_not_made_of_a_record_somebody_else_changed_since(hub, 
     hub.engine.retry(M(hub, "finn"), run_of(hub, ref)["id"], "file", "unlocked")
     assert stored(hub, ref)["stage"] == "looking"
     assert "changed after" in str(run_of(hub, ref)["steps"])
+
+
+def test_the_details_of_an_automation_say_when_it_runs(hub):
+    def said():
+        return json.dumps(App(hub).flow_details(hub.workflow("yard-chore")[0])["edges"]["good"], ensure_ascii=False)
+    version = in_force(hub, flow())
+    assert "Before the record moves" in said() and "Then the record moves to Done" in said()
+    from_before(hub, version)
+    assert "After the record has moved" in said() and "Then the record moves" not in said()
+
+
+def test_the_approver_reads_that_the_record_now_waits(hub):
+    from_before(hub, in_force(hub, flow()))
+    hub.propose_workflow(M(hub, "una"), json.dumps(flow(label="Very good")), "the next one")
+    versions = hub.versions("yard-chore")
+    (proposed,) = [v for v in versions if v["status"] == "proposed"]
+    words, _ = App(hub)._what_changes(proposed, versions, "")
+    assert "The record now moves after the automations on the way “Very good”." in words

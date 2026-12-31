@@ -245,7 +245,13 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   record's History; the record's page says plainly that the record did not move, and its Stuck box says what
   failed. An automation that should run whatever happens before it says `"run_anyway": true`: it then waits only
   for the earlier ones it names in `after` or whose output it reads (`{{x.y}}`, or `x.y` in its `when`). The
-  record moves once they have all run. An automation may have its own `when`: it runs only on this edge, and only then.
+  record moves once they have all run, also where it is the only way out of a task's state (core 1.332). A version that
+  was in force before that keeps the order it came into force with (its record moves as the task ends, and the
+  automations run after): the next version gets the new order, its approver reads "The record now moves after the
+  automations on the way …", and the automation's details say "Before the record moves" or "After the record has
+  moved". A way taken by hand is made first. Where the way is signed, the task's move is signed on the record's page
+  as before and made, by whoever signed, once the automations have run; if one fails nothing moves, and if anybody else
+  changes the record meanwhile the signed move is not made (cancel the work and sign again). An automation may have its own `when`: it runs only on this edge, and only then.
   The editor shows "Also waits for" with each earlier automation ticked, and "Run anyway when an earlier automation
   fails" unticked.
 - **An automation may refuse the answer.** With `"refuses": true` an action that fails refuses the answer that took the edge, in its own words: an export that
@@ -272,8 +278,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   edge's other automations that wait on it and its move are passed over, and the run goes on from that state's
   work (give it an edge out, such as "followed up another way"). Whoever is told hears where the record went; the
   step is not tried again. Without `on_fail`, a failed automation holds the record where it was until a policy
-  owner retries it. A task whose state has one edge out with an `on_fail` (or a diversion) does not move the record
-  by itself: the move waits for the edge's automations. When the state it names is a stop inside a status (a state
+  owner retries it. When the state it names is a stop inside a status (a state
   the record's status field has no value for), the run goes back round to it, as for an edge back below.
 - **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. What counts as "already been through" comes from the graph: a depth-first walk from the start's state (and the states its automations divert to), along the edges as they are written, finds the edges that go back into a state the walk is still inside of: those are the loops. An edge that enters a cycle from a side branch, or joins two branches, is a way forward. The order the states are listed in does not matter (a new state added in the diagram goes after the state its first way in comes from, only to keep the list readable). Where it lands
   decides what happens next:

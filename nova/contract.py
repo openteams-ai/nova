@@ -51,6 +51,7 @@ from . import decimals
 #        the standard one (#785): code has nobody to ask where more than one is in force. ``data`` is what the code says of the space itself,
 #        so that nothing is named for a space of another record specification: a caller that says another permission specification passes it
 #        there, or the standard ones are named beside it and the space is refused.
+# 1.332: a way out with automations moves the record once they have run, also where it is the one way out of a task's state (#768): a workflow version that comes into force from now on keeps ``moves_after`` on its row, and its approval's event; a version in force from before keeps the order it came into force with. ``shape`` work may be ``held`` (a signed one-way task: the signature is given, the move follows the automations). No key of a definition's text.
 # 1.334: a list widget that names an action (#770) may say ``empty``: words for when there is no row, or ``"hide"``, and then the card is not
 #        there. One that failed, was slow or left rows out is never hidden. A module that writes it says ``requires_core`` "1.334".
 # 1.335: an organization's ``access`` and a module's ``starts_with`` say suggested ``lines`` for record types (``{"types", "view", "create",
