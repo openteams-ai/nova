@@ -185,9 +185,9 @@ def _read_once() -> None:
     words, checked, paths = (functools.lru_cache(20000)(f) for f in (expr.tokenize, expr.check, expr.paths))
     expr.tokenize, expr.paths = lambda src: list(words(src)), lambda src: list(paths(src))
     expr.check = lambda src, *, reader=False, places=False: checked(src, reader=reader, places=places)
-    flow = functools.lru_cache(5000)(lambda source, parse=workflows.parse: pickle.dumps(parse(source), pickle.HIGHEST_PROTOCOL))
+    flow = functools.lru_cache(5000)(lambda source, after, parse=workflows.parse: pickle.dumps(parse(source, after=after), pickle.HIGHEST_PROTOCOL))
     real = workflows.parse
-    workflows.parse = lambda source, catalog=None: pickle.loads(flow(source)) if catalog is None else real(source, catalog)
+    workflows.parse = lambda source, catalog=None, after=True: pickle.loads(flow(source, after)) if catalog is None else real(source, catalog, after)
     as_json = functools.lru_cache(5000)(lambda path, text, read=remarks.read: read(path))
     remarks.read = lambda path, read=remarks.read: as_json(path, path.read_bytes()) if path.suffix in (".json", ".md") else read(path)
 

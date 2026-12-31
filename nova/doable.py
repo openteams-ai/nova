@@ -58,6 +58,7 @@ NOT_LISTED = {
     "api_screen_draft": "draws what is being edited and keeps nothing",
     "post_dashboard_from_text": "shows a text in the editor and keeps nothing",
     "post_view_file": "shows a file's text in the editor and keeps nothing",
+    "post_action_from_file": "shows an action's files in the form and keeps nothing",
     "post_settings_build": "shows a form's text and keeps nothing",
     "api_live_join": "says who is looking at an open editor",
     "api_live_caret": "says where somebody's caret is",
