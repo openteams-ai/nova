@@ -394,10 +394,12 @@ def main():
                 return ask("fetch", id=id, values=values)
             def file(ref, field):
                 return ask("file", ref=ref, field=field)
+            def table(ref, field, n=1):
+                return ask("table", ref=ref, field=field, n=n)
             class Nova(types.SimpleNamespace):
                 def __getattr__(self, name):
                     raise Plain(%(never)r %% name)
-            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch, file=file))
+            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)
@@ -556,7 +558,7 @@ def _answered(answer, message: dict, files: int = 0) -> bytes:
     except Refused as exc:
         said = {"refused": str(exc)}
     text = json.dumps(said, default=_bytes_out if files else str, ensure_ascii=False).encode(errors="surrogatepass")
-    if len(text) > (MAX_FETCHED if message["ask"] == "fetch" else _encoded(files // 2) if files and message["ask"] == "file" else MAX_IO):
+    if len(text) > (MAX_FETCHED if message["ask"] in ("fetch", "table") else _encoded(files // 2) if files and message["ask"] == "file" else MAX_IO):
         text = json.dumps({"refused": "what it asked for is too much to be given at once: ask for less"}).encode()
     return text
 

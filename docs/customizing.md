@@ -1279,12 +1279,13 @@ while it runs:
 | `nova.records.find("Task", {"status": "open"}, sort="due", limit=50)` | the records that match, written as a list's filter is, at most 200 |
 | `nova.text("Report/report-3", "file")` | the words of the file in that field, or `None` |
 | `nova.file("Report/report-3", "file")` | `{"name", "content_type", "size", "bytes"}` of the file in that field, or `None` ([files](#files)) |
+| `nova.table("Report/report-3", "file", 1)` | the rows, each a list of its cells' words, of the first table of a `.docx` or the first sheet of an Excel file, or `None` |
 | `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |
 | `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
 
-A file is written as `{"name": "hours.csv", "text": "..."}` or `{"name": "report.docx", "bytes": ...}` ([files](#files)).
+A file is written as `{"name": "hours.csv", "text": "..."}`, `{"name": "report.docx", "bytes": ...}`, or a Word or Excel file by its blocks or rows ([files](#files)).
 
 A `notice` is its words, or `{"text": ..., "urgent": true}`. Its words are a text, or a list of texts and records: `{"key": ref}` is a record by its
 key and `{"title": ref}` by its title, the one the action works on or one it was given. Name a record that way, not in a text: a notice is put into words
@@ -1327,8 +1328,29 @@ checks, as a new version whose comment names the action. At most 20 MB a file an
   field they may not change are refused. Set going by the clock, a locked record is refused too.
 - A file somebody has open in an editor is not replaced: the action is refused, to be run again once it is closed.
 
-**No library for Word or Excel.** The code has the Python [workflows.md](workflows.md) says, with no `zipfile`, `zlib` or XML module: it can pass a file on (copy a
-template, say) and read what is plain bytes, but it cannot open or build a `.docx` or `.xlsx`. `nova.text` gives a file's words.
+**A Word or Excel file.** The code has no library for one, so it says what is in it and Nova writes it, wherever `{"name", "bytes"}` is taken and
+with the same checks and limits:
+
+```python
+rows = [["INV-1", "Tremblay", 120], ["INV-2", "Gagnon", 75.5]]
+nova.change(ref, {"report": {"name": "invoices.docx", "document": {"title": "Invoices", "blocks": [
+    ["h1", "Invoices to send"],
+    ["kv", [["Month", "May"], ["Invoices", len(rows)]]],
+    ["table", ["Number", "Client", "Amount"], rows],
+    ["note", "Made from the month's records."]]}}})
+nova.change(ref, {"figures": {"name": "invoices.xlsx", "sheet": {"name": "May", "header": ["Number", "Client", "Amount"], "rows": rows}}})
+```
+
+A block is `["h1", words]`, `["h2", words]`, `["p", words]`, `["note", words]`, `["kv", [[label, words], ...]]` or `["table", header, rows]`. A value is a text,
+a number, `True` or `False` (written Yes or No) or `None`. Text stays text: nothing is read as a formula, a field, a link or markup. The name ends `.docx`
+for a document and `.xlsx` for a sheet. At most 2,000 blocks, 200 columns, 20,000 rows, 400,000 cells and 5,000,000 characters a file, and 32,000 characters
+a cell of a sheet. **Check** says a wrong block of what the code writes out before it runs.
+
+**Reading a table.** `nova.table` opens what `nova.file` would, by the same rules. Every cell is its words, as `nova.text` gives them: a number or a date is text.
+At most 5,000 rows and 1,000,000 characters. An Excel sheet's empty rows are left out.
+
+It does not change a Word file that is there, fill a template (a `dms.fill-document` step does) or add pictures. To build or edit a file any other way there is
+no `zipfile`, `zlib` or XML module in the Python [workflows.md](workflows.md) says.
 
 #### The organization's settings
 

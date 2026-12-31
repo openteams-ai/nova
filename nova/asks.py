@@ -7,6 +7,7 @@
     nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
     nova.fetch("topics", start=100)                                       a page from a place its definition names (``nova/fetches.py``)
     nova.file("Report/report-3", "file")                                  {"name", "content_type", "size", "bytes"} of the file there, or None
+    nova.table("Report/report-3", "file", 1)                              the rows of its first table (Word) or sheet (Excel), or None
 
 A question goes over the pipe the action's process has (``nova/sandbox.py``), as data, and is answered here, on Nova's side: the action has no
 connection to the database and never gets one. So sealing its process off further changes nothing for an action.
@@ -38,7 +39,7 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 
-from . import acting, decimals, fetches, hooks, internet, limits, listing, schema, visibility, web_access
+from . import acting, decimals, fetches, filetext, hooks, internet, limits, listing, schema, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -202,6 +203,25 @@ class Asks:
 
     def file(self, member: dict, ref=None, field=None) -> dict | None:
         """The bytes of the file in a field, as whoever set it going would get them opening it on the record's page."""
+        if (got := self._file(member, ref, field)) is None:
+            return None
+        held, data = got
+        return {"name": held.get("name") or "", "content_type": held.get("contentType") or "", "size": len(data), "bytes": data}
+
+    def table(self, member: dict, ref=None, field=None, n=1) -> list[list[str]] | None:
+        """The rows of the ``n``-th table of a Word file, or of the ``n``-th sheet of an Excel one (from 1), of a file it may be given (``file``)."""
+        if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+            raise Refused("n is which table or sheet it wants, from 1")
+        if (got := self._file(member, ref, field)) is None:
+            return None
+        held, data = got
+        try:
+            return filetext.table_of(data, held.get("name") or "", n)
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
+
+    def _file(self, member: dict, ref, field) -> tuple[dict, bytes] | None:
+        """``(what the record says of it, its bytes)`` of the file in a field, counted against what one run reads."""
         hub, name = self.hub, str(field or "")
         t, _, rid = str(ref or "").partition("/")
         if str(ref) == self.ref and name in self.a.reads:
@@ -228,7 +248,7 @@ class Asks:
         if not got:
             return None
         self.read += len(got[0])
-        return {"name": held.get("name") or "", "content_type": held.get("contentType") or "", "size": len(got[0]), "bytes": got[0]}
+        return held, got[0]
 
     def _reads(self, member: dict, rt) -> None:
         if not self.hub.may_read(member, rt.id):
@@ -276,18 +296,15 @@ class Asks:
         if self._read(member, rt, rid) is None:
             raise Refused(f"there is no {rt.id}/{rid} it may change")
         ref, rec = f"{rt.id}/{rid}", hub.records.read(rt.id, rid)
-        size = 0
-        for value in values.values():
-            if isinstance(value, dict) and isinstance(value.get("bytes"), bytes):
-                size += len(value["bytes"])
-        if why := too_much_written(self.wrote + size):
-            raise Refused(why)
         if ref not in self.changes and len(self.changes) >= MAX_CHANGED:
             raise Refused(f"an action changes at most {MAX_CHANGED} records in one run")
         try:
             new = {name: held_value(rt.field(name), value) for name, value in values.items()}
         except ValueError as exc:
             raise Refused(f"it would change {exc}") from None
+        size = sum(len(v["bytes"]) for v in new.values() if isinstance(v, dict) and "bytes" in v)
+        if why := too_much_written(self.wrote + size):
+            raise Refused(why)
         self._may_change(member, rt, ref, rec, new)
         self.wrote += size
         was = self.changes.setdefault(ref, {})
@@ -396,7 +413,7 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"file": Asks.file, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall}
+CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall}
 
 
 def _filter(value) -> str:

@@ -28,7 +28,7 @@ _S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _ODOC = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _CT = "http://schemas.openxmlformats.org/package/2006/content-types"
-_BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
+_BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿\ud800-\udfff]")
 MAX_CELL = 32000   # characters a cell holds (Excel's own limit)
 
 

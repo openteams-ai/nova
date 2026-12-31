@@ -41,7 +41,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import fetches, field_lines, office_write, protocols, reach, remarks, sandbox, schema
+from . import fetches, field_lines, file_forms, office_write, protocols, reach, remarks, sandbox, schema
 from .fields import FieldError, check_spec, coerce, normalize
 from .people import names_all
 from .sandbox import check_code
@@ -420,7 +420,16 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field")}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n")}
+
+
+def wrong_files(a: Action) -> list[str]:
+    """What is wrong with a file the code writes out by its blocks or rows (``nova/file_forms.py``), said before it runs."""
+    try:
+        tree = ast.parse(a.code)
+    except (SyntaxError, MemoryError, RecursionError, ValueError):
+        return []
+    return [f"code: line {line}: {why}" for line, why in file_forms.written(tree)]
 
 
 def undeclared_asks(hub, a: Action) -> list[str]:
@@ -440,7 +449,7 @@ def undeclared_asks(hub, a: Action) -> list[str]:
                 problems.append(f"code: line {n.lineno}: it fetches {pid}, which is not in fetches (add it to fetches)")
             continue
         t = (_const_key(given.get("ref")) or "").partition("/")[0] or _const_key(given.get("type"))
-        if t is None or n.func.attr == "file" and _const_key(given.get("field")) in a.reads and hub.is_a(t, a.record):   # (its own record's)
+        if t is None or n.func.attr in ("file", "table") and _const_key(given.get("field")) in a.reads and hub.is_a(t, a.record):   # (its own record's)
             continue
         if n.func.attr == "change":
             may = next((names for x, names in a.change.items() if hub.is_a(t, x)), None)
@@ -523,7 +532,7 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
             problems.append(f"{where}: name the fields of {at.label} it changes")
     if a.comment and not any(p["name"] == "by" and p["type"] == "member" for p in a.params):
         problems.append("writes.comment: a comment is written by someone: add a parameter named by of type member")
-    problems += [*undeclared_access(a), *undeclared_asks(hub, a)]
+    problems += [*undeclared_access(a), *undeclared_asks(hub, a), *wrong_files(a)]
     for key, specs in (("params", a.params), ("settings", a.settings)):
         names = [p["name"] for p in specs]
         problems += [f"{key}: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
@@ -763,8 +772,13 @@ def _plain(f: dict, value):
 
 def held_value(f: dict, value):
     """A value an action gives the field ``f``, as the field holds it; a file as it writes one, ``{"name": "list.csv", "text": "..."}`` or
-    ``{"name": "report.docx", "bytes": b"..."}``. Raises ValueError, which names the field."""
+    ``{"name": "report.docx", "bytes": b"..."}``. One described by its blocks or rows (``nova/file_forms.py``) is built here, and goes on as its bytes.
+    Raises ValueError, which names the field."""
     if f["type"] == "attachment":
+        if isinstance(value, dict) and (kind := next((k for k in file_forms.KINDS if set(value) == {"name", k}), None)):
+            if why := file_forms.problem(value["name"], kind, value[kind]):
+                raise ValueError(f"{f['name']} to a file that cannot be made: {why}")
+            value = {"name": value["name"], "bytes": file_forms.build(kind, value[kind])}
         said = f'{f["name"]} to something that is not a file: one is written {{"name": "list.csv", "text": "..."}} or {{"name": "report.docx", "bytes": ...}}'
         if not isinstance(value, dict) or set(value) not in ({"name", "text"}, {"name", "bytes"}) or not (isinstance(value["name"], str) and value["name"].strip()):
             raise ValueError(said)

@@ -30,6 +30,7 @@ import zipfile
 import zlib
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, time, timedelta
+from itertools import islice
 
 MAX_XML = 20 * 1024 * 1024  # bytes of XML inflated from one archive
 MAX_TEXT = 200_000  # characters handed on; the rest is cut, and said to be
@@ -455,6 +456,84 @@ def _sheet_lines(rows: list[tuple[int, list[str]]], sheet: str = "", part=None) 
         f"{'  ' if note else num} | " + " | ".join(cells) for num, cells in rows]
 
 
+def _sheet_rows(root, shared: list[str], dated: frozenset[int], start: date) -> tuple[list[tuple[int, list[str]]], bool]:
+    """A sheet's non-empty rows, each ``(its number, its cells)``, and whether :data:`MAX_SHEET_ROWS` left some out."""
+    S = "{%s}" % _S
+    kept: list[tuple[int, list[str]]] = []
+    number = 0  # the row's own number; a row with no ``r`` is the one after the last
+    for row in root.iter(S + "row"):
+        r = row.get("r") or ""
+        number = int(r) if r.isdigit() and int(r) > 0 else number + 1
+        cells: dict[int, str] = {}
+        nxt = 0  # the column of a cell with no reference: the one after the last
+        for c in row.iter(S + "c"):
+            col = _col(c.get("r") or "")
+            col = col if col >= 0 else nxt
+            nxt = col + 1
+            text = _cell_text(c, shared, dated, start) if col < MAX_SHEET_COLS else ""
+            if text:
+                cells[col] = text
+        if not cells:
+            continue
+        if len(kept) >= MAX_SHEET_ROWS:
+            return kept, True
+        kept.append((number, [cells.get(i, "") for i in range(max(cells) + 1)]))
+    return kept, False
+
+
+def table_of(data: bytes, name: str, n: int) -> list[list[str]] | None:
+    """The rows, each its cells' words, of the ``n``-th table of a Word file (``.docx``; one inside another is counted after it) or of the
+    ``n``-th visible sheet of an Excel one, from 1; None when it has fewer. An empty row of a sheet is left out, as in its words. ValueError, in
+    words: another kind of file, one that cannot be read, or more than is read of one."""
+    ext = extension(name)
+    if ext != "docx" and ext not in XLSX:
+        raise ValueError("a table is read from a .docx or an Excel file")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            rows = _docx_table(zf, n) if ext == "docx" else _xlsx_table(zf, n)
+    except (zipfile.BadZipFile, KeyError, NotImplementedError, OSError, zlib.error, RuntimeError):
+        raise ValueError("the file cannot be read") from None
+    if rows and (len(rows) > MAX_SHEET_ROWS or sum(len(c) for r in rows for c in r) > MAX_OFFICE_CHARS):
+        raise ValueError(f"the table is over {MAX_SHEET_ROWS} rows or {MAX_OFFICE_CHARS} characters, more than is read of one")
+    return rows
+
+
+def _docx_table(zf: zipfile.ZipFile, n: int) -> list[list[str]] | None:
+    W = "{%s}" % _W
+    root = _xml(zf, "word/document.xml")
+    if root is None:
+        raise ValueError("the file cannot be read")
+    table = next(islice(root.iter(W + "tbl"), n - 1, None), None)
+    if table is None:
+        return None
+
+    def own(el, tag):   # its rows or cells, through what wraps them (a content control), not those of a table inside
+        for c in el:
+            if c.tag == W + tag:
+                yield c
+            elif c.tag != W + "tbl":
+                yield from own(c, tag)
+    return [["\n".join(_docx_text(p) for p in own(cell, "p")) for cell in own(row, "tc")] for row in own(table, "tr")]
+
+
+def _xlsx_table(zf: zipfile.ZipFile, n: int) -> list[list[str]] | None:
+    S = "{%s}" % _S
+    book = _xml(zf, "xl/workbook.xml")
+    if book is None:
+        raise ValueError("the file cannot be read")
+    rels = _rels(zf, "xl/workbook.xml")
+    sheets = [s for s in book.iter(S + "sheet") if (s.get("state") or "visible") == "visible"]
+    target = rels.get(sheets[n - 1].get("{%s}id" % _R) or "") if n <= len(sheets) else None
+    root = _xml(zf, target[1]) if target else None
+    if root is None:
+        return None
+    shared = _shared_strings(zf, next((p for t, p in rels.values() if t.endswith("/sharedStrings")), "xl/sharedStrings.xml"))
+    kept, cut = _sheet_rows(root, shared, *_date_styles(zf))
+    if cut:
+        raise ValueError(f"the sheet is over {MAX_SHEET_ROWS} rows, more than is read of one")
+    return [cells for _, cells in kept]
+
+
 def _xlsx_marks(zf: zipfile.ZipFile, part=None) -> _Budget | None:
     """The sheets of a workbook in its order, each a heading (level 1) of its name and its non-empty rows (level 0), a
     row's cells separated by `` | `` with the empty ones kept so that the columns line up. A line of column letters
@@ -480,27 +559,7 @@ def _xlsx_marks(zf: zipfile.ZipFile, part=None) -> _Budget | None:
         title = sheet.get("name") or f"Sheet {n + 1}"
         if not out.add(1, title):
             break
-        kept: list[tuple[int, list[str]]] = []
-        cut = False
-        number = 0  # the row's own number; a row with no ``r`` is the one after the last
-        for row in root.iter(S + "row"):
-            r = row.get("r") or ""
-            number = int(r) if r.isdigit() and int(r) > 0 else number + 1
-            cells: dict[int, str] = {}
-            nxt = 0  # the column of a cell with no reference: the one after the last
-            for c in row.iter(S + "c"):
-                col = _col(c.get("r") or "")
-                col = col if col >= 0 else nxt
-                nxt = col + 1
-                text = _cell_text(c, shared, dated, start) if col < MAX_SHEET_COLS else ""
-                if text:
-                    cells[col] = text
-            if not cells:
-                continue
-            if len(kept) >= MAX_SHEET_ROWS:
-                cut = True
-                break
-            kept.append((number, [cells.get(i, "") for i in range(max(cells) + 1)]))
+        kept, cut = _sheet_rows(root, shared, dated, start)
         if kept and not all(out.add(0, line) for line in _sheet_lines(kept, title, part)):
             return out
         if cut and not (part is not None and part.partly(title)):   # how many rows it has is not said of one given in part
