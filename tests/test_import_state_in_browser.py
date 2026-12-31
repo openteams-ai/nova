@@ -39,7 +39,8 @@ def test_a_file_is_read_matched_checked_and_imported(yard):  # noqa: F811
         said = d.run("document.querySelector('[role=status]').textContent")
         assert "2 rows would give 2 created" in said and deals(hub) == {}
         assert d.run("document.querySelectorAll('.importword.unmatched').length") == 0
-        assert d.run("document.querySelector('[name=dry_run]').checked") is False
+        assert d.run("!document.querySelector('[name=dry_run]')")   # nothing about the box: one button, which imports
+        assert d.run("[...document.querySelectorAll('#import button')].map((b) => b.textContent)") == ["Import 2 records"]
         press(d, "button[value=table]")
         assert "2 created" in d.run("document.querySelector('[role=status]').textContent")
     assert {t: r["status"] for t, r in deals(hub).items()} == {"Roy": "won", "Lee": "quoted"}

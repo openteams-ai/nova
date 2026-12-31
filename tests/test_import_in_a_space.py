@@ -1,6 +1,7 @@
 """Import from a space's own list of a type: it is offered where the person may make records of that type there, and what it brings in
 goes into that space. The yard is invented."""
 import html
+import json
 import urllib.parse
 
 import pytest
@@ -9,6 +10,9 @@ from conftest import M
 from nova import specifications
 from nova.web.server import App
 from specs import STD, approve, draft, space
+from test_import_state_in_browser import CHOOSE, press as load
+from test_specification_in_browser import opened
+from test_specification_pick_in_browser import seen
 from test_import_state import deals, yard  # noqa: F401 - yard is a fixture
 from test_module_added_pages import _at, _get
 from test_views_of_workflow_states import shop  # noqa: F401 - shop is a fixture
@@ -24,6 +28,11 @@ def listed(where: str) -> str:
 
 def link(where: str) -> str:
     return f'href="/records/Deal/import?in={urllib.parse.quote(where, safe="")}"'
+
+
+def press(d, selector: str, until: str) -> None:
+    d.run(f"setTimeout(() => document.querySelector({json.dumps(selector)}).click())")
+    d.until(until)
 
 
 @pytest.fixture
@@ -107,3 +116,40 @@ def test_a_row_for_a_record_kept_elsewhere_does_not_change_it_there(two):
     code, page = send(hub, "rana", vault, f"Title,customer,Value,Where\nRoy,Roy,9,{open_}\n", step="text", mapping=mapping)
     assert code == 422 and "would write outside it" in page
     assert hub.records.read("Deal", there["id"])["value"] == 1
+
+
+@pytest.mark.integration   # a browser
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("how", ["table", "text"])
+def test_after_a_check_one_button_imports_in_two_presses(two, width, how):
+    hub, _, vault = two
+    with opened(hub, listed(vault), who="rana", window=(width, 900)) as d:
+        press(d, f'a[href^="/records/Deal/import"]', "!!document.querySelector('dialog input[type=file]')")
+        d.run(CHOOSE.format(json.dumps(FILE)))   # (a form with a file is posted as a page, out of the dialog)
+        if how == "table":
+            load(d, "dialog button[value=read]")
+            assert d.run("document.querySelector('main [name=owner]').value") == vault
+            assert d.run("document.querySelector('main [name=dry_run]').checked")
+        else:
+            d.run("document.querySelector('dialog details').open = true")
+            d.run("document.querySelector('dialog [name=mapping]').value = " + json.dumps(
+                '{"type": "Deal", "columns": {"title": "Title", "customer": "customer", "value": "Value"}}'))
+        load(d, f"{'main' if how == 'table' else 'dialog'} button[value={how}]")
+        assert "Every row is in order" in d.run("document.querySelector('main [role=status]').textContent") and deals(hub) == {}
+        assert d.run("!document.querySelector('main [name=dry_run]')")
+        assert d.run("[...document.querySelectorAll('#import button')].map((b) => b.textContent)") == ["Import 2 records"]
+        assert d.run("document.documentElement.scrollWidth <= innerWidth")
+        seen(d, f"checked-{how}-{width}.png")
+        if d.run("!!document.querySelector('main input[type=file]')"):   # (the text's file is chosen again)
+            d.run(CHOOSE.format(json.dumps(FILE)))
+        load(d, "#import button")
+        assert "2 created" in d.run("document.querySelector('main [role=status]').textContent")
+    assert kept(hub) == {"Roy": vault, "Lee": vault}
+
+
+def test_a_check_with_nothing_to_write_offers_no_import(two):
+    hub, _, vault = two
+    mapping = '{"type": "Deal", "match": "title", "on_match": "skip", "columns": {"title": "Title", "customer": "customer"}}'
+    assert send(hub, "rana", vault, step="text", mapping=mapping)[0] == 200
+    code, page = send(hub, "rana", vault, step="text", mapping=mapping, dry_run="1")
+    assert code == 200 and "there is nothing to import" in page and 'value="text">Import' not in page
