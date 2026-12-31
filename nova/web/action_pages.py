@@ -32,7 +32,7 @@ ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.re
              "nova.text": "the words of the file in a field of a record, or None",
              "nova.change": "change fields of a record, made when the action has ended: change(ref, {field: value})",
              "nova.keep": "keep where it stopped, for the next time this step runs on this record", "nova.kept": "what it kept the last time, or None",
-             "nova.limited": "whether a limit on who may see holds for a record: limited(\"Space/space-1\")",
+             "nova.limited": "whether a limit on who may see holds for a record: limited(\"Report/report-3\")",
              "nova.group": "the names of the people and agents in a group the definition names (groups): group(\"manager\")",
              "nova.later": "not done: run this step again in so many minutes: later(5, \"40 of 300 read\"), in a definition with goes_on"}
 LINE = re.compile(r"\bline (\d+)\b")
