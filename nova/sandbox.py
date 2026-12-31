@@ -404,6 +404,8 @@ def main():
                 return ask("pages", ref=ref, field=field)
             def fields(ref, field):
                 return ask("fields", ref=ref, field=field)
+            def comments(ref, field):
+                return ask("comments", ref=ref, field=field)
             def group(id):
                 return ask("group", id=id)
             def later(minutes, words):

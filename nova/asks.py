@@ -14,7 +14,8 @@
     nova.table("Report/report-3", "file", 1)                              the rows of its first table (Word) or sheet (Excel), or None
     nova.cells("Report/report-3", "file")                                 the cells a workbook names (``filetext.named_cells``), or None
     nova.pages("Report/report-3", "file")                                 how many pages the office editor lays it out on; None: not counted
-    nova.fields("Report/report-3", "file")                                [{"key", "title", "state"}] of its fields to fill in, or None
+    nova.fields("Report/report-3", "file")                                [{"key", "title", "state", "by"}] of its fields to fill in, or None
+    nova.comments("Report/report-3", "file")                              [{"text", "author", "passage", "resolved", "reply"}] left in it, or None
 
 A question goes over the pipe the action's process has (``nova/sandbox.py``), as data, and is answered here, on Nova's side: the action has no
 connection to the database and never gets one. So sealing its process off further changes nothing for an action.
@@ -49,7 +50,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import acting, agent_writes, clock, decimals, fetches, filetext, flows, hooks, internet, limits, listing, outside, permission_lines, schema, space_starts, visibility, web_access
+from . import acting, agent_writes, clock, decimals, fetches, filecomments, filetext, flows, hooks, internet, limits, listing, outside, permission_lines, schema, space_starts, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, MAX_LATER, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -61,6 +62,7 @@ MAX_MS = 5000     # of the database's time, for one search
 MAX_CHANGED = 50  # the records one run may change
 MAX_KEPT = 64 * 1024   # bytes of what it keeps for the next time
 MAX_WORDS = 200   # characters of what it says of how far it is
+MAX_COMMENTS = 500   # of one file
 CSV_ROWS = 1000   # the rows of a CSV file one call gives
 CSV_ANSWER = 600_000   # and the characters, so that an answer fits one message
 
@@ -320,8 +322,18 @@ class Asks:
         return self._made(member, ref, field, "pages", lambda data, name: hooks.pages_of(self.hub, data, name))
 
     def fields(self, member: dict, ref=None, field=None) -> list[dict] | None:
-        """The fields to fill in of a Word document, workbook or presentation, as the module that keeps documents reads them."""
-        return self._made(member, ref, field, "fields", lambda data, name: hooks.fields_of(self.hub, data, filetext.extension(name)))
+        """The fields to fill in of a Word document, workbook or presentation, as the module that keeps documents reads them, each with
+        who it says answers it (``by``: "person", "agent", or "" where nothing says), of the record that holds the file."""
+        got = self._made(member, ref, field, "fields", lambda data, name: hooks.fields_of(self.hub, data, filetext.extension(name)))
+        if not got:
+            return got
+        by = hooks.answered_by(self.hub, str(ref), [f["key"] for f in got])
+        return [{**f, "by": by.get(f["key"], "")} for f in got]
+
+    def comments(self, member: dict, ref=None, field=None) -> list[dict] | None:
+        """The comments left in a Word document, workbook, presentation or OpenDocument text it may be given (``file``), in the file's
+        order; ``resolved`` is the thread's. None where there is no file, or it is of a kind whose comments Nova does not read."""
+        return self._made(member, ref, field, "comments", _comments)
 
     def _made(self, member: dict, ref, field, what: str, make):
         """``make(bytes, file name)`` of a file it may be given, asked of whoever set it going every time and worked out once a run."""
@@ -599,10 +611,10 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "limited": Asks.limited}
+CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "limited": Asks.limited}
 
 
-SHOWING = ("records.one", "records.find", "text", "file", "table", "cells", "pages", "fields", "group")   # what one that shows a step may ask: reading, and nothing kept
+SHOWING = ("records.one", "records.find", "text", "file", "table", "cells", "pages", "fields", "comments", "group")   # what one that shows a step may ask: reading, and nothing kept
 
 
 class Shows(Asks):
@@ -628,6 +640,18 @@ class Shows(Asks):
             mark = (face.get("meta") or {}).get("kept") or {}
             self.strangers = self.strangers or bool(mark.get("outside") or mark.get("fetched"))
         return got
+
+
+def _comments(data: bytes, name: str) -> list[dict] | None:
+    ext = filetext.extension(name)
+    if not filecomments.reads(ext):
+        return None
+    out = [{"text": str(c.get("text") or ""), "author": str(c.get("author") or ""), "passage": str(c.get("passage") or ""),
+            "resolved": t["resolved"], "reply": i > 0}
+           for t in filecomments.threads(filecomments.comments_in(data, ext)) for i, c in enumerate(t["comments"])]
+    if len(out) > MAX_COMMENTS:   # (never a part given as the whole)
+        raise Refused(f"the file holds more than {MAX_COMMENTS} comments, which an action is not given")
+    return out
 
 
 def _filter(value) -> str:

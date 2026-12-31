@@ -10,6 +10,7 @@ from nova import actions, asks, filetext, hooks, sandbox
 from nova import workflows as wfmod
 from test_action_files import copying, world  # noqa: F401  (the fixture)
 from test_filetext_office import sheet, workbook
+from test_office_comments import _docx
 
 CELLS = sheet('<row r="2"><c r="B2"><v>125.5</v></c><c r="C2" t="inlineStr"><is><t>to be agreed</t></is></c></row>')
 NAMES = (f'<definedNames><definedName name="total">Costs!$B$2</definedName><definedName name="note">Costs!$C$2</definedName>'
@@ -57,13 +58,26 @@ def test_the_pages_are_what_the_editor_counts_and_none_where_there_is_none_to_as
     assert ask("pages") is None
 
 
-@pytest.mark.parametrize("what", ["cells", "pages", "fields"])
+def test_the_comments_left_in_a_file_and_who_answers_each_field(world, monkeypatch):
+    _, ask = asking(world, "liam", _docx(("Check the rate", [])), "rates.docx")
+    assert [(c["text"], c["resolved"], c["reply"]) for c in ask("comments")] == [("Check the rate", False, False)]
+    _, ask = asking(world, "liam", b"plain words", "notes.txt")
+    assert ask("comments") is None
+    monkeypatch.setattr(hooks, "fields_of", lambda hub, data, ext: [{"key": "a", "title": "A", "state": "empty"},
+                                                                     {"key": "b", "title": "B", "state": "empty"}])
+    monkeypatch.setattr(hooks, "answered_by", lambda hub, ref, keys: {"a": "person"})
+    _, ask = asking(world, "liam")
+    assert [f["by"] for f in ask("fields")] == ["person", ""]
+
+
+@pytest.mark.parametrize("what", ["cells", "pages", "fields", "comments"])
 def test_nothing_is_told_of_a_file_whoever_is_looking_may_not_be_given(world, monkeypatch, what):
     monkeypatch.setattr(hooks, "editing", lambda pack: {"pages": lambda data, name: 4})
     monkeypatch.setattr(hooks, "fields_of", lambda hub, data, ext: [{"key": "a", "title": "A", "state": "empty"}])
-    _, ask = asking(world, "liam")
+    of = (_docx(("Check", [])), "rates.docx") if what == "comments" else ()
+    _, ask = asking(world, "liam", *of)
     assert ask(what) is not None
     real = asks.Asks._read   # the record as somebody who may not read the field is shown it
     monkeypatch.setattr(asks.Asks, "_read", lambda self, member, rt, rid: {k: v for k, v in real(self, member, rt, rid).items() if k != "scan"})
-    _, ask = asking(world, "liam")
+    _, ask = asking(world, "liam", *of)
     assert ask(what) is None

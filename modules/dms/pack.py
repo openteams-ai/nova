@@ -890,6 +890,18 @@ def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
 
 # what an organization's own action is told of a file's fields (``nova.fields``)
 FILE_FIELDS = {"dms.fields": lambda data, ext: lib.package_fields.file_fields(data, ext) if ext in ("docx", "xlsx", "pptx") else None}   # noqa: F821
+def answered_by(hub, ref: str, keys: list) -> dict:
+    """Who the template's field list says answers each field of a document (``by`` of ``nova.fields``)."""
+    rtype, _, rid = ref.partition("/")
+    doc = hub.records.read(rtype, rid) if hub.is_a(rtype, "Document") else None
+    if doc is None:
+        return {}
+    fields = lib.package_fields   # noqa: F821
+    defs = fields.definitions_of_document(hub, doc)
+    return {k: d["by"] for k in keys if (d := fields.definition_of(defs, k))}
+
+
+FILE_ANSWERS = {"dms.answers": answered_by}
 FILE_FILL = {"dms.fill": {"fields": lambda *a: lib.templates.fields_told(*a), "fill": lambda *a: lib.templates.fill_told(*a)}}   # noqa: F821
 PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill},
           "dms.left-blank": {"of": "Document", "show": lib.left_blank.panel_document},   # noqa: F821 - lib/left_blank.py

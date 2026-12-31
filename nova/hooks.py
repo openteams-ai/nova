@@ -76,6 +76,9 @@ arguments and the answer).
 ``FILE_FIELDS``  ``{"<module>.<name>": fn(data, extension) -> None or [{"key", "title", "state"}]}``, the fields to fill in of an
 office file, for ``nova.fields`` (``nova/asks.py``): ``state`` is filled, empty, guidance or marked. None for a kind it does not read.
 
+``FILE_ANSWERS``  ``{"<module>.<name>": fn(hub, ref, keys) -> {key: "person" or "agent"}}``, who answers each of those fields of the file of
+the record ``ref``, where something says (``by`` of ``nova.fields``).
+
 ``FILE_FILL``  ``{"<module>.<name>": {"fields": fn(hub, member, ref), "fill": fn(hub, member, ref, values, write)}}``, a record's file fields
 through a person's chat (``read_page`` what ``fields``, ``do_it`` ``record.fill_fields``). ``fields``: each field as ``member`` may see it
 (``tag``, ``title``, ``kind``, ``state``, ``asks``, ``value``), None for a record it does not read. ``fill``: ``{tag: words}`` into them,
@@ -569,6 +572,30 @@ def fields_of(hub, data: bytes, ext: str) -> list[dict] | None:
         if got is not None:
             return [{"key": str(f["key"]), "title": str(f["title"]), "state": str(f["state"])} for f in got]
     return None
+
+
+def read_file_answers(table, module: str | None, where: str) -> dict:
+    """``FILE_ANSWERS`` of a pack.py, checked in words."""
+    if not isinstance(table, dict):
+        raise ValueError(f"{where}: FILE_ANSWERS is a table of \"<module>.<name>\" = fn(hub, ref, keys)")
+    for key, fn in table.items():
+        _id_of(key, module, "FILE_ANSWERS", where)
+        if not callable(fn):
+            raise ValueError(f"{where}: FILE_ANSWERS {key}: a function fn(hub, ref, keys) giving {{key: \"person\" or \"agent\"}}")
+    return dict(table)
+
+
+def answered_by(hub, ref: str, keys: list[str]) -> dict:
+    """Who answers each field of the file of the record ``ref``, by key, where a part says."""
+    out: dict[str, str] = {}
+    for name, fn in sorted((getattr(hub.pack, "file_answers", None) or {}).items()):
+        try:
+            got = fn(hub, ref, list(keys)) or {}
+        except Exception as exc:  # noqa: BLE001 - a part that fails costs what it says alone
+            log.warning("%s did not say who answers the fields of a file: %s", name, type(exc).__name__)
+            continue
+        out.update({str(k): str(v) for k, v in got.items() if v in ("person", "agent")})
+    return out
 
 
 def read_selfchecks(table, where: str) -> dict:
