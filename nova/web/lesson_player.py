@@ -475,7 +475,11 @@ PLAYER_JS = r"""// Plays the lesson the page holds (nova/web/lesson_player.py).
     else if (m.say === "elsewhere") aside.textContent = (steps[n]["do"] === "read" ? "Nothing to press there: press " + next.textContent + "."
       : "Not there: use the part that is lit.") + (/\s$/.test(aside.textContent) ? "" : "\u00a0");  // (read out again each time)
     else if (m.step !== n) return;
-    else if (m.say === "lit") { stage.dataset.lit = n; itself(); }   // (the page is there, and waits for the person)
+    else if (m.say === "lit") {   // (the page is there, and waits for the person)
+      stage.dataset.lit = n;
+      if (steps[n]["do"] === "read" && !playing) next.focus();   // (a form the page opened may have taken the focus to read)
+      itself();
+    }
     else if (m.say === "did") { did = true; on(); }
     else if (m.say === "skip") at(n + 1);
     else if (m.say === "lost" && lost++ < 2) load(n);

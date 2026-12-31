@@ -46,12 +46,12 @@
       "text": "Repairs"
     },
     {
-      "say": "Say which record specification it is for.",
+      "say": "Say which record specification it is for. Choose Repairs, the draft.",
       "do": "choose",
       "at": {
         "field": "Record specification"
       },
-      "text": "Repairs"
+      "text": "Repairs (draft: approved together with this one)"
     },
     {
       "say": "Press Create.",
@@ -138,6 +138,5 @@
       "say": "It stays a draft: you send all of it together.",
       "do": "read"
     }
-  ],
-  "draft": true
+  ]
 }

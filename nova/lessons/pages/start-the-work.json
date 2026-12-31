@@ -77,7 +77,7 @@
         "<h2>Ready for you (1)</h2>",
         "<table class=\"list\">",
         "<tr><th>Key</th><th>Work</th><th>About</th><th>Group</th><th>Assignee</th><th>Status</th><th>Created</th></tr>",
-        "<tr><td style=\"white-space:nowrap\"><span class=\"ki task\" role=\"img\" title=\"Task: something to do and fill in\" aria-label=\"Task: something to do and fill in\">T</span> <span class=\"key\">REP-1</span></td><td>",
+        "<tr><td style=\"white-space:nowrap\"><span class=\"ki task\" role=\"img\" title=\"Task: something to do and fill in\" aria-label=\"Task: something to do and fill in\">T</span> <span class=\"key\">REPAIR-1</span></td><td>",
         "<a href=\"/records/Repair/a1a14ff4aab4f1d3efbe?tab=work#work-item-6dbd8b16e60b4fd622a1\">Take the repair</a> <span class=\"badge person\" title=\"No agent may take this\">a person must do this</span></td><td>",
         "<a href=\"/records/Repair/a1a14ff4aab4f1d3efbe?tab=work#work-item-6dbd8b16e60b4fd622a1\">Repair: The back door does not close</a></td><td>Caretakers</td><td><span class=\"muted\">Waiting for</span> Caretakers</td><td><span class=\"loz \">To do</span></td><td class=\"muted\" style=\"white-space:nowrap\">2026-10-05 09:00</td></tr></table>",
         "<h2>Notices (0)</h2>",

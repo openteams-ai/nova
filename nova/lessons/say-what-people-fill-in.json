@@ -78,6 +78,5 @@
       "say": "It stays a draft: you send all of it together.",
       "do": "read"
     }
-  ],
-  "draft": true
+  ]
 }

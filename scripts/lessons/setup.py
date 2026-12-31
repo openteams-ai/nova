@@ -12,7 +12,7 @@ PEOPLE = (("david", "David Wilson", "coordinator"), ("sarah", "Sarah Martin", "c
 FILES = {}
 WRITER, APPROVER = "david", "sarah"   # who writes a definition, and who approves it: never the same person
 
-TYPE = {"id": "Repair", "key": "REP", "label": "Repair", "plural": "Repairs", "summary": "Something broken at the centre.",
+TYPE = {"id": "Repair", "key": "REPAIR", "label": "Repair", "plural": "Repairs", "summary": "Something broken at the centre.",
         "title": "{what}", "owner": ["Space"],
         "field": [{"name": "what", "label": "What is broken", "type": "string", "required": True},
                   {"name": "where", "label": "Where", "type": "string"},

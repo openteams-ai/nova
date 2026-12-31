@@ -38,48 +38,31 @@
       }
     },
     {
-      "say": "Call it \"Repairs\".",
-      "do": "type",
-      "at": {
-        "field": "Name *"
-      },
-      "text": "Repairs"
-    },
-    {
-      "say": "Say what the space holds. Press Record specification.",
+      "say": "Say what the space holds. It starts as Standard. Press For another.",
       "do": "press",
       "at": {
-        "field": "Record specification"
+        "button": "For another"
       }
     },
     {
       "say": "Choose Repairs.",
       "do": "press",
       "at": {
-        "choice": "Repairs"
+        "link": "Repairs"
       }
     },
     {
-      "say": "Say who may do what. For Permission specification, choose Repairs.",
-      "do": "choose",
+      "say": "Nova has filled in the three that are written for it: permission, workflow and screen specification.",
+      "do": "read",
       "at": {
         "field": "Permission specification"
-      },
-      "text": "Repairs"
+      }
     },
     {
-      "say": "For Workflow specification, choose Repairs.",
-      "do": "choose",
+      "say": "Call it \"Repairs\".",
+      "do": "type",
       "at": {
-        "field": "Workflow specification"
-      },
-      "text": "Repairs"
-    },
-    {
-      "say": "For Screen specification, choose Repairs.",
-      "do": "choose",
-      "at": {
-        "field": "Screen specification"
+        "field": "Name *"
       },
       "text": "Repairs"
     },
@@ -109,6 +92,5 @@
       "say": "Sarah Martin reads all five on one page and presses Approve all. Then a space can be made with it.",
       "do": "read"
     }
-  ],
-  "draft": true
+  ]
 }
