@@ -19,7 +19,7 @@ class Desk(DefinitionPages):
         self.hub = SimpleNamespace(
             record_types=lambda: self.types, definition_versions=lambda kind, did: [], space_types=lambda: list(spaces),
             data_classes=lambda: [{"id": "plain", "name": "Plain"}], with_module_additions=lambda kind, source: source,
-            check_definition=lambda kind, source: self.read(source), drafts=lambda kind, did=None, author=None: [])
+            check_definition=lambda kind, source: self.read(source), drafts=lambda kind, did=None, author=None: [], origin=lambda kind, did: "")
         for t in types:
             self.types[t["id"]] = self.read(remarks.dumps(t))
 
