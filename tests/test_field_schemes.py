@@ -7,7 +7,7 @@ import pytest
 
 from conftest import M, set_access
 from dmstree import in_force, link, ref
-from nova import approved, export, field_schemes, flows, mcp, mcp_setup, specifications
+from nova import approved, export, field_lines, field_schemes, flows, mcp, mcp_setup, specifications
 from nova import permission_lines as lines
 from nova.hub import Hub
 from test_by_space import NOVA, quote, two  # noqa: F401 - two is a fixture
@@ -284,3 +284,51 @@ def test_a_type_no_specification_names_keeps_its_list_and_so_do_the_others_in_it
     moved, _, kept = field_schemes.plan(h)
     assert not moved and "no permission specification has a line for tenders" in kept[("Tender", "price")]
     assert kept[("Quote", "price")] == "another field in the same list stays in it"
+
+
+def draft_of(h, name: str, fields: dict | None = None) -> str:
+    """A specification somebody is writing that was never in force: whoever follows it may view quotes, the front desk too."""
+    line = {"types": ["Quote"], "view": ["workshop-billing", "workshop-front-desk"], **({"fields": {"Quote": fields}} if fields else {})}
+    rest = [{**{k: v for k, v in x.items() if k != "fields"}, "types": [t for t in x["types"] if t != "Quote"]} for x in lines.copy_of(h, lines.STANDARD)]
+    try:   # Standard's lines, but for its own of quotes, which says no field
+        return ref(h.create_record(M(h, "rana"), lines.TYPE, {"name": name, **lines.standard_link(h), "lines": [*(x for x in rest if x["types"]), line]}))
+    except Exception as e:
+        raise AssertionError(e.problems) from None
+
+
+def send(h, at: str) -> None:
+    try:
+        h.move_record(M(h, "rana"), at, approved.REVIEW)
+    except Exception as e:
+        raise AssertionError(e.problems) from None
+
+
+def test_one_that_was_never_in_force_says_it_too_and_approving_it_opens_nothing(old):
+    h, records, spaces = old
+    at, other = draft_of(h, "Lean"), draft_of(h, "Open desk", {"price": {"view": ["workshop-front-desk"]}})
+    authors = h.revision_authors(at)
+    h.keep_groups()
+    said = h.records.read(*at.split("/"))
+    assert said[approved.STATUS] == approved.DRAFT and h.revision_authors(at) == authors
+    assert said["lines"][-1]["fields"]["Quote"]["price"] == {"view": ["workshop-billing"], "change": ["workshop-billing"]}
+    assert h.records.read(*other.split("/"))["lines"][-1]["fields"]["Quote"]["price"] == {"view": ["workshop-front-desk"]}   # its words stay
+    send(h, at)
+    h.approve_record(M(h, "amara"), at, approved.IN_FORCE)
+    assert field_lines.open_to(h, M(h, "sam"), h.record_type("Quote"), "price", where=field_lines.Under(at))
+    assert not field_lines.open_to(h, M(h, "jo"), h.record_type("Quote"), "price", where=field_lines.Under(at))
+
+
+def test_one_that_leaves_a_limit_out_is_told_to_its_writer_and_its_approver(old):
+    h = old[0]
+    h.keep_groups()
+    at = draft_of(h, "Lean")
+    words = "Price of quotes: here everybody who may view quotes reads it. Standard: only Billing"
+    assert words in _get(h, "rana", f"/records/{at}")
+    assert words in "; ".join(specifications.in_words(h, lines.TYPE, h.records.read(*at.split("/"))))
+    said = {"id": "new", "name": "Leaner", **lines.standard_link(h), "lines": [{"types": ["Quote"], "view": ["workshop-billing", "workshop-front-desk"]}]}
+    out = mcp.call_tool(h, "setup", M(h, "rana"), "propose_change", {"kind": "permission-specification", "id": "new", "text": json.dumps(said)})
+    assert "in person" in json.dumps(out), out   # who may do what is written by a person: a chat has no proposal of one to answer
+    send(h, at)
+    assert words in _get(h, "amara", f"/records/{at}")
+    begun = lines.copy_of(h, lines.STANDARD)   # what the form and "copy" start with
+    assert field_lines.left_open(h, at, begun) == []

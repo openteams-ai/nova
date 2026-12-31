@@ -148,13 +148,16 @@ def _saying(hub, lines: list[dict], fields: list[tuple[str, str, dict]]) -> list
     return lines
 
 
-def _write(hub, ref: str, lines: list[dict], fields: list) -> None:
+def _write(hub, ref: str, lines: list[dict] | None, fields: list) -> None:
     """``ref`` in force says ``lines``, and so does a next version that somebody is writing, which stays as far from approval as it was
-    and says ``fields`` too: approving it must not open them."""
+    and says ``fields`` too: approving it must not open them. One that was never in force (``lines`` None) is such a version and no more.
+    Where a version being written says something else of a field, its words stay and whoever reads it is told (``field_lines.left_open``)."""
     from . import approved, specifications
     tid, _, rid = ref.partition("/")
     standing, now = specifications.says(hub, ref), hub.records.read(tid, rid)
     waits = now.get(approved.STATUS) != approved.IN_FORCE
+    if lines is None and _saying(hub, now.get("lines") or [], fields) == (now.get("lines") or []):
+        return
     authors = sorted(hub.revision_authors(ref)) if waits else None
 
     def write(data: dict, *, put: bool, authors=None) -> None:
@@ -162,11 +165,19 @@ def _write(hub, ref: str, lines: list[dict], fields: list) -> None:
         hub._write_version(hub.record_type(tid), rec, approved.HUB, None, comment=WHY, authors=authors)
         hub.track.append(approved.HUB, "record.updated", ref, data={"changed": ["lines"], "upgrade": True,
                                                                     **({approved.PUT: hub._record_digest(rec)} if put else {})})
-    write({**{k: v for k, v in {**standing, "lines": lines}.items() if v is not None}, "meta": now["meta"], approved.STATUS: approved.IN_FORCE},
-          put=True)
+    if lines is not None:
+        write({**{k: v for k, v in {**standing, "lines": lines}.items() if v is not None}, "meta": now["meta"], approved.STATUS: approved.IN_FORCE},
+              put=True)
     if waits:
         again = hub.records.read(tid, rid)
         write({**now, "lines": _saying(hub, now.get("lines") or [], fields), "meta": again["meta"]}, put=False, authors=authors or None)
+
+
+def _unborn(hub) -> list[str]:
+    """The specifications that were never in force: a draft, or one that waits for its first approval."""
+    from . import permission_lines, written_for
+    refs = (f"{permission_lines.TYPE}/{x['id']}" for x in hub.records.search(permission_lines.TYPE, limit=None, aside=True))
+    return [r for r in refs if r != permission_lines.STANDARD and written_for.unborn(hub, r)]
 
 
 def convert(hub) -> None:
@@ -181,6 +192,8 @@ def convert(hub) -> None:
             fields = [(t, name, _lists(hub, sid)[0]) for (t, name), sid in moved.items()]
             for ref, lines in changed.items():
                 _write(hub, ref, lines, fields)
+            for ref in _unborn(hub):
+                _write(hub, ref, None, fields)
             hub.db.set_setting(SETTING, {**(hub.db.get_setting(SETTING) or {}), **{f"{t}.{name}": sid for (t, name), sid in moved.items()}})
             for key in ("field schemes said", "classes in use"):
                 hub._defs.pop((key,), None)

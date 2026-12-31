@@ -364,7 +364,8 @@ def in_words(hub, rec: dict) -> list[str]:
     closed = [schema.mid_sentence(rt.plural) for rt in unnamed(hub, lines, ref)]
     said = schema.counted(len(scope(hub, ref)) - len(closed), "type") + " of record"
     return [f"It says who may do what with {said}", *([f"closed to everybody: {', '.join(closed[:FEW])}" + (f" and {len(closed) - FEW} more" if len(closed) > FEW else "")]
-                                                     if closed else [])]
+                                                     if closed else []),
+            *(x.removesuffix(".") for x in field_lines.left_open(hub, ref, lines))]
 
 
 FEW = 6   # the types a line of words names

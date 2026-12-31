@@ -271,6 +271,43 @@ def compare(hub, was: list[dict], now: list[dict]) -> list[tuple[str, str, tuple
     return out
 
 
+def left_open(hub, ref: str, found: list[dict]) -> list[str]:
+    """What the lines ``found``, as the specification ``ref`` would say them, leave to more groups than hold elsewhere, a sentence for each
+    field: "Price of quotes: here everybody who may view quotes reads it. Standard: only Billing." Held against what ``ref`` in force says of
+    the field, and Standard where that says nothing of it. Nothing is refused by it: what a specification says is what counts for who follows
+    it, so whoever writes, sends and approves one is told (#782)."""
+    from . import permission_lines, specifications
+    held: dict[tuple, tuple] = {}
+    for source in (ref, permission_lines.STANDARD):
+        for line in (specifications.says(hub, source) or {}).get("lines") or []:
+            for t, name, entry in said_fields(line):
+                for act, groups in entry.items():
+                    held.setdefault((t, name, act), ("In force" if source == ref else "Standard", set(groups)))
+    if not held:
+        return []
+    of, types, out = permission_lines.by_type_of(found), hub.record_types_for_reading(), []
+    for (t, name, act), (source, limit) in sorted(held.items()):
+        rt = types.get(t)
+        if rt is None or rt.field(name) is None or "everyone" in limit:
+            continue
+        lines_ = [x for x in (of(k) for k in types.values() if k.id == t or t in k.ancestors) if x is not None]   # (else closed)
+        here = ((((of(rt) or {}).get("fields") or {}).get(t) or {}).get(name) or {}).get(act)
+        may = "view" if act == "view" else "edit"
+        opened = set(here) if here is not None and lines_ else set().union(set(), *(permission_lines.on(x, may) for x in lines_))
+        if opened <= limit:
+            continue
+        verb = "reads" if act == "view" else "changes"
+        who = f"{_named(hub, here)} {verb} it" if here is not None else \
+            f"everybody who may {may} {schema.mid_sentence(rt.plural)} {verb} it"
+        out.append(f"{rt.field(name)['label']} of {schema.mid_sentence(rt.plural)}: here {who}. {source}: only {_named(hub, limit)}.")
+    return out
+
+
+def _named(hub, groups) -> str:
+    names = sorted((hub.group_name(g) for g in groups), key=str.casefold)
+    return f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else names[0] if names else "nobody"
+
+
 def with_field(line: dict, rtype: str, name: str, entry: dict | None) -> dict:
     """``line`` saying ``entry`` of a field (None, or nothing in it: the field is as the record)."""
     said = {t: dict(v) for t, v in (line.get("fields") or {}).items()}

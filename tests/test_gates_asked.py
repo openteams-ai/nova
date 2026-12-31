@@ -512,6 +512,7 @@ WRITES = {
     ("nova/specification_split.py", "_point"): "an upgrade's: which specifications a space names",
     ("nova/seed_owner.py", "_hand_records"): "an imported organization's records are given their owner",
     ("nova/seed_owner.py", "_hand_assigned"): "who has them, not their state",
+    ("nova/field_schemes.py", "_write.write"): "an upgrade's: a permission specification says of a field what its access list did; its state is what it was",
     ("modules/dms/pack.py", "upgrade_documents_to_pages"): "an upgrade's",
     ("modules/dms/pack.py", "upgrade_spaces"): "an upgrade's",
     ("modules/dms/pack.py", "upgrade_fields_from_file"): "an upgrade's",

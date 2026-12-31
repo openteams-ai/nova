@@ -446,7 +446,8 @@ class PermissionPages:
         base = now or specifications.says(hub, permission_lines.STANDARD) or {}
         rows = "".join(f"<li>{line}</li>" for line in self._compared(base.get("lines") or [], rec.get("lines") or [], ref))
         against = "" if now is not None else ", compared with Standard"
-        goes = self._work_that_goes(Reach(hub, None).going_by(ref), permission_lines.in_force(hub, ref), rec.get("lines") or [])
+        opened = "".join(f'<p class="flash warning spec-field-open">{e(x)}</p>' for x in field_lines.left_open(hub, ref, rec.get("lines") or []))
+        goes = opened + self._work_that_goes(Reach(hub, None).going_by(ref), permission_lines.in_force(hub, ref), rec.get("lines") or [])
         return (self._link_said(self.reader(), ref, rec, bool(hid)) + f'<h{level}{f" id={hid}" if hid else ""}>Who gains and who loses{against}</h{level}>'
                 + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") + goes
                 + self._copies_stopped(ref, rec.get("lines") or []))
