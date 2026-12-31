@@ -1009,7 +1009,8 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
     ``cause``: the event that asked for the call; ``opened``: on ``all``, the client as each server knows it). Returns the
     call's ``mcp.called`` event and its result."""
     member = acting.held(hub, member)
-    mine = {t["name"]: t for t in (ts if ts is not None else tools(hub, sid, member))}
+    with hub.definitions_read_once():   # (listing only reads: what is asked about each type is asked once)
+        mine = {t["name"]: t for t in (ts if ts is not None else tools(hub, sid, member))}
     tool = mine.get(name)
     seq = hub.track.append(member, "mcp.called", f"mcp:{sid}", cause=cause,
                            data={"how": how, "server": sid, "tool": name, "listed": tool is not None,
@@ -1034,8 +1035,9 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
             else:
                 # one that only reads asks who may do what once, as a page does, and a list of work each thing its rows name; one that writes asks
                 # the database each time
-                once = hub.db.reads_once(cached_only=tool["_call"][0] not in ("inbox", "view")) if tool["annotations"]["readOnlyHint"] else contextlib.nullcontext()
-                with once:
+                reads = tool["annotations"]["readOnlyHint"]
+                once = hub.db.reads_once(cached_only=tool["_call"][0] not in ("inbox", "view")) if reads else contextlib.nullcontext()
+                with once, hub.definitions_read_once() if reads else contextlib.nullcontext():
                     out = visibility.told(hub, member, _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}"))   # names no record they may not open
         if said := visibility.kept_said(hub, kept):
             out = {**out, "kept": said, "_text": " ".join([out.get("_text") or json.dumps(out, default=str)[:400], *said])}

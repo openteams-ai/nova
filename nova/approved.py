@@ -142,7 +142,8 @@ def in_force_all(hub, tid: str, ids: list[str]) -> dict[str, tuple[dict, int] | 
     for row in hub.db.record_versions.find({"type": tid, "id": {"$in": ids}, f"data.{STATUS}": {"$in": [IN_FORCE, RETIRED]}},
                                            sort=[("version", -1)]):
         latest.setdefault(row["id"], row)
-    named = {rid: hub.refs_of(f"{tid}/{rid}") for rid, row in latest.items() if row["data"][STATUS] == IN_FORCE}
+    with hub.kind_changes_kept():
+        named = {rid: hub.refs_of(f"{tid}/{rid}") for rid, row in latest.items() if row["data"][STATUS] == IN_FORCE}
     digests = {rid: hub._record_digest(latest[rid]["data"]) for rid in named}
     events = hub.track.trusted({"subject": {"$in": [n for names in named.values() for n in names]},
                                 "$or": [{"action": "record.signed"}, {f"data.{PUT}": {"$in": list(digests.values())}}]},

@@ -356,23 +356,9 @@ def through(hub, rt, space: dict, kind: str) -> str:
     ref = named(rt, space, SPACE)
     if kind == SPACE:
         return ref or closed(kind)
-    if ref and ref.partition("/")[0] == SPACE:
-        _read_together(hub, ref)
-        said = says(hub, ref)
-    else:
-        said = None
+    said = says(hub, ref) if ref and ref.partition("/")[0] == SPACE else None
     got = schema.ref_of((said or {}).get(NAMES[kind]))
     return got if got and got.partition("/")[0] == kind else closed(kind)
-
-
-def _read_together(hub, ref: str) -> None:
-    """A request that has read one space specification and asks for another reads all there are at once, and keeps what each says."""
-    rows = getattr(hub.__dict__.get("_once"), "rows", None)
-    if rows is None or ("specification", ref) in rows or not any(k[0] == "specification" and k[1].startswith(SPACE + "/") for k in rows):
-        return
-    ids = [r["_id"].partition("/")[2] for r in hub.db.records.find({"type": SPACE}, fields=["_id"])]
-    for each, got in approved.in_force_all(hub, SPACE, ids).items():
-        rows.setdefault(("specification", each), got[0]["data"] if got else None)
 
 
 def linking_types(hub) -> list[str]:
@@ -596,11 +582,25 @@ def said_for(hub, part: str, rec: dict | None) -> dict:
     return says(hub, holding(hub, part, rec)) or {}
 
 
+def _spaces_said(hub) -> dict | None:
+    """What each space specification says, by reference, read all at once and kept for the request: however many there are, they are asked
+    for in one go. None outside a request."""
+    rows = getattr(hub.__dict__.get("_once"), "rows", None)
+    if rows is None:
+        return None
+    if (key := ("specifications", SPACE)) not in rows:
+        ids = [r["_id"].partition("/")[2] for r in hub.db.records.find({"type": SPACE}, fields=["_id"])]
+        rows[key] = {ref: got[0]["data"] if got else None for ref, got in approved.in_force_all(hub, SPACE, ids).items()}
+    return rows[key]
+
+
 def says(hub, ref: str) -> dict | None:
     """What the specification ``ref`` says now: the record as it was last approved, never a draft of its next version, or None when none
     of it is in force, or there is none (""). Read once for a request."""
     if not ref:
         return None
+    if ref.startswith(SPACE + "/") and (every := _spaces_said(hub)) is not None and ref in every:
+        return None if every[ref] is None else dict(every[ref])
 
     def read():
         got = approved.in_force(hub, ref)
@@ -797,7 +797,7 @@ def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None
         elif k == SPACE and member is not None and member.get("kind") == "person" and hub.kept_from(member, ref):
             out.append(f"{f['label']}: it is not one you may choose")
         elif (k == PERMISSIONS and not permission_lines.opens(hub, ref, rt)
-              or k == SPACE and not permission_lines.opens(hub, through(hub, rt, rec, PERMISSIONS), rt)):
+              or k == SPACE and not to_come(hub, then := through(hub, rt, rec, PERMISSIONS)) and not permission_lines.opens(hub, then, rt)):
             out.append(f"{f['label']}: it lets nobody view {schema.a_an(schema.mid_sentence(rt.label))}, so nobody could open this one")
     return out + (fits(hub, rt, rec) if anew and split_ and not out else [])
 

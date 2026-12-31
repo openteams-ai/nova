@@ -305,11 +305,13 @@ def test_a_page_that_asks_for_many_reads_them_at_once_and_says_the_same(yard, mo
     spaces = [space(yard, made(yard, name=name), name=name) for name in ("One", "Two", "Three")]
     rows = [yard.records.read(*at.split("/")) for at in spaces]
     alone = [specifications.followed(yard, PERMS, r) for r in rows]
-    asked, real = [], approved.in_force
-    monkeypatch.setattr(approved, "in_force", lambda hub, ref: asked.append(ref) or real(hub, ref))
+    alone_, together = approved.in_force, approved.in_force_all
+    asked, once = [], []
+    monkeypatch.setattr(approved, "in_force", lambda hub, ref: asked.append(ref) or alone_(hub, ref))
+    monkeypatch.setattr(approved, "in_force_all", lambda hub, tid, ids: once.append(tid) or together(hub, tid, ids))
     with yard.definitions_read_once():
         assert [specifications.followed(yard, PERMS, r) for r in rows] == alone
-    assert len([a for a in asked if a.startswith(SPEC)]) == 1
+    assert once == [SPEC] and not [a for a in asked if a.startswith(SPEC)]
 
 
 def test_read_at_once_each_says_what_it_says_alone(yard):
@@ -321,10 +323,12 @@ def test_read_at_once_each_says_what_it_says_alone(yard):
 
 def test_a_space_is_made_while_the_standard_one_is_not_there_yet_and_nobody_may_do_anything_in_it(yard):
     yard.db.records.delete({"_id": f"{SPEC}/standard"})
+    yard.db.record_versions.delete({"type": SPEC, "id": "standard"})
     yard._request_forgets()
     at = yard.create_record(M(yard, "rana"), "Space", {**yard.space_defaults("Space"), "name": "CRM"})
-    assert at[FIELD] == {"reference": f"{SPEC}/standard"}
-    assert specifications.followed(yard, PERMS, yard.records.read("Space", at["id"])) == specifications.closed(PERMS)
+    held = yard.records.read("Space", at["id"])
+    assert held[FIELD] == {"reference": f"{SPEC}/standard"}
+    assert specifications.followed(yard, PERMS, held) == specifications.closed(PERMS)
 
 
 def test_the_page_of_a_new_one_says_nothing_of_a_change(yard):
