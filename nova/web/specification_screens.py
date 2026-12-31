@@ -148,7 +148,7 @@ class SpecificationScreens:
                 f'<select name="{e(at)}.screen" aria-label="The screen of {e(what)}">{opts}</select>'
                 f'{self._unlike_mark(standard is not None and now[1] != was, may=standard is not None)}')
 
-    def _screen_said(self, me: dict, f: dict, rec: dict):
+    def _screens_of_types(self, me: dict, f: dict, rec: dict):
         """The screens of each type, by type, as a page says them."""
         given = effects.rows(rec, f["name"])
         kind = specifications.kind_of(self.hub, specifications.SCREENS)
@@ -167,7 +167,7 @@ class SpecificationScreens:
         return said
 
     def _screens_said(self, me: dict, f: dict, rec: dict) -> str:
-        said = self._screen_said(me, f, rec)
+        said = self._screens_of_types(me, f, rec)
         lines = "".join(f'<li class="spec-line">{self._type_what(t)}{said(t)}</li>' for t in self._screen_types(effects.rows(rec, f["name"])))
         return f'<h3>{e(f["label"])}</h3><ul class="spec-lines">{lines}</ul>'
 

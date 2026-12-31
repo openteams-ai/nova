@@ -196,7 +196,7 @@ class SpecificationLines:
         flows, screens = rt.field("workflows"), rt.field("screens")
         kept = self.hub.kept_in_spaces()
         offered = specifications.offers_of(self.hub, rec) if rec.get("offers") else set(kept)
-        workflow = self._workflow_places(me, flows, rec)
+        workflow = self._flow_and_spaces(me, flows, rec)
         screen = self._screen_places(me, screens, rec)
 
         def more(t):
@@ -223,7 +223,7 @@ class SpecificationLines:
         rt = self.hub.record_type(specifications.RECORDS)
         flows, screens = rt.field("workflows"), rt.field("screens")
         workflow = self._workflow_said(me, flows, rec)
-        screen = self._screen_said(me, screens, rec)
+        screen = self._screens_of_types(me, screens, rec)
         more = lambda t: f'<div class="spec-of">{workflow(t)}{screen(t)}</div>'   # noqa: E731
         offered = effects.offered(self.hub, rec)
         rows = [*effects.rows(rec, "workflows"), *effects.rows(rec, "screens")]
@@ -262,7 +262,7 @@ class SpecificationLines:
             + ([f"No workflow is about {self._named_types(none, many=True)}."] if none else [])
         return f'<p class="muted spec-without">{e(" ".join(said))}</p>' if said else ""
 
-    def _workflow_places(self, me: dict, f: dict, rec: dict):
+    def _flow_and_spaces(self, me: dict, f: dict, rec: dict):
         """The choice of each type's workflow, by type. Those the specification says are the first places, as the record has them."""
         given = effects.rows(rec, f["name"])
         types = [*(r["type"] for r in given), *(t for t in effects.followers(self.hub) if t not in {r["type"] for r in given})]
@@ -284,7 +284,7 @@ class SpecificationLines:
     def _workflows_form(self, me: dict, f: dict, rec: dict) -> str:
         """A line for each type that can follow a workflow, whether or not the specification says one for it; the lines stand by the types'
         names."""
-        place = self._workflow_places(me, f, rec)
+        place = self._flow_and_spaces(me, f, rec)
         lines = "".join(f'<li class="spec-line">{self._type_what(t)}{place(t)}</li>'
                         for t in sorted(place.types, key=lambda t: specifications.label(self.hub, t).casefold()))
         return (f'<fieldset class="spec-follows" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="{LINES}">'

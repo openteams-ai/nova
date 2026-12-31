@@ -681,7 +681,7 @@ class LivePages:
                 break
             t = rec.get("resourceType") or ""
             if hub.record_type(t) and (types is None or t in types) and hub.may_read(me, t) and hub.reachable([rec]) \
-                    and self._offered(me, spec, rec):
+                    and self._unread_offered(me, spec, rec):
                 shown.append(rec)
         out = {"records": [self._param_choice(rec) for rec in shown]}
         held = str(query.get("held") or "")
@@ -709,7 +709,7 @@ class LivePages:
             return None, "closed"
         return (None, "gone") if self.hub.is_gone(rec) else (rec, "")
 
-    def _offered(self, me: dict, spec: dict, rec: dict) -> bool:
+    def _unread_offered(self, me: dict, spec: dict, rec: dict) -> bool:
         """Whether a parameter's picker offers ``rec``, a record the member may read: it is not gone, its ``where`` holds of
         it as they see it, and the test its ``offer`` names passes (none where the part's code is not running)."""
         hub = self.hub

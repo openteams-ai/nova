@@ -6,6 +6,7 @@ from pathlib import Path
 
 from conftest import M, dms_org, visit_run
 from nova import hooks
+from nova.hub import Hub
 from nova.web.server import App
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +39,22 @@ def test_no_class_defines_a_name_twice():
     assert twice("class A:\n @property\n def f(self): pass\n @f.setter\n def f(self, v): pass") == []
     found = {str(p.relative_to(ROOT)): t for d in ("nova", "modules") for p in sorted((ROOT / d).rglob("*.py")) if (t := twice(p.read_text()))}
     assert found == {}
+
+
+def in_two(cls) -> dict[str, list[str]]:
+    """The functions two of the classes that ``cls`` is put together from both give: the one named first there is the only one ever called."""
+    given: dict[str, list[str]] = {}
+    for part in cls.__mro__[:-1]:
+        for name, what in vars(part).items():
+            if not (name.startswith("__") and name.endswith("__")) and (callable(what) or isinstance(what, (staticmethod, classmethod, property))):
+                given.setdefault(name, []).append(part.__name__)
+    return {name: parts for name, parts in given.items() if len(parts) > 1}
+
+
+def test_no_two_parts_of_the_app_or_of_the_hub_give_one_name():
+    one, two = type("One", (), {"said": staticmethod(repr), "FRESH": 1}), type("Two", (), {"said": repr, "read": repr, "FRESH": 2})
+    assert in_two(type("Both", (one, two), {})) == {"said": ["One", "Two"]}
+    assert in_two(App) == {} and in_two(Hub) == {}
 
 
 def test_a_feed_says_what_each_did(hub):
