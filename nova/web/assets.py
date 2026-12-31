@@ -935,6 +935,7 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp-route>label{margin:0}.sp-route>.sp-icon{height:40px}
 .sp-body .checks{display:flex;flex-wrap:wrap;gap:0 12px;margin-top:4px}
 .sp-body .checks label,.sp-body label.radio{margin:4px 0;font-weight:400}
+.sp-body label.radio:has(>span>small){align-items:flex-start}.sp-body label.radio:has(>span>small)>input{margin-top:3px}
 .sp-body .checks label{display:inline-flex;align-items:center}
 .sp-body label.sp-switch{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius);cursor:pointer}
 .sp-switch>span:not(.sp-icon){flex:1;min-width:0}.sp-switch b{display:block}
@@ -2749,7 +2750,7 @@ function settingsFields(changed) {
     return el("label", { "data-k": k }, label, s, said(o));
   };
   f.bool = (label, obj, k, o) => el("label", { class: "radio", "data-k": k }, el("input", { type: "checkbox", checked: !!obj[k],
-    onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label, o && o.help ? el("small", {}, o.help) : null);
+    onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), o && o.help ? el("span", {}, label, el("small", {}, o.help)) : label);
   f.checks = (label, obj, k, options, o) => {
     o = o || {};
     const cur = new Set(obj[k] || []);
@@ -4408,7 +4409,7 @@ function editor(root, boot) {
       st.makes = a.id;
       inEachSpace();
     } };
-    if (plain && !cat.places) askPlaces();
+    if (made && !cat.places) askPlaces();   // (where an automation makes it too: whether it is made in each space is asked then)
     const place = plain ? (cat.places || {})[params.type] : null, data = params.data && typeof params.data === "object" ? params.data : {};
     const refOf = (v) => (v && typeof v === "object" ? v.reference || "" : v || "");
     const where = place ? { get at() { return refOf(data[place.field]); }, set at(v) {

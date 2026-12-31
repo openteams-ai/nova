@@ -19,6 +19,7 @@ from nova.hub import Invalid
 from nova.web.server import App, make_handler
 from gates_yard import a_task
 from test_own_actions import approved
+from test_workflow_from_lifecycle import about
 from test_workflow_editor_in_browser import CTRL, FOCUS, MODEL, READY, Driven, card, editing, model, node, pick, tab_to, ways
 from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
@@ -319,6 +320,24 @@ def test_a_new_workflow_with_a_schedule_and_a_record_has_in_each_space_ticked_an
         page.click(box)
         page.until(f"document.querySelector('{place}')")
         assert "in_spaces" not in model(page)["trigger"]
+
+
+def test_it_has_the_tick_too_where_an_automation_of_its_own_makes_the_record(hub):
+    tree_org(hub)
+    with editing(hub, window=(1440, 900)) as page:
+        page.until(READY)
+        about(page, "DocumentPackage")
+        page.click(PRIMARY)
+        shut(page)
+        page.click(pick("start"))
+        page.click("dialog.sp [data-key='schedule event:schedule'] + span")
+        press(page, "Add an automation")
+        write(page, NAME, "Make the pack")
+        option(page, "dialog.sp [data-k=action] select", "Make package")
+        page.click(PRIMARY)                                                       # back to the start
+        option(page, "dialog.sp [data-k=type] select", 'What "Make the pack" makes')
+        page.until("document.querySelector('dialog.sp [data-k=in_spaces] input')?.checked")
+        assert model(page)["trigger"]["in_spaces"] is True
 
 
 def test_the_first_automation_on_the_way_in_is_set_as_what_makes_the_record(hub):
