@@ -483,6 +483,7 @@ WRITES = {
     ("nova/approved.py", "put_again"): "what Nova itself keeps in force (the standard permission specification), and leaves in force",
     ("nova/specifications.py", "_give"): "the specifications a space follows, references: never its state",
     ("nova/specification_join.py", "_save"): "an upgrade's: a specification says what others said; nothing is written when one answer would differ",
+    ("nova/permission_lines.py", "_name.write"): "an upgrade's: a permission specification is given the name of its record specification, not another state",
     ("nova/space_choice.py", "SpaceChoiceMixin._give_space"): "the permission specification a space follows, a reference, once a second policy owner approved it",
     ("nova/records.py", "LocalRecordStore.assign"): "who has it, not its state",
     ("nova/records.py", "LocalRecordStore.draft_by"): "a mark beside the record: the agent that writes a draft for whoever has it",
