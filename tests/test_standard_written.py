@@ -42,7 +42,13 @@ def line_of(h, tid: str) -> dict | None:
 
 
 def table(h) -> dict:
-    """Everybody and every group, and everything each may do: by type, in each space there is a record of, and the words of each class."""
+    """Everybody and every group, and everything each may do: by type, in each space there is a record of, and the words of each class.
+    Read as one request reads (nothing is written while it is made): each definition, list and member once, not once for each answer."""
+    with h.db.reads_once(), h.definitions_read_once():
+        return _table(h)
+
+
+def _table(h) -> dict:
     types = [t for t in h.record_types() if t != lines.TYPE]
     refs = [f"{r['resourceType']}/{r['id']}" for t in types for r in h.records.search(t, limit=2)]
     out = {}
