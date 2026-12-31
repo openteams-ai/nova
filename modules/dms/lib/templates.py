@@ -17,7 +17,7 @@ import time
 import zipfile
 from html import unescape
 
-from nova import agent_writes, filetext, hooks, keylinks, limits, notices, schema
+from nova import agent_writes, filetext, hooks, keylinks, limits, notices, schema, word_fields
 from nova import workflows as wfmod
 from nova.hub import Denied, Invalid
 
@@ -513,8 +513,8 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict, bold: bool | 
             lines.append((c["tag"], k, todo[c["index"]]))
     # Collabora writes every field (a new line becomes a line break): a rich-text field on a line of its own comes back
     # as a plain-text one, and loses its paragraphs. So Nova gives it one paragraph for each line after Collabora has
-    # written, in the document part itself, and the field is a rich-text field again.
-    out = cool.fill(doc, "docx", todo) if todo else doc
+    # written, in the document part itself. And each field, those that wait for a later step too, has the kind it had.
+    out = word_fields.keep_kinds(doc, cool.fill(doc, "docx", todo)) if todo else doc
     if lines:
         zf = flat.open_zip(out)
         main = flat.main_part(zf, "word/document.xml")

@@ -8,7 +8,7 @@ from conftest import M
 from dmslib import collabora as cool, opened
 from dmstree import doc, space
 from nova import filecomments, word_fields
-from test_dms_fill_figures import alone, brief, data_of, field, fill, para, rec, rich, svg_fig, inside, words
+from test_dms_fill_figures import brief, data_of, field, fill, inside, lib, para, rec, rich, svg_fig, words
 from test_dms_templates import dms, docx, document_xml, fake, sdt, tree  # noqa: F401 - fixtures
 
 SAYS_A_KIND = re.compile(r"<w:(?:text|date|picture)\b|<w14:checkbox\b")
@@ -29,6 +29,10 @@ def kinds(data: bytes) -> dict[str, str]:
         found = SAYS_A_KIND.search(m.group(0))
         out[re.search(r'<w:tag w:val="([^"]*)"', m.group(0)).group(1)] = found.group(0) if found else "rich"
     return out
+
+
+def made(hub) -> str:
+    return f"Document/{doc(hub, 'rana', 'Project brief (invented)', space(hub, 'Work'), ('Brief.docx', brief()))['id']}"
 
 
 @pytest.mark.parametrize("ids", [True, False], ids=["the ids are kept", "the editor gives other ids"])
@@ -55,8 +59,7 @@ def test_a_field_that_is_new_or_of_two_kinds_by_name_is_left_as_the_editor_wrote
 def test_a_figure_goes_under_a_field_of_a_draft_that_was_saved_from_the_editor(dms, fake):  # noqa: F811
     hub, w = dms, opened(dms, cool.Collabora("http://collabora.test", "http://hub.test"))
     fake()
-    made = doc(hub, "rana", "Project brief (invented)", space(hub, "Work"), ("Brief.docx", brief()))
-    ref, rana = f"Document/{made['id']}", M(hub, "rana")
+    ref, rana = made(hub), M(hub, "rana")
     blob = rec(hub, ref)["file"]["blob"]
     sess = w.open(rana, ref, "file", blob)
     token, _ = w.issue(rana, sess["_id"], write=True, origin="http://hub.test")
@@ -68,3 +71,17 @@ def test_a_figure_goes_under_a_field_of_a_draft_that_was_saved_from_the_editor(d
     assert "<w:text" not in field(hub, data_of(hub, ref), "approach") and "<w:text" in field(hub, data_of(hub, ref), "owner")
     got = fill(hub, ref, values={"approach": "By road."}, figures={"approach": svg_fig("Depot")})
     assert "drew figure approach" in got["summary"] and words(inside(hub, data_of(hub, ref), "approach")) == "By road."
+
+
+def test_the_fields_a_fill_leaves_for_a_later_step_still_take_a_figure(dms, fake, monkeypatch):  # noqa: F811
+    """The numbers first, by Collabora, which writes every field back as a plain-text one; the words with the figure in a later step."""
+    hub = dms
+    ref = made(hub)
+    fake()
+    cool_fill = lib(hub).docfill.fill
+    monkeypatch.setattr(lib(hub).docfill, "fill", lambda *given: as_the_editor_saves(cool_fill(*given)))
+    fill(hub, ref, values={"owner": "Rana"})
+    first = data_of(hub, ref)
+    assert "Rana" in field(hub, first, "owner") and {t: k for t, k in kinds(first).items() if k != "rich"} == {"owner": "<w:text"}
+    fill(hub, ref, values={"approach": "By road."}, figures={"approach": svg_fig("Depot")})
+    assert words(inside(hub, data_of(hub, ref), "approach")) == "By road."
