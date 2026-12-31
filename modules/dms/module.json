@@ -126,13 +126,14 @@
       " revision_reason, revised_by, proposed_by, replaced_by, superseded_on, the action dms.notify, the code dms.revise-writes.",
       " Needs core 1.32. No stored data changes.",
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
-      " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
+      " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes.",
+      "131: an action reads a document's fields to fill in (nova.fields), by the same reading the fill-in form uses. No stored data changes. Needs core 1.328."
     ],
-    "requires_core": "1.318",
+    "requires_core": "1.328",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "130",
+    "version": "131",
     "requires": ["spaces"],
     "hand_over": [
       {

@@ -6,9 +6,9 @@
   "connector": {
     "id": "collabora",
     "name": "Collabora",
-    "version": "3",
+    "version": "4",
     "summary": "Office files are read, edited together and commented in the browser, with a Collabora Online server.",
-    "requires_core": "1.288",
+    "requires_core": "1.328",
     "needs": [],
     "editor": {
       "extensions": [
