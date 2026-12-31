@@ -4,7 +4,7 @@
     "is part of it, and all of it has the numbers of the space (key), to the last level.",
     "Who has it is the core's assignee, never a field of this type; so is who asked for it.",
     "agent_drafts: an agent may write a first draft beside whoever has the task, in its comments; the person finishes it.",
-    "workflow: the usual one. A space gives its tasks another by its record specification: tasks-review here, or one an organization writes.",
+    "workflow: the usual one. A space gives its tasks another by its workflow specification: tasks-review here, or one an organization writes.",
     "Where a task stands is no field of it: the workflow it follows says which states it has and how it goes between them."
   ],
   "id": "Task",

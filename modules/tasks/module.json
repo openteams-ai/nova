@@ -1,7 +1,7 @@
 {
   "remark": [
     "Tasks: what has to be done, kept in a space or under another task, to any depth. It needs the core and spaces, and no other module, and knows",
-    "nothing about any one organization. How a space's tasks move is said by the space (its record specification), not here.",
+    "nothing about any one organization. How a space's tasks move is said by the space (its workflow specification), not here.",
     "It holds no document and signs no record but its own: work that ends in a document is a task beside the document, or the document's own workflow.",
     "1: Task and Section, a workflow of three stages and one with a review, and a notice the morning after a task was due.",
     "2: four ready-made prompts for a person's chat (prompts/); each only reads or proposes, and plain sentences do the same. Whoever has a task",
