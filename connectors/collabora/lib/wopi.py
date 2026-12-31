@@ -19,6 +19,10 @@ secret over the member, the ``file_id``, whether it may write and the hub's orig
 member must still be active and still pass the hub's read (and write) checks: a kill switch or a role taken away
 stops the next call.
 
+**Loaded afresh.** A document opened after somebody's right to write it ended is loaded from what Nova holds, under a
+``file_id`` of its own, unless somebody else is writing in it (:meth:`Wopi._afresh`). The session left behind is read only
+(``spent``).
+
 **Saving.** Collabora saves often (autosave). An autosave keeps the bytes as the session's working copy (a blob in
 GridFS, named in the ``office_drafts`` collection) and makes no record version. An explicit save, the save when the
 last person leaves (``IsExitSave``), or the unlock that ends the session (or a working copy left idle for an hour)
@@ -155,11 +159,12 @@ class Wopi:
         return self.hub.db[DRAFTS]
 
     # ------------------------------------------------------------------------------------------ ids and tokens
-    def file_id(self, ref: str, field: str, blob: str, *, in_force: bool = False, past: int | None = None) -> str:
+    def file_id(self, ref: str, field: str, blob: str, *, in_force: bool = False, past: int | None = None,
+                again: int = 0) -> str:
         """``in_force``: the id of the released file's own, read-only session, while the record is revised (its draft may
         hold the same blob, and a session of the draft is never a reader's). ``past``: that of a released revision's
-        file, read only."""
-        kind = f"@rev{past}" if past is not None else "@in_force" if in_force else ""
+        file, read only. ``again``: how many sessions on this file have been left behind (:meth:`_afresh`)."""
+        kind = f"@rev{past}" if past is not None else "@in_force" if in_force else f"@again{again}" if again else ""
         return hmac.new(self.key, f"file|{ref}|{field}{kind}|{blob}".encode(),
                         hashlib.sha256).hexdigest()[:40]
 
@@ -439,9 +444,39 @@ class Wopi:
         else:
             sess = self.db.find_one({"ref": ref, "field": field, "base": blob, "in_force": {"$ne": True}})
             if sess:
-                return sess
-            fid = self.file_id(ref, field, blob)  # a session on this blob that moved on, and is back: it starts again
+                lost = {m for m in sess.get("writers") or [] if self.standing(m, sess) != "edit"}
+                return self._afresh(sess, lost) if lost and not self.door.written_by_others(sess, lost) else sess
+            fid = self._unspent_id(ref, field, blob)  # a session on this blob that moved on, and is back: it starts again
         return self._session(fid, ref, field, blob, a, **({"in_force": True} if reading else {}))
+
+    def _unspent_id(self, ref: str, field: str, blob: str) -> str:
+        """The first id for this file that no session left behind has (Collabora may still hold that one's document)."""
+        again = 0
+        while (self.db.get(fid := self.file_id(ref, field, blob, again=again)) or {}).get("spent"):
+            again += 1
+        return fid
+
+    def _afresh(self, sess: dict, lost: set) -> dict:
+        """The session that takes the place of ``sess``, under an id of its own, so Collabora loads the file from what Nova
+        holds. It has what Nova accepted: the working copy, unless only ``lost`` (who may write it no more) saved it, which is
+        set aside as it is when the document closes. ``sess`` stays, read only and left out of what looks for the file's
+        session, for what Collabora still asks of it. It is made once: of two who open the file at the same moment, the one
+        that marks ``sess`` makes it, and the other is given what that one made."""
+        with self.hub.db:
+            if not self.db.update({"_id": sess["_id"], "spent": {"$ne": True}}, {"$set": {"spent": True, "in_force": True}}):
+                return self.db.find_one({"ref": sess["ref"], "field": sess["field"], "base": sess["base"],
+                                         "in_force": {"$ne": True}})
+            sess = self.db.get(sess["_id"])
+            editors = sess.get("editors") or []
+            if sess.get("working") and editors and lost.issuperset(editors):
+                self._set_aside(self.hub.member(editors[-1]), sess, "the record could not be edited when the document was closed")
+                sess = self.db.get(sess["_id"])
+            kept = {k: v for k, v in sess.items() if k not in ("spent", "in_force", "writers", "coedit", "left", "conflict",
+                                                               "save_result", "opened_at", "open_edit", "open_read")}
+            new = {**kept, "_id": self._unspent_id(sess["ref"], sess["field"], sess["origin"]), "lock": None}
+            self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": [], "joined": []}})
+            self.db.replace(new)
+        return new
 
     def _session(self, fid: str, ref: str, field: str, blob: str, a: dict, **marks) -> dict:
         """A new editing session on the attachment, kept."""
@@ -956,8 +991,9 @@ class Wopi:
         """Why the record refused this member's last save of this file (it locked, or moved on, while they typed), as
         ``_lost`` noted it; None when none was refused, or a later save has been kept since. Shown to the person whose
         changes were not kept, and to anyone else who had the document open to edit."""
-        sess = self.db.find_one({"ref": f"{rec['resourceType']}/{rec['id']}", "field": field, "base": blob,
-                                 "in_force": {"$ne": True}})
+        found = self.db.find({"ref": f"{rec['resourceType']}/{rec['id']}", "field": field, "base": blob,
+                              "$or": [{"in_force": {"$ne": True}}, {"spent": True}]})
+        sess = next((s for s in found if s.get("refused")), None)
         lost = (sess or {}).get("refused")
         if not lost or member["id"] not in {lost.get("by"), *(sess.get("editors") or []), *(sess.get("joined") or [])}:
             return None
@@ -1077,6 +1113,8 @@ class Wopi:
         rtype = sess["ref"].split("/", 1)[0]
         self.hub.note_view(member, sess["ref"], how="office")
         if not claims.get("a"):
+            if write:
+                self.db.update({"_id": sess["_id"]}, {"$addToSet": {"writers": member["id"]}})
             self.door.opened(member, sess, write)
         rt = self.hub.record_type(rtype)
         out_of_use = bool(rt) and self.hub.obsolete_state(self.hub.type_for(rt, rec), rec)

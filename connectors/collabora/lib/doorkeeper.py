@@ -16,6 +16,7 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 
 from nova import hooks
@@ -83,27 +84,44 @@ class Doorkeeper:
             with ThreadPoolExecutor(min(AT_ONCE, len(out))) as at_once:
                 list(at_once.map(lambda one: self._take_out(*one), out))
 
-    def _take_out(self, sess: dict, lost: dict[str, str]) -> None:
-        """``lost``: member id -> what they may still do with the file ("read", or "" for nothing)."""
-        wopi, fid = self.wopi, sess["_id"]
+    @contextmanager
+    def _join(self, fid: str):
+        """Nova's own view of the file ``fid``: ``(socket, what Collabora says of its views)``, or of an ``error:`` where nobody
+        has it open (``answer`` was told) or it is just closing. It leaves at the end."""
+        wopi = self.wopi
         token, ttl = wopi.issue({"id": KEEPER}, fid, write=False, origin=wopi.cool.origin, ttl=int(SECONDS) + 60, door=True)
         base, docurl = lib.coedit.place(wopi, fid, token, ttl)
         sock = (self.transport or lib.coedit.CoolSocket)(base, wopi.cool.origin, deadline=time.monotonic() + SECONDS)
         try:
             at = sock.ask(docurl)
-            said = sock.wait(lambda m: m.startswith("error:") or any(v["who"] == KEEPER for v in views(m)), SECONDS, "who has it open", since=at)
-            if said.startswith("error:"):
-                return   # nobody has it open (``answer`` was told), or it is just closing
-            go = {v["id"] for v in views(said) if v["who"] in lost and not (v["reads"] and lost[v["who"]])}
-            at = sock.mark()
-            for n in sorted(go):
-                sock.send(f"removesession {n}")
-            if go:
-                sock.wait(lambda m: m.startswith("viewinfo:") and not go & {v["id"] for v in views(m)}, SECONDS, "that they are out", since=at)
-        except lib.coedit.Stopped:
-            return
+            yield sock, sock.wait(lambda m: m.startswith("error:") or any(v["who"] == KEEPER for v in views(m)), SECONDS,
+                                  "who has it open", since=at)
         finally:
             sock.leave()
+
+    def written_by_others(self, sess: dict, lost: set) -> bool:
+        """Whether Collabora has the file open with a view that writes and is none of ``lost``'s. False where it does not say."""
+        try:
+            with self._join(sess["_id"]) as (_, said):
+                return any(not v["reads"] and v["who"] not in lost and v["who"] != KEEPER for v in views(said))
+        except lib.coedit.Stopped:
+            return False
+
+    def _take_out(self, sess: dict, lost: dict[str, str]) -> None:
+        """``lost``: member id -> what they may still do with the file ("read", or "" for nothing)."""
+        wopi, fid = self.wopi, sess["_id"]
+        try:
+            with self._join(fid) as (sock, said):
+                if said.startswith("error:"):
+                    return
+                go = {v["id"] for v in views(said) if v["who"] in lost and not (v["reads"] and lost[v["who"]])}
+                at = sock.mark()
+                for n in sorted(go):
+                    sock.send(f"removesession {n}")
+                if go:
+                    sock.wait(lambda m: m.startswith("viewinfo:") and not go & {v["id"] for v in views(m)}, SECONDS, "that they are out", since=at)
+        except lib.coedit.Stopped:
+            return
         gone = [mid for mid, now in lost.items() if not now]
         wopi.db.update({"_id": fid}, {"$pull": {"open_edit": {"$in": [*lost]}, "open_read": {"$in": gone}}})
         if len(gone) < len(lost):

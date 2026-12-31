@@ -210,7 +210,7 @@ SHAPES = {
     # what each person has open in the left panel and pinned to its top (nova/panel.py), theirs alone
     "panels": ("the member's id", "open shut pins"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
-                                                        "editors lock joined was refused updated_at saved_at opened_at open_edit open_read in_force past saves save_result conflict words coedit left"),
+                                                        "editors lock joined was refused updated_at saved_at opened_at open_edit open_read in_force past saves save_result conflict words coedit left writers spent"),
     # a comment written inside an office file that Nova has sent on (by what edits files here, ``EDITING``): one
     # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
     # (the first comment's ``key``) are the editor's names for them, ``sent_to`` the members it was sent to

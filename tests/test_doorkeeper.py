@@ -232,3 +232,54 @@ def test_it_looks_while_nova_is_served_and_until_another_takes_its_place(room, m
     monkeypatch.setattr(doorkeeper, "time", types.SimpleNamespace(sleep=lambda s: looks.append(s) if s > 20 else None))
     begun[0]()
     assert looks == [0, 1]   # and none after 20 seconds or more
+
+
+# ------------------------------------------------------------------------------------------------ what is left in it
+def opens(h, w, r: str) -> str:
+    """The id of the file Sam is given who opens it now."""
+    return w.open(M(h, "sam"), r, "file", h.read_record(M(h, "sam"), r)["file"]["blob"])["_id"]
+
+
+@pytest.mark.parametrize("who_writes", ["nobody else", "somebody else"])
+def test_the_next_is_not_put_into_what_somebody_kept_out_left_unless_another_writes_in_it(room, who_writes):
+    """It is given the file under another id, which Collabora reads from Nova."""
+    there, (w, h, r, fid, sams, jos, ask) = room
+    there.comes(jos)
+    if who_writes == "somebody else":
+        there.comes(sams)
+    assert opens(h, w, r) == fid and there.joined == 0   # nobody has lost it
+    keep_out(h, r)
+    got = opens(h, w, r)
+    assert opens(h, w, r) == got and there.joined == (1 if got != fid else 2)
+    assert (got == fid) == (who_writes == "somebody else")
+    if got != fid:
+        sess = h.db.office_drafts.get(got)
+        token, _ = w.issue(M(h, "sam"), got, write=True, origin="")
+        assert _call(w, "GET", got, token, contents=True)[0] == 200 and sess["base"] == h.db.office_drafts.get(fid)["base"]
+        assert info(w, fid, sams)["ReadOnly"] and _call(w, "POST", fid, sams, _odt("Left there"))[0] == 403   # nothing more is taken there
+
+
+def test_of_two_who_open_it_at_the_same_moment_one_makes_the_new_session_and_both_are_given_it(room):
+    there, (w, h, r, fid, sams, jos, ask) = room
+    there.comes(jos)
+    keep_out(h, r)
+    read = h.db.office_drafts.get(fid)   # as each of the two read it, before either had marked it
+    got = w._afresh(read, {"jo"})["_id"]
+    token, _ = w.issue(M(h, "sam"), got, write=True, origin="")
+    assert info(w, got, token)["UserCanWrite"] and _call(w, "POST", got, token, b"", override="LOCK", x_wopi_lock="L1")[0] == 200
+    assert w._afresh(read, {"jo"})["_id"] == got
+    sess = h.db.office_drafts.get(got)
+    assert sess["lock"]["id"] == "L1" and sess["writers"] == ["sam"]
+
+
+@pytest.mark.parametrize("saved_by, carried", [(("sam", "jo"), True), (("jo",), False)], ids=["sam-too", "jo-alone"])
+def test_what_nova_accepted_goes_with_the_new_session_and_what_only_they_saved_is_set_aside(room, saved_by, carried):
+    there, (w, h, r, fid, sams, jos, ask) = room
+    there.comes(jos)
+    for one in saved_by:
+        assert _call(w, "POST", fid, {"sam": sams, "jo": jos}[one], _odt(f"By {one}"), x_cool_wopi_isautosave="true")[0] == 200
+    working = h.db.office_drafts.get(fid)["working"]
+    keep_out(h, r)
+    sess = h.db.office_drafts.get(opens(h, w, r))
+    assert working and sess["working"] == (working if carried else None)
+    assert carried or sess["refused"]["blob"] == working

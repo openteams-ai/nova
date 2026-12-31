@@ -158,12 +158,13 @@ def cut_off(view) -> str:
     return e.value.why
 
 
-def saves(w, view, r: str) -> dict:
+def saves(w, view) -> dict:
     """They save, and Nova has answered it: what it said."""
-    n = int(w.db.find_one({"ref": r}).get("saves") or 0)
+    fid = coolpass.document_id(urllib.parse.urlsplit(view.url).path)
+    n = int(w.db.get(fid).get("saves") or 0)
     view.save()
     end = time.monotonic() + 60
-    while int((sess := w.db.find_one({"ref": r})).get("saves") or 0) <= n:
+    while int((sess := w.db.get(fid)).get("saves") or 0) <= n:
         assert time.monotonic() < end, "the save did not reach Nova"
         view.pump(0.05)
     return sess["save_result"]
@@ -202,7 +203,7 @@ def test_somebody_kept_out_is_cut_off_and_the_other_goes_on_and_saves(desk):
     keep_out(h, at["level 2"])
     cut_off(jo)
     types(w, sam, "By Sam. ")
-    assert saves(w, sam, r)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam"
+    assert saves(w, sam)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam"
     assert "By Jo. By Sam." in words(h, r)
     assert answers(jo.url) == (404, b'{"error": "no such file"}')
     with pytest.raises(ce.Stopped) as e:
@@ -219,22 +220,25 @@ def test_where_nova_does_not_carry_the_connection_what_they_save_is_not_taken_an
     jo.wait(lambda m: m.startswith("tokenexpired"), 60, "that it was not saved", since=jo.save())
     assert versions(h, r) == was
     types(w, sam, "By Sam. ")
-    assert saves(w, sam, r)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam" and "By Sam." in words(h, r)
+    assert saves(w, sam)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam" and "By Sam." in words(h, r)
 
 
-def test_what_the_last_one_in_it_leaves_unsaved_is_in_no_version_and_the_next_may_write(desk):
-    """Collabora saves as they are cut off, is refused, and does not release its lock: held on, the next would only read."""
+@pytest.mark.parametrize("comes", ["once it is closed", "at once"])
+def test_what_the_last_one_in_it_leaves_unsaved_is_in_no_version_and_the_next_may_write(desk, comes):
+    """Collabora saves as they are cut off, is refused, and does not release its lock: held on, the next would only read. It keeps
+    the document for a while yet: the next is given it afresh from Nova."""
     h, at, r, w, join = desk
     jo = join("jo")
     types(w, jo, "By Jo. ")
     was = versions(h, r)
     keep_out(h, at["level 2"])
     cut_off(jo)
-    closed(w, r)
+    if comes == "once it is closed":   # (Nova has released the lock; Collabora may not have heard so yet)
+        closed(w, r)
     assert versions(h, r) == was
     sam = join("sam")
     types(w, sam, "By Sam. ")
-    assert saves(w, sam, r)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam"
+    assert saves(w, sam)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam"
     assert "By Sam." in words(h, r) and "By Jo" not in words(h, r)
 
 
@@ -298,7 +302,7 @@ def test_whoever_loses_it_is_out_of_it_and_the_other_goes_on_without_a_break(she
     if around:   # nothing of it is shown to Jo's, which Collabora may leave standing
         jo.settle(2)
         assert not [m for m in jo.log[at:] if m.startswith(("invalidatetiles:", "invalidateviewcursor:", "viewinfo:", "status:"))]
-    assert saves(w, sam, r)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam" and "By Jo. By Sam." in words(h, r)
+    assert saves(w, sam)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam" and "By Jo. By Sam." in words(h, r)
     with pytest.raises(ce.Stopped) as e:
         join("jo", around=around, url=jo.url)
     assert e.value.kind == "refused", e.value.why
@@ -322,5 +326,5 @@ def test_whoever_loses_only_the_right_to_change_it_reads_on(shed, monkeypatch, w
     back.send_uno(".uno:InsertText", {"Text": {"type": "string", "value": "Again by Jo. "}})
     types(w, sam, "Sam again. ", back)
     was = versions(h, r)
-    assert saves(w, sam, r)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam"
+    assert saves(w, sam)["ok"] and versions(h, r) == was + 1 and last(h, r) == "sam"
     assert "By Jo. By Sam. Sam again." in words(h, r)
