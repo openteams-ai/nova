@@ -739,7 +739,7 @@ class LivePages:
         return read(self.hub, me, rec)
 
     def _named_fields(self, me: dict, spec: dict, types: list | None, words: str, workflow: str) -> list[dict]:
-        """The fill-in fields of a record that is named in words, not by its address (core 1.343): of those the part that offers it finds
+        """The fill-in fields of a record that is named in words, not by its address (core 1.345): of those the part that offers it finds
         for the words and the workflow (``named`` of its ``offer``), the first whose fields the member may be told."""
         find = (self.hub.pack.offers.get(spec.get("offer")) or {}).get("named")
         for ref in find(self.hub, me, words, workflow) if find else []:

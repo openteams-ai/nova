@@ -128,7 +128,7 @@ class Pack:
     provider_words: dict = field(default_factory=dict)  # PROVIDER_WORDS: provider id -> what it shows, in a few words (core 1.313)
     # what a proposed step would be refused for when it runs, per action: fn(hub, member, params) -> [(parameter, words)]
     action_checks: dict = field(default_factory=dict)
-    # ACTION_SAID: what a step of an action does, in words, from its parameters (core 1.343): fn(hub, params) -> str, "" for the usual words
+    # ACTION_SAID: what a step of an action does, in words, from its parameters (core 1.345): fn(hub, params) -> str, "" for the usual words
     action_said: dict = field(default_factory=dict)
     offers: dict = field(default_factory=dict)  # OFFERS: which records a parameter offers, and a record's fields (core 1.313)
     checks: dict = field(default_factory=dict)     # id -> fn(record, ...): a move's check that is code (problems)
