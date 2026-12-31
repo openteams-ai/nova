@@ -220,7 +220,7 @@ SHAPES = {
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),
     "live_ended": ("the session's", "reason at text seq"),
     "live_comments": ("id", "id ref field file quote before after body by agent at mentions replies resolved "
-                                "resolved_at resolved_by moves kept outside model seq run deleted deleted_by deleted_at upgrade"),
+                                "resolved_at resolved_by moves kept outside fetched model seq run deleted deleted_by deleted_at upgrade"),
     # Nova's own chat with an agent was removed (Tapas is the chat); what it kept stays here untouched, shown by nothing,
     # and copied by ``nova backup``: a conversation was its person's
     "chats": ("id", "id person agent title at updated_at busy n resources thinking thinking_level archived context"),

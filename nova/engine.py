@@ -2967,6 +2967,8 @@ class Engine:
         the track says so. Returns the event's number: what it caused follows from it."""
         run = self.run(run_id)  # the action may have changed the run (e.g. started a child)
         run["ctx"][step.id] = output
+        if extra.get("outside") and step.id not in (said := run["ctx"].setdefault("run", {}).setdefault("outside", [])):
+            said.append(step.id)   # (``_reads_outside``, ``_build_step_view``)
         run["steps"][step.id] = {"state": "done", "by": actor["id"], **({"moved": True} if step.state else {}),
                                  **(more or {})}
         self._save(run)
@@ -4433,10 +4435,8 @@ class Engine:
                             "comment": bool(writes["comment"]), **({"notice": True} if writes["notice"] else {}), **({"change": changed} if changed else {})}}
         if log:
             extra["log"] = log
-        if outside:   # what it gives back is from outside to whatever later reads it (``_reads_outside``, ``_build_step_view``)
-            said = run["ctx"].setdefault("run", {}).setdefault("outside", [])
-            if step.id not in said:
-                said.append(step.id)
+        if outside:   # what it gives back is from outside to whatever later reads it (``_step_done``)
+            extra["outside"] = True
         return writes["output"], extra
 
     def _block_call(self, run: dict, step, params: dict, cause=None) -> tuple:

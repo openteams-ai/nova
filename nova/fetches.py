@@ -71,7 +71,7 @@ def _value_problem(declared, settings: list[dict]) -> str | None:
             if isinstance(listed, list) and listed and all(isinstance(x, str) and x or type(x) is int for x in listed):
                 return None
         elif (name := declared.get("setting")) is not None:
-            if any(s["name"] == name and s.get("list") for s in settings):
+            if any(s["name"] == name and (s.get("type") == "list" or s.get("list")) for s in settings):
                 return None
             return f"there is no list among the settings named {str(name)[:48]!r}"
         elif declared.get("type") in ("integer", "date"):

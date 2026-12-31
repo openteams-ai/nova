@@ -87,7 +87,7 @@ def fetching(places, code=CODE, **over):
 
 def flow(wid):
     return json.dumps({"id": wid, "title": "Collect", "record": "Audit", "trigger": {}, "start": {"to": "looking", "do": [
-        {"id": "look", "title": "Collect", "action": "own.look", "on_fail": "failed", "params": {"by": "{{run.started_by}}"}}]},
+        {"id": "look", "title": "Collect", "action": "own.look", "on_fail": "failed", "params": {"by": "liam"}}]},
         "state": [{"id": "looking", "label": "Looking", "work": [{"id": "read", "title": "Read", "kind": "task", "context": ["look"],
                                                                   "fields": [{"name": "found", "type": "text"}]}]},
                   {"id": "done", "label": "Done", "terminal": True}, {"id": "failed", "label": "Failed", "terminal": True}],
@@ -95,8 +95,8 @@ def flow(wid):
 
 
 def approve_place(hub, name="fetch:look:topics", drop=False):
-    row = hub.propose_internet_asked(M(hub, "jo"), name, drop=drop)
-    hub.approve_policy(M(hub, "rana"), "internet", row["key"], row["version"])
+    row = hub.propose_internet_asked(M(hub, "rana"), name, drop=drop)
+    hub.approve_policy(M(hub, "amara"), "internet", row["key"], row["version"])
     return row
 
 
@@ -104,7 +104,7 @@ def run_it(hub, refs, who="liam"):
     wid = f"collect-{len(hub.db.workflow_versions.distinct('workflow_id'))}"
     in_force(hub, flow(wid))
     set_access(hub, wid, start=M(hub, "liam")["roles"])
-    run = hub.engine.start(M(hub, who), wid, record=refs["audit_cove"])
+    run = hub.engine.start(M(hub, who) if who else CLOCK, wid, record=refs["audit_cove"], via_automation=not who)
     run = hub.engine.run(run["id"])
     return run, run["steps"]["look"]
 
@@ -150,7 +150,7 @@ def test_the_code_names_a_place_that_is_there_and_is_given_nova(hub):
     good = place("https://www.example.org")
     a_problem(problems(hub, fetching([good], code="def run(input, nova):\n    nova.fetch('other')\n    return {}\n")), "it fetches other, which is not in fetches")
     a_problem(problems(hub, fetching([good], code="def run(input):\n    return {}\n")), "write `def run(input, nova):`")
-    listed = [{"name": "agencies", "type": "string", "list": True, "default": ["A"]}]
+    listed = [{"name": "agencies", "type": "list", "default": ["A"]}]
     source = fetching([place("https://www.example.org", values={"agency": {"setting": "agencies"}, "start": {"type": "date"}})], settings=listed)
     assert "agency is one of the setting agencies (A) and start is a date" in hub.check_action(source).fetches_in_words()[0]
 
@@ -187,7 +187,7 @@ def test_the_approver_of_the_action_signs_each_place_and_why(world):
     assert f"{site.url}/topics" in meanings and "because: the open topics" in meanings
 
 
-@pytest.mark.parametrize("who", ["liam", "rana"])
+@pytest.mark.parametrize("who", ["liam", None])   # a click, and the clock
 def test_it_fetches_only_once_the_organization_approved_the_place_and_not_after_it_is_withdrawn(world, who):
     hub, refs, site = world
     run, st = run_it(hub, refs, who)
@@ -231,11 +231,13 @@ def test_only_a_person_proposes_or_approves_a_place(world):
     hub, _, _ = world
     with pytest.raises(Denied):
         hub.propose_internet_asked(M(hub, "service-admin-agent"), "fetch:look:topics")
-    row = hub.propose_internet_asked(M(hub, "jo"), "fetch:look:topics")
+    with pytest.raises(Denied):
+        hub.propose_internet_asked(M(hub, "jo"), "fetch:look:topics")   # (not one of who decides what goes outside)
+    row = hub.propose_internet_asked(M(hub, "rana"), "fetch:look:topics")
     with pytest.raises(Denied):
         hub.approve_policy(M(hub, "service-admin-agent"), "internet", row["key"], row["version"])
     with pytest.raises((Denied, Invalid)):
-        hub.approve_policy(M(hub, "jo"), "internet", row["key"], row["version"])
+        hub.approve_policy(M(hub, "rana"), "internet", row["key"], row["version"])
 
 
 # ------------------------------------------------------------------------------------------------ the fetcher
@@ -349,6 +351,20 @@ def test_what_it_writes_and_gives_back_is_marked_for_an_agent_and_not_for_a_pers
     view = lambda who: hub.engine._build_step_view(who, hub.engine.item(item["_id"]), hub.engine.run(run["id"]), wf, wf.step("read"))  # noqa: E731
     assert view(agent)["context"]["look"]["said"].startswith("[UNTRUSTED CONTENT FROM THE WEB")
     assert view(person)["context"]["look"]["said"] == SAID
+
+
+def test_a_step_of_novas_own_that_writes_the_answer_on_marks_what_it_writes(world):
+    hub, refs, site = world
+    approve_place(hub)
+    approved(hub, fetching([place(site.url)], code="def run(input, nova):\n    return {'output': {'said': nova.fetch('topics', agency='A', start=0)['text']}}\n"))
+    doc = json.loads(flow("copy"))
+    doc["start"]["do"].append({"id": "copy", "title": "Copy it over", "action": "record.update", "params": {"set": {"title": "{{look.said}}"}}})
+    in_force(hub, json.dumps(doc))
+    set_access(hub, "copy", start=M(hub, "liam")["roles"])
+    run = hub.engine.start(M(hub, "liam"), "copy", record=refs["audit_cove"])
+    assert hub.engine.run(run["id"])["steps"]["copy"]["state"] == "done"
+    rec = hub.records.read(*refs["audit_cove"].split("/", 1))
+    assert rec["meta"]["kept"]["fetched"] and SAID in rec[hub.record_type("Audit").field("title")["path"]]
 
 
 def test_an_action_given_a_record_that_holds_what_was_fetched_marks_what_it_writes(world):
