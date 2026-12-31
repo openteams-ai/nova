@@ -133,7 +133,7 @@ class SpecificationSetPages:
                 shown = "; ".join(f"{e(SLOTS.get(r.get('action'), r.get('action')))}: {e(self._screen_called(me, r['screen']))}"
                                   for r in effects.rows(screens, "screens") if r["type"] == rt.id) or "The usual ones"
             rows += f'<tr><th scope="row">{e(rt.plural)}</th><td>{flow}</td><td>{shown}</td></tr>'
-        table = (f'<div class="tablewrap"><table class="list space-chain"><thead><tr><th scope="col">Type</th><th scope="col">Workflow</th>'
+        table = (f'<div class="tablewrap"><table class="list space-chain set-flows"><thead><tr><th scope="col">Type</th><th scope="col">Workflow</th>'
                  f'<th scope="col">Screens</th></tr></thead><tbody>{rows}</tbody></table></div>') if rows else "<p>No type to show.</p>"
         return f'<section class="children" aria-labelledby="set-flow-h"><h2 id="set-flow-h">Workflows and screens</h2>{table}</section>'
 
