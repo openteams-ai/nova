@@ -20,7 +20,7 @@ from ..groups import GROUP_TYPE
 from ..people import MEMBER_KINDS
 from ..module_records import CONNECTOR_TYPE
 from ..setup_space import SETUP_REF
-from .. import mcp, remarks, schema, specifications
+from .. import definition_records, mcp, schema, specifications
 from . import settings_fields, setup_flow_pages
 from .settings_fields import Setting
 from .setup_lists import SETUP_ALONE, STRUCTURE
@@ -173,11 +173,7 @@ class SettingsPages:
                 continue
             if kind == "workflow" and r["status"] == "active" and did not in named:
                 continue   # its text is not what was approved, or does not read: shown nowhere (``Hub.workflows``)
-            name = named.get(did)
-            if not name:
-                said = remarks.meaning(r["source"])
-                name = (said.get("title") or said.get("label")) if isinstance(said, dict) else None
-            name = str(name or did)
+            name = str(named.get(did) or definition_records.called(kind, did, r["source"])["name"])
             out.append(Held(name, f"{page}/{did}", did if did != name else "", waits=waits[did]))
         return self._by_name(out)
 

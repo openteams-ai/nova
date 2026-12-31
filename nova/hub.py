@@ -103,6 +103,7 @@ from .why import WhyMixin
 from .setup_flow import AGENTS, MODULES, OUTSIDE, PEOPLE, RULES, SetupFlowMixin, another, second, strictest
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
+from . import definition_records
 from .definition_records import DefinitionRecordsMixin, is_definition_type
 from .module_records import module_types, ModuleRecordsMixin, is_module_type
 from .view_files import ViewFilesMixin
@@ -13797,14 +13798,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {f"{kind}_id": did, "version": version}
 
     def _definition_name(self, kind: str, did: str, source: str) -> str:
-        """What a definition is called in words: a record type by its label, the rest by their title."""
+        """What a definition is called in words: a record type by its label (its ``title`` is the pattern its records are named by), the
+        rest by their title."""
         if kind == setup_flow.KIND:
             return setup_flow.title_of(did)
         rt = self.record_type(did) if kind == "type" else None
         if rt is not None:
             return rt.label
-        said = remarks.meaning(source)
-        return str(said.get("title") or said.get("label") or did) if isinstance(said, dict) else did
+        return definition_records.called(kind, did, source)["name"]
 
     PAGES = {"type": ("types", "type"), "screen": ("screens", "screen"), "skill": ("skills", "skill"), "gate": ("gates", "gate"), "setup": ("setup", "workflow"),
              "settings": ("settings", "settings page")}
