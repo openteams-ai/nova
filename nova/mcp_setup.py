@@ -17,7 +17,7 @@ import dataclasses
 import difflib
 import urllib.parse
 
-from . import acting, approved, blocks, chat_asks, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specification_set, specifications
+from . import acting, approved, blocks, chat_asks, config_ops, gates, mcp, mcp_names, mcp_shapes, remarks, schema, schema_export, setup_flow, specification_set, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
@@ -35,7 +35,7 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, a kind of specification such as space-specification (a record; a new one has the id new), skill, gate, settings (a settings page), block, action (both may hold code: proposed only, and nothing runs it before it is approved), agent (what an agent may do; an id that is new prepares the form that adds one, from {id, name, title, sponsor, groups, model, skills}) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, space-specification, record-specification, permission-specification, workflow-specification, screen-specification (records; a new one has the id new), skill, gate, settings (a settings page), block, action (both may hold code: proposed only, and nothing runs it before it is approved), agent (what an agent may do; an id that is new prepares the form that adds one, from {id, name, title, sponsor, groups, model, skills}) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^([A-Za-z0-9_.-]+|new:[A-Za-z0-9_-]+)$", "description": "the definition's id"}
 
@@ -65,7 +65,7 @@ SET_PROPS = {**CHANGE_PROPS,
                                "description": f"up to {MORE} more definitions of the same change, each {{kind, id, ops or "
                                               f"text, based_on}} as above: checked, approved and in force all together, or "
                                               f"none of them. A new record type and its workflow go together, and a new space specification with the new "
-                                              f"specifications it names (ids like new:records, named so in {{reference}})."}}
+                                              f"specifications it names (ids like new:records, named as {{\"reference\": \"new:records\"}}, with no type before)."}}
 CHANGE_SCHEMA = mcp._obj(SET_PROPS, ["kind", "id"])
 
 
@@ -79,7 +79,8 @@ def tools(hub, member: dict) -> list[dict]:
          "annotations": {**mcp.READ, "title": "List definitions"}, "_call": ("setup_list", None)},
         {"name": "read_definition", "title": "Read a definition",
          "description": "One definition as its JSON text (remarks included): the version in force, or the version you "
-                        "name (a waiting one, an earlier one). Without an id: the keys a definition of the kind takes (its JSON schema).",
+                        "name (a waiting one, an earlier one). Without an id: how one of the kind is written (its keys, what goes in them, an example). "
+                        "Read that before writing a new one.",
          "inputSchema": mcp._obj({"kind": KIND_PROP, "id": ID_PROP,
                                   "version": {"type": "integer", "minimum": 1,
                                               "description": "a version (left out: the one in force)"}},
@@ -565,8 +566,11 @@ def _read(hub, member: dict, a: dict) -> dict:
     did = str(a.get("id") or "")
     if not did:
         shape = schema_export.schemas().get(f"{kind}.json")
-        return {"kind": kind, "shape": shape, "has_ops": KINDS[kind].ops,
-                "_text": f"the keys {schema.a_an(KINDS[kind].words)} takes" if shape else f"{KINDS[kind].words} is changed by its ops"}
+        of = KINDS[kind]
+        how = mcp_shapes.of_specification(hub, of.spec) if isinstance(of, SpecificationKind) else mcp_shapes.of(hub, kind)
+        return {"kind": kind, **(how or {}), "shape": shape, "has_ops": of.ops,   # (the words before the schema: a long answer is cut at its end)
+                "_text": f"how {schema.a_an(of.words)} is written" if how else f"the keys {schema.a_an(of.words)} takes" if shape else
+                f"{of.words} is changed by its {'ops' if of.ops else 'text'}"}
     row = KINDS[kind].row(hub, member, did, None if a.get("version") is None else int(a["version"]))
     if not row:
         raise NotFound(f"there is no {KINDS[kind].words} {did!r}" + (f" version {a['version']}" if a.get("version") else
@@ -605,7 +609,7 @@ def _untaken(hub, did: str, before: str | None, after: str) -> list[str]:
         ways = [x.get("id") for x in doc.get("edge") or [] if isinstance(x, dict) and x.get("from") == sid]
         if not any(hub.exit_takers(did, way, doc.get("record")) for way in ways):
             out.append(f"Nobody may take the work of {state.get('label') or sid} yet: say who on the Access tab "
-                       f"(/workflows/{did}/access)")
+                       f"(/workflows/{did}/access), or by move in the permission specification of the space")
     return out
 
 
@@ -815,6 +819,9 @@ def _set_asked(hub, member: dict, a: dict) -> dict | None:
     def refs(value):   # the chat opens each that is there itself, before anything is asked with the person's standing
         if isinstance(value, dict):
             if set(value) == {"reference"} and "/" in str(value["reference"]):
+                if specification_set.is_new(str(value["reference"]).partition("/")[2]):
+                    raise Invalid(f"name a new specification of this change as {{\"reference\": \"{str(value['reference']).partition('/')[2]}\"}}, "
+                                  "with no type before it")
                 hub.read_record(member, str(value["reference"]))
             for v in value.values():
                 refs(v)
@@ -825,6 +832,11 @@ def _set_asked(hub, member: dict, a: dict) -> dict | None:
     return {"parts": parts, "chat_of": member["id"], "why": _note(a)[:300]}
 
 
+def _set_problems(hub, member: dict, exc: HubError) -> list[str]:
+    """What is wrong with a set, each fault and not only how many there are, as ``member`` is told it (their page lists the same)."""
+    return specifications.told(hub, getattr(exc, "problems", None) or [str(exc)], member)
+
+
 def _check(hub, member: dict, a: dict) -> dict:
     if args := _set_asked(hub, member, a):
         with acting.asking_for_themselves(hub, member) as who:
@@ -832,7 +844,7 @@ def _check(hub, member: dict, a: dict) -> dict:
                 chat_asks.tried(hub, who, args["parts"])
                 problems = []
             except HubError as exc:
-                problems = [str(exc)]
+                problems = _set_problems(hub, member, exc)
         return {"ok": not problems, "problems": problems, "_text": "no problems" if not problems else problems[0]}
     if got := _new_agent(hub, member, a):
         return got
@@ -881,6 +893,8 @@ def _extra(hub, member: dict, got: dict, seq: int | None) -> dict:
 def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
     if args := _set_asked(hub, member, a):
         with acting.acting_for(hub, member, _client(hub, member, seq)) as held:
+            if not (tried := _check(hub, member, a))["ok"]:
+                raise Invalid("nothing was proposed", tried["problems"])
             where = chat_asks.make(hub, held, "specset", args)
         return {"status": "asked", "link": where, "waits_for": "your yes on that page, which writes them and sends them for approval",
                 "_text": f"nothing is written yet: press Yes on {where}; they then wait for approval"}

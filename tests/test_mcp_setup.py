@@ -1215,7 +1215,7 @@ def test_every_operation_with_the_arguments_said_of_it_passes_the_check_of_its_k
 
 
 def test_a_new_work_step_that_nobody_may_take_is_said_before_it_is_proposed(yard, monkeypatch):
-    said = "Nobody may take the work of Looked at yet: say who on the Access tab (/workflows/equipment-loan/access)"
+    said = "Nobody may take the work of Looked at yet: say who on the Access tab (/workflows/equipment-loan/access), or by move in the permission specification of the space"
     assert said not in _ops(yard, *_step())["notes"]   # who may move the records takes it
     monkeypatch.setattr(yard, "move_groups", lambda *a, **k: [])
     assert said in _ops(yard, *_step())["notes"]
