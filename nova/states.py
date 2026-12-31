@@ -1122,7 +1122,12 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             if e.get("screen") and e["from"] == sid and (why := _no_one_fills(e, ws, outs, automated)):
                 problems.append(Problem(f"edge {e['id']}: screen: {why}", ("edge", edge_at[ei])))
         works[sid] = compiled
-        shape_states.append({"id": sid, "label": s.get("label"), "tone": s.get("tone"), "help": str(s.get("help") or ""),
+        from .schema import TONES
+        tone = s.get("tone")
+        if tone not in (None, "", *TONES):   # in force already, it is drawn as the neutral tone
+            unmarked.append(Problem(f"{state_said(sid)}: tone is {tone!r}, not one of {', '.join(TONES)}", ("state", state_at[si])))
+            tone = "waiting"
+        shape_states.append({"id": sid, "label": s.get("label"), "tone": tone, "help": str(s.get("help") or ""),
                              **({"phase": s["phase"].strip()} if isinstance(s.get("phase"), str) and s["phase"].strip() else {}),
                              "work": [w.get("id") for w in compiled], "out": [e["id"] for e in every],
                              **({"in_order": True} if turns else {}),
