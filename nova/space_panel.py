@@ -54,7 +54,7 @@ SETUP = (
     {"shows": KIND, "type": "SavedView"}, {"shows": KIND, "type": "ScreenDefinition"},
     {"shows": KIND, "type": "SettingsDefinition"},
     {"shows": HEADING, "text": "What spaces use"},
-    *({"shows": KIND, "type": f"{k}Specification"} for k in ("Record", "Workflow", "Screen", "Permission")), {"shows": KINDS},
+    *({"shows": KIND, "type": f"{k}Specification"} for k in ("Space", "Record", "Workflow", "Screen", "Permission")), {"shows": KINDS},
     {"shows": HEADING, "text": "Records"},
     {"shows": RECORDS},
     {"shows": HEADING, "text": "Installed"},
