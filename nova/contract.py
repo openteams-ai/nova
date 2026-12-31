@@ -57,7 +57,10 @@ from . import decimals
 #        "edit", "move", "delete", "limit"}``), in place of ``schemes`` (#782), which is still read. ``Hub.install_module`` and ``upgrade_module``
 #        take ``lines``: what is chosen for a new type instead of the line suggested (``module_plan(...)["lines"]``). A record type proposed
 #        with lines has them written in Standard when it is approved. A module that says ``lines`` says ``requires_core`` "1.335".
-CORE_CONTRACT = "1.335"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.339: a space specification (``SpaceSpecification``, #791) names a record, a workflow, a screen and a permission specification, and a
+#        type of spaces may point a field at it: its spaces then follow what the one they name says in force, and nothing where it says
+#        nothing. Only a policy owner writes one.
+CORE_CONTRACT = "1.339"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

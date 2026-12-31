@@ -54,3 +54,8 @@ reason = "the label of the field that says which space a view is of, whichever t
 file = "web/view_pages.py"
 words = ["Space"]
 reason = "the label of the choice and of the column that say which space a view is of, whichever type an organization keeps its spaces in"
+
+[[allow]]
+file = "specifications.py"
+words = ["Space"]
+reason = "the name of the core's own kind of specification, which sets up a space whichever type an organization keeps its spaces in"

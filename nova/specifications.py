@@ -48,6 +48,12 @@ EVERY, LISTED = "every", "listed"
 MAX_ROWS = 200
 RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
 PERMISSIONS = permission_lines.TYPE
+SPACE = "SpaceSpecification"
+# the field in which a space specification names each of the four (#791); the first and the last two are what spaces themselves called them
+NAMES = {RECORDS: "record_specification", PERMISSIONS: "permission_specification", WORKFLOWS: "workflow_specification",
+         SCREENS: "screen_specification"}
+NEEDED = (RECORDS, PERMISSIONS)   # a space specification always names these; a workflow or screen specification left out means the usual
+NONE = "-none"   # the id that no record has: what is followed where nothing can be, so that it gives nobody anything
 REPLACED = (WORKFLOWS, SCREENS)   # the two that, where an organization is :func:`joined`, a record specification says in their place
 REPLACED_WHY = "a record specification says this here until the organization is upgraded"
 OWN_FIELDS = ("workflows", "moves", "screens", "panel")   # what a record specification says where it says the two
@@ -74,6 +80,7 @@ class Kind:
     kept: bool = False   # every organization has it, and Nova keeps its Standard; the others are a policy owner's (``nova/permission_lines.py``)
     told: bool = False   # what is wrong with one depends on what its writer may open: ``problems`` takes them too, while it is being written
     asked: bool = True   # whoever edits a space may give it another; else its choice is settled when it is made, and no edit changes it
+    powers: bool = False   # it decides who may do what, so only a policy owner writes one, in person, and it is told by name as ``kept``
 
     def source(self, key: str | None = None, in_setup: bool = True, flow=None, without: tuple = ()) -> str:
         """The text of the type, in the one layout every definition is written in. ``in_setup``: its records are kept in the space Setup
@@ -246,12 +253,53 @@ SCREEN_FIELDS = (
                 {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
     space_panel.FIELD,
 )
+def _space_standard(hub) -> dict:
+    """What Nova's own first space specification says: the four first ones."""
+    return {"about": "A space that holds every type, on its usual workflows and screens.",
+            **{name: {"reference": f"{k}/{STANDARD}"} for k, name in NAMES.items()}}
+
+
+def space_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
+    """What is wrong with a space specification: each of the four it names is in force, and the permission, workflow and screen
+    specification are written for its record specification. ``writer``: who is told the names they may open."""
+    if rec.get("id") == STANDARD and any(schema.ref_of(rec.get(name)) != f"{k}/{STANDARD}" for k, name in NAMES.items()):
+        return ["Standard names the four Standards: write another space specification to name others"]
+    records, out = written_for.linked(rec), []
+    for k, name in NAMES.items():
+        ref, what = schema.ref_of(rec.get(name)), KINDS[k].label
+        if not ref:
+            if k in NEEDED:
+                out.append(f"say which {schema.mid_sentence(what)} it names")
+            continue
+        if ref.partition("/")[0] != k:
+            out.append(f"{what}: that is not one")
+        elif to_come(hub, ref):
+            continue
+        elif (said := says(hub, ref)) is None:
+            out.append(f"{what}: it is not in force: name one that was approved")
+        elif k != RECORDS and records and (written_for.linked(said) or written_for.STANDARD_RECORDS) != records:
+            out.append(f"{what}: {called(hub, ref, writer)} is written for another record specification than the one named here")
+    return out
+
+
 def _standard_of(hub, about: str) -> dict:
     """What Nova's own first workflow or screen specification says: nothing for any type, written for the record specification Standard."""
     return {"about": about, **({written_for.LINK: {"reference": written_for.STANDARD_RECORDS}} if split(hub) else {})}
 
 
+def _named_field(kind: str, help_: str, required: bool = False) -> dict:
+    return {"name": NAMES[kind], "type": "reference", "target": [kind], "label": f"{kind.removesuffix('Specification')} specification",
+            "help": help_, **({"required": True} if required else {})}
+
+
 KINDS: dict[str, Kind] = {k.type: k for k in (
+    Kind(SPACE, ("SPEC", "SPCE", "SPCX"), "Space specification",
+         "How a space is set up: which types it holds, their workflows and screens, and who may do what with them.", (
+        _named_field(RECORDS, "which types of record a space holds", True),
+        _named_field(PERMISSIONS, "who may do what with each type", True),
+        _named_field(WORKFLOWS, "which workflow each type follows; none: every type on its usual workflow"),
+        _named_field(SCREENS, "which screens each type is shown on, and the left panel; none: the usual ones"),
+    ), space_problems, _space_standard, 919, icon="linked", asked=False, told=True, powers=True),
     Kind(RECORDS, ("RSPEC", "RSPC", "RSPX"), "Record specification",
          "Which types of record a space holds.", (
         {"name": "offers", "type": "choice", "label": "Offers", "required": True, "choices": [EVERY, LISTED], "default": LISTED,
@@ -289,6 +337,43 @@ def fields_of(rt) -> dict[str, dict]:
     return {k: f for f in rt.references for k in KINDS if f["target"] == [k]}
 
 
+def set_up_by(fields: dict) -> bool:
+    """Whether a type of spaces with these fields (:func:`fields_of`) says who may do what in its spaces: by a space specification, or,
+    from before there was one, by naming a permission specification."""
+    return SPACE in fields or PERMISSIONS in fields
+
+
+def closed(kind: str) -> str:
+    """What is followed where nothing can be: a reference no record has, so that nothing is in force by it. "" for a kind that may be
+    left out, which means the usual."""
+    return "" if kind in (*REPLACED, SPACE) else f"{kind}/{NONE}"
+
+
+def through(hub, rt, space: dict, kind: str) -> str:
+    """The specification of a kind for a space of ``rt``, a type whose spaces name a space specification: the one that the version of it
+    in force names. One that is missing, retired or not covered by its signature says nothing, and then nothing is followed (:func:`closed`)."""
+    ref = named(rt, space, SPACE)
+    if kind == SPACE:
+        return ref or closed(kind)
+    said = says(hub, ref) if ref and ref.partition("/")[0] == SPACE else None
+    got = schema.ref_of((said or {}).get(NAMES[kind]))
+    return got if got and got.partition("/")[0] == kind else closed(kind)
+
+
+def linking_types(hub) -> list[str]:
+    """The types of space, those there were too, whose spaces name a space specification."""
+    return sorted(t for t in permission_lines.space_types(hub) if SPACE in fields_of(hub.record_type_for_reading(t)))
+
+
+def linked_spaces(hub) -> list[tuple[str, object, dict]]:
+    """Every space that is set up by a space specification, the deleted ones too: its reference, its type and what it says. One read of
+    the records, however many there are."""
+    types = linking_types(hub)
+    rows = hub.db.records.find({"type": {"$in": types}}, fields=["_id", "data"]) if types else []
+    of = {t: hub.record_type_for_reading(t) for t in types}
+    return [(r["_id"], of[t], r["data"]) for r in rows if (t := r["_id"].partition("/")[0]) in of]
+
+
 def named(rt, rec: dict | None, kind: str) -> str | None:
     """The specification of a kind that the space ``rec`` names, or None."""
     f = fields_of(rt).get(kind)
@@ -318,7 +403,7 @@ def offered(hub, ref: str) -> bool:
     """Whether a specification is told by its name to whoever makes a space, also where they may not open it: one that says who may do what,
     and was approved."""
     kind = KINDS.get(ref.partition("/")[0])
-    return kind is not None and kind.kept and says(hub, ref) is not None
+    return kind is not None and (kind.kept or kind.powers) and says(hub, ref) is not None
 
 
 def in_force_of(hub, kind: str) -> list[str]:
@@ -345,11 +430,14 @@ def default(hub, kind: str) -> str:
 
 
 def followed(hub, kind: str, rec: dict | None) -> str:
-    """The specification of a kind that holds for ``rec``, a space or a record of any type, by reference: the one the space it is kept
-    in names, else the kind's default. A space that names a permission specification and no record specification follows the one that
+    """The specification of a kind that holds for ``rec``, a space or a record of any type, by reference. A space names a space
+    specification, and what that one names in force is followed (:func:`through`; #791), also by what is kept in the space. From before
+    there was one, the one the space it is kept in names, else the kind's default. A space that names a permission specification and no record specification follows the one that
     the permission specification is written for (#785). "" for a space that names no workflow or screen specification: it is on the
     usual. The one place that says which; :func:`says` gives what it says now."""
     space = space_of(hub, rec)
+    if space is not None and SPACE in fields_of(hub.record_type(space["resourceType"])):
+        return through(hub, hub.record_type(space["resourceType"]), space, kind)
     if kind == RECORDS and space is not None and through_permissions(fields_of(hub.record_type(space["resourceType"]))):
         return permission_lines.records_named(hub).get(followed(hub, PERMISSIONS, space)) or default(hub, kind)
     if space is not None:
@@ -512,6 +600,8 @@ def spaces_using(hub, ref: str, gone_too: bool = False) -> list[str]:
         rels = {t: f["rel"] for t in hub.space_types() if (f := fields_of(hub.record_type(t)).get(kind))}
         rows = [r["from_ref"] for r in hub.db.links.find({"to_ref": ref, "hand": {"$ne": True}}, fields=["from_ref", "rel"])
                 if rels.get(r["from_ref"].partition("/")[0]) == r["rel"]]
+        if kind != SPACE:   # and those whose space specification names it
+            rows += [x for x, rt, data in linked_spaces(hub) if through(hub, rt, data, kind) == ref]
     gone = hub.gone_among(rows) if rows and not gone_too else set()
     return sorted(set(rows) - gone)
 
@@ -532,6 +622,9 @@ def in_words(hub, kind: str, rec: dict) -> list[str]:
     """What a specification says, a line for each of its fields: the words of a choice, and a table's rows. Of any kind."""
     if kind == PERMISSIONS:
         return permission_lines.in_words(hub, rec)
+    if kind == SPACE:   # (no names: whoever reads this may not be told of each)
+        out = ["It names the types a space holds and who may do what with them"]
+        return out + [KINDS[k].usual for k in REPLACED if not schema.ref_of(rec.get(NAMES[k]))]
     out, usual = [], KINDS[kind].usual
     for n, f in enumerate(_own_fields(hub, kind)):
         rows = _said(f, rec)
@@ -553,13 +646,13 @@ def changes(hub, kind: str, was: dict, now: dict) -> tuple[list[str], list[str]]
 
 
 def _own_fields(hub, kind: str) -> list[dict]:
-    names = [f["name"] for f in KINDS[kind].fields if f["name"] != written_for.LINK]   # (which the page names by itself)
+    names = [f["name"] for f in KINDS[kind].fields if f["name"] != written_for.LINK or kind == SPACE]   # (which the page names by itself)
     return [f for f in hub.record_type(kind).fields if f["name"] in names]
 
 
 def _said(f: dict, rec: dict) -> list[str]:
     """What a field of a specification says, each part in the words its form shows: a table's rows, the first column and then the rest."""
-    word = lambda c, v: str((c.get("labels") or {}).get(v) or v)   # noqa: E731
+    word = lambda c, v: str((c.get("labels") or {}).get(v) or schema.ref_of(v) or v)   # noqa: E731
     if f["type"] != "table":
         return [word(f, v)] if (v := rec.get(f["name"])) not in (None, "") else []
     out = []
@@ -569,13 +662,29 @@ def _said(f: dict, rec: dict) -> list[str]:
     return out
 
 
-def in_use_words(hub, ref: str) -> str:
+def naming(hub, ref: str) -> list[str]:
+    """The space specifications in force that name ``ref``."""
+    kind = ref.partition("/")[0]
+    if kind not in NAMES or hub.record_type(SPACE) is None:
+        return []
+    return [s for s in in_force_of(hub, SPACE) if schema.ref_of(says(hub, s).get(NAMES[kind])) == ref]
+
+
+def _naming_words(hub, found: list[str], member: dict | None) -> str:
+    """"the space specification Sales names it", each that ``member`` may open by its name."""
+    names = list(dict.fromkeys(called(hub, s, member) for s in found))
+    return f"{_and(names)} {'names' if len(found) == 1 else 'name'} it"
+
+
+def in_use_words(hub, ref: str, member: dict | None = None) -> str:
     """Why a specification stays in force, or "": it is what a record in no space follows, or spaces use it. They are counted, never
     named: some may be out of the reader's reach."""
     if ref.partition("/")[2] == STANDARD:
         return "a new space starts with it, and records in no space follow it: change it, or give the spaces another one"
     if ref == default(hub, ref.partition("/")[0]):
         return "records in no space follow it: choose another one for them first"
+    if found := naming(hub, ref):
+        return f"{_naming_words(hub, found, member)}: name another one there first"
     records = ref.partition("/")[0] == RECORDS
     named_ = len(permission_lines.written_against(hub, ref)) if records else 0
     names = (f"{schema.counted(named_, 'permission specification')} {'names' if named_ == 1 else 'name'} it: give "
@@ -594,20 +703,22 @@ def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None
     what it names anew."""
     kind = KINDS.get(rt.id)
     if kind is not None:
-        if kind.kept and member is not None and not permission_lines.holds(hub, member, "editor"):   # whoever else could write a record
+        # whoever else could write a record
+        if (kind.kept or kind.powers) and member is not None and not permission_lines.holds(hub, member, "editor"):
             return ["only a policy owner says who may do what, in person"]
         if kind.type in REPLACED and joined(hub):
             return [f"{REPLACED_WHY}: this one is kept for its history"]
         state = rec.get(approved.STATUS)
         if state == approved.RETIRED and before and before.get(approved.STATUS) != state:
-            why = in_use_words(hub, f"{rt.id}/{rec['id']}")
+            why = in_use_words(hub, f"{rt.id}/{rec['id']}", member)
             return [why] if why else []
         if kind.kept and rec.get("id") == STANDARD:
             return kind.problems(hub, rec)
         same = before is not None and all(rec.get(f["name"]) == before.get(f["name"]) for f in kind.fields)
         if same and state in (None, approved.DRAFT, approved.RETIRED):
             return []
-        return kind.problems(hub, rec, *([member] if kind.told and state in (None, approved.DRAFT) else []))
+        out = kind.problems(hub, rec, *([member] if kind.told and state in (None, approved.DRAFT) else []))
+        return out or (_parted(hub, f"{rt.id}/{rec['id']}", rec, member) if kind.type == PERMISSIONS and rec.get("id") else [])
     out, anew, split_ = [], False, split(hub)
     for k, f in fields_of(rt).items():
         ref, was = (schema.ref_of(schema.first(r, f["path"])) if r is not None else None for r in (rec, before))
@@ -620,9 +731,18 @@ def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None
             continue
         elif approved.in_force(hub, ref) is None:
             out.append(f"{f['label']}: it is not in force: a space follows one that was approved")
-        elif k == PERMISSIONS and not permission_lines.opens(hub, ref, rt):
+        elif (k == PERMISSIONS and not permission_lines.opens(hub, ref, rt)
+              or k == SPACE and not permission_lines.opens(hub, through(hub, rt, rec, PERMISSIONS), rt)):
             out.append(f"{f['label']}: it lets nobody view {schema.a_an(schema.mid_sentence(rt.label))}, so nobody could open this one")
     return out + (fits(hub, rt, rec) if anew and split_ and not out else [])
+
+
+def _parted(hub, ref: str, rec: dict, member: dict | None) -> list[str]:
+    """Why a permission specification does not name another record specification than a space specification in force names beside it."""
+    records = written_for.linked(rec) or written_for.STANDARD_RECORDS
+    found = [s for s in naming(hub, ref) if written_for.linked(says(hub, s)) != records]
+    return [f"Record specification: {_naming_words(hub, found, member)} beside another one: name another permission specification "
+            "there first"] if found else []
 
 
 def refuse_said_elsewhere(hub, rt, data: dict) -> None:
@@ -906,6 +1026,8 @@ def tell(hub, exc: Exception, member: dict | None) -> None:
 def used(hub) -> list[Kind]:
     """The kinds that spaces here are set up by."""
     have = {k for t in hub.space_types() for k in fields_of(hub.record_type(t))}
+    if SPACE in have:   # (which names the four)
+        have |= {RECORDS, PERMISSIONS, *REPLACED}
     if PERMISSIONS in have:   # (which the permission specification of a space names, and what is written for that one)
         have |= {RECORDS, *(REPLACED if split(hub) else ())}
     return [k for k in KINDS.values() if k.type in have]
@@ -980,7 +1102,8 @@ def give(hub, rt, old: bool) -> None:
     asked for one: a version and an event, as any change is, and no work begins on it: nothing it does changes. The one that changed
     longest ago comes first, so a list, which has the newest on top, keeps its order. When the hub opens, and after an install, an upgrade
     or an approval. Idempotent. ``old``: :func:`unjoined`, asked by the caller where what is in force is read once."""
-    fields = {k: f for k, f in fields_of(rt).items() if (k not in REPLACED or old) and hub.records.read(k, STANDARD) is not None}
+    # never a space specification: a space without one gives nobody anything, and giving it one is who may do what there
+    fields = {k: f for k, f in fields_of(rt).items() if k != SPACE and (k not in REPLACED or old) and hub.records.read(k, STANDARD) is not None}
     lacking = lambda r: {k: f for k, f in fields.items() if not schema.first(r, f["path"])}   # noqa: E731
     for rec in reversed(hub.records.search(rt.id, limit=None, aside=True)) if fields else ():
         if not lacking(rec):

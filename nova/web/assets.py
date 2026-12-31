@@ -1379,6 +1379,7 @@ ICONS = {
     "key": '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/>',
     "globe": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
     # what a space is set up by: the records it offers, the workflows and the screens they have there
+    "linked": '<path d="M10 13a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 6M14 11a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 18"/>',
     "offered": '<path d="M4 3h10l5 5v13H4z"/><path d="M14 3v5h5M8 14.5l2.5 2.5 4.5-5"/>',
     "followed": '<rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/>'
                 '<path d="M10 6h5.5a2 2 0 0 1 2 2v4M15 9.5l2.5 2.5L20 9.5"/>',

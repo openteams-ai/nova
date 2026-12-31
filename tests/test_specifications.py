@@ -149,7 +149,8 @@ def test_it_is_approved_by_a_policy_owner_who_did_not_write_it_and_a_change_wait
 
 # ------------------------------------------------------------------------------------------------ what Nova keeps
 def test_nova_brings_a_standard_one_of_each_kind_once(hub):
-    kept = {k: hub.records.read(k, "standard") for k in specifications.KINDS if k not in specifications.REPLACED}
+    made = [k for k in specifications.KINDS if k not in (*specifications.REPLACED, specifications.SPACE)]   # (no space type names the last)
+    kept = {k: hub.records.read(k, "standard") for k in made}
     assert {r["name"] for r in kept.values()} == {"Standard"} and all(says(hub, f"{k}/standard") for k in kept)
     assert says(hub, f"{RECORDS}/standard")["offers"] == "every"
     assert {(r["meta"]["assignee"], r["meta"]["reporter"]) for r in kept.values()} == {("rana", "rana")}   # somebody has each from the start

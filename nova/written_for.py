@@ -21,7 +21,7 @@ def linkable(hub, kind: str) -> bool:
     the organization changed)."""
     from . import specifications
     rt = hub.record_type(kind)
-    return rt is not None and rt.field(LINK) is not None and any(specifications.PERMISSIONS in specifications.fields_of(hub.record_type(t))
+    return rt is not None and rt.field(LINK) is not None and any(specifications.set_up_by(specifications.fields_of(hub.record_type(t)))
                                                                  for t in hub.space_types())
 
 

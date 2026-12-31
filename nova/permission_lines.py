@@ -529,12 +529,17 @@ def elsewhere(hub) -> dict[str, str]:
     """The spaces that follow another specification than records in no space do, each with it. Read once for a request, and not at all while
     there is only one."""
     from . import specifications
+    # what a space specification names, and nobody's lists for a space that follows none (#791), however many specifications there are
+    out = {ref: to for ref, rt, data in specifications.linked_spaces(hub) if (to := specifications.through(hub, rt, data, TYPE)) != usual(hub)}
     refs = [r for r in (STANDARD, *others(hub)) if r != usual(hub)] if others(hub) else []
     if not refs:
-        return {}
-    rels = {t: f["rel"] for t in space_types(hub) if (f := specifications.fields_of(hub.record_type_for_reading(t)).get(TYPE))}
-    return {r["from_ref"]: r["to_ref"] for r in hub.db.links.find({"to_ref": {"$in": refs}, "hand": {"$ne": True}}, fields=["from_ref", "to_ref", "rel"])
-            if rels.get(r["from_ref"].partition("/")[0]) == r["rel"]}
+        return out
+    rels = {t: f["rel"] for t in space_types(hub) if (f := specifications.fields_of(hub.record_type_for_reading(t)).get(TYPE))
+            and specifications.SPACE not in specifications.fields_of(hub.record_type_for_reading(t))}
+    if not rels:
+        return out
+    return {**out, **{r["from_ref"]: r["to_ref"] for r in hub.db.links.find({"to_ref": {"$in": refs}, "hand": {"$ne": True}}, fields=["from_ref", "to_ref", "rel"])
+                      if rels.get(r["from_ref"].partition("/")[0]) == r["rel"]}}
 
 
 def space_types(hub) -> frozenset[str]:

@@ -275,7 +275,7 @@ def test_a_fixed_action_stays_within_its_round_trips(chores, monkeypatch):
     trips = Trips(monkeypatch)
     ref = _chore(hub)
     made, done = _walked(hub, ref, trips)
-    assert trips.reads("roles") == trips.reads("data_classes") == 0
+    assert trips.reads("roles") == 0 and trips.reads("data_classes") <= 1   # (the one read is the retired types, once: #791)
     assert made[0] <= MADE["reads"] and made[1] <= MADE["writes"]
     assert done[0] <= DONE["reads"] and done[1] <= DONE["writes"]
     # the events of an action are sent together, not one trip each (13 trips for 13 events before; the bound is 5)
@@ -283,7 +283,7 @@ def test_a_fixed_action_stays_within_its_round_trips(chores, monkeypatch):
 
 
 # measured: made 70 reads and 18 writes, then 129 and 45 in all (before: 82 and 21, then 167 and 55, with 13 trips for the events)
-MADE = {"reads": 78, "writes": 20}   # (one of them the start of its workflow, whose gates are asked before anything is written: #768; and one,
+MADE = {"reads": 79, "writes": 20}   # (one, kept until the definitions change, the types of space there were too, for which spaces follow other lists: #791; one of them the start of its workflow, whose gates are asked before anything is written: #768; and one,
 #                                       kept until the definitions change, the checks an earlier version of the type had: #768)
 DONE = {"reads": 141, "writes": 48}
 
