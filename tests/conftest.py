@@ -1190,13 +1190,16 @@ def say_line(hub, tid: str, **lists) -> None:
 
 
 def add_to_list(hub, tid: str, act: str, *groups: str) -> None:
-    """``groups`` are put on ``act`` of the line of Standard that holds for ``tid``, for every type that line names."""
+    """``groups`` are put on ``act`` of the line of Standard that holds for ``tid``, and of those of the other types of its access scheme."""
     from nova import permission_lines
+    sid = hub.record_type_for_reading(tid).data_class
 
     def edit(rows):
-        was = permission_lines.by_type_of(rows)(hub.record_type_for_reading(tid))
-        had = was.get(act) if isinstance(was.get(act), list) else []
-        return [{**x, act: sorted({*had, *groups})} if x == was else x for x in rows]
+        of = permission_lines.by_type_of(rows)
+        held = [of(rt) for rt in hub.record_types_for_reading().values() if rt.data_class == sid]
+        new = lambda x: sorted({*(x[act] if isinstance(x.get(act), list) else []), *groups})   # noqa: E731
+        return [{**x, act: new(x)} if (x in held or x.get("from") == sid) and (isinstance(x.get(act), list) or x == of(hub.record_type_for_reading(tid)))
+                else x for x in rows]
     _said(hub, edit)
 
 

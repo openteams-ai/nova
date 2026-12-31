@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import M, scheme_write
 from nova import approved, importer, mcp, remarks, schema, specifications
 from nova.definition_records import KEPT_IN, type_source
 from nova.groups import HUB
@@ -31,7 +31,7 @@ def ruled(yard):  # noqa: F811
     with hub._definitions_change():
         hub._install_put(HUB, "", None, "type", "HouseRule", remarks.dumps(RULE_TYPE), "HouseRule")
         hub._defs_reset()
-    hub.authz.write([(SETUP_SEEN[0], r, "group:yard-lead#member") for r in ("editor", "creator", "mover", "deleter")])
+    scheme_write(hub, [(SETUP_SEEN[0], r, "group:yard-lead#member") for r in ("editor", "creator", "mover", "deleter")])
     return hub
 
 
@@ -60,7 +60,7 @@ def test_there_is_one_and_it_holds_every_definition(yard):  # noqa: F811
 
 def test_nobody_makes_changes_hides_or_deletes_it(yard):  # noqa: F811
     hub, _ = yard
-    hub.authz.write([(SETUP_SEEN[0], r, "group:yard-lead#member") for r in ("editor", "creator", "mover", "deleter")])   # whatever the lists say
+    scheme_write(hub, [(SETUP_SEEN[0], r, "group:yard-lead#member") for r in ("editor", "creator", "mover", "deleter")])   # whatever the lists say
     before = hub.read_record(M(hub, "mel"), SETUP_REF)
     for who in (M(hub, "una"), HUB):
         for call in (lambda: hub.create_record(who, SETUP_TYPE, {"name": "Another"}),
@@ -79,7 +79,7 @@ def test_nobody_makes_changes_hides_or_deletes_it(yard):  # noqa: F811
 def test_nobody_takes_a_definition_out_of_it(yard):  # noqa: F811
     hub, _ = yard
     una = M(hub, "una")
-    hub.authz.write([(SETUP_SEEN[0], r, "group:yard-lead#member") for r in ("editor", "creator", "mover", "deleter")])
+    scheme_write(hub, [(SETUP_SEEN[0], r, "group:yard-lead#member") for r in ("editor", "creator", "mover", "deleter")])
     now = {k: v for k, v in hub.read_record(una, JOB).items() if k not in ("meta", "resourceType")}
     with pytest.raises(Denied, match="Nova keeps it"):
         hub.update_record(una, JOB, {**now, KEPT_IN: "Vessel/x"})

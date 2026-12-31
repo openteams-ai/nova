@@ -81,7 +81,7 @@ def build(h, *more: str) -> dict:
     in_force(h, QUOTE, SHEET)
     may_limit(h, "Document", AUTHORS, "document-controller")
     unread = h.lists_for("Quote")
-    h.authz.write([(x, rel, member_ref(who)) for who in ("jo", "liam") for x in sorted({h.lists_for(t) for t in h.record_types()}) if who == "liam" or x != unread
+    h.authz.write([(x, rel, member_ref(who)) for who in ("jo", "liam") for x in sorted({h.lists_for(t) for t in h.record_types()} | {f"scheme:{c}" for c in h._field_schemes()}) if who == "liam" or x != unread
                    for rel in ("viewer", "editor", "deleter", "creator")] + [(h.lists_for("Sheet"), "viewer", member_ref("scribe-agent"))])
     top = ref(space(h, "The yard"))
     limited = ref(doc(h, "sam", "Zephyr overhaul", top, ("Zephyr overhaul.docx", office("docx", "Zephyr"))))
