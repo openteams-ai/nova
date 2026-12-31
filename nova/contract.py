@@ -117,7 +117,10 @@ from . import decimals
 # 1.359: a lesson may say ``part`` (``{"of": "setup", "step": "config"}``: it stands in that step of a part of Learn Nova), ``real`` (the page where what it
 #        shows is done for real), ``draft`` (on no page until its pages are recorded) and ``for`` with ``{"power": "policy_owner"}``; a ``type`` step may
 #        say ``over`` (the text takes the place of what the field holds). A module whose lessons say any of these says ``requires_core`` "1.359".
-CORE_CONTRACT = "1.359"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.360: a workflow is proposed and named for a record type in a workflow specification as one change (#768, ``nova/workflow_naming.py``;
+#        ``propose_together(naming=)``, rows with ``named_in``): one approval puts both into force, one decline takes both back, and whoever
+#        declines needs no right to write the specification. A record set back to what its approved revision says has no authors from before.
+CORE_CONTRACT = "1.360"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
