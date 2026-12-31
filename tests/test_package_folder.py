@@ -429,13 +429,28 @@ def test_a_package_is_never_made_below_another_whatever_the_types_say(yard):
     h = yard
     b = binder(h)
     sec = make(h, "Section", {"title": "Hulls", **under(b)})
-    with pytest.raises(Invalid, match="a crate is not made below .*: a package holds records, never another package"):
+    with pytest.raises(Invalid) as no:
         make(h, "Crate", {"title": "Spares", **under(sec)})
+    assert "is not kept below" in " ".join(no.value.problems) and "never another template or document package" in " ".join(no.value.problems)
     crate = make(h, "Crate", {"title": "Spares", **under(make(h, "Shelf", {"name": "Else"}))})
     with pytest.raises(Invalid, match="a package holds documents and folders, never another"):   # nor moved there: refused at once, and not asked first
         edit(h, crate, under(sec))
     inside = leaf(h, crate, "Part list")   # a package of its own kind holds its own leaves
     assert h.package_of(h.records.read("Leaf", inside["id"])).ref == ref(crate)
+
+
+def test_a_record_is_kept_at_the_top_of_what_its_type_may_be_kept_in_and_the_tree_cannot_name(yard):
+    """A leaf may be kept in a binder, and only a section can be the folder it sits in: straight in the binder it is at the top there. In a
+    section it sits in that section, said by hand or not. Undo: refuse every owner that is no space (``place_problems``)."""
+    h = yard
+    b = binder(h)
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    top, low = leaf(h, b, "Cover note"), leaf(h, sec)
+    assert schema.ref_of(top["owned_by"]) == ref(b) and not top.get("parent")
+    assert schema.ref_of(low["parent"]) == ref(sec)
+    with pytest.raises(Invalid) as no:   # kept in the section, and said to be at the top
+        h.update_record(M(h, "una"), ref(low), {"parent": None, "title": "Hull plan 2", **under(sec)})
+    assert "kept in a space" in " ".join(no.value.problems)
 
 
 # ------------------------------------------------------------------------------------------------ what is below
@@ -608,7 +623,7 @@ def test_who_may_not_open_the_package_is_told_a_package_it_is_in_and_no_more(yar
         for name, act in acts.items():
             with pytest.raises((Invalid, Denied)) as no:
                 act()
-            got[name] = str(no.value)
+            got[name] = " ".join([str(no.value), *(getattr(no.value, "problems", None) or [])])
         return got
     name = h.key_of(ref(b)) or "Annual file"
     assert not [n for n, w in said().items() if name not in w]
@@ -616,7 +631,7 @@ def test_who_may_not_open_the_package_is_told_a_package_it_is_in_and_no_more(yar
         off_the_list(h, closed, ("Binder", "Crate"))
         others = said()
     assert not [(n, x) for n, w in others.items() for x in (name, "Annual file", "BND", "Binder", "binder", "drafting") if x in w], others
-    words = {"a package below it": "a crate is not made below a package it is in: a package holds records, never another package",
+    words = {"a package below it": "Crate is not kept below a package it is in: a package holds documents and folders, never another template or document package",
              "move it by hand": "it is moved by the workflow of a package it is in, not by a person",
              "write its state": "it is moved by the workflow of a package it is in, not by a person",
              "other work writes its state": "It is moved by the workflow of a package it is in, not by hand",

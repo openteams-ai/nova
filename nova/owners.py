@@ -76,8 +76,8 @@ class OwnersMixin:
 
     def place_problems(self, rt, record: dict, member: dict | None = None) -> list[str]:
         """Where a record that is kept in folders may be kept, asked of every write of it: one in a folder is owned by the
-        folder, and one at the top of the tree by a space. A package is kept in a space or a folder that is not below another
-        package, and a folder moved below one holds none: a package holds documents and folders, never another package. The
+        folder, and one at the top of the tree by a space, or by what else its type may be kept in that is no folder of the
+        tree. A package is kept in a space or a folder that is not below another package, and a folder moved below one holds none: a package holds documents and folders, never another package. The
         write already fills one from the other (``owner_follows_parent``), so only a disagreement reaches here, such as an
         owner given by hand that is not the folder it sits in. ``member``: whom the words are for (``package_told``)."""
         if not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"] \
@@ -90,7 +90,8 @@ class OwnersMixin:
         if up:
             if owner != up:
                 out.append("A document or folder in a folder is kept in it: change its folder, not only where it is kept.")
-        elif owner and owner.split("/", 1)[0] not in self.space_types():
+        elif (kept := self.record_type_for_reading(owner.split("/", 1)[0])) is not None and kept.id not in self.space_types() \
+                and any(kept.is_a(t) for t in rt.field(rt.parent)["target"]):   # (an owner the tree can't name is no folder of it)
             out.append("A document or folder at the top is kept in a space: pick the space, or the folder it goes in.")
         if out or "/" not in owner:
             return out
