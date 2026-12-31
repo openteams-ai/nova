@@ -1294,7 +1294,7 @@ A record has any number of screens, each under a name: what a form shows, in wha
 for an action, its form shows every field.
 
 A screen is a definition of its own, versioned and approved as a view is, and made in **Setup, Screens**, on the canvas or as
-text. It says which record type it is for, and a space's record specification says which one is used there, so two spaces may show
+text. It says which record type it is for, and a space's screen specification says which one is used there, so two spaces may show
 the same type's records on two screens, filled in in another order. A type may still draw one for itself alone in `screen` (an `id`,
 the actions it is shown for, `on`, and its tabs); the type's form offers to make such a one a screen of its own.
 
@@ -1358,7 +1358,7 @@ A type may also name one, under a name of its own, beside the screens it draws i
   record that a limit keeps from the reader, until they save the table; a reference to it is left out of any field (core 1.228). A column that
   says `"row_link": true` only links to its record: there the row stays, without the link
   ([customizing.md](customizing.md#a-record-type), core 1.218).
-- **A space may have its own** under any of a type's names, by its record specification ([spaces.md](spaces.md)): a record is shown it, and
+- **A space may have its own** under any of a type's names, by its screen specification ([spaces.md](spaces.md)): a record is shown it, and
   asked it, for as long as it is kept in that space.
 - **A screen holds no data and gives no access.** A field the reader may not read is not on it, nor one they may not change where it is
   filled in, and how a field is asked
