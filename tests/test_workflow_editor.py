@@ -233,7 +233,7 @@ def test_the_catalog_lists_each_action_with_its_declared_parameters_and_each_typ
     cat = _boot(hub, server)["catalog"]
     by_id = {a["id"]: a for a in cat["actions"]}
     assert [a["id"] for a in cat["actions"]] == sorted(by_id)               # sorted, each one once
-    assert all(set(a) == {"id", "title", "source", "params", "open"} for a in cat["actions"])
+    assert all(set(a) == {"id", "title", "from", "source", "params", "open"} for a in cat["actions"])
     update = by_id["record.update"]
     assert update["source"] == "core" and update["title"] == CORE_ACTION_WORDS["record.update"] and not update["open"]
     assert [p["name"] for p in update["params"]] == [p["name"] for p in CORE_ACTION_PARAMS["record.update"]]

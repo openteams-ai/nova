@@ -24,7 +24,7 @@ def add_of(page):
         return {alone.group(2): html.unescape(alone.group(1))}
     several = re.search(r'<details class="menu-pop rec-menu rec-add">.*?</details>', page, re.S)
     return {said or text: html.unescape(href) for href, said, text in
-            re.findall(r'<a href="([^"]*)" data-modal(?: aria-label="([^"]*)")?>([^<]*)</a>', several.group(0))} if several else {}
+            re.findall(r'<a href="([^"]*)" data-modal(?: aria-label="([^"]*)")?>([^<]*)(?:<span class="from">.*?</span>[^<]*</span>)?</a>', several.group(0))} if several else {}
 
 
 def main_of(page):
@@ -87,7 +87,7 @@ def test_a_folder_and_a_space_offer_what_goes_in_them(hub):
     sp = ref(space(hub, "Projects"))
     for at in (sp, ref(folder(hub, "sam", "Drafts", sp))):
         adds = add_of(ask(hub, "GET", f"/records/{at}", who="sam")[2])
-        assert set(adds) == {f"Add {k}" for k in ("controlled document", "document folder", "document package", "template")}, at
+        assert set(adds) == {f"Add {k}, from Document control" for k in ("controlled document", "document folder", "document package", "template")}, at
         assert all(href.endswith(f"?owned_by={at}") for href in adds.values())
 
 
