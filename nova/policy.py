@@ -854,6 +854,25 @@ class PolicyMixin:
         approved = (self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("places") or {}
         return approved.get(f"fetch:{aid}:{place['id']}") == fetches.spec(place)
 
+    def keep_places(self, actor: dict, aid: str, called: dict[str, str]) -> list[str]:
+        """For an upgrade that makes an action ``aid`` of code that called out by itself: a place of the action in force at a host that code
+        already got answers from stays approved, and the history says so. ``called`` is ``{service on the track: the host it is set to call}``.
+        A place at another host, a service that never answered and a place somebody ended are left for a policy owner. Returns the names kept."""
+        hosts = {host for service, host in called.items() if self.db.events.exists(
+            {"action": "outside.called", "subject": f"outside:{service}", "data.status": 200})}
+        ended = {e["data"]["name"] for e in self.db.events.find({"action": "internet.asked_ended"})}
+        kept = []
+        for x in self.places_asked():
+            if x["name"].startswith(f"fetch:{aid}:") and x["state"] == "asked" and x["name"] not in ended \
+                    and urlsplit(x["spec"]["address"]).netloc in hosts:
+                local = dict(self.db.get_setting(self.INTERNET_LOCAL, {}) or {})
+                self._internet_local_is({**local, "places": {**(local.get("places") or {}), x["name"]: x["spec"]}})
+                self.track.append(actor, "internet.asked_approved", "organization:main", data={
+                    "name": x["name"], "spec": x["spec"], "for": x["by"], "approved_by": actor["id"],
+                    "why": "the organization was getting answers from this host before the upgrade"})
+                kept.append(x["name"])
+        return kept
+
     @staticmethod
     def _place_said(x: dict) -> str:
         return f"The action {' and '.join(x['by'])} fetches from {x['said']}."

@@ -534,3 +534,21 @@ def test_a_form_that_is_sent_something_else_is_approved_again(forms):
     place_ = actions.parse(fetching([form(site.url)], FORM_CODE)).fetches[0]
     assert hub.place_approved("look", place_)
     assert not hub.place_approved("look", {**place_, "send": {**SENDS, "state": "Closed"}})
+
+
+# ------------------------------------------------------------------------------------------------ kept through an upgrade
+def test_an_upgrade_keeps_approved_only_a_host_that_had_answered(world):
+    hub, _, site = world
+    host, by = urllib.parse.urlsplit(site.url).netloc, CLOCK
+    keep_ = partial(hub.keep_places, by, "look")
+    answered = lambda service, status: hub.track.append(by, "outside.called", f"outside:{service}", data={"service": service, "status": status})
+    answered("old-reader", 500)
+    assert keep_({"old-reader": host}) == [] and keep_({"never-called": host}) == []
+    answered("old-reader", 200)
+    assert keep_({"old-reader": "elsewhere.example.org"}) == []
+    assert keep_({"old-reader": host}) == ["fetch:look:topics"] and keep_({"old-reader": host}) == []
+    said = [e["data"] for e in hub.db.events.find({"action": "internet.asked_approved"})]
+    assert len(said) == 1 and "before the upgrade" in said[0]["why"]
+    assert get(ask_of(hub, world[1]), agency="A", start=0)["status"] == 200
+    approve_place(hub, drop=True)
+    assert keep_({"old-reader": host}) == []   # what somebody ended stays ended
