@@ -830,8 +830,8 @@ def _later(params: dict) -> bool:
 
 def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     """What a proposed ``dms.fill-template`` step would be refused for when it runs, where that can be told now: the template
-    is one fixed released record and some of its fields are given no value. ``[(parameter, words)]``. The fields are named
-    by their labels to ``member`` only where they may open the template; anyone else is told how many."""
+    is one fixed released record and some of its fields are given no value. ``[(parameter, words)]``. Nothing is said to
+    a ``member`` who may not open the template: the answer is the one for a record that is not there."""
     ref = params.get("template")
     if _later(params) or params.get("answer") is not None or not isinstance(ref, str) or "{{" in ref or "/" not in ref:
         return []
@@ -846,6 +846,10 @@ def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     values = values or {}
     if not isinstance(values, dict):
         return []
+    kind, _, rid = ref.partition("/")
+    if not (hub.record_type(kind) and hub.may_read(member, kind) and not hub.reach(member).keeps_from(ref)
+            and hub.face_of(member, hub.records.read(kind, rid)) is not None):
+        return []
     try:
         doc, data, ext = _template(hub, ref)
     except ValueError:
@@ -855,11 +859,7 @@ def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     missing = [f["title"] for f in fields if f["key"] not in values]
     if not missing:
         return []
-    kind, _, rid = ref.partition("/")
-    opens = (hub.may_read(member, kind) and not hub.reach(member).keeps_from(ref)
-             and hub.face_of(member, hub.records.read(kind, rid)) is not None)
-    said = ", ".join(missing) if opens else f"{len(missing)} field{'s' if len(missing) > 1 else ''} of the template"
-    return [("values", f"No value for: {said}. Give each one a value, or tick Leave the other fields for later.")]
+    return [("values", f"No value for: {', '.join(missing)}. Give each one a value, or tick Leave the other fields for later.")]
 
 
 def act_fill(engine, run, step, params, actor):

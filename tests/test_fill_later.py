@@ -90,11 +90,12 @@ def test_a_proposal_that_gives_some_fields_and_not_others_is_told_which_by_their
     org.check_workflow(source)   # read by Nova itself, as what is in force is
 
 
-def test_who_may_not_open_the_template_is_told_how_many_fields_and_not_their_names(org, at_a_page):
+def test_a_template_one_may_not_open_is_answered_as_one_that_is_not_there(org, at_a_page):
     ref = cover(org)
     org.set_limit(M(org, "rana"), a_document_space(org), "see", ["rana", "amara"])
-    (problem,) = said(org, flow(ref, values={"due": "x"}), who="jo")
-    assert "No value for: 1 field of the template." in problem and TICK in problem and "approach" not in problem.lower()
+    closed = said(org, flow(ref, values={"due": "x"}), who="jo")
+    assert closed == said(org, flow("Document/never-made", values={"due": "x"}), who="jo") == []
+    assert said(org, flow(ref, values={"due": "x"}))   # who may open it is told
 
 
 def test_the_version_in_force_is_read_as_it_is_and_a_change_of_it_is_checked(org, monkeypatch):
@@ -117,3 +118,21 @@ def test_the_editor_is_given_people_and_agents_by_name_and_the_states_of_each_ty
     specs = {a["id"]: {p["name"]: p for p in a.get("params") or []} for a in cat["actions"]}
     assert specs["record.advance"]["to"]["states_of"] == "ref" and specs["dms.fill-template"]["rest_later"]["tick"] is True
     assert specs["dms.fill-document"]["values"]["made_from"] == "template"
+
+
+def test_the_states_offered_for_a_type_that_lists_none_are_those_of_the_workflows_its_records_follow(org, monkeypatch):
+    app = App(org, dev=True)
+    real = org.record_type("Document")
+
+    def followed(title: str, label: str):
+        class Followed:
+            states_by = title
+
+            def states(self):
+                return ["open", "shut"]
+
+            def state_label(self, st):
+                return "Shut" if st == "shut" else label
+        return Followed()
+    monkeypatch.setattr(org, "states_by_workflow", lambda rt: [followed("a-flow", "Open"), followed("b-flow", "Waiting")])
+    assert app._followed_states(real) == [["open", "Open (a-flow), Waiting (b-flow)"], ["shut", "Shut"]]

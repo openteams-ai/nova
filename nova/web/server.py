@@ -4888,6 +4888,18 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         rt = self.hub.record_types().get(about)
         return {rt.id: schema.a_an(schema.mid_sentence(rt.label))} if rt is not None and rt.abstract else {}
 
+    def _followed_states(self, rt) -> list:
+        """The states of a type that lists none of its own (#768), as ``[[state, words]]``: those of the workflows its records
+        follow, by label, with a workflow's title behind a label where the workflows do not name a state alike."""
+        titles = {d["workflow"].id: d["workflow"].title for d in self.hub.workflows()}
+        found = self.hub.states_by_workflow(rt)
+        said: dict = {}
+        for own in found:
+            for st in own.states():
+                said.setdefault(st, {}).setdefault(own.state_label(st), []).append(titles.get(own.states_by, own.states_by))
+        return [[st, next(iter(by)) if len(by) == 1 else ", ".join(f"{words} ({' / '.join(whose)})" for words, whose in by.items())]
+                for st, by in said.items()]
+
     def _catalog(self, me=None, wid: str | None = None) -> dict:
         from ..engine import CORE_PROVIDER_WORDS, CORE_PROVIDERS
         from ..web_access import outside_of
@@ -4906,6 +4918,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             "members": [[c.value, c.words, c.line] for c in self.people_to_choose(self.member_choices({"agents": True}))] if me else [],
             "record_states": {t["id"]: [[st, rt.state_label(st)] for st in rt.states()]
                               for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None and rt.states()},
+            "followed_states": {t["id"]: said for t in self._workflow_types(me)
+                                if (rt := self.hub.record_type(t["id"])) is not None and not rt.states() and (said := self._followed_states(rt))},
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "provider_words": {**CORE_PROVIDER_WORDS, **(pack.provider_words if pack else {})},
             "outside_providers": sorted(outside_of(pack)) if pack else [],

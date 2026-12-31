@@ -5,10 +5,11 @@ import json
 import pytest
 
 from conftest import tree_org
+from gates_yard import a_task
 from nova.web.server import App
 from test_dms_templates import docx, fake, para, release, sdt, sdt_block  # noqa: F401
-from test_workflow_editor_in_browser import READY, editing, model, pick
-from test_workflow_popup_in_browser import PRIMARY, shut
+from test_workflow_editor_in_browser import READY, card, editing, model, pick
+from test_workflow_popup_in_browser import NAME, PRIMARY, shut, write
 
 pytestmark = pytest.mark.integration
 TICK = "dialog.sp [data-param=rest_later] input[type=checkbox]"
@@ -89,3 +90,31 @@ def test_the_tick_a_person_a_state_and_the_made_templates_fields_are_picked(maki
         shut(page)
         assert params(page, 2)["to"] == "review"
         assert page.run("document.documentElement.scrollWidth") <= width
+
+
+def test_move_to_offers_the_states_being_edited_as_they_are_now(hub, monkeypatch):
+    tree_org(hub)
+    wf = {"id": "my-workflow", "title": "My workflow", "record": "Task",
+          "start": {"to": "asked", "do": [{"id": "on", "title": "Move it on", "action": "record.advance", "params": {"ref": "{{run.record}}"}}]},
+          "state": [{"id": "asked", "label": "Asked", "work": [a_task("look")]}, {"id": "answered", "label": "Answered", "terminal": True}],
+          "edge": [{"id": "finish", "label": "Finish", "from": "asked", "to": "answered"}]}
+    monkeypatch.setattr(App, "_new_workflow", lambda app, me: json.dumps(wf))
+    to = 'dialog.sp [data-param=to] select[aria-label="Move to"]'
+
+    def offered(page):
+        page.click(pick("start"))
+        page.click("dialog.sp .sp-chips span.chip:nth-child(1) .sp-chip-open")
+        page.until(f"document.querySelector({json.dumps(to)})")
+        got = options(page, to)
+        page.click(PRIMARY)
+        page.click(PRIMARY)
+        shut(page)
+        return got
+    with editing(hub, who="rana") as page:
+        assert offered(page)[:3] == ["not set", "Asked", "Answered"]
+        page.click(card("s:answered"))
+        write(page, NAME, "Settled")
+        page.click(PRIMARY)
+        shut(page)
+        got = offered(page)
+        assert got[:3] == ["not set", "Asked", "Settled"] and "Answered" not in got

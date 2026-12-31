@@ -3833,7 +3833,7 @@ function editor(root, boot) {
     if (t === "rows") return rowsControl(s, f);
     if (t === "member" && !f.list) return pickControl(s, f, (cat.members || []).map(([id, name, what]) => [id, what ? `${name} (${what})` : name]),
       [["run.started_by", "whoever started the run", "member"], ...runRefs(s).filter(([, , kind]) => !kind || kind === "member")]);
-    if (f.states_of) return pickControl(s, f, (cat.record_states || {})[typeNamed(s.params[f.states_of])] || [], runRefs(s).filter(([, , kind]) => !kind));
+    if (f.states_of) return pickControl(s, f, statesOf(s.params[f.states_of]), runRefs(s).filter(([, , kind]) => !kind));
     if (t === "boolean" && f.tick && (cur === undefined || typeof cur === "boolean"))
       return el("label", { class: "radio" }, el("input", { type: "checkbox", checked: cur === true,
         onchange: (ev) => setParam(s, f.name, ev.target.checked || undefined) }), f.label || f.name);
@@ -3873,6 +3873,17 @@ function editor(root, boot) {
     if (/^[A-Za-z][A-Za-z0-9_]*\//.test(held)) return held.split("/")[0];
     const f = field && ((cat.record_fields || {})[wf.record] || []).find((x) => x.name === field[1]), of = f ? list(f.target) : [];
     return of.length === 1 && of[0] !== "*" ? of[0] : wf.record;
+  }
+  // A state is its workflow's (#768): for the run's own record, the states being edited here (and any its type lists too); for
+  // another, those its type lists, else those of the workflows its records follow.
+  function statesOf(v) {
+    const held = asReference(v) || "", listed = cat.record_states || {};
+    if (held && !/^\{\{\s*(run\.record|record\.id)\s*\}\}$/.test(held)) {
+      const t = typeNamed(v);
+      return listed[t] || (cat.followed_states || {})[t] || [];
+    }
+    const here = wf.state.map((st) => [st.id, stateName(st.id)]);
+    return here.concat((listed[wf.record] || []).filter(([id]) => !stateById(id)));
   }
   // One of a list the editor knows, or a value from the run. What is written and is not in the list is kept and shown as it is.
   function pickControl(s, f, options, refs) {
