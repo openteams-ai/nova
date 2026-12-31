@@ -128,10 +128,12 @@ finished without them.
 
 1. **Collection** (`collect.py`, `source.py`, `config.py`): open-batch, load-export, the tick. Waits G3, G2, G11 and 770-fetch.
    What still keeps it from an own action, with G11 built:
-   - open-batch: a new organization has no space to take the SBIR groups' limit from, so the documents and templates spaces would open to everyone
-     who may see spaces; a workflow's `makes` needs the new batch's reference, which a create does not give back; the month's folders are
-     remembered in a setting, which no action writes.
-   - load-export: the sandbox reads no CSV, an export may be 20 MB and a run has 2 seconds, and while the tick stays `source.py` would be there twice.
+   - open-batch: one action may not both read in one access scheme and write in another (`reads/writes`, `nova/actions.py` `class_flows`), and this
+     one reads spaces and writes folders and the batch (scheme documents), and reads batches while it makes spaces. It is refused at approval. A new
+     organization's limit comes from a space named SBIR that a person makes; Nova would also have to take its name in `limits_from`, make a batch
+     in a folder made in the same answer, and run an own action as a start's `makes`.
+   - load-export: it needs `source.py`'s `parse_export`, `narrow`, `rows_of`, `own_pages` and `topic_key`, and `collect.py`'s `build`, which the
+     tick runs too: a copy would be a second source. (An action now reads the CSV itself: `nova.table`.)
    - the tick: a form's answer is 2 MB at most (the module takes 10); `send` is fixed, so it cannot tick one box for each agency followed; `nova.keep`
      holds 64 KiB, fewer than the topics read page by page.
 2. **Views** (`screen.py`): the panel and page of what is still open. Waits G12. (The month's page is a view.)
