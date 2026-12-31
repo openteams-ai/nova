@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from conftest import M
-from test_action_pages import call_json, get, post
+from test_action_pages import SHELF, call_json, cupboard, get, post
 from test_block_takes_record import KEPT, block, boat, put_block, yard  # noqa: F401 - the boatyard with an Errand
 
 from nova import protocols, remarks, typecheck
@@ -76,29 +76,57 @@ def test_the_page_lists_the_types_that_fit_and_what_the_others_lack(boat):  # no
     assert "Vessel</a></b>: a vessel has no field &#x27;what&#x27; that you may read; a vessel has no field &#x27;asked&#x27;" in lacks
 
 
-def test_the_page_tells_nobody_of_a_type_or_a_field_they_may_not_read(hub):
-    """jo may not read what a visit keeps apart, nor any Task: liam reads both."""
-    put_block(hub, json.dumps({"id": "why-line", "title": "Why", "runtime": "prompt", "prompt": "Say it: {{record.%s}}" % KEPT,
-                               "record": [{"name": KEPT, "type": "string"}], "output": [{"name": "message", "type": "string"}]}), "jo", "amara")
+@pytest.mark.usefixtures("field_lists_of_old")
+def test_the_page_names_a_type_in_force_and_tells_nobody_of_a_field_they_may_not_read(hub):
+    """jo may not read what a visit keeps apart, nor any Task or cupboard: a type is named to them by its definition, a field
+    kept closer than it is not, and nothing of a record."""
+    cupboard(hub)
+    hub.create_record(M(hub, "amara"), "Cupboard", SHELF)
+    for bid, asked in (("why-line", KEPT), ("shelf-line", "shelf_code")):
+        put_block(hub, json.dumps({"id": bid, "title": "Why", "runtime": "prompt", "prompt": "Say it: {{record.%s}}" % asked,
+                                   "record": [{"name": asked, "type": "string"}], "output": [{"name": "message", "type": "string"}]}), "jo", "amara")
     app = App(hub, dev=True)
     pages = {who: get(app, hub, who, "/blocks/why-line")[1] for who in ("amara", "jo")}
     assert not hub.may_read(M(hub, "jo"), "Task") and hub.may_read(M(hub, "amara"), "Task")
     assert "/define/types/Visit" in pages["amara"].split("<p>Fits: ", 1)[1].split("</p>", 1)[0]
     assert "<p>Fits: " not in pages["jo"] and f"a visit has no field &#x27;{KEPT}&#x27; that you may read" in pages["jo"]
-    assert "/define/types/Task" in pages["amara"] and "/define/types/Task" not in pages["jo"]
+    assert "/define/types/Task" in pages["amara"] and "/define/types/Task" in pages["jo"]
+    shelf = {who: get(app, hub, who, "/blocks/shelf-line")[1] for who in ("amara", "jo")}
+    assert "/define/types/Cupboard" in shelf["amara"].split("<p>Fits: ", 1)[1].split("</p>", 1)[0]
+    assert "<p>Fits: " not in shelf["jo"] and "a cupboard has no field &#x27;shelf_code&#x27; that you may read" in shelf["jo"]
+    assert not any(x in page for page in (pages["jo"], shelf["jo"]) for x in ("Zinnia", "Larkspur", "Shelf code"))
 
 
-def test_the_fields_offered_are_those_the_person_may_read_and_code_may_be_given(hub):
-    app = App(hub, dev=True)
-    lines = {f["name"]: f["line"] for f in call_json(app, hub, "amara", "/api/blocks/fields?type=Visit")[1]["fields"]}
+@pytest.mark.usefixtures("field_lists_of_old")
+def test_the_fields_offered_are_those_the_person_may_name_and_code_may_be_given(hub):
+    cupboard(hub)
+    app, code = App(hub, dev=True), "def run(input):\n    return {}\n"
+    fields = lambda who, rtype: call_json(app, hub, who, f"/api/blocks/fields?type={rtype}")   # noqa: E731
+    lines = {f["name"]: f["line"] for f in fields("amara", "Visit")[1]["fields"]}
     assert lines and KEPT not in lines   # a scheme of its own: code is never given it, whoever writes it
-    assert call_json(app, hub, "jo", "/api/blocks/fields?type=Task")[0] == 404
-    assert call_json(app, hub, "amara", "/api/blocks/class", {"type": "Visit", "field": KEPT, "code": "def run(input):\n    return {}\n"})[0] == 404
+    assert call_json(app, hub, "amara", "/api/blocks/class", {"type": "Visit", "field": KEPT, "code": code})[0] == 404
+    before = fields("jo", "Cupboard")
+    hub.create_record(M(hub, "amara"), "Cupboard", SHELF)
+    assert fields("jo", "Cupboard") == before   # nothing of a record, and no count of them
+    assert before[0] == 200 and [f["name"] for f in before[1]["fields"]] == ["what"]
+    assert call_json(app, hub, "jo", "/api/blocks/class", {"type": "Cupboard", "field": "shelf_code", "code": code})[0] == 404
+    assert call_json(app, hub, "jo", "/api/blocks/class", {"type": "Cupboard", "field": "what", "code": code})[0] == 200
+    assert fields("jo", "Task") == fields("amara", "Task") and fields("jo", "Task")[0] == 200
     rt = hub.record_type("Visit")
     for name, line in lines.items():
-        got = call_json(app, hub, "amara", "/api/blocks/class", {"type": "Visit", "field": name, "code": "def run(input):\n    return {}\n"})[1]
+        got = call_json(app, hub, "amara", "/api/blocks/class", {"type": "Visit", "field": name, "code": code})[1]
         protocol, problems = protocols.read(got["code"])
         assert problems == [] and protocol.fields[0].written == line and protocols.lacks(protocol, rt) == []
+
+
+@pytest.mark.parametrize("stage", ["proposed", "retired"])
+@pytest.mark.usefixtures("field_lists_of_old")
+def test_a_type_not_in_force_is_offered_to_no_block(hub, stage):
+    cupboard(hub, stage)
+    app = App(hub, dev=True)
+    assert call_json(app, hub, "jo", "/api/blocks/fields?type=Cupboard")[0] == 404
+    assert call_json(app, hub, "jo", "/api/blocks/class", {"type": "Cupboard", "field": "what", "code": ""})[0] == 404
+    assert 'value="Cupboard"' not in get(app, hub, "jo", "/blocks/new?runtime=python")[1]
 
 
 def test_code_that_can_not_be_added_to_says_why(boat):  # noqa: F811

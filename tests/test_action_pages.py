@@ -7,6 +7,7 @@ import urllib.parse
 
 import pytest
 from conftest import M
+from dmstree import in_force as type_in_force
 
 from nova import actions
 from nova.web.server import App
@@ -213,12 +214,55 @@ def test_a_stale_proposal_says_so_and_is_not_offered_for_approval(hub, app):
     assert app._stale_note(2) in old and "Approve and sign" not in old
 
 
-def test_a_type_the_person_may_not_read_gives_no_fields_and_no_editor(hub, app):
-    assert not hub.may_read(M(hub, "jo"), "Task")
-    out = call_json(app, hub, "jo", "/api/actions/words?type=Task")[1]
-    assert out["fields"] == [] and "note_text" not in {w["label"] for w in out["words"]}
-    page = get(app, hub, "jo", "/actions/new?id=ok&title=x&record=Task")[1]
-    assert "def run(input)" not in page and "note_text" not in page and "no record type" in page
+# a type jo may not read the records of, with a field kept closer than the type: in a list jo is on, so only that rule leaves it out
+CUPBOARD = {"id": "Cupboard", "label": "Cupboard", "plural": "Cupboards", "scheme": "workshop-service", "title": "{what}",
+            "field": [{"name": "what", "label": "What it holds", "type": "string", "required": True},
+                      {"name": "shelf_code", "label": "Shelf code", "type": "string", "scheme": "workshop-visits"}]}
+SHELF = {"what": "Zinnia seeds", "shelf_code": "Larkspur-4417"}
+
+
+def cupboard(hub, stage: str = "in force") -> None:
+    """The cupboard type, ``proposed``, ``in force`` (with one record) or ``retired``."""
+    if stage == "proposed":
+        hub.propose("type", M(hub, "rana"), json.dumps(CUPBOARD))
+        return
+    type_in_force(hub, CUPBOARD)
+    if stage == "retired":
+        hub.retire(M(hub, "rana"), "type", "Cupboard")
+        hub.approve_retirement(M(hub, "amara"), "type", "Cupboard")
+
+
+def offered_types(app, hub, who) -> str:
+    page = get(app, hub, who, "/actions/new?id=ok&title=x&record=Customer")[1]
+    return page.split('<template id="ac-types">', 1)[1].split("</template>", 1)[0]
+
+
+@pytest.mark.usefixtures("field_lists_of_old")
+def test_a_type_the_person_may_not_read_is_named_without_a_closer_field_and_without_a_record(hub, app):
+    cupboard(hub)
+    assert not hub.may_read(M(hub, "jo"), "Cupboard") and hub.may_read(M(hub, "amara"), "Cupboard")
+    words = "/api/actions/words?type=Cupboard"
+    before = call_json(app, hub, "jo", words)[1]
+    hub.create_record(M(hub, "amara"), "Cupboard", SHELF)
+    out = call_json(app, hub, "jo", words)[1]
+    assert out == before   # nothing of a record, and no count of them
+    assert out["fields"] == ["what"] and out["asked"] == [["what", "What it holds"]] and "Shelf code" not in json.dumps(out)
+    page = get(app, hub, "jo", "/actions/new?id=ok&title=x&record=Cupboard")[1]
+    assert "def run(input)" in page and "what" in page.split("Fields of", 1)[1].split("</textarea>", 1)[0]
+    assert not any(x in page for x in ("shelf_code", "Shelf code", "Zinnia", "Larkspur"))
+    assert "shelf_code" in call_json(app, hub, "amara", words)[1]["fields"]
+
+
+@pytest.mark.parametrize("stage", ["proposed", "retired"])
+@pytest.mark.usefixtures("field_lists_of_old")
+def test_a_type_not_in_force_gives_no_fields_and_no_editor(hub, app, stage):
+    cupboard(hub, stage)
+    assert hub.record_type("Cupboard") is None
+    out = call_json(app, hub, "jo", "/api/actions/words?type=Cupboard")[1]
+    assert out["fields"] == [] and "asked" not in out and "What it holds" not in json.dumps(out)
+    page = get(app, hub, "jo", "/actions/new?id=ok&title=x&record=Cupboard")[1]
+    assert "def run(input)" not in page and "What it holds" not in page and "no record type" in page
+    assert 'value="Cupboard"' not in offered_types(app, hub, "jo")
 
 
 def test_what_a_person_wrote_is_escaped_on_every_page(hub, app):
@@ -381,12 +425,14 @@ def test_a_retired_action_whose_text_can_no_longer_be_read_is_listed_and_opens(h
     assert code == 422 and "not allowed any more" in body.decode()
 
 
-def test_the_record_types_and_fields_offered_to_ask_for_are_those_the_person_may_read(hub, app):
-    assert not hub.may_read(M(hub, "jo"), "Task")
-    page = get(app, hub, "jo", "/actions/new?id=ok&title=x&record=Customer")[1]
-    offered = page.split('<template id="ac-types">', 1)[1].split("</template>", 1)[0]
-    assert 'value="Customer"' in offered and 'value="Task"' not in offered
-    assert 'value="Task"' in get(app, hub, "amara", "/actions/new?id=ok&title=x&record=Customer")[1]
-    assert "asked" not in call_json(app, hub, "jo", "/api/actions/words?type=Task")[1]
-    out = call_json(app, hub, "amara", "/api/actions/words?type=Task")[1]
-    assert ["what", "What to do"] in out["asked"]
+@pytest.mark.usefixtures("field_lists_of_old")
+def test_the_record_types_and_fields_offered_to_ask_for_are_those_the_person_may_name(hub, app):
+    cupboard(hub)
+    hub.create_record(M(hub, "amara"), "Cupboard", SHELF)
+    assert not hub.may_read(M(hub, "jo"), "Task") and not hub.may_read(M(hub, "jo"), "Cupboard")
+    offered = offered_types(app, hub, "jo")
+    assert all(f'value="{name}"' in offered for name in ("Customer", "Task", "Cupboard"))
+    assert not any(x in offered for x in ("Zinnia", "Larkspur", "Shelf code"))
+    assert ["what", "What to do"] in call_json(app, hub, "jo", "/api/actions/words?type=Task")[1]["asked"]
+    assert call_json(app, hub, "jo", "/api/actions/words?type=Cupboard")[1]["asked"] == [["what", "What it holds"]]
+    assert ["shelf_code", "Shelf code"] in call_json(app, hub, "amara", "/api/actions/words?type=Cupboard")[1]["asked"]
