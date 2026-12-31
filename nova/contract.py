@@ -39,6 +39,9 @@ from . import decimals
 #        for its record specification, and none where there is none. What record specifications said is written out into specifications of
 #        those two kinds when Nova opens (``nova/specification_split.py``). Code that writes ``workflows``, ``screens``, ``moves`` or ``panel``
 #        on a record specification is refused. A module whose type of spaces declares the two says ``requires_core`` "1.323".
+# 1.329: who installs, upgrades and removes modules and connectors, approves their code and the overlay's, and approves where a connector
+#        reaches, is said by the workflow Modules and connectors (id ``modules``) in Setup (#772), with the same two gates as before. A review
+#        and a request keep the rule they were made under.
 # 1.330: ``Hub.space_defaults(type, data)`` also names the standard workflow and screen specification for a space whose record specification is
 #        the standard one (#785): code has nobody to ask where more than one is in force. ``data`` is what the code says of the space itself,
 #        so that nothing is named for a space of another record specification: a caller that says another permission specification passes it

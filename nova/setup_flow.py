@@ -39,13 +39,15 @@ KIND = "setup"
 FLOW = "setup"                     # the id of the one there is
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 ASKED = "asked"                    # where what is asked for waits, in the workflows of ``ASKS``
-PEOPLE, AGENTS, OUTSIDE, RULES = "people", "agents", "outside", "rules"
+PEOPLE, AGENTS, OUTSIDE, RULES, MODULES = "people", "agents", "outside", "rules", "modules"
 # the workflows of what is asked for, each by its id: what it is called, and what it is about
 ASKS = {PEOPLE: ("People and groups", "giving somebody a group that approves or manages, switching somebody off, and a way in for a member"),
         AGENTS: ("Agents and services", "what an agent may do and the Frames agents are given"),
         OUTSIDE: ("Outside connections", "outside services, internet access and hosted models"),
         RULES: ("Access and settings", "access lists, permission specifications of a space, groups and what they may do, groups by signing "
-                                       "in, settings and the overlay's own changes")}
+                                       "in, settings and the overlay's own changes"),
+        MODULES: ("Modules and connectors", "installing, upgrading and removing modules and connectors, the review of their code and of the "
+                                            "overlay's, and where a connector reaches")}
 ALWAYS = {DRAFT: "a change is written in it", IN_FORCE: "what is in it is what the organization runs by", RETIRED: "what is no longer used is in it"}
 KEYS, STATE_KEYS = {"id", "state", "move", "approvals"}, {"id", "label"}
 MOVE_KEYS = {"from", "to", "label", "groups", "comment", "sign", "gates"}

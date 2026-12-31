@@ -66,7 +66,7 @@ from pathlib import Path
 
 from .anchors import SetupError
 from .credentials import CODE
-from .setup_flow import AGENTS, PEOPLE, another, second
+from .setup_flow import AGENTS, MODULES, PEOPLE, another, second
 from .store import Shut
 from .hub import Hub, HubError, LockOutNeeded
 from .store import LOAD_MARK
@@ -1295,8 +1295,9 @@ def cmd_module_review(args):
         print(f"{args.name} asks to reach these (no agent does until the organization approves it, on Settings under Where data goes):")
         _say_unread(asks)
     out = hub.approve_module_code(me, args.name)
-    print(f"reviewed {out['module']} {out['version']} ({out['digest'][:12]}): another policy owner can install or "
-          f"upgrade it now; the organization's owner may on their own review, with --alone \"<reason>\"")
+    print(f"reviewed {out['module']} {out['version']} ({out['digest'][:12]}): " + (
+          "another policy owner can install or upgrade it now; the organization's owner may on their own review, with --alone \"<reason>\""
+          if hub.ask_rule(MODULES)[0] else "a policy owner can install or upgrade it now"))
 
 
 def _need_overlay(args) -> None:
@@ -1527,8 +1528,8 @@ def cmd_pack_review(args):
         _say_unread(unread)
     out = hub.review_pack(me, target=target)
     read = {"copy": "the copy in force"}.get(out["origin"], f"the files in {out['source']}")
-    print(f"reviewed the organization pack {out['pack']} {out['version']} ({out['digest'][:12]}), {read}: another policy "
-          f"owner can upgrade to it now")
+    print(f"reviewed the organization pack {out['pack']} {out['version']} ({out['digest'][:12]}), {read}: "
+          f"{another(hub.ask_rule(MODULES)[0])} can upgrade to it now")
 
 
 def cmd_pack_upgrade(args):
@@ -1638,7 +1639,7 @@ def cmd_module_remove(args):
         print(LIVE_HINT)
         return
     out = hub.uninstall_module(who, args.name, args.reason or "")
-    print(f"asked to remove {out['module']}: another policy owner approves it (nova module remove {args.name} "
+    print(f"asked to remove {out['module']}: {another(out['rule'][0])} approves it (nova module remove {args.name} "
           f"--approve --as <them>)")
 
 

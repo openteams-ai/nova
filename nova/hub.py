@@ -99,7 +99,7 @@ from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
-from .setup_flow import AGENTS, OUTSIDE, PEOPLE, RULES, SetupFlowMixin
+from .setup_flow import AGENTS, MODULES, OUTSIDE, PEOPLE, RULES, SetupFlowMixin, another, strictest
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
@@ -1601,6 +1601,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._digest_ok((self._pack_in_force() or {}).get("digest"), p)
         if not in_force:
             self._check_shipped(p, self.overlay_records_refused(p)[0])
+        self._asks_of_modules(actor)
         with self.db:
             digest = overlay_store.keep(self.db, target.folder, target.files, p.version, actor["id"],
                                         None if in_force else target.source)
@@ -1609,7 +1610,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.db.del_setting(overlay_store.CANDIDATE)
             else:  # these bytes wait to be upgraded to
                 self.db.set_setting(overlay_store.CANDIDATE, digest)
-            self.track.append(actor, "organization.code_approved", f"organization:{p.organization.get('id', p.id)}", data=data,
+            oid = p.organization.get("id", p.id)
+            self.track.append(actor, "organization.code_approved", f"organization:{oid}", data={**data, "rule": self._review_kept("organization", oid, p)},
                               signed={**data, "meaning": f"I have reviewed the organization pack {p.id}, version "
                                                          f"{p.version}: its code and its settings"})
         return {**data, "origin": target.origin, "source": target.source}
@@ -1634,9 +1636,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # files that say what was reviewed (only remarks, layout or format differ) need no review: they change nothing that runs
         extra = {}
         if not same:
-            extra = self._review_alone(actor, self.pack_reviewers(p), alone)
+            self._asks_of_modules(actor)
+            rule = self.review_rule("organization", p.organization.get("id", p.id), p)
+            extra = self._review_alone(actor, self.pack_reviewers(p), alone, rule)
             if extra is None:
-                raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
+                raise Denied(f"the organization pack as it is on disk has not been reviewed{' by another policy owner' if rule[0] else ''}")
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
         new_grants = {tuple(t) for t in self._grant_tuples(p)}
@@ -3358,24 +3362,27 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_seen(m, seen)
         self._check_shipped(m, self.module_plan(name, m)["records_refused"])
         self._check_brings(m)
+        self._asks_of_modules(actor)
         brought = self.brought_with(m)
         with self.db:
             for _, c in brought:   # one review covers what one approval puts into force
                 also = {"module": c.id, "version": c.version, "digest": c.digest, "pack_py_sha256": c.module_sha256}
-                self.track.append(actor, "module.code_approved", f"module:{c.id}", data={**also, "with": m.id},
+                self.track.append(actor, "module.code_approved", f"module:{c.id}",
+                                  data={**also, "with": m.id, "rule": self._review_kept("module", c.id, c)},
                                   signed={**also, "meaning": f"I have reviewed the {c.organization.get('name', c.id)} "
                                                              f"connector, version {c.version}, installed with the {m.id} "
                                                              f"module: its code and its definitions"})
             data = {"module": m.id, "version": m.version, "digest": m.digest, "pack_py_sha256": m.module_sha256}
-            seq = self.track.append(actor, "module.code_approved", f"module:{m.id}", data=data,
+            seq = self.track.append(actor, "module.code_approved", f"module:{m.id}", data={**data, "rule": self._review_kept("module", m.id, m)},
                                     signed={**data, "meaning": f"I have reviewed the {m.organization.get('name', m.id)} "
                                                                f"{m.kind}, version {m.version}: its code and its "
                                                                f"definitions"})
             if not self._digest_ok(self._module_digest(m.id), m):
                 name = m.organization.get("name", m.id)
                 self._tell_approvers(actor, seq, set(self.module_code_reviewers(m.id, m)),
-                                     f"The {name} {m.kind} waits for a second policy owner",
-                                     [notices.who(actor), f" reviewed the {name} {m.kind}, version {m.version}. A policy owner who did not review it "
+                                     f"The {name} {m.kind} waits for {another(self.review_rule('module', m.id, m)[0])}",
+                                     [notices.who(actor), f" reviewed the {name} {m.kind}, version {m.version}. "
+                                      f"{'A policy owner who did not review it' if self.review_rule('module', m.id, m)[0] else 'A policy owner'} "
                                       "puts it into force (or leaves it) on its page under Modules."], f"/modules/{m.id}", waits=f"module:{m.id}")
         return {"module": m.id, "version": m.version, "digest": m.digest}
 
@@ -3431,7 +3438,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         "needs": [r for r in disk.requires if r not in self.installed_modules()],
                         "problem": self.connector_problems.get(cid) or
                         ("named by the overlay waiting to be put into force" if cid in waiting else None),
-                        "reviewed_by": self.connector_code_reviewers(cid, disk)})
+                        "reviewed_by": self.connector_code_reviewers(cid, disk), "rule": self.review_rule("connector", cid, disk)})
         for c in list(self.pack.connectors if self.pack else []):
             force = self._connector_in_force(c.id)
             try:
@@ -3444,7 +3451,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         "changed": not self._digest_ok(force.get("digest"), disk),
                         "running": c.id not in self.connector_problems,
                         "problem": self.connector_problems.get(c.id),
-                        "reviewed_by": self.connector_code_reviewers(c.id, disk)})
+                        "reviewed_by": self.connector_code_reviewers(c.id, disk), "rule": self.review_rule("connector", c.id, disk)})
         return out
 
     def approve_connector_code(self, actor: dict, cid: str) -> dict:
@@ -3463,8 +3470,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data = {"connector": disk.id, "version": disk.version, "digest": disk.digest,
                 "pack_py_sha256": disk.module_sha256}
         self._check_shipped(disk, self.shipped_refused(disk, list(self._module_definitions(disk)))[0])
+        self._asks_of_modules(actor)
         with self.db:
-            self.track.append(actor, "connector.code_approved", f"connector:{disk.id}", data=data,
+            self.track.append(actor, "connector.code_approved", f"connector:{disk.id}", data={**data, "rule": self._review_kept("connector", disk.id, disk)},
                               signed={**data, "meaning": f"I have reviewed the {disk.organization.get('name', disk.id)} "
                                                          f"connector, version {disk.version}: its code and its "
                                                          f"definitions"})
@@ -3487,10 +3495,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         absent = [r for r in read.requires if r not in self.installed_modules()]
         if absent:
             raise Invalid(self.connectors_wait({cid: absent}))
-        extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone)
+        self._asks_of_modules(actor)
+        rule = self.review_rule("connector", cid, read)
+        extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone, rule)
         if extra is None:
-            raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
-                         f"of them reviews it first (nova overlay review)")
+            raise Denied(self._connector_unreviewed(cid, rule))
         try:
             new = connectors.load_connector(cid, expect_sha256=read.module_sha256, expect_digest=read.digest)
         except (FileNotFoundError, ValueError) as exc:
@@ -3547,10 +3556,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {cid} connector on disk is the one in force")
         extra = {}
         if not same:
-            extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone)
+            self._asks_of_modules(actor)
+            rule = self.review_rule("connector", cid, read)
+            extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone, rule)
             if extra is None:
-                raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
-                             f"of them reviews it first (nova overlay review)")
+                raise Denied(self._connector_unreviewed(cid, rule))
         try:
             new = connectors.load_connector(old.dir, expect_sha256=read.module_sha256, expect_digest=read.digest)
         except (FileNotFoundError, ValueError) as exc:
@@ -3594,6 +3604,39 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {"connector": cid, "version": new.version, **defs,
                 **({"retyped": retyped} if retyped else {}), "unread": web_access.unread_list(new), **reach}
 
+    # ------------------------------------------------------------------ who approves what modules and connectors do (#772)
+    PUT_IN = {"module": ("module.installed", "module.upgraded", "module.removed"),
+              "connector": ("connector.installed", "connector.upgraded"),
+              "organization": ("organization.installed", "organization.upgraded")}
+
+    def _asks_of_modules(self, actor: dict) -> None:
+        """Refuse whoever is not of the groups that approve, by the Modules and connectors workflow."""
+        if why := self.ask_refusal(actor, MODULES):
+            raise Denied(why)
+
+    def _reviews_waiting(self, what: str, sid: str, p: packmod.Pack) -> list[list[bool]]:
+        """The rules the reviews of these files keep that nothing has put into force since. One from before reviews kept a rule
+        asks for both."""
+        since = self.track.trusted({"action": {"$in": with_older(*self.PUT_IN[what])}, "subject": f"{what}:{sid}"}, sort=[("seq", DESC)], limit=1)
+        rows = self.track.trusted({"action": {"$in": with_older(f"{what}.code_approved")}, "subject": f"{what}:{sid}",
+                                   "data.digest": {"$in": self._digests_of(p)}, "seq": {"$gt": since[0]["seq"] if since else 0}})
+        return [r["data"].get("rule") or [True, True] for r in rows]
+
+    def review_rule(self, what: str, sid: str, p: packmod.Pack) -> list[bool]:
+        """``[a second person is asked, the owner may approve alone]`` for putting these files into force: what a review that waits
+        kept, else the workflow in force. ``what``: module, connector or organization."""
+        waiting = self._reviews_waiting(what, sid, p)
+        return strictest(waiting) if waiting else self.ask_rule(MODULES)
+
+    def _review_kept(self, what: str, sid: str, p: packmod.Pack) -> list[bool]:
+        """What a review made now keeps: the rule in force, and never less than a review of the same files that waits."""
+        return strictest([self.ask_rule(MODULES), *self._reviews_waiting(what, sid, p)])
+
+    @staticmethod
+    def _connector_unreviewed(cid: str, rule: list[bool]) -> str:
+        who = "by another policy owner: one of them reviews it first" if rule[0] else "yet: a policy owner reviews it first"
+        return f"the {cid} connector as it is on disk has not been reviewed {who} (nova overlay review)"
+
     def module_code_reviewers(self, mid: str, p: packmod.Pack) -> list[str]:
         rows = self.track.trusted({"action": "module.code_approved", "subject": f"module:{mid}",
                                    "data.digest": {"$in": self._digests_of(p)}})
@@ -3624,10 +3667,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         installer (setting up a new organization from its pack) is exempt. Returns what the event carries (alone, or {})."""
         if actor.get("kind") != "person" or self._digest_ok(running, m):
             return {}
-        extra = self._review_alone(actor, self.module_code_reviewers(m.id, m), alone)
+        self._asks_of_modules(actor)
+        rule = self.review_rule("module", m.id, m)
+        extra = self._review_alone(actor, self.module_code_reviewers(m.id, m), alone, rule)
         if extra is None:
-            raise Denied(f"the {m.id} {m.kind} as it is on disk has not been reviewed by another policy owner: one of "
-                         f"them reviews it first (Review on its modules page, or module review {m.id})")
+            who = f"by another policy owner: one of them reviews it first" if rule[0] else "yet: a policy owner reviews it first"
+            raise Denied(f"the {m.id} {m.kind} as it is on disk has not been reviewed {who} (Review on its modules page, or module review {m.id})")
         return extra
 
     @staticmethod
@@ -3945,12 +3990,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         waits = installed and any(values.get(k) != self.connector_values(name).get(k) for k in connectors.address_settings(c))
         with self.db:
             if waits:
-                self.db.set_setting(f"connector_settings_request:{name}", {"by": actor["id"], "values": values, "at": utcnow()})
+                rule = self.kept_rule(MODULES, self.connector_values_asked(name))
+                self.db.set_setting(f"connector_settings_request:{name}", {"by": actor["id"], "values": values, "at": utcnow(), "rule": rule})
                 seq = self.track.append(actor, "module.settings_proposed", f"module:{name}",
                                         data={"module": name, "settings": values})
                 self._tell_approvers(actor, seq, set(), f"New settings of the {name.replace('-', ' ')} connector wait for your approval",
-                                     [notices.who(actor), f" asked to change where the {name.replace('-', ' ')} connector reaches. A second "
-                                      "policy owner approves it, or withdraws it, on its page."], f"/modules/{name}",
+                                     [notices.who(actor), f" asked to change where the {name.replace('-', ' ')} connector reaches. "
+                                      f"{schema.sentence(another(rule[0]))} approves it, or withdraws it, on its page."], f"/modules/{name}",
                                      waits=f"connector-settings:{name}")
             else:
                 if previous := self.connector_values_asked(name):
@@ -3968,7 +4014,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"no change of the {name} connector's settings waits")
         if seen is not None and seen != self.values_digest(req["values"]):
             raise Invalid(self.SETTINGS_CHANGED)
-        extra = self._approval_alone(actor, {"author": req["by"]}, alone)
+        self._asks_of_modules(actor)
+        extra = self._approval_alone(actor, {"author": req["by"], "rule": req.get("rule")}, alone)
         with self.db:
             self.db.del_setting(f"connector_settings_request:{name}")
             self._settle_approval(f"connector-settings:{name}")
@@ -4471,7 +4518,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if self.module_removal_request(name):
             raise Invalid(f"removing the {name} module is already asked for: another policy owner approves or "
                           f"withdraws it")
-        req = {"by": actor["id"], "reason": reason, "at": utcnow()}
+        req = {"by": actor["id"], "reason": reason, "at": utcnow(), "rule": self.kept_rule(MODULES, None)}
         with self.db:
             self.db.set_setting(f"module_removal:{name}", req)
             seq = self.track.append(actor, "module.removal_proposed", f"module:{name}",
@@ -4479,7 +4526,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             what = f"{name.replace('-', ' ')} {self.part_kind(name)}"
             self._tell_approvers(actor, seq, set(), f"Removing the {what} waits for your approval",
                                  [notices.who(actor), f" asked to remove the {what}" + (f" ({reason})" if reason else "")
-                                  + ". A second policy owner approves it, or withdraws it, on its page under Modules."], f"/modules/{name}",
+                                  + f". {schema.sentence(another(req['rule'][0]))} approves it, or withdraws it, on its page under Modules."], f"/modules/{name}",
                                  waits=f"module-removal:{name}")
         return {"module": name, "proposed": True, **req}
 
@@ -4496,7 +4543,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         req = self.module_removal_request(name)
         if not req:
             raise Invalid(f"nobody has asked to remove the {name} module")
-        extra = self._approval_alone(actor, {"author": req["by"]}, alone)
+        self._asks_of_modules(actor)
+        extra = self._approval_alone(actor, {"author": req["by"], "rule": req.get("rule")}, alone)
         return self._remove_module(actor, name, req, extra)
 
     def withdraw_module_removal(self, actor: dict, name: str) -> None:
@@ -6099,18 +6147,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if self._same_digest(digest, self._module_digest(mid)) or self._review_passed_by(mid, ev):
                 continue
             who = self._reviewers_of_digest(mid, digest)
-            if skip(actor["id"] in who) or (alone and who != [actor["id"]]):   # (alone: only their own review is there)
+            two, may = strictest([ev["data"].get("rule") or [True, True]])
+            own = two and actor["id"] in who
+            if self.ask_refusal(actor, MODULES) or skip(own) or (alone and (who != [actor["id"]] or not may)):   # (alone: only their own review is there)
                 continue
             out.append({"what": f"The {mid.replace('-', ' ')} module, version {ev['data'].get('version')}, to put into force",
                         "by": ev["actor"], "at": ev["at"], "href": f"/modules/{mid}"})
         for row in self.db.settings.find({"_id": {"$regex": "^module_removal:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("module_removal:")
-            if not skip(bool(self.approval_refusal(actor, {"author": req.get("by")}))):
+            row = {"author": req.get("by"), "rule": req.get("rule")}
+            if not (self.ask_refusal(actor, MODULES) or skip(bool(self.approval_refusal(actor, row))) or alone and not self.second_person_asked(row)[1]):
                 out.append({"what": f"Removing the {mid.replace('-', ' ')} module", "by": req.get("by"),
                             "at": req.get("at") or "", "href": f"/modules/{mid}"})
         for row in self.db.settings.find({"_id": {"$regex": "^connector_settings_request:"}}):   # named, never the values
             req, cid = row["value"] or {}, row["_id"].removeprefix("connector_settings_request:")
-            if not skip(bool(self.approval_refusal(actor, {"author": req.get("by")}))):
+            row = {"author": req.get("by"), "rule": req.get("rule")}
+            if not (self.ask_refusal(actor, MODULES) or skip(bool(self.approval_refusal(actor, row))) or alone and not self.second_person_asked(row)[1]):
                 out.append({"what": f"New settings of the {cid.replace('-', ' ')} connector", "by": req.get("by"),
                             "at": req.get("at") or "", "href": f"/modules/{cid}"})
         return sorted(out, key=lambda x: x["at"])
@@ -6626,16 +6678,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data = self._owner_alone(actor, reason)
         return data if refused else {}
 
-    def _review_alone(self, actor: dict, reviewers: list[str], alone: str) -> dict | None:
-        """Whether code is reviewed enough to be put into force by ``actor``: ``{}`` when another policy owner reviewed exactly
-        these files (a plain install or upgrade); the owner's alone data when the only review is their own and they gave a
-        reason (alone: the review and putting it into force are two acts by the one person); None when it is not reviewed
-        enough. A reason from anyone but the owner is ``Denied``."""
-        if [r for r in reviewers if r != actor["id"]]:
+    def _review_alone(self, actor: dict, reviewers: list[str], alone: str, rule) -> dict | None:
+        """Whether code is reviewed enough to be put into force by ``actor`` under ``rule`` (``review_rule``): ``{}`` when another
+        policy owner reviewed exactly these files, or ``actor`` did and no second person is asked (a plain install or upgrade);
+        the owner's alone data when the only review is their own, the rule lets the owner approve alone and they gave a reason
+        (alone: the review and putting it into force are two acts by the one person); None when it is not reviewed enough. A
+        reason from anyone but the owner is ``Denied``."""
+        two, may = rule
+        if [r for r in reviewers if r != actor["id"]] or not two and actor["id"] in reviewers:
             self._alone_data(actor, alone, False)   # (checked, whoever the reason is from; it marks nothing here)
             return {}
         if actor["id"] in reviewers:
-            return self._alone_data(actor, alone, True) or None
+            return (self._alone_data(actor, alone, True) or None) if may else None
         self._alone_data(actor, alone, True)   # not the owner: refused in words; the owner who reviewed nothing: None below
         return None
 

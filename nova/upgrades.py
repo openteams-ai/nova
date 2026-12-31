@@ -30,6 +30,7 @@ from .authz import LocalAuthorizer
 from .definition_records import type_of
 from . import workflows as wfmod
 from .screens import misfits
+from .setup_flow import another, strictest
 from .groups import GROUP_TYPE
 from .lockout import LockOut
 from .store import ASC, DESC, Shut, TooMuch, Transient, is_transient, utcnow
@@ -72,13 +73,15 @@ class UpgradesMixin:
                 modules[mid] = self.module_looked_at(mid)
         order = TopologicalSorter({mid: sorted(set(m.requires) & modules.keys()) for mid, m in modules.items()}).static_order()
         parts = [{"kind": "module", "id": mid, "what": f"the {mid} {m.kind}", "version": str(m.version), "have": self.module_version(mid),
-                  "digest": m.digest, "reviewed_by": self.module_code_reviewers(mid, m)} for mid, m in ((x, modules[x]) for x in order)]
+                  "digest": m.digest, "reviewed_by": self.module_code_reviewers(mid, m), "rule": self.review_rule("module", mid, m)}
+                 for mid, m in ((x, modules[x]) for x in order)]
         also = []   # what an upgrade installs with it (``Hub.brought_with``): reviewed and signed with it
         for x in parts:
             for _, c in self.brought_with(modules[x["id"]]):
                 also.append(f"connector {c.id} {c.digest}")
                 x["what"] += f", with the {c.id} connector it installs"
                 x["reviewed_by"] = [r for r in x["reviewed_by"] if r in self.module_code_reviewers(c.id, c)]
+                x["rule"] = strictest([x["rule"], self.review_rule("module", c.id, c)])
         force = self._pack_in_force() or {}
         try:
             p = self.overlay_to_review(in_force=True).pack
@@ -88,14 +91,15 @@ class UpgradesMixin:
                 left.append(f"the overlay and its connectors: {exc}")
         if p is not None and not self._digest_ok(force.get("digest"), p):
             parts.append({"kind": "overlay", "id": p.id, "what": "the overlay", "version": str(p.version), "have": force.get("version"),
-                          "digest": p.digest, "reviewed_by": self.pack_reviewers(p)})
+                          "digest": p.digest, "reviewed_by": self.pack_reviewers(p),
+                          "rule": self.review_rule("organization", p.organization.get("id", p.id), p)})
         named = {c.id for c in p.connectors} if p is not None else ()   # (one it no longer names goes with it)
         for c in (x for x in self.connector_status() if x["id"] in named):
             if c["changed"] and c.get("needs"):
                 left.append(self.connectors_wait({c["id"]: c["needs"]}))
             elif c["changed"] and c.get("digest"):
                 parts.append({"kind": "connector", "id": c["id"], "what": f"the {c['id']} connector", "version": str(c["version"]),
-                              "have": c.get("in_force_version"), "digest": c["digest"], "reviewed_by": c["reviewed_by"]})
+                              "have": c.get("in_force_version"), "digest": c["digest"], "reviewed_by": c["reviewed_by"], "rule": c["rule"]})
         seen = hashlib.sha256("\n".join([*(f"{x['kind']} {x['id']} {x['digest']}" for x in parts), *also]).encode()).hexdigest()
         here = self.installed_modules()
         first = sorted({r for m in modules.values() for r in m.requires if r not in here})
@@ -114,7 +118,7 @@ class UpgradesMixin:
 
     def not_reviewed(self, actor: dict, parts: list[dict], alone: str = "") -> list[str]:
         """Which of these ``actor`` may not put into force yet, in words: nobody else has reviewed them (``_review_alone``)."""
-        return [f"{x['what']}, version {x['version']}" for x in parts if self._review_alone(actor, x["reviewed_by"], alone) is None]
+        return [f"{x['what']}, version {x['version']}" for x in parts if self._review_alone(actor, x["reviewed_by"], alone, x["rule"]) is None]
 
     @one_step
     def upgrade_all_that_waits(self, actor: dict, alone: str = "", seen: str = "", settings_seen: str | None = None) -> dict:
@@ -136,7 +140,8 @@ class UpgradesMixin:
         if waits["first"]:
             raise Invalid(self.said_first(waits["first"]))
         if missing := self.not_reviewed(actor, waits["parts"], alone):
-            raise Denied(f"all of it is upgraded together, and another policy owner has not reviewed {'; '.join(missing)}")
+            two = any(x["rule"][0] for x in waits["parts"])
+            raise Denied(f"all of it is upgraded together, and {another(two)} has not reviewed {'; '.join(missing)}")
         modules = [self.upgrade_module(actor, x["id"], alone) for x in waits["parts"] if x["kind"] == "module"
                    and (self.module_other_version(x["id"]) or {}).get("waits")]   # (one may have taken another with it)
         rest = self.upgrade_overlay(actor, alone) if any(x["kind"] != "module" for x in waits["parts"]) else \

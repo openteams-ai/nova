@@ -496,6 +496,11 @@ versions and approval:
 | Agents and services | `agents` | what an agent may do (its profile) and the Frames every agent is given |
 | Outside connections | `outside` | who may connect to an outside service (MCP), internet access, hosted models |
 | Access and settings | `rules` | access lists, permission specifications of a space, groups and what they may do, groups by signing in, settings, the overlay's own changes |
+| Modules and connectors | `modules` | installing, upgrading and removing modules and connectors, the review of their code and of the overlay's, where a connector reaches |
+
+In **Modules and connectors** the two who are asked for are whoever reviewed the code and whoever puts it into force. With *not whoever
+asked for it* taken off, one policy owner may do both; the review is still signed first, for code runs only as reviewed. The move's
+`groups` hold for the review and for putting into force alike. A review keeps the gates it was made under until what it reviewed is in force.
 
 Each has two states that are always there, *Asked for* (`asked`) and *In force* (`in-force`), and one move, *Approve*. An organization changes
 that move: its `groups` (only they approve) and its two gates. It takes no other state or move, no comment and no gate of the
