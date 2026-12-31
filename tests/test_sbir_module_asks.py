@@ -113,7 +113,7 @@ def test_it_is_approved_and_ended_by_itself_and_no_agent_has_it_by_that(hub, mon
     assert _state(hub)[PUBLIC] == "approved" and _servers(hub) == {"public-data": []} and _tools(hub, "reader", monkeypatch) == ["web_fetch"]
     with pytest.raises(Invalid, match="nothing to propose"):
         hub.propose_internet_asked(una, PUBLIC)
-    with pytest.raises(Invalid, match="no module here asks"):
+    with pytest.raises(Invalid, match="nothing here asks for that"):
         hub.propose_internet_asked(una, "mcp:something")
     _approve(hub, hub.propose_internet_agent(una, "reader", tools=["fetch", PUBLIC]))
     _approve(hub, hub.propose_internet_asked(una, PUBLIC, drop=True))
