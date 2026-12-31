@@ -28,7 +28,7 @@ def specification(h, name: str, **types) -> str:
     """One in force beside Standard that says what Standard does, but for these types: only of what a space keeps, so that a person may write it."""
     may = lines.nameable(h)
     said = [{**{k: v for k, v in x.items() if k not in ("lists", "from")}, "types": [t for t in x["types"] if t in may and t not in types]} for x in lines.in_force(h, lines.STANDARD)]
-    r, = approved.put(h, [(lines.TYPE, name.lower().replace(" ", "-"), {"name": name, "lines": [x for x in said if x["types"]] + _lines(types)})])
+    r, = approved.put(h, [(lines.TYPE, name.lower().replace(" ", "-"), {"name": name, **lines.standard_link(h), "lines": [x for x in said if x["types"]] + _lines(types)})])
     with h._definitions_change():   # (as an approval of one ends)
         pass
     return r
