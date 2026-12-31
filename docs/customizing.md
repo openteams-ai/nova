@@ -1296,6 +1296,36 @@ while it runs:
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
 
+#### Showing something worked out on a step
+
+A step's `context` may name one of your own actions, `"context": ["action:own.open-items"]`. In the workflow editor it is in the
+step's Context box by its title. Such an action only answers: it declares no `writes`, no `fetches` and no `goes_on`, and needs no
+parameter. `run(input)` or `run(input, nova)` returns sections, each with words, rows or parts:
+
+```python
+return {"sections": [
+    {"title": "What is open", "text": "Three tasks."},
+    {"title": "By due date", "rows": [{"Task": "Order paint", "Due": "2027-01-04"}]},
+    {"title": "To go through", "parts": [{"title": "Order paint", "text": "Ten litres.", "ref": "task-12"}]}]}
+```
+
+The step is given `sections` and, in one list, `parts`, which it may work through (`in_parts` over `action:own.open-items.parts`,
+keyed by `ref`). At most 50 sections, 200 rows of 20 columns, 200 parts, 40,000 characters in a section, 30,000 in a part and
+400,000 in all.
+
+**It reads as whoever does the step.** Its record and what it asks Nova for are what that person or agent may read, field by
+field; what is closed to them is absent. It is worked out each time the step is shown and kept nowhere. The workflow's own
+automations are not given it. An agent is also not given what holds words from records that not everybody who reads the work may
+open. What the step answers is read by those who may read what the action may read.
+
+**Words from outside.** Say `"outside": "notices written by suppliers"` in the definition when what it gives holds words that
+strangers wrote, or an agent that read them. It is then treated as a module's `OUTSIDE` provider: an agent is given each piece
+marked, and the workflow has to lead an agent's answer to a person. Nova refuses the workflow without it when what the action
+reads is written by an action that fetches from the internet, or made of what one wrote.
+
+If the action fails, a person's step is shown without it and says so; an agent's work waits. The workflow's approver reads what
+each such action may read, and the action's page lists the steps it is shown on.
+
 #### A space it makes
 
 A space it creates gets the organization's record, workflow and screen specifications where its data names none, as the form does. An action never writes limits. A space it creates may take over those of the space it is made in, or of one its definition names in `limits_from`:
