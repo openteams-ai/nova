@@ -419,7 +419,7 @@ BY_READING = {
     "view": [r"/views/(?P<vid>[a-z][a-z0-9-]*)", r"/listed/view/(?P<vid>[a-z][a-z0-9-]*)/(?P<key>[\w.-]+)"],
     "settings": [r"/settings", r"/settings/organization", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)"],
     "access": [r"/access"],
-    "lessons": [r"/learn", r"/learn/(?P<lid>[\w.-]+)"],
+    "lessons": [r"/learn", r"/learn/setup", r"/learn/(?P<lid>[\w.-]+)"],
     "search_*": [r"/records/(?P<rtype>[A-Za-z][\w]*)", r"/records", r"/records/(?P<rtype>[A-Za-z][\w]*)/export"],
     "read_*": [r"/records/R", r"/records/R/export"],
     "read_comments": [r"/records/R/threads"],
