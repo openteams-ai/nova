@@ -475,6 +475,9 @@ CORE_CONTRACT = "1.318"  # 1.1: a decimal field (exact text) and a table field (
 # 1.315: an organization's own action may work out what a step is shown (#770, ``nova/context_actions.py``): ``"context": ["action:own.<id>"]``. It only
 #        answers, in ``sections`` of words, rows and parts, as whoever does the step may read; ``"outside"`` in its definition says its words are strangers'.
 # 1.316: ``nova.table`` reads a CSV file too, and takes ``start`` and ``count``. An action that does says ``requires_core`` "1.316".
+# 1.317: an action's parameter may be a ``tick`` (a yes or no drawn as a tick box), a state of a record's type (``states_of``) or
+# fields of the template the run's record was made from (``made_from``); a member is picked by name. A module may say what a
+# proposed step would be refused for when it runs (``ACTION_CHECKS``), and ``create_record`` takes a ``comment``.
 # 1.318: a record's JSON export says its marks (``meta.unread``, ``meta.kept``), and an NDJSON import puts them back, never takes one off, and brings in no unread record as one in force. A workflow state's ``tone`` that is not one of the tones is refused when the workflow is proposed; one already in force is drawn neutral.
 NAMESPACE = "ca.nova.core"
 

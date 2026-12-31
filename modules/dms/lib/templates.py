@@ -822,6 +822,46 @@ def _given(params: dict, tags: list[str], partial: bool) -> tuple[dict | None, l
     return parse_values(params.get("values"), tags, partial)
 
 
+def _later(params: dict) -> bool:
+    """Whether a fill leaves a field with no value for later (``rest_later``, dms 126). Never with ``answer``: a writer
+    that was asked each field and forgot one is refused."""
+    return params.get("rest_later") in (True, "true") and params.get("answer") is None
+
+
+def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
+    """What a proposed ``dms.fill-template`` step would be refused for when it runs, where that can be told now: the template
+    is one fixed released record and some of its fields are given no value. ``[(parameter, words)]``. The fields are named
+    by their labels to ``member`` only where they may open the template; anyone else is told how many."""
+    ref = params.get("template")
+    if _later(params) or params.get("answer") is not None or not isinstance(ref, str) or "{{" in ref or "/" not in ref:
+        return []
+    values = params.get("values")
+    if values in (None, "", {}) and _figures_given(params) is not None:
+        return []   # only figures are given: no field's words are asked for
+    if isinstance(values, str) and values.strip():
+        try:
+            values = json.loads(values)
+        except ValueError:   # read from the run, or not yet JSON: said when it runs
+            return []
+    values = values or {}
+    if not isinstance(values, dict):
+        return []
+    try:
+        doc, data, ext = _template(hub, ref)
+    except ValueError:
+        return []
+    flipped, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821
+    fields = lib.package_fields.file_fields(flipped, "pptx" if ext in ("pptx", "potx") else "docx") or []   # noqa: F821
+    missing = [f["title"] for f in fields if f["key"] not in values]
+    if not missing:
+        return []
+    kind, _, rid = ref.partition("/")
+    opens = (hub.may_read(member, kind) and not hub.reach(member).keeps_from(ref)
+             and hub.face_of(member, hub.records.read(kind, rid)) is not None)
+    said = ", ".join(missing) if opens else f"{len(missing)} field{'s' if len(missing) > 1 else ''} of the template"
+    return [("values", f"No value for: {said}. Give each one a value, or tick Leave the other fields for later.")]
+
+
 def act_fill(engine, run, step, params, actor):
     """``dms.fill-template``: fill the released template with ``values`` (a JSON object keyed by tag), or ``answer`` (a
     task's answer that asked each field on its own), through Collabora and file the result as a new draft Document,
@@ -830,6 +870,7 @@ def act_fill(engine, run, step, params, actor):
     hub = engine.hub
     cool = _cool()
     doc, data, ext = _template(hub, params.get("template") or run.get("record"))
+    later = _later(params)
     title = str(params.get("title") or "").strip()
     if not title:
         raise ValueError("Give the new document a title.")
@@ -848,28 +889,37 @@ def act_fill(engine, run, step, params, actor):
         raise ValueError("Figures are drawn into Word documents; a presentation template takes only its fields' words.")
     if figures and params.get("answer") is None and params.get("values") in (None, "", {}):
         values, problems = {t: "" for t in tags}, []   # only figures are given: no field's words are asked for
+    elif later and params.get("values") in (None, "", {}):
+        values, problems = {}, []
     else:
-        values, problems = _given(params, tags, partial=False)
+        values, problems = _given(params, tags, partial=later)
     if problems:
         raise ValueError(" ".join(problems))
     bold = params.get("answer") is not None   # only an answer's **words** are bold: ``values`` may hold words from anywhere
+    words = any(str(v).strip() for v in values.values())
     if slides:
-        made = fill_slides(flipped, _unbolded(values) if bold else values)
+        made = fill_slides(flipped, _unbolded(values) if bold else values) if words or not later else flipped
     else:
-        made = _fill_controls(flipped, controls, values, bold) if not figures or any(str(v).strip() for v in values.values()) else flipped
+        made = _fill_controls(flipped, controls, values, bold) if words or not (figures or later) else flipped
         if figures:
             made = lib.word_figures.place(made, figures)   # noqa: F821 - after the words
     att = hub.add_file(actor, doc["resourceType"], made, f"{title}.{'pptx' if slides else 'docx'}",
                        PPTX if slides else DOCX)   # what is made is the template's own kind of document
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
+    left, still = [], ""
+    if later:
+        left = [t for t in tags if not str(values.get(t, "")).strip()]
+        titles = {f["key"]: f["title"] for f in lib.package_fields.file_fields(flipped, "pptx" if slides else "docx") or []}   # noqa: F821
+        still = f"still to be filled: {', '.join(titles.get(t, t) for t in left)}" if left else ""
     new = hub.create_record(actor, doc["resourceType"], {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
         "made_from_version": hub.record_version(f"{doc['resourceType']}/{doc['id']}"),   # the exact release it was filled from (it is in force, so its last version is it)
         **({"made_from_revision": doc["revision"]} if doc.get("revision") is not None else {}),
-    }, run_id=run["id"], copied_from=f"{doc['resourceType']}/{doc['id']}")
+    }, run_id=run["id"], copied_from=f"{doc['resourceType']}/{doc['id']}", comment=still[:1].upper() + still[1:] + "." if still else None)
     ref = f"{doc['resourceType']}/{new['id']}"
-    return {"reference": ref, "id": new["id"], "blob": att["blob"],
-            "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft" + (f"; {_figure_words(figures)}." if figures else ".")}
+    return {"reference": ref, "id": new["id"], "blob": att["blob"], **({"left": left} if later else {}),
+            "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft" + (f"; {_figure_words(figures)}" if figures else "")
+                       + (f"; {still}" if still else "") + "."}
 
 
 # ------------------------------------------------------------------------------------------ a draft's own fields
@@ -1210,5 +1260,6 @@ ACTIONS = {"dms.template-fields": act_fields, "dms.fill-template": act_fill,
            "dms.document-fields": act_document_fields, "dms.fill-document": act_fill_document}
 GUARDS = {"dms-template-values": guard_values, "dms-document-values": guard_values,
           "dms.template-start": start_guard, "dms.fill-document-start": fill_start_guard}
+ACTION_CHECKS = {"dms.fill-template": check_fill}
 PROVIDERS = {"dms-document-fields": provide_document_fields}
 STANDINS = {"dms-template-values": standin_values, "dms-document-values": standin_values}

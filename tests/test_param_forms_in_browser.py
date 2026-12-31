@@ -124,7 +124,7 @@ def drawing(hub, fake, monkeypatch):
     wf = {"id": "my-workflow", "title": "My workflow", "record": "Customer",
           "start": {"to": "doing", "do": [adding("opening", "Opening sums"),
                                            {"id": "fill", "title": "Fill the cover", "action": "dms.fill-template",
-                                            "params": {"title": "Cover", "template": template}}]},
+                                            "params": {"title": "Cover", "template": template, "rest_later": True}}]},
           "state": [{"id": "doing", "label": "Being done", "terminal": True}]}
     monkeypatch.setattr(App, "_new_workflow", lambda app, me: json.dumps(wf))
     return hub
@@ -155,7 +155,7 @@ def test_a_figure_from_an_earlier_automation_and_a_value_are_added_as_rows_saved
         page.click(PRIMARY)
         page.click(PRIMARY)
         shut(page)
-        want = {"title": "Cover", "template": model(page)["start"]["do"][1]["params"]["template"],
+        want = {"title": "Cover", "rest_later": True, "template": model(page)["start"]["do"][1]["params"]["template"],
                 "figures": {"approach": {"kind": "dot", "source": "{{opening.picture}}", "caption": "The theme"}},
                 "values": {"due": "{{run.today}}"}}
         assert model(page)["start"]["do"][1]["params"] == want

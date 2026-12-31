@@ -3730,9 +3730,12 @@ function editor(root, boot) {
       return box;
     }
     // the fields of the record a sibling parameter names, where it is a fixed one: their labels, for the key column
-    const held = f.fields_of ? asReference(s.params[f.fields_of]) : null;
+    // (where that is the run's own record, the template it was made from says what fields it has)
+    let held = f.fields_of ? asReference(s.params[f.fields_of]) : null, from = s.action + "." + f.fields_of;
+    const own = f.made_from && (!held || /^\{\{\s*(run\.record|record\.id)\s*\}\}$/.test(held)) && madeFrom(s, f.made_from);
+    if (own) [from, held] = own;
     const address = typeof held === "string" && /^[A-Za-z][A-Za-z0-9_]*\/[A-Za-z0-9_.\-]+$/.test(held);
-    const asked = address ? s.action + "." + f.fields_of + " " + held : null;
+    const asked = address ? from + " " + held : null;
     let fields = asked ? fieldsSeen.get(asked) || [] : [];
     const entries = () => Object.entries(s.params[f.name] || {});
     function write(list) {
@@ -3810,7 +3813,7 @@ function editor(root, boot) {
     }
     draw();
     if (asked && !fieldsSeen.has(asked))
-      fetch(`/api/choices?for=${encodeURIComponent(s.action + "." + f.fields_of)}&fields=${encodeURIComponent(held)}`, { credentials: "same-origin" })
+      fetch(`/api/choices?for=${encodeURIComponent(from)}&fields=${encodeURIComponent(held)}`, { credentials: "same-origin" })
         .then((r) => (r.ok ? r.json() : Promise.reject()))
         .then((got) => { fieldsSeen.set(asked, got.fields || []); fields = got.fields || [];
           if (!fields.length || !box.isConnected) return;
@@ -3828,6 +3831,12 @@ function editor(root, boot) {
     if (t === "object") return objectControl(s, f);
     if (t === "record") return recordControl(s, f);
     if (t === "rows") return rowsControl(s, f);
+    if (t === "member" && !f.list) return pickControl(s, f, (cat.members || []).map(([id, name, what]) => [id, what ? `${name} (${what})` : name]),
+      [["run.started_by", "whoever started the run", "member"], ...runRefs(s).filter(([, , kind]) => !kind || kind === "member")]);
+    if (f.states_of) return pickControl(s, f, (cat.record_states || {})[typeNamed(s.params[f.states_of])] || [], runRefs(s).filter(([, , kind]) => !kind));
+    if (t === "boolean" && f.tick && (cur === undefined || typeof cur === "boolean"))
+      return el("label", { class: "radio" }, el("input", { type: "checkbox", checked: cur === true,
+        onchange: (ev) => setParam(s, f.name, ev.target.checked || undefined) }), f.label || f.name);
     if (t === "json" || t === "list") {
       let place;
       if (cur === undefined || typeof cur !== "string") place = withRun(s, jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v), 3));
@@ -3858,6 +3867,33 @@ function editor(root, boot) {
     if (want) return fromTheRun(s, cur, want, input, put);
     return el("div", { class: "with-ref" }, input, fromRun(s, (v) => { input.value += v; input.dispatchEvent(new Event("input", { bubbles: true })); }));
   }
+  // the type of the record a parameter names: a fixed address's, a reference field's single target, else the run's record's
+  function typeNamed(v) {
+    const held = asReference(v) || "", field = /^\{\{\s*record\.([A-Za-z0-9_]+)\s*\}\}$/.exec(held);
+    if (/^[A-Za-z][A-Za-z0-9_]*\//.test(held)) return held.split("/")[0];
+    const f = field && ((cat.record_fields || {})[wf.record] || []).find((x) => x.name === field[1]), of = f ? list(f.target) : [];
+    return of.length === 1 && of[0] !== "*" ? of[0] : wf.record;
+  }
+  // One of a list the editor knows, or a value from the run. What is written and is not in the list is kept and shown as it is.
+  function pickControl(s, f, options, refs) {
+    const cur = s.params[f.name], label = f.label || f.name, held = cur === undefined ? "" : typeof cur === "string" ? cur : JSON.stringify(cur);
+    const at = () => panel.querySelector(`[data-param="${CSS.escape(f.name)}"] .run-chip button, [data-param="${CSS.escape(f.name)}"] select`);
+    const put = (v) => { setParam(s, f.name, v); renderPanel(); const to = at(); if (to) to.focus(); };
+    const path = /^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/.exec(held), ref = path && refs.find(([v]) => v === path[1]);
+    if (ref) return el("div", { class: "with-ref" }, runChip(refWords(ref), () => put(undefined)));
+    const select = el("select", { "aria-label": label, onchange: (ev) => put(ev.target.value || undefined) },
+      el("option", { value: "" }, "not set"), options.map(([v, t]) => el("option", { value: v }, t)),
+      held && !options.some(([v]) => v === held) ? el("option", { value: held }, held) : null);
+    select.value = held;
+    return el("div", { class: "with-ref" }, select, fromRun(s, put, refs));
+  }
+  // the fixed template the run's record was made from, where the start makes it from one before the automation ``s``
+  function madeFrom(s, name) {
+    const maker = wf.start.makes && wf.start.do.find((a) => a.id === wf.start.makes);
+    if (!maker || maker === s || (wf.trigger || {}).event || wf.start.do.indexOf(s) > -1 && wf.start.do.indexOf(s) < wf.start.do.indexOf(maker)) return null;
+    const spec = ((actionOf(maker.action) || {}).params || []).find((x) => x.name === name && x.type === "record");
+    return spec ? [maker.action + "." + name, asReference((maker.params || {})[name])] : null;
+  }
   function actionForm(s) {
     const a = actionOf(s.action);
     if (!s.params) { s.params = {}; unset.add(s); }  // the controls write into it; taken off again if they wrote nothing
@@ -3876,8 +3912,9 @@ function editor(root, boot) {
       el("small", {}, "Values in double braces, e.g. {{run.record}} or {{sort.reason}}, are filled in from the run, as data."))]
       : a.params.map((f) => {
           const control = paramControl(s, f);
-          return el(f.type === "record" || f.type === "rows" || control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
-            el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
+          const tick = control.matches("label.radio");  // a tick says its own label beside its box
+          return el(tick || f.type === "record" || f.type === "rows" || control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
+            tick ? null : el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
             control, f.help ? el("small", {}, sentence(f.help)) : null); });
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),
       select("Action", s, "action", (cat.actions || []).map((x) => [x.id, actionWords(x)]).sort((p, q) => p[1].localeCompare(q[1])),

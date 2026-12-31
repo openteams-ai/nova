@@ -216,6 +216,16 @@ def duration_seconds(text: str) -> int | None:
     return int(m.group(1)) * {"m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
 
 
+class ParamProblem(str):
+    """A problem that is about one parameter of a step's action (``param``), for the editor to lead to its box."""
+    param: str
+
+    def __new__(cls, words: str, param: str):
+        self = super().__new__(cls, words)
+        self.param = param
+        return self
+
+
 class DefinitionError(ValueError):
     def __init__(self, problems: list[str]):
         super().__init__("\n".join(problems))

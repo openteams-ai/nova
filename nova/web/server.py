@@ -4845,7 +4845,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             hidden = {f["path"] for f in visibility.hidden_fields(hub, me, rt)}
             out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string"),
                            **({"list": True} if f.get("list") else {}),
-                           **({"choices": f["choices"], "labels": f.get("labels") or {}} if f.get("choices") else {})}
+                           **({"choices": f["choices"], "labels": f.get("labels") or {}} if f.get("choices") else {}),
+                           **({"target": f["target"]} if f.get("target") else {})}
                           for f in rt.fields if "*" not in f["path"] and f["path"] not in hidden]
         return out
 
@@ -4902,6 +4903,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             "record_fields": self._record_fields(me),
             "record_schemes": {t["id"]: rt.scheme for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None},
             "people": person_paths.offered(self.hub),
+            "members": [[c.value, c.words, c.line] for c in self.people_to_choose(self.member_choices({"agents": True}))] if me else [],
+            "record_states": {t["id"]: [[st, rt.state_label(st)] for st in rt.states()]
+                              for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None and rt.states()},
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "provider_words": {**CORE_PROVIDER_WORDS, **(pack.provider_words if pack else {})},
             "outside_providers": sorted(outside_of(pack)) if pack else [],
@@ -8005,7 +8009,7 @@ NEW_BLOCKS = {
 }
 
 # what the editor reads of a declared parameter (``fields.check_param_spec``'s keys it draws a control from)
-PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "labels", "of", "by_name", "columns", "key", "value", "fields_of", "one"}
+PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "labels", "of", "by_name", "columns", "key", "value", "fields_of", "one", "tick", "states_of", "made_from"}
 
 # A workflow to start from, as JSON: only its start, the states are the author's. SUBJECT is the organization's own (App._new_workflow). Who may start it and
 # who takes each way out are lists of groups in the organization's access (the workflow's Access tab), not written here.

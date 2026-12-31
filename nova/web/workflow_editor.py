@@ -169,6 +169,8 @@ _NO_RECORD = ": state moves the run's record; the workflow is about none"
 
 def _field(problem: str) -> dict:
     """The control of a part's form that a problem is about, if its words tell."""
+    if getattr(problem, "param", None):
+        return {"param": problem.param}
     before = ""
     for said in problem.split(": ")[1:]:
         param = re.search(r"its parameter '(\w+)'", said) or "." in before and re.match(r"(\w+) (?:takes|is required|is a record's)", said)

@@ -128,11 +128,11 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.313",
+    "requires_core": "1.317",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "125",
+    "version": "126",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -235,6 +235,7 @@
       }
     },
     "changes": [
+      "126: Fill a document template may leave the fields that are given no value for later, to be filled in the new document; a proposal that gives a fixed template only some of its fields, without that, is refused when it is written. Workflows in force run as before. No stored data changes. Needs core 1.317.",
       "125: a document folder's states are said by the workflow dms-folder: active, and removed, by hand, as before (#768). A folder stays in the state it is in. Needs core 1.308.",
       "124: the workflow editor finds the records its actions take by their key or title, offering only released templates where one is filled or made from. Workflows written before read as they did. No stored data changes. Needs core 1.313.",
       "121: the Collabora connector is installed with this module, by the same approval, whether or not a server is set: by an install, and by an upgrade from a version that did not name it. It is not installed where it is here already, where something else edits office files, or where the organization removed it. No stored data changes. Needs core 1.296.",

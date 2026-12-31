@@ -1251,7 +1251,8 @@ GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.left_blank.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
-OFFERS = {**lib.templates.OFFERS, **lib.folders.OFFERS}   # noqa: F821 - which records an action's parameter offers
+OFFERS = {**lib.templates.OFFERS, **lib.folders.OFFERS}
+ACTION_CHECKS = lib.templates.ACTION_CHECKS   # noqa: F821 - which records an action's parameter offers
 
 
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
@@ -1321,7 +1322,9 @@ ACTION_PARAMS = {
         {"name": "values", "label": "Values", "type": "rows", "one": "a value", "key": "field", "value": "words", "fields_of": "template",
          "columns": [{"name": "field", "label": "Field", "type": "string", "required": True},
                      {"name": "words", "label": "Words", "type": "text"}],
-         "help": "what is written into each field; one left out stays as it is"},
+         "help": "every field needs a value unless Leave the other fields for later is ticked; a blank value leaves its field showing the template's prompt"},
+        {"name": "rest_later", "label": "Leave the other fields for later", "type": "boolean", "tick": True,
+         "help": "a field with no value keeps the template's prompt, to be filled in the new document; it does not apply to an Answer"},
         {"name": "answer", "label": "Answer", "type": "string",
          "help": "instead of values: {{step}}, the answer of a task that asked each of the template's fields on its own"},
         {"name": "figures", "label": "Figures", "type": "rows", "one": "a figure", "key": "field", "fields_of": "template",
@@ -1426,13 +1429,13 @@ ACTION_PARAMS = {
     "dms.fill-document": [
         {"name": "document", "label": "Document", "type": "record", "of": "Document", "offer": "dms.with-fields",
          "help": "the draft whose own Word file is filled; this record when not given"},
-        {"name": "values", "label": "Values", "type": "rows", "one": "a value", "key": "field", "value": "words", "fields_of": "document",
+        {"name": "values", "label": "Values", "type": "rows", "one": "a value", "key": "field", "value": "words", "fields_of": "document", "made_from": "template",
          "columns": [{"name": "field", "label": "Field", "type": "string", "required": True},
                      {"name": "words", "label": "Words", "type": "text"}],
          "help": "what is written into each field; one left out stays as it is"},
         {"name": "answer", "label": "Answer", "type": "string",
          "help": "instead of values: {{step}}, the answer of a task that asked each of the document's fields on its own (fields_from: fields.form of dms.document-fields)"},
-        {"name": "figures", "label": "Figures", "type": "rows", "one": "a figure", "key": "field", "fields_of": "document",
+        {"name": "figures", "label": "Figures", "type": "rows", "one": "a figure", "key": "field", "fields_of": "document", "made_from": "template",
          "columns": [{"name": "field", "label": "Put after the field", "type": "string", "required": True, "takes": "figure"},
                      {"name": "kind", "label": "Kind", "type": "choice", "required": True, "choices": ["dot", "chart", "svg"],
                       "labels": {"dot": "a diagram (Graphviz)", "chart": "a bar, line or Gantt chart", "svg": "an SVG drawing"}},

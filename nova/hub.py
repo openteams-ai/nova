@@ -10922,7 +10922,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       run_id: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
                       authors: list[str] | None = None, as_it_was: bool = False, limit: list[str] | None = None,
-                      sent_about: list[str] | None = None, copied_from: str | None = None) -> dict:
+                      sent_about: list[str] | None = None, copied_from: str | None = None, comment: str | None = None) -> dict:
         """A new record, by whoever is on the type's Create list, with or without Edit; what is given with it (its files, links, rows and
         owner) is part of making it.
 
@@ -10942,7 +10942,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         ``limit``: a space that a person makes on its page is private from the start: who may see it, each ``member:<id>`` or ``group:<id>``
         (``_limit_as_made``). ``sent_about``: the records that somebody outside sent this about (``portal.sent_about``): it starts with their
-        limits (``limit_as``). ``copied_from``: the record it is a copy of, which its page links to ("Copied from"). Whatever makes a copy says so
+        limits (``limit_as``). ``comment``: said on its first version, as a change's is (core 1.317). ``copied_from``: the record it is a copy of, which its page links to ("Copied from"). Whatever makes a copy says so
         here. A copy is of the contents alone: no limit comes with it, and where it is kept says who may see or change it."""
         rt = self._creatable(rtype)
         if why := self.automation_refusal(rt, member, run_id):
@@ -11020,7 +11020,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       **({"rank": rank} if rank else {}))
             for blob in named:
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")
-            self._write_version(rt, rec, member, run_id, authors=[a for a in (authors or []) if self.db.members.get(a)] or None, limits=False)
+            self._write_version(rt, rec, member, run_id, authors=[a for a in (authors or []) if self.db.members.get(a)] or None, limits=False,
+                                comment=comment)
             ev = self.track.append(member, "record.created", f"{rtype}/{rec['id']}", cause=cause, run_id=run_id,
                                    data={"subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
                                          **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {}),
@@ -13825,6 +13826,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          and not (rt is not None and p.state and p.state == rt.begins)]   # (not where it is sent back to begin again)
             problems += [p for p in self._value_problems(wf, approving=approving) if p not in problems]
             problems += [p for p in self._taken_problems(wf, approving=approving, member=member) if p not in problems]
+        if member is not None and not (approving or legacy):   # (never what is in force, or waits for its approver)
+            problems += self._action_checks(wf, member, source)
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
@@ -13845,6 +13848,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if problems:
             raise wfmod.DefinitionError(problems)
         return wf
+
+    def _action_checks(self, wf: wfmod.Workflow, member: dict, source: str) -> list[str]:
+        """What a step's action would refuse it for when it runs, where its part can tell now (``ACTION_CHECKS``, core 1.317).
+        The text of the version in force is not checked: it is read as it is."""
+        checks = self.pack.action_checks if self.pack else {}
+        steps = [s for s in [*wf.steps, *(getattr(wf, "on_cancel", None) or [])] if s.action in checks]
+        if not steps:
+            return []
+        try:
+            if remarks.raw(self.workflow(wf.id)[1]["source"]) == remarks.raw(source):
+                return []
+        except (NotFound, remarks.TextError):
+            pass
+        return [wfmod.ParamProblem(f"step {s.id}: {words}", param)
+                for s in steps for param, words in checks[s.action](self, member, s.params or {})]
 
     def _start_field_problems(self, wf: wfmod.Workflow) -> list[str]:
         """A workflow that starts by itself, on a record's event or by the clock, asks nobody its start form

@@ -934,7 +934,7 @@ CORE_ACTION_PARAMS = {
     ],
     "record.advance": [
         _p("ref", "Record", "record", True, "the record to move: this run's record, one it names, or one above it", of="*", exact=True),
-        _p("to", "Move to", "string", True, "the state of the record's lifecycle it is moved to"),
+        _p("to", "Move to", "string", True, "the state of the record's lifecycle it is moved to", states_of="ref"),
         _p("answer", "Answer", "object", help="what the open work is answered with, field = value"),
         _p("assign", "Assign", "object", help="who does the work the move sets going, \"<workflow>/<step>\" = member"),
         _p("say", "Why", "text", help="why it moved, in words a person reads"),
