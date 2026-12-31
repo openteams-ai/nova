@@ -30,7 +30,7 @@ comment on what it was made in."""
 
 import json
 
-from nova import agent_writes, schema, visibility
+from nova import agent_writes, flows, schema, visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.natural import natural_key
 from nova.store import DESC
@@ -495,8 +495,84 @@ def _own_fields(hub, kind: str, raw) -> dict:
     return out
 
 
+# ------------------------------------------------------------------------- dms.use-template into the package of the run
+NOT_MADE = "No documents were made"
+OF_THE_NEW = ("where", "title", "kind", "fields", "every_field_required", "no_task", "limits")   # what only a new package takes
+
+
+def _fill_reader(hub, run: dict, pkg: dict) -> tuple[dict | None, bool]:
+    """Whom the template is read as, and whether that is a person the run runs for. A run nobody started (the clock's) reads as the
+    package's owner: what may go into the package is what everybody who may open it may read (:func:`_open_to_all`) either way."""
+    for who, theirs in ((run.get("started_by"), True), (pkg.get("keeper"), False)):
+        m = hub.db.members.get(str(who or "")) if who else None
+        if m and m.get("status") == "active":
+            return hub.member(m["id"]), theirs
+    return None, False
+
+
+def _open_to_all(hub, package: str, sources) -> bool:
+    """Whether everybody who may read ``package`` may read each of ``sources`` too (``nova/flows.py``)."""
+    into = flows.of_record(hub, package)
+    for ref in sources:
+        rt, rec = hub.record_type(ref.partition("/")[0]), hub.records.read(*ref.split("/", 1))
+        if rt is None or rec is None or hub.restrictions.restricted(rec):
+            return False
+        if not flows.within(into, flows.of_record(hub, ref, [f["name"] for f in rt.fields], certain=True)):
+            return False
+    return True
+
+
+def _use_into(hub, run, params, actor) -> dict:
+    """``dms.use-template`` with ``into``: the released template's folders and documents are made in the package the run is about."""
+    package, tpl = _ref(params.get("into")), _ref(params.get("template"))
+    if package != str(run.get("record") or "") or not _is(hub, package, "DocumentPackage"):
+        raise ValueError(f"{NOT_MADE}: into is the document package the run is about, and no other record.")
+    if (given := [n for n in OF_THE_NEW if params.get(n) not in (None, "", False, {})]):
+        raise ValueError(f"{NOT_MADE}: {', '.join(given)} say what a new package is made with, and this one is there already.")
+    pkg = hub.records.read(*package.split("/", 1))
+    empty = {"made": [], "to_fill": [], "gaps": [], "folders": 0, "documents": 0, "found": 0, "revision": None, "filled": 0, "facts": 0}
+    if pkg.get("made_from") or any(_is(hub, r, "Document") or _is(hub, r, "DocumentFolder") for r in hub.owned_below(package)):
+        return {**empty, "reference": package, "package": package, "summary": "It has its documents already."}
+    rt = hub.record_type(package.split("/", 1)[0])
+    if schema.first(pkg, rt.lifecycle["path"]) not in rt.package.get("editable", ()):
+        raise ValueError(f"{NOT_MADE}: the package is not in a state in which its documents may be changed.")
+    if not _is(hub, tpl, "Template") or not hub.records.read(*tpl.split("/", 1)):
+        raise ValueError(f"{NOT_MADE}: it is made from a template, and no template that is there was named.")
+    reader, theirs = _fill_reader(hub, run, pkg)
+    if reader is None or (theirs and not may_read_record(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)))):
+        raise ValueError(f"{NOT_MADE}: the template cannot be read by the one it runs for.")
+    info, why = released_revision(hub, reader, tpl, package)
+    if info is None:
+        raise ValueError(f"{NOT_MADE}. {why}")
+    nodes, _, _ = _read_use(hub, reader, tpl, [], info, package)
+    if not _open_to_all(hub, package, [tpl, *(nodes or ())]):
+        raise ValueError(f"{NOT_MADE}: not everybody who may open this may open the template and what it holds. Limit who may see this, "
+                         "or let them see the template.")
+    keeper = _member(params.get("keeper")) or str(pkg.get("keeper") or "") or reader["id"]
+    with hub.db:   # a package made halfway is undone
+        result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run.get("id"), reader=reader, released=info)
+        data = {**({"made_from_revision": info["revision"]} if info.get("revision") is not None else {}),
+                **({"gaps": _gap_text(result["gaps"])} if result["gaps"] else {})}
+        hub.update_record(actor, package, data, run_id=run.get("id"), copied_from=tpl)
+        agent_writes.copied(hub, reader, tpl, package)
+        filled = _known_values(hub, actor, package, True, params, run.get("id"))
+        if (tag := str(params.get("key_field") or "").strip()) and (key := hub.key_of(package)):
+            own = " ".join(str(params.get("key_said") or "").split())[:60] or "the package's own key"
+            filled += lib.package_fields.fill_package(hub, actor, package, {tag: key}, run_id=run.get("id"),   # noqa: F821
+                                                      said=f"Filled from {own} ({key})", source=own)["filled"]
+        facts = lib.facts.fill_package(hub, actor, package, reader, run.get("id"))   # noqa: F821 - last: it takes no filled field's place
+    said = f"Made the documents of {hub.key_of(package) or 'the package'} from {result['from']}" + (
+        f" revision {result['revision']}" if result["revision"] is not None else "")
+    return {"reference": package, "package": package, "made": result["made"], "to_fill": result["to_fill"], "gaps": result["gaps"],
+            "folders": result["folders"], "documents": result["documents"], "found": result["found"], "revision": result["revision"],
+            "filled": filled, "facts": facts["filled"],
+            "summary": said + "." + (f" Filled {facts['filled']} field(s) from {facts['from']}." if facts["filled"] else "")
+            + (f" {facts['problem']}" if facts["problem"] else ""), "problem": facts["problem"]}
+
+
 def act_use_template(engine, run, step, params, actor, released: dict | None = None):
-    """``dms.use-template``: make a document package in ``where`` (a space or a folder), titled ``title`` and held
+    """``dms.use-template``: makes documents from a released template, in a new package or in the one its run is about (``into``).
+    Without ``into`` it makes a document package in ``where`` (a space or a folder), titled ``title`` and held
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
     last released, made again as new drafts, each saying what it is a copy of. A template with no released revision, or
     one that cannot be read, makes the package empty and says why in its ``gaps``. Filling Word and Excel fields is a
@@ -506,6 +582,8 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     package back until each of its fields is filled (dms 26). ``released``: ``released_revision``'s answer
     for the template and the one who starts the run, when the caller has just got it (``_make_package``)."""
     hub = engine.hub
+    if params.get("into"):
+        return _use_into(hub, run, params, actor)
     tpl = _ref(params.get("template") or run.get("record"))
     where, title = _where(hub, params.get("where")), str(params.get("title") or "").strip()
     keeper = _member(params.get("keeper")) or str(run.get("started_by") or "") or actor["id"]   # left empty: whoever started it

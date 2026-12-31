@@ -1,0 +1,66 @@
+{
+  "remark": [
+    "The choosing half of sbir.use-template as an action of an organization's own (#770): which released template a submission is made from, and what is",
+    "already known of its topic. The documents are made by document control's own step (dms.use-template, into the submission). The module does not run it yet.",
+    "Run again after the documents are made (made), it says on the submission what the module says then."
+  ],
+  "id": "sbir.use-template",
+  "title": "Find the submission's template",
+  "summary": "Finds the released SBIR template of the submission's agency and phase and what is already known of its topic; with none, says so on the submission.",
+  "record": "SbirPackage",
+  "reads": [
+    "title",
+    "topic_number",
+    "solicitation_number",
+    "agency",
+    "branch",
+    "program",
+    "phase",
+    "close_date",
+    "batch",
+    "sme",
+    "keeper"
+  ],
+  "params": [
+    {
+      "name": "by",
+      "type": "member"
+    },
+    {
+      "name": "made",
+      "type": "boolean"
+    },
+    {
+      "name": "problem",
+      "type": "string"
+    }
+  ],
+  "groups": ["sbir-sme"],
+  "asks": {
+    "Agency": ["name", "identifier", "part_of"],
+    "SbirTemplate": ["title", "agency", "phase", "revision"],
+    "SbirBatch": ["period"],
+    "SbirSolicitation": ["solicitation_number"]
+  },
+  "writes": {
+    "comment": true
+  },
+  "output": [
+    {
+      "name": "found",
+      "type": "boolean"
+    },
+    {
+      "name": "template",
+      "type": "string"
+    },
+    {
+      "name": "values",
+      "type": "string"
+    },
+    {
+      "name": "batch_key",
+      "type": "string"
+    }
+  ]
+}

@@ -140,6 +140,18 @@ finished without them.
 2. **Views** (`screen.py`): the panel and page of what is still open. The card is written (`own/still-open`); the page, a second list, is not. (The month's page is a view.)
 3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
    supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.
+   Where it stands: setting a submission up is written as an organization's own (`own/use-template` chooses the template, then
+   document control's `dms.use-template` makes the documents `into` the submission; `tests/test_sbir_setup_own.py` compares it with
+   the module). The module does not run it yet. It differs in this:
+   - `asked_phase` is written twice (the action and `solicitation.py`), held together by a table test;
+   - the approval is refused unless everybody who reads documents may read the SBIR agencies and solicitation profiles (their
+     scheme's View list);
+   - the documents are made only where everybody who may open the submission may open the template (the module asks only that the
+     SME may);
+   - its comments are written as the lead's, where the module's are Nova's when it waits in Template missing;
+   - the sections the solicitation asks for are not compared with the template's headings (no action reads a heading);
+   - a template that was taken out of use and is being written again is taken as released, and the step is then refused;
+   - the lead's ways out of Template missing (check again, choose, make a new one) are not written.
 4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
 5. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.
