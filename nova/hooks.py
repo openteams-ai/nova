@@ -76,6 +76,12 @@ arguments and the answer).
 ``FILE_FIELDS``  ``{"<module>.<name>": fn(data, extension) -> None or [{"key", "title", "state"}]}``, the fields to fill in of an
 office file, for ``nova.fields`` (``nova/asks.py``): ``state`` is filled, empty, guidance or marked. None for a kind it does not read.
 
+``FILE_FILL``  ``{"<module>.<name>": {"fields": fn(hub, member, ref), "fill": fn(hub, member, ref, values, write)}}``, a record's file fields
+through a person's chat (``read_page`` what ``fields``, ``do_it`` ``record.fill_fields``). ``fields``: each field as ``member`` may see it
+(``tag``, ``title``, ``kind``, ``state``, ``asks``, ``value``), None for a record it does not read. ``fill``: ``{tag: words}`` into them,
+refused as the page is, ``{"changes": [{"tag", "title", "was", "now"}]}``; without ``write`` nothing is written. ``member`` is the person
+as their chat holds them: ``fill`` writes as them.
+
 The core has no entry of its own in any of them: where no part gives one, its addresses are not there, a file is a box to
 download, nothing edits a file, and an agent reads all of a file it may read. An office editor is a connector's."""
 
@@ -507,6 +513,38 @@ def pages_of(hub, data: bytes, name: str) -> int | None:
     except Exception as exc:  # noqa: BLE001 - a part that fails costs the count alone
         log.warning("the pages of a file were not counted: %s", type(exc).__name__)
         return None
+
+
+_FILE_FILL_FNS = {"fields": "fn(hub, member, ref) giving each field of the record's file, or None",
+                  "fill": "fn(hub, member, ref, values, write) giving what changes"}
+
+
+def read_file_fill(table, module: str | None, where: str) -> dict:
+    """``FILE_FILL`` of a pack.py, checked in words."""
+    if not isinstance(table, dict):
+        raise ValueError(f"{where}: FILE_FILL is a table of \"<module>.<name>\" = {{\"fields\": fn, \"fill\": fn}}")
+    for key, spec in table.items():
+        _id_of(key, module, "FILE_FILL", where)
+        for name, what in _FILE_FILL_FNS.items():
+            _need_fn(spec if isinstance(spec, dict) else {}, name, what, where, key, "FILE_FILL")
+    return dict(table)
+
+
+def file_fields_told(hub, member: dict, ref: str) -> list[dict] | None:
+    """The fields of the record's file as ``member`` is told them, by whichever part reads such a record's; None where none does."""
+    for spec in (getattr(hub.pack, "file_fill", None) or {}).values():
+        if (got := spec["fields"](hub, member, ref)) is not None:
+            return got
+    return None
+
+
+def fill_file_fields(hub, member: dict, ref: str, values, write: bool) -> dict:
+    """``values`` into the fields of the record's file, by the part that reads them (``file_fields_told``, asked first)."""
+    for spec in (getattr(hub.pack, "file_fill", None) or {}).values():
+        if spec["fields"](hub, member, ref) is not None:
+            return spec["fill"](hub, member, ref, values, write)
+    from .hub import NotFound
+    raise NotFound("it has no file with fields to fill in")
 
 
 def read_file_fields(table, module: str | None, where: str) -> dict:

@@ -812,6 +812,10 @@ small `txt`, `md`, `csv` or `tsv` file; for any other file it gives the record's
 takes a list as CSV text, checks it as the import page does, says what it would do, and imports only once that is answered
 with the mark the question gave. No file is fetched from an address a chat names.
 
+A module may let a chat read and fill the fields of a record's file (document control does, for Word, Excel and
+PowerPoint): `read_page` `fields` lists each field with what it asks and what it holds, and `do_it` `record.fill_fields`
+writes the values given into a draft, after showing each with what stood there.
+
 **Reading what a page shows.** `read_page` (on `core`, for a person's chat) gives what a page gives, as this person and as a
 model may see it. `what` says which: `version` (a record's fields, now or an earlier one), `changes` (between two versions),
 `history`, `links` (both ways), `work` (a record's, one piece of work, or all that runs, with why a step failed), `waiting`

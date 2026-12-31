@@ -17,8 +17,9 @@ import time
 import zipfile
 from html import unescape
 
-from nova import agent_writes, filetext, keylinks, limits, notices, schema
+from nova import agent_writes, filetext, hooks, keylinks, limits, notices, schema
 from nova import workflows as wfmod
+from nova.hub import Denied, Invalid
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -1351,6 +1352,105 @@ def act_fill_document(engine, run, step, params, actor):
             "summary": f"Filled in {hub.short_title(doc)}" + (f" ({_figure_words(figures)})" if figures else "")
                        + (f"; {len(left)} field(s) are still to fill ({', '.join(left)})." if left else ": no field is left to fill.")
                        + (f" {clashed}" if clashed else "") + (f" {told}" if told else "")}
+
+
+# ------------------------------------------------------------------------------------------ a file's fields, through a chat
+def _told_file(hub, member, ref: str) -> tuple[dict, str, bytes] | None:
+    """``(the document as ``member`` reads it, its file's kind, the file's bytes)``, read as opening it on the page is; None
+    for a record that is no document, or has no Word, Excel or PowerPoint file they are given."""
+    if not hub.is_a(ref.split("/", 1)[0], "Document"):
+        return None
+    rec = hub.read_record(member, ref)
+    att = rec.get("file") if isinstance(rec.get("file"), dict) else None
+    if not att or not att.get("blob") or _ext(att) not in ("docx", "xlsx", "pptx"):
+        return None
+    return rec, _ext(att), hub.read_file(member, ref, att["blob"])[0]
+
+
+def _fill_refused(hub, member, ref: str) -> None:
+    """Refused, in words, where ``member`` could not fill the fields of the document's own file now: it is not theirs to
+    write, it is no draft with fields, or somebody has the file open in the editor."""
+    hub.read_record(member, ref)
+    doc = _document(hub, ref)
+    if lib.left_blank.is_blank(doc):   # noqa: F821
+        raise Invalid(f"{doc.get('title')} is marked as intentionally left blank, so its fields are not asked for.")
+    rt = hub.record_type_for_reading(ref.split("/", 1)[0])
+    if why := hub.edit_refusal(member, rt, ref, doc) or hub.field_refusal(member, rt, rt.field("file"), doc):
+        raise Denied(why)
+    if problems := document_problems(hub, doc):
+        raise Invalid(problems[0])
+    if hooks.held_open(hub, ref, "file", doc["file"]["blob"]):
+        raise Invalid(f"the file in {rt.field('file')['label']} of {schema.a_an(schema.mid_sentence(rt.label))} is open in the editor: "
+                      f"it is not replaced while somebody has it open. Run this again once it is closed")
+
+
+def fields_told(hub, member, ref: str) -> list[dict] | None:
+    """Each fill-in field of the document's own file: ``tag``, ``title``, ``kind``, ``state`` (filled, empty, guidance or
+    marked), ``asks`` (what goes in it) and ``value`` (what it holds, when filled). None for a record with no such file.
+    What the template's definitions say is told only to whoever could fill the fields, as the page's form is."""
+    got = _told_file(hub, member, ref)
+    if got is None:
+        return None
+    rec, ext, data = got
+    pf = lib.package_fields   # noqa: F821
+    try:
+        _fill_refused(hub, member, ref)
+        defs = pf.definitions_of_document(hub, _document(hub, ref))
+    except (Denied, Invalid):
+        defs = {}
+    held = pf.held_words(data, ext)
+    boxes = _boxes(data) if ext == "docx" else {}
+    takes = {f["alias"]: SHEET_TAKES.get(f["kind"], f["kind"]) for f in lib.xlsx_fill.read_fields(data)["fields"]} if ext == "xlsx" else {}   # noqa: F821
+    out = []
+    for f in pf.file_fields(data, ext, context=True, guidance=True) or []:
+        tag = f["key"]
+        box = boxes.get(tag) or {}
+        kind = takes.get(tag) or box.get("type") or "text"
+        choices = f"one of: {'; '.join(box['choices'])}." if box.get("choices") else ""
+        asks = " ".join(x for x in (definition_help(pf.definition_of(defs, tag), held.get(tag, "")), choices,
+                                    f.get("guidance", ""), f.get("context", "")) if x)
+        out.append({"tag": tag, "title": f["title"], "kind": kind, "state": f["state"], "asks": asks,
+                    **({"value": held[tag]} if held.get(tag) else {})})
+    return out
+
+
+def fill_told(hub, member, ref: str, values: dict, write: bool) -> dict:
+    """``values`` (``{tag: words}``) into the fields of a draft's own file, for ``member``'s chat: ``{"changes": [{"tag",
+    "title", "was", "now"}], "left"}``. Without ``write`` nothing is written. Refused as the page's fill refuses, and
+    written by the action its work runs (``dms.fill-document``), the words as a writer's answer."""
+    _fill_refused(hub, member, ref)
+    _, ext, data = _told_file(hub, member, ref)
+    pf = lib.package_fields   # noqa: F821
+    fields = {f["key"]: f for f in pf.file_fields(data, ext) or []}
+    got, problems = parse_values(values, list(fields), partial=True)
+    if not problems:
+        defs = pf.definitions_of_document(hub, _document(hub, ref))
+        takes = {f["alias"]: f["kind"] for f in lib.xlsx_fill.read_fields(data)["fields"]} if ext == "xlsx" else {}   # noqa: F821
+        for tag, words in got.items():
+            d = pf.definition_of(defs, tag)
+            if d:
+                problems += lib.field_definitions.value_problems({**d, "tag": tag}, words)   # noqa: F821
+                if d.get("kind"):
+                    continue
+            if takes.get(tag) in ("number", "date") and str(words).strip():
+                try:
+                    lib.xlsx_fill.convert_value(words, takes[tag], False, False)   # noqa: F821
+                except ValueError as why:
+                    problems.append(f"{fields[tag]['title']} takes {why}, not {str(words).strip()[:60]}.")
+    if problems:
+        raise Invalid(" ".join(problems), problems)
+    held = pf.held_words(data, ext)
+    write_these = _changed(got, held, None)[0]
+    if not write_these:
+        raise Invalid("Nothing would change: every value is empty or is what its field holds already.")
+    changes = [{"tag": t, "title": fields[t]["title"], "was": held.get(t, ""), "now": v} for t, v in write_these.items()]
+    if not write:
+        return {"changes": changes}
+    try:
+        made = act_fill_document(hub.engine, {"record": ref}, None, {"answer": {"values": write_these}}, member)
+    except ValueError as why:
+        raise Invalid(str(why)) from why
+    return {"changes": changes, "left": made["left"]}
 
 
 def standin_values(ctx) -> dict:

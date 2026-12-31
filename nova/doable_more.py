@@ -11,7 +11,7 @@ import json
 import urllib.parse
 from dataclasses import dataclass
 
-from . import acting, learn, mcp_names, naming
+from . import acting, hooks, learn, mcp_names, naming
 from .hub import Denied, Invalid, NotFound
 from .live import live_of
 from .outbox import HELD, OPEN
@@ -461,3 +461,21 @@ def page(hub, member, thing, given):
     if got is None:
         raise NotFound("there is no such page")
     return on_the_page(got, "what that page does is done on it:")
+
+
+# ------------------------------------------------------------------------------------------------- the fields of a file
+def may_fill(hub, member, ref):
+    got = hooks.file_fields_told(hub, member, ref)
+    return {} if got and hub.may(member, "edit", ref) else None
+
+
+def fill(hub, member, ref, given):
+    values = given["values"]
+    changes = hooks.fill_file_fields(hub, member, ref, values, False)["changes"]
+    lines = "\n".join(f"{c['title']} ({c['tag']}): {c['was'] or '(empty)'} -> {c['now']}" for c in changes)
+    said = {**given, "changes": changes}   # an answer holds only for what was shown: the fields as they stood too
+    if ask := asks(member, "record.fill_fields", ref, said, f"Write these into the file?\n{lines}"):
+        return {**ask, "changes": changes}
+    out = hooks.fill_file_fields(hub, member, ref, values, True)
+    left = f"; still to fill: {', '.join(out['left'])}" if out.get("left") else ""
+    return {"ref": ref, "changes": out["changes"], "said": f"{len(out['changes'])} field(s) are written{left}"}
