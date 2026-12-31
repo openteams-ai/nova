@@ -209,11 +209,14 @@ def test_a_move_between_spaces_that_shared_one_asks_no_more_than_before_while_th
     old.create_record(M(old, "rana"), "LoanNote", {"words": "Frayed", "owned_by": {"reference": loan}})
     far = f"EquipmentLoan/{old.create_record(M(old, 'rana'), 'EquipmentLoan', {'item': 'Oar', 'owned_by': {'reference': there}})['id']}"
 
+    note_there = f"LoanNote/{old.create_record(M(old, 'rana'), 'LoanNote', {'words': 'Seen', 'owned_by': {'reference': far}})['id']}"
+
     def automation_writes_a_note_there() -> None:
         """An own action at work on the loan here, making a note on the one there."""
         old._request_forgets()
-        block = SimpleNamespace(asks=None, follows=old.reach(None).follows(loan), limits=set(), given=[], given_limits=set())
-        old.engine._own_scope_kept({"record": loan}, block, [{"type": "LoanNote", "data": {"owned_by": {"reference": far}}}])
+        block = SimpleNamespace(asks=None, follows=old.reach(None).follows(loan), limits=set(), given=[], given_limits=set(), beyond=False,
+                                action=SimpleNamespace(reads=["item"]), when_read=lambda own: {})
+        old.engine._own_scope_kept({"record": loan}, block, {"type": "LoanNote", "data": {"owned_by": {"reference": far}}}, note_there)
     automation_writes_a_note_there()
     noor = M(old, "noor")   # on the Create list for loans and not for what the loan holds
 
@@ -231,5 +234,9 @@ def test_a_move_between_spaces_that_shared_one_asks_no_more_than_before_while_th
         approved.put_again(old, by(old, there), {"lines": [rows[0], {**rows[1], "edit": DESK}]}, "Fewer may change notes there")
     with pytest.raises(Denied, match="holds something they may not add there"):
         move()
+    automation_writes_a_note_there()   # (who may read a note there may still read the loan here: that is all an action is asked)
+    with old._definitions_change():
+        rows = specifications.says(old, by(old, here))["lines"]
+        approved.put_again(old, by(old, here), {"lines": [{**rows[0], **dict.fromkeys(("view", "create", "edit", "move"), DESK)}, rows[1]]}, "Fewer may see loans here")
     with pytest.raises(actions.KeptApart, match="another permission specification"):
         automation_writes_a_note_there()
