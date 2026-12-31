@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from . import acting, clock, expr, schema, visibility
+from . import acting, clock, expr, schema, state_keys, visibility
 
 NOVA = "Nova is working on it"
 STUCK = "Stuck: a step did not go through, and an owner of the organization can try it again"
@@ -211,6 +211,8 @@ def values(hub, member: dict, w: dict, rows_of: dict | None, records: list[dict]
         ctx = {"record": rec, "row": rec, "today": today, **scope, **({"it": r[LINE]} if LINE in r else {})}
         for x in c["cases"]:
             when = x.get("when")
+            if when:
+                when = state_keys.of_record(hub, r, when)
             if when and rows_of:
                 when = re.sub(r"(?<![\w.'\"])row\.", "it.", when)
             if not when or expr.holds(when, ctx):

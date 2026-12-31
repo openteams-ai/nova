@@ -5,6 +5,10 @@ across workflows by name or id. So wherever records are gathered a state of the 
 is a workflow's own by ``<workflow>/<state>``: its **key**. A query, a filter, a board's column and a group all hold keys. Where no
 record a reader may see follows a workflow with states of its own, every key is the state's id.
 
+``<workflow>/<state>`` names that workflow's state wherever it is written, also where the records are known by the id (the workflow is
+the type's own, or shares its states, ``by_id``): a word asked of :meth:`Flows.resolve` then names the id, and a view's conditions and
+columns are read with the id written in its place (``spelled``). Another workflow's name never names it.
+
 A type that used to list states keeps one thing of that list: a workflow whose states were all on it still shares them, so its records are
 known by the state's id, as they were (``listed_before``)."""
 
@@ -15,6 +19,7 @@ from . import expr, schema
 
 # ``record.state`` and ``row.state`` in a condition, outside quoted words
 _STATE = re.compile(r"""'[^']*'|"[^"]*"|(?<![\w.])(record|row)\.state(?![\w.])""")
+_QUOTED = r"""(?:'[^']*'|"[^"]*")"""
 
 
 class Ambiguous(ValueError):
@@ -187,12 +192,28 @@ class Flows:
             out.setdefault(key, words)
         return out
 
+    def _qualified(self, low: str, types=None) -> list[str]:
+        """The ids that ``low`` (``<workflow>/<state>``) names among states known by their ids."""
+        wid, _, state = low.rpartition("/")
+        ids = [t for t in ([rt.id for rt in types] if types is not None else self.types) if t in self.types]
+        if not wid or not ids:
+            return []
+        names = self.hub._row_once(("states by id", id(self.member), tuple(ids)), lambda: by_id(self.hub, ids, self.member)[0])
+        out = []
+        for w, states in names.items():
+            if w.lower() == wid:
+                out += [s for s in states if s.lower() == state]
+                # one that a record was left in, of the workflow the type names itself
+                out += [s for t in ids if w == _own_id(self.hub, self.types[t])
+                        for (by, s) in self.left.get(t, {}) if by is None and s.lower() == state]
+        return out
+
     def resolve(self, text: str, types=None) -> list[str]:
-        """The keys ``text`` names: a key; else a state of a type's own, by its id or its words; else one state of one workflow, by
+        """The keys ``text`` names: a key, or ``<workflow>/<state>`` for a state known by its id; else a state of a type's own, by its id or its words; else one state of one workflow, by
         the words a page says it in or by its id. Raises :class:`Ambiguous` for a word two workflows' states have."""
         low = str(text).strip().lower()
         entries = list(zip(self._entries(types), self.options(types)))
-        for hits in ([k for (k, *_), _ in entries if k.lower() == low],
+        for hits in ([*(k for (k, *_), _ in entries if k.lower() == low), *(self._qualified(low, types) if "/" in low else [])],
                      [k for (k, plain, _, _, flow), (_, words, _, _) in entries
                       if not flow and low in (plain.lower(), words.lower())]):
             if hits:
@@ -240,6 +261,82 @@ def type_states(hub, rt) -> list[str]:
     return [s for s in had if s in now or s in kept] + [s for s in now if s not in had]
 
 
+def _own_id(hub, rt) -> str | None:
+    """The workflow the type names itself."""
+    return rt.states_by or (rt.workflow or {}).get("id")
+
+
+def by_id(hub, tids, member: dict | None = None) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """``(workflow id -> the states known by their ids among records of the types ``tids``, the same for the workflows that have
+    states of their own there)``. A workflow is one the type names, one a record of it follows or one a space gives it; with ``member``, only those of
+    records they reach and of spaces they may open (the type's own goes with the type)."""
+    from . import specifications
+    db = getattr(hub.records, "db", None)
+    given = specifications.workflows_given(hub)
+    spaces = None
+    if member is not None and any(g["type"] in tids for g in given):
+        spaces = [s for t in sorted(hub.space_types()) if hub.may_read(member, t) for s in hub.search_records(member, t, limit=None)]
+    out: dict[str, dict] = {}
+    apart: dict[str, dict] = {}
+    for t in tids:
+        rt = hub.record_type(t)
+        if rt is None:
+            continue
+        own = _own_id(hub, rt)
+        if own and rt.lifecycle:
+            out.setdefault(own, {}).update(dict.fromkeys(rt.states()))
+        if member is None:
+            theirs = hub.carried_workflows(rt) | {g["workflow"] for g in given if g["type"] == t}
+        else:
+            theirs = {w for s in spaces or () if (w := specifications.workflow_of(hub, rt, s))}
+            if db is not None and hub.carried_workflows(rt) - {own}:
+                reached = {"$and": [{"type": t}, hub.there_filter(member, [t], aside=True)]}
+                theirs |= {w for w in db.records.distinct("workflow", reached) if isinstance(w, str)}
+        for wid in sorted(theirs - {own}):
+            now = hub._as_followed(rt, {"resourceType": t, "meta": {"workflow": wid}})
+            if key_of(hub, rt, now, "x") != "x":
+                apart.setdefault(wid, {}).update(dict.fromkeys(now.states()))
+            elif now.lifecycle:
+                out.setdefault(wid, {}).update(dict.fromkeys(now.states()))
+    return {w: list(states) for w, states in out.items()}, {w: list(states) for w, states in apart.items()}
+
+
+def _unqualified(text: str, paths: list[str], names: dict) -> str:
+    """The condition ``text`` with each ``'<workflow>/<state>'`` that is compared with a state (a path of ``paths``) written as the
+    state's id, where ``names`` (workflow id -> state ids) has it."""
+    at = rf"(?<![\w.])(?:record|row)\.(?:{'|'.join(map(re.escape, paths))})(?![\w.])"
+    compared = re.compile(rf"(?P<cmp>{at}\s*(?:==|!=|in(?![\w-]))\s*(?:{_QUOTED}|\[(?:{_QUOTED}|[^\]'\"])*\])"
+                          rf"|{_QUOTED}\s*(?:==|!=)\s*{at})|{_QUOTED}")
+    known = {f"{w}/{s}".lower(): s for w, states in names.items() for s in states}
+
+    def word(m):
+        s = known.get(m.group(0)[1:-1].strip().lower())
+        return m.group(0) if s is None else f"{m.group(0)[0]}{s}{m.group(0)[0]}"
+
+    def whole(m):   # (quoted words that are compared with no state are left as they are)
+        return re.sub(_QUOTED, word, m.group(0)) if m.group("cmp") else m.group(0)
+    return compared.sub(whole, text)
+
+
+def _paths(rt) -> list[str]:
+    return [p for p in dict.fromkeys((rt.lifecycle["path"], rt.lifecycle.get("field"))) if p]
+
+
+def of_record(hub, rec: dict, condition: str) -> str:
+    """``condition``, to be read over the one record ``rec``: where it follows a workflow with states of its own, that workflow's
+    ``<workflow>/<state>`` written as the id the record holds."""
+    rt = viewed(hub, rec.get("resourceType"))
+    if not condition or "/" not in condition or rt is None or not rt.lifecycle:
+        return condition
+    base = hub.record_type(rt.id)
+    own = hub.type_for(base, rec)
+    wid = (rec.get("meta") or {}).get("workflow")
+    if not wid or not own.lifecycle or key_of(hub, base, own, "x") == "x":
+        return condition
+    states = [*own.states(), str(schema.first(rec, rt.lifecycle["path"]) or "")]
+    return _unqualified(condition, _paths(rt), {wid: states})
+
+
 def followed(hub, rt, wid: str):
     """The type ``rt`` as a record of it under the workflow ``wid`` has it, where its states are that workflow's own; else None."""
     own = hub._as_followed(rt, {"resourceType": rt.id, "meta": {"workflow": wid}})
@@ -280,24 +377,59 @@ def viewed(hub, tid):
 
 
 def spelled(hub, w: dict) -> dict:
-    """A records widget with ``state`` written as the field its type keeps a state in, as a search takes either. A type
-    with a field of its own called ``state`` means that field."""
+    """A records widget as its conditions and columns are read: ``state`` written as the field its type keeps a state in, as a
+    search takes either (a type with a field of its own called ``state`` means that field), and ``<workflow>/<state>`` written as
+    the state's id where the records are known by it (``by_id``). Asked again, it changes nothing."""
     if w.get("source", "records") != "records" or not w.get("type"):
         return w
     rt = viewed(hub, w["type"])
-    if rt is None or not rt.lifecycle or any("state" in (f["name"], f["path"].split(".")[0]) for f in rt.fields):
-        return w
+    if rt is None or not rt.lifecycle:
+        return _spelled_progress(hub, w)
     path = rt.lifecycle["path"]
+    renamed = not any("state" in (f["name"], f["path"].split(".")[0]) for f in rt.fields)
+    names = None
 
     def named(text):
-        return _STATE.sub(lambda m: f"{m.group(1)}.{path}" if m.group(1) else m.group(0), text) if text else text
+        nonlocal names
+        if not isinstance(text, str) or not text:
+            return text
+        if renamed:
+            text = _STATE.sub(lambda m: f"{m.group(1)}.{path}" if m.group(1) else m.group(0), text)
+        if "/" not in text:
+            return text
+        if names is None:
+            names = _textual(hub, rt)
+        return _unqualified(text, _paths(rt), names)
     out = {**w, "where": named(w.get("where"))}
-    out.update({k: path for k in ("sort", "group_by", "lanes", "x", "series") if w.get(k) == "state"})
+    if renamed:
+        out.update({k: path for k in ("sort", "group_by", "lanes", "x", "series") if w.get(k) == "state"})
     if w.get("columns"):
-        out["columns"] = [{**c, "path": path} if c["path"] == "state" else c for c in w["columns"]]
+        out["columns"] = [{**c, "path": path} if renamed and c.get("path") == "state" else c for c in w["columns"]]
+        out["columns"] = [{**c, "cases": [{**x, "when": named(x["when"])} if isinstance(x, dict) and "when" in x else x
+                                          for x in c["cases"]]} if isinstance(c.get("cases"), list) else c for c in out["columns"]]
     if w.get("quick"):
         out["quick"] = [{**q, "where": named(q.get("where"))} for q in w["quick"]]
-    return out
+    if w.get("board_columns"):   # a column's states, as its cards are grouped
+        if any("/" in str(s) for c in w["board_columns"] for s in c["states"]):
+            known = {f"{wid}/{s}": s for wid, states in _textual(hub, rt).items() for s in states}
+            out["board_columns"] = [{**c, "states": [known.get(s, s) for s in c["states"]]} for c in w["board_columns"]]
+    return _spelled_progress(hub, out)
+
+
+def _textual(hub, rt) -> dict:
+    """What may be rewritten in a text read over records of ``rt``: ``by_id``, but for a workflow that some of its kinds have as
+    their own states, whose ``<workflow>/<state>`` is left to name those too."""
+    names, apart = by_id(hub, [t for t in hub.family(rt.id) if hub.record_type(t) is not None])
+    return {w: states for w, states in names.items() if w not in apart}
+
+
+def _spelled_progress(hub, w: dict) -> dict:
+    """``spelled`` for the records a timeline's ``progress`` counts."""
+    p = w.get("progress")
+    if not (isinstance(p, dict) and isinstance(p.get("type"), str) and any("/" in str(p.get(k) or "") for k in ("done", "where"))):
+        return w
+    got = {k: spelled(hub, {"type": p["type"], "where": p.get(k)})["where"] for k in ("done", "where") if p.get(k)}
+    return {**w, "progress": {**p, **got}}
 
 
 def of(hub, member, rt) -> Flows:
@@ -326,31 +458,44 @@ def all_keys(hub, rt) -> list[str]:
 
 
 def word_problems(hub, member, tid: str, condition: str) -> list[str]:
-    """Why ``condition``, over records of the type ``tid``, can never read a state it compares with, where they follow workflows
-    with states of their own: a word that more than one of those has, which names none of them, or one that no state has. A word
-    is read as a view reads it (``Flows.resolve``), over the workflows ``member`` is told of."""
+    """Why ``condition``, over records of the type ``tid``, can never read a state it compares with: a word that more than one
+    workflow has, which names none of them, or one that no state has, of those the records follow or may follow. A word is read as
+    a view reads it (``Flows.resolve``), over the workflows ``member`` is told of."""
     rt = viewed(hub, tid)
-    if rt is None or rt.id == schema.ROOT:
+    if rt is None or rt.id == schema.ROOT or not hub.may_read(member, rt.id):
         return []
-    paths = [rt.lifecycle["path"], rt.lifecycle.get("field")] if rt.lifecycle else [schema.STATE_KEY]
-    states = {f"{root}.{p}" for root in ("record", "row") for p in paths if p}
-    words = [w for w in _compared(expr.Parser(condition).parse(), states) if w.strip() and "/" not in w]
+    paths = _paths(rt) if rt.lifecycle else [schema.STATE_KEY]
+    states = {f"{root}.{p}" for root in ("record", "row") for p in paths}
+    named_itself = hub.record_type(rt.id)   # (a state of the type itself is known, and nothing more is asked about it)
+    own = set(named_itself.states()) if named_itself.lifecycle and not named_itself.states_by else set()
+    words = [w for w in _compared(expr.Parser(condition).parse(), states) if w.strip() and w not in own]
     if not words:
         return []
-    kin = [t for t in hub.family(rt.id) if hub.record_type(t) is not None]
+    kin = [t for t in hub.family(rt.id) if hub.record_type(t) is not None and hub.may_read(member, t)]
     flows = Flows(hub, member, kin)
+    names, apart = by_id(hub, kin, member)
     listed = {s.lower() for t in kin for s in listed_before(hub, hub.record_type(t))}
+    plain = {s for t in kin if (k := hub.record_type(t)).lifecycle and not k.states_by for s in k.states()}
+    plain.update(s for ss in names.values() for s in ss)
+    theirs = {f"{w}/{s}" for w, ss in apart.items() for s in ss}
+    has = sorted(plain | theirs | {k for k, *_ in flows.options() if "/" in k})
+    if not has:
+        return []
     out = []
     for word in dict.fromkeys(words):
-        if word.strip().lower() in listed:
+        low = word.strip().lower()
+        if low in listed:
             continue
         try:
             named = flows.resolve(word)
         except Ambiguous as exc:
             out.append(str(exc))
             continue
-        if not named and flows.of:
-            has = sorted(k for k, *_ in flows.options())
+        # where no record is under a workflow with states of its own, a view compares the word with what is kept, as it is
+        known = named if flows or "/" in low else word in plain
+        # a state of a workflow a space gives, that no record is under yet
+        coming = word in theirs or word in {s for ss in apart.values() for s in ss}
+        if not known and not coming:
             out.append(f"no record of {rt.label} can have the state {word!r}: say {' or '.join(has)}")
     return out
 

@@ -171,7 +171,7 @@ class _Reader:
         self.revisable = bool(lc.get("in_use") and lc.get("revising") and f["path"] == lc.get("path"))
         # (a reader of what is no type's field, asked of any record, is given no type)
         flows = state_keys.of(hub, member, rt) if f["path"] in _state_paths(rt) else None
-        self.flows = flows if flows and f["path"] == flows.path(rt) else None   # a state of a workflow's own is filtered by its key
+        self.flows = flows if flows is not None and f["path"] == flows.path(rt) else None   # a state of a workflow's own is filtered by its key
 
     def value(self, text: str):
         text, t, f = text.strip(), self.t, self.f
@@ -181,7 +181,7 @@ class _Reader:
             raise _Bad("a value is longer than 200 characters")
         if t in ("string",):
             return text
-        if t == "choice" and self.flows:
+        if t == "choice" and self.flows is not None and (self.flows or "/" in text):
             try:
                 keys = self.flows.resolve(text)
             except state_keys.Ambiguous as exc:
@@ -191,6 +191,8 @@ class _Reader:
         if t == "choice":
             choices = f.get("choices") or []
             if not choices:
+                if self.flows:   # a status that is workflows' own states alone, and none of them is called that
+                    raise _Bad(f"no state is called {text!r}: say {' or '.join(sorted(k for k, *_ in self.flows.options()))}")
                 return text
             hit = next((c for c in choices if c == text or str(c).lower() == text.lower()), None)
             if hit is None:

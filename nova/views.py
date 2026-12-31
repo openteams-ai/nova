@@ -2079,7 +2079,8 @@ def _section_holds(hub, w: dict, rec: dict, ctx: dict | None) -> bool:
     with the record as ``record``), or the widget gives none."""
     if not w.get("sections_where"):
         return True
-    return expr.holds(w["sections_where"], {"record": rec, "row": rec, "today": hub.engine.now().date().isoformat(),
+    return expr.holds(state_keys.of_record(hub, rec, state_keys.spelled(
+        hub, {"type": rec.get("resourceType"), "where": w["sections_where"]})["where"]), {"record": rec, "row": rec, "today": hub.engine.now().date().isoformat(),
                                             **scope(ctx)})
 
 
@@ -2321,6 +2322,17 @@ def _links(hub, member: dict, w: dict) -> dict:
     return {**w, "links": links, "note": None, "total": len(links), "rows": [], "value": _value}
 
 
+def _say_unmatched(hub, member: dict, view: View, drawn: list[dict]) -> None:
+    """Said under a widget, to whoever may change the view: a state its condition compares with that no record can be in
+    (``state_keys.word_problems``). A view in force is read as it is."""
+    if hub.view_change_refusal(member, view.space, "edit") is not None:
+        return
+    for w, d in zip(view.widgets, drawn):
+        said = [x.partition(": where: ")[2] for x in hub.state_word_problems(member, [w])]
+        if said:
+            d["aside"] = "; ".join(x for x in (d.get("aside"), *said) if x)
+
+
 def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[int, list[int]] | None = None,
             months: dict[int, date] | None = None) -> list[dict]:
     """Each widget computed for the member. A view of one record over a period is computed for ``ctx``
@@ -2488,6 +2500,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             if named:  # each row shows the title of the record it is on
                 hub.note_list(member, list({id(x): x for x in named}.values()), how="view", what=f"view:{view.id}")
         out.append(d)
+    _say_unmatched(hub, member, view, out)
     for d in out:  # a widget that offers to add a record says which one its new record's via field names
         if d.get("add") and ctx.get("ref"):
             d["add_of"] = ctx["ref"]

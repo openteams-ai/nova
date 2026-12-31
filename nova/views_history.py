@@ -43,7 +43,7 @@ from bisect import bisect_right
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from . import clock, decimals, expr, person_paths, schema, views_access
+from . import clock, decimals, expr, person_paths, schema, state_keys, views_access
 from .views_query import (MAX_SERIES, MONTHS, NUMERIC, OTHER, DATES, Col, Labels, _WORDS, _exact, _names, empty, measure_paths,
                           order, parse_measure, resolve, text_of, via_field)
 
@@ -402,7 +402,7 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
                 steps.append((r["at"], None))
                 continue
             stood = None
-            if expr.holds(w.get("where"), {"record": seen, "row": seen, **fixed}):
+            if expr.holds(state_keys.of_record(hub, seen, w.get("where")), {"record": seen, "row": seen, **fixed}):
                 stood = (_read(seen, gc) if gc else None, _amount(seen, mc) if mc else None)
             steps.append((r["at"], stood))
         days = [0 if at < bounds[0] else bisect_right(bounds, at) - 1 for at, _ in steps]

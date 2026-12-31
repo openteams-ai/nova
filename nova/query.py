@@ -694,7 +694,7 @@ class _Compiler:
             except listing._Bad as exc:
                 raise QueryError(f"updated: {exc}", at) from None
             return ("lit", text.strip(), at)
-        if info.name == "state" or any(rt.lifecycle and f["path"] == rt.lifecycle["path"] for rt, f in info.per) and self.flows():
+        if info.name == "state" or any(rt.lifecycle and f["path"] == rt.lifecycle["path"] for rt, f in info.per) and (self.flows() or "/" in text):
             return self._state(text, at)
         reader = next(iter(info.readers.values()))
         if info.kind == "member":
@@ -734,7 +734,8 @@ class _Compiler:
         except state_keys.Ambiguous as exc:
             raise QueryError(str(exc), at) from None
         if not ids:
-            raise QueryError(f"no state is called {text!r}", at)
+            has = sorted({k for k, *_ in self.flows().options(self.staged())})
+            raise QueryError(f"no state is called {text!r}" + (f": say {' or '.join(has)}" if has else ""), at)
         return ("lit", ids[0], at) if len(ids) == 1 else ("list", [("lit", s) for s in ids])
 
     # ---- the rewrite
