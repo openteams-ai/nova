@@ -47,7 +47,7 @@ def shop(hub):
     spaces = {}
     for name, fid in (("Yard", "sales-flow"), ("Dock", "service-flow")):
         spec = approve(hub, draft(hub, WORKFLOWS, workflows=follows(Deal=fid)))
-        spaces[name] = space(hub, name, workflow_specification=spec)
+        spaces[name] = space(hub, name, record_specification=spec)
     return hub, spaces
 
 
