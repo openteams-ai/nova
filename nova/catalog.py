@@ -2996,8 +2996,6 @@ class CatalogMixin:
             from . import actions as actionsmod
             return actionsmod.check_definition(self, source)
         d = self._def_parse(kind, source, self)
-        if kind == settings_forms.KIND and not self._owner_of(kind, d.id) and (why := settings_forms.taken(self, d.id)):
-            raise DefinitionError([f"id: {why}. Choose another"])
         if kind == "skill" and d.check and (problems := self.check_problems(d.check, gates.ANSWER)):
             raise DefinitionError(problems)
         if kind == "type" and not legacy:

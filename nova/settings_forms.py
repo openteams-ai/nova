@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from . import remarks
 from .pack import CORE_ORGANIZATION_KEYS
@@ -28,6 +29,7 @@ NOT_KEPT = "A password or a key isn't kept in settings: everybody here can read 
 _SECRET = re.compile(r"\b(passwords?|passwds?|pwd|passphrases?|passcodes?|secrets?|tokens?|credentials?|api ?keys?|private ?keys?|"
                      r"secret ?keys?|access ?keys?)\b")
 MAX_FIELDS = 60
+_NUMBER = re.compile(r"-?\d{1,15}(\.\d{1,2})?")
 
 
 @dataclass
@@ -116,7 +118,15 @@ def parse(source: str, catalog=None) -> SettingsForm:
         elif "choices" in f:
             problems.append(f"{at}: only a choice names choices")
         if (value := f.get("default")) not in (None, ""):
-            if catalog is not None:
+            if kind in ("number", "amount"):   # as a value that was changed is kept
+                if not _NUMBER.fullmatch(str(value).strip()):
+                    problems.append(f"{at}, value to begin with: give a number")
+                    value = None
+                elif kind == "amount":
+                    value = f"{Decimal(str(value).strip()):.2f}"
+                else:
+                    value = float(value) if "." in str(value) else int(value)
+            if catalog is not None and value is not None:
                 try:
                     value = catalog.clean_field(row, value)
                 except Exception as exc:  # noqa: BLE001 - the hub's own refusal, in its words

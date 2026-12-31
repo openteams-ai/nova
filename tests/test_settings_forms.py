@@ -194,7 +194,7 @@ def test_the_form_makes_one_with_no_text_written(hub):
         {"name": "hours_a_week", "label": "Hours a week", "kind": "number", "default": "12"},
         {"name": "where", "label": "Where", "kind": "choice", "required": True, "choices": ["upstairs", "downstairs"]}]
     hub.approve(M(hub, "amara"), "settings", "room_booking", row["version"])
-    assert hub.organization["room_booking"] == {"hours_a_week": "12"} or hub.organization["room_booking"] == {"hours_a_week": 12}
+    assert hub.organization["room_booking"] == {"hours_a_week": 12}
     assert "Hours a week" in page(app, "rana", "/define/settings/room_booking")
 
 

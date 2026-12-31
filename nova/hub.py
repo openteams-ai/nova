@@ -13506,6 +13506,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             said = {}
         if kind == "settings" and (actor.get("kind") != "person" or not self.is_policy_owner(actor)):
             raise Denied("a settings page is made by a policy owner")
+        if kind == "settings" and not self._owner_of(kind, did) and (why := settings_forms.taken(self, did)):
+            raise Invalid("the settings page has problems", [f"id: {why}. Choose another"])
         if actor.get("kind") != "person" and kind == "action":
             raise Denied("code is written by a person: an agent never proposes an action")
         if actor.get("kind") != "person" and kind == "block" and (runs := said.get("runtime", "python")) != "prompt":

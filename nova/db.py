@@ -159,6 +159,9 @@ SHAPES = {
     "gate_versions": ('"gate_id@version"', "gate_id version status source author note created_at approved_by "
                                            "approved_at module based_on replaced_by together was "
                                            "kept_at begun_on drafted_at stage rules"),
+    "settings_versions": ('"settings_id@version"', "settings_id version status source author note created_at approved_by "
+                                                   "approved_at module based_on replaced_by together was "
+                                                   "kept_at begun_on drafted_at stage rules"),
     "setup_versions": ('"setup_id@version"', "setup_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was "
                                              "kept_at begun_on drafted_at stage rules theirs"),
@@ -305,6 +308,7 @@ INDEXES = {
     "skill_versions": [("skill_id", "status"), "status"],
     "action_versions": [("action_id", "status"), "status"],
     "gate_versions": [("gate_id", "status"), "status"],
+    "settings_versions": [("settings_id", "status"), "status"],
     "setup_versions": [("setup_id", "status"), "status"],
     "agent_profile_versions": [("agent_id", "status")],
     "hosted_listings": ["agent_id"],
