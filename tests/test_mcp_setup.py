@@ -96,7 +96,7 @@ def test_a_kind_the_chat_does_not_build_is_refused_in_words(hub, kind):
     for tool, args in (("list_definitions", {"kind": kind}), ("read_definition", {"kind": kind, "id": "x"})):
         out = call(hub, SETUP, "jo", tool, args)
         assert out["isError"] and text_of(out)["error"] == "denied"
-        assert "record types, workflows, views, screens and skills" in text_of(out)["reason"]
+        assert "record types, workflows, views, screens, skills and gates" in text_of(out)["reason"]
         assert "changed in Nova" in text_of(out)["reason"]
 
 
@@ -849,3 +849,19 @@ def test_a_skill_is_proposed_from_the_chat_and_read_once_approved(hub):
     hub.approve(M(hub, "amara"), "skill", "greeting", out["version"])
     assert "greeting" in {d["id"] for d in text_of(call(hub, SETUP, "jo", "list_definitions", {"kind": "skill"}))["definitions"]}
     assert "Say hello by name." in text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "skill", "id": "greeting"}))["text"]
+
+
+# ------------------------------------------------------------------ gates
+def test_a_gate_is_proposed_from_the_chat_and_novas_own_are_read(hub):
+    on(hub)
+    gate = {"id": "subject-said", "title": "The subject is said", "about": "record", "types": ["Visit"], "must": "record.subject != null", "message": "Say the subject."}
+    out = text_of(call(hub, SETUP, "rana", "propose_change", {"kind": "gate", "id": "subject-said", "text": json.dumps(gate)}))
+    assert out.get("status") == "proposed", out
+    assert out["link"] == f"/define/gates/subject-said#v{out['version']}"
+    hub.approve(M(hub, "amara"), "gate", "subject-said", out["version"])
+    listed = {d["id"]: d for d in text_of(call(hub, SETUP, "jo", "list_definitions", {"kind": "gate"}))["definitions"]}
+    assert listed["subject-said"]["version"] == out["version"] and listed["a-person"]["novas"]
+    own = text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "gate", "id": "a-person"}))
+    assert own["version"] is None and json.loads(own["text"])["id"] == "a-person"
+    changed = text_of(call(hub, SETUP, "jo", "check_change", {"kind": "gate", "id": "a-person", "text": json.dumps({**gate, "id": "a-person"})}))
+    assert any("one of Nova's own gates" in p for p in changed["problems"])

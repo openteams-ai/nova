@@ -2,7 +2,7 @@
 
 Only data is in scope: these kinds are JSON definitions, and none can hold code (they may *name* an action, a
 check or a block that is already approved). The fourth is Setup's workflow (``nova/setup_flow.py``), of which there is one, changed by its
-own few operations or as text, and proposed by itself. A screen and a skill are changed as text. Blocks, agent profiles, actions, scripts and settings are refused by
+own few operations or as text, and proposed by itself. A screen, a skill and a gate are changed as text. Blocks, agent profiles, actions, scripts and settings are refused by
 name: they are changed in Nova. Nothing here approves, signs, withdraws, retires or rolls back; a change proposed from
 a chat waits for a second policy owner on its page (``docs/plans`` of issue #82). A view is a record that nobody approves (#554): the
 change of one is saved, by the person whose chat it is and as that person may (``Hub.save_view``). Definitions that need each other (a new
@@ -17,12 +17,12 @@ from __future__ import annotations
 import dataclasses
 import difflib
 
-from . import acting, config_ops, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
+from . import acting, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
 
-REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens and skills, and Setup's workflow; blocks, actions, agent "
+REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens, skills and gates, and Setup's workflow; blocks, actions, agent "
                 "profiles, scripts and settings are changed in Nova")
 
 
@@ -35,7 +35,7 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill, gate or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
@@ -207,6 +207,18 @@ class SetupKind(Kind):
         return _setup_ops(source, ops)
 
 
+class GateKind(Kind):
+    """With the organization's gates, Nova's own: listed and read, and nobody changes one."""
+    def listed(self, hub, member: dict) -> list[dict]:
+        return super().listed(hub, member) + [{"id": g.id, "label": g.title, "version": None, "waiting": [], "novas": True}
+                                              for g in gates.stock().values()]
+
+    def row(self, hub, member: dict, did: str, version: int | None = None) -> dict | None:
+        if version is None and (own := gates.stock().get(did)):
+            return {"source": own.source, "version": None, "status": "active"}
+        return super().row(hub, member, did, version)
+
+
 class ViewKind(Kind):
     """Views are records nobody approves (#554): only those the member may be told of, and a change is saved."""
     together = ("a view is not proposed with others: it is saved by itself, once the record types it shows are in force "
@@ -269,6 +281,7 @@ KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), 
                            ViewKind("view", "view", "/define/views/{}#v{}"),
                            Kind("screen", "screen", "/define/screens/{}#v{}", ops=False),
                            Kind("skill", "skill", "/define/skills/{}#v{}", ops=False),
+                           GateKind("gate", "gate", "/define/gates/{}#v{}", ops=False),
                            SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"))}
 VIEW_PAGE = "/views/{}"
 TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
@@ -311,7 +324,7 @@ def _read(hub, member: dict, a: dict) -> dict:
         raise NotFound(f"there is no {KINDS[kind].words} {did!r}" + (f" version {a['version']}" if a.get("version") else
                                                                       " in force"))
     return {"kind": kind, "id": did, "version": row["version"], "status": row["status"], "text": row["source"],
-            "waiting": _waiting(hub, kind, did), "_text": f"{KINDS[kind].words} {did}, version {row['version']}"}
+            "waiting": _waiting(hub, kind, did), "_text": f"{KINDS[kind].words} {did}" + (f", version {row['version']}" if row["version"] else ", one of Nova's own")}
 
 
 def _normal(source: str) -> str:
