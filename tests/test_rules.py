@@ -3083,7 +3083,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     state = tmp_path / "state"
     Hub(state, pack=str(other)).install(str(other))
     hub = Hub(state)
-    assert [m for m in hub.installed_modules() if m not in ROOT_MODULES] == ["dms"] and not hub.module_problems, hub.module_problems
+    assert [m for m in hub.installed_modules() if m not in ROOT_MODULES] == ["dms", "collabora"] and not hub.module_problems, hub.module_problems
     assert hub.pack.organization["name"] == "Bayside Workshop" and hub.record_type("Reading")
 
 
@@ -6184,7 +6184,7 @@ def test_a_running_hub_loads_a_module_the_command_line_installed(tmp_path, monke
         cli.uninstall_module(M(cli, "rana"), "dms")  # the command line saw dms-site arrive, from the database
     remove_module(cli, M(cli, "rana"), "dms-site", "not used")  # a second policy owner approves the removal
     served.sync_modules()
-    assert {m.id for m in served.pack.modules} - set(ROOT_MODULES) == {"dms"} and "dms-site" not in {s["id"] for s in mcp.servers(served)}
+    assert {m.id for m in served.pack.modules} - set(ROOT_MODULES) == {"dms", "collabora"} and "dms-site" not in {s["id"] for s in mcp.servers(served)}
 
 
 def test_a_running_hub_runs_only_module_code_the_track_sealed(tmp_path, monkeypatch, mods):

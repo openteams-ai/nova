@@ -3615,6 +3615,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         self._check_seen(m, seen)
+        self._check_brings(m)
         if any(x.id == m.id for x in self.pack.modules):
             raise Invalid(f"the module {m.id} is already installed")
         # (a group it needs that is not here is made with it: ``_start_with``)
@@ -3624,7 +3625,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._module_ready(m)
         self._settings_ready(m)
         extra = self._require_code_review(actor, m, None, alone)
-        self._check_brings(m)
         brought = self._ready_with(actor, m, alone)
         m = self._load_reviewed(m, self.pack.left_out)
         with self._definitions_change():
@@ -3874,7 +3874,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _check_settings_seen(self, m: packmod.Pack, seen: str | None, also: list = ()) -> None:
         """``seen``: what the page showed (``settings_digest``), "" where it said nothing; None where no page asked."""
-        if seen is not None and (now := self.settings_digest(m, also)) and seen != now:
+        if seen is not None and (seen or self.settings_digest(m)) and (now := self.settings_digest(m, also)) and seen != now:
             raise Invalid(self.SETTINGS_CHANGED)
 
     def set_connector_settings(self, actor: dict, name: str, raw: dict) -> dict:
@@ -4237,6 +4237,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         self._check_seen(new, seen)
+        self._check_brings(new)
         old = next((x for x in self.pack.modules if x.id == new.id), None)
         plan = self.module_plan(name, new)
         if plan["clashes"]:
@@ -4250,7 +4251,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._settings_ready(new)
         extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
         given = self._types_ready(actor, new, alone)   # record types another module has now (nova/type_handover.py)
-        self._check_brings(new)
         brought = self._ready_with(actor, new, alone)
         new = self._load_reviewed(new, self.pack.left_out)
         with self._definitions_change():

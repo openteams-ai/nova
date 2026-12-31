@@ -174,9 +174,6 @@ class ScratchHub:
         if self.owner_id and got != self.owner_id:
             raise SystemExit(f"init made the first owner {got!r} from the name {self.owner!r}; the directions' "
                              f"[org] owner id is {self.owner_id!r}: change one to match")
-        if not seed and self.env.get("NOVA_COLLABORA_URL"):   # the editor is a connector (#771): a film that edits installs it
-            self._cli("module", "review", "--as", got, "collabora")
-            self._cli("module", "install", "--as", got, "--alone", "the film's office documents are edited", "collabora")
         self.marker.write_text(self.overlay)
         return True
 
