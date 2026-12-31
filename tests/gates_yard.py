@@ -28,6 +28,14 @@ FIELDS = [
 STAGES = ["asked", "checking", "working", "done", "dropped"]
 
 
+def holds(given, value) -> bool:
+    """Whether what an action was given has ``value`` as one of its values. Not a search of its text: the day's clock and a
+    record's random id are in it, and any short run of digits turns up in those now and then."""
+    if isinstance(given, (dict, list)):
+        return any(holds(v, value) for v in (given.values() if isinstance(given, dict) else given))
+    return str(given) == str(value)
+
+
 def a_task(wid, *fields, **more):
     return {"id": wid, "title": wid.capitalize(), "kind": "task",
             "fields": [{"name": f, "type": "text"} for f in fields or ("note",)], **more}

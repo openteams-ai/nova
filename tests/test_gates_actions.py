@@ -5,7 +5,7 @@ import json
 
 import pytest
 from conftest import M
-from gates_yard import a_yard, job_flow, job_type
+from gates_yard import a_yard, holds, job_flow, job_type
 from test_gates_asked import BY_ITSELF, DUE, FILES, KEEPER, LEAD, a_job, a_job_nova_moves, api, do, facts, stored, the_item, the_job, the_yard, to_checking, use
 from test_web import call, follow, server, token  # noqa: F401 - server is a fixture
 
@@ -124,7 +124,7 @@ def test_a_field_the_mover_may_not_read_is_left_out(hub, runs):
     hub.update_record(M(hub, "una"), ref, {"rate": 397})
     told = refused(hub, "bo", ref)
     assert "Left out: rate; rate: None" in told and "397" not in told
-    assert "397" not in json.dumps(runs[0])
+    assert not holds(runs[0], 397)
     assert "Left out: ; rate: 397" in refused(hub, "una", ref)
 
 
@@ -144,7 +144,7 @@ def test_an_agent_and_an_automation_are_told_the_gates_own_message(hub, runs):
     with pytest.raises(Invalid) as e:
         BY_ITSELF["another workflow finishes its work"](hub, ref2)
     assert "Estimate it first" in str(e.value) and "Left out" not in str(e.value)
-    assert facts(hub, ref2) == before and runs[-1]["left_out"] == ["rate"] and "397" not in json.dumps(runs[-1])
+    assert facts(hub, ref2) == before and runs[-1]["left_out"] == ["rate"] and not holds(runs[-1], 397)
 
 
 def test_inside_any_and_all(hub):

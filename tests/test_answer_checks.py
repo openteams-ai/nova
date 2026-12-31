@@ -4,7 +4,7 @@ import json
 
 import pytest
 from conftest import M
-from gates_yard import a_task, a_yard, job_flow
+from gates_yard import a_task, a_yard, holds, job_flow
 from test_gates_asked import ESTIMATE, FILES, a_job, the_item, the_job, the_yard, to_checking, do, stored, use
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -261,7 +261,7 @@ def test_an_agent_reads_the_words_marked_and_the_clock_is_told_none(hub, runs):
     assert said.startswith("Words from the organization's own code, its check “Ready to look at”: Say how long")
     said = hub.start_refusal(wf, {"id": "type:Job", "kind": "automation"}, ref, None, {})
     assert said == "Look over a job cannot be started: its check “Ready to look at” does not let it."
-    assert runs[-1]["left_out"] == ["rate"] and "397" not in json.dumps(runs[-1])
+    assert runs[-1]["left_out"] == ["rate"] and not holds(runs[-1], 397)
 
 
 def test_a_record_the_person_does_not_reach_is_not_given(hub, runs, monkeypatch):
