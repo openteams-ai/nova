@@ -4,7 +4,7 @@ never approves alone."""
 
 import pytest
 
-from conftest import M
+from conftest import kept_by_schemes, M
 from test_owner_alone_every_approval import CONTROLS
 from test_web import browser, call, passphrase, server, token  # noqa: F401 - server is a fixture
 
@@ -229,7 +229,9 @@ def _posts(hub, control):
 
 
 @pytest.mark.parametrize("control", CONTROLS)
-def test_no_token_approves_anything_alone_and_the_page_does_with_a_reason_and_the_passphrase(hub, server, control):
+def test_no_token_approves_anything_alone_and_the_page_does_with_a_reason_and_the_passphrase(hub, server, control, monkeypatch):
+    if control.__name__ == "own_access":   # (asked for only where Nova keeps Standard in step)
+        kept_by_schemes(hub, monkeypatch)
     _, in_force, _ = control(hub, "rana")
     posts, mine = _posts(hub, control), token(hub, "rana")
     refused = 200 if control.__name__ == "mcp_access" else 403   # Connections says a refusal on its own page

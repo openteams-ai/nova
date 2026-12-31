@@ -209,11 +209,15 @@ class _DevTools:
         os.write(self.out, json.dumps(message).encode() + b"\0")
         return self.n
 
-    def call(self, method: str, params: dict | None = None, session: str | None = None) -> dict:
+    def call(self, method: str, params: dict | None = None, session: str | None = None, *, leaving: bool = False) -> dict:
+        """What Chrome answers. ``leaving``: the page may be left before it has answered (a form was sent), which is then answered
+        ``{"left": True}`` and is no failure."""
         n = self._send(method, params, session)
         while True:
             got = self._read(method)
             if got.get("id") == n:
+                if leaving and "navigated or closed" in str((got.get("error") or {}).get("message")):
+                    return {"left": True}
                 if "error" in got:
                     pytest.fail(f"Chrome: {method}: {got['error'].get('message')}", pytrace=False)
                 return got.get("result") or {}

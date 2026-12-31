@@ -38,9 +38,14 @@ class Driven:
     def call(self, method: str, **params) -> dict:
         return self.chrome.call(method, params, self.tab)
 
-    def run(self, expression: str):
-        """The value of ``expression`` in the page (a promise is waited for)."""
-        got = self.call("Runtime.evaluate", expression=expression, awaitPromise=True, returnByValue=True, userGesture=True)
+    def run(self, expression: str, leaving: bool = False):
+        """The value of ``expression`` in the page (a promise is waited for). ``leaving``: the page may be left meanwhile, and then the
+        next one is asked."""
+        for more in range(5 if leaving else 0, -1, -1):
+            got = self.chrome.call("Runtime.evaluate", {"expression": expression, "awaitPromise": True, "returnByValue": True,
+                                                        "userGesture": True}, self.tab, leaving=more > 0)
+            if "left" not in got:
+                break
         if "exceptionDetails" in got:
             thrown = got["exceptionDetails"].get("exception", {}).get("description") or got["exceptionDetails"]
             pytest.fail(f"the page's script failed on {expression!r}: {thrown}", pytrace=False)
@@ -50,7 +55,7 @@ class Driven:
         """Waits until ``expression`` holds in the page."""
         self.run("new Promise((go, no) => { let n = 0; const look = () => { let v; try { v = (" + expression + "); } catch (e) "
                  "{ v = false; } if (v) go(true); else if (++n > 750) no(new Error('timed out waiting for ' + "
-                 + json.dumps(expression) + ")); else setTimeout(look, 20); }; look(); })")
+                 + json.dumps(expression) + ")); else setTimeout(look, 20); }; look(); })", leaving=True)
 
     def at(self, selector: str, dx: float = 0.5, dy: float = 0.5) -> tuple[float, float]:
         """A point of the element ``selector`` (its middle, unless said), after it is brought into sight: clear of the bar
