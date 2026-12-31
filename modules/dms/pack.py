@@ -215,7 +215,7 @@ def act_withdraw_training(engine, run, step, params, actor):
 
 
 def act_close_dropped(engine, run, step, params, actor):
-    """dms.close-dropped, when a document's revision was dropped (dms-revision-dropped): what the draft had started ends. Each
+    """``dms.close-dropped``: end what a dropped draft had started. When a document's revision was dropped (dms-revision-dropped), each
     training record still waiting to be read at a revision that is not the one in force is withdrawn, and each page watch made for the
     document since the revision was opened is paused, both saying why. What is about the revision in force is left as it is."""
     hub, ref = engine.hub, str(run.get("record") or "")
@@ -334,8 +334,9 @@ def _a_year_on(day: date) -> date:
 
 
 def act_publish(engine, run, step, params, actor):
-    """dms.publish, on dms-document's approve edge: ``record.update`` with the same parameters, but that a document nobody reads as one in
-    force (``unread``) is given no day to be reviewed by."""
+    """``dms.publish``: put a document's revision in force. On dms-document's approve edge:
+    ``record.update`` with the same parameters, but that a document nobody reads as one in force (``unread``) is given no day to be
+    reviewed by."""
     from nova.engine import act_record_update
     ref = _ref(params.get("ref")) or str(run.get("record") or "")
     doc = engine.hub.records.read(*ref.split("/", 1)) if "/" in ref else None
@@ -1330,7 +1331,7 @@ ACTION_PARAMS = {
         {"name": "values", "label": "Values", "type": "rows", "one": "a value", "key": "field", "value": "words", "fields_of": "template",
          "columns": [{"name": "field", "label": "Field", "type": "string", "required": True},
                      {"name": "words", "label": "Words", "type": "text"}],
-         "help": "every field needs a value unless Leave the other fields for later is ticked; a blank value leaves its field showing the template's prompt. **Two asterisks** make words bold in a value typed here or in one that is only a quote of a task's answer; any other value keeps them."},
+         "help": "the whole table may be a step's answer, the text of an object by field included ({{sum.values}}). Every field needs a value unless Leave the other fields for later is ticked; a blank value leaves its field showing the template's prompt. **Two asterisks** make words bold in a value typed here or in one that is only a quote of a task's answer; any other value keeps them."},
         {"name": "rest_later", "label": "Leave the other fields for later", "type": "boolean", "tick": True,
          "help": "a field with no value keeps the template's prompt, to be filled in the new document; it does not apply to an Answer"},
         {"name": "answer", "label": "Answer", "type": "string",
@@ -1446,7 +1447,7 @@ ACTION_PARAMS = {
         {"name": "values", "label": "Values", "type": "rows", "one": "a value", "key": "field", "value": "words", "fields_of": "document", "made_from": "template",
          "columns": [{"name": "field", "label": "Field", "type": "string", "required": True},
                      {"name": "words", "label": "Words", "type": "text"}],
-         "help": "what is written into each field; one left out stays as it is. **Two asterisks** make words bold in a value typed here or in one that is only a quote of a task's answer; any other value keeps them."},
+         "help": "what is written into each field; one left out stays as it is. The whole table may be a step's answer, the text of an object by field included. **Two asterisks** make words bold in a value typed here or in one that is only a quote of a task's answer; any other value keeps them."},
         {"name": "answer", "label": "Answer", "type": "string",
          "help": "instead of values: {{step}}, the answer of a task that asked each of the document's fields on its own (fields_from: fields.form of dms.document-fields)"},
         {"name": "figures", "label": "Figures", "type": "rows", "one": "a figure", "key": "field", "fields_of": "document", "made_from": "template",

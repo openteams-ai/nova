@@ -175,12 +175,22 @@ def _rows_spec(name, spec: dict) -> list[str]:
     return problems
 
 
+def rows_shape(spec: dict) -> dict:
+    """How a table of rows is written out: an object by the key column, each entry the value column, or the other columns."""
+    key, value = spec.get("key"), spec.get("value")
+    columns = [c for c in spec.get("columns") or () if c["name"] != key]
+    said = {c["name"]: f"<{'|'.join(map(str, c['choices'])) if c.get('choices') else c.get('label') or c['name']}"
+                       f"{'' if c.get('required') else ', if any'}>" for c in columns}
+    return {f"<{_column(spec, key)}>": said.get(value, "<words>") if value else said}
+
+
 def _rows_problem(spec: dict, value) -> str | None:
     """Why a table written out is not one of the parameter's rows: a row with no key, or one that lacks what it needs. What a
     row holds that the columns don't say is left to the action."""
     name, label = spec.get("name"), spec.get("label") or spec.get("name")
     if not isinstance(value, dict):
-        return f"its parameter {name!r} is a table of rows, not {value!r}"
+        return (f"its parameter {name!r} is a table of rows, written as an object such as {json.dumps(rows_shape(spec), ensure_ascii=False)}, "
+                f"not {value!r}")
     for key, row in value.items():
         if not str(key).strip():
             return f"its parameter {name!r}: a row of {label} says no {_column(spec, spec.get('key'))}"

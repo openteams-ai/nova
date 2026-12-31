@@ -226,7 +226,15 @@ class GateKind(Kind):
 
 
 class CodeKind(Kind):
-    """A block or an own action, which may hold code: read for its faults and proposed, and never run from here."""
+    """A block or an own action, which may hold code: read for its faults and proposed, and never run from here. With the
+    organization's actions, those Nova and its modules bring: listed and read, and nobody changes one."""
+    def listed(self, hub, member: dict) -> list[dict]:
+        own = super().listed(hub, member)
+        if self.id != "action":
+            return own
+        return own + [mcp_shapes.action_line(hub, aid, fn) for aid, fn in mcp_shapes.step_actions(hub).items()
+                      if aid not in {d["id"] for d in own}]
+
     def parse(self, hub, member: dict, written: str, problems: list[str]) -> tuple:
         if self.id == "action":
             return written, hub.check_action(written)
@@ -578,10 +586,14 @@ def _read(hub, member: dict, a: dict) -> dict:
                 "_text": f"how {schema.a_an(of.words)} is written" if how else f"the keys {schema.a_an(of.words)} takes" if shape else
                 f"{of.words} is changed by its {'ops' if of.ops else 'text'}"}
     row = KINDS[kind].row(hub, member, did, None if a.get("version") is None else int(a["version"]))
+    if not row and kind == "action" and a.get("version") is None and (fn := mcp_shapes.step_actions(hub).get(did)):
+        out = mcp_shapes.of_action(hub, did, fn)
+        return {**out, "_text": f"{did} of {out['from']}: {out['does'][:200]}"}
     if not row:
         raise NotFound(f"there is no {KINDS[kind].words} {did!r}" + (f" version {a['version']}" if a.get("version") else
                                                                       " in force"))
     return {"kind": kind, "id": did, "version": row["version"], "status": row["status"], "text": row["source"],
+            **(mcp_shapes.of_own_action(hub, did, row) if kind == "action" else {}),
             "waiting": _waiting(hub, kind, did), "_text": f"{KINDS[kind].words} {did}" + (f", version {row['version']}" if row["version"] else ", one of Nova's own")}
 
 

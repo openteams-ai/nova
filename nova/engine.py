@@ -1013,6 +1013,23 @@ CORE_ACTION_PARAMS = {
 }
 # actions that keep any name they are given as a param (``context.set`` holds what it is handed): no unknown-name check
 CORE_ACTION_OPEN = {"context.set"}
+# what each core action writes, and the keys of what it answers ({{<step>.<key>}}): read by a chat (``mcp_shapes.of_action``). A
+# module's action says the first in its docstring, and the second in the dicts it returns. Tested to name every core action.
+CORE_ACTION_DOES = {
+    "message.send": ("Sends a message and keeps a record of it.", ["message_id", "message_ids", "to"]),
+    "record.advance": ("Takes an edge of another record's own workflow, so that record moves.", ["advanced", "why", "code"]),
+    "record.assign": ("Writes who has the record.", ["reference", "to"]),
+    "record.create": ("Makes a new record of a type, with the fields given.", ["id", "reference"]),
+    "record.child": ("Makes a record kept under this run's record.", ["id", "reference"]),
+    "record.comment": ("Adds a comment to the run's record.", ["commented", "comment"]),
+    "record.update": ("Writes fields of a record.", ["reference"]),
+    "notice.send": ("Puts a notice in the inbox of the people or groups named.", ["told", "notices"]),
+    "screen.show": ("Asks someone to fill in a screen of the record.", []),
+    "agent_edit": ("An agent edits the record's file as tracked changes.", ["queued", "why"]),
+    "workflow.start": ("Starts a workflow on a record, as a child of this run.", ["run_id"]),
+    "context.set": ("Writes no record: keeps the values given, each answered under its name.", []),
+    "booking.book": ("Books a slot with a member.", ["reference", "when", "member", "member_name"]),
+}
 # the words that name each core action in an editor
 CORE_ACTION_WORDS = {
     "message.send": "Send a message",

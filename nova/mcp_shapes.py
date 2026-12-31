@@ -4,9 +4,17 @@ what ``read_definition`` without an id adds to it: the keys a first draft needs.
 ever, and a key left out of here is still accepted."""
 from __future__ import annotations
 
+import ast
+import inspect
 import json
+import re
+import textwrap
 
+from . import actions as actionsmod
 from . import blocks, fields, schema, settings_forms, specifications, workflows
+from .engine import CORE_ACTION_DOES, CORE_ACTION_WORDS, CORE_ACTIONS, core_actions
+from .catalog import DefinitionError
+from .hub import NotFound
 
 TYPE = (
     ["A record type says its fields. Its states are said by a workflow, and who may do what with its records by a permission specification.",
@@ -38,6 +46,7 @@ WORKFLOW = (
      "(each id once in the workflow).",
      "A workflow the clock starts: trigger {\"schedule\": \"daily 06:30\" (or hourly, every 2h, weekdays 07:00, weekly mon 08:00, monthly 1 09:00), "
      "\"for_each\": type, \"where\": condition over record and run.today}, start {\"label\": .., \"do\": [{id, title, action}]}, no states.",
+     "The actions a step may name: list_definitions kind action. What one takes and answers: read_definition kind action with its id. "
      "An action of the organization is named \"own.<its id>\". Who may take a way is said by the permission specification's move."],
     {"id": "item-way", "title": "Item", "record": "Item", "start": {"to": "open"},
      "state": [{"id": "open", "label": "Open", "tone": "waiting",
@@ -131,3 +140,95 @@ def of_specification(hub, spec) -> dict:
     fields += [{k: f[k] for k in ("name", "type", "required", "choices", "target", "help") if k in f} for f in spec.fields]
     return _named(hub, {"fields": fields, "writing": [*_SPEC[spec.type], _NEW,
                         "Read the one with the id standard for a whole example, and leave out its from and lists keys."]})
+
+
+# -------------------------------------------------------------------------------------- the actions a step may name, but the organization's own
+def step_actions(hub) -> dict:
+    """Each action Nova or a module installed here brings, as a step names it, with its function."""
+    pack = hub.pack
+    return {a: CORE_ACTIONS[a] for a in sorted(core_actions(pack))} | dict(sorted((pack.actions if pack else {}).items()))
+
+
+def _does(aid: str, fn) -> str:
+    """What the action does and writes, in words: Nova's from ``CORE_ACTION_DOES``, a module's from its function's docstring."""
+    if aid in CORE_ACTION_DOES:
+        return CORE_ACTION_DOES[aid][0]
+    first = (inspect.getdoc(fn) or "").split("\n\n")[0]
+    said = " ".join(re.sub(r":\w+:`~?|``|`", "", first).split())
+    return re.sub(rf"^{re.escape(aid)}[:,]\s*", "", said)
+
+
+def _answers(aid: str, fn) -> list[str]:
+    """The keys of what it answers: of a module's action, those of the dicts its function returns (it is read, never run)."""
+    if aid in CORE_ACTION_DOES:
+        return CORE_ACTION_DOES[aid][1]
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    except (OSError, TypeError, SyntaxError):
+        return []
+    keys = [k.value for r in ast.walk(tree) if isinstance(r, ast.Return) and isinstance(r.value, ast.Dict)
+            for k in r.value.keys if isinstance(k, ast.Constant)]
+    return list(dict.fromkeys(keys))
+
+
+def action_line(hub, aid: str, fn) -> dict:
+    """Its entry in the list of actions: one line, and whose it is."""
+    said = CORE_ACTION_WORDS.get(aid)
+    if not said:  # the first clause of what it does, without what is in brackets
+        said = re.split(r"(?<=[.;:]) ", re.sub(r"\s*\([^()]*\)", "", _does(aid, fn)))[0].rstrip(".;:")
+        said = said[:1].upper() + said[1:]
+    return {"id": aid, "label": said if len(said) <= 160 else said[:157] + "...", "version": None, "waiting": [],
+            "from": hub.action_origin(aid) or "Nova"}
+
+
+def _stands(spec: dict):
+    """A value of a parameter's shape, for the example step."""
+    kind, label = spec.get("type", "string"), f"<{spec.get('label') or spec['name']}>"
+    if kind == "choice":
+        return (spec.get("choices") or [label])[0]
+    if kind == "rows":
+        return fields.rows_shape(spec)
+    return {"record": "{{run.record}}", "member": "{{run.started_by}}", "number": 1, "boolean": True,
+            "object": {"<field>": "<value>"}}.get(kind, label)
+
+
+def _example(specs: list) -> dict:
+    """What the example step gives: every parameter that is needed, and the first table (else, with neither, the first object)."""
+    shown = [s for s in specs if s.get("required")]
+    more = next((s for s in specs if s.get("type") == "rows"), None) or (None if shown else
+                                                                          next((s for s in specs if s.get("type") == "object"), None))
+    return {s["name"]: _stands(s) for s in [*shown, *([more] if more and more not in shown else [])]}
+
+
+# how what a step answers is read further on, said with every action
+ANSWERS = ("A later step reads an answer as {{<the step's id>.<key>}}. A text that is only that placeholder keeps the value as it is (a list "
+           "stays a list, a table a table), so a whole one may be passed on as a parameter; among other words it is written as text. "
+           "An action of the organization's own answers the fields of its output, by their names. No field of an output is a table: for a "
+           "parameter written as one, a text field of the output can hold it (run returns the object, which is kept as its JSON) where "
+           "the parameter's help says that its action takes that text.")
+
+
+def of_own_action(hub, aid: str, row: dict) -> dict:
+    """With the text of one of the organization's actions: what its steps answer."""
+    try:
+        outputs = hub.action(actionsmod.id_of(aid))[0].output
+    except (NotFound, DefinitionError):
+        return {}
+    return {"answers": [f"{{{{<the step's id>.{o['name']}}}}}" for o in outputs], "using_answers": ANSWERS}
+
+
+def of_action(hub, aid: str, fn) -> dict:
+    """What a step of the action is given and answers, from the parameters the workflow editor's form is drawn from."""
+    specs, is_open = hub.pack.action_param_specs(aid) if hub.pack else (None, False)
+    keys = ("name", "label", "type", "required", "help", "choices", "labels", "of", "columns", "key", "value")
+    params = None if specs is None else [{**{k: s[k] for k in keys if k in s}, **({"written": fields.rows_shape(s)} if s.get("type") == "rows" else {})}
+                                         for s in specs]
+    shown = _example(specs or [])
+    line = action_line(hub, aid, fn)
+    answers = _answers(aid, fn)
+    out = {"kind": "action", "id": aid, "from": line["from"], "does": _does(aid, fn), "params": params, "takes_other_names": is_open,
+           "answers": [f"{{{{<the step's id>.{k}}}}}" for k in answers], "using_answers": ANSWERS,
+           "example": {"id": "do-it", "title": line["label"], "action": aid, **({"params": shown} if shown else {})}}
+    if unread := (hub.pack.unread_read if hub.pack else {}).get(aid):
+        out["may_send_unread"] = unread
+    return out
