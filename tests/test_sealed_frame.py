@@ -151,13 +151,20 @@ def test_the_frames_own_document_reaches_nobody(without, out):
     ("form", "form(U, '_self');", ("connections", "policy", "sandbox", "page")),
 ], ids=["frame", "download", "top", "form"])
 def test_neither_the_frame_nor_the_page_goes_to_another_address(way, script, guards):
-    hostile = (HOSTILE_FRAME + f"const U = 'http://{way}.way.test/x';"
+    address = f"http://{way}.way.test/x"
+    hostile = (HOSTILE_FRAME + f"const U = '{address}';"
                f"try {{ {script} }} catch (e) {{ }} setTimeout(() => parent.postMessage('tried', '*'));")
     with sealed_page(guards, frame_js=lambda world: hostile) as (world, _, _, run):
         run("draw('', []), 1")
         world.wait_for({way})
     with sealed_page(frame_js=lambda world: hostile) as (world, chrome, _, run):
-        run("draw('', []), until(() => posted.length)")
+        run("draw('', []), 1")
+        if way in ("frame", "download"):
+            # The frame goes there, and the browser puts an error of its own in its place: the script that would say it has
+            # tried may be gone before its turn comes, so what the browser did with the attempt is waited for.
+            chrome.event("Page.frameNavigated", lambda p: p["frame"].get("unreachableUrl") == address)
+        else:
+            run("until(() => posted.length)")  # refused where it stands: the script goes on, and says so
         assert run("location.pathname + document.getElementById('words').textContent") == "/" + NOVAS
         assert world.left(chrome) == set()
 
