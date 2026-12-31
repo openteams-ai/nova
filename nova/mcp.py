@@ -733,13 +733,15 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
         hand = moves_for(rt, member)
         edges = mcp_moves.by_task(hub, rt) if member.get("kind") == "person" else []
         moves = [*hand, *edges]
-        # a space may give these records another workflow: its moves too, by the records the member sees that follow it
+        # a space may give these records another workflow: its moves too, by the records the member sees that follow it, and, for
+        # a type that lists no states itself, by the spaces they may open (``state_keys``)
         own = (rt.workflow or {}).get("id")
-        others = [(hub.workflow(wid)[0].title, as_rt, [*moves_for(as_rt, member), *(mcp_moves.by_task(hub, as_rt) if member.get("kind") == "person" else [])])
+        others = [(hub.workflow(wid)[0].title, as_rt, [*moves_for(as_rt, member), *mcp_moves.by_task(hub, as_rt)])
                   for wid, as_rt in flows.of.get(rt.id, {}).items() if wid != own and as_rt is not None] if member.get("kind") == "person" else []
         more = "".join(f" One that follows {title}: " + "; ".join(dict.fromkeys(f"{t['label']}: {' or '.join(t['from'])} -> {t['to']}" for t in ts)) + "."
                        for title, _, ts in others if ts)
-        if moves:
+        theirs = [(as_rt, t) for _, as_rt, ts in others for t in ts]
+        if moves or theirs:   # (a type need say no moves itself: a specification gives its records a workflow)
             need = []
             for t in moves:
                 frm = "any state" if "*" in t["from"] else " or ".join(t["from"])
@@ -750,18 +752,23 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                             + (f" (must be filled: {', '.join(must)})" if must else "")
                             + (" (finishes the open task)" if t in edges else "")
                             + (" (cannot be taken back)" if mcp_moves.for_good(rt, t) else ""))
-            mfields = [f for f in fs if any(f["name"] in t["asks"] for t in moves if t in hand or t.get("screens")) and f["name"] not in mcp_moves.ARGUMENTS]
+            asked = {x for t in moves if t in hand or t.get("screens") for x in t["asks"]} \
+                | {as_rt.field(x)["name"] for as_rt, t in theirs for x in t["asks"] if as_rt.field(x)}
+            mfields = [f for f in fs if f["name"] in asked and f["name"] not in mcp_moves.ARGUMENTS]
             mprops, _ = _fields_props(hub, mfields, all_optional=True)
             mprops = {"id": ID_PROP, "version": VERSION_PROP, **mprops, **mcp_moves.properties(rt, hand, edges),
                       "comment": {"type": "string", "description": "why (kept when the move asks for one)"}}
             if "enum" in mprops["to"]:
-                mprops["to"] = {**mprops["to"], "enum": sorted({*mprops["to"]["enum"], *(t["to"] for _, _, ts in others for t in ts)})}
+                to = sorted({*mprops["to"]["enum"], *(t["to"] for _, t in theirs)})
+                mprops["to"] = {**mprops["to"], "enum": to} if to else {k: v for k, v in mprops["to"].items() if k != "enum"}
             add({"name": f"move_{n}", "title": f"Move {schema.a_an(lab.lower())}",
-                 "description": f"Move {schema.a_an(lab.lower())} along its lifecycle. The moves: " + "; ".join(dict.fromkeys(need)) + "." + more + " "
+                 "description": f"Move {schema.a_an(lab.lower())} along its lifecycle."
+                                + (" The moves: " + "; ".join(dict.fromkeys(need)) + "." if need else
+                                   "") + more + " "
                                 f"When something is needed first (who does the next work, a field), nothing is changed and the "
                                 f"answer lists it under missing. Approving and signing are a person's, on the record's page.",
                  "inputSchema": _obj(mprops, ["id", "version", "to"]),
-                 "annotations": {**(CHANGE if any(mcp_moves.for_good(rt, t) for t in moves) else WRITE),
+                 "annotations": {**(CHANGE if any(mcp_moves.for_good(r, t) for r, t in [*((rt, t) for t in moves), *theirs]) else WRITE),
                                  "title": f"Move {schema.a_an(lab.lower())}"}, "_call": ("move", rt.id)})
     for wf in _workflows(hub, sid):
         if not hub.can(member, "starter", f"workflow:{wf.id}"):
@@ -1378,6 +1385,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
                                     comment=a.get("comment"), agreed=a.get("confirm"))
             return {**_summary(hub, rt, rec), "_text": f"changed {ref}"}
         rt = hub.type_for(rt, before)  # the moves of the workflow this record follows
+        if not rt.lifecycle:
+            raise Refused(f"{ref} follows no workflow, so there is no move to make")
         if member.get("kind") == "agent":
             raise Refused(f"a person moves {schema.a_an(schema.mid_sentence(rt.label))} on, never an agent: an agent makes one and "
                           f"changes it only at its first state ({schema.mid_sentence(rt.state_label(rt.lifecycle.get('initial')))})")
