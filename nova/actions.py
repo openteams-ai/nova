@@ -440,7 +440,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n"), "nova.later": (), "nova.group": ("id",)}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.later": (), "nova.group": ("id",)}
 
 
 def wrong_files(a: Action) -> list[str]:

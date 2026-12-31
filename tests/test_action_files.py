@@ -251,3 +251,58 @@ def test_it_makes_a_record_with_a_file(world):
 def test_the_approver_reads_which_files_it_opens_and_writes(world):
     said = world.action("copy")[0].files_in_words(world)
     assert "it may open the files in Scan of the record it works on" in said and "it may put a file in Signed copy of filings" in said, said
+
+
+# ------------------------------------------------------------------------------------------------ a CSV file, in pieces
+CSV = '\ufefftitle,words\r\n"Rockets","two\nlines, and a comma"\n\nBoats,"said ""so"""\nCars,Été\n'.encode()
+ROWS = [["title", "words"], ["Rockets", "two\nlines, and a comma"], ["Boats", 'said "so"'], ["Cars", "Été"]]
+
+
+def table_of(hub, data=CSV, name="topics.csv"):
+    scan = hub.add_file(M(hub, "liam"), "Filing", data, name)
+    ref = "Filing/" + hub.create_record(M(hub, "liam"), "Filing", {"title": "A", "scan": scan})["id"]
+    block = actions.OwnBlock(actions.parse(copying()), 1)
+    block.follows = hub.reach(None).follows(ref)
+    step = wfmod.Step(id="copy", title="Copy", kind="automation", action="own.copy", reads=["Filing"])
+    ask = asks.Asks(hub, block, step, ref, {"id": "clock", "kind": "automation", "name": "Nova"}, None)
+    return ask, lambda **more: ask("table", {"ref": ref, "field": "scan", **more})
+
+
+def test_a_csv_file_is_read_whole_or_in_pieces_and_counted_once(world, monkeypatch):
+    monkeypatch.setattr(asks, "MAX_FILES_BYTES", len(CSV) + 1)
+    ask, table = table_of(world)
+    assert table() == ROWS and table(start=1, count=2) == ROWS[1:3] and table(start=4) == [] and table(n=2) is None
+    assert ask.read == len(CSV)
+
+
+def test_a_piece_is_no_more_than_fits_an_answer(world, monkeypatch):
+    monkeypatch.setattr(asks, "CSV_ANSWER", 60)
+    _, table = table_of(world)
+    got, start = [], 0
+    while piece := table(start=start):
+        got, start = got + piece, start + len(piece)
+    assert got == ROWS and len(table()) < len(ROWS)
+    monkeypatch.setattr(asks, "CSV_ANSWER", 5)
+    with pytest.raises(sandbox.Refused, match="one row"):
+        table()
+
+
+@pytest.mark.parametrize("given, says", [({"count": 1001}, "from 1 to 1000"), ({"count": 0}, "from 1 to 1000"), ({"start": -1}, "from 0")])
+def test_a_piece_is_asked_for_in_whole_rows(world, given, says):
+    with pytest.raises(sandbox.Refused, match=says):
+        table_of(world)[1](**given)
+
+
+@pytest.mark.parametrize("data, says", [(b"a,b\n\xe9,2\n", "not text in UTF-8"), (b'a,b\n"x,2\n', "does not read as CSV")])
+def test_a_file_that_is_no_csv_is_refused_in_words(world, data, says):
+    with pytest.raises(sandbox.Refused, match=says):
+        table_of(world, data)[1]()
+
+
+def test_a_step_reads_a_csv_file_through_nova(world):
+    hub = world
+    approved(hub, copying(code="def run(input, nova):\n    return {'output': {'said': str(len(nova.table(input['record']['ref'], 'scan', start=1)))}}\n"))
+    scan = hub.add_file(M(hub, "liam"), "Filing", CSV, "topics.csv")
+    ref = "Filing/" + hub.create_record(M(hub, "liam"), "Filing", {"title": "A", "scan": scan})["id"]
+    run, st = run_it(hub, ref)
+    assert st["state"] == "done" and run["ctx"]["copy"]["said"] == "3", st

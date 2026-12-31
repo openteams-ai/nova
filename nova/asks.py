@@ -55,6 +55,8 @@ MAX_MS = 5000     # of the database's time, for one search
 MAX_CHANGED = 50  # the records one run may change
 MAX_KEPT = 64 * 1024   # bytes of what it keeps for the next time
 MAX_WORDS = 200   # characters of what it says of how far it is
+CSV_ROWS = 1000   # the rows of a CSV file one call gives
+CSV_ANSWER = 600_000   # and the characters, so that an answer fits one message
 
 
 class Unknown(Refused):
@@ -94,6 +96,7 @@ class Asks:
         self.going: tuple[int, str] | None = None   # it is not done: ``(minutes until it runs again, how far it is)``
         self.changes: dict[str, dict] = {}   # the changes it asked for, by record: {field name: (its value as the code could read it, the new one)}
         self.read, self.wrote = 0, 0   # the bytes of the files it was given, and of those it put in records
+        self.tables: dict = {}   # the tables read, by ``(blob, n)``
 
     def __call__(self, what: str, given: dict):
         from .hub import HubError
@@ -237,20 +240,47 @@ class Asks:
         held, data = got
         return {"name": held.get("name") or "", "content_type": held.get("contentType") or "", "size": len(data), "bytes": data}
 
-    def table(self, member: dict, ref=None, field=None, n=1) -> list[list[str]] | None:
-        """The rows of the ``n``-th table of a Word file, or of the ``n``-th sheet of an Excel one (from 1), of a file it may be given (``file``)."""
+    def table(self, member: dict, ref=None, field=None, n=1, start=0, count=None) -> list[list[str]] | None:
+        """The rows of the ``n``-th table of a Word file, or of the ``n``-th sheet of an Excel one (from 1), of a file it may be given (``file``),
+        or the rows of a CSV file (its one table). From row ``start`` (from 0), ``count`` of them: for a CSV file at most :data:`CSV_ROWS`, and
+        fewer where they would not fit one answer, so the code reads on from where it got to until none come back. The file is read once a
+        run, by Nova, and its bytes counted once."""
         if not isinstance(n, int) or isinstance(n, bool) or n < 1:
             raise Refused("n is which table or sheet it wants, from 1")
-        if (got := self._file(member, ref, field)) is None:
+        if not isinstance(start, int) or isinstance(start, bool) or start < 0:
+            raise Refused("start is the row it wants the first of, from 0")
+        if count is not None and (not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= CSV_ROWS):
+            raise Refused(f"count is how many rows it wants, from 1 to {CSV_ROWS}")
+        if (got := self._file(member, ref, field, self.tables)) is None:
             return None
         held, data = got
-        try:
-            return filetext.table_of(data, held.get("name") or "", n)
-        except ValueError as exc:
-            raise Refused(str(exc)) from None
+        name = held.get("name") or ""
+        csv = filetext.extension(name) == "csv" or str(held.get("contentType") or "").partition(";")[0] == filetext.CSV
+        if (key := (held["blob"], 1 if csv else n)) not in self.tables:
+            if data is None:   # (another sheet of a file read before)
+                data = self.hub.db.get_file(held["blob"])[0]
+            try:
+                self.tables[key] = filetext.csv_table(data) if csv else filetext.table_of(data, name, n)
+            except ValueError as exc:
+                raise Refused(str(exc)) from None
+        rows = self.tables[key]
+        if not csv:
+            return rows if rows is None else rows[start:None if count is None else start + count]
+        if n != 1:
+            return None
+        out, size = [], 0
+        for row in rows[start:start + (count or CSV_ROWS)]:
+            size += sum(len(cell) + 8 for cell in row)
+            if size > CSV_ANSWER:
+                if not out:
+                    raise Refused("one row of the file is more than can be given at once")
+                break
+            out.append(row)
+        return out
 
-    def _file(self, member: dict, ref, field) -> tuple[dict, bytes] | None:
-        """``(what the record says of it, its bytes)`` of the file in a field, counted against what one run reads."""
+    def _file(self, member: dict, ref, field, had: dict = {}) -> tuple[dict, bytes | None] | None:
+        """``(what the record says of it, its bytes)`` of the file in a field, counted against what one run reads. ``had``: the tables read
+        already, by ``(blob, n)``: for a file there, everything is asked again and no bytes are read."""
         hub, name = self.hub, str(field or "")
         t, _, rid = str(ref or "").partition("/")
         if str(ref) == self.ref and name in self.a.reads:
@@ -265,6 +295,8 @@ class Asks:
         face = self._read(member, rt, rid)
         if self._give(face, [name]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
+        if any(blob == held["blob"] for blob, _ in had):
+            return held, None
         size = (hub.db.file_meta(held["blob"]) or {}).get("size") or 0
         if size > MAX_FILE_BYTES:
             raise Refused(f"the file in {f['label']} is over {MAX_FILE_BYTES // 2**20} MB, which an action is not given")

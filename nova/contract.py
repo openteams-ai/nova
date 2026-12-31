@@ -33,7 +33,7 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.313"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -454,6 +454,7 @@ CORE_CONTRACT = "1.313"  # 1.1: a decimal field (exact text) and a table field (
 #        first condition that holds. A module's ``PAGES`` entry may say ``moved``, the address the page is at now. A module whose views or pages say one
 #        says ``requires_core`` "1.311".
 # 1.313: an action's parameter may be ``record`` (``of``, ``where``, ``offer``: one record, which the workflow editor finds by key or title; which are offered a part says in ``OFFERS``); the core's and the shipped modules' parameters that take one record are declared so; a definition written before reads and runs as it did
+# 1.316: ``nova.table`` reads a CSV file too, and takes ``start`` and ``count``. An action that does says ``requires_core`` "1.316".
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

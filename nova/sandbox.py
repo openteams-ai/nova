@@ -394,8 +394,8 @@ def main():
                 return ask("fetch", id=id, values=values)
             def file(ref, field):
                 return ask("file", ref=ref, field=field)
-            def table(ref, field, n=1):
-                return ask("table", ref=ref, field=field, n=n)
+            def table(ref, field, n=1, start=0, count=None):
+                return ask("table", ref=ref, field=field, n=n, start=start, count=count)
             def group(id):
                 return ask("group", id=id)
             def later(minutes, words):

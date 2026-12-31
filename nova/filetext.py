@@ -498,6 +498,22 @@ def table_of(data: bytes, name: str, n: int) -> list[list[str]] | None:
     return rows
 
 
+def csv_table(data: bytes) -> list[list[str]]:
+    """The rows of a CSV file, each its cells' words: UTF-8 with or without its mark, commas, a quoted cell may hold line breaks. An empty
+    line is left out. ValueError, in words: not UTF-8, or not CSV."""
+    import csv
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError("the file is not text in UTF-8") from None
+    if "\x00" in text:
+        raise ValueError("the file is not text")
+    try:
+        return [row for row in csv.reader(io.StringIO(text, newline=""), strict=True) if row]
+    except csv.Error as exc:
+        raise ValueError(f"the file does not read as CSV ({str(exc)[:100]})") from None
+
+
 def _docx_table(zf: zipfile.ZipFile, n: int) -> list[list[str]] | None:
     W = "{%s}" % _W
     root = _xml(zf, "word/document.xml")

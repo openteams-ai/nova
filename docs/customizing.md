@@ -1289,7 +1289,7 @@ while it runs:
 | `nova.records.find("Task", {"status": "open"}, sort="due", limit=50)` | the records that match, written as a list's filter is, at most 200 |
 | `nova.text("Report/report-3", "file")` | the words of the file in that field, or `None` |
 | `nova.file("Report/report-3", "file")` | `{"name", "content_type", "size", "bytes"}` of the file in that field, or `None` ([files](#files)) |
-| `nova.table("Report/report-3", "file", 1)` | the rows, each a list of its cells' words, of the first table of a `.docx` or the first sheet of an Excel file, or `None` |
+| `nova.table("Report/report-3", "file", 1)` | the rows, each a list of its cells' words, of the first table of a `.docx` or the first sheet of an Excel file, or of a CSV file, or `None`; `start` and `count` give a piece |
 | `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |
 | `nova.group("manager")` | `[{"id", "name", "kind"}]`: the people and agents in a group the definition names in `groups`, those whoever set it going may see. Their names, nothing else; it gives nobody work |
 | `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
@@ -1400,6 +1400,10 @@ a cell of a sheet. **Check** says a wrong block of what the code writes out befo
 
 **Reading a table.** `nova.table` opens what `nova.file` would, by the same rules. Every cell is its words, as `nova.text` gives them: a number or a date is text.
 At most 5,000 rows and 1,000,000 characters. An Excel sheet's empty rows are left out.
+
+A CSV file (UTF-8 with or without its mark, commas, quoted cells may hold line breaks, empty lines left out) is read by Nova, up to 20 MB, at most 1,000
+rows a call and no more than fits one answer: `nova.table(ref, field, start=n)` until it gives `[]`. An action that [goes on](#going-on-later) works
+through a large one in several goes.
 
 It does not change a Word file that is there, fill a template (a `dms.fill-document` step does) or add pictures. To build or edit a file any other way there is
 no `zipfile`, `zlib` or XML module in the Python [workflows.md](workflows.md) says.
