@@ -28,6 +28,7 @@ class Places:
         self._chain: dict[str, list[str]] = {}
         self._holds_package: dict[str, bool] = {}
         self._not_offered: dict[tuple, str] = {}
+        self._labels: dict[str, str] = {}
         self._held_words: dict[str, str] = {}   # why a package takes nothing, said once for all it holds: its ref -> the words
         self._levels: dict[str, int] = {}            # how many levels of records are under one that would be moved
 
@@ -39,7 +40,7 @@ class Places:
         if self.me is not None and self.seen is None:
             self.seen = set()
         for t in types:
-            if hub.record_type(t) is None:
+            if t in self._loaded or hub.record_type(t) is None:
                 continue
             self._loaded.add(t)
             for r in hub.records.search(t, limit=None):
@@ -105,6 +106,11 @@ class Places:
         Folder (DFOLD-3)), every part beginning with its title. An owner ``me`` may not read is not named: one between two named places is left as "…", and
         the ones above the first place ``me`` may read are left out, so the label starts at what they read (never a
         lone "…" in front, which reads as a label that was cut off)."""
+        if ref not in self._labels:
+            self._labels[ref] = self._label(ref)
+        return self._labels[ref]
+
+    def _label(self, ref: str) -> str:
         hub = self.hub
         rec = self.get(ref)
         if rec is None:

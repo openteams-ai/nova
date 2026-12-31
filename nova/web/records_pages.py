@@ -1609,7 +1609,7 @@ class RecordPages:
         return bool(kinds) and all(t in spaces or (self.hub.record_type(t) is not None and self.hub.record_type(t).is_a("Folder"))
                                    for t in kinds)
 
-    def _place_options(self, me, f: dict, refs: list[str], rec: dict | None) -> tuple[list[tuple[str, str]], bool]:
+    def _place_options(self, me, f: dict, refs: list[str], rec: dict | None, index=None) -> tuple[list[tuple[str, str]], bool]:
         """The places a record may go (a Location, or a start form's place): every space and folder the member may read,
         each named by its path, in path order, except those the record may not go into (``Places.problem``, the one question
         the start guards and the server ask too: the record itself and what is inside it, a folder a package locks or keeps
@@ -1617,7 +1617,8 @@ class RecordPages:
         made stays in the space it is kept in, when it sits in a tree of folders; a new one that has its owner (a "+" on a folder) goes
         only in it or inside it. ``f["_source"]``: the record a start form's work is about; ``f["makes"]``: the type it keeps there. Past
         ``PICK`` places the list is the first of them and the rest are found by typing their path. Read once: the places are
-        indexed, and paths, owners and locks follow from memory."""
+        indexed, and paths, owners and locks follow from memory. ``index``: a ``hub.places(me)`` shared by a caller that asks for
+        several types, so that the places are read once for all of them."""
         from nova.places import is_folder_tree, moves_by_place
         hub = self.hub
         rt = hub.record_type((rec or {}).get("resourceType") or "")
@@ -1628,7 +1629,7 @@ class RecordPages:
         if own and rec:
             top = (hub.owner_chain(rec, rt) or [None])[-1] if rec.get("id") else hub.direct_owner(rec, rt)
         kinds = [t for t in hub.concrete(f["target"]) if hub.record_type(t) and self._may_read(me, t)]
-        idx = hub.places(me).load(kinds)
+        idx = (index or hub.places(me)).load(kinds)
         found = []
         for ref in list(idx.recs):  # a copy: reading a place's chain may index more of them
             if ref.split("/", 1)[0] not in kinds or not idx.reaches(ref):

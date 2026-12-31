@@ -4837,12 +4837,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def _workflow_places(self, me) -> dict:
         """Where the record a workflow's start makes may be kept, for each type the About list offers that is kept in a space or a
         folder: ``{type: {field, options: [[reference, path]], more}}``. The places are those the person may read."""
-        out, types = {}, self.hub.record_types()
+        out, types, index = {}, self.hub.record_types(), self.hub.places(me)   # the places are read once, for all the types
         for t in self._workflow_types(me):
             owner = (rt := types.get(t["id"])) is not None and rt.owner
             if not owner or not self._is_place_field(owner):
                 continue
-            options, more = self._place_options(me, {**owner, "makes": rt.id}, [], None)
+            options, more = self._place_options(me, {**owner, "makes": rt.id}, [], None, index=index)
             out[rt.id] = {"field": owner["path"], "options": options, "more": more}
         return out
 
