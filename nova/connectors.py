@@ -107,6 +107,9 @@ def check_ids(c: packmod.Pack, pack_dir: Path, workflows: dict, blocks: dict) ->
         bad = [i for i in ids if not i.startswith(prefix)]
         if bad:
             raise ValueError(f"connector {cid}: {what} ids start with {prefix!r}: {', '.join(bad)}")
+    stem = cid.replace("-", "_")   # (a settings form's id has no dashes)
+    if bad := [i for i in c.settings_sources if i != stem and not i.startswith(stem + "_")]:
+        raise ValueError(f"connector {cid}: settings page ids are {stem!r} or start with {stem + '_'!r}: {', '.join(bad)}")
     if bad := [i for i in c.action_sources if not i.startswith(cid + ".")]:
         raise ValueError(f"connector {cid}: action ids start with {cid + '.'!r}: {', '.join(bad)}")
     squashed = cid.replace("-", "")

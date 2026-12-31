@@ -211,7 +211,7 @@ class HandOverMixin:
     def _names_of(cls, entry: dict, m: packmod.Pack) -> dict[str, str]:
         """Every id the module has, or had and replaced, that begins as ``names`` says ids begin now, by the id it had: its definitions', and its
         code's (a stand-in's ``research:<skill>`` by the skill)."""
-        now = {i for attr in ("workflow_sources", "skills", "block_sources", "action_sources", "view_sources", "gate_sources", "screen_sources", *packmod.CODE_TABLES, *packmod.READ_TABLES)
+        now = {i for attr in ("workflow_sources", "skills", "block_sources", "action_sources", "view_sources", "gate_sources", "screen_sources", "settings_sources", *packmod.CODE_TABLES, *packmod.READ_TABLES)
                for i in getattr(m, attr)}
         now = {i.rpartition(":")[2] for i in now if isinstance(i, str)} | set(cls._replaced_by(m))
         out = {}

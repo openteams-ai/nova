@@ -36,7 +36,7 @@ CONNECTOR_KEYS = ("CONN", "NCON", "CNCT", *(f"CON{n}" for n in range(2, 10)))
 KEYS = ("MODU", "NMOD", "MODL", *(f"MOD{n}" for n in range(2, 10)))   # what they are keyed by, which is said nowhere (``key_shown``): the first that nobody has
 # what a module brings, in the order it is said: a table of the module as read (its actions: those in its code, and those that are records), and one of them in words
 BRINGS = (("type_sources", "record type"), ("workflow_sources", "workflow"), ("gate_sources", "gate"), ("actions action_sources", "action"), ("block_sources", "block"),
-          ("skills", "skill"), ("view_sources", "view"), ("screen_sources", "screen"))
+          ("skills", "skill"), ("view_sources", "view"), ("screen_sources", "screen"), ("settings_sources", "settings page"))
 log = logging.getLogger(__name__)
 
 

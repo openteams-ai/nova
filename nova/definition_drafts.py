@@ -15,15 +15,15 @@ a proposal built on another does, so whoever wrote either text is no second pers
 
 from __future__ import annotations
 
-from . import actions, blocks, gates, remarks, schema, web_access
+from . import actions, blocks, gates, remarks, schema, settings_forms, web_access
 from .catalog import DEFINITIONS
 from .db import utcnow
 from .definition_records import type_of
 from .store import DESC
 from .workflows import ID, DefinitionError, no_comments
 
-DRAFTED = ("workflow", "type", "screen", "skill", "gate", "block", "action", "setup")   # the kinds drafts are kept of
-IDS = {"type": schema.TYPE_ID, "screen": schema.SCREEN_ID, "action": actions.ID}   # what an id looks like, where it isn't a workflow's
+DRAFTED = ("workflow", "type", "screen", "skill", "gate", "block", "action", "setup", "settings")   # the kinds drafts are kept of
+IDS = {"type": schema.TYPE_ID, "screen": schema.SCREEN_ID, "action": actions.ID, "settings": settings_forms.ID}   # what an id looks like, where it isn't a workflow's
 
 
 class DefinitionDraftsMixin:

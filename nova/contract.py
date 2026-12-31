@@ -33,7 +33,7 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.302"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.307"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -433,6 +433,8 @@ CORE_CONTRACT = "1.302"  # 1.1: a decimal field (exact text) and a table field (
 # 1.302: an action describes a file and Nova writes it (#770, ``nova/file_forms.py``): ``{"name": "x.docx", "document": {"title", "blocks"}}`` and
 #        ``{"name": "x.xlsx", "sheet": {"name", "header", "rows"}}`` where a file field takes ``{"name", "bytes"}``; ``nova.table(ref, field, n)`` gives the
 #        rows of a table of a Word file or of a sheet of an Excel one.
+# 1.307: a form of settings made in the browser is a definition of kind ``settings`` (#770, ``nova/settings_forms.py``), which a module or a
+#        connector may ship in ``settings/<id>.json``; a settings field may be ``long``, ``amount``, ``date`` or ``group``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

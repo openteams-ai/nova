@@ -66,7 +66,7 @@ class SetupMake:
                for t in by_hand if self._may_create(me, t) and (rt := hub.record_type(t))]
         for at, (kind, _, noun) in KINDS.items():
             t = type_of(kind)
-            if t in kinds and t in kept and kind != "setup" and self._may_read(me, t):   # (of Setup's own workflow there is one)
+            if t in kinds and t in kept and kind != "setup" and self._may_read(me, t) and (kind != "settings" or self._owner(me)):   # (of Setup's own workflow there is one)
                 out.append({"name": noun, "href": f"{OWN_PAGES.get(at) or f'/define/{at}'}/new", "of": t, "summary": f"{ABOUT[kind]}.", "page": True})
         types = hub.member_kind_types()
         out += [{"name": k, "href": f"/team/new?kind={k}", "of": types.get(k, ""), "summary": words, "page": False} for k, words in self.member_kinds_added(me)]

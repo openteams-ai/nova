@@ -33,7 +33,8 @@ ABOUT = {   # what each kind is for: over its list, in the search, and to whoeve
     "block": "Steps made once, to put into any workflow: a program, a question to an agent, a job on an engine",
     "skill": "What an agent reads before it does a kind of work: how it is done here",
     "view": "Boards, tables and numbers of what the organization keeps",
-    "screen": "What a record's page or form shows, and in which order, for one type or several"}
+    "screen": "What a record's page or form shows, and in which order, for one type or several",
+    "settings": "What holds for the whole organization that you name yourself, each on a page under Settings"}
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,7 @@ class SetupLists:
         change = "A change is in force once it is saved, and every version is kept." if kind == "view" else \
             "A change is proposed, and a policy owner who did not write it approves and signs it."
         more = {"type": self._beside_types, "gate": self._beside_gates, "workflow": self._beside_workflows, "block": self._beside_blocks,
-                "action": self._beside_actions, "screen": self._beside_screens, "view": self._beside_views,
+                "action": self._beside_actions, "screen": self._beside_screens, "settings": self._beside_settings, "view": self._beside_views,
                 "skill": lambda _: Beside(actions=self.skill_file_form())}.get(kind)
         x = more(me) if more else Beside()
         left = self.not_used_list(me, kind) if kind in ("workflow", "type", "view") else ""
@@ -138,6 +139,9 @@ class SetupLists:
         """The two ways to see the record types: as a list, and as what is part of what."""
         tab = lambda href, words, on: f'<a href="{href}"{" aria-current=page" if on else ""}>{words}</a>'  # noqa: E731
         return ('<nav class="tabs" aria-label="Record types">' + tab("/define/types", "List", not structure) + tab(STRUCTURE, "Structure", structure) + "</nav>")
+
+    def _beside_settings(self, me) -> Beside:
+        return Beside(columns=(("What it has", self._has("settings", lambda form: e(schema.counted(len(form.fields), "field")))),))
 
     def _beside_screens(self, me) -> Beside:
         def has(sc) -> str:

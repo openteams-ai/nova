@@ -52,6 +52,7 @@ SETUP = (
     *({"shows": KIND, "type": f"{k}Definition"} for k in ("Type", "Workflow", "Gate", "Action", "Block", "Skill")),
     {"shows": HEADING, "text": "How it looks"},
     {"shows": KIND, "type": "SavedView"}, {"shows": KIND, "type": "ScreenDefinition"},
+    {"shows": KIND, "type": "SettingsDefinition"},
     {"shows": HEADING, "text": "What spaces use"},
     *({"shows": KIND, "type": f"{k}Specification"} for k in ("Record", "Workflow", "Screen", "Permission")), {"shows": KINDS},
     {"shows": HEADING, "text": "Records"},

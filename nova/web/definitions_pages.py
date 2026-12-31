@@ -28,6 +28,7 @@ from .. import view_files
 from ..definition_records import type_of
 from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
+from .settings_form_pages import SettingsFormPages
 from . import setup_flow_pages
 from .draft_pages import DraftPages, Says, as_written
 from .screen_kind import ScreenPages
@@ -37,7 +38,8 @@ from .setup_flow_pages import SetupFlowPages
 
 KINDS = {"types": ("type", "Record types", "record type"), "screens": ("screen", "Screens", "screen"),
          "views": ("view", "Views", "view"), "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
-         "gates": ("gate", "Gates", "gate"), "setup": ("setup", "Setup's workflow", "workflow"), "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action")}
+         "gates": ("gate", "Gates", "gate"), "setup": ("setup", "Setup's workflow", "workflow"), "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action"),
+         "settings": ("settings", "Settings pages", "settings page")}
 # The pages of a workflow, a block and an action are their own (``/workflows``, ``/blocks``, ``/actions``); here they are
 # only retired.
 OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks", "actions": "/actions"}
@@ -92,6 +94,10 @@ HELP = {
              'tries the move is told when it does not hold. Name no person and no value in it.</li>'
              '<li>A workflow names it on a way out: <code>"gates": [{"gate": "&lt;id&gt;"}]</code>.</li>'),
     "setup": setup_flow_pages.HELP,
+    "settings": ('<li><code>id</code>, <code>title</code> and <code>summary</code> (what they are for).</li><li><code>"field"</code>, a list: each '
+                 'has a <code>name</code>, a <code>label</code>, a <code>kind</code> (text, long, number, amount, date, yes_no, choice with its '
+                 '<code>choices</code>, person, group, url), <code>help</code>, <code>required</code> and <code>default</code> (the value to begin '
+                 'with).</li><li>Everybody here reads settings: none holds a password or a key.</li>'),
 }
 
 
@@ -102,16 +108,17 @@ HELP_REMARK = ('<li>The text is JSON, written in one layout whatever you type. I
                'of remarks or layout alone needs no approval.</li>')
 
 
-class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
+class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages):
     """Mixed into the web App."""
 
     def definition_routes(self, R):
-        k = "(?P<kinds>types|screens|views|skills|gates|setup)"
+        k = "(?P<kinds>types|screens|views|skills|gates|setup|settings)"
         self.setup_flow_routes(R)
         R("GET", rf"/define/{k}/new", self.page_definition_edit)
         R("POST", rf"/define/{k}/propose", self.post_definition_propose)
         R("POST", r"/define/(?P<kinds>types)/build", self.post_type_build)
         self.screen_routes(R)
+        R("POST", r"/define/settings/build", self.post_settings_build)
         R("POST", rf"/api/define/{k}/check", self.api_definition_check)
         R("POST", r"/define/skills/from-file", self.post_skill_file)
         R("POST", r"/define/skills/(?P<did>[\w-]+)/check", self.post_skill_check)
@@ -123,7 +130,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         R("POST", r"/define/together", self.post_join)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
         R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
-        R("POST", r"/define/(?P<kinds>types|screens|skills|gates|workflows|blocks|actions)/(?P<did>[\w.-]+)/"
+        R("POST", r"/define/(?P<kinds>types|screens|skills|gates|workflows|blocks|actions|settings)/(?P<did>[\w.-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
         R("POST", r"/define/default/(?P<what>[A-Za-z]+)/(?P<did>[\w.-]+)", self.post_default)
@@ -253,6 +260,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
             summary = self._type_summary(me, did, active["version"]) if kind == "type" else \
                 self._screen_summary(me, did, active["version"]) if kind == "screen" else \
                 self.gate_summary(gates.parse(active["source"]), f"In force: v{active['version']}") if kind == "gate" else \
+                self.settings_form_summary(me, did, active["source"], active["version"]) if kind == "settings" else \
                 f'<div class="section"><h2>In force: v{active["version"]}</h2>{self.flow_text_said(active["source"])}</div>' if kind == setup_flow.KIND else ""
             main.append(summary + text if summary else
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
@@ -301,8 +309,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
             main.insert(0, self._still_to_say(active["source"], did))
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
-        return Says(name, "".join(main), (f"/define/{kinds}", title), f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">{"Edit" if kind == "screen" else "Propose a change"}</a>'
-                    + (self.skill_file_link(did) if kind == "skill" and active else ""))
+        edit = "" if kind == "settings" and not owner else \
+            f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">{"Edit" if kind == "screen" else "Propose a change"}</a>'
+        return Says(name, "".join(main), (f"/define/{kinds}", title), edit + (self.skill_file_link(did) if kind == "skill" and active else ""))
 
     def _still_to_say(self, source: str, in_force: str | None) -> str:
         """Of a type that names no access scheme (#783), what is still to be said of its records, a line each with where: the
@@ -915,6 +924,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         opens = written if written is not None else in_force
         if kind == "gate" and source is None and req["query"].get("as") != "json" and self._as_condition(opens):
             return self.gate_form(req, did, remarks.raw(opens) if opens else {}, note=note)
+        if kind == "settings" and source is None and req["query"].get("as") != "json":
+            return self.settings_form_page(req, did, remarks.raw(opens) if opens else {"field": [{"kind": "text"}]}, note=note)
         if source is None:
             [source] = as_written(kind, written if written is not None else schema.own_text(in_force) if in_force else "")
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
@@ -1014,13 +1025,15 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages):
         if kind == "view":
             self.save_view_from(req, lambda req, did, **k: self.page_definition_edit(req, "views", did, **k))
         f = self.form(req)
-        doc = self.gate_from_form(f) if kind == "gate" and "source" not in f else None   # the form's controls, not the text
+        made = {"gate": self.gate_from_form, "settings": self.settings_from_form}.get(kind)
+        doc = made(f) if made and "source" not in f else None   # the form's controls, not the text
         try:
             out = self._kept_or_proposed(req["me"], kind, f.get("source", "") if doc is None else json_dumps(doc), f.get("note", ""),
                                          self._begun(req, kind, None), bool(f.get("keep")))
         except Invalid as exc:
             if doc is not None:
-                return self.gate_form(req, f.get("did") or None, doc, note=f.get("note", ""), problems=exc.problems or [str(exc)])
+                drawn = self.gate_form if kind == "gate" else self.settings_form_page
+                return drawn(req, f.get("did") or None, doc, note=f.get("note", ""), problems=exc.problems or [str(exc)])
             try:
                 did = remarks.loads(schema.own_text(f.get("source", ""))).get("id")
             except remarks.TextError:

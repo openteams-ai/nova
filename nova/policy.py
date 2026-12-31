@@ -20,6 +20,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import date
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 from . import field_lines
@@ -210,11 +212,12 @@ class PolicyMixin:
             return self._sign_in_words(row)
         if kind == "setting":
             now = self.organization.get(key)
-            if key in self.declared_groups():
-                g = self.declared_groups()[key]
+            if "values" in p:
+                g = self.declared_groups().get(key) or {"label": key, "fields": []}   # (a form retired since: nothing of it is named)
                 names = {f["name"]: f for f in g["fields"]}
                 cur = now if isinstance(now, dict) else {}
-                lines = [f"{names[n]['label']}: {self._setting_text(v) or 'nothing'} (was {self._setting_text(cur.get(n)) or 'nothing'})"
+                said = self.setting_value_text
+                lines = [f"{names[n]['label']}: {said(names[n], v) or 'nothing'} (was {said(names[n], cur.get(n)) or 'nothing'})"
                          for n, v in p["values"].items() if n in names]
                 return {"title": f"Change the {g['label']} settings", "lines": lines}
             label = CORE_LABELS.get(key, key)
@@ -289,6 +292,14 @@ class PolicyMixin:
             return ", ".join(str(x) for x in v)
         return "" if v is None else str(v)
 
+    def setting_value_text(self, f: dict, v) -> str:
+        """A field's value in words: a person by their name, a group by its own."""
+        if v and isinstance(v, str) and f.get("kind") == "person":
+            return self.member_name_of(v)
+        if v and f.get("kind") == "group":
+            return next((r.get("name") or v for r in self.roles() if r["id"] == v), v)
+        return self._setting_text(v)
+
     def _class_label(self, cid: str) -> str:
         """What the lists ``cid`` are of, by name: an access scheme, or the types that a line of a permission specification names (never which
         specification that is: not everybody may open one)."""
@@ -342,73 +353,102 @@ class PolicyMixin:
     def clean_setting(self, key: str, given: dict) -> dict:
         """The values of a setting's fields as they are kept, checked (``{field: value}``). A field the form did not
         carry is left as it is."""
+        limit = 200 if key in CORE_LABELS else 300
+        return {f["name"]: self.clean_field(f, given[f["name"]], limit) for f in self.setting_fields(key) if f["name"] in given}
+
+    def clean_field(self, f: dict, v, limit: int = 300):
+        """One field's value as it is kept, checked."""
         from .hub import Invalid
-        out = {}
-        for f in self.setting_fields(key):
-            n = f["name"]
-            if n not in given:
-                continue
-            v, label = given[n], f["label"]
-            kind = f["kind"]
-            if kind == "yes_no":
-                v = v is True or str(v).lower() in ("1", "true", "yes", "on")
-            elif kind == "number":
-                if str(v).strip() == "":
-                    if f.get("required"):
-                        raise Invalid(f"{label}: give a number")
-                    v = None
-                else:
-                    try:
-                        num = float(str(v).strip())
-                    except ValueError:
-                        raise Invalid(f"{label}: give a number") from None
-                    v = int(num) if num == int(num) else num
-                    if f.get("min") is not None and v < f["min"] or f.get("max") is not None and v > f["max"]:
-                        raise Invalid(f"{label}: a number from {f.get('min', 'any')} to {f.get('max', 'any')}")
-            elif kind == "words":
-                if isinstance(v, str):
-                    v = re.split(r"[,\n]", v)
-                v = [" ".join(str(x).split()) for x in (v or []) if str(x).strip()]
-                if f.get("choices"):
-                    if bad := [x for x in v if x not in f["choices"]]:
-                        raise Invalid(f"{label}: {', '.join(bad)} is not one of {', '.join(f['choices'])}")
-                    v = [c for c in f["choices"] if c in v]
-                if any(len(x) > 100 for x in v):
-                    raise Invalid(f"{label}: each is at most 100 characters")
-                if f.get("required") and not v:
-                    raise Invalid(f"{label}: give at least one")
-            elif kind == "url":
-                v = str(v or "").strip()
-                if v:
-                    try:
-                        parts = urlsplit(v) if len(v) <= 300 and not re.search(r"[\s\x00-\x1f\x7f]", v) else None
-                        host = parts.hostname if parts else None
-                    except ValueError:
-                        parts = host = None
-                    if parts is None or parts.scheme.lower() != "https" or not host or "@" in parts.netloc:
-                        raise Invalid(f"{label}: give an https address, such as https://example.org/page")
-                elif f.get("required"):
-                    raise Invalid(f"{label}: give an https address")
-            elif kind == "person":
-                v = str(v or "").strip()
-                if v:
-                    m = self.db.members.get(v)
-                    if not m or m["kind"] != "person" or m["status"] != "active":
-                        raise Invalid(f"{label}: {v} is not a person here who is switched on")
-                elif f.get("required"):
-                    raise Invalid(f"{label}: choose a person")
-            elif kind == "choice":
-                v = str(v or "").strip()
-                if v not in f["choices"] and not (v == "" and not f.get("required")):
-                    raise Invalid(f"{label}: choose one of {', '.join(f['choices'])}")
+        label = f["label"]
+        kind = f["kind"]
+        if kind == "yes_no":
+            v = v is True or str(v).lower() in ("1", "true", "yes", "on")
+        elif kind == "number":
+            if str(v).strip() == "":
+                if f.get("required"):
+                    raise Invalid(f"{label}: give a number")
+                v = None
             else:
-                v = " ".join(str(v or "").split())
-                if len(v) > (200 if key in CORE_LABELS else 300):
-                    raise Invalid(f"{label}: at most {200 if key in CORE_LABELS else 300} characters")
-                if f.get("required") and not v:
-                    raise Invalid(f"{label}: this cannot be empty")
-            out[n] = v
-        return out
+                try:
+                    num = float(str(v).strip())
+                except ValueError:
+                    raise Invalid(f"{label}: give a number") from None
+                v = int(num) if num == int(num) else num
+                if f.get("min") is not None and v < f["min"] or f.get("max") is not None and v > f["max"]:
+                    raise Invalid(f"{label}: a number from {f.get('min', 'any')} to {f.get('max', 'any')}")
+        elif kind == "words":
+            if isinstance(v, str):
+                v = re.split(r"[,\n]", v)
+            v = [" ".join(str(x).split()) for x in (v or []) if str(x).strip()]
+            if f.get("choices"):
+                if bad := [x for x in v if x not in f["choices"]]:
+                    raise Invalid(f"{label}: {', '.join(bad)} is not one of {', '.join(f['choices'])}")
+                v = [c for c in f["choices"] if c in v]
+            if any(len(x) > 100 for x in v):
+                raise Invalid(f"{label}: each is at most 100 characters")
+            if f.get("required") and not v:
+                raise Invalid(f"{label}: give at least one")
+        elif kind == "url":
+            v = str(v or "").strip()
+            if v:
+                try:
+                    parts = urlsplit(v) if len(v) <= 300 and not re.search(r"[\s\x00-\x1f\x7f]", v) else None
+                    host = parts.hostname if parts else None
+                except ValueError:
+                    parts = host = None
+                if parts is None or parts.scheme.lower() != "https" or not host or "@" in parts.netloc:
+                    raise Invalid(f"{label}: give an https address, such as https://example.org/page")
+            elif f.get("required"):
+                raise Invalid(f"{label}: give an https address")
+        elif kind == "person":
+            v = str(v or "").strip()
+            if v:
+                m = self.db.members.get(v)
+                if not m or m["kind"] != "person" or m["status"] != "active":
+                    raise Invalid(f"{label}: {v} is not a person here who is switched on")
+            elif f.get("required"):
+                raise Invalid(f"{label}: choose a person")
+        elif kind == "long":
+            v = str(v or "").replace("\r\n", "\n").strip()
+            if len(v) > 4000:
+                raise Invalid(f"{label}: at most 4000 characters")
+            if f.get("required") and not v:
+                raise Invalid(f"{label}: this cannot be empty")
+        elif kind == "amount":
+            v = str(v if v is not None else "").strip()
+            if v and not re.fullmatch(r"-?\d{1,15}(\.\d{1,2})?", v):
+                raise Invalid(f"{label}: give an amount, such as 1250.00")
+            if v:
+                v = f"{Decimal(v):.2f}"
+            elif f.get("required"):
+                raise Invalid(f"{label}: give an amount")
+        elif kind == "date":
+            v = str(v or "").strip()
+            if v:
+                try:
+                    v = date.fromisoformat(v).isoformat()
+                except ValueError:
+                    raise Invalid(f"{label}: give a date, such as 2027-01-31") from None
+            elif f.get("required"):
+                raise Invalid(f"{label}: give a date")
+        elif kind == "group":
+            v = str(v or "").strip()
+            if v:
+                if v not in {r["id"] for r in self.roles()}:
+                    raise Invalid(f"{label}: there is no group {v!r}")
+            elif f.get("required"):
+                raise Invalid(f"{label}: choose a group")
+        elif kind == "choice":
+            v = str(v or "").strip()
+            if v not in f["choices"] and not (v == "" and not f.get("required")):
+                raise Invalid(f"{label}: choose one of {', '.join(f['choices'])}")
+        else:
+            v = " ".join(str(v or "").split())
+            if len(v) > limit:
+                raise Invalid(f"{label}: at most {limit} characters")
+            if f.get("required") and not v:
+                raise Invalid(f"{label}: this cannot be empty")
+        return v
 
     def propose_setting(self, actor: dict, key: str, given: dict, note: str = "") -> dict:
         """Propose new values for the law the organization works under (``jurisdiction``, ``privacy_law``,

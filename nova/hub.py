@@ -128,6 +128,7 @@ from .anchors import SetupError
 from .anchors import choose as anchors_for
 from .states import leads_back, terminal_states
 from .track import Track, hub_secret, with_older
+from . import settings_forms
 from . import decimals
 from . import expr
 from . import web_access
@@ -1804,7 +1805,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not isinstance(p, packmod.Pack):
             return {}
         return {(kind, did): word(src) for kind, ids in (
-            ("screen", p.screen_sources), ("type", p.type_sources), ("skill", p.skills), ("gate", p.gate_sources),
+            ("screen", p.screen_sources), ("settings", p.settings_sources), ("type", p.type_sources), ("skill", p.skills), ("gate", p.gate_sources),
             ("block", p.block_sources), ("action", p.action_sources), ("workflow", p.workflow_sources), ("view", p.view_sources))
             for did in ids if (src := cls._module_text_of(p, kind, did)) is not None}
 
@@ -3984,7 +3985,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             sk = m.skills.get(did)
             return sk.source if sk is not None else None
         return {"type": m.type_sources, "block": m.block_sources, "action": m.action_sources, "workflow": m.workflow_sources,
-                "view": m.view_sources, "gate": m.gate_sources, "screen": m.screen_sources, setup_flow.KIND: {}}[kind].get(did)   # (none ships Setup's)
+                "view": m.view_sources, "gate": m.gate_sources, "screen": m.screen_sources, "settings": m.settings_sources, setup_flow.KIND: {}}[kind].get(did)   # (none ships Setup's)
 
     @staticmethod
     def _text_sha(src: str | None) -> str:
@@ -4197,6 +4198,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         view it extends, the organization's text with the module's additions. Its shared screens first: its types name them."""
         for sid, src in m.screen_sources.items():
             yield "screen", sid, src
+        for fid, src in m.settings_sources.items():
+            yield "settings", fid, src
         for tid, src in m.type_sources.items():
             yield "type", tid, self._with_key_here(m.id, tid, self._with_others_additions("type", tid, src, m.id))
         for sid, sk in m.skills.items():
@@ -4529,7 +4532,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
-            for kind in ("workflow", "gate", "block", "action", "skill", "type", "screen"):
+            for kind in ("workflow", "gate", "block", "action", "skill", "type", "screen", "settings"):
                 table, col = self.KINDS[kind]
                 for did in owned[kind]:
                     if self.db[table].exists({col: did, "status": "active"}):
@@ -4713,6 +4716,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         if types:
             self._install_types(installer, [(p, module)], root, joins=True)
+        for fid, src in p.settings_sources.items():   # before the actions, which name their fields
+            try:
+                form = self._def_parse("settings", src, None)
+            except wfmod.DefinitionError as exc:
+                raise problems_of("settings page", fid, exc) from None
+            put("settings", fid, src, form.title)
+        self._defs_reset()
         for sid, sk in p.skills.items():
             put("skill", sid, sk.source, sk.title)
         for gid, src in p.gate_sources.items():
@@ -4768,6 +4778,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for k, v in local.items():
             if k in groups and isinstance(v, dict) and isinstance(base.get(k), dict):
                 out[k] = {**base[k], **v}  # a declared group: what a policy owner changed, on top of the rest of the overlay's table
+        for k, g in groups.items():   # a form made here may say what a field holds until somebody changes it
+            if begins := {f["name"]: f["default"] for f in g["fields"] if "default" in f}:
+                out[k] = {**begins, **(out[k] if isinstance(out.get(k), dict) else {})}
         return out
 
     practice = organization  # the older name, for a module's or an overlay's code written before the word changed
@@ -4812,8 +4825,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     ORGANIZATION_PROPOSED = ("jurisdiction", "privacy_law", "data_residency")
 
     def declared_groups(self) -> dict[str, dict]:
-        """The overlay's own settings groups by key (``{"<group>": {key, label, description, fields}}``)."""
-        return {g["key"]: g for p in (self.pack.all_parts() if self.pack else []) for g in (getattr(p, "settings", None) or [])}
+        """The settings groups by key (``{"<group>": {key, label, description, fields}}``): those the overlay and the modules declare, and the
+        forms of settings in force that were made here (``nova/settings_forms.py``). A declared one holds where both have the id."""
+        said = {g["key"]: g for p in (self.pack.all_parts() if self.pack else []) for g in (getattr(p, "settings", None) or [])}
+        return {**said, **{k: g for k, g in self.setting_forms().items() if k not in said}}
+
+    def setting_forms(self) -> dict[str, dict]:
+        """The forms of settings in force, each as a group, read once until a definition changes."""
+        def work():
+            out = {}
+            for fid in sorted(self._def_ids("settings")):
+                row = self.db.settings_versions.find_one({"settings_id": fid, "status": "active"})
+                try:
+                    out[fid] = settings_forms.parse(row["source"]).group
+                except wfmod.DefinitionError:
+                    logging.getLogger(__name__).warning("the settings page %s no longer passes the checks: it is not shown", fid)
+            return out
+        return self._worked_out(("setting forms",), work)
 
     def organization_editable(self) -> tuple[str, ...]:
         """Every key of the organization's settings a policy owner may change here: the core ones, which apply at once
@@ -5972,7 +6000,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
         pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "action": "/actions/{}", "type": "/define/types/{}",
-                 "screen": "/define/screens/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}", "setup": "/define/setup/{}"}
+                 "screen": "/define/screens/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}", "setup": "/define/setup/{}",
+                 "settings": "/define/settings/{}"}
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
@@ -13237,7 +13266,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     KINDS = {"workflow": ("workflow_versions", "workflow_id"), "block": ("block_versions", "block_id"),
              "type": ("type_versions", "type_id"), "screen": ("screen_versions", "screen_id"),
              "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id"),
-             "gate": ("gate_versions", "gate_id"), "setup": ("setup_versions", "setup_id")}
+             "gate": ("gate_versions", "gate_id"), "setup": ("setup_versions", "setup_id"), "settings": ("settings_versions", "settings_id")}
 
     SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked", "renamed")
 
@@ -13441,7 +13470,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         said = remarks.meaning(source)
         return str(said.get("title") or said.get("label") or did) if isinstance(said, dict) else did
 
-    PAGES = {"type": ("types", "type"), "screen": ("screens", "screen"), "skill": ("skills", "skill"), "gate": ("gates", "gate"), "setup": ("setup", "workflow")}
+    PAGES = {"type": ("types", "type"), "screen": ("screens", "screen"), "skill": ("skills", "skill"), "gate": ("gates", "gate"), "setup": ("setup", "workflow"),
+             "settings": ("settings", "settings page")}
 
     def _tell_of_proposal(self, kind: str, actor: dict, did: str, version: int, note: str, seq: int,
                           source: str) -> None:
@@ -13474,6 +13504,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             said = remarks.raw(source) if kind == "block" else {}
         except remarks.TextError:
             said = {}
+        if kind == "settings" and (actor.get("kind") != "person" or not self.is_policy_owner(actor)):
+            raise Denied("a settings page is made by a policy owner")
         if actor.get("kind") != "person" and kind == "action":
             raise Denied("code is written by a person: an agent never proposes an action")
         if actor.get("kind") != "person" and kind == "block" and (runs := said.get("runtime", "python")) != "prompt":

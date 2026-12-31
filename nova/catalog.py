@@ -22,7 +22,7 @@ import threading
 from . import acting
 from . import agent_screens
 from . import any_record
-from . import definitions, drawings, gates, hooks, ids, pictures, remarks
+from . import definitions, drawings, gates, hooks, ids, pictures, remarks, settings_forms
 from . import defaults, expr, field_lines, finished, limits, notices, person_paths, places, schema
 from . import reach as reachmod
 from . import screen_widgets
@@ -34,6 +34,7 @@ from . import views as viewmod
 from . import views_history, views_query, views_rows, web_access, who_changes
 from .actions import key_of
 from .drawings import DRAWING_TYPE
+from .setup_flow import RULES
 from .pack import Pack, forked, parse_skill
 from .module_records import CONNECTOR_TYPE, MODULE_TYPE
 from .restrictions import Restrictions
@@ -200,6 +201,7 @@ DEFINITIONS = {
     "screen": ("screen_versions", "screen_id", "screen"),
     "skill": ("skill_versions", "skill_id", "skill"),
     "gate": ("gate_versions", "gate_id", "gate"),
+    "settings": ("settings_versions", "settings_id", "settings page"),   # a form of settings made here (nova/settings_forms.py)
     "setup": ("setup_versions", "setup_id", "workflow"),   # Setup's own, of which there is one (nova/setup_flow.py)
 }
 
@@ -645,6 +647,8 @@ class CatalogMixin:
             return gates.parse(source, catalog)
         if kind == "screen":
             return screensmod.parse(source, catalog)
+        if kind == settings_forms.KIND:
+            return settings_forms.parse(source, catalog)
         if kind == setup_flow.KIND:
             return setup_flow.parse(source, catalog)
         return parse_skill(source)
@@ -2992,6 +2996,8 @@ class CatalogMixin:
             from . import actions as actionsmod
             return actionsmod.check_definition(self, source)
         d = self._def_parse(kind, source, self)
+        if kind == settings_forms.KIND and not self._owner_of(kind, d.id) and (why := settings_forms.taken(self, d.id)):
+            raise DefinitionError([f"id: {why}. Choose another"])
         if kind == "skill" and d.check and (problems := self.check_problems(d.check, gates.ANSWER)):
             raise DefinitionError(problems)
         if kind == "type" and not legacy:
@@ -3209,6 +3215,18 @@ class CatalogMixin:
                 notes.append(f"It shows {', '.join(more)} too.")
             if gone := [n for n in was if n not in now]:
                 notes.append(f"It no longer shows {', '.join(gone)}: a record keeps what it holds there.")
+        elif kind == settings_forms.KIND:
+            notes.append(f"Everybody here can read these settings. A policy owner proposes a change to a value, and {self.approver_of(RULES)} approves it.")
+            was, now = ({f["name"]: f for f in (x.fields if x is not None else [])} for x in (old, new))
+            if old is None:
+                notes.append(f"A new page under Settings, {new.title}: {', '.join(f['label'] for f in new.fields)}.")
+            else:
+                if more := [now[n]["label"] for n in now if n not in was]:
+                    notes.append(f"New: {', '.join(more)}.")
+                if gone := [was[n]["label"] for n in was if n not in now]:
+                    notes.append(f"No longer shown: {', '.join(gone)}. What a field holds is kept.")
+                    notes += [f"The action {title} is given {name}: it is not run while that field is gone."
+                              for title, _, name in self.setting_named_by(did, set(was) - set(now))]
         elif kind == setup_flow.KIND:
             notes += setup_flow.changes(self, old, new)
         elif kind == "view":
@@ -3518,7 +3536,7 @@ class CatalogMixin:
 
     # every kind (``Hub.KINDS``) is proposed together with others, in the order they are put in force: what a workflow uses before it. Not
     # Setup's own workflow, by which all of them go
-    TOGETHER = ("type", "screen", "skill", "gate", "block", "action", "workflow")
+    TOGETHER = ("type", "screen", "settings", "skill", "gate", "block", "action", "workflow")
 
     def rows_together(self, tid: str) -> list[tuple[str, dict]]:
         """The versions proposed together under this id, whatever became of them, as ``(kind, row)``, in the order of ``TOGETHER``."""
@@ -3810,7 +3828,7 @@ class CatalogMixin:
         users = self.retire_blockers(kind, did, in_flight=in_flight, by_module=by_module)
         if users:
             words = [t for t, _ in users]
-            if kind in ("workflow", "screen") or any(w.startswith("the gate ") for w in words):
+            if kind in ("workflow", "screen", settings_forms.KIND) or any(w.startswith("the gate ") for w in words):
                 raise Invalid(specifications.reason("it is still in use: ", *specifications.between("; ", words)))
             raise Invalid(words[0] if words[0].startswith("record types are under") else
                           f"active workflows still use it: {', '.join(words)}")
@@ -3838,6 +3856,8 @@ class CatalogMixin:
         elif kind == "workflow":   # what follows it already goes on as it is; a space would still start new records on it
             users += self._given_notes(did)
         users += [(wf.title, f"/workflows/{wf.id}") for wf in self.workflows_using(kind, did)]
+        if kind == settings_forms.KIND and not any(g["key"] == did for p in self.pack.all_parts() for g in getattr(p, "settings", None) or []):
+            users += [(f"the action {title} is given {name}", f"/actions/{aid}") for title, aid, name in self.setting_named_by(did)]
         if kind == "action":
             users += [(f"the gate {g.title}", f"/define/gates/{g.id}") for g in self.gates_asking(did)]
             users += [(words, page) for words, page, _, _ in self.checks_asking(did) if (words, page) not in users]
@@ -3857,6 +3877,17 @@ class CatalogMixin:
                       if not (mine and self._owner_of("type", rt.id) == mine)]
             users += [(specifications.reason(specifications.Of(by), " names it: change that first"), f"/records/{by}") for by in self.given_as(did)]
         return users
+
+    def setting_named_by(self, fid: str, fields: set[str] | None = None) -> list[tuple[str, str, str]]:
+        """The actions in force that are given a field of the settings form ``fid`` (of ``fields``, or any), as ``(title, id, group.field)``."""
+        out = []
+        for row in self.db.action_versions.find({"status": "active"}, sort=[("action_id", ASC)]):
+            said = remarks.meaning(row["source"])
+            for name in (said.get("organization") or []) if isinstance(said, dict) else []:
+                group, _, at = str(name).partition(".")
+                if group == fid and (fields is None or at in fields):
+                    out.append((str(said.get("title") or row["action_id"]), row["action_id"], name))
+        return out
 
     def _retire_replaced(self, actor: dict, did: str, new: str, reason: str) -> None:
         """Retire a record type a module now has under another id (``replaces_types``), at once: the module change that

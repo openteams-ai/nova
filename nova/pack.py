@@ -150,6 +150,7 @@ class Pack:
     action_sources: dict = field(default_factory=dict)   # actions/<name>.json with its Python in <name>.py: id -> the two as one text (``_action_sources``)
     type_sources: dict = field(default_factory=dict)
     screen_sources: dict = field(default_factory=dict)
+    settings_sources: dict = field(default_factory=dict)   # forms of settings, ``settings/<id>.json`` (nova/settings_forms.py)
     view_sources: dict = field(default_factory=dict)
     prompts: dict = field(default_factory=dict)      # prompts/*.json: id -> the prompt as read (``nova/prompts.py``)
     gate_sources: dict = field(default_factory=dict)
@@ -1148,7 +1149,7 @@ def check_access(pack: Pack, modules_at: dict[str, Path] | None = None, in_force
     return problems
 
 
-BASE_NO = ("types", "screens", "pack.py", "lib", "scripts", "blocks", "actions")  # what the base organization never carries
+BASE_NO = ("types", "screens", "settings", "pack.py", "lib", "scripts", "blocks", "actions")  # what the base organization never carries
 BASE_KEYS = {"version", "base", "requires", "groups", "members", "schemes", "access", "events", "calendar",
              "record_labels", "portal", "models", "internet", "shortcuts"}
 
@@ -1470,6 +1471,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 block_sources=blocks, action_sources={k: v for d in layers for k, v in _action_sources(d / "actions").items()},
                 type_sources={k: v for d in layers for k, v in _sources(d / "types").items()},
                 screen_sources={k: v for d in layers for k, v in _sources(d / "screens").items()},
+                settings_sources={k: v for d in layers for k, v in _sources(d / "settings").items()},
                 view_sources={k: v for d in layers for k, v in _sources(d / "views").items()},
                 gate_sources={k: v for d in layers for k, v in _sources(d / "gates").items()},
                 record_sources={k: v for d in layers for k, v in _records(d).items()},
@@ -1514,6 +1516,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
             bad = [i for i in ids if not i.startswith(prefix)]
             if bad:
                 raise ValueError(f"module {pack_id}: {what} ids start with {prefix!r}: {', '.join(bad)}")
+        stem = pack_id.replace("-", "_")   # (a settings form's id has no dashes)
+        if bad := [i for i in pack.settings_sources if i != stem and not i.startswith(stem + "_")]:
+            raise ValueError(f"module {pack_id}: settings page ids are {stem!r} or start with {stem + '_'!r}: {', '.join(bad)}")
         if bad := [i for i in pack.action_sources if not i.startswith(pack_id + ".")]:
             raise ValueError(f"module {pack_id}: action ids start with {pack_id + '.'!r}: {', '.join(bad)}")
     else:
@@ -2179,7 +2184,7 @@ def _internet(doc, where: str, in_force: bool = False) -> dict:
     return parse(doc, where, in_force=in_force)
 
 
-SETTING_KINDS = ("text", "number", "yes_no", "words", "person", "choice", "url")
+SETTING_KINDS = ("text", "number", "yes_no", "words", "person", "choice", "url", "long", "amount", "date", "group")
 SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", "required", "secret"}
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",

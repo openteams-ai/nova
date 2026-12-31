@@ -125,7 +125,8 @@ class SettingsPages:
     # the kinds that hold a list, by the start of the address of their pages: what they hold, in words, and the kind of definition
     SETTINGS_HELD = {"/team": ("people and groups", None), "/modules": ("modules", None), "/workflows": ("workflows", "workflow"),
             "/define/types": ("record types", "type"), "/define/screens": ("screens", "screen"), "/define/views": ("views", "view"), "/blocks": ("blocks", "block"),
-            "/actions": ("actions", "action"), "/define/skills": ("skills", "skill"), "/define/gates": ("gates", "gate")}
+            "/actions": ("actions", "action"), "/define/skills": ("skills", "skill"), "/define/gates": ("gates", "gate"),
+            "/define/settings": ("settings pages", "settings")}
 
     # ------------------------------------------------------------------------------------------ what each kind holds
     def settings_held(self, me, setting: str) -> list[Held]:

@@ -148,6 +148,16 @@ class PolicyPages:
         elif kind == "person":
             on = [m for m in self.hub.members("person") if m["status"] == "active"]
             ctl = self.person_picker(n, on, value if isinstance(value, str) else None, attrs=hid, required=bool(req))
+        elif kind == "long":
+            ctl = f'<textarea name="{n}" rows="5" maxlength="4000"{hid}{req}>{e(str(value or ""))}</textarea>'
+        elif kind in ("amount", "date"):
+            typed = 'type="number" step="0.01"' if kind == "amount" else 'type="date"'
+            ctl = f'<input name="{n}" {typed} value="{e(str(value or ""))}"{hid}{req}>'
+        elif kind == "group":
+            blank = "" if f.get("required") and value else '<option value=""></option>'
+            opts = "".join(f'<option value="{e(r["id"])}"{" selected" if r["id"] == value else ""}>{e(r.get("name") or r["id"])}</option>'
+                           for r in self.hub.roles())
+            ctl = f'<select name="{n}"{hid}{req}>{blank}{opts}</select>'
         elif kind == "choice":
             opts = "".join(f'<option value="{e(c)}"{" selected" if c == value else ""}>{e(c)}</option>' for c in f["choices"])
             blank = "" if f.get("required") else '<option value=""></option>'
@@ -178,10 +188,11 @@ class PolicyPages:
         # (the search opens at a field's input, or at its row for whoever has no form)
         at = lambda f: "" if self._owner(req["me"]) else f' id="{settings_fields.declared(g, f).id}"'
         by, text = hub.setting_said_by(key), hub._setting_text
-        said = lambda s: ({"here": "said here", "overlay": "the overlay's file"}.get(s["by"], "")
+        begins = {f["name"] for f in g["fields"] if "default" in f}
+        said = lambda s, n: ({"here": "said here", "overlay": "the overlay's file"}.get(s["by"], "to begin with" if n in begins else "")
                           + (f"; the overlay's file says {text(s['overlay'])}" if "overlay" in s else ""))
-        rows = "".join(f'<tr{at(f)}><th scope="row">{e(f["label"])}</th><td>{e(text(now.get(f["name"])) or "nothing")}</td>'
-                       f'<td class="muted">{e(said(by[f["name"]]))}</td></tr>' for f in g["fields"])
+        rows = "".join(f'<tr{at(f)}><th scope="row">{e(f["label"])}</th><td>{e(hub.setting_value_text(f, now.get(f["name"])) or "nothing")}</td>'
+                       f'<td class="muted">{e(said(by[f["name"]], f["name"]))}</td></tr>' for f in g["fields"])
         body = (f'{self._flash(error, done, req)}<p class="muted">{e(g["description"])}</p>{self._view_only(req["me"])}'
                 f'{self._waiting(req, "setting", key)}<table class="kv">{rows}</table>'
                 + self._declared_form(key, f"/settings/declared/{key}", now, req["me"], kept))

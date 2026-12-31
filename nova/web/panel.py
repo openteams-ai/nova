@@ -35,7 +35,7 @@ e = html.escape
 OF_KIND = {f"/{'' if at in OWN_PAGES else 'define/'}{at}": type_of(kind) for at, (kind, _, _) in KINDS.items()}   # a definition's own pages -> its type
 PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5h7M10 3.5v6l-3 3.5v2h10v-2l-3-3.5v-6M12 15v5.5"/></svg>'
 KIND_ICONS = {type_of(k): i for k, i in (("workflow", "flow"), ("type", "type"), ("block", "block"), ("action", "code"), ("gate", "gate"), ("skill", "skill"),
-                                         ("screen", "screen"))}
+                                         ("screen", "screen"), ("settings", "settings"))}
 KIND_ICONS |= {GROUP_TYPE: "people", MODULE_TYPE: "module", CONNECTOR_TYPE: "module"}
 
 
