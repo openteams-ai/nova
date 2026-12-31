@@ -14,7 +14,7 @@ from specs import RECORDS, WORKFLOWS, approve, draft, follows, offers, space
 from test_check_together import in_force
 from test_module_added_pages import _get
 
-STANDARD = {f"{k}/standard" for k in specifications.KINDS if k not in specifications.REPLACED}   # what a space names
+STANDARD = {f"{specifications.PERMISSIONS}/standard"}   # what a space names
 
 
 @pytest.fixture
@@ -37,8 +37,8 @@ def test_a_space_is_not_made_without_its_specifications(yard):
         assert [p for p in no.value.problems if left_out.split("_")[0] in p.lower()], no.value.problems
     made = yard.records.read(*space(yard).split("/"))
     assert {schema.ref_of(made[f]) for f in fields} == STANDARD
-    with pytest.raises(Invalid):   # nor does one lose them
-        yard.update_record(rana, f"Space/{made['id']}", {"record_specification": None})
+    with pytest.raises(Denied, match="not changed by editing the space"):   # nor does one lose it
+        yard.update_record(rana, f"Space/{made['id']}", {"permission_specification": None})
 
 
 # ------------------------------------------------------------------------------------------------ what one says is checked

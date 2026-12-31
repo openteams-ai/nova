@@ -2,8 +2,10 @@
 
 A specification says one thing about how a space works, for as many spaces as point at it: which types of record it offers (a
 ``RecordSpecification``), which workflow each type follows in it (a ``WorkflowSpecification``), which shared screens each type is shown
-on (a ``ScreenSpecification``), who may do what with each type (a ``PermissionSpecification``, ``nova/permission_lines.py``). Each kind is a type of its own and a row of :data:`KINDS`, and a space points at one of each, so a space may share one and differ in another. A kind that is added is a row there
-and a field on the space's type: nothing else here names one, and :func:`keep` gives it to the spaces there are.
+on (a ``ScreenSpecification``), who may do what with each type (a ``PermissionSpecification``, ``nova/permission_lines.py``). Each kind
+is a type of its own and a row of :data:`KINDS`. A space points at its permission specification (below); what it names itself, a space
+may share with another or differ in. A kind that is added is a row there and a field on the space's type: nothing else here names one,
+and :func:`keep` gives it to the spaces there are.
 
 * **A record specification says, for each type, its workflow and its screens, and what the left panel lists** (#785). The workflow and
   screen specifications said it before: they are still read where a type of spaces names them, which is an organization that is not
@@ -18,9 +20,9 @@ and a field on the space's type: nothing else here names one, and :func:`keep` g
   from before there was that space says so from its next change on: what was approved stays as it was signed.
 * **It counts once it is approved** (``nova/approved.py``): written by anyone, put into force by a policy owner who did not write it,
   and a change is a new version beside the one in force. Changing one changes every space that uses it, from its approval on.
-* **A space names its specifications** in reference fields of its own type, required, one for each kind it has (:func:`fields_of`): the
-  core finds them by what they point at, never by their name. Only one in force is chosen, and one a space uses is not retired
-  or deleted.
+* **A space names one specification**, its permission specification, which is written for a record specification (:func:`followed`).
+  It is a required reference field of the space's own type (:func:`fields_of`): the core finds such a field by what it points at, never
+  by its name. Only one in force is chosen, and one a space uses is not retired or deleted.
 * **Standard** (:data:`STANDARD`) is Nova's own first one of each kind. It says that a space works as the organization works without
   any: every type a space may hold, each on its usual workflow and screens. A space made before there were specifications of the kind is given it
   (:func:`keep`), so nothing changes for it, and the form for a new space starts with it. It says so by rule and lists no types, so a
@@ -309,10 +311,58 @@ def default(hub, kind: str) -> str:
 
 def followed(hub, kind: str, rec: dict | None) -> str:
     """The specification of a kind that holds for ``rec``, a space or a record of any type, by reference: the one the space it is kept
-    in names, else the kind's default. The one place that says which; :func:`says` gives what it says now."""
+    in names, else the kind's default. A space that names a permission specification and no record specification follows the one that
+    the permission specification is written for (#785). The one place that says which; :func:`says` gives what it says now."""
     space = space_of(hub, rec)
+    if kind == RECORDS and space is not None and through_permissions(fields_of(hub.record_type(space["resourceType"]))):
+        return permission_lines.records_named(hub).get(followed(hub, PERMISSIONS, space)) or default(hub, kind)
     return (space is not None and named(hub.record_type(space["resourceType"]), space, kind)) or (
         permission_lines.usual_for(hub, rec["resourceType"]) if rec and kind == PERMISSIONS else default(hub, kind))
+
+
+def through_permissions(fields: dict) -> bool:
+    """Whether a type of spaces with these fields (:func:`fields_of`) says its record specification by its permission specification."""
+    return PERMISSIONS in fields and RECORDS not in fields
+
+
+def picks_one(hub) -> bool:
+    """Whether a space here names one specification, the permission specification: no type of spaces names a record specification. Not so
+    in an organization that is not upgraded (``nova/specification_pick.py``), which reads the space's own field as before."""
+    return not any(RECORDS in fields_of(hub.record_type(t)) for t in hub.space_types())
+
+
+OLD_FIELD = "record_specification"   # the field in which a space named one
+
+
+def picked(hub, rt, data: dict, space: dict | None = None) -> dict:
+    """What a write of a space says in place of naming a record specification, for code from before a space named one specification (an
+    older module, an action, a chat). ``space``: the one that is changed; None: a new one. A new space is given the one permission
+    specification in force that is written for that record specification."""
+    from .hub import Invalid
+    fields = fields_of(rt)
+    if OLD_FIELD not in data or rt.field(OLD_FIELD) is not None or not through_permissions(fields):
+        return data
+    data = dict(data)
+    records = schema.ref_of(data.pop(OLD_FIELD))
+    f = fields[PERMISSIONS]
+    named_ = schema.ref_of(schema.first(data, f["path"]))
+    said = f"{rt.label}: a space names a permission specification, and the record specification is the one that is written for. "
+    if not records:
+        return data
+    if space is not None:
+        if followed(hub, RECORDS, space) != records:
+            raise Invalid(said + "This space follows another one: a policy owner proposes another permission specification for it")
+    elif named_:
+        if (permission_lines.linked(says(hub, named_)) or default(hub, RECORDS)) != records:
+            raise Invalid(said + "The one named here is written for another: name one that is written for it, or leave the record "
+                          "specification out")
+    else:
+        fits = permission_lines.written_against(hub, records)
+        if len(fits) != 1:
+            how = "none in force is" if not fits else "several in force are"
+            raise Invalid(said + f"Name the permission specification: {how} written for that record specification")
+        data = schema.put(data, f["path"], {"reference": fits[0]})
+    return data
 
 
 def joined(hub) -> bool:
@@ -373,9 +423,13 @@ def names_what_is_to_come(hub, rt, data: dict) -> dict:
 def spaces_using(hub, ref: str, gone_too: bool = False) -> list[str]:
     """The spaces that name the specification ``ref``, by reference: for a count, whoever may open them. ``gone_too``: the deleted ones."""
     kind = ref.partition("/")[0]
-    rels = {t: f["rel"] for t in hub.space_types() if (f := fields_of(hub.record_type(t)).get(kind))}
-    rows = [r["from_ref"] for r in hub.db.links.find({"to_ref": ref, "hand": {"$ne": True}}, fields=["from_ref", "rel"])
-            if rels.get(r["from_ref"].partition("/")[0]) == r["rel"]]
+    if kind == RECORDS:   # said by the permission specification each space follows
+        rows = [r["_id"] for r in hub.db.records.find({"type": {"$in": sorted(hub.space_types())}}, fields=["_id", "data"])
+                if followed(hub, kind, r["data"]) == ref]
+    else:
+        rels = {t: f["rel"] for t in hub.space_types() if (f := fields_of(hub.record_type(t)).get(kind))}
+        rows = [r["from_ref"] for r in hub.db.links.find({"to_ref": ref, "hand": {"$ne": True}}, fields=["from_ref", "rel"])
+                if rels.get(r["from_ref"].partition("/")[0]) == r["rel"]]
     gone = hub.gone_among(rows) if rows and not gone_too else set()
     return sorted(set(rows) - gone)
 
@@ -440,12 +494,16 @@ def in_use_words(hub, ref: str) -> str:
         return "a new space starts with it, and records in no space follow it: change it, or give the spaces another one"
     if ref == default(hub, ref.partition("/")[0]):
         return "records in no space follow it: choose another one for them first"
+    records = ref.partition("/")[0] == RECORDS
+    named_ = len(permission_lines.written_against(hub, ref)) if records else 0
+    names = (f"{schema.counted(named_, 'permission specification')} {'names' if named_ == 1 else 'name'} it: give "
+             f"{'it' if named_ == 1 else 'them'} another one first") if named_ else ""
+    if names and picks_one(hub):   # which is how spaces come to follow it
+        return names
     n = len(spaces_using(hub, ref))
     if n:
         return f"{schema.counted(n, 'space')} {'uses' if n == 1 else 'use'} it: give {'it' if n == 1 else 'them'} another one first"
-    n = len(permission_lines.written_against(hub, ref)) if ref.partition("/")[0] == RECORDS else 0
-    return (f"{schema.counted(n, 'permission specification')} {'names' if n == 1 else 'name'} it: give {'it' if n == 1 else 'them'} "
-            "another one first") if n else ""
+    return names
 
 
 def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None = None) -> list[str]:
@@ -488,7 +546,7 @@ def refusal(hub, rt, space: dict | None, held=(), member: dict | None = None) ->
     record specification does not list one of the types. Not asked of a type that is not chosen for a space (``Hub.kept_in_spaces``: a
     part of a record, what only a workflow makes), nor in a space whose type names no such specification. ``member``: who is told. The
     words name the space, its specification and what the record holds only as far as they may read each (``_told``)."""
-    if space is None or RECORDS not in fields_of(hub.record_type(space["resourceType"])) or hub.record_type(RECORDS) is None:
+    if space is None or not {RECORDS, PERMISSIONS} & set(fields_of(hub.record_type(space["resourceType"]))) or hub.record_type(RECORDS) is None:
         return ""
     spec = followed(hub, RECORDS, space)
     said = says(hub, spec)
@@ -681,6 +739,7 @@ def tell(hub, exc: Exception, member: dict | None) -> None:
 def used(hub) -> list[Kind]:
     """The kinds that spaces here are set up by."""
     have = {k for t in hub.space_types() for k in fields_of(hub.record_type(t))}
+    have |= {RECORDS} if PERMISSIONS in have else set()   # (which the permission specification of a space names)
     return [k for k in KINDS.values() if k.type in have]
 
 

@@ -50,6 +50,7 @@ from . import hooks
 from . import limits
 from . import notices
 from . import outbox
+from . import permission_lines
 from . import portal
 from . import schema
 from . import agent_screens
@@ -4427,7 +4428,8 @@ class Engine:
         what = schema.a_an(schema.mid_sentence(hub.record_type(ref.partition("/")[0]).label))
         if block.asks.apart:
             raise actionsmod.KeptApart(f"the action was given a record {block.asks.apart}, and would {doing} {what}, which others may see")
-        if hub.reach(None).follows(ref) != block.follows:
+        types = [ref.partition("/")[0], str(run["record"]).partition("/")[0]]
+        if not permission_lines.alike(hub, hub.reach(None).follows(ref), block.follows, types):
             raise actionsmod.KeptApart(f"the action would {doing} {what} where another permission specification holds than for the record it works on")
         given = [str(run["record"]), *block.given]
         if limits.missing(hub, {*before, *block.limits, *block.given_limits, *limits.holding(hub, *given)}, on=ref):
@@ -4444,7 +4446,8 @@ class Engine:
             raise actionsmod.KeptApart(f"the action was given a record {block.asks.apart}, and would make "
                                        f"{schema.a_an(hub.record_type(made['type']).label)}, which others may see")
         for made in creates if block.follows else ():
-            if reach.follows({**made["data"], "resourceType": made["type"]}) != block.follows:
+            types = [made["type"], str(run["record"]).partition("/")[0]]
+            if not permission_lines.alike(hub, reach.follows({**made["data"], "resourceType": made["type"]}), block.follows, types):
                 raise actionsmod.KeptApart(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} where another permission "
                                  f"specification holds than for the record it works on. Have it make that where the same one holds, or ask a "
                                  f"policy owner to give both spaces the same permission specification")

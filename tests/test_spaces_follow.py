@@ -12,7 +12,7 @@ from nova import importer, schema, specifications, views
 from nova.hub import HubError, Invalid
 from nova.web import under_pages
 from nova.web.server import App
-from specs import RECORDS, WORKFLOWS, approve, change, draft, follows, offers, space
+from specs import RECORDS, WORKFLOWS, approve, change, draft, follows, offers, space, written_for
 from test_carried_workflow import HAND, POST, POSTED, carried, followed, moves, runs
 from test_check_together import in_force
 from test_mcp import call
@@ -121,8 +121,8 @@ def test_the_pages_offer_what_the_space_offers_in_its_order(two):
     assert (add(open_), add(shed)) == (["EquipmentLoan", "Sketch"], ["EquipmentLoan"])
     form = _get(hub, "amara", "/records/Sketch/new").split("<main", 1)[1]   # where a new one may be kept
     assert f'<option value="{open_}"' in form and shed not in form
-    said = lambda *types: {"resourceType": "Space", "id": "x", "record_specification": {"reference": approve(  # noqa: E731
-        hub, draft(hub, RECORDS, name="-".join(types), offers="every", types=offers(*types)))}}
+    said = lambda *types: {"resourceType": "Space", "id": "x", "permission_specification": {"reference": written_for(  # noqa: E731
+        hub, approve(hub, draft(hub, RECORDS, name="-".join(types), offers="every", types=offers(*types))))}}
     kinds = ["EquipmentLoan", "LoanNote", "Sketch"]
     assert specifications.in_order(hub, said("Sketch"), kinds) == ["Sketch", "EquipmentLoan", "LoanNote"]
     assert specifications.in_order(hub, None, kinds) == kinds
@@ -178,6 +178,7 @@ def test_what_a_moved_record_holds_is_named_only_to_who_may_read_it(two):
         return str(no.value)
     why = "its record specification, Loans, lists only equipment loans."
     under("LoanFee", "A day's fee")
+    specs.again(hub)   # so that the space has lines for the fee that is there
     assert refused("amara") == f"It holds loan fees, which Shed does not offer: {why}"
     assert refused("noor") == f"It holds something Shed does not offer: {why}"
     under("LoanNote", "Bent")   # one Noor may read is named to them
@@ -200,7 +201,7 @@ def test_a_place_out_of_reach_is_refused_as_one_that_is_not_there_whatever_it_of
     amara, app = M(hub, "amara"), App(hub, dev=False)
     vault = lambda **by: private(hub, "Space/" + hub.create_record(M(hub, "rana"), "Space", {  # noqa: E731
         **hub.space_defaults("Space"), "name": "Vault", **by})["id"], ["rana"])
-    all_types, loans_only = vault(), vault(record_specification={"reference": named(hub, shed, RECORDS)})
+    all_types, loans_only = vault(), vault(permission_specification={"reference": written_for(hub, named(hub, shed, RECORDS))})
     says = lambda home: {"words": "The gate", "owned_by": home}   # noqa: E731
     plan, lent = f"Plan/{hub.create_record(amara, 'Plan', says(open_))['id']}", lend(hub, open_)
     page = {**_at(hub, "amara"), "content-type": "application/json"}

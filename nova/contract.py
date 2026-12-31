@@ -455,6 +455,11 @@ CORE_CONTRACT = "1.318"  # 1.1: a decimal field (exact text) and a table field (
 #        and ``within``: a step inside another state, which is what its record says. An edge may say ``by_automation``: only an automation takes it.
 #        A workflow with no work in any state need mark none finished. A type that lets its ``lifecycle`` go still has
 #        it for a workflow written beside it (``CatalogMixin._as_before``). A module whose workflows say any of these says ``requires_core`` "1.308".
+# 1.309: a type of spaces names one specification, a ``PermissionSpecification``, and no record specification (#785): the record
+#        specification is the one the permission specification is written for. Where a space that is there named another pair, Nova writes a
+#        permission specification for it when it opens (``nova/specification_pick.py``). Code that still writes ``record_specification`` on a
+#        new space gets the one permission specification in force written for it (``specifications.picked``). A module whose type of spaces
+#        declares no ``record_specification`` says ``requires_core`` "1.309".
 # 1.310: an action that says ``"goes_on": true`` may not be done at once (#770): ``nova.later(minutes, words)`` keeps its step open and Nova runs it
 #        again then, at most 1,000 times and 14 days for one step. A module with one says ``requires_core`` "1.310".
 #        A place in ``fetches`` may be a form (``"send"``: the fields it is sent, fixed or ``{value}``), which Nova reads and posts; an answer that says

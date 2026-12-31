@@ -102,7 +102,7 @@ def test_one_type_has_a_sign_off_of_its_own_in_each_space_and_a_move_swaps_it(tw
 def test_a_changed_specification_is_asked_at_once_and_a_record_in_no_space_has_the_usual_one(two):
     hub, _, shed = two
     there, rt = lent(hub, shed), hub.record_type("EquipmentLoan")
-    ref = schema.ref_of(stored(hub, shed)["record_specification"])
+    ref = specifications.followed(hub, specifications.RECORDS, stored(hub, shed))
     change(hub, ref, screens=[])
     assert asked(hub, there) == (["condition", "repairs"],) * 2   # (a draft of the next version counts for nothing)
     approve(hub, ref)

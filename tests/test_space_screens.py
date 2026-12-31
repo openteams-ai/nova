@@ -85,7 +85,7 @@ def test_what_is_kept_deeper_in_the_space_and_what_is_in_no_space(two):
     """A loan's note follows the space the loan is in; a record in no space, and a type asked about with no record, have the usual one."""
     hub, home, shed = two
     put(hub, "screen", {"id": "words", "title": "Words", "tab": [{"label": "Said", "fields": ["words"]}]})
-    ref = schema.ref_of(hub.records.read(*shed.split("/"))["record_specification"])
+    ref = specifications.followed(hub, specifications.RECORDS, hub.records.read(*shed.split("/")))
     rows = hub.records.read(*ref.split("/"))["screens"]
     change(hub, ref, screens=[*rows, *shown(("LoanNote", "edit", "words"))])
     approve(hub, ref)

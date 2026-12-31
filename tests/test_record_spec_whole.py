@@ -38,7 +38,7 @@ def test_one_specification_says_the_workflow_the_screens_and_the_panel_of_a_spac
     assert specifications.workflow_of(yard, rt, shed) == POST
     assert specifications.screen_of(yard, rt, "view", shed) == "loan-short"
     assert space_panel.structure(yard, shed) == space_panel.entries(PANEL)
-    assert set(specifications.fields_of(yard.record_type("Space"))) == {RECORDS, specifications.PERMISSIONS}
+    assert set(specifications.fields_of(yard.record_type("Space"))) == {specifications.PERMISSIONS}
     assert yard.record_type("WorkflowSpecification") is None and yard.record_type("ScreenSpecification") is None
     assert specifications.named_in(yard, "workflow", POST) == [ref] == specifications.named_in(yard, "screen", "loan-short")
 

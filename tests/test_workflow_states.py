@@ -10,7 +10,7 @@ from nova import actions, restrictions, store
 from nova.hub import Denied, Invalid
 from nova.specification_effects import followers, lost
 from nova.web.server import App
-from specs import WORKFLOWS, approve, draft, follows, held, space
+from specs import WORKFLOWS, approve, draft, follows, held, space, again
 from test_check_together import in_force
 from test_module_added_pages import _at
 from test_module_workflows import open_run
@@ -147,6 +147,7 @@ def test_a_type_with_no_states_has_those_of_its_workflow(yard):
     in_force(hub, ("type", GADGET), ("workflow", {**PLAIN, "id": "gadget-flow", "record": "Gadget"}),
              ("type", {**GADGET, "workflow": {"id": "gadget-flow"}}))
     set_access(hub, "gadget-flow", exits={"shut": ["document-controller"]})
+    again(hub)
     rec = hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}})
     one = ref(rec)
     rt = hub.type_for(hub.record_type("Gadget"), held(hub, one))
@@ -165,6 +166,7 @@ def test_an_action_is_told_the_state_the_space_s_workflow_gives_a_record(yard):
     hub, *_ = yard
     in_force(hub, ("type", GADGET), ("workflow", {**PLAIN, "id": "gadget-flow", "record": "Gadget"}))
     set_access(hub, "gadget-flow", exits={"shut": ["document-controller"]})
+    again(hub)
     there = space(hub, "Workshop", record_specification=approve(hub, draft(hub, WORKFLOWS, workflows=follows(Gadget="gadget-flow"))))
     one = ref(hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}}))
     given = lambda: {k: actions.given_as(hub, hub.record_type("Gadget"), one, held(hub, one), ["title"])[k] for k in ("state", "finished")}   # noqa: E731
@@ -325,6 +327,7 @@ def test_so_does_one_of_a_type_that_has_no_states_of_its_own(yard):
     flow["edge"] = [{**flow["edge"][0], "to": "closed"}]
     in_force(hub, ("type", GADGET), ("workflow", flow), ("type", {**GADGET, "workflow": {"id": "gadget-flow"}}))
     set_access(hub, "gadget-flow", exits={"shut": ["document-controller"]})
+    again(hub)
     one = ref(hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}}))
     hub.engine.complete(M(hub, "amara"), item_for(hub, open_run(hub, "gadget-flow", one), "write"), {})
     in_force(hub, ("workflow", without(flow, "closed", "away")))
@@ -378,6 +381,7 @@ def agreed(hub, there, **marks) -> str:
     for wid in ("lease-flow", "lease-new"):
         set_access(hub, wid, exits={"to-looked-at": ["document-controller"], "to-agreed": ["document-controller"]} if wid == "lease-flow"
                    else {"to-agreed": ["document-controller"]})
+    again(hub)
     one = ref(hub.create_record(M(hub, "rana"), "Lease", {"title": "The shed", "owned_by": {"reference": there}}))
     for s in THREE[:2]:
         hub.engine.complete(M(hub, "amara"), item_for(hub, open_run(hub, "lease-flow", one), f"do-{s}"), {})

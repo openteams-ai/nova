@@ -105,8 +105,7 @@ class WhereUsedMixin:
 
     def _set_up_by(self, space: dict) -> dict[str, str]:
         """The specification of each kind that holds in a space, as ``specifications.followed`` says it: ``{kind: specification}``."""
-        rt = self.record_type(space["resourceType"])
-        return {k: specifications.named(rt, space, k) or specifications.default(self, k) for k in specifications.KINDS}
+        return {k: specifications.followed(self, k, space) for k in specifications.KINDS}
 
     def _one_set_up_like(self, spaces: dict[str, dict]) -> dict[str, str]:
         """For each space the first one of its type that follows the same specifications."""
@@ -162,5 +161,6 @@ class WhereUsedMixin:
 
     def spaces_set_up(self) -> dict[str, dict[str, str]]:
         """Every space with the specification of each kind it follows: ``{space: {kind: specification}}``, by reference."""
-        kinds = {st: specifications.fields_of(self.record_type(st)) for st in self.space_types()}
+        kinds = {st: set(specifications.fields_of(self.record_type(st))) for st in self.space_types()}
+        kinds = {st: k | {specifications.RECORDS} if specifications.PERMISSIONS in k else k for st, k in kinds.items()}
         return {s: {k: ref for k, ref in self._set_up_by(rec).items() if k in kinds[rec["resourceType"]]} for s, rec in self._every_space().items()}

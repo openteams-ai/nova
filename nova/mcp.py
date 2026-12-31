@@ -670,6 +670,8 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                 req = [r for r in req if r != f]
                 if f in props:
                     props[f] = {**props[f], "description": " ".join(x for x in (props[f].get("description"), "(left out, Nova's standard one)") if x)}
+            if rt.space and specifications.through_permissions(specifications.fields_of(rt)):   # asked of nobody: what an older chat says
+                props[specifications.OLD_FIELD] = {"type": "string", "description": "leave out: the permission specification says it"}
             add({"name": f"create_{n}", "title": f"New {lab.lower()}",
                  "description": f"Make {schema.a_an(lab.lower())}.{start}", "inputSchema": _obj(props, req),
                  "annotations": {**WRITE, "title": f"New {lab.lower()}"}, "_call": ("create", rt.id)})
@@ -1281,8 +1283,9 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
                 "_text": hub.title(rec) + (f" ({gone['note'].lower()})" if gone else "")}
     if what == "create":
         rt = hub.record_type(target)
-        first = {n: v for n, v in hub.space_defaults(target).items() if not a.get(n)}   # as the page's form starts
-        rec = hub.create_record(member, target, {**_values(rt, a), **first}, cause=seq)
+        old = {specifications.OLD_FIELD: a[specifications.OLD_FIELD]} if rt.space and a.get(specifications.OLD_FIELD) else {}
+        first = {} if old else {n: v for n, v in hub.space_defaults(target).items() if not a.get(n)}   # as the page's form starts
+        rec = hub.create_record(member, target, {**_values(rt, a), **first, **old}, cause=seq)
         return {**_summary(hub, rt, rec), "_text": f"made {target}/{rec['id']}"}
     if what == "move_to_place":
         ref = hub.resolve_ref(a["ref"]) or a["ref"]

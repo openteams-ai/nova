@@ -60,6 +60,7 @@ STANDARD = f"{TYPE}/standard"
 ACTS = ("view", "create", "edit", "move", "comment", "delete", "limit")
 LETS_IN = ACTS[:-1]   # whoever is on one of these lists may view too. Who may limit a record gets nothing else by it
 USUAL = "usual_permission_specification"   # the setting that says :func:`usual`
+COPIES = "permission_specification_copies"   # the setting that says which was copied from which (:func:`alike`)
 AS_VIEW = "view"    # said of comments: whoever may view
 SPACES_LIMIT = "edit"   # who may limit a space or a view, by Standard: whoever may edit it. Any other type's list has nobody on it until somebody is put there
 NOBODY = "scheme:no lists"   # what holds for a type that is not named: no id of a scheme has a space in it, so nobody is ever on it
@@ -146,12 +147,20 @@ def linkable(hub) -> bool:
     changed)."""
     from . import specifications
     rt = hub.record_type(TYPE)
-    return rt is not None and rt.field(LINK) is not None and any(RECORD_SPECS in specifications.fields_of(hub.record_type(t)) for t in hub.space_types())
+    return rt is not None and rt.field(LINK) is not None and any(TYPE in specifications.fields_of(hub.record_type(t)) for t in hub.space_types())
 
 
 def linked(rec: dict | None) -> str | None:
     """The record specification that ``rec`` names."""
     return schema.ref_of((rec or {}).get(LINK))
+
+
+def records_named(hub) -> dict[str, str]:
+    """The record specification that each specification in force names, by reference. Read once until a definition or a list changes, as its
+    lines are (:func:`said`), so that asking it of every record costs no more."""
+    from . import specifications
+    return hub._worked_out(("records named",), lambda: {ref: to for ref in (STANDARD, *said(hub))
+                                                        if (to := linked(specifications.says(hub, ref)))})
 
 
 def written_against(hub, records: str) -> list[str]:
@@ -501,6 +510,22 @@ def others(hub) -> dict[str, dict[str, str]]:
     force: whoever goes by it goes by nobody's). Worked out once until a definition or a list changes, which putting one into force is
     (:func:`keep_in_step`)."""
     return hub._worked_out(("permission specifications",), lambda: {ref: _own(ref, lines) for ref, lines in said(hub).items()})
+
+
+def alike(hub, one: str | None, other: str | None, types) -> bool:
+    """Whether the specifications ``one`` and ``other`` hold as one for records of ``types``: they are the same one, or copies that the
+    upgrade made of one (``nova/specification_pick.py``) or one and its copy, and they still say the same about each of these types."""
+    from . import specifications
+    if one == other:
+        return True
+    copies = hub.db.get_setting(COPIES) or {}
+    if not one or not other or copies.get(one, one) != copies.get(other, other):
+        return False
+
+    def says(ref: str, t: str) -> list[dict]:
+        lines = (specifications.says(hub, ref) or {}).get("lines") or []
+        return [{k: v for k, v in line.items() if k in ("fields", *ACTS)} for line in lines if t in line["types"]]
+    return all(says(one, t) == says(other, t) for t in set(types))
 
 
 def relation_in(hub, act: str, lists: str, rtype: str) -> str:
@@ -1063,7 +1088,7 @@ def _keep_lists(hub) -> None:
     """The lists of every specification are, with the authorizer, what its lines say now: where who is on one is asked. Those of a line
     that is no longer there are taken away."""
     from . import specifications
-    for kept in ("specification lines", "permission specifications", "lists said in a word", "field lines"):
+    for kept in ("specification lines", "permission specifications", "lists said in a word", "field lines", "records named"):
         hub._defs.pop((kept,), None)
     for write in (False, True):
         hub._defs.pop(("fields limited", write), None)

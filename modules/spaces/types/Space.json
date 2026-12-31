@@ -6,10 +6,11 @@
     "space: true is what tells the core that a record of this type is a space (Hub.space_types): its page is the outline of what it holds.",
     "Nothing here says who may see a private one: it is a space with a limit on seeing (nova/limits.py), as any record may have one, and the",
     "limit holds for everything kept in it, at any depth. Whoever edits a space sets one on its page, or in its form as they make it.",
-    "Its specifications (nova/specifications.py) say how it works: the record specification which types of record it offers, which workflow and",
-    "screens each has there and what the left panel lists, the permission specification who may do what with each. Each is a record of its own",
-    "that spaces share, and the core finds them by what these fields point at. A space is not made without them. Whoever makes a space chooses who",
-    "may do what there among the specifications that were approved; nobody changes that choice by editing the space."
+    "A space names one specification (nova/specifications.py): the permission specification, which says who may do what with each type of",
+    "record there and is written for a record specification, which says which types the space offers, the workflow and the screens of each there",
+    "and what the left panel lists. Each is a record of its own that spaces share, and the core finds them by what the field points at. A space is",
+    "not made without it. Whoever makes a space chooses among the permission specifications that were approved; nobody changes that choice by",
+    "editing the space."
   ],
   "id": "Space",
   "extends": "Record",
@@ -36,20 +37,12 @@
       "help": "what the space holds, and who it is for"
     },
     {
-      "name": "record_specification",
-      "label": "Record specification",
-      "type": "reference",
-      "target": ["RecordSpecification"],
-      "required": true,
-      "help": "which types of record the space offers, and the workflow and screens of each there"
-    },
-    {
       "name": "permission_specification",
       "label": "Permission specification",
       "type": "reference",
       "target": ["PermissionSpecification"],
       "required": true,
-      "help": "who may do what with each type of record in the space"
+      "help": "who may do what with each type of record in the space; it brings the types, their workflows and screens"
     }
   ]
 }

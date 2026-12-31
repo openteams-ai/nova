@@ -70,8 +70,7 @@ READ = [k for k in NAMED if not specifications.KINDS[k].kept]   # (who may do wh
 
 def standard(h) -> bool:
     """Whether every space is set up by the standard specification of each kind."""
-    rt = h.record_type("Space")
-    return all(specifications.named(rt, s, k) == schema.ref_of(v) for s in h.records.search("Space", limit=None)
+    return all(specifications.followed(h, k, s) == schema.ref_of(v) for s in h.records.search("Space", limit=None)
                for k, v in zip(NAMED, STANDARD))
 
 

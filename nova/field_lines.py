@@ -134,19 +134,25 @@ def copies(hub, was: list[dict], now: list[dict]) -> list[tuple[str, list[str]]]
     return out
 
 
-def admits(hub, member: dict | None, ref: str, rt, name: str, write: bool = False) -> bool:
-    """Whether the specification ``ref`` lets the member read (``write``: change) the field, as far as it says anything of it."""
-    from . import permission_lines
+def entries(hub, ref: str, rt, name: str):
+    """What the specification ``ref`` says of the field, each time it says something: the number of its line, the type said of it, and the
+    groups for each act."""
     found = lines(hub).get(ref)
     if not found:
-        return True
+        return
     at = {t: (n, line) for n, line in enumerate(found) for t in line["types"]}
     for t in (rt.id, *rt.ancestors):
         above = hub.record_type_for_reading(t)
         held = next((at[x] for x in (t, *(above.ancestors if above else ())) if x in at), None)
-        if held is None or not (entry := ((held[1].get("fields") or {}).get(t) or {}).get(name)):
-            continue
-        obj = f"scheme:{permission_lines.lists_id(ref, held[0])}/{t}.{name}"
+        if held is not None and (entry := ((held[1].get("fields") or {}).get(t) or {}).get(name)):
+            yield held[0], t, entry
+
+
+def admits(hub, member: dict | None, ref: str, rt, name: str, write: bool = False) -> bool:
+    """Whether the specification ``ref`` lets the member read (``write``: change) the field, as far as it says anything of it."""
+    from . import permission_lines
+    for n, t, entry in entries(hub, ref, rt, name):
+        obj = f"scheme:{permission_lines.lists_id(ref, n)}/{t}.{name}"
         for act, relation in (("view", "viewer"), *((("change", "editor"),) if write else ())):
             if act in entry and not (member and hub.can(member, relation, obj)):
                 return False

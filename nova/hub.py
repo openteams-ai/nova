@@ -93,7 +93,7 @@ from .agent_queue import AgentQueueMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
-from . import permission_lines, setup_flow, specifications
+from . import permission_lines, setup_flow, specification_pick, specifications
 from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
@@ -524,6 +524,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                                   data={"error": str(exc)[:500]})
             permission_lines.name_record_specifications(self)   # one from before they named one (#785); it says why it could not
+            specification_pick.join(self)   # then a space is left naming its permission specification alone (#785); it says why not
         if self.pack and pack is None and self.pack.upgrades and self._pack_in_force() is not None:
             # an upgrade whose definitions were approved before this pack.py was running, or one a restart stopped
             # part way: the hub still opens if it fails, and the track says what did not happen
@@ -4322,7 +4323,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._modules_noted(connector.id)
             if brought:
                 hooks.save_open(self)   # what people have open is a version before it goes on under the connector
-            was_joined = specifications.joined(self)
+            was_joined, was_one = specifications.joined(self), specifications.picks_one(self)
             handed: dict = {}
             if given:   # first: what is compared, proposed and checked below says the new names
                 before = self._who_may_now(given)
@@ -4360,6 +4361,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not was_joined and specifications.joined(self):   # what spaces name there would be left behind (nova/specification_join.py)
                 raise Invalid("this version takes the workflow and screen specifications out of spaces, and what they say is not in the "
                               "record specifications yet: the track says why, and Nova puts it there when it next opens and can")
+            if not was_one and specifications.picks_one(self):   # (nova/specification_pick.py)
+                raise Invalid("this version takes the record specification out of spaces, and the permission specifications they follow "
+                              "do not name it yet: the track says why, and Nova sees to it when it next opens and can")
             self._scopes_ready()
             self._modules_changed()
             if given:
@@ -7869,7 +7873,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member.get("kind") == "automation" or not permission_lines.others(self):
             return
         reach, there = self.reach(member), {"resourceType": rt.id, **after}
-        if reach.follows({"resourceType": rt.id, **before}) == (now := reach.follows(there)):
+        was, now = reach.follows({"resourceType": rt.id, **before}), reach.follows(there)
+        if was == now or permission_lines.alike(self, was, now, [rt.id, *{r.partition("/")[0] for r in self.owned_below(ref)}]):
             return
         scope = self._scope_label(rt.id)
         self.require_listed(member, self._asked_there(rt), rt.id, f"move {self.records_words(rt.id)} into this {scope}", at=there)
@@ -10954,6 +10959,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why := self.automation_refusal(rt, member, run_id):
             raise Denied(why)
         rtype = rt.id   # (asked for by the id it had before a module renamed it: one of the type it is now)
+        data = specifications.picked(self, rt, data) if rt.space else data
         if rt.made_by and not self._made_by_its_workflow(member, rt, run_id):  # only its workflow makes one
             one = schema.a_an(schema.mid_sentence(rt.label))
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {rt.made_by['says']}")
@@ -11483,6 +11489,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why := self.automation_refusal(rt, member, run_id):
             raise Denied(why)
         data = limitsmod.not_said_in(rt, data)
+        if rt.space and specifications.OLD_FIELD in data:
+            data = specifications.picked(self, rt, data, self.records.read(rtype, rid))
         words = self._file_words(rt, data)  # a file's words, read before the transaction
         if hooks.commits(self.pack) and (was := self.records.read(rtype, rid)) and (lc := self.type_for(rt, was).lifecycle) \
                 and schema.first(data, lc["path"]) is not None:

@@ -322,6 +322,11 @@ FUNCTIONS = {
     ("nova/permission_lines.py", "_name"): "the same record, written by Nova with the one name added; whoever may read it read the rest",
     ("nova/permission_lines.py", "_newly_unlisted"): "the draft as it is stored, to tell a type its writer adds from one it had; only types the writer "
                                                      "names come back",
+    ("nova/specification_pick.py", "_types"): "Nova's own, at its start: which types have records, to compare who may do what before and after",
+    ("nova/specification_pick.py", "_plan"): "Nova's own, at its start: the names permission specifications have, so a new one has its own; nobody is shown them",
+    ("nova/specification_pick.py", "_new"): "Nova's own, at its start: a permission specification made for spaces, which whoever may read the one it is made from reads",
+    ("nova/specification_pick.py", "name_of"): "Nova's own, at its start: the name of a specification for the name of the one made from it",
+    ("nova/specifications.py", "spaces_using"): "which spaces follow a specification, as references: whoever is told of them is told through ``spaces_told``, which counts those they may not open",
     ("nova/specification_join.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried; the history is "
                                               "told how many of which type, never which (``without_refs``)",
     ("nova/specification_join.py", "_spaces"): "Nova's own, at its start: every space, to compare what each follows before and after; nobody is shown one",

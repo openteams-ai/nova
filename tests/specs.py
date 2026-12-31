@@ -4,7 +4,7 @@ import re
 from urllib.parse import urlencode
 
 from conftest import M
-from nova import approved
+from nova import approved, permission_lines, remarks, space_choice, specification_pick, specifications
 from nova.hub import member_ref
 from nova.web.server import App
 from test_carried_workflow import BY_HAND, POSTED, UNSAID
@@ -56,9 +56,57 @@ def follows(**workflows) -> list[dict]:
 
 
 def space(hub, name: str = "Yard", who: str = "rana", **by) -> str:
-    """A space, set up by Nova's standard specifications but for those given (``record_specification="Type/id"``)."""
+    """A space, set up by Nova's standard specifications but for those given (``record_specification="Type/id"``: by a permission
+    specification with Standard's lines that is written for it, where the type of spaces names none, as it does not since #785)."""
+    records = by.get("record_specification")
+    if records and "permission_specification" not in by and hub.record_type("Space").field("record_specification") is None:
+        by["permission_specification"] = written_for(hub, by.pop("record_specification"))
     says = {**hub.space_defaults("Space"), **{k: {"reference": v} if v else v for k, v in by.items()}}
     return f"Space/{hub.create_record(M(hub, who), 'Space', {'name': name, **{k: v for k, v in says.items() if v}})['id']}"
+
+
+OLD = "record_specification"
+
+
+def add_the_field(hub):
+    """The type of spaces as it was when a space named a record specification beside its permission specification."""
+    doc = remarks.raw(hub._active_row("type", "Space")["source"])
+    doc["field"] += [{"name": OLD, "label": "Record specification", "type": "reference", "target": [RECORDS], "required": True}]
+    in_force(hub, ("type", doc))
+
+
+def written_for(hub, records: str | dict) -> str:
+    """The permission specification with Standard's lines that is written for the record specification ``records``, in force; made the first
+    time it is asked for, as Nova brings one (nothing is signed). Asked again, it says Standard's lines as they are then."""
+    records = records["reference"] if isinstance(records, dict) else records
+    rid = records.partition("/")[2]
+    ref = permission_lines.STANDARD if rid == "standard" else f"{permission_lines.TYPE}/for-{rid}"
+    if rid != "standard":
+        lines = specification_pick._lines(hub, permission_lines.STANDARD, specifications.says(hub, permission_lines.STANDARD)["lines"])
+        if hub.records.read(*ref.split("/")) is None:
+            with hub._definitions_change():
+                approved.put(hub, [(permission_lines.TYPE, ref.partition("/")[2], {
+                    "name": f"For {(specifications.says(hub, records) or {}).get('name') or rid}",
+                    permission_lines.LINK: {"reference": records}, "lines": lines})])
+                hub.db.set_setting(permission_lines.COPIES, {**(hub.db.get_setting(permission_lines.COPIES) or {}), ref: permission_lines.STANDARD})
+        elif specifications.says(hub, ref)["lines"] != lines:
+            with hub._definitions_change():
+                approved.put_again(hub, ref, {"lines": lines}, "Standard says other lines now")
+        hub._request_forgets()
+    return ref
+
+
+def again(hub) -> None:
+    """``written_for`` once more for each it made, so that they have lines for the types that came since, as Standard has."""
+    for row in list(hub.db.records.find({"type": permission_lines.TYPE}, fields=["_id", "data"])):
+        if row["_id"].partition("/")[2].startswith("for-"):
+            written_for(hub, permission_lines.linked(row["data"]))
+
+
+def use(hub, at: str, records: str, by: str = "rana", who: str = "amara") -> None:
+    """The space ``at`` follows the record specification ``records`` from now on: by another permission specification, proposed and approved."""
+    hub.propose_space_permissions(M(hub, by), at, written_for(hub, records))
+    hub.approve_policy(M(hub, who), space_choice.KIND, at, hub.policy_pending(space_choice.KIND, at)["version"])
 
 
 def text(doc: dict) -> str:

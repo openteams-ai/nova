@@ -12,6 +12,7 @@ from test_core_is_neutral import NEUTRAL
 EVERY = {a: ["everyone"] for a in ("view", "create", "edit", "delete", "move")}
 
 
+
 def a_yard(tmp_path_factory, monkeypatch, *, edit=None, key="tasks-yard"):
     """The yard, installed; ``edit`` changes its pack.json first (then with a ``key`` of its own)."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
@@ -33,7 +34,11 @@ def a_yard(tmp_path_factory, monkeypatch, *, edit=None, key="tasks-yard"):
 
 def space(hub, name="Website", who="mel", people=(), **says) -> str:
     """A space, private to these people when there are any."""
-    made = f"Space/{hub.create_record(M(hub, who), 'Space', {**hub.space_defaults('Space'), 'name': name, **says})['id']}"
+    says = {**hub.space_defaults('Space'), 'name': name, **says}
+    if 'record_specification' in says:   # a space names the permission specification written for it (#785)
+        from specs import written_for   # (here: ``specs`` imports tests that import this)
+        says['permission_specification'] = {"reference": written_for(hub, says.pop('record_specification'))}
+    made = f"Space/{hub.create_record(M(hub, who), 'Space', says)['id']}"
     return private(hub, made, people) if people else made
 
 

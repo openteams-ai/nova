@@ -44,7 +44,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import acting, agent_writes, clock, decimals, fetches, filetext, hooks, internet, limits, listing, outside, schema, visibility, web_access
+from . import acting, agent_writes, clock, decimals, fetches, filetext, hooks, internet, limits, listing, outside, permission_lines, schema, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, MAX_LATER, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -177,7 +177,8 @@ class Asks:
             self.limits |= limits.holding(hub, ref)
             self.block.given.append(ref)
             self.block.given_limits |= self.limits
-            if hub.reach(None).follows(ref) != self.block.follows:
+            types = [ref.partition("/")[0], self.ref.partition("/")[0]]
+            if not permission_lines.alike(hub, hub.reach(None).follows(ref), self.block.follows, types):
                 self.apart = "that another permission specification holds for than the one it works on"
             if hub.restrictions.restricted(face):
                 self.apart = "that is kept from somebody at the request of whom it is about"

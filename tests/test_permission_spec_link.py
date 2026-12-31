@@ -6,9 +6,9 @@ import pytest
 
 import specs
 from conftest import M, say_access
-from nova import approved, permission_lines as lines, specifications
+from nova import approved, permission_lines as lines, specification_pick, specifications
 from nova.hub import Hub, Invalid
-from specs import RECORDS, approve, change, draft, offers, space
+from specs import RECORDS, add_the_field, approve, change, draft, offers, space
 from test_by_space import specification
 from test_module_added_pages import _get
 from test_permission_pages import post, section
@@ -248,8 +248,10 @@ def test_who_approves_an_added_type_sees_which_have_no_line_for_it(yard):
 
 
 # ------------------------------------------------------------------------------------------------ the upgrade
-def before_the_link(yard) -> tuple[str, str, str]:
+def before_the_link(yard, monkeypatch) -> tuple[str, str, str]:
     """Three specifications that name nothing: one whose spaces all use one record specification, one whose spaces use two, one unused."""
+    monkeypatch.setattr(specification_pick, "join", lambda hub: False)   # (what comes after it, at a start)
+    add_the_field(yard)   # as it was when a space named a record specification too
     loans = records(yard)
     one, two, none = (specification(yard, n, EquipmentLoan=ALL, Sketch=ALL) for n in ("One", "Two", "None"))
     space(yard, "A", permission_specification=one, record_specification=loans)
@@ -261,8 +263,8 @@ def before_the_link(yard) -> tuple[str, str, str]:
     return one, two, none
 
 
-def test_the_upgrade_names_the_one_all_its_spaces_use_and_changes_nothing_else(yard):
-    one, two, none = before_the_link(yard)
+def test_the_upgrade_names_the_one_all_its_spaces_use_and_changes_nothing_else(yard, monkeypatch):
+    one, two, none = before_the_link(yard, monkeypatch)
     was, access = says(yard, one), table(yard)
     yard.move_record(M(yard, "rana"), one, approved.DRAFT)
     yard.update_record(M(yard, "rana"), one, {"about": "Being written."})
@@ -282,21 +284,21 @@ def test_the_upgrade_names_the_one_all_its_spaces_use_and_changes_nothing_else(y
 
 
 def test_it_is_done_for_an_older_export(yard, tmp_path, monkeypatch, target):  # noqa: F811
-    one, two, _ = before_the_link(yard)
+    one, two, _ = before_the_link(yard, monkeypatch)
     path, _ = exported(App(yard, dev=True), cookie("rana"), tmp_path)
     other = restore(path, monkeypatch, tmp_path, target())
     assert named(other, one) and named(other, two) is None and named(other, lines.STANDARD) == STANDARD_RECORDS
 
 
-def test_it_is_done_when_nova_opens(yard):
-    one, _, _ = before_the_link(yard)
+def test_it_is_done_when_nova_opens(yard, monkeypatch):
+    one, _, _ = before_the_link(yard, monkeypatch)
     Hub(None, database=yard.db)
     yard._request_forgets()
     assert named(yard, lines.STANDARD) == STANDARD_RECORDS and named(yard, one)
 
 
 def test_the_upgrade_says_why_it_could_not_and_never_stops_the_start(yard, monkeypatch, caplog):
-    before_the_link(yard)
+    before_the_link(yard, monkeypatch)
     monkeypatch.setattr(lines, "_to_name", lambda hub, ref: 1 / 0)
     lines.name_record_specifications(yard)
     assert "not given their record specification" in caplog.text

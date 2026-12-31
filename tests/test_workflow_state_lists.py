@@ -11,7 +11,7 @@ from conftest import M, item_for, set_access
 from nova import data_request, export, mcp, query, query_help, state_keys, views
 from nova.hub import Invalid
 from nova.limits import SEE
-from specs import WORKFLOWS, approve, draft, follows, held, space
+from specs import WORKFLOWS, approve, draft, follows, held, space, again
 from test_check_together import in_force
 from test_limits import may_limit
 from test_module_workflows import open_run
@@ -177,6 +177,7 @@ def test_a_type_with_no_states_is_searched_and_listed_by_its_workflow_s(yard):  
     in_force(hub, ("type", GADGET), ("workflow", {**PLAIN, "id": "gadget-flow", "record": "Gadget"}),
              ("type", {**GADGET, "workflow": {"id": "gadget-flow"}}))
     set_access(hub, "gadget-flow", exits={"shut": ["document-controller"]})
+    again(hub)
     hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}})
     assert titles(hub, "type = Gadget AND state = open") == ["Winch"]
     assert "Winch" in page(hub, "/records/Gadget", "rana")

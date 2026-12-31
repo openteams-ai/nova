@@ -24,8 +24,10 @@ def add_the_fields(hub):
     """The type of spaces as it was before the record specification said workflows and screens: it names one of each."""
     doc = remarks.raw(hub._active_row("type", "Space")["source"])
     doc["field"] += [{"name": name, "label": label, "type": "reference", "target": [kind], "required": True}
-                     for name, label, kind in (("workflow_specification", "Workflow specification", WORKFLOWS),
-                                               ("screen_specification", "Screen specification", SCREENS))]
+                     for name, label, kind in (("record_specification", "Record specification", RECORDS),
+                                               ("workflow_specification", "Workflow specification", WORKFLOWS),
+                                               ("screen_specification", "Screen specification", SCREENS))
+                     if not any(f["name"] == name for f in doc["field"])]
     in_force(hub, ("type", doc))
 
 
