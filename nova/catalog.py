@@ -1250,34 +1250,59 @@ class CatalogMixin:
         """``rt``, which lists no state, with the states, moves and state field an earlier version of it said, for a workflow written
         beside that one: one that was there before the type let them go, and of which no module has put a version in force since
         (an organization's own workflow, and one of Nova's that it changed and kept), and for a version of any from before it, which
-        a run under way goes on with (``rt.on_version``). Those records move as they did. Else ``rt``."""
+        a run under way goes on with (``rt.on_version``). Those records move as they did. Else ``rt``.
+
+        Approved in one second, the track says which was first (``_approved_when``). Where it cannot, the locks and the signature
+        are lent as before, and no move made by hand."""
         if rt.lifecycle or not (getattr(wf, "shape", None) or {}).get("states"):
             return rt
         first = rt.chain and rt.chain[0][1] == 1   # (the first version of a type had no version before it to list any)
         former = None if first else self._former_states(rt.id)
         if former is None:
             return rt
-        was, since, note = former
+        was, since, note, let_go = former
         key = ("written beside", rt.id, wf.id, rt.on_version)
         if key not in self._defs:
             rows = list(self.db.workflow_versions.find({"workflow_id": wf.id, "status": {"$in": ["active", "retired"]}}))
             when = [(r.get("approved_at") or r.get("created_at") or "", r) for r in rows]
-            older = any(r["version"] == rt.on_version and at <= since for at, r in when)   # (the same second: before)
-            self._defs[key] = older or any(at <= since for at, _ in when) and not any(
-                r.get("module") and (at >= since or r.get("note") == note) for at, r in when)
+            said = [(self._approved_when(r, at, since, rt.id, let_go), r["version"]) for at, r in when]
+            module = any(r.get("module") and (at >= since or r.get("note") == note) for at, r in when)
+            older = {w for w, v in said if v == rt.on_version}
+            any_of = {w for w, _ in said}
+            self._defs[key] = "all" if "before" in older or "before" in any_of and not module else \
+                "locks" if "unknown" in older or "unknown" in any_of and not module else ""
         if not self._defs[key]:
             return rt
         out = copy.copy(rt)
         out.lifecycle, out.lent = was.lifecycle, rt
+        if self._defs[key] == "locks":
+            out.lifecycle = {k: v for k, v in was.lifecycle.items() if k != "drop_revision"}
+            out.lifecycle["transition"] = [t for t in was.lifecycle.get("transition") or [] if t.get("by") == "workflow"]
         if rt.package and was.package:   # the locks and the signature the package's states had are lent with them
             out.package = was.package
         out.signatures = [next((w for w in was.signatures if w["meaning"] == g["meaning"] and not g["states"]), g) for g in rt.signatures]
         out.fields = [*rt.fields, *(f for f in was.fields if f["path"] == was.lifecycle["path"] and rt.field(f["name"]) is None)]
         return out
 
+    def _approved_when(self, row: dict, at: str, since: str, tid: str, let_go: int) -> str:
+        """Whether the workflow version ``row``, approved ``at``, came ``before`` or ``after`` the version ``let_go`` of the type
+        ``tid`` let its states go (``since``). The times say it, to a second; within one, the track's order of the two approvals
+        does, and two approved together count as after: who approved read both. ``unknown`` where an approval is not on the track."""
+        if at != since:
+            return "before" if at < since else "after"
+
+        def approval(kind: str, did: str, version: int):
+            return next(iter(self.track.trusted({"subject": f"{kind}:{did}", "action": f"{kind}.approved", "data.version": version},
+                                                sort=[("seq", DESC)], limit=1)), None)
+        mine, theirs = approval("workflow", row["workflow_id"], row["version"]), approval("type", tid, let_go)
+        if mine is None or theirs is None:
+            return "unknown"
+        together = mine["data"].get("together")
+        return "before" if mine["seq"] < theirs["seq"] and not (together and together == theirs["data"].get("together")) else "after"
+
     def _former_states(self, tid: str):
-        """``(the type as it was, when it let go, the note of the version that did)`` for the newest version of the type that was in force and listed states, where
-        the one in force lists none; else None."""
+        """``(the type as it was, when it let go, the note of the version that did, that version's number)`` for the newest version of
+        the type that was in force and listed states, where the one in force lists none; else None."""
         from .hub import Invalid
         key = ("former states", tid)
         if key not in self._defs:
@@ -1288,7 +1313,7 @@ class CatalogMixin:
                     if remarks.loads(row["source"]).get("lifecycle"):
                         if after is not None:
                             # (not checked as a new text is: it was when approved, and checking would ask for every type, this one with them)
-                            got = self._parse_former(row["source"]), after.get("approved_at") or after.get("created_at") or "", after.get("note")
+                            got = self._parse_former(row["source"]), after.get("approved_at") or after.get("created_at") or "", after.get("note"), after["version"]
                         break
                 except (DefinitionError, remarks.TextError, Invalid):
                     break
@@ -1324,7 +1349,7 @@ class CatalogMixin:
         if not own_states and not rt.lifecycle:
             return rt
         key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), own_states, repr(rt.workflow),
-               rt.lent is not None)
+               repr(rt.lent is not None and rt.lifecycle))
         defs = self._defs
         if key in defs:
             return defs[key]

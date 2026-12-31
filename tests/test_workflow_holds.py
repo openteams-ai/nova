@@ -284,3 +284,66 @@ def test_a_way_that_writes_by_code_that_is_not_there_is_refused_when_proposed(ya
     with pytest.raises(wfmod.DefinitionError) as refused:
         yard.check_workflow(json.dumps(doc))
     assert any("there is no code 'binder.no-such-code'" in p for p in refused.value.problems)
+
+
+# ------------------------------------------------------------------------- approved in the second the type let its states go
+def _quiet() -> dict:
+    """The binder's workflow as one written before: it says nothing of what is held or signed."""
+    old = flow()
+    for st in old["state"]:
+        st.pop("contents", None), st.pop("signatures", None)
+    for e in old["edge"]:
+        e.pop("gates", None)
+    return old
+
+
+def _typed() -> dict:
+    typed = tomllib.loads(BINDER)
+    typed["workflow"] = {"id": "binder-holds"}
+    typed["signature"][0]["states"] = ["review"]
+    return typed
+
+
+def _in_one_second(name: str, *, order: str, monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+
+    def build(h):
+        _build(h)
+        _say(h, "type", _typed())
+        if order == "together":
+            items = [{"kind": k, "id": d["id"], "source": json.dumps(d)} for k, d in (("type", bare_type()), ("workflow", _quiet()))]
+            h.approve_together(M(h, "finn"), h.propose_together(M(h, "una"), items)["together"])
+        else:
+            for kind in ("workflow", "type") if order == "before" else ("type", "workflow"):
+                _say(h, kind, _quiet() if kind == "workflow" else bare_type())
+        at = "2026-01-02T09:00:00Z"
+        h.db.type_versions.update({"type_id": "Binder", "status": "active"}, {"$set": {"approved_at": at}})
+        h.db.workflow_versions.update({"workflow_id": "binder-holds"}, {"$set": {"approved_at": at, "created_at": at}}, many=True)
+
+    return snapshot_hub(name, NEUTRAL, build)
+
+
+def _lent(h) -> tuple[bool, bool]:
+    """Whether what is in a binder in review is locked, and whether the type's own move by hand is there."""
+    h._defs_reset()
+    rt = h.record_type("Binder")
+    return h.package_hold(rt, "review") == "locked", any(t.get("label") == "Send for review" for t in rt.lifecycle["transition"])
+
+
+def test_a_workflow_approved_first_in_that_second_is_lent_the_locks_and_the_moves(monkeypatch):
+    assert _lent(_in_one_second("one-second-before", order="before", monkeypatch=monkeypatch)) == (True, True)
+
+
+def test_one_approved_after_the_type_in_that_second_is_lent_nothing(monkeypatch):
+    assert _lent(_in_one_second("one-second-after", order="after", monkeypatch=monkeypatch)) == (False, False)
+
+
+def test_two_approved_together_count_as_after(monkeypatch):
+    assert _lent(_in_one_second("one-second-together", order="together", monkeypatch=monkeypatch)) == (False, False)
+
+
+def test_where_an_approval_is_not_on_the_track_the_locks_are_lent_and_no_move_by_hand(monkeypatch):
+    h = _in_one_second("one-second-untracked", order="before", monkeypatch=monkeypatch)
+    trusted = h.track.trusted
+    monkeypatch.setattr(h.track, "trusted", lambda flt, **kw: [] if flt.get("action") == "type.approved" else trusted(flt, **kw))
+    assert _lent(h) == (True, False)
