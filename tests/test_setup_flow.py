@@ -241,7 +241,7 @@ def test_a_specification_goes_by_it_too(yard):  # noqa: F811
     under = draft(yard, WORKFLOWS, name="Under way", workflows=follows(EquipmentLoan=POST))
     follow(yard, *LOOK, ask("first-look", REVIEW, groups=[ASSISTANTS], comment=True), ask(REVIEW, IN_FORCE, comment=True))
     rt = yard.record_type(WORKFLOWS)
-    assert rt.lifecycle["states"] == [DRAFT, "first-look", REVIEW, IN_FORCE, RETIRED] and set(yard.specification_types()) == set(specifications.KINDS) - set(specifications.REPLACED)
+    assert rt.lifecycle["states"] == [DRAFT, "first-look", REVIEW, IN_FORCE, RETIRED] and set(yard.specification_types()) == set(specifications.KINDS)
     amara, rana, noor = (M(yard, w) for w in ("amara", "rana", "noor"))
     yard.move_record(M(yard, "liam"), under, "first-look")
     with pytest.raises(Denied, match="Pass on is a move the Assistant group makes"):
