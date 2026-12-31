@@ -490,6 +490,9 @@ class Pack:
                     if c[6:].split(".")[0] not in given:
                         problems.append(f"step {s.id}: context {c!r}: the start form has no field {c[6:].split('.')[0]!r}"
                                         + (f" (it has {', '.join(sorted(given))})" if given else " (it asks nothing)"))
+                elif c.startswith("action:"):   # (whether there is such an action: ``context_actions.problems``)
+                    if not c.startswith("action:own."):
+                        problems.append(f'step {s.id}: context {c!r}: an action that shows a step is one of the organization\'s own, "action:own.<id>"')
                 elif c.startswith("provider:"):
                     name = c[9:]
                     if not self.knows_provider(name):

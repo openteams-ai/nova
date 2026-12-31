@@ -1165,7 +1165,8 @@ def checked(hub, wf, web_roles=None) -> list[str]:
     key = (hashlib.sha256((wf.source or f"{wf.id}\n{wf.steps!r}\n"
                           + json.dumps(wf.shape, sort_keys=True, default=str)).encode()).hexdigest(), roles, web_roles_of(pack) | groups_for_agents(pack), tuple(sorted(outside_of(pack))),
            json.dumps(unread_of(pack), sort_keys=True, default=str),
-           tuple(m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])), tuple(sorted(asked(pack))), tuple(sorted(states)))
+           tuple(m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])), tuple(sorted(asked(pack))), tuple(sorted(states)),
+           tuple(s.id for s in wf.steps if s.reads_fetched))
     got = _CHECKED.get(key)
     if got is None:
         if len(_CHECKED) > 500:

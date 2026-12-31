@@ -99,6 +99,7 @@ class Action:
     fetches: list[dict] = field(default_factory=list)   # the places on the internet it may fetch from (``nova/fetches.py``)
     comment: bool = False
     notice: bool = False   # it may tell whoever has the record
+    outside: str = ""   # what its words from outside the organization are and who wrote them, for one that shows a step (``nova/context_actions.py``)
     goes_on: bool = False   # its step may stay open and run it again later (``nova.later``)
     output: list[dict] = field(default_factory=list)
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
@@ -271,6 +272,10 @@ def parse(source: str) -> Action:
         code = ""
     if not isinstance(doc.get("goes_on", False), bool):
         problems.append("goes_on: true or false")
+    outside = doc.get("outside", "")
+    if "outside" in doc and not (isinstance(outside, str) and outside.strip() and len(outside) <= 200 and outside.isprintable()):
+        problems.append('outside: one line of up to 200 characters that says what its words from outside are and who wrote them')
+        outside = ""
     a = Action(id=aid, title=str(doc.get("title", "")), record=str(doc.get("record") or ""),
                summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"], settings=io["settings"],
                reads=_names(doc.get("reads"), "reads", problems), asks=_by_type(doc.get("asks"), "asks", problems), set=_names(writes.get("set"), "writes.set", problems),
@@ -278,7 +283,7 @@ def parse(source: str) -> Action:
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
                groups=_names(doc.get("groups"), "groups", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
-               goes_on=doc.get("goes_on") is True, code=code, source=source)
+               goes_on=doc.get("goes_on") is True, outside=str(outside).strip(), code=code, source=source)
     if len(a.limits_from) > MAX_LIMITS_FROM or not all(isinstance(r, str) and r.count("/") == 1 for r in a.limits_from):
         problems.append(f"limits_from: at most {MAX_LIMITS_FROM} spaces, each as \"Type/id\"")
     if len(a.groups) > MAX_GROUPS:

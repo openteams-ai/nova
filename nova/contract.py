@@ -469,6 +469,8 @@ CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (
 #        and ``within``: a step inside another state, which is what its record says. An edge may say ``by_automation``: only an automation takes it.
 #        A workflow with no work in any state need mark none finished. A type that lets its ``lifecycle`` go still has
 #        it for a workflow written beside it (``CatalogMixin._as_before``). A module whose workflows say any of these says ``requires_core`` "1.308".
+# 1.315: an organization's own action may work out what a step is shown (#770, ``nova/context_actions.py``): ``"context": ["action:own.<id>"]``. It only
+#        answers, in ``sections`` of words, rows and parts, as whoever does the step may read; ``"outside"`` in its definition says its words are strangers'.
 # 1.316: ``nova.table`` reads a CSV file too, and takes ``start`` and ``count``. An action that does says ``requires_core`` "1.316".
 NAMESPACE = "ca.nova.core"
 

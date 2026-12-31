@@ -72,7 +72,7 @@ from .outbox import OutboxMixin
 from .move_space import KEYED_BY, MoveSpaceMixin
 from .moves import MovesMixin
 from .activity import ActivityMixin
-from . import gates
+from . import context_actions, gates
 from .gates import GatesMixin
 from .history import HistoryMixin
 from .elsewhere import Elsewhere
@@ -13255,8 +13255,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return wf
 
     def _reads_fetched(self, wf: wfmod.Workflow, step) -> bool:
-        """Whether the step reads what a step of an action that fetches from the internet answered: words strangers wrote."""
-        return any(s.kind == "automation" and self.action_fetches(s.action) and web_access.reads(step, s.id) for s in wf.steps)
+        """Whether the step reads what a step of an action that fetches from the internet answered, or is shown what an action that says
+        ``outside`` works out: words strangers wrote."""
+        return (any(s.kind == "automation" and self.action_fetches(s.action) and web_access.reads(step, s.id) for s in wf.steps)
+                or any(context_actions.outside_of(self, context_actions.key_in(c)) for c in context_actions.entries(step)))
 
     def action_fetches(self, key: str | None) -> bool:
         """Whether the action a step names fetches from the internet, in its version in force."""
@@ -13724,6 +13726,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and the files: {said}" if (said := d.files_in_words(self)) else "")
                     + (f"; and the places on the internet it may fetch from: {'; '.join(d.fetches_in_words())}" if d.fetches else "")
                     + (f"; and that {actionsmod.GOES_ON}" if d.goes_on else "")
+                    + (f"; and that what it shows a step holds words from outside the organization: {d.outside}" if d.outside else "")
                     + (f"; and that a space it makes may take the limits of: {', '.join(d.limits_from)}" if d.limits_from else "")
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
@@ -13731,6 +13734,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
                      **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {}),
                      **({"goes_on": True} if d.goes_on else {}), **({"groups": d.groups} if d.groups else {}),
+                     **({"outside": d.outside} if d.outside else {}),
                   **({"limits_from": d.limits_from} if d.limits_from else {})})
         unread = agent_writes.told(self, d) if kind == "workflow" else []
         checked = self.checked_by_words(kind, d)
@@ -13811,6 +13815,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise exc from None
         problems += [p for p in self._block_problems(wf, approving=approving) if p not in problems]
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
+        problems += [p for p in context_actions.problems(self, wf) if p not in problems]
         problems += self.setup_use_problems(wf)
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
@@ -14530,7 +14535,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Why this version of an action cannot replace the one gates and checks in force name: each only answers."""
         return [f"the gate {g.title!r} asks it: {p}" for g in self.gates_asking(a.id) for p in self.gate_action_problems(a.id, g.types, a)] + \
             [f"{words} has it check: {p}" for words, _, use, record in self.checks_asking(a.id)
-             for p in self.check_problems(a.id, use, record, a)]
+             for p in self.check_problems(a.id, use, record, a)] + \
+            [f"the step {step!r} of the workflow {wf!r} is shown what it works out: {why}" for why in [context_actions.unfit(a)] if why
+             for step, wf, _ in context_actions.asking(self, a.id)]
 
     def propose_action(self, actor: dict, source: str, note: str = "") -> dict:
         """Code is written by a person: only an active person proposes an action, never an agent. A different policy
@@ -14624,6 +14631,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"Whose names it may ask for changes. Until now: {old.groups_in_words(self) or 'nobody'}.")
         if old is not None and old.goes_on != new.goes_on:
             notes.append(f"Now {actionsmod.GOES_ON}." if new.goes_on else "It no longer goes on by itself.")
+        if old is not None and old.outside != new.outside:
+            notes.append(f"What it says of words from outside changes. Until now: {old.outside or 'it holds none'}.")
         if users := [w["workflow"].title for w in self.workflows() if any(s.action == new.key for s in w["workflow"].steps)]:
             notes.append(f"New runs of these workflows will use it: {', '.join(users)}.")
         return notes

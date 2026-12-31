@@ -1033,13 +1033,19 @@ def input_classes(hub, wf: Workflow) -> dict[str, set[str]]:
     return out
 
 
+def _shown_classes(hub, step, record: str | None) -> set[str]:
+    from . import context_actions
+    return context_actions.classes(hub, step, record)
+
+
 def step_given(hub, wf: Workflow) -> dict[str, set[str]]:
     """:func:`_step_given`, worked out once while the definitions stay as they are, by what it is worked out from."""
     if field_lines.supposed():
         return _step_given(hub, wf)
     from_ = repr((wf.record, sorted((t, sorted(v)) for t, v in field_lines.limited(hub).items()), [(s.id, s.kind, sorted(s.schemes), s.context, s.params, [f.get("default") for f in s.fields], s.instructions,
                                s.at, s.for_each, s.screen, s.block, s.outcomes, s.on_edge) for s in wf.steps],
-                  [(e.get("id"), e.get("screen")) for e in (wf.shape or {}).get("edges") or []]))
+                  [(e.get("id"), e.get("screen")) for e in (wf.shape or {}).get("edges") or []],
+                  [(s.id, sorted(_shown_classes(hub, s, wf.record))) for s in wf.steps]))
     kept = hub._worked_out(("steps given",), dict)
     if (got := kept.get(from_)) is None:
         with hub.definitions_read_once():
@@ -1053,7 +1059,8 @@ def _step_given(hub, wf: Workflow) -> dict[str, set[str]]:
     answers is read by those who read them (``step_classes``). Under ``^<step>``, those of the fields a permission specification limits,
     which go on with the answer: a step that reads an earlier one whole has that one's too."""
     every = list(hub.record_types_for_reading().values())
-    if not field_lines.limited(hub) and not any(rt.classed_fields for rt in every):
+    from . import context_actions
+    if not field_lines.limited(hub) and not any(rt.classed_fields for rt in every) and not any(context_actions.entries(s) for s in wf.steps):
         return {}
     types = [rt for t in hub.of_base(str(wf.record or "")) if (rt := hub.record_type_for_reading(t)) is not None] if wf.record else []
 
@@ -1088,6 +1095,8 @@ def _step_given(hub, wf: Workflow) -> dict[str, set[str]]:
             else:
                 if block.protocol is not None:
                     found |= {c for rt in types for w in block.protocol.fields if (f := rt.field(w.name)) for c in kept(rt, fields_at(rt, f["path"]))}
+        if s.kind in ("task", "gate"):
+            found |= {(c, c.startswith(field_lines.PREFIX)) for c in context_actions.classes(hub, s, wf.record)}
         out[s.id] = found
         reads[s.id] = {x for x in (*s.context, *(p.partition(".")[0] for p in paths)) if x in ids}
     on = {sid: {c for c, limited in found if limited} for sid, found in out.items()}

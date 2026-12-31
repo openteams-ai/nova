@@ -21,6 +21,7 @@ import logging
 import re
 import threading
 
+from . import context_actions
 from . import acting, agent_writes
 from . import agent_screens
 from . import any_record
@@ -3420,7 +3421,7 @@ class CatalogMixin:
                     (kind == "type" and wf.record and any(s.block for s in wf.steps) and self.is_a(did, wf.record)) or
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "gate" and did in gates.named_in(wf)) or
-                    (kind == "action" and any(s.action == key_of(did) for s in wf.steps)))
+                    (kind == "action" and any(s.action == key_of(did) or context_actions.PREFIX + key_of(did) in s.context for s in wf.steps)))
             if not uses:
                 continue
             try:
@@ -3972,6 +3973,7 @@ class CatalogMixin:
         if kind == "action":
             users += [(f"the gate {g.title}", f"/define/gates/{g.id}") for g in self.gates_asking(did)]
             users += [(words, page) for words, page, _, _ in self.checks_asking(did) if (words, page) not in users]
+            users += [u for _, title, page in context_actions.asking(self, did) if (u := (f"the workflow {title}", page)) not in users]
         if kind == "type":
             table, col = self.KINDS[kind]
             under = sorted(r[col] for r in self.db[table].find({"status": "active"})

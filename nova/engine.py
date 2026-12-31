@@ -53,7 +53,7 @@ from . import portal
 from . import schema
 from . import agent_screens
 from . import screens as screensmod
-from . import shown as shownmod
+from . import context_actions, shown as shownmod
 from . import specifications
 from . import visibility
 from . import sources as srcs
@@ -7239,6 +7239,20 @@ class Engine:
                         "labels": {**(own.get("labels") or {}), **(f.get("labels") or {})}})
         return out
 
+    def _holds_outside(self, run: dict, wf, sid: str, seen: set | None = None) -> bool:
+        """Whether what the step ``sid`` answered holds words from outside: an action fetched them, an agent answered after reading
+        them, or an automation made it of such an answer."""
+        ctx, seen = run.get("ctx") or {}, set() if seen is None else seen
+        if sid in (ctx.get("run") or {}).get("outside", ()):
+            return True
+        got = ctx.get(sid)
+        if isinstance(got, dict) and isinstance(got.get("outside"), dict) and got["outside"].get("kind"):
+            return True
+        seen.add(sid)
+        step = next((s for s in wf.steps if s.id == sid), None)
+        return step is not None and step.kind == "automation" and any(
+            s.id not in seen and web_access.reads(step, s.id) and self._holds_outside(run, wf, s.id, seen) for s in wf.steps)
+
     @_as_reader
     def context(self, member: dict, item_id: str) -> dict:
         """What the member sees to do this item: the step, its instructions, the data it reads (only what the
@@ -7313,6 +7327,9 @@ class Engine:
                 data[c] = keep.framed_all(hub, member, told)  # no field of a class it may not read
             elif c.startswith("file:"):
                 data[c] = self._file_context(member, run, step, c[5:])
+            elif c.startswith(context_actions.PREFIX):
+                if (got := context_actions.shown(self, run, step, member, c)) is not None:
+                    data[c] = got
             elif c.startswith("provider:"):
                 name = c[9:]
                 fn = CORE_PROVIDERS.get(name) or hub.pack.providers.get(name)
@@ -7324,7 +7341,7 @@ class Engine:
                     per_visit.append(c)
             else:
                 data[c] = expr.lookup(run["ctx"], c)
-                if c.split(".")[0] in (run["ctx"].get("run") or {}).get("outside", ()) and acting.reads_as_model(member):
+                if acting.reads_as_model(member) and self._holds_outside(run, wf, c.split(".")[0]):
                     data[c] = _framed_values(data[c])
         for c, recs in list(data.items()):  # what the member is shown is a view of each record in it
             if c.startswith("record:"):
@@ -7348,7 +7365,7 @@ class Engine:
             fields = [*fields, *agent_screens.fields(self, member, run, step, self.open_outcomes(run, step, member, item) or [""])]
             fields = [{**f, "now": handed(f["now"])} if "now" in f else f for f in fields]
         draft = handed(run["ctx"].get(step.review_of)) if step.review_of else None
-        if draft and step.review_of in (run["ctx"].get("run") or {}).get("outside", ()) and acting.reads_as_model(member):
+        if draft and acting.reads_as_model(member) and self._holds_outside(run, wf, step.review_of):
             draft = _framed_values(draft)
         skill = self.skill_of(run, step)
         instructions = step.instructions

@@ -58,7 +58,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from . import actions as actionsmod
+from . import actions as actionsmod, context_actions
 from . import acting, definitions, expr, person_paths, remarks, schema, visibility
 from . import pack as packmod
 from .db import utcnow
@@ -971,7 +971,8 @@ class GatesMixin:
         """Which actions check a skill or a workflow, by their titles, for whoever approves it (``d``: its text, read)."""
         named = [("its answers are checked", getattr(d, "check", None))] if kind == "skill" else \
             [("its start is checked", d.start_check), ("its note at the start is made", d.start_note_check)] if kind == "workflow" else []
-        return [f"{words} by the action “{self.action_title(a)}”" for words, a in named if a]
+        shows = context_actions.said_to_approver(self, d) if kind == "workflow" else []
+        return [f"{words} by the action “{self.action_title(a)}”" for words, a in named if a] + shows
 
     def checks_asking(self, aid: str) -> list[tuple[str, str, str, str | None]]:
         """What in force asks the action ``aid`` as a check, each ``(words, page, use, the workflow's record type)``."""

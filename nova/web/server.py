@@ -27,6 +27,7 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+from .. import context_actions
 from .. import acting
 from .. import agent_screens
 from .. import clock
@@ -4895,6 +4896,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                        for s in self.hub.skills_now().values()},
             "actions": self._action_catalog(),
             "checks": self.hub.start_checks(),
+            "context_actions": context_actions.offered(self.hub),
             "record_fields": self._record_fields(me),
             "record_schemes": {t["id"]: rt.scheme for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None},
             "people": person_paths.offered(self.hub),
@@ -5611,6 +5613,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             return names.get(dc) or dc.capitalize() + " records"
         if key.startswith("provider:"):
             return key.split(":", 1)[1].replace("-", " ").capitalize()
+        if key.startswith(context_actions.PREFIX):
+            return context_actions.title_of(self.hub, context_actions.key_in(key))
         if key.startswith("file:"):
             return self.human(key.split(":", 1)[1])
         head, _, rest = key.partition(".")
@@ -5621,6 +5625,19 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if head in titles:
             return titles[head] + (f": {rest.replace('_', ' ')}" if rest else "")
         return key
+
+    def _shown_by_action(self, val: dict) -> str:
+        """What the organization's own action works out for a step (``nova/context_actions.py``), as words: nothing in it is markup."""
+        def table(rows):
+            names = list(dict.fromkeys(k for r in rows for k in r))
+            head = "".join(f"<th>{e(n)}</th>" for n in names)
+            body = "".join("<tr>" + "".join(f"<td>{e('' if r.get(n) is None else str(r[n]))}</td>" for n in names) + "</tr>" for r in rows)
+            return f'<div class="scroll"><table class="list"><tr>{head}</tr>{body}</table></div>' if rows else "<p class='muted'>none</p>"
+
+        out = [f"<p class='muted'>{e(val['not_shown'])}</p>"] if val.get("not_shown") else []
+        out += [f"<h4>{e(s['title'])}</h4>" + (table(s["rows"]) if "rows" in s else lines_html(s["text"])) for s in val.get("sections") or []]
+        out += [f"<details><summary>{e(p['title'])}</summary>{lines_html(p['text'])}</details>" for p in val.get("parts") or []]
+        return "".join(out) or "<p class='muted'>Nothing.</p>"
 
     def _context(self, data: dict, wf=None, me: dict | None = None, said: dict | None = None) -> str:
         """What a step reads. ``said``: an earlier step's answer fields by its id, so its answer reads in words."""
@@ -5643,6 +5660,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                                  f'{"" if facts else ": " + head}</summary>{self.record_words_html(r)}</details></li>')
                 out.append(f"<h3>{e(label)}</h3><ul class='plain'>{''.join(lines) or chr(10)}</ul>"
                            if lines else f"<h3>{e(label)}</h3><ul class='plain'><li class='muted'>none</li></ul>")
+            elif key.startswith(context_actions.PREFIX) and isinstance(val, dict):
+                out.append(f"<h3>{e(label)}</h3>{self._shown_by_action(val)}")
             elif key.startswith("provider:") and isinstance(val, list):
                 out.append(f"<h3>{e(label)}</h3><p class='muted'>{schema.counted(len(val), 'option')}, offered in the form below.</p>")
             elif key.startswith("file:"):  # the record's file: open it; its words, when it has some

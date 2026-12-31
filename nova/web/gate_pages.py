@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from html import escape as e
 
+from .. import context_actions
 from .. import expr, gates, person_paths, remarks, schema, text_files, visibility
 from .. import workflows as wfmod
 from ..bpmn import slug
@@ -184,6 +185,10 @@ class GatePages:
     def action_gates_html(self, aid: str) -> str:
         """On an action's page: the gates that ask it."""
         out = ""
+        if shows := context_actions.asking(self.hub, aid):
+            items = "".join(f'<li>Shown to whoever does a step of <a href="{e(page)}">{e(wf)}</a>: {e(step)}</li>' for step, wf, page in shows)
+            out += (f'<div class="section"><h2>Shown on a step</h2><ul>{items}</ul><p class="muted">Each time, it works with what that person or agent may read. '
+                    f'While one does, a new version may only answer, and the action is not retired.</p></div>')
         for heading, rows in (("Gates that ask it", [(g.title, f"/define/gates/{g.id}") for g in self.hub.gates_asking(aid)]),
                               ("What has it check", list(dict.fromkeys((w, page) for w, page, _, _ in self.hub.checks_asking(aid))))):
             if rows:

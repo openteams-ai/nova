@@ -277,6 +277,8 @@ class FlowDetails:
                 out.append("what was entered when the work was started")
             elif c.startswith("input."):
                 out.append(ctx.say("{{" + c + "}}"))
+            elif c.startswith("action:"):
+                out.append("what one of the organization's own actions works out for whoever does it")
             elif c.startswith("provider:"):
                 out.append(f"{self.human(c[9:])}, which the organization computes")
             elif c.startswith("file:"):

@@ -3418,6 +3418,9 @@ function editor(root, boot) {
     for (const p of cat.providers) if (!(closed && strangers.has(p)))
       add("provider:" + p, cap((cat.provider_words || {})[p] || human(p)), "Shown by Nova and its modules",
         strangers.has(p) ? "words written by strangers" : "");
+    // an action of the organization's own, worked out for whoever does the work
+    for (const a of cat.context_actions || []) if ((!a.types || a.types.includes(wf.record)) && !(closed && a.outside))
+      add(a.value, a.title, "Worked out by your actions", a.outside ? "words written by strangers" : "");
     return out;
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];

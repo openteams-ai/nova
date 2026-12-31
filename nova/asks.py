@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -525,6 +526,39 @@ class Asks:
 
 
 CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group}
+
+
+SHOWING = ("records.one", "records.find", "text", "file", "table", "group")   # what one that shows a step may ask: reading, and nothing kept
+
+
+class Shows(Asks):
+    """What an action asks while it works out a step: answered for ``member``, who does the step, and only to read."""
+
+    def __init__(self, hub, block, ref: str, member: dict):
+        step = SimpleNamespace(reads=list(block.action.asks), as_workflow=False)
+        super().__init__(hub, block, step, ref, member, None)
+        self.strangers = False   # it was given a record that holds words from outside
+
+    def __call__(self, what: str, given: dict):
+        if what not in SHOWING:
+            raise Refused(f"an action that shows a step only reads: it may not ask {str(what)[:40]!r}")
+        return super().__call__(what, given)
+
+    @contextmanager
+    def _reader(self):
+        yield self.actor
+
+    def _give(self, face, fields):
+        got = super()._give(face, fields)
+        if got is not None:
+            mark = (face.get("meta") or {}).get("kept") or {}
+            self.strangers = self.strangers or bool(mark.get("outside") or mark.get("fetched"))
+        return got
+
+    def kept(self) -> bool:
+        if not self.ref:
+            return not self.apart and not self.limits
+        return super().kept()
 
 
 def _filter(value) -> str:
