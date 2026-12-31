@@ -210,7 +210,7 @@ def test_the_chat_says_how_each_kind_is_written_and_its_examples_are_accepted(or
     org.press(DAVID, proposed["link"], "/approve")
     for kind in ("view", "action"):
         example = org.call("setup__read_definition", kind=kind)["example"]
-        assert org.call("setup__check_change", **part(kind, example))["ok"], kind
+        assert org.call("setup__check_change", **part(kind, example), note="As the team reads it")["ok"], kind
 
 
 def test_a_module_s_worth_is_built_from_the_chat_and_worked_on_the_pages(org):
@@ -235,6 +235,8 @@ def test_a_module_s_worth_is_built_from_the_chat_and_worked_on_the_pages(org):
     unopenable = part("permission-specification", WHO | {"lines": [{**WHO["lines"][0], "types": ["Task"]}]})
     assert "who may view a space" in org.refused("setup__propose_change", **part("space-specification", SPACE),
                                                  together_with=[four[0], unopenable, *four[2:]])
+    assert "a hidden type is never listed" in str(org.call("setup__check_change", **part("record-specification", {
+        "id": "new", "name": "Odd", "offers": "listed", "types": [{"type": "Section"}]})))
     asked = org.call("setup__propose_change", **part("space-specification", SPACE), together_with=four, note="Projects the way the team runs them")
     mine = lambda: [p for p in org.call("setup__list_my_proposals")["proposals"] if "set" in p]
     assert not mine()   # nothing was said Yes to

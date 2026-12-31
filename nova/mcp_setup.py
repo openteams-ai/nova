@@ -66,7 +66,7 @@ SET_PROPS = {**CHANGE_PROPS,
                                               f"text, based_on}} as above: checked, approved and in force all together, or "
                                               f"none of them. A new record type and its workflow go together, and a new space specification with the new "
                                               f"specifications it names (ids like new:records, named as {{\"reference\": \"new:records\"}}, with no type before)."}}
-CHANGE_SCHEMA = mcp._obj(SET_PROPS, ["kind", "id"])
+CHANGE_SCHEMA = mcp._obj({**SET_PROPS, "note": {"type": "string", "maxLength": 300}}, ["kind", "id"])   # (checked as it is proposed)
 
 
 def tools(hub, member: dict) -> list[dict]:

@@ -4421,7 +4421,8 @@ def provided_problems(rt: RecordType, rec: dict, before: dict | None) -> list[st
             had, offered = set(values(before, c)), [str(x) for x in c["choices"]]
             for x in dict.fromkeys(values(rec, c)):
                 if x not in had and x not in offered:
-                    out.append(f"{c['label']}: {x[:30]!r} is not one of {', '.join(offered)}")
+                    why = " (a hidden type is never listed: it goes with what keeps it)" if c["choices_from"] == "kept-types" else ""
+                    out.append(f"{c['label']}: {x[:30]!r} is not one of {', '.join(offered)}{why}")
     return out
 
 

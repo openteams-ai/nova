@@ -2042,7 +2042,7 @@ class CatalogMixin:
                     todo += (st.owner or {}).get("target") or []
             if not found:
                 out.append(f"key.from: no owner of {start} up its chain has "
-                           + (f"a field {kf['code']!r}" if kf.get("code") else "a field marked key_code = true")
+                           + (f"a field {kf['code']!r}" if kf.get("code") else "a field marked \"key_code\": true")
                            + f", the code that starts a key of {schema.mid_sentence(rt.plural)}")
         return out
 

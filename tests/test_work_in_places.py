@@ -158,7 +158,7 @@ def test_the_code_may_be_a_field_that_a_module_adds_to_anothers_type(tmp_path, m
     if not coded:
         with pytest.raises(Invalid) as why:
             made()
-        assert "no owner of Dock up its chain has a field marked key_code" in " ".join(why.value.problems)
+        assert "no owner of Dock up its chain has a field marked \"key_code\": true" in " ".join(why.value.problems)
         return
     hub = made()
     dock = make(hub, "Dock", name="Website")
