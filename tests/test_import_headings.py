@@ -36,7 +36,7 @@ def test_a_heading_not_read_is_said_with_the_question_and_what_is_named_in_words
     key = hub.records.read(*home.split("/", 1))["meta"]["key"]
     csv = f"Title,Location,Colour\nScrub the deck,{key},red\n"
     asked = ok(call(hub, "mel", "import_records", type="Task", csv=csv))
-    assert asked["note"].startswith("Nothing is read from the heading 'Colour'.") 
+    assert asked["note"].startswith("Nothing is read from the heading 'Colour'.")
     assert asked["question"] == "The column 'Colour' is not read. 1 task would be created without it. Import them?", asked
     done = ok(call(hub, "mel", "import_records", type="Task", csv=csv, confirm=asked["confirm"]))
     assert done["done"] and done["note"] == asked["note"]

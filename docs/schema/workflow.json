@@ -314,6 +314,7 @@
               "properties": {
                 "action": {},
                 "agent_criteria": {},
+                "as": {},
                 "assign_to": {},
                 "at": {},
                 "block": {},
@@ -441,6 +442,7 @@
                 "subtasks": {
                   "type": "string"
                 },
+                "tells_agent": {},
                 "timeout": {},
                 "title": {},
                 "unsigned": {},

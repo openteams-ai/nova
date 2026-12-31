@@ -110,7 +110,11 @@ from . import decimals
 #        own ``scheme`` stays: the class its records go by in a step's reading and in restrictions.
 #        Also: "asks", "specification-sets" and "specification-sets-copy" are addresses of Nova's own, which no subject or module may take; and a
 #        kind whose states its workflow says is called on lists by its family's word for the state, then its own.
-CORE_CONTRACT = "1.357"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.358: a task may say ``as: workflow`` with ``tells_agent`` beside a context action (#770, ``nova/context_actions.py``): an agent is given what
+#        the workflow reads, each type and field beyond its own access named and said to the approver, "internet access" too. While it holds
+#        such work it writes that work's answer and nothing else, and what it was given is on no page. A limit a person set is never lifted.
+#        Also: a chat's list with no mapping takes the state's column, as the import page does.
+CORE_CONTRACT = "1.358"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
