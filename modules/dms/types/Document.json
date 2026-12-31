@@ -327,7 +327,8 @@
   ],
   "signature": [
     {
-      "meaning": "I have read and understood this document"
+      "meaning": "I have read and understood this document",
+      "states": ["released"]
     }
   ]
 }

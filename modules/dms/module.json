@@ -134,11 +134,11 @@
       "137: the workflow editor offers the fields of the template a dms.fill-template step names in words (template_named), from a space that uses the workflow, and the workflow's page says which template is filled and what is made (ACTION_SAID, named_by). No stored data changes. Needs core 1.345.",
       "139: templates and document packages say no stages of their own: their workflows do, with what each stage does to the documents below and the signature it takes. Nothing changes in who may do what. Needs core 1.352."
     ],
-    "requires_core": "1.361",
+    "requires_core": "1.363",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "142",
+    "version": "143",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -249,6 +249,7 @@
       }
     },
     "changes": [
+      "143: a controlled document's states are said by the workflow dms-document: the same states, moves, holds and signature (#768). A kind of document with a workflow of its own gets, in an organization made from now on, only what that workflow says: to have Revise, Discard draft or Propose superseding it, draw those ways in it. A kind that keeps moves of its own in lifecycle takes them out first; the upgrade says which. Records keep their state. Needs core 1.363.",
       "133: what its groups start with is said as suggested lines, in the words of a permission specification, which whoever installs it takes, changes or leaves out (#782). No stored data changes. Needs core 1.335.",
       "132: dms.use-template with into makes a released template's documents in the package its run is about: only where everybody who may open the package may open the template and what it holds, and once. Without into nothing changes. No stored data changes.",
       "130: a template is filled into the space a run of the clock was set in (a workflow that starts in each space that uses it), not beside the template, and only where everybody who may read what is made may read the template (by the specifications and limits of both), which is also asked where it is proposed. A dms.fill-template step that names a template by a record's key, or one that is not released, is told so where it is proposed and where it is approved. No stored data changes.",

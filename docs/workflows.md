@@ -325,8 +325,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   workflow, and who approves it, reads where none of its states locks a package, no way asks for its signature, or a signature
   can be given in none of its states. In every state
   but an open one the record's own fields are written by its workflow alone. `"signatures": ["…"]` lists which of the type's
-  signatures may be given there; where any state of a workflow says it, a meaning none lists is given nowhere. A signature
-  whose type names no state and no group (anyone who reads the record gives it) is otherwise given in the `in_force` state.
+  signatures may be given there; where any state of a workflow says it, a meaning none lists is given nowhere.
 - **A package's signature** is a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}` with the
   meaning the type's `package.signed` names. Where one way in asks it, every way into that state does, a change of workflow
   included.
@@ -797,7 +796,10 @@ The states form moves that record:
   workflow's, all of them and only them: its labels, tones, marks, edges, gates and start. Nothing the type says of
   a state applies (moves by hand, locked, final, gone, in use, abandoned, who edits or comments), a state in force
   with the work finished is locked, and a state the workflow has not is refused. A signature the type gives only
-  while its record is in use is given where the workflow marks `in_force`. A package keeps
+  while its record is in use, or that names a state on a type listing none, is given where the workflow marks
+  `in_force`, and nowhere where it marks no state so. A kind of document whose workflow is its own gets only what
+  that workflow says: to have Revise, Discard draft or Propose superseding it, its workflow draws those ways
+  (an organization that had them keeps them for the workflows it had approved before the upgrade). A package keeps
   to its own states. A record moved to a space whose workflow has other states goes to the state whoever moves it
   says ([moving a record](spaces.md#moving-a-record-to-another-space)).
 - **The records that are there when a workflow is changed** (`nova/state_moves.py`). Two changes can move them: a new

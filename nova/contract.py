@@ -125,7 +125,11 @@ from . import decimals
 # 1.362: ``writes.set`` may name a file field that only a workflow writes, on the record the action works on: kept as a file a person adds is,
 #        and never from an agent's words nobody has read (#770). ``nova.agent_for`` answers ``room`` too, the characters the work's prompt
 #        still holds, and may be asked by an action that shows a step.
-CORE_CONTRACT = "1.362"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.363: The document control and grant modules' documents and batches say no states: their workflows do (#768). A way made by hand in a workflow may say ``asks`` (fields
+#        its dialog asks for) and ``only_by`` (who alone takes it). A state whose steps have the ways out needs none of its own. A kind of a
+#        type that said states is lent them, as that type is, for the workflows approved before. A signature that names a state, on a type that
+#        lists none, is given in the workflow's ``in_force`` state. A person's moves are listed before the others.
+CORE_CONTRACT = "1.363"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

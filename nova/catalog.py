@@ -115,8 +115,8 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     """``rt`` with the states of the workflow ``wf`` in place of its own (``takes_states``), before their moves, words and marks
     are read into them as any workflow's are. The state is kept where the type keeps it, else under ``status``. Of what the type says
     by the name of a state nothing is left; a signature it gives only in some states is given in the workflow's ``in_force`` one
-    where one of those is the type's state in use, and else in none. One that names no state and no group, so anyone who reads
-    the record gives it, is given in the ``in_force`` one where the workflow has one."""
+    where one of those is the type's state in use, or where the type lists no state at all (a controlled document's, read in force),
+    and else in none."""
     lc = rt.lifecycle or {}
     states = [st["id"] for st in wf.shape["states"] if not st.get("within")]   # a step inside a state is that state to its record
     path = lc.get("path", schema.STATE_KEY)
@@ -134,8 +134,8 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     if not any(f["path"] == path for f in out.fields):   # the state, for whatever asks for a field by name: a view, a query, an import
         made, _ = schema._spec({"name": out.lifecycle["field"], "label": "Status", "type": "choice", "choices": states}, len(out.fields))
         out.fields.append({**made, "of_workflow": True})
-    out.signatures = [{**g, "moves_to": None, "states": ([*live] if lc.get("in_use") in g["states"] and live else [None])
-                       if g["states"] else [] if g.get("roles") else list(live)} for g in rt.signatures]
+    out.signatures = [{**g, "moves_to": None, "states": ([*live] if live and (not lc.get("states") or lc.get("in_use") in g["states"]) else [None])
+                       if g["states"] else []} for g in rt.signatures]
     return out
 
 

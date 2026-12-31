@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.352",
+    "requires_core": "1.363",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "49",
+    "version": "50",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "50: an SBIR batch's states are said by its workflow sbir-batch, and the ways cancelled work takes have words (#768). Records keep their state. Upgrade document control first: its Controlled document type waits, and goes in with this one. Needs core 1.363.",
       "49: a submission says no stages of its own: its workflow does. Nothing changes in who may do what. Needs document control 139 and core 1.352.",
       "48: what its groups start with is said as suggested lines, in the words of a permission specification, which whoever installs it takes, changes or leaves out (#782). No stored data changes. Needs core 1.335.",
       "45: where a solicitation is (RFI, draft RFP, final RFP) is the state of its page, said by the workflow sbir-solicitation-page, in place of the field stage (#768). The upgrade makes each page's stage its state. A page is moved by hand from any stage to any other, asking nothing. Who may set a page's stage is now said by Move, no longer by Edit. A solicitation profile's states are said by sbir-solicitation; Being checked is a step inside drafting, and only Nova supersedes one. Records stay in the state they are in. Needs core 1.308.",
