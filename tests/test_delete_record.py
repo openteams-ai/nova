@@ -10,7 +10,7 @@ import json
 import pytest
 
 from conftest import M, _workshop, snapshot_hub, workshop_overlay
-from nova import export, mcp, sources
+from nova import acting, export, mcp, sources
 from nova import views as viewmod
 from nova.hub import Conflict, Denied, Invalid
 from nova.live import live_of
@@ -190,6 +190,35 @@ def test_a_deleted_record_is_put_aside_with_who_when_and_why_and_nothing_of_it_i
     assert (told["who"], told["text"]) == (h.member("liam")["name"], f"Deleted: {WHY}")
     with pytest.raises(Denied):
         h.read_record(M(h, "jo"), r)
+
+
+# ---------------------------------------------------------------------------------------------------- from a chat
+def test_a_chat_brings_a_deleted_record_back_for_whoever_may_on_the_page(h):
+    r = crate(h, "Blue crate")
+    delete(h, r)
+    for who in ("liam", "jo", "rana"):   # no policy owner; no reader either; a policy owner who may not read it
+        with acting.acting_for(h, M(h, who), "desk-model") as me, pytest.raises(Denied):
+            h.restore_record(me, r)
+    with pytest.raises(Denied):
+        h.restore_record(h.members("agent")[0], r)
+    assert h.is_gone(stored(h, r))
+    with acting.acting_for(h, M(h, "amara"), "desk-model") as me:
+        got = h.deleted_records(me)
+        assert [x["ref"] for x in got["rows"]] == [r] and got["hidden"] is False
+        h.restore_record(me, r)
+    assert not h.is_gone(stored(h, r))
+
+
+def test_a_policy_owner_through_a_group_for_people_only_restores_on_the_page_alone(h):
+    r = crate(h, "Blue crate")
+    delete(h, r)
+    for group in M(h, "amara")["roles"]:
+        h.db.roles.set(group, {"people_only": 1})
+    with acting.acting_for(h, M(h, "amara"), "desk-model") as me:
+        with pytest.raises(Denied, match="do it on the record's page"):
+            h.restore_record(me, r)
+    h.restore_record(M(h, "amara"), r)
+    assert not h.is_gone(stored(h, r))
 
 
 # ---------------------------------------------------------------------------------------------------- refused, in words

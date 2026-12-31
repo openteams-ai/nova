@@ -376,14 +376,28 @@ class DeletionMixin:
     # ------------------------------------------------------------------ restoring
     def may_restore(self, member: dict) -> bool:
         """Whether the member may restore a deleted record and see the Deleted list: an organization owner or an administrator of
-        the organization (a policy owner, who changes its settings), in person."""
-        return (member.get("kind") == "person" and member.get("status") == "active" and not acting.is_model(member)
-                and (self.is_organization_owner(member) or self.is_policy_owner(member)))
+        the organization (a policy owner, who changes its settings), a person. A model acting for one is held as everywhere: a policy
+        owner through a group a model holds, never by the owner's mark."""
+        if member.get("kind") != "person" or member.get("status") != "active":
+            return False
+        return self.is_policy_owner(member) or not acting.is_model(member) and self.is_organization_owner(member)
+
+    def restore_in_words(self, member: dict, ref: str) -> str:
+        """Why ``member`` does not restore ``ref``. A model acting for somebody whose standing it does not hold whole (the owner's
+        mark, a group for people only) is told to have it done on the page."""
+        words = "only an organization owner or a policy owner restores a deleted record"
+        if acting.is_model(member) and (self.is_organization_owner(member) or any(
+                self.role_people_only(o.split(":", 1)[1]) for o, r, _ in self.authz.read(subject=f"member:{member['id']}")
+                if r == "member" and o.startswith("group:"))):
+            words += (f". From a chat neither the owner's mark nor a group for people only counts: do it on the record's page, "
+                      f"/records/{ref}")
+        return words
 
     def deleted_records(self, member: dict) -> dict:
         """Every record put aside that the member may read, the last deleted first: ``{"rows": [{"ref", "rec", "rt", "by", "name",
         "at", "why", "from", "refusal"}], "n" (how many there are), "hidden" (whether some are of a type they may not read)}``.
-        ``refusal``: why it is not restored now, in words, or None. Nothing is said of one out of their reach (in a private place that does
+        ``refusal``: why it is not restored now, in words, or None. A chat is told only of those it may open, and not that there
+        are others. Nothing is said of one out of their reach (in a private place that does
         not list them, or withheld by a directive), not even that there is one."""
         from .hub import Denied
         if not self.may_restore(member):
@@ -405,7 +419,7 @@ class DeletionMixin:
         n, rows = len(rows), rows[:self.DELETED_SHOWN]
         for r in rows:
             r["refusal"] = self.restore_refusal(member, r["ref"])
-        return {"rows": rows, "n": n, "hidden": hidden}
+        return {"rows": rows, "n": n, "hidden": hidden and not acting.is_model(member)}
 
     def restore_refusal(self, member: dict, ref: str) -> str | None:
         """Why the deleted record is not restored now, as a sentence, or None."""
@@ -453,7 +467,7 @@ class DeletionMixin:
         rtype, _, rid = ref.partition("/")
         if not self.may_restore(member):
             self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"what": "restore a deleted record"}))
-            raise Denied("only an organization owner or a policy owner restores a deleted record")
+            raise Denied(self.restore_in_words(member, ref))
         why = " ".join(str(why or "").split())[:self.DELETE_WHY_MAX]
         rt = self._type(rtype)
         self._check_reach_before(member, rt, ref, self.read_record(member, ref, raw=True))   # refused as opening it is, and as changing it
