@@ -7,7 +7,7 @@ import re
 import pytest
 
 import specs
-from conftest import M, say_line
+from conftest import M, say_line, snapshot_onto
 from dmstree import doc, folder, in_force, link, ref, release_document, revise_document
 from nova import acting, actions, approved, export, importer, mcp, schema, store, views
 from nova import permission_lines as lines
@@ -46,11 +46,16 @@ def all_of(groups: list[str]) -> dict:
 def two(places):  # noqa: F811
     """``(hub, the yard, the shed)``, each a space with a folder in it."""
     h, at = places
+    shed = snapshot_onto(h, "by-space-two", _shed)
+    assert h.may_read(M(h, "jo"), "Quote") and h.may_read(M(h, "sam"), "Quote")   # each somewhere
+    return h, at["space"], shed
+
+
+def _shed(h):
     by = specification(h, "Shed", Quote=all_of(DESK))
     shed = space(h, "The shed", by)
     folder(h, "sam", "Plans of the shed", shed)
-    assert h.may_read(M(h, "jo"), "Quote") and h.may_read(M(h, "sam"), "Quote")   # each somewhere
-    return h, at["space"], shed
+    return shed
 
 
 def joins(h, who: str, groups: list[str]) -> None:

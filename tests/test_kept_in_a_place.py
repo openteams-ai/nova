@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import M, private, scheme_write, tree_org
+from conftest import M, private, scheme_write, tree_org, snapshot_onto
 from dmstree import doc, folder, in_force, link, package, ref, space
 from nova import acting, mcp
 from nova.hub import Denied
@@ -29,6 +29,12 @@ SOME = ("Some records are kept from you and are not shown.", "Nothing in it that
 @pytest.fixture
 def places(hub, frozen_clock):
     """``(hub, {kind of place: its ref})``: each with a document that everybody reads in it. Jo reads documents and no quote; Rana reads both."""
+    at = snapshot_onto(hub, "kept-places", _places, modules=["dms"])
+    assert hub.may_read(M(hub, "jo"), "Document") and not hub.may_read(M(hub, "jo"), "Quote") and hub.may_read(M(hub, "rana"), "Quote")
+    return hub, at
+
+
+def _places(hub):
     tree_org(hub)
     in_force(hub, QUOTE)
     hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing", "agent-sponsor"])
@@ -38,8 +44,7 @@ def places(hub, frozen_clock):
     held = package(hub, "The pack", top)
     for at in (top, inside, held):
         doc(hub, "sam", f"A plan in {at.get('name') or at['title']}", at)
-    assert hub.may_read(M(hub, "jo"), "Document") and not hub.may_read(M(hub, "jo"), "Quote") and hub.may_read(M(hub, "rana"), "Quote")
-    return hub, {"space": ref(top), "folder": ref(inside), "package": ref(held)}
+    return {"space": ref(top), "folder": ref(inside), "package": ref(held)}
 
 
 def quote(hub, at: str) -> tuple[str, str]:
