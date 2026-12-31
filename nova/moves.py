@@ -134,6 +134,12 @@ class MovesMixin:
                 return self._who_words("delete", self.lists_or_none(rt.id, rec), f"putting {schema.with_article(label)} aside")
         elif not self.listed(actor, "move", rec):
             return self._who_words("move", self.lists_or_none(rt.id, rec), f"moving {schema.with_article(label)}")
+        if t.get("hand"):   # an edge taken by hand: its own list too, where the organization gives it one, and its condition
+            wid = rt.workflow["id"]
+            if self.exit_groups(wid, t["edge"]) and not self.may_take_exit(actor, wid, t["edge"]):
+                return f"'{t['label']}' is for the {self.role_name(self.exit_groups(wid, t['edge']))}"
+            if not self.way_offered(t, self.records.read(*ref.split("/", 1))):
+                return f"'{t['label']}' is not offered now"
         why = (self.only_by_refusal(actor, rt, t, rec) or self.change_limit_refusal(actor, rec, f"move this {label}", reach=self._reach_now(actor))
                if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
         if why:
@@ -179,6 +185,15 @@ class MovesMixin:
             if why:
                 return why
         return self.state_move_refusal(rt, ref, t, rec, None)
+
+    @staticmethod
+    def way_offered(t: dict, rec: dict) -> bool:
+        """Whether the condition of an edge taken by hand (``when``) holds of the record as it is; a condition that cannot be asked
+        offers nothing."""
+        try:
+            return not t.get("when") or bool(expr.holds(t["when"], {"record": rec}))
+        except expr.ExprError:
+            return False
 
     def takes_move(self, actor: dict, step, item: dict, to: str) -> bool:
         """Whether the actor holds what takes the open step's move to ``to``: the groups that take its exit, else (a move
@@ -268,7 +283,8 @@ class MovesMixin:
             return []   # its package keeps it as it was (withdrawn): by no one moved, so no way on is offered at all
         opened = self.open_step(rt, ref) if opened is None else opened
         exits = [t for t in lc["transition"] if schema.leaves(lc, t, cur) and t["to"] != cur
-                 and not t.get("entry")]  # a workflow starting on the record again is no way on from here
+                 and not t.get("entry")   # a workflow starting on the record again is no way on from here
+                 and self.way_offered(t, raw)]
         out, seen = [], set()
         for t in exits:
             moved = schema.put(dict(raw), lc["path"], t["to"])

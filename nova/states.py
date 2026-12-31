@@ -31,6 +31,10 @@ it, else where the edge goes. ``[start]`` is the edge a new record (or one the w
     from = "sorting"
     to = "received"
 
+An edge out of a state that holds no work and isn't finished, or one that says ``by_hand``, is **taken by hand**: it is no outcome of any
+work and nobody is asked to take it. Whoever may move the record does, on its page, on a board or through the tool that moves records; the
+work open there is closed, and the edge's automations run (``Engine.take_hand``). It may say ``comment``, ``confirm``, ``stamp`` and ``sign``.
+
 A state with one edge out takes it once its work is done; a state with several asks the person which (its work's
 outcomes are its edges, in order). A person's task on a state with one plain edge out (no ``when``, no diversion) is
 that move: moving the record along it on the record's page does the task (a signed move is signed there), and the
@@ -192,6 +196,26 @@ def no_edge_leaves(shape: dict) -> list[str]:
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
 
 
+def _by_hand_keys(e: dict, where: str, problems: list) -> dict:
+    """What an edge says of the move a person makes along it (``by_hand``, ``stamp``, ``confirm``, ``comment``, ``sign``), checked."""
+    out = {}
+    for k, kind, says in (("by_hand", bool, "true or false"), ("comment", bool, "true or false"), ("stamp", list, "a list of fields"),
+                          ("confirm", str, "what the person is told before the move"), ("sign", str, "what the signature means")):
+        if k not in e:
+            continue
+        if not isinstance(e[k], kind) or kind is list and not all(isinstance(x, str) for x in e[k]):
+            problems.append(f"{where}: {k} is {says}")
+        elif e[k]:
+            out[k] = e[k]
+    return out
+
+
+def waits_by_hand(shape: dict, sid) -> bool:
+    """Whether a record in the state ``sid`` waits for somebody to move it: the state holds no work and every way out is taken by hand."""
+    st = next((x for x in shape.get("states") or [] if x["id"] == sid), None)
+    return bool(st and not st.get("work") and st.get("out"))
+
+
 def ways(shape: dict) -> list[dict]:
     """Every way out a workflow has: its edges, which the work on a state takes, and those by which someone pulls a finished record
     back (``pull_backs``)."""
@@ -257,7 +281,8 @@ KEYS = {
 SCREEN_NAME = re.compile(r"[a-z][a-z0-9-]*")
 
 
-EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen"}
+EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign"}
+TAKEN = "{edge}--taken"         # what the steps of an edge taken by hand hang from; done only by the move itself (``Engine.take_hand``)
 # a key no longer read, with what says it now: refused in those words, not as a typo
 REMOVED_KEY = {
     "trigger": {"starters": "who may start a workflow by hand is its Start list: access.workflows.<workflow id>.start in the "
@@ -839,6 +864,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
                       **({"main": True} if main is True else {}),
                       **({"screen": asked} if (asked := screen_name(e, where, problems)) else {}),
+                      **_by_hand_keys(e, where, problems),
                       "do": _automations(e, where, problems), **({"gates": asks} if asks and not wrong else {})})
         placed(problems, since, "edge", edge_at[i])
     if start.get("to") is not None and start["to"] not in known:
@@ -883,7 +909,19 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         e.update(when=None, do=[], steps=[], lands=[e["to"]], ends_pass=[])
     pull_backs = [(e, n) for e, n, back in zip(edges, edge_at, pulls) if back]
     edges, edge_at = [e for e, back in zip(edges, pulls) if not back], [n for n, back in zip(edge_at, pulls) if not back]
-    out_of: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
+    # an edge out of a state that holds no work and isn't finished, or one that says ``by_hand``, is no outcome of any work:
+    # someone takes it by hand, on the record's page (``e["hand"]``)
+    worked = {str(s.get("id", "")) for s in raw_states if s.get("work")}
+    for i, e in enumerate(edges):
+        if e["from"] in known and e["from"] not in over and (e.get("by_hand") or e["from"] not in worked):
+            e["hand"] = True
+            if e.get("screen"):
+                problems.append(Problem(f"edge {e['id']}: screen: it is taken by hand, which asks no screen", ("edge", edge_at[i])))
+        elif e.get("sign"):
+            problems.append(Problem(f"edge {e['id']}: sign is for an edge taken by hand: a state's work signs as a decision (kind gate)",
+                                    ("edge", edge_at[i])))
+    out_of: dict = {sid: [e for e in edges if e["from"] == sid and not e.get("hand")] for sid in state_ids}
+    all_out: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
 
     def state_said(sid: str) -> str:   # a problem names its state by its title ("Review"), by its id only when it has none
@@ -898,7 +936,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             a = w.get("save") if isinstance(w, dict) else None
             if isinstance(a, dict) and a.get("on_fail") and a["on_fail"] != str(s.get("id", "")):
                 fails_to.setdefault(str(s.get("id", "")), []).append({"on_fail": a["on_fail"]})
-    loops = _loops([{**e, "do": [*fails_to.get(e["from"], []), *e["do"]]} if e["from"] in fails_to else e for e in edges], state_ids,
+    loops = _loops([{**e, "do": [*fails_to.get(e["from"], []), *e["do"]]} if e["from"] in fails_to else e for e in edges if not e.get("hand")], state_ids,
                    [x for x in seeds if x] or ([edges[0]["from"]] if edges else []))
     steps: list[dict] = []
     works: dict[str, list[dict]] = {}
@@ -936,20 +974,19 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         outs = out_of.get(sid, [])
         if ws and not outs:
             problems.append(f"{state_said(sid)}: work is done here, but no edge leads out of it")
-        if outs and not ws:
-            problems.append(f"{state_said(sid)}: edges lead out of it, but no one works it: give it work, or move the "
-                            f"record on with an automation's diversion instead" if sid not in over else
-                            f"{state_said(sid)}: the work is finished there (terminal), so a way out of it pulls the record back, to a state "
+        every = all_out.get(sid, [])
+        if outs and not ws:   # (only a finished state has such edges left: the others are taken by hand)
+            problems.append(f"{state_said(sid)}: the work is finished there (terminal), so a way out of it pulls the record back, to a state "
                             f"where it is not: {', '.join(e['id'] for e in outs)} leads to one where it is")
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
-        if s.get("put_aside") is True and (outs or kinds - {"wait"} or any(e["from"] == sid for e, _ in pull_backs)):
+        if s.get("put_aside") is True and (every or kinds - {"wait"} or any(e["from"] == sid for e, _ in pull_backs)):
             problems.append(f"{state_said(sid)}: a record is put aside there (put_aside), so no way leads out of it and it holds no work "
                             f"for anyone")
         if s.get("terminal") is True and kinds - {"wait"}:
             problems.append(f"{state_said(sid)}: the work is finished there (terminal), so it holds no work for anyone: only a wait may stand in "
                             f"it, until something takes the record on")
-        elif not outs and not ws and s.get("terminal") is not True:
+        elif not every and not ws and s.get("terminal") is not True:
             unmarked.append(Problem(f"{state_said(sid)}: nothing leads out of it: say that the work is finished there (\"terminal\": true), or "
                                     f"give it a way out", ("state", state_at[si]), sid))
         automated = bool(ws) and kinds <= {"automation", "wait"}
@@ -1031,7 +1068,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         works[sid] = compiled
         shape_states.append({"id": sid, "label": s.get("label"), "tone": s.get("tone"), "help": str(s.get("help") or ""),
                              **({"phase": s["phase"].strip()} if isinstance(s.get("phase"), str) and s["phase"].strip() else {}),
-                             "work": [w.get("id") for w in compiled], "out": [e["id"] for e in outs],
+                             "work": [w.get("id") for w in compiled], "out": [e["id"] for e in every],
                              **({"in_order": True} if turns else {}),
                              **({"terminal": s["terminal"]} if isinstance(s.get("terminal"), bool) else {}),
                              **{k: True for k in MARK_KEYS if s.get(k) is True},
@@ -1063,14 +1100,19 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     # each edge's automations, then the step that moves the record along it
     for ei, e in enumerate([entry, *edges]):
         at_edge = edge_at[ei - 1] if ei else -1  # -1: [start]
-        frm_works = works.get(e["from"], []) if e["from"] else []
+        hand = e.get("hand")
+        frm_works = works.get(e["from"], []) if e["from"] and not hand else []
         anchors = [w.get("id") for w in frm_works]
-        saved = scripts.get(e["from"], [])   # what the edge's steps wait for: the work, with the scripts run on its answers, and
+        if hand:
+            anchors = [TAKEN.format(edge=e["id"])]
+            steps.append({"id": anchors[0], "title": e["label"], "kind": "automation", "after": [], "needs": [], "on_edge": e["id"],
+                          "when": "false", "state": e["from"], "place": ("edge", at_edge)})
+        saved = [] if hand else scripts.get(e["from"], [])   # what the edge's steps wait for: the work, with the scripts run on its answers, and
         first = anchors + [a.get("id") for a in saved]   # the choice of the way out if one is made
         if "route" in e:
             chosen = e["route"]
             first = first + [routes[e["from"]]["id"]]
-        elif e["from"] and len(out_of.get(e["from"], [])) > 1:
+        elif e["from"] and not hand and len(out_of.get(e["from"], [])) > 1:
             chosen = _either([f"{a}.outcome == '{e['id']}'" for a in anchors])
         else:
             chosen = None

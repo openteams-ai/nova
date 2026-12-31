@@ -10,6 +10,9 @@
       "items": {
         "type": "object",
         "properties": {
+          "by_hand": {},
+          "comment": {},
+          "confirm": {},
           "do": {
             "type": "array",
             "items": {
@@ -126,6 +129,8 @@
               }
             ]
           },
+          "sign": {},
+          "stamp": {},
           "to": {},
           "when": {}
         }

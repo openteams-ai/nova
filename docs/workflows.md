@@ -318,6 +318,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 
   In the workflow editor it is a switch on the state, **It is finished**, and the state's box says "finished". A new
   state with no way out asks for the tick, or for a way out, before the workflow can be proposed.
+- **Moves taken by hand** (core contract 1.308). An edge out of a state that holds no work and isn't marked `terminal` is
+  taken by a person, on the record's page or on a board: a pipeline of `lead`, `quoted`, `won`, `lost` needs no tasks at all.
+  An edge out of a state that does hold work says `"by_hand": true`; it is no outcome of that work.
+  - Whoever takes it is on the type's Move list, and on the exit's own list where it has one. Its `gates` are asked, and it is
+    offered only while its `when` holds of the record.
+  - The work open on the record is closed. The edge's automations (`do`) then run.
+  - It may say `comment`, `confirm`, `stamp` (fields set to who and when) and `sign` (what a person's signature means).
+  - Nobody is asked to take it: it is in no one's Your work, and no agent is given it.
 - **Pulling a record back** (core contract 1.183). An edge out of a marked state that holds no work, to a state that is not marked,
   is a *pull back*: `{ "id": "pull-back", "label": "Pull back", "from": "withdrawn", "to": "draft" }`. No run takes it, since the work
   was finished there. Someone makes the move by hand, on the record's page, a board, a list or by a chat, who may move the record.

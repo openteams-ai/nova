@@ -79,7 +79,6 @@ BROKEN = [
     (lambda d: d["state"][2].update(work="x"), "work is what someone does", at("state", 2)),
     (lambda d: d["state"][2].update(work=[{"id": "w", "fields": [{"name": "n"}]}]), "no edge leads out of it",
      at("state", 2)),
-    (lambda d: d["state"][0].update(work=[]), "but no one works it", at("state", 0)),
     (lambda d: d["state"][2].pop("terminal"), "nothing leads out of it: say that the work is finished", at("state", 2, field="terminal")),
     (lambda d: d["state"][0].update(terminal=True), "so it holds no work for anyone", at("state", 0, field="terminal")),
     (lambda d: d["state"][2].update(terminal="yes"), "terminal is true or false", at("state", 2, field="terminal")),

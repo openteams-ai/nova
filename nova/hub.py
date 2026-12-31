@@ -10474,7 +10474,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``_owner_follows_move``); a run moving it then must be about what the record is about
         (``_unwalked_move_refusal``)."""
         owner = (rt.workflow or {}).get("id")
-        if not owner or "*" in t["from"]:
+        if not owner or "*" in t["from"] or t.get("hand") and run_id is None:   # an edge taken by hand closes the work open there
             return None
         label = schema.mid_sentence(rt.label)
         walked = self.db.runs.find_one({"workflow_id": owner, "record": ref, "status": "running"}, fields=["id"])
@@ -10587,6 +10587,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             run = self.db.runs.get(run_id)
             if run and run["workflow_id"] == owner and run.get("record") == ref and run["status"] == "running":
                 return  # its own run moved it; a run cancelled part way (its abandoned move) is walked on below
+        if t.get("hand"):
+            self.engine.take_hand(member, owner, ref, t, cause)
+            return
         how = self.state_move_waited_on(rt, ref, rec, t["to"])
         closing = not any(t["to"] in x["from"] for x in rt.lifecycle["transition"]
                           if "*" not in x["from"] and not x.get("entry") and not x.get("pull_back"))  # a workflow starting again is no way on
@@ -10697,9 +10700,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         at = None
         takes = self.engine.takes_up_in(wf, rt)
-        from .states import no_edge_leaves
+        from .states import no_edge_leaves, waits_by_hand
         if takes is not None:
             state = schema.first(rec, rt.lifecycle["path"])
+            if waits_by_hand(wf.shape or {}, state) and (last or state not in takes[0]):
+                return False  # nothing to take up: it waits for a move by hand, and what led there is not run again
             if state not in takes[0]:
                 if state in takes[1]:
                     at = state

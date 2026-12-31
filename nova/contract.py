@@ -463,6 +463,9 @@ CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (
 #        records follow or a space gives it (#768, ``state_keys.viewed``): to group by, show, sort and compare with. A condition's
 #        word for a state is the state it names, as a search takes it.
 # 1.313: an action's parameter may be ``record`` (``of``, ``where``, ``offer``: one record, which the workflow editor finds by key or title; which are offered a part says in ``OFFERS``); the core's and the shipped modules' parameters that take one record are declared so; a definition written before reads and runs as it did
+# 1.308: an edge out of a state that holds no work and isn't finished, or one with ``by_hand``, is taken by hand (#768): whoever may move the
+#        record does it, the work open there is closed, and its automations run. An edge may say ``stamp``, ``confirm``, ``comment`` and,
+#        taken by hand, ``sign``. A module whose workflows say any of these says ``requires_core`` "1.308".
 # 1.316: ``nova.table`` reads a CSV file too, and takes ``start`` and ``count``. An action that does says ``requires_core`` "1.316".
 NAMESPACE = "ca.nova.core"
 

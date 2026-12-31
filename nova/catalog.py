@@ -1196,7 +1196,20 @@ class CatalogMixin:
                     and not any(t["to"] == to and f in t["from"] and (label is None or t["by"] != "workflow"
                                                                      or t["label"] == label) for t in moves)]
 
+        def said_of(e):
+            return {k: (list(e[k]) if k == "stamp" else e[k]) for k in ("stamp", "confirm", "sign", "comment") if e.get(k)}
+
         def edge_moves(e):
+            if e.get("hand"):   # taken by hand: a move anyone on the list makes, unless the type writes that move itself
+                if e["from"] in states and e["to"] in states:
+                    if frm := uncovered([e["from"]], e["to"]):
+                        row = schema.move_row(frm, e["to"], by="anyone", label=e["label"], edge=e["id"], hand=True,
+                                              **{"when": e["when"]} if e.get("when") else {}, **{"main": True} if e.get("main") else {})
+                        row.update(said_of(e))
+                        moves.append(row)
+                    else:
+                        next((t for t in moves if t["to"] == e["to"] and e["from"] in t["from"]), {}).setdefault("edge", e["id"])
+                return
             for to in e.get("lands") or []:
                 if to not in states and e["from"] and to in (e.get("ends_pass") or []):
                     # back round a loop to a stop inside an earlier status, the record goes back to that status by
@@ -1219,15 +1232,19 @@ class CatalogMixin:
                 # the move the workflow makes between them is the first (``rt.transition``): this edge's says so too
                 made = next((t for t in moves if t["to"] == to and t["by"] == "workflow" and frm[0] in t["from"]), None)
                 if made and e["from"]:
-                    moves.append({**made, "from": frm, "label": e["label"], "edge": e["id"]})
+                    row = {**made, "from": frm, "label": e["label"], "edge": e["id"]}
                 else:
-                    moves.append(schema.move_row(frm, to, by="workflow", label=e["label"], edge=e["id"],
-                                                 **({"entry": True} if not e["from"] else {})))
-        for e in wf.shape["edges"]:
+                    row = schema.move_row(frm, to, by="workflow", label=e["label"], edge=e["id"],
+                                          **({"entry": True} if not e["from"] else {}))
+                row.update(said_of(e))
+                moves.append(row)
+        for e in sorted(wf.shape["edges"], key=lambda x: not x.get("hand")):
             edge_moves(e)
         for e in wf.shape.get("pull_backs") or []:   # by hand, saying why: unless the type writes the move itself, with what it asks
             if e["from"] in states and e["to"] in states and uncovered([e["from"]], e["to"]):
-                moves.append(schema.move_row([e["from"]], e["to"], by="anyone", label=e["label"], edge=e["id"], pull_back=True))
+                row = schema.move_row([e["from"]], e["to"], by="anyone", label=e["label"], edge=e["id"], pull_back=True)
+                row.update(said_of(e))
+                moves.append(row)
         for t in written:
             frm = uncovered(t["from"], t["to"]) if t.get("abandon") else []
             if frm:  # named by its target's words, as its workflow has them

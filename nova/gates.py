@@ -1150,6 +1150,8 @@ class GatesMixin:
             else:   # from the stop its run keeps, when it is at one; else from its state
                 at = (run or {}).get("at")
                 these = [e for e in edges if e["to"] == new and e["from"] == at] or [e for e in edges if e["to"] == new and e["from"] == old]
+                if told:   # a move by hand along an edge made for it is asked that edge's gates, not those of the work's way there
+                    these = [e for e in these if e.get("hand")] or these
             matched = matched or bool(these)
             if not these or mine and any(was_asked(run, e) for e in these):
                 continue

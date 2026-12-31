@@ -61,7 +61,7 @@ from . import scratch as pad
 from . import web_access
 from .visibility import kept_by_reach
 from . import workflows as wfmod
-from .states import ARRIVE, FAILED, state_of
+from .states import ARRIVE, FAILED, TAKEN, state_of
 from .db import utcnow
 from .store import DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
 from .backends import backend_for, _timeout as engine_timeout
@@ -1631,7 +1631,7 @@ class Engine:
               cause: int | None = None, via_automation: bool = False, parent: str | None = None,
               allow_duplicate: bool = False, on_create: bool = False, previous: str | None = None,
               origin: dict | None = None, at_state: str | None = None, before: dict | None = None,
-              carry: dict | None = None, began: str | None = None) -> dict:
+              carry: dict | None = None, began: str | None = None, along: str | None = None) -> dict:
         """``began``: whose work it is that this run goes on with (a record that comes from another workflow): who is kept off a step
         for having started it (``not_by``) is them, not ``actor``, who only moved the record.
         ``carry``: with ``at_state``, what the steps of that state already gave in the run this one takes over from,
@@ -1783,7 +1783,7 @@ class Engine:
             if getattr(wf, "deadline", None):  # [deadline] within: when the run is to be done by
                 hub.db.runs.set(run_id, {"deadline_at": self._deadline_at(wf), "deadline_missed_at": None})
             if at_state:
-                self._take_up_at(run_id, wf, at_state, actor, carry)
+                self._take_up_at(run_id, wf, at_state, actor, carry, along)
             self.advance(run_id, seq)
         return self.run(run_id)
 
@@ -1837,7 +1837,23 @@ class Engine:
         if problems:
             raise Invalid(problems[0] if len(problems) == 1 else "; ".join(problems), problems)
 
-    def _take_up_at(self, run_id: str, wf, state: str, actor: dict, carry: dict | None = None) -> None:
+    def take_hand(self, member: dict, wid: str, ref: str, t: dict, cause) -> None:
+        """A record was moved by hand along an edge of its workflow: the work open on it is closed, saying so, and where the edge has
+        automations, or the state it leads to has work, a run takes the edge and goes on from there."""
+        hub = self.hub
+        for r in hub.db.runs.find({"workflow_id": wid, "record": ref, "status": "running"}, fields=["id"]):
+            self.stop(member, r["id"], f"moved by hand: {t['label']}", cause)
+        wf = hub.workflow(wid)[0]
+        e = next((x for x in (wf.shape or {}).get("edges") or [] if x["id"] == t["edge"] and x.get("hand")), None)
+        if e is None or not (e["steps"] or any(s.at_state == e["to"] for s in wf.steps)):
+            return
+        last = hub.db.runs.find_one({"workflow_id": wid, "record": ref}, sort=RUNS_NEWEST, fields=["id"])
+        starter = member if member.get("kind") in ("person", "agent", "service") else \
+            {"id": f"type:{ref.split('/', 1)[0]}", "kind": "automation", "name": wf.title, "status": "active"}
+        self.start(starter, wid, record=ref, cause=cause, via_automation=True, on_create=True,
+                   previous=last["id"] if last else None, at_state=e["to"], along=e["id"])
+
+    def _take_up_at(self, run_id: str, wf, state: str, actor: dict, carry: dict | None = None, along: str | None = None) -> None:
         """Start a run in ``state``: the record is there already, so what leads into it (the start edge, the edges
         that land there, the work of the states before it) is not run, and one move into the state is counted as
         made so its work is set going. What lies ahead (the work of the states it can reach, and the edges out of
@@ -1854,10 +1870,19 @@ class Engine:
                             reach.add(to)
                             todo.append(to)
         run = self.run(run_id)
+        mine = {s.id for s in wf.steps if along and s.on_edge == along and not s.at_state}   # the edge taken by hand: its own steps
         for s in wf.steps:
-            if state_of(wf, s) not in reach:   # the start edge's own steps too
+            if s.id not in mine and state_of(wf, s) not in reach:   # the start edge's own steps too
                 run["steps"][s.id] = {"state": "skipped"}
         into = [a for s in wf.steps if s.at_state == state for a in s.after if a not in s.follows]
+        if along:   # what leads in is this edge: its steps run, and the other ways in are not taken
+            taken, arrive = TAKEN.format(edge=along), ARRIVE.format(edge=along)
+            run["steps"][taken] = {"state": "done", "by": actor["id"], "moved": True}   # the record was moved: nothing more to move
+            run["ctx"][taken] = {"by": actor["id"], "outcome": along}
+            gates.mark_asked(run, gates.way_out(wf, along))   # asked of whoever moved it, as they did
+            for sid in dict.fromkeys(x for x in into if x != arrive):
+                run["steps"][sid] = {"state": "skipped"}
+            into = []
         for i, sid in enumerate(dict.fromkeys(into)):
             run["steps"][sid] = {"state": "done", "by": actor["id"], "moved": True} if i == 0 else {"state": "skipped"}
         for sid, (st, out) in (carry or {}).items():  # work of this state the run taken over from had done: not again

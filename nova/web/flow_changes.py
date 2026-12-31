@@ -29,6 +29,8 @@ WORDS = {
     **dict.fromkeys(("internet", "internet_optional", "sources", "sources_for"), "what an agent may search"),
     "when": "only when", "gates": "the gates on it", "reassign_by": "who may reassign it", "scratch": "the scratchpad", "warn": "the warning",
     "screen": "the screen it asks",
+    "by_hand": "whether it is taken by hand", "stamp": "the fields it stamps", "confirm": "what is asked before it",
+    "comment": "whether it asks a comment", "sign": "what it is signed with",
     "moves": "moves by hand", "requires_links": "the links it needs", "label": "name", "open": "the record it opens", "makes": "the record it makes",
     "terminal": "whether the work is finished there", "in_force": "whether it is in force there",
     "locked": "whether it is locked there", "put_aside": "whether a record is put aside there",
