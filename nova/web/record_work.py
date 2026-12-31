@@ -23,6 +23,7 @@ import html
 import re
 import urllib.parse
 
+from .. import doable
 from .. import clock
 from .. import schema
 from .. import scratch as pad
@@ -395,7 +396,7 @@ class RecordWork:
                         retry = (f'<form method="post" action="/runs/{e(run["id"])}/steps/{e(sid)}/retry" class="inline">'
                                  f'<input type="hidden" name="_back" value="{e(back)}">'
                                  f'<label>What was fixed{REQ} <input name="reason" required></label> '
-                                 f'<button>Try it again</button></form>')
+                                 f'<button>{doable.title("work.retry")}</button></form>')
                 elif shown:
                     retry = '<span class="muted">A policy owner has been told and can try it again.</span>'
                 stuck.append(f'<div class="flash error stuck" role="alert"><p><b>Stuck: '
@@ -523,7 +524,7 @@ class RecordWork:
                                 f'“{e(wf.title)}”…</summary><form method="post" '
                                 f'action="/runs/{e(run["id"])}/cancel" class="inline">'
                                 f'<input type="hidden" name="_back" value="{e(back)}"><label>Why it is cancelled{REQ} '
-                                f'<input name="reason" required></label> <button class="danger">Cancel this work'
+                                f'<input name="reason" required></label> <button class="danger">{doable.title("work.cancel")}'
                                 f'</button></form></details>')
         if stopped is None and status and rt is not None and rt.lifecycle and self._has_outside_stop(rt):
             if (ended := self._ended_stop(me, ref, rt, st)):  # its work ended at an outcome the status does not take

@@ -12,6 +12,7 @@ import html
 import re
 import urllib.parse
 
+from .. import doable
 from .. import schema
 from ..hub import Denied, NotFound
 from ..groups import GROUP_TYPE
@@ -186,7 +187,7 @@ class RecordHead:
         on = self.hub.following.is_following(me, ref)
         return (f'<form method="post" action="/records/{e(ref)}/{"unfollow" if on else "follow"}" class="inline">'
                 f'<button class="btn secondary" aria-pressed="{"true" if on else "false"}">'
-                f'{"Unfollow" if on else "Follow"}</button></form>')
+                f'{doable.title("record.unfollow" if on else "record.follow")}</button></form>')
 
     def header_actions(self, me, rt, ref: str, rec: dict, url: str, parts: dict, *, editable: bool, change_kind: bool,
                        aside: str = "", edit_live: str | None = None, add: str = "", sign: bool = False,

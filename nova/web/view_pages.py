@@ -9,6 +9,7 @@ import difflib
 import html
 import urllib.parse
 
+from .. import doable
 from .. import any_record, defaults, definitions, query, remarks, schema, visibility
 from .. import views as viewmod
 from ..hub import Conflict, Denied, Invalid, NotFound
@@ -207,7 +208,7 @@ class ViewPages:
         to = [r for r in self.hub.spaces_to_edit(me) if f"{r['resourceType']}/{r['id']}" != v.space]
         if not to:
             return ""
-        return (f'<details class="view-copy"><summary>Copy to another space</summary><form method="post" action="/views/{e(v.id)}/copy" class="stack">'
+        return (f'<details class="view-copy"><summary>{doable.title("view.copy")}</summary><form method="post" action="/views/{e(v.id)}/copy" class="stack">'
                 f'<label>Space {self._space_select(to)}</label><button class="secondary">Copy it there</button></form></details>')
 
     def _space_select(self, spaces: list[dict], first: str = "") -> str:

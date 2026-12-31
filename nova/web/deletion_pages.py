@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
+from .. import doable
 from .. import schema
 from ..hub import Conflict, Denied, Invalid
 
@@ -101,7 +102,7 @@ class DeletionPages:
     def _restore_form(self, ref: str, back: str = "", name: str = "") -> str:
         return (f'<form method="post" action="{e(self.record_href(ref))}/undelete" class="inline">'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "")
-                + f'<button class="secondary"{f" aria-label={chr(34)}Restore {e(name)}{chr(34)}" if name else ""}>Restore</button></form>')
+                + f'<button class="secondary"{f" aria-label={chr(34)}Restore {e(name)}{chr(34)}" if name else ""}>{doable.title("record.restore")}</button></form>')
 
     def post_undelete(self, req, rtype, rid):
         me, ref = req["me"], f"{rtype}/{rid}"
