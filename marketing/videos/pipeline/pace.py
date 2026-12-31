@@ -229,7 +229,9 @@ def scene_recipe(items: list[N.Sentence], pace: float, voice: N.Voice, breaks: s
         for j, first in enumerate(firsts):
             if cuts:
                 a, b = edges[j], edges[j + 1]
-                clip = cut_at(wav, a, b, f"from{first}")
+                # the name says where the cut ends too: a cut to other breaks is another file, not this one from the cache
+                end = cuts[j] if j < len(cuts) else len(items)
+                clip = cut_at(wav, a, b, f"from{first}to{end}")
                 out.clips.append((clip, a - s0, first))
     return out
 
