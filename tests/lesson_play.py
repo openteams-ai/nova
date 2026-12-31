@@ -88,9 +88,12 @@ class Person:
         elif step["do"] == "send":
             self.key("Enter")
         else:
+            self.inside("(window.written = document.querySelector('[data-lesson-here]')) && 1")
             self.press_in_frame("[data-lesson-here]")
             for letter in step["text"]:
                 self.key(letter)
+            held = self.inside("window.written.isContentEditable ? window.written.textContent : window.written.value")
+            assert held == step["text"], f"written beside what the field held: {held!r}"
 
     def do_by_keyboard(self, step: dict) -> None:
         """The same with the keys alone, from where the lesson put the focus: Tab is not needed to get to the step."""

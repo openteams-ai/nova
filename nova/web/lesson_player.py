@@ -79,7 +79,11 @@ var NovaHands = (function () {
     el.dispatchEvent(new Event("input", { bubbles: true }));
   }
   function same(text) { return words(text).toLowerCase(); }
-  function typed(el, text) { return same(held(el)).slice(-same(text).length) === same(text); }
+  // written ``over`` what was there, the field holds the words alone
+  function typed(el, step) {
+    var has = same(held(el)), text = same(step.text);
+    return step.over ? has === text : has.slice(-text.length) === text;
+  }
   // a step, done as a person does it; ``slowly``: the letters one after another
   function act(step, el, slowly) {
     if (step["do"] === "press") {
@@ -110,7 +114,7 @@ var NovaHands = (function () {
     }
     return Promise.resolve();
   }
-  return { find: find, act: act, typed: typed, words: words };
+  return { find: find, act: act, held: held, typed: typed, words: words };
 })();
 """
 
@@ -133,6 +137,7 @@ FRAME_JS = r"""
   var acting = false;    // "Show me", or a step done before: what is pressed now is pressed by the hands
   var gone = false;      // the page went to another
   var began = null;      // the number of the step at which the mouse (or a finger) went down last
+  var stood = null;      // what the lit field held when it was lit, at a step that writes over it
   function say(what, more) { player.postMessage(Object.assign({ nova: "lesson", say: what }, more), "*"); }
   function soon(ms) { return new Promise(function (go) { setTimeout(go, ms); }); }
 
@@ -152,13 +157,16 @@ FRAME_JS = r"""
     get pathname() { return here.pathname; }, get search() { return here.search; }, get hash() { return here.hash; },
     assign: go, replace: go, reload: function () { go(here.href); }, toString: function () { return here.href; }
   };
-  // what was not kept (a page that looks again now and then, the first letters of a search) is never answered: the page waits
+  // what was not kept (a page that looks again now and then, the first letters of a search) is never answered: the page waits.
+  // What asks Nova about the page as it is now (a check, a preview: /api/ with a body) gets an answer to those very words or none
   function ask(address, how) {
     how = how || {};
     var at = to(address), path = at.pathname + at.search, method = (how.method || "GET").toUpperCase();
     var dialog = new Headers(how.headers || {}).has("X-Modal");
     var fit = given.answers.filter(function (a) { return a.method === method && a.path === path && a.dialog === dialog; });
-    var a = fit.filter(function (x) { return !x.given; })[0] || fit.pop();
+    var about = at.pathname.indexOf("/api/") === 0 && typeof how.body === "string" ? how.body : null;
+    if (about !== null) fit = fit.filter(function (x) { return x.body === about; });
+    var a = about === null && fit.filter(function (x) { return !x.given; })[0] || fit.pop();
     if (!a) return new Promise(function () {});
     a.given = true;
     var res = new Response(a.status === 204 || a.status === 304 ? null : a.text, { status: a.status, headers: a.headers });
@@ -197,6 +205,8 @@ FRAME_JS = r"""
   function columns(localStorage) { @COLUMNS@ }
 
   // ---- the step
+  // the words a step writes over are selected, as Nova selects a name it proposes: what is written replaces them
+  function take() { if (lit && stood !== null && lit.select && hands.held(lit) === stood) lit.select(); }
   function light(el) {
     dark();
     lit = el;
@@ -225,7 +235,7 @@ FRAME_JS = r"""
   }
   function look(next, quiet) {
     var turn = ++looking;
-    step = next; open = false;
+    step = next; open = false; stood = null;
     dark();
     if (step.if_shown && !hands.find(step.at)) { say("skip", { step: step.n }); return; }
     if (!step.at) { say("lit", { step: step.n }); return; }
@@ -235,14 +245,16 @@ FRAME_JS = r"""
       light(el);
       if (step["do"] !== "read" && !quiet && el.getAttribute("role") !== "option") el.focus({ preventScroll: true });
       inSight(el);   // (once it has the focus: a box may open for that, and be larger)
+      if (step["do"] === "type" && step.over) { stood = hands.held(el); take(); }
       say("lit", { step: step.n });
       stay(turn);
     });
   }
+  function follow() { if (lit && !lit.isConnected) { var el = hands.find(step.at); if (el) light(el); } }
   function stay(turn) {  // the page may draw that part of itself again: the light stays on it
     setTimeout(function () {
       if (turn !== looking || open) return;
-      if (lit && !lit.isConnected) { var el = hands.find(step.at); if (el) light(el); }
+      follow();
       stay(turn);
     }, 200);
   }
@@ -278,11 +290,13 @@ FRAME_JS = r"""
     say("elsewhere");
   }
   function within(el) {  // the lit thing, what is in it, or its label
+    follow();   // (drawn again just now: the press is on the new one)
     return !!lit && el instanceof Element && (lit.contains(el) || !!lit.labels && [].some.call(lit.labels, function (l) { return l.contains(el); }));
   }
   function onlyLit(ev) {
     if (!ev.isTrusted) return;
     var press = step && step["do"] === "press", at = step && step.n;
+    if (ev.type === "click" && within(ev.target)) setTimeout(take, 0);   // (a press put the caret among the words)
     if (ev.type === "mousedown") began = at;
     else if (ev.detail > 0 && began !== null && began !== at) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }   // it did the step before
     if (open && ev.target.form && ev.detail === 0) return;   // the browser's own press of a form's button, for Enter in a field
@@ -311,6 +325,7 @@ FRAME_JS = r"""
     var chosen = list && on.getAttribute("aria-activedescendant") === lit.id;   // picked from a list, the focus stays in the field
     // two presses that make no "click": Enter in a field that opens a list (the page takes the key, and sends no form), and Enter or
     // the space bar on what is already picked (the key is the press, and does nothing on the page)
+    if ((key.length === 1 || key === "Backspace" || key === "Delete") && within(on)) take();
     var opens = key === "Enter" && on.getAttribute("role") === "combobox";
     var taken = (key === "Enter" || key === " ") && on.matches("input[type=radio]:checked");
     if ((opens || taken) && step && step["do"] === "press" && within(on) && !open && !acting) {
@@ -331,7 +346,7 @@ FRAME_JS = r"""
   }, true);
   window.addEventListener("submit", function (ev) { if (!open && !acting && !(step && step["do"] === "press" && within(ev.submitter))) elsewhere(ev); }, true);
   window.addEventListener("input", function (ev) {
-    if (!acting && step && (step["do"] === "type" || step["do"] === "choose") && within(ev.target) && hands.typed(lit, step.text)) {
+    if (!acting && step && (step["do"] === "type" || step["do"] === "choose") && within(ev.target) && hands.typed(lit, step)) {
       if (step["do"] === "choose") open = true;   // (a form the choice sends follows at once: it goes through)
       setTimeout(did, 0);
     }

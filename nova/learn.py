@@ -231,6 +231,7 @@ def to_play(it: Lesson) -> dict:
             on[got["step"] + 1:] = [len(pages) - 1] * (len(on) - got["step"] - 1)   # the step that asked for it was on the page before
         elif not got.get("sent"):
             pages[-1]["answers"].append({"method": got["method"], "path": got["path"], "dialog": bool(got.get("dialog")),
+                                         "body": got.get("body", ""),
                                          "status": got["status"], "headers": got.get("headers") or {},
                                          "text": "".join(got.get("lines") or [])})
     return {"id": it.id, "title": it.title, "pages": pages,

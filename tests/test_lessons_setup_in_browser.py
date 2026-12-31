@@ -128,3 +128,18 @@ def test_a_record_specification_chosen_in_a_lesson_brings_the_three_written_for_
             person.do(steps[at])
         assert person.run("new Promise((go) => setTimeout(go, 1000))") is None
         assert person.inside(picked) == ["Repairs"] * 4
+
+
+@pytest.mark.parametrize("window", [PHONE, WIDE])
+def test_the_workflow_to_propose_is_shown_with_what_nova_says_of_it_as_it_stands(secret, window):
+    """A check's answer is the one to the workflow on the page: no problem of an earlier moment stands beside the button to press."""
+    hub = Hub(None, pack=str(world.PACK))
+    world.build(hub, "make-a-workflow")
+    steps = learn.lesson(hub, "make-a-workflow").steps
+    propose = next(n for n, s in enumerate(steps) if s.get("at") == {"button": "Propose change"})
+    with taking(hub, "make-a-workflow", "david", window) as person:
+        at = None
+        while (at := int(person.step(at))) < propose:
+            person.do(steps[at])
+        said = person.inside("new Promise((go) => setTimeout(() => go(document.querySelector('main').innerText), 1500))")
+        assert "Propose change" in said and "problem" not in said.lower() and "Checking" not in said
