@@ -340,3 +340,34 @@ def test_the_strip_draws_the_stages_everyone_may_lead_to_with_their_buttons_for_
     hers = strip("rana", "A second lathe")
     assert ">Approved</span>" in hers and ">Rejected</span>" in hers
     assert {e for e in exits if f"/decide?outcome={e}" in hers} == set(exits)
+
+
+def watch_and(*named):
+    """The yard job's estimate is taken by the Move list, which names ``named`` and the night watch (agents only)."""
+    def edit(doc):
+        doc["groups"] += [{"id": "night-watch", "name": "Night watch", "agents_only": True},
+                          {"id": "harbour-master", "name": "Harbour master", "people_only": True}]
+        del doc["access"]["workflows"]["yard-job"]["exits"]["estimated"]
+        doc["access"]["schemes"]["yardwork"]["move"] = [*named, "night-watch"]
+    return edit
+
+
+@pytest.mark.parametrize("named", [("everyone",), ("harbour-master", "everyone")])
+def test_everyone_beside_an_agents_group_is_every_person_and_those_agents(tmp_path, monkeypatch, named):
+    hub, _ = a_yard(tmp_path, monkeypatch, watch_and(*named))
+    _, open_item = at_the_gate(hub)
+    item = open_item()
+    assert item["step_id"] == "estimate"
+    may = lambda who: hub.engine.eligibility(M(hub, who), hub.engine.item(item["_id"]))[0]  # noqa: E731
+    assert may("bo") and not may("yard-agent")   # everyone is never an agent
+    hub.authz.write([("group:night-watch", "member", "member:yard-agent")])
+    assert may("bo") and may("yard-agent")
+    hub.engine.claim(M(hub, "bo"), item["_id"])
+    assert open_item()["claimed_by"] == "bo"
+
+
+def test_a_list_of_the_agents_group_alone_still_refuses_people(tmp_path, monkeypatch):
+    hub, _ = a_yard(tmp_path, monkeypatch, watch_and())
+    _, open_item = at_the_gate(hub)
+    ok, why = hub.engine.eligibility(M(hub, "bo"), hub.engine.item(open_item()["_id"]))
+    assert not ok and "for agents only" in why

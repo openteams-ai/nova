@@ -5689,6 +5689,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         have = set(member.get("roles") or [])
         return bool(have & set(groups)) or (EVERYONE in groups and member.get("kind") == "person")
 
+    def open_to_its_kind(self, member: dict, step, role: str | None) -> bool:
+        """Whether one of the groups that take the exits holds the member and takes one of their kind. The work waits under the first
+        such group (``work_role``), which may be for agents only or people only while another on the list is for the member."""
+        other_kind = self.role_agents_only if member.get("kind") == "person" else self.role_people_only
+        return self._is_work_role(step, role) and self._holds_any(member, [g for g in self.work_takers(step) if not other_kind(g)])
+
     def holds_work(self, member: dict, step, role: str | None = None) -> bool:
         """Whether a step's work is for the member, by the lists alone: they are in one of the groups that take its exits (``work_takers``).
         ``role``: the group the item was given when it is not one of them (a group that took it over)."""
