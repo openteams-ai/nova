@@ -1,0 +1,74 @@
+"""Lists, boards and numbers on a record's page (#766): ``{"widget": "list", "title": "Visits", "type": "Visit",
+"via": "customer", "where": "record.status != 'done'", "columns": ["title", "due"]}`` on a screen that is shown.
+
+Each is a view's widget in a view of one record (``nova/views.py``): the same keys, checked by the same checks and worked out for the
+reader by the same code, the record of the page being ``of``. So a page shows of another record only what a view would.
+"""
+
+from __future__ import annotations
+
+from . import views as viewmod
+
+KINDS = {"list": "list", "board": "board", "number": "count"}   # a screen's name for it -> the view's
+SAYS = {"list": ("type", "via", "where", "columns", "sort", "descending", "empty"),
+        "board": ("type", "via", "where", "columns", "group_by", "empty"),
+        "number": ("type", "via", "where", "measure")}
+LINES = 20   # how many it draws on the page (a board: in each column)
+
+
+def raw(w: dict) -> dict:
+    """The view's widget, as written, that a screen's widget (``w``: as read, ``{"widget", "title", "said"}``) stands for."""
+    return {"kind": KINDS[w["widget"]], "source": "records", **({"title": w["title"]} if w["title"] else {}), "limit": LINES,
+            **w["said"]}
+
+
+def _named(problems: list[str], what: str) -> list[str]:
+    """A view's problems about its one widget, naming the screen's."""
+    return [f"{what}: {p.split(': ', 1)[1]}" if p.startswith("widget ") else f"{what}: {p}" for p in problems]
+
+
+def read(x: dict, what: str, problems: list[str]) -> dict:
+    """A screen's widget as written, read, with what is wrong with it by itself (its type's fields are asked at approval)."""
+    name = x["widget"]
+    out = {"widget": name, "title": str(x.get("title") or "").strip(), "said": {k: x[k] for k in SAYS[name] if x.get(k) is not None}}
+    if not isinstance(out["said"].get("type"), str):
+        problems.append(f'{what}: say which record type it shows ("type")')
+    else:
+        problems += _named(viewmod.widget(raw(out), 0)[1], what)
+    return out
+
+
+def view_of(rtype: str, sid: str, one: dict) -> viewmod.View:
+    """The view of one record of ``rtype`` whose one widget is ``one`` (as ``views.widget`` reads it)."""
+    return viewmod.View(id=f"screen-{sid}", title=one["title"], of=rtype, widgets=[one])
+
+
+def problems(hub, sc) -> list[str]:
+    """Why the record types in force can't answer the screen's lists, boards and numbers, in plain words."""
+    out: list[str] = []
+    for w in (w for t in sc.tabs for w in t.get("widgets", {}).values() if w["widget"] in KINDS):
+        what = f"the {w['widget']} widget{' ' + repr(w['title']) if w['title'] else ''}"
+        of = hub.record_type(sc.of_type) if sc.of_type else None
+        if of is None:
+            out.append(f'{what}: the screen says which record type it is for ("for"), so that it can be asked about that record')
+            continue
+        one, wrong = viewmod.widget(raw(w), 0)
+        if wrong:
+            continue   # said when the screen is read
+        if of.id not in hub.subject_types() and not one["via"] and not one["under_of"]:
+            rt = hub.record_type(one["type"])
+            out.append(f"{what}: say which field of {rt.label if rt else one['type']} points at the {of.label} of the page (\"via\")")
+            continue
+        out += _named(hub.check_view(view_of(of.id, sc.id, one)), what)
+    return out
+
+
+def drawn(hub, member: dict, w: dict, sid: str, rtype: str, ref: str) -> tuple[viewmod.View, dict, dict]:
+    """``(view, context, computed)`` of the widget on the page of ``ref``, a record of ``rtype``, for ``member``: what a view of that
+    record would work out for them. Raises where a view would."""
+    one, wrong = viewmod.widget(raw(w), 0)
+    if wrong:
+        raise ValueError(wrong[0])
+    view = view_of(rtype, sid, one)
+    ctx = viewmod.context(hub, member, view, ref)
+    return view, ctx, viewmod.compute(hub, member, view, ctx)[0]

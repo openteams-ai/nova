@@ -8,7 +8,8 @@ in the palette; one the screen has is said to be there, without its name (``~0``
 The canvas holds it as ``{"screen": the text without its tabs, "tabs": [...], "block": [{"field", "tab", "width" or "grid"}]}``; a
 tab that places its fields is marked ``$placed``, and a block written as more than a name keeps what was written under ``entry``. A
 block or tab with ``locked`` is not to be changed, and one with ``added`` is not the screen's to write. A widget is a block too,
-``{"widget", "title", "fields": as written, "names": {written: the type's own}, "tab", "width" or "grid"}``. The script is
+``{"widget", "title", "fields": as written, "names": {written: the type's own}, "tab", "width" or "grid"}``; a list, a board or a
+number has ``said`` (what it says of the records it shows) in place of the fields. The script is
 ``screen_assets.py``.
 """
 
@@ -18,7 +19,7 @@ import re
 import urllib.parse
 from html import escape as e
 
-from .. import remarks, schema, specifications, visibility
+from .. import remarks, schema, screen_widgets, specifications, views_query, visibility
 from .. import screens as screensmod
 from ..workflows import DefinitionError
 from .canvas_pages import CanvasKind, canvas_draft, canvas_html
@@ -53,7 +54,14 @@ def _entry(block: dict, placed: bool):
     with the width or, on a placed tab, the place it has now."""
     was = block.get("entry")
     if "widget" in block:
-        out = {**(was or {}), "widget": str(block["widget"]), "fields": [str(n) for n in block["fields"]]}
+        name = str(block["widget"])
+        says = screen_widgets.SAYS.get(name)
+        if says is None:
+            out = {**(was or {}), "widget": name, "fields": [str(n) for n in block["fields"]]}
+        else:   # a list, a board or a number: what it says, without what was emptied
+            said = block.get("said") or {}
+            out = {**{k: v for k, v in (was or {}).items() if k not in says}, "widget": name,
+                   **{k: said[k] for k in says if said.get(k) not in (None, "", [], False)}}
         if block.get("title"):
             out["title"] = str(block["title"])
         elif (was or {}).get("title") != "":
@@ -74,7 +82,10 @@ def _entry(block: dict, placed: bool):
 def _blocks(entries: list, tab: int, own_name, more: dict) -> list[dict]:
     out = []
     for x in entries:
-        if _is_widget(x):
+        if _is_widget(x) and x["widget"] in screen_widgets.KINDS:
+            said = {k: x[k] for k in screen_widgets.SAYS[x["widget"]] if k in x}
+            b = {"widget": x["widget"], "title": str(x.get("title") or ""), "said": said, "tab": tab, **more}
+        elif _is_widget(x):
             names = [str(n) for n in x.get("fields") or []]
             b = {"widget": x["widget"], "title": str(x.get("title") or ""), "fields": names, "names": {n: own_name(n) for n in names},
                  "tab": tab, **more}
@@ -108,9 +119,17 @@ def _place(tabs: list[dict], blocks: list[dict]) -> None:
                 under += 2
 
 
-def _renamed(sc: dict, names: dict) -> dict:
-    """The text's data with the fields of ``names`` called as it says."""
+OF = re.compile(r"(?<![\w.])of\.(~?\w+)")   # a field of the page's own record, in a widget's condition
+
+
+def _renamed(sc: dict, names: dict, conditions: dict | None = None) -> dict:
+    """The text's data with the fields of ``names`` called as it says; ``conditions``: what a widget's condition calls the fields
+    of the page's record (else ``names``)."""
+    of = names if conditions is None else conditions
+
     def entry(x):
+        if _is_widget(x) and isinstance(x.get("where"), str):
+            x = {**x, "where": OF.sub(lambda m: f"of.{of.get(m.group(1), m.group(1))}", x["where"])}
         if _is_widget(x):
             return {**x, "fields": [names.get(n, n) for n in x["fields"]]} if "fields" in x else x
         if isinstance(x, str):
@@ -145,6 +164,9 @@ class ScreenKind(CanvasKind):
         gone = {f["name"] for f in (*visibility.hidden_fields(app.hub, me, rt), *visibility.from_files(app.hub, me, rt))}
         self.unseen = {n: f"~{i}" for i, n in enumerate(sorted(gone))}
         self.seen_as = {v: k for k, v in self.unseen.items()}
+        # a condition reads a field where it is kept, which may be another word than its name
+        self.kept_at = {rt.field(n)["path"]: f"~p{sign[1:]}" for n, sign in self.unseen.items()}
+        self.at_seen = {v: k for k, v in self.kept_at.items()}
         self.said: list[str] = []   # what the last check said, for the blocks it is about
 
     def own_name(self, name: str) -> str:
@@ -158,7 +180,9 @@ class ScreenKind(CanvasKind):
         sc = remarks.raw(source)
         names = {n: self.unseen[own] for t in sc.get("tab") or [] for n in schema.entry_names(t.get("fields"))
                  if (own := self.own_name(n)) in self.unseen}
-        return remarks.dumps(_renamed(sc, names)) if names else source
+        read = {p for t in sc.get("tab") or [] for x in t.get("fields") or [] if _is_widget(x) and isinstance(x.get("where"), str)
+                for p in OF.findall(x["where"])} & set(self.kept_at)
+        return remarks.dumps(_renamed(sc, names, self.kept_at)) if names or read else source
 
     def unmask(self, source: str) -> str:
         if not self.seen_as or "~" not in source:
@@ -167,7 +191,7 @@ class ScreenKind(CanvasKind):
             sc = remarks.raw(source)
         except remarks.TextError:
             return source
-        return remarks.dumps(_renamed(sc, self.seen_as))
+        return remarks.dumps(_renamed(sc, self.seen_as, self.at_seen))
 
     def scrubbed(self, words: list[str]) -> list[str]:
         """Problems, with no field the person may not read named in them."""
@@ -234,7 +258,7 @@ class ScreenKind(CanvasKind):
                     tab["fields"] = names
                 tabs.append(tab)
             sc["tab"] = tabs
-            sc = self._kept(_renamed(sc, self.seen_as))
+            sc = self._kept(_renamed(sc, self.seen_as, self.at_seen))
             was = remarks.raw(self.base) if self.base else None
             if was is not None and {k: v for k, v in sc.items() if k != "for"} == {k: v for k, v in was.items() if k != "for"}:
                 return self.mask(self.base)
@@ -328,7 +352,8 @@ class ScreenKind(CanvasKind):
         blocks = (space or self.read(self.unmask(source)))["block"]
         sc = remarks.raw(source) if source else {}
         page = self.is_page(sc)
-        return [self._widget(b) if "widget" in b else self._block(str(b.get("field") or ""), page) for b in blocks]
+        sid = str(sc.get("id") or self.sid)
+        return [self._listing(req, b, sid) if b.get("widget") in screen_widgets.KINDS else self._widget(b) if "widget" in b else self._block(str(b.get("field") or ""), page) for b in blocks]
 
     def is_page(self, sc: dict) -> bool:
         """Whether the screen is drawn as a record's page: it says it is shown, or, written before it could, is used as one."""
@@ -367,11 +392,51 @@ class ScreenKind(CanvasKind):
                 gone.append(f"The record type has no field {n}.")
             else:
                 cells.append((f["label"], f'<span class="muted">{e(f.get("empty") or "—")}</span>', False))
-        about = [p for p in self.said if "widget" in p] + [p for n in names for p in self._about(n)]
+        about = [p for p in self.said if "details widget" in p] + [p for n in names for p in self._about(n)]
         said = "".join(f"<li>{e(p)}</li>" for p in dict.fromkeys(about or gone))
         said = f'<ul class="dz-wp">{said}</ul>' if said else ""
         drawn = details_widget({"title": str(block.get("title") or "")}, cells)
         return {"html": said + (drawn or '<p class="muted">No field in it yet: tick some in its settings.</p>'), "bad": bool(about or gone)}
+
+    def _listing(self, req, block: dict, sid: str) -> dict:
+        """A list, a board or a number as the page of an example record draws it: the first record of the type that the person
+        may open."""
+        name, app, me = block["widget"], self.app, self.me
+        about = [p for p in self.said if f"{name} widget" in p]
+        if about:
+            return {"html": "".join(f'<ul class="dz-wp"><li>{e(p)}</li></ul>' for p in about), "bad": True}
+        if self.hub.may_read(me, self.rt.id) and (found := self.hub.search_records(me, self.rt.id, limit=1)):
+            example = found[0]
+            said = dict(block.get("said") or {})
+            if isinstance(said.get("where"), str):
+                said["where"] = OF.sub(lambda m: f"of.{self.at_seen.get(m.group(1), m.group(1))}", said["where"])
+            one = {"widget": name, "title": str(block.get("title") or "").strip(), "said": said}
+            ref = f"{example.get('resourceType') or self.rt.id}/{example['id']}"
+            drawn = app._listing_block(req, me, self.hub.record_type(ref.partition("/")[0]), one, ref, sid)
+            return {"html": f'<p class="muted small">As on the page of {e(self.hub.title(example))}.</p>{drawn}'}
+        return {"html": f'<p class="muted">There is no {e(app._lower(self.rt.label))} yet to draw it for.</p>'}
+
+    def lists(self) -> list[dict]:
+        """The record types a list, a board or a number on this page can show, each with what its short form offers: only types
+        and fields the person may read."""
+        out = []
+        for t in sorted(self.hub.record_types().values(), key=lambda t: (t.label.casefold(), t.id)):
+            if t.abstract or not self.hub.may_read(self.me, t.id):
+                continue
+            gone = {f["name"] for f in (*visibility.hidden_fields(self.hub, self.me, t), *visibility.from_files(self.hub, self.me, t))}
+            fields = [f for f in t.fields if f["name"] not in gone and f.get("show", True) is not False]
+            refs = [(f["name"], f["label"]) for f in fields if f["type"] == "reference"] + [(x["rel"], x["label"]) for x in t.links]
+            lc = t.lifecycle or {}
+            state = next((f for f in fields if f["path"] == lc.get("path")), None)
+            groups = [(state["name"], state["label"])] if state else []
+            groups += [(f["name"], f["label"]) for f in fields if f is not state and f["type"] in ("choice", "boolean", "member", "reference")]
+            out.append({"id": t.id, "label": t.label,
+                        "via": [list(r) for r in refs if views_query.via_problem(self.hub.record_type, t, r[0], self.rt.id) is None],
+                        "columns": [[f["name"], f["label"]] for f in fields if f["name"] != "title" and f["type"] != "table"],
+                        "groups": [list(g) for g in groups],
+                        "totals": [[f"sum({f['name']})", f"Total of {schema.mid_sentence(f['label'])}"] for f in fields
+                                   if f["type"] in ("number", "decimal")]})
+        return out
 
     def _on_form(self, f: dict) -> str:
         rt, app = self.rt, self.app
@@ -520,7 +585,8 @@ class ScreenPages:
             return self.page_definition_edit({**req, "query": {**req["query"], "as": "json"}}, "screens", did or None, problems=exc.problems)
         boot = {"doc": held, "fields": kind.fields(), "problems": problems or [], "new": not did, "for": kind.rt.label,
                 "page": kind.is_page(held["screen"]), "draft": "/api/define/screen-draft",
-                "extra": {"screen": did, "for": tid, "use": use, "begun_from": begun}}
+                "extra": {"screen": did, "for": tid, "use": use, "begun_from": begun},
+                "lists": kind.lists(), "subject": tid in self.hub.subject_types()}
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         name = self._name_of("screen", did, self.hub.definition_versions("screen", did)) if did else ""

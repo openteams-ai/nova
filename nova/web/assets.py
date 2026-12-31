@@ -7624,6 +7624,7 @@ ul.dash-links a{font-weight:500}
 .dz-palette,.dz-panel{background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);padding:12px;
 position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto}
 .dz-palette h2,.dz-panel h2{font-size:14px;line-height:20px;margin:0 0 8px}
+.dz-group{font-size:12px;line-height:16px;margin:8px 0 0;color:var(--subtle);flex:none;align-self:center}
 .dz-kinds{display:flex;flex-direction:column;gap:6px}
 button.dz-kind{height:auto;justify-content:flex-start;text-align:left;white-space:normal;padding:8px;gap:10px;cursor:grab;
 background:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}

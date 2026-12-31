@@ -252,7 +252,9 @@ window.PH.canvas = function (root, make) {
     if (ids === shownPalette) return;
     shownPalette = ids;
     pal.textContent = "";
+    let group;
     for (const p of list) {
+      if (p.group && p.group !== group) pal.append(el("h3", { class: "dz-group" }, group = p.group));
       pal.append(el("button", { type: "button", class: "dz-kind", draggable: "true", "data-kind": p.id,
         "aria-label": `Add ${p.label.toLowerCase()}: ${p.about}`,
         onclick: () => add(p.id),

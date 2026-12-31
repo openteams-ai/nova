@@ -25,6 +25,7 @@ from . import any_record
 from . import definitions, drawings, gates, hooks, ids, pictures, remarks
 from . import defaults, expr, field_lines, finished, limits, notices, person_paths, places, schema
 from . import reach as reachmod
+from . import screen_widgets
 from . import screens as screensmod
 from . import shown as shownmod
 from . import approved, permission_lines, setup_flow, specifications
@@ -2513,6 +2514,7 @@ class CatalogMixin:
         if sc.of_type:
             of = self.record_type(sc.of_type)
             out = [f"for: there is no record type {sc.of_type!r} in force"] if of is None else screensmod.misfits(of, "", sc)
+        out += screen_widgets.problems(self, sc)
         return out + [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)] + [
             specifications.reason(specifications.Of(g["by"]), f" gives it to a type that can't show it: {p}") for g in specifications.screens_given(self)
             if g["screen"] == sc.id and (rt := self.record_type(g["type"])) is not None for p in screensmod.misfits(rt, g["action"], sc)]

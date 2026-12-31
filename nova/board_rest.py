@@ -32,16 +32,32 @@ def link(hub, member: dict, w: dict, ctx: dict | None, rows: list[dict], *, colu
     when it has lanes), or None when there is no such list. ``column`` and ``lane``: the keys they are drawn under
     (``places``: the key each row has, ``views.board_key``). ``others``: the column is the board's "Other", the records in
     none of its named ones."""
-    rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
-    if rt is None or not rows or w.get("every_kind") or not hasattr(hub.records, "reindex"):
+    if not rows:
         return None
-    today = hub.engine.now().date().isoformat()
-    try:
-        said: dict[str, str] = {}
+
+    def first(rt, said: dict) -> None:
         asked = {p.partition(".")[2] for p in expr.paths(w["where"])} if w.get("where") else set()
         _put(said, *_column(hub, rt, w["group_by"], rows, column, places, others, w["group_by"] in asked))
         if lane is not None:
             _put(said, *_column(hub, rt, w["lanes"], rows, lane, None, False, w["lanes"] in asked))
+    return _address(hub, member, w, ctx, len(rows), first)
+
+
+def every(hub, member: dict, w: dict, ctx: dict | None, count: int) -> str | None:
+    """The address of the list of the ``count`` records the widget ``w`` lists, when it draws only some of them; None when a list's
+    filters can't say which they are."""
+    return _address(hub, member, w, ctx, count, lambda rt, said: None)
+
+
+def _address(hub, member: dict, w: dict, ctx: dict | None, count: int, first) -> str | None:
+    """The list of the widget's records, with what ``first`` adds to its filters; None unless it holds exactly ``count``."""
+    rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
+    if rt is None or w.get("every_kind") or not hasattr(hub.records, "reindex"):
+        return None
+    today = hub.engine.now().date().isoformat()
+    try:
+        said: dict[str, str] = {}
+        first(rt, said)
         _of(hub, rt, w, ctx, said)
         if w.get("where"):
             fixed = {"today": today, **{k: ctx[k] for k in ("of", "period", "me") if k in (ctx or {})}}
@@ -59,7 +75,7 @@ def link(hub, member: dict, w: dict, ctx: dict | None, rows: list[dict], *, colu
     lst = listing.parse(hub, member, rt, query)
     if lst.problems or len(lst.chips) != len(query):
         return None
-    if hub.count_records(member, w["type"], match=lst.match) != len(rows):
+    if hub.count_records(member, w["type"], match=lst.match) != count:
         return None  # the list and the board read some of these records differently: not the same set
     return f"/records/{rt.id}?{listing.encode(query)}"
 

@@ -20,6 +20,7 @@ from ..module_records import CONNECTOR_TYPE
 from .. import export as exportmod
 from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, setup_flow, specifications, visibility
 from .. import screens as screensmod
+from .. import board_rest, screen_widgets
 from .. import query as querymod, query_help
 from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
 from .. import naming
@@ -101,6 +102,9 @@ def side_by_side(tab: dict, items: list[tuple[str, str]]) -> str:
             style = f"grid-column:span {widths.get(name, schema.SCREEN_COLUMNS)}"
         out.append(f'<div class="scr-cell" style="{style}">{html}</div>')
     return f'<div class="scr"><div class="scr-grid">{"".join(out)}</div></div>' if out else ""
+
+
+KEPT_SAID = "Some records may not be shown."
 
 
 def details_widget(widget: dict, cells: list[tuple[str, str, bool]]) -> str:
@@ -858,6 +862,30 @@ class RecordPages:
                 continue
             cells.append((f["label"], html, long))
         return details_widget(widget, cells)
+
+    @staticmethod
+    def _kept_words(listed: list) -> str:
+        """Said under a page's lists, boards and numbers, as under a view's: always, so it tells nothing."""
+        return f"<tr class='kv-wide'><td colspan=2><p class='muted small'>{KEPT_SAID}</p></td></tr>" if listed else ""
+
+    def _listing_block(self, req, me, rt, widget: dict, ref: str, sid: str) -> str:
+        """A list, a board or a number of a record's page (``nova/screen_widgets.py``), for ``me``: worked out and drawn as a
+        view of this record does it, with nothing to move or add. One that can't be drawn says so, and the page goes on."""
+        try:
+            _, ctx, w = screen_widgets.drawn(self.hub, me, widget, sid, rt.id, ref)
+            self.widget_locks(me, [w], ref)
+            of = self.hub.record_type(w.get("type") or "")
+            many = of.plural if of else "Records"
+            w = {**w, "title": w["title"] or (f"Number of {self._lower(many)}" if w["kind"] == "count" else many)}
+            out = self.view_widget(req, me, w, live=False)
+            if w["kind"] == "list" and not w.get("note") and (more := w["total"] - len(w["rows"])) > 0:
+                href = board_rest.every(self.hub, me, w, ctx, w["total"])
+                go = f'<a href="{e(href)}">All of them<span class="vh">: {e(w["title"])}</span></a>' if href else f"{more} more are not shown here."
+                out = out.removesuffix("</div>") + f'<p class="col-rest">{go}</p></div>'
+            return f'<div class="scr-listed">{out}</div>'
+        except Exception as exc:  # noqa: BLE001 - one part that fails never breaks the page
+            logging.getLogger(__name__).warning("a %s of screen %s was not drawn: %s", widget["widget"], sid, type(exc).__name__)
+            return "<div class='section'><p class='muted'>This part of the page can't be shown.</p></div>"
 
     def _screen_tab(self, rt, tab: dict, rec: dict, row, empty: list, *, block, filled: bool) -> str:
         """One tab of a record's view screen (``screens.page_tabs``), read: its long texts, then its fields as Details draws them
@@ -4361,17 +4389,25 @@ class RecordPages:
             if f["path"] in above and not twice and not req["query"].get("edit"):
                 return ""  # the header says it; "All values" has it
             return self.wide_row(self._kv_row(f, face))
-        def block(widget):   # a Details widget: its fields, those the header says too
-            return self._details_block(rt, widget, face, lambda f: f in specs or f in unseen or not schema.shows(rt, f, face)
-                                       or (f["type"] == "attachment" and not self._linked_file(rt, f)), empty)
+        listed: list = []   # the lists, boards and numbers drawn on the tab read
+
+        def block(widget, on_first=False):   # a Details widget: its fields, those the header says too; else other records
+            if widget["widget"] == "details":
+                return self._details_block(rt, widget, face, lambda f: f in specs or f in unseen or not schema.shows(rt, f, face)
+                                           or (f["type"] == "attachment" and not self._linked_file(rt, f)), empty)
+            if req["query"].get("edit") or gone_whole or on_first and tab not in ("details", "revisions"):
+                return ""   # (worked out where it is read)
+            listed.append(self._listing_block(req, me, rt, widget, ref, view.id))
+            return listed[-1]
         if view is not None:  # its view screen, in its order: the first tab (the others are tabs of the page: ``_screen_tab``), else all of it
             on = on_screen[:1] or view.tabs
-            groups = [(t["label"], laid_rows(t, [rt.field(n) for n in t["fields"]], row, block)) for t in on]
+            groups = [(t["label"], laid_rows(t, [rt.field(n) for n in t["fields"]], row, lambda w: block(w, True))) for t in on]
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(label)}</th></tr>"
                               if label and rows and len(on) > 1 else "") + rows for label, rows in groups)
             # a file the page links, and what a copy was made from, are not lost where no tab of its screen has a place for them: last here
             fields += "".join(row(f) for f in rt.fields if (self._linked_file(rt, f) or f["name"] == schema.COPIED_FROM) and f["name"] not in view.fields)
             plain = [rt.field(n) for n in dict.fromkeys(n for t in on for n in schema.tab_names(t))]
+            fields += self._kept_words(listed)
         else:
             plain = [f for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
                      and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields))]
@@ -4668,6 +4704,7 @@ class RecordPages:
             panel = details + read_only + attach + parts["scratch"]  # an agent's scratchpad last: long, and folded
         elif tab in {t["id"] for t in on_screen}:
             panel = self._screen_tab(rt, next(t for t in on_screen if t["id"] == tab), face, lambda f: row(f, twice=True), empty, block=block, filled=not locked and not rt.is_final(st))
+            panel += f'<p class="muted small">{KEPT_SAID}</p>' if listed else ""
         elif tab == "revisions":
             panel = self._revisions_table(rt, ref, html.unescape(url), revs)
         elif tab in of_views:  # a view's tab is the view

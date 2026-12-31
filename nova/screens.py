@@ -13,6 +13,7 @@ at a time.
 
 On a page an entry may also be a widget (``schema.SCREEN_WIDGETS``): ``{"widget": "details", "title": "At a glance",
 "fields": ["client", "due"], "width": 12}`` shows several fields in little room. A field in it may be elsewhere on the page too.
+``list``, ``board`` and ``number`` show other records, as a view's widgets do (``nova/screen_widgets.py``).
 
 Whatever reads a screen's text reads the names through ``schema.entry_names``; a tab that has been read has names in ``fields``
 and the layout beside them (``schema.tab_of``).
@@ -131,7 +132,7 @@ def page_tabs(sc: Screen | None, hidden=()) -> list[dict]:
             tid = f"{base}-{n}"
         taken.add(tid)
         mine = schema.tab_of(t, [n for n in t["fields"] if n not in hidden], inside=lambda n: None if n in hidden else n)
-        if schema.tab_names(mine):
+        if schema.screen_items(mine):
             out.append({"id": tid, **mine, "label": label})
     return out
 
@@ -141,7 +142,8 @@ def saying(rt, tabs: list[dict], rec: dict, by_hand=()) -> list[dict]:
     something, that says what being empty means (``empty``), or that whoever reads it can fill in now (``by_hand``, by name)."""
     def says(f) -> bool:
         return schema.shows(rt, f, rec) and (bool(f.get("empty")) or f["name"] in by_hand or schema.holds(rec, f))
-    return [t for t in tabs if any(says(rt.field(n)) for n in schema.tab_names(t))]
+    return [t for t in tabs if any(says(rt.field(n)) for n in schema.tab_names(t))
+            or any("fields" not in w for w in t.get("widgets", {}).values())]
 
 
 def misfits(rt, name: str, sc: Screen) -> list[str]:

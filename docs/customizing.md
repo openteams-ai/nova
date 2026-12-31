@@ -1098,8 +1098,22 @@ its `email` field is narrowed here: write only what changes):
   {"widget": "details", "title": "At a glance", "fields": ["client", "due", "keeper"], "width": 12}
   ```
 
-  `details` is the one widget there is (core 1.291). On a placed tab it says `at` in place of `width`. A form (create, edit, a
-  move) that holds one is refused.
+  On a placed tab it says `at` in place of `width`. A form (create, edit, a move) that holds a widget is refused.
+- **Lists, boards and numbers**, on a page only: other records, on the page of this one. Pick one under *Lists and numbers*,
+  then say which type of record, which of its fields points at this record, **Only those where**, and what is shown beside
+  each name (a board: which field makes its columns; a number: a count, or the total of a number field). For example, a
+  customer's page with the visits to them that are still to be made:
+
+  ```json
+  {"widget": "list", "title": "Visits to make", "type": "Visit", "via": "customer", "where": "record.done != true",
+   "columns": ["title", "day"], "width": 12}
+  ```
+
+  Each is the view's widget of that name, said and drawn the same way (core 1.301): `list`, `board` (with `group_by`) and
+  `number` (with `measure`, like `sum(hours)`, for a total). `via` names the field of those records that points at the record
+  of the page. In `where`, `of` is that record, so its fields can be compared with: `record.site == of.site`. The page shows
+  20 lines at most (a board: 20 in each column), then **All of them** where a list's filters can say which they are. A reader
+  sees only the records they may open and the fields they may read, in the counts and totals too.
 - **Keep as a draft** or **Propose** it for approval, as any definition. Nothing takes effect before it is approved.
 
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each

@@ -1315,6 +1315,9 @@ An entry of `fields` is a name, or a name with how it is laid out (core 1.287), 
 - On a page of its own (not a type's own screen) an entry may be the **Details** widget (core 1.291), many fields in little room:
   `{"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}` (`title` optional; `at` in place of
   `width` on a placed tab). `fields` are plain names, each once in the block; one may be elsewhere on the page too.
+- Such a page may also hold a `list`, a `board` or a `number` of other records (core 1.301), each said as a view's widget:
+  `{"widget": "list", "type": "Visit", "via": "customer", "where": "record.done != true", "columns": ["title", "day"]}`
+  (`group_by` for a board, `measure` for a total). `of` in `where` is the record of the page. The screen says `for`.
 
 - `for` is one record type's id: that type and the types under it can be given the screen, no other. A screen written before there
   was the key may be given to any type that has its fields.

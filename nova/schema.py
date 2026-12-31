@@ -3322,8 +3322,9 @@ def _own_name(name: str, names, base_map: dict) -> str | None:
 SCREEN_COLUMNS, SCREEN_ROWS, SCREEN_HEIGHT = 12, 200, 24   # a screen's grid: the one a view's widgets stand on (``nova/views.py``)
 ENTRY = 'a name, or {"field": "client", "width": 6}'
 # what a page may hold beside single fields: {"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}
-SCREEN_WIDGETS = {"details": "Details"}   # name -> what it is called where it has no title
-WIDGET_KEYS = {"widget", "title", "fields", "width", "at", "remark"}
+# and a list, a board or a number of other records, said as a view's widget says it (``nova/screen_widgets.py``)
+SCREEN_WIDGETS = {"details": "Details", "list": "List", "board": "Board", "number": "Number"}   # name -> what it is called
+WIDGET_KEYS = {"widget", "title", "width", "at", "remark"}   # of every widget; ``details`` has ``fields``, the others what they say
 
 
 def entry_name(entry) -> str:
@@ -3348,7 +3349,7 @@ def screen_items(tab: dict) -> list:
 
 def tab_names(tab: dict) -> list[str]:
     """Every field a tab that has been read shows, those in a widget too, each once, in its order."""
-    return list(dict.fromkeys(n for x in screen_items(tab) for n in (x["fields"] if isinstance(x, dict) else [x])))
+    return list(dict.fromkeys(n for x in screen_items(tab) for n in (x.get("fields", []) if isinstance(x, dict) else [x])))
 
 
 def tab_of(tab: dict, names: list, was: dict | None = None, inside=None) -> dict:
@@ -3362,8 +3363,9 @@ def tab_of(tab: dict, names: list, was: dict | None = None, inside=None) -> dict
             if kept := {n: said[(was or {}).get(n, n)] for n in names if (was or {}).get(n, n) in said}:
                 out[key] = kept
     if inside is not None and (widgets := tab.get("widgets")):
-        left = {k: {**w, "fields": list(dict.fromkeys(m for n in w["fields"] if (m := inside(n)) is not None))} for k, w in widgets.items()}
-        if left := {k: w for k, w in left.items() if w["fields"]}:
+        left = {k: {**w, "fields": list(dict.fromkeys(m for n in w["fields"] if (m := inside(n)) is not None))} if "fields" in w else w
+                for k, w in widgets.items()}
+        if left := {k: w for k, w in left.items() if w.get("fields", True)}:
             now = {(was or {}).get(n, n): n for n in names}
             out["widgets"] = left
             out["order"] = [n if n in left else now[n] for n in tab["order"] if n in left or n in now]
@@ -3410,11 +3412,18 @@ def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
         problems.append(f"{where}: there is no widget {name!r} (a screen has: {', '.join(SCREEN_WIDGETS)})")
         return None
     what = f"{where}: the {name} widget"
-    problems += [f"{what} has no key {k!r} (it has: {', '.join(sorted(WIDGET_KEYS))})" for k in x if k not in WIDGET_KEYS]
+    from . import screen_widgets   # it stands on the views, which read this module as they load
+    keys = WIDGET_KEYS | set(screen_widgets.SAYS.get(name, ("fields",)))
+    problems += [f"{what} has no key {k!r} (it has: {', '.join(sorted(keys))})" for k in x if k not in keys]
     title, said = x.get("title", ""), x.get("fields")
     if not isinstance(title, str):
         problems.append(f"{what}: title is text")
         title = ""
+    laid = {k: x[k] for k in ("width", "at") if k in x}
+    if name in screen_widgets.KINDS:
+        _, width, at = _entry({"field": f"the {name} widget", **laid}, where, problems)
+        out = screen_widgets.read(x, what, problems)
+        return {**out, **({"width": width} if width else {}), **({"at": at} if at else {})}
     if not said or not isinstance(said, list) or not all(isinstance(n, str) and n for n in said):
         problems.append(f'{what} shows at least one field: "fields" is a list of field names')
         return None
@@ -3425,7 +3434,7 @@ def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
             problems.append(f"{where}: there is no field {n!r}")
         elif r not in names:
             names.append(r)
-    _, width, at = _entry({"field": f"the {name} widget", **{k: x[k] for k in ("width", "at") if k in x}}, where, problems)
+    _, width, at = _entry({"field": f"the {name} widget", **laid}, where, problems)
     return {"widget": name, "title": title.strip(), "fields": names, **({"width": width} if width else {}), **({"at": at} if at else {})}
 
 

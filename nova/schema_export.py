@@ -17,6 +17,7 @@ import json
 import re
 from pathlib import Path
 
+from . import screen_widgets
 from . import pack as packmod
 from . import actions, blocks, fetches, fields, gates, prompts, schema, screens, states, views, web_access
 
@@ -119,11 +120,14 @@ def _entry(widgets: bool = False) -> dict:
     n = {"type": "integer"}
     at = {"type": "object", "properties": {k: n for k in ("x", "y", "w", "h")}, "required": ["x", "y", "w", "h"], "additionalProperties": False}
     width = {"type": "integer", "minimum": 1, "maximum": schema.SCREEN_COLUMNS}
+    said = {"title": {"type": "string"}, "width": width, "at": at, "remark": TEXT}
     widget = {"type": "object", "required": ["widget", "fields"], "additionalProperties": False, "properties": {
-        "widget": {"enum": list(schema.SCREEN_WIDGETS)}, "title": {"type": "string"}, "fields": _list({"type": "string"}), "width": width,
-        "at": at, "remark": TEXT}}
+        "widget": {"enum": ["details"]}, "fields": _list({"type": "string"}), **said}}
+    listed = [{"type": "object", "required": ["widget", "type"], "additionalProperties": False, "properties": {
+        "widget": {"enum": [name]}, **{k: {"type": "array"} if k == "columns" else {"type": "boolean"} if k == "descending" else
+                                        {"type": "string"} for k in keys}, **said}} for name, keys in screen_widgets.SAYS.items()]
     return {"anyOf": [{"type": "string"}, {"type": "object", "required": ["field"], "additionalProperties": False, "properties": {
-        "field": {"type": "string"}, "width": width, "at": at, "remark": TEXT}}, *([widget] if widgets else [])]}
+        "field": {"type": "string"}, "width": width, "at": at, "remark": TEXT}}, *([widget, *listed] if widgets else [])]}
 
 
 def _screen() -> dict:

@@ -69,6 +69,47 @@ window.PH.canvas(root, (c) => {
     }
     panel.append(el("fieldset", { class: "dz-fields" }, el("legend", {}, "Fields"), el("ul", {}, rows)));
   }
+  // a list, a board or a number: which records, those of them, and what of each
+  const LISTS = { list: ["List", "Records as short lines", "☰"], board: ["Board", "A column per value, a card per record", "▥"],
+    number: ["Number", "How many, or a total", "#"] };
+  const ofType = (id) => boot.lists.find((t) => t.id === id);
+  function fresh(kind, type) {
+    const t = ofType(type), said = { type: type || "" };
+    if (t && t.via.length) said.via = t.via[0][0];
+    if (kind === "board" && t && t.groups.length) said.group_by = t.groups[0][0];
+    return said;
+  }
+  function listPanel(panel, w) {
+    const said = w.said, t = ofType(said.type);
+    const redraw = () => { c.drawCanvas(); c.drawPanel(); c.changed(true); };
+    const put = (key, v) => { if (v) said[key] = v; else delete said[key]; };
+    const pick = (id, label, options, chosen, on, blank, help) => {
+      const s = c.choose(options, chosen, on, blank);
+      s.id = id;
+      panel.append(field(label, s, help));
+    };
+    panel.append(field("Title", input(w.title || "", (v) => { w.title = v; c.drawCanvas(); c.changed(); }, { id: "dz-w-title" })));
+    pick("dz-w-type", "Records of", boot.lists.map((x) => [x.id, x.label]), said.type, (v) => { w.said = fresh(w.widget, v); redraw(); }, "Choose a type");
+    if (!t) return;
+    pick("dz-w-via", "Of this record, by", t.via, said.via, (v) => { put("via", v); redraw(); },
+      boot.subject ? "Those about this record" : "Choose a field");
+    panel.append(field("Only those where", input(said.where || "", (v) => { put("where", v); c.changed(); }, { id: "dz-w-where", spellcheck: "false" }),
+      "As a view says it, like record.status != 'done'. of is the record of the page: record.site == of.site."));
+    if (w.widget === "number") {
+      pick("dz-w-measure", "Count or total", t.totals, said.measure, (v) => { put("measure", v); redraw(); }, "How many there are");
+      return;
+    }
+    if (w.widget === "board") pick("dz-w-group", "Columns of the board", t.groups, said.group_by, (v) => { put("group_by", v); redraw(); }, "Choose a field");
+    const chosen = (said.columns || []).map((x) => (typeof x === "string" ? x : x.path));
+    const rows = t.columns.map(([n, label]) => el("li", {}, el("label", {},
+      el("input", { type: "checkbox", id: "dz-w-c-" + n, checked: chosen.includes(n) ? "checked" : null, onchange: () => {
+        const now = said.columns || [];
+        const left = chosen.includes(n) ? now.filter((x) => (typeof x === "string" ? x : x.path) !== n) : [...(now.length ? now : ["title"]), n];
+        put("columns", left.length === 1 && left[0] === "title" ? null : left.length ? left : null);
+        redraw();
+      } }), " ", label)));
+    panel.append(el("fieldset", { class: "dz-fields" }, el("legend", {}, "Shown beside the name"), el("ul", {}, rows)));
+  }
   return {
     blocks: "block", drawn: "widgets", draft: boot.draft, extra: () => boot.extra, grid: null,
     tabs: "tabs", newTab: () => ({ label: "", fields: [] }),
@@ -76,13 +117,21 @@ window.PH.canvas(root, (c) => {
     placed: { columns: 12, maxHeight: 24 }, size: (id) => (id.startsWith("widget:") ? [12, 6] : [6, 2]),
     mayPlace: page,   // only a page places its fields
     tabName: (t, i) => t.label || (c.doc.tabs.length > 1 ? "Tab " + (i + 1) : "Details"),
-    palette: () => [...(page() ? [{ id: "widget:details", label: "Details", about: "Many fields in little room", glyph: "▤" }] : []),
+    palette: () => [...(page() ? [...Object.entries(LISTS).map(([k, [label, about, glyph]]) => ({ id: "widget:" + k, label, about, glyph,
+      group: "Lists and numbers" })), { id: "widget:details", label: "Details", about: "Many fields in little room", glyph: "▤", group: "Fields" }] : []),
       ...Object.entries(F).filter(([n, f]) => f.offered && !placed().has(n))
-        .map(([n, f]) => ({ id: n, label: f.label, about: f.kind, glyph: f.glyph }))],
-    make: (id) => (id === "widget:details" ? { widget: "details", title: "", fields: [], names: {} } : { field: id, is: id }),
+        .map(([n, f]) => ({ id: n, label: f.label, about: f.kind, glyph: f.glyph, group: page() ? "Fields" : undefined }))],
+    make: (id) => {
+      if (!id.startsWith("widget:")) return { field: id, is: id };
+      const k = id.slice(7);
+      if (k === "details") return { widget: k, title: "", fields: [], names: {} };
+      const first = boot.lists.find((t) => t.via.length) || null;
+      return { widget: k, title: "", said: fresh(k, first && first.id) };
+    },
     of: (w) => (w.widget ? "widget" : of(w) ? of(w).type : "unknown"),
-    label: (w) => (w.widget ? "Details" : of(w) ? of(w).kind : "Field"),
-    title: (w) => (w.widget ? w.title || `${w.fields.length} field${w.fields.length === 1 ? "" : "s"}`
+    label: (w) => (LISTS[w.widget] ? LISTS[w.widget][0] : w.widget ? "Details" : of(w) ? of(w).kind : "Field"),
+    title: (w) => (LISTS[w.widget] ? w.title || (ofType(w.said.type) || { label: LISTS[w.widget][0] }).label
+      : w.widget ? w.title || `${w.fields.length} field${w.fields.length === 1 ? "" : "s"}`
       : of(w) ? of(w).label : String(w.field).startsWith("~") ? "A field you can't see" : w.field),
     panelWhole: (panel) => {
       const sc = c.doc.screen;
@@ -101,6 +150,7 @@ window.PH.canvas(root, (c) => {
       panel.append(note("Choose a field to move it or take it off."));
     },
     panelBlock: (panel, w) => {
+      if (LISTS[w.widget]) { listPanel(panel, w); return; }
       if (w.widget) { detailsPanel(panel, w); return; }
       const f = of(w);
       if (w.locked) panel.append(note(w.added ? w.locked + ": it is changed there." : w.locked));
