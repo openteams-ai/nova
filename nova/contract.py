@@ -83,7 +83,8 @@ from . import decimals
 #        that name it. The pages' routes that wrote a type's lists are gone, and so is a type's own lists (1.150, ``propose_own_access``,
 #        the policy change ``own_access``): one waiting is closed at the upgrade and its author told. A copy made before is read as it
 #        was. The chat's ``propose_access`` takes a ``workflow``, not a ``type``.
-CORE_CONTRACT = "1.351"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.352: ``by_hand`` on the way a state's one task takes, or on a way a run only waits for, offers that move and leaves it the run's; a move by hand asks and requires what its ``field-value`` gates say is filled.
+CORE_CONTRACT = "1.352"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -555,7 +556,6 @@ CORE_CONTRACT = "1.351"  # 1.1: a decimal field (exact text) and a table field (
 #        ``{{run.started_by_kind}}``. An action that uses one says ``requires_core`` "1.319".
 # 1.333: a workflow's edge may say ``on``: "cancelled": Nova takes it when the record's work is cancelled, as a type's ``lifecycle.abandoned`` does (which it goes before). Such an edge takes no gate, condition or automation. A state's ``edit_by`` or ``comment_by`` naming a field, group or step that is not there is refused when the workflow is proposed. A module whose workflows say ``on`` says ``requires_core`` "1.333".
 #        Also: a workflow says what a package's states and signatures said of its type: a state's ``contents`` (open, locked, frozen, let_go), ``contents_go_on`` and ``signatures``; a package's signature as the gate ``signed`` on the ways into a state; an edge's ``out_of_use``, ``drop_revision``, ``escalation`` and ``writes``; a ``screen`` on a move made by hand. A type with a ``package`` may list no state. A package in a state its workflow does not have keeps what is in it locked; a ``writes`` naming no code is refused at the proposal. A workflow approved in the second its type let its states go is told before or after by the track; where an approval is not on it, the type's locks and signature are lent and no move made by hand. A module whose workflows say any of these says ``requires_core`` "1.333".
-#        Also: ``by_hand`` on the way a state's one task takes, or on a way a run only waits for, offers that move and leaves it the run's; a move by hand asks and requires what its ``field-value`` gates say is filled.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
