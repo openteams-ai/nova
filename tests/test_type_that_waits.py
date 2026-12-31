@@ -26,4 +26,3 @@ def test_it_is_called_by_its_label_beside_its_page_and_in_what_its_approver_is_t
     work = _get(yard, "amara", "/")
     assert "Berth" in work and "{skipper}" not in work
     assert yard._definition_name("type", "Berth", BERTH) == "Berth"
-
