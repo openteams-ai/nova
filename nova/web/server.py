@@ -179,6 +179,7 @@ from .installed_pages import InstalledPages
 from .model_picks import model_options
 from .picture_pages import PicturePages
 from .module_pages import ModulePages
+from .list_pages import ListPages
 from .record_head import RecordHead
 from .record_details import RecordDetails
 from .record_held import RecordHeld
@@ -239,7 +240,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
 
 
 class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, UnreadPages, ShippedPages, ViewPages, ViewLive, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, SpaceSetupPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ListPages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, SpaceSetupPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -417,6 +418,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self.analytics_routes(R)
         self.bpmn_routes(R)
         self.pack_page_routes(R)
+        self.list_routes(R)
         self.action_page_routes(R)
         self.block_editor_routes(R)
         R("GET", rf"/api/keys/(?P<key>{KEY_PATH})", self.api_key)

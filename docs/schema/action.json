@@ -61,6 +61,12 @@
         "additionalProperties": false
       }
     },
+    "gives": {
+      "enum": [
+        "list"
+      ],
+      "title": "It only gives a list: output says its columns"
+    },
     "goes_on": {
       "type": "boolean",
       "title": "It may go on later: nova.later"

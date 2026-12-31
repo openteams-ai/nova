@@ -137,3 +137,130 @@ def test_one_that_takes_too_long_is_not_shown(listed, monkeypatch):
     approved(hub, listing(reads=[], asks={}, code="def run(input, nova):\n    while True:\n        pass\n"))
     with pytest.raises(list_actions.Failed, match="too long"):
         list_actions.worked_out(hub, M(hub, "amara"), "own.open", refs["slip"])
+
+
+# ------------------------------------------------------------------------------------------------ where it is shown
+def screen(**widget):
+    return json.dumps({"id": "slip-page", "title": "Slip", "for": "Slip", "shows": True,
+                       "tab": [{"label": "Slip", "fields": ["title", {"widget": "list", "action": "own.open", "title": "Open audits", **widget}]}]})
+
+
+def view_of(**over):
+    return json.dumps({"id": "open", "title": "Open", "widget": [{"kind": "list", "action": "own.open", "title": "Open audits"}], **over})
+
+
+@pytest.fixture
+def placed(listed):
+    hub, refs = listed
+    approved(hub, listing(reads=[], code=ROWS))
+    hub.approve(M(hub, "amara"), "screen", "slip-page", hub.propose("screen", M(hub, "rana"), screen(), "x")["version"])
+    hub.approve(M(hub, "amara"), "type", "Slip", hub.propose("type", M(hub, "rana"), json.dumps({**SLIP, "screens": {"view": "slip-page"}}), "x")["version"])
+    hub.save_view(M(hub, "amara"), view_of())
+    return hub, refs
+
+
+@pytest.fixture
+def web(placed):
+    hub, refs = placed
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield Web(hub, f"http://127.0.0.1:{httpd.server_port}"), refs
+    httpd.shutdown()
+    httpd.server_close()
+
+
+class Web:
+    def __init__(self, hub, base):
+        self.hub, self.base = hub, base
+
+
+def get(app, hub, address, who="amara"):
+    return call(app.base, "GET", address, token(hub, who))
+
+
+def test_the_page_is_drawn_first_and_the_rows_are_asked_for_after(web, monkeypatch):
+    app, refs = web
+    hub = app.hub
+    ran = []
+    real = list_actions.worked_out
+    monkeypatch.setattr(list_actions, "worked_out", lambda *a: ran.append(a) or real(*a))
+    address = f"/listed/screen/slip-page/own.open?of={refs['slip'].replace('/', '%2F')}"
+    status, page = get(app, hub, f"/records/{refs['slip']}")
+    assert status == 200 and "Open audits" in page and "data-listed" in page and "Audit of acme" not in page and not ran
+    status, rows_ = get(app, hub, address + "&part=first")
+    assert status == 200 and "Audit of acme" in rows_ and "Audit of bolt" not in rows_ and "<h1" not in rows_
+    assert "Audit of bolt" in get(app, hub, address + "&part=first", "liam")[1] and "Audit of acme" not in get(app, hub, address + "&part=first", "liam")[1]
+    status, all_of_it = get(app, hub, address)
+    assert status == 200 and "data-listed" in all_of_it and "part=all" in all_of_it
+
+
+def test_one_that_fails_leaves_a_sentence_and_the_page_standing(web, monkeypatch):
+    app, refs = web
+    hub = app.hub
+    monkeypatch.setattr(list_actions, "TIMEOUT", 0.2)
+    approved(hub, listing(reads=[], asks={}, code="def run(input, nova):\n    while True:\n        pass\n"))
+    assert get(app, hub, f"/records/{refs['slip']}")[0] == 200
+    status, out = get(app, hub, f"/listed/screen/slip-page/own.open?of={refs['slip']}&part=all")
+    assert status == 200 and "took too long" in out
+
+
+def test_a_card_shows_the_first_rows_and_the_way_to_all_of_them(web):
+    app, refs = web
+    hub = app.hub
+    approved(hub, listing(reads=[], asks={}, code="def run(input, nova):\n    return {'rows': [{'what': 'row %d' % n} for n in range(30)]}\n"))
+    address = f"/listed/screen/slip-page/own.open?of={refs['slip']}"
+    first, every = get(app, hub, address + "&part=first")[1], get(app, hub, address + "&part=all")[1]
+    assert "row 19" in first and "row 20" not in first and "All of it" in first
+    assert "row 29" in every and "All of it" not in every
+
+
+def test_only_a_list_a_definition_places_somewhere_is_worked_out_there(web):
+    app, refs = web
+    hub = app.hub
+    approved(hub, listing(id="other", reads=[], code=ROWS))
+    assert get(app, hub, f"/listed/screen/slip-page/own.other?of={refs['slip']}&part=all")[0] == 404
+    assert get(app, hub, f"/listed/screen/slip-page/own.open?of={refs['audit_cove']}&part=all")[0] == 404
+    assert get(app, hub, "/listed/view/open/own.other?part=all")[0] == 404
+
+
+def test_a_view_shows_it_with_no_record(web):
+    app, refs = web
+    hub = app.hub
+    status, page = get(app, hub, "/views/open")
+    assert status == 200 and "data-listed" in page and "Audit of acme" not in page
+    status, out = get(app, hub, "/listed/view/open/own.open?part=all")
+    assert status == 200 and "Audit of acme" in out and "Audit of bolt" not in out
+
+
+@pytest.mark.parametrize("widget, words", [({"type": "Audit"}, "nothing of what it shows"), ({"action": "own.none"}, "there is no action")])
+def test_a_screen_that_names_no_list_is_refused(listed, widget, words):
+    hub, _ = listed
+    with pytest.raises(Invalid) as e:
+        hub.approve(M(hub, "amara"), "screen", "slip-page", hub.propose("screen", M(hub, "rana"), screen(**widget), "x")["version"])
+    a_problem([str(e.value), *e.value.problems], words)
+
+
+def test_a_view_of_one_record_and_an_action_that_reads_one_are_refused_on_a_view(listed):
+    from nova import views
+    hub, _ = listed
+    with pytest.raises(Exception) as e:
+        views.parse(view_of(of="Client"), hub)
+    a_problem(e.value.problems, "a view of no record")
+    with pytest.raises(Exception) as e:
+        views.parse(view_of(), hub)
+    a_problem(e.value.problems, "reads fields of a Slip")
+
+
+@pytest.mark.integration   # a browser
+def test_in_a_browser_the_card_fills_in_after_the_page_and_a_slow_one_leaves_it_standing(placed, monkeypatch):
+    from test_type_form_in_browser import opened
+    hub, refs = placed
+    with opened(hub) as page:
+        page.go(f"/records/{refs['slip']}", "amara")
+        page.until('document.querySelector("[data-listed]")?.textContent.includes("Audit of acme")')
+        monkeypatch.setattr(list_actions, "TIMEOUT", 0.2)
+        approved(hub, listing(reads=[], asks={}, code="def run(input, nova):\n    while True:\n        pass\n"))
+        page.go(f"/records/{refs['slip']}")
+        page.until('document.querySelector("[data-listed]")?.textContent.includes("took too long")')
+        assert page.run('document.querySelector("h1").textContent.includes("Slip")')
+        assert page.run("document.documentElement.scrollWidth <= window.innerWidth")

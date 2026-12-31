@@ -432,7 +432,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
         return None, [f"widget {i + 1}: a widget is a table of keys ([[widget]])"]
     where = f"widget {w.get('title') or i + 1}"
     kind = w.get("kind", "table")
-    src = None if kind in UNSOURCED else w.get("source", "records")
+    src = "action" if "action" in w else None if kind in UNSOURCED else w.get("source", "records")
     for k in w:
         if k not in WIDGET_KEYS and not (k == "closed" and kind == "picture"):   # (a text as told to who may not open the picture: ``pictures.told``)
             import difflib
@@ -441,7 +441,11 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
                                                                     f" (its keys: {', '.join(WIDGET_KEYS)})"))
     if kind not in WIDGETS:
         problems.append(f"{where}: kind is one of {', '.join(WIDGETS)}")
-    if kind not in UNSOURCED and src not in SOURCES:
+    if src == "action":   # the rows come from an action of the organization's (``nova/list_actions.py``)
+        if kind != "list" or set(w) - {"kind", "title", "action", "grid", "empty"} or not isinstance(w.get("action"), str):
+            problems.append(f'{where}: a list that an action gives says "kind": "list", "action", and nothing of what it shows (no source, '
+                            f"type, where, columns)")
+    elif kind not in UNSOURCED and src not in SOURCES:
         problems.append(f"{where}: source is one of {', '.join(SOURCES)}")
     elif kind in KINDS and kind not in UNSOURCED and src not in KINDS[kind]["sources"]:
         problems.append(f"{where}: {schema.a_an(KINDS[kind]['label'].lower())} shows "
@@ -590,7 +594,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
              "stack": bool(w.get("stack")), "guide": bool(w.get("guide")), "kept": w.get("kept"),
              "start": w.get("start"), "end": w.get("end"), "date": w.get("date"),
              "picture": w.get("picture"), "version": w.get("version"), "closed": bool(w.get("closed")), "add": add, "empty": empty, "progress": progress,
-             "every_kind": every, "edit": edit, "query": asked}, problems)
+             "every_kind": every, "edit": edit, "query": asked, "action": w.get("action")}, problems)
 
 
 # what is wrong with ``"add": "Record"`` where no record keeps what is added
@@ -1107,6 +1111,8 @@ def _scope_problems(widgets: list[dict], of: str | None, period: bool) -> list[s
     out = []
     for i, w in enumerate(widgets):
         where = f"widget {w['title'] or i + 1}"
+        if of and w["source"] == "action":
+            out.append(f"{where}: a list that an action gives is for a view of no record: on a record's page, put it on the record's screen")
         if of and w["source"] in ("items", "runs"):
             out.append(f"{where}: a view of one {of} shows records and sign-offs about it, not work items or runs")
         try:
@@ -1171,7 +1177,7 @@ TOP = ("id", "title", "summary", "of", "period", "lead", "nav", "roles", "defaul
 WIDGET_KEYS = ("kind", "title", "source", "type", "via", "workflow", "role", "status", "where", "rows", "measure", "x",
                "series", "columns", "group_by", "lanes", "stack", "days", "window", "kept", "guide", "sort", "descending", "limit",
                "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "date", "add", "empty",
-               "progress", "every_kind", "edit", "picture", "version", "query")
+               "progress", "every_kind", "edit", "picture", "version", "query", "action")
 def _prefix(source: str | None) -> str:
     return "row." if source in ("items", "runs", "signatures") else "record."
 
@@ -1245,7 +1251,7 @@ def to_text(doc: dict) -> str:
                 continue
             if kind == "picture" and k in WIDGET_KEYS and k not in ("kind", "title", "grid", "picture", "version"):
                 continue
-            if k == "source" and (v == "records" or kind == "links"):
+            if k == "source" and (v == "records" or v == "action" or kind == "links"):
                 continue
             if kind == "links" and k in ("type", "workflow", "role", "status", "where", "rows", "measure", "x",
                                          "series", "columns", "group_by", "lanes", "sort", "descending", "limit", "quick", "start", "end", "date",
@@ -2339,6 +2345,10 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             continue
         if w["kind"] == "picture":
             out.append(_picture(hub, member, w, view.space))
+            continue
+        if w["source"] == "action":   # worked out where it is read, after the page (``nova/web/list_pages.py``)
+            out.append({**w, "of_view": view.id, "note": "it is a list an action works out, which is read on the view's page", "total": 0,
+                        "rows": [], "value": _value})
             continue
         seen = views_access.seen_by(hub, member, w, ctx)
         if seen.note:

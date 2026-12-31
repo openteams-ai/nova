@@ -873,6 +873,8 @@ class RecordPages:
     def _listing_block(self, req, me, rt, widget: dict, ref: str, sid: str) -> str:
         """A list, a board or a number of a record's page (``nova/screen_widgets.py``), for ``me``: worked out and drawn as a
         view of this record does it, with nothing to move or add. One that can't be drawn says so, and the page goes on."""
+        if key := widget.get("said", {}).get("action"):   # worked out after the page is drawn (``list_pages.py``)
+            return f'<div class="scr-listed">{self.listed_later(widget["title"], key, self.listed_screen_address(sid, key, ref))}</div>'
         try:
             _, ctx, w = screen_widgets.drawn(self.hub, me, widget, sid, rt.id, ref)
             self.widget_locks(me, [w], ref)
@@ -5850,6 +5852,8 @@ class RecordPages:
         hub = self.hub
         if w["kind"] == "picture":
             return self.picture_tile(me, w, fallback, live=live and not req.get("_again")) if w["rec"] else ""
+        if w["source"] == "action":   # its rows are asked for once the page is drawn (``list_pages.py``)
+            return self.listed_later(w["title"], w["action"], f"/listed/view/{w['of_view']}/{w['action']}" if live else "")
         head = f"<h2>{e(w['title'] or fallback)} <span class='badge'>{e(str(w.get('measured') or w['total']))}</span></h2>"
         if w["note"]:
             if w.get("refused"):  # no number either; the chips stay, to switch off the one that asked

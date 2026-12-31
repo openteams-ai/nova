@@ -3,6 +3,9 @@
 
 Each is a view's widget in a view of one record (``nova/views.py``): the same keys, checked by the same checks and worked out for the
 reader by the same code, the record of the page being ``of``. So a page shows of another record only what a view would.
+
+A list may name an action of the organization's that gives one instead (``{"widget": "list", "action": "own.still-open"}``,
+``nova/list_actions.py``), and then says nothing else of what it shows.
 """
 
 from __future__ import annotations
@@ -10,7 +13,7 @@ from __future__ import annotations
 from . import views as viewmod
 
 KINDS = {"list": "list", "board": "board", "number": "count"}   # a screen's name for it -> the view's
-SAYS = {"list": ("type", "via", "where", "columns", "sort", "descending", "empty"),
+SAYS = {"list": ("type", "via", "where", "columns", "sort", "descending", "empty", "action"),
         "board": ("type", "via", "where", "columns", "group_by", "empty"),
         "number": ("type", "via", "where", "measure")}
 LINES = 20   # how many it draws on the page (a board: in each column)
@@ -31,7 +34,10 @@ def read(x: dict, what: str, problems: list[str]) -> dict:
     """A screen's widget as written, read, with what is wrong with it by itself (its type's fields are asked at approval)."""
     name = x["widget"]
     out = {"widget": name, "title": str(x.get("title") or "").strip(), "said": {k: x[k] for k in SAYS[name] if x.get(k) is not None}}
-    if not isinstance(out["said"].get("type"), str):
+    if "action" in out["said"]:
+        if name != "list" or set(out["said"]) != {"action"} or not isinstance(out["said"]["action"], str):
+            problems.append(f'{what}: a list that an action gives says "action" and nothing of what it shows (no type, via, where, columns)')
+    elif not isinstance(out["said"].get("type"), str):
         problems.append(f'{what}: say which record type it shows ("type")')
     else:
         problems += _named(viewmod.widget(raw(out), 0)[1], what)
@@ -51,6 +57,10 @@ def problems(hub, sc) -> list[str]:
         of = hub.record_type(sc.of_type) if sc.of_type else None
         if of is None:
             out.append(f'{what}: the screen says which record type it is for ("for"), so that it can be asked about that record')
+            continue
+        if key := w["said"].get("action"):
+            from . import list_actions   # (it loads the actions, which the schemas' export must not need)
+            out += [f"{what}: {why}" for why in list_actions.problems(hub, key, of.id)]
             continue
         one, wrong = viewmod.widget(raw(w), 0)
         if wrong:

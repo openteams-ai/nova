@@ -9787,6 +9787,10 @@ from .view_live_assets import VIEW_LIVE_CSS, VIEW_LIVE_JS  # noqa: E402
 CSS = CSS + VIEW_LIVE_CSS
 JS = JS + VIEW_LIVE_JS
 
+# the list an action gives, asked for once its page is drawn (``list_pages.py``)
+from .list_pages import LIST_JS  # noqa: E402
+JS = JS + LIST_JS
+
 from .state_menu_assets import STATE_MENU_CSS, STATE_MENU_JS  # noqa: E402
 CSS = CSS + STATE_MENU_CSS
 JS = JS + STATE_MENU_JS

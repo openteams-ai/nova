@@ -28,7 +28,7 @@ from . import any_record
 from . import definitions, drawings, gates, hooks, ids, pictures, remarks, settings_forms
 from . import defaults, expr, field_lines, finished, limits, notices, person_paths, places, schema
 from . import reach as reachmod
-from . import screen_widgets
+from . import list_actions, screen_widgets
 from . import screens as screensmod
 from . import shown as shownmod
 from . import state_keys
@@ -2788,6 +2788,9 @@ class CatalogMixin:
                 kind = self.record_type(w["picture"].partition("/")[0])
                 if kind is None or not kind.is_a(pictures.PICTURE):
                     problems.append(f"{where}: {w['picture'].partition('/')[0]!r} is not a type of picture")
+                continue
+            if w["source"] == "action":
+                problems += [f"{where}: {p}" for p in list_actions.problems(self, w["action"], None)]
                 continue
             worked = views_query.computed(self, w)  # its numbers worked out in the database: every path resolved
             hist = w["kind"] == "history"           # its own: every path resolved by views_history
