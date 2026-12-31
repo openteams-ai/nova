@@ -867,8 +867,9 @@ def _later(params: dict) -> bool:
 
 
 def _read_in(hub, doc: dict, space: str, made: str = "") -> bool:
-    """Whether everybody who may read a document made from the template ``doc`` (of the kind ``made``; none: the template's own) in the space ``space`` may read the template too: by the
-    permission specifications and the limits of both, never by who is in a group today (``nova/flows.py``)."""
+    """Whether everybody who may read a document made from the template ``doc`` (of the kind ``made``; none: the template's own)
+    in the space ``space`` may read the template too: by the permission specifications and the limits of both, never by who is
+    in a group today (``nova/flows.py``)."""
     from nova import flows
     if hub.restrictions.restricted(doc) or hub.in_force_rows([doc]):
         return False
@@ -879,6 +880,8 @@ def _read_in(hub, doc: dict, space: str, made: str = "") -> bool:
 
 
 BOTH = "Give the template itself or the name of one in the space, not both."
+KEPT_FROM = ("The template is kept from some people, and a document made from it in that space could be read by them. "
+             "Use a template that everyone who reads the space may read.")
 NO_SPACE = ("A template is found by its name in the space the workflow runs in, and this one runs in no space. Name the template "
             "itself instead.")
 
@@ -1001,6 +1004,14 @@ def act_fill(engine, run, step, params, actor):
             raise ValueError(NO_SPACE)
     doc, data, ext = _template(hub, _named_in(hub, name, space, makes) if name else params.get("template") or run.get("record"))
     kind = makes or doc["resourceType"]
+    if not space and kind != doc["resourceType"]:   # made beside the template, but another kind may have other readers there
+        from nova import space_starts
+        at = space_starts.space_of(hub, doc)
+        if not at:
+            raise ValueError("The template is kept in no space, so only its own kind of document is made from it. Keep it in a space, or leave "
+                             "What is made empty.")
+        if not _read_in(hub, doc, at, kind):
+            raise ValueError(KEPT_FROM)
     later = _later(params)
     title = str(params.get("title") or "").strip()
     if not title:
@@ -1045,8 +1056,7 @@ def act_fill(engine, run, step, params, actor):
     if space:   # what a run set in a space makes is made there, not beside the template (core 1.324), as is what a template found by name gives
         where = {"owned_by": {"reference": space}}
         if not _read_in(hub, doc, space, kind):
-            raise ValueError("The template is kept from some people, and a document made from it in that space could be read by them. "
-                             "Use a template that everyone who reads the space may read.")
+            raise ValueError(KEPT_FROM)
     body = {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
         "made_from_version": hub.record_version(source),   # the exact release it was filled from (it is in force, so its last version is it)

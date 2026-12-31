@@ -374,7 +374,8 @@ is refused where it is proposed.
 
 `makes` ("What is made") is the type the filled document is made as, a kind of Document (none: the template's own kind):
 so a report is made from a controlled document's template, and has the report's checks, fields and workflow. The space's
-record specification must hold the type.
+record specification must hold the type. Another kind than the template's is made only in a space, and only where everybody who
+may read it there may read the template too.
 
 ## Figures under text fields (version 81)
 

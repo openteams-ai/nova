@@ -110,6 +110,27 @@ def test_a_report_is_made_from_a_controlled_documents_template_and_follows_the_r
     assert "2026-12-07" in document_xml(org.db.get_file(rec["file"]["blob"])[0])
 
 
+@pytest.mark.parametrize("kept_from", [False, True])
+def test_another_kind_beside_a_fixed_template_is_made_only_where_its_readers_may_read_the_template(org, kept_from):
+    """A workflow that runs in no space, with one fixed template: what it makes stands beside the template."""
+    import json
+    template = template_in(org, north_of(org), kind="Document")
+    if kept_from:
+        org.write_limit(limits.NOVA, template, limits.SEE, ["rana", "amara"], [])
+    doc = json.loads(flow(template))
+    del doc["trigger"]["in_spaces"]
+    doc["start"]["do"][0]["params"]["makes"] = "Report"
+    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, json.dumps(doc)))
+    org.engine.tick(SUNDAY)
+    org.engine.tick(MONDAY)
+    said = [r["title"] for r in org.records.search("Report", limit=None)]
+    errors = [s.get("error") for x in org.engine.runs(limit=100) for s in org.engine.run(x["id"])["steps"].values() if s.get("error")]
+    if kept_from:
+        assert not said and "kept from some people" in errors[0], (said, errors)
+    else:
+        assert said and not errors, (said, errors)
+
+
 @pytest.mark.parametrize("more, says", [({"template": "Document/abc"}, "not both"), ({"makes": "Space"}, "not a kind of controlled document"),
                                         ({"makes": "Parcel"}, "not a kind of controlled document")])
 def test_what_cannot_be_is_refused_where_it_is_proposed(org, more, says):
