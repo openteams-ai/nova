@@ -104,7 +104,7 @@ def test_the_form_names_types_by_their_labels_and_a_type_page_is_headed_by_its_l
     _in_force(hub, JOB)
     page = call(server, "GET", "/define/types/Job/edit", rana)[1]
     kinds = re.search(r'<select name="t.extends".*?</select>', page, re.S).group(0)
-    assert re.search(r'<option value="Document"[^>]*>Controlled document</option>', kinds)
+    assert re.search(r'<option value="Document"[^>]*>Controlled document \(from Document control\)</option>', kinds)
     assert "<h1>Propose a change: Work order</h1>" in page or "Propose a change: Work order" in page
     assert "Work order" in call(server, "GET", "/define/types/Job", rana)[1].split("</h1>")[0]
     # "Text" sends `json`; the older `toml` is still understood

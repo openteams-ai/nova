@@ -67,7 +67,7 @@ def test_a_field_that_points_at_a_kind_names_it_on_a_type_of_spaces_only(kinds):
         *BY_TIDE["field"], {**names(TIDE, "near"), "label": "Near", "target": ["Yard"]},
         {**names(TIDE, "either"), "label": "Either", "target": [TIDE.type, PAINT.type]}]}))
     assert {k: f["name"] for k, f in specifications.fields_of(rt).items()} == {TIDE.type: "tides"}
-    assert specifications.standards(rt) == {"tides": {"reference": "TideRules/standard"}}
+    assert specifications.standards(None, rt) == {"tides": {"reference": "TideRules/standard"}}
     assert specifications.fields_of(schema.parse(json.dumps({k: v for k, v in BY_TIDE.items() if k != "space"}))) == {}
 
 
