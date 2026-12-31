@@ -232,13 +232,16 @@ def test_the_command_line_approves_alone_for_the_owner_and_the_event_says_how(hu
 
 
 def test_a_review_counts_for_putting_code_into_force_only_as_the_owners_own_with_a_reason(hub):
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    assert hub._review_alone(rana, ["amara"], "") == {}                     # another owner reviewed it: plain
-    assert hub._review_alone(rana, ["rana"], "") is None                    # only their own review, no reason: refused
-    assert hub._review_alone(rana, ["rana"], "away")["alone"] == "owner"   # their own review, a reason: alone
-    assert hub._review_alone(rana, [], "away") is None                      # nobody reviewed it: never
+    rana, amara, both = M(hub, "rana"), M(hub, "amara"), (True, True)
+    assert hub._review_alone(rana, ["amara"], "", both) == {}               # another owner reviewed it: plain
+    assert hub._review_alone(rana, ["rana"], "", both) is None              # only their own review, no reason: refused
+    assert hub._review_alone(rana, ["rana"], "away", both)["alone"] == "owner"   # their own review, a reason: alone
+    assert hub._review_alone(rana, [], "away", both) is None                # nobody reviewed it: never
     with pytest.raises(Denied, match="only the organization's owner"):
-        hub._review_alone(amara, ["amara"], "away")                         # a director who is not the owner
+        hub._review_alone(amara, ["amara"], "away", both)                   # a director who is not the owner
+    assert hub._review_alone(rana, ["rana"], "away", (True, False)) is None  # no move lets the owner stand in
+    assert hub._review_alone(amara, ["amara"], "", (False, False)) == {}     # no second person is asked
+    assert hub._review_alone(amara, [], "", (False, False)) is None          # still reviewed first
 
 
 def test_no_mcp_tool_approves_and_no_mcp_code_gives_a_reason_to_approve_alone(hub):
