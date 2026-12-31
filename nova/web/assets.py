@@ -937,7 +937,21 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp-body .checks label{display:inline-flex;align-items:center}
 .sp-body label.sp-switch{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius);cursor:pointer}
 .sp-switch>span:not(.sp-icon){flex:1;min-width:0}.sp-switch b{display:block}
-.sp-switch input.switch{margin-top:1px}
+.sp-switch input.switch{margin-top:1px;border:0}
+.sp-body label.sp-switch b{font-weight:600}
+.sp-two.sp-cards{grid-auto-rows:1fr;align-items:stretch}
+.sp-duration>div{display:flex;gap:8px}.sp-duration input{width:6em;flex:none}.sp-duration select{width:auto;min-width:10em}
+.sp .ed-gates{display:flex;flex-wrap:wrap;gap:6px}
+.sp .ed-gates>li{align-items:center;margin:0;padding:2px 2px 2px 10px;border:0;border-radius:var(--radius-sm);background:var(--selected-bg);color:var(--selected-fg)}
+.sp .ed-gates>li:has(>details[open]){flex-basis:100%;align-items:flex-start;padding:8px 8px 8px 12px;border:1px solid var(--border);border-radius:var(--radius);background:transparent;color:var(--fg)}
+.sp-gate-add{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.sp-gate-add .pick{flex:1 1 240px}
+/* in a workflow's graph and its key, a kind of work is the picture its popup has, over the letter that says it */
+.ng .ng-mark:is(.k-task,.k-gate,.k-automation),.legend-fold .ki:is(.task,.gate,.automation){position:relative;font-size:0}
+.ng .ng-mark:is(.k-task,.k-gate,.k-automation)::after,.legend-fold .ki:is(.task,.gate,.automation)::after{content:"";position:absolute;inset:2px;background:var(--ki-fg);
+-webkit-mask:var(--glyph) center/contain no-repeat;mask:var(--glyph) center/contain no-repeat}
+:is(.ng .ng-mark.k-task,.legend-fold .ki.task){--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='3'/%3E%3Cpath d='m8.5 12 2.5 2.5 4.5-5'/%3E%3C/svg%3E")}
+:is(.ng .ng-mark.k-gate,.legend-fold .ki.gate){--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h16M6 15.5 15.5 6l3 3L9 18.5H6z'/%3E%3C/svg%3E")}
+:is(.ng .ng-mark.k-automation,.legend-fold .ki.automation){--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 3 5 13.5h6L10 21l9-11h-6.5z'/%3E%3C/svg%3E")}
 .sp-switch:hover{border-color:var(--border-bold)}
 .sp-switch:has(:checked){background:var(--selected-bg);border-color:var(--brand)}
 .sp-switch:has(:disabled){opacity:.6;cursor:default}
@@ -2545,6 +2559,7 @@ function mdEditor(area) {
 // dialog on a dialog), and Done keeps what was set or Cancel leaves it. The fields are made here too, so that every page that sets
 // something of a part draws them the same. Nothing here knows what is being set.
 const SET_ICONS = {
+  hand: '<path d="M8 12V6a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-4.5a1.5 1.5 0 0 1 3 0V15c0 3.5-2.5 6-5.5 6S8 19.5 4.5 13.5a1.5 1.5 0 0 1 2.5-1.5z"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>', back: '<path d="m14 6-6 6 6 6"/>', next: '<path d="m10 6 6 6-6 6"/>', to: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
   task: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>', sign: '<path d="M4 20h16M6 15.5 15.5 6l3 3L9 18.5H6z"/>',
   bolt: '<path d="M13 3 5 13.5h6L10 21l9-11h-6.5z"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
@@ -2725,6 +2740,7 @@ function settingsFields(changed) {
   f.section = (title, hint, ...kids) => el("section", { class: "sp-sec" },
     title ? el("h3", {}, title, hint ? el("small", {}, hint) : null) : null, kids);
   f.two = (...kids) => el("div", { class: "sp-two" }, kids);
+  f.cards = (...kids) => el("div", { class: "sp-two sp-cards" }, kids);  // switches, the two of a row as tall as each other
   f.more = (open, ...kids) => el("details", { class: "sp-more", open: !!open }, el("summary", {}, "More"), el("div", {}, kids));
   f.row = (lead, title, sub, onclick, o) => el("button", Object.assign({ type: "button", class: "sp-row", onclick }, o || {}), lead,
     el("span", { class: "sp-row-words" }, el("b", {}, title), sub ? el("small", {}, sub) : null), setIcon("next"));
@@ -3251,17 +3267,27 @@ function editor(root, boot) {
   const F = settingsFields(changed);
   const text = (label, obj, k, o) => F.text(label, obj, k, o && o.says ? Object.assign({ under: () => saysLine(obj, k) }, o) : o);
   const { select, checks, csv, bool } = F;
-  function screenAsked(o, help) {  // the record's screen a way out or a piece of work asks: a name, or a list of which the first whose condition holds is asked
-    const c = o.screen, now = (v) => { o.screen = v; changed(true); };
+  // The record's screen a way out or a piece of work asks, picked from the screens its type has. A name of one it has not, and a list
+  // of which the first whose condition holds is asked, are set under More (``open``: the definition holds one of those).
+  function screenAsked(o) {
+    const c = o.screen, now = (v) => { o.screen = v; changed(true); }, many = Array.isArray(c);
+    const names = (cat.screens || {})[wf.record] || [], shown = names.map((n) => [n, human(n)]);
     const button = (words, f, more) => el("button", Object.assign({ type: "button", class: "secondary", onclick: f }, more || {}), words);
-    if (!Array.isArray(c)) return el("div", {}, text("Screen of the record", o, "screen", { placeholder: "e.g. sign-off", help }),
-      el("p", {}, button("Choose it by a condition", () => now([{ when: "", screen: o.screen || "" }, { screen: o.screen || "" }]))));
-    return el("fieldset", { "data-k": "screen" }, el("legend", {}, "Screen of the record"),
-      el("small", {}, "The first whose condition holds of the record is asked; the last may go without one, as the otherwise."),
+    const main = !many ? (names.length || c ? select("What they fill in", o, "screen", kept(shown, c), { blank: "nothing", rebuild: true }) : null)
+      : hint("What they fill in depends on a condition, set under More.");
+    if (!many) {
+      const written = text("Screen, by name", o, "screen", { placeholder: "e.g. sign-off" });
+      written.querySelector("input").addEventListener("change", () => changed(true));
+      return { main, open: !!c && !names.includes(c), more: [written,
+        el("p", {}, button("Choose it by a condition", () => now([{ when: "", screen: o.screen || "" }, { screen: o.screen || "" }])))] };
+    }
+    return { main, open: true, more: el("fieldset", { "data-k": "screen" }, el("legend", {}, "Screen of the record"),
+      el("small", {}, "The first whose condition holds is asked; the last may go without one."),
       c.map((x, i) => el("div", {},
-        text("When", x, "when", { placeholder: "e.g. record.amount > 10000", says: true }), text("Screen", x, "screen", { placeholder: "e.g. sign-off" }),
+        text("When", x, "when", { placeholder: "e.g. record.amount > 10000", says: true }),
+        select("Screen", x, "screen", kept(shown, x.screen), { blank: "choose a screen" }),
         button("Remove", () => now(c.length > 2 ? c.filter((y) => y !== x) : (c[1 - i] || {}).screen || undefined), { "aria-label": "Remove choice " + (i + 1) }))),
-      el("p", {}, button("+ Condition", () => { c.splice(Math.max(0, c.length - 1), 0, { when: "", screen: "" }); changed(true); })));
+      el("p", {}, button("+ Condition", () => { c.splice(Math.max(0, c.length - 1), 0, { when: "", screen: "" }); changed(true); }))) };
   }
   function saysLine(obj, k) {  // a condition, in words, under the box it is typed in
     const get = () => (obj[k] ? "Reads as: " + said(obj[k]) : "");
@@ -3279,8 +3305,7 @@ function editor(root, boot) {
       .concat(types.map((t) => ({ title: t.title, about: "every one, searched by its agent", reach: t.reach })));
     return pickBox({ label: "Context", k: "context sources", options: () => options, url: searches ? "/api/sources/suggest" : null,
       hint: () => (searches ? "Search, or find any record or space" : "Search what it may read"),
-      help: "access classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below."
-        + (searches ? " A record, all that is kept in one, or a type is searched and read by the agent that does the work." : ""),
+      help: "Whoever takes this work must be allowed to read all of it.",
       chosen: () => (s.context || []).filter((c) => isGiven.has(c)).map((c) => ({ value: c, words: isGiven.get(c) }))
         .concat((s.sources || []).map((x) => ({ value: sourceId(x), words: sourceWords[sourceId(x)] || sourceId(x), note: "searched" }))),
       add: (way) => {
@@ -3509,8 +3534,8 @@ function editor(root, boot) {
       a && a.open && !asJson ? el("small", { class: "muted" }, "It keeps any name it is given: add them in the JSON.") : null,
       other.length ? el("small", { class: "muted" }, `Also kept, not on this form: ${other.join(", ")}. Edit as JSON to change them.`) : null,
       toggle, unread,
-      a && (a.asks || []).length ? checks("May ask Nova for, while it runs", s, "reads", a.asks, { help: "the action needs each of them; whoever approves this workflow reads them here" }) : null,
-      a && (a.changes || []).length ? checks("May change", s, "writes", a.changes, { help: "the action needs each of them; whoever approves this workflow reads them here" }) : null);
+      a && (a.asks || []).length ? checks("May ask Nova for, while it runs", s, "reads", a.asks, { help: "Whoever approves this workflow reads them here." }) : null,
+      a && (a.changes || []).length ? checks("May change", s, "writes", a.changes, { help: "Whoever approves this workflow reads them here." }) : null);
   }
   function paramsEditor(s, b) {
     s.params = s.params || {};
@@ -3873,7 +3898,7 @@ function editor(root, boot) {
     const at = daysOf(starts.schedule), other = !!starts.schedule && !at;  // a schedule the days cannot show
     const timed = !!starts.schedule || starting.schedule, heard = !!starts.event || starting.event;
     const how = [timed ? "schedule" : null, heard ? "event" : null, timed || heard ? null : "hand"].filter(Boolean);
-    const press = F.press("How it starts", "schedule event", how,
+    const press = F.press("It is started", "schedule event", how,
       [["hand", [setIcon("hand"), "By hand"]], ["schedule", [setIcon("clock"), "On a schedule"]], ["event", [setIcon("bolt"), "When something happens"]]],
       (which, on) => {
         if (which === "hand") { starting.schedule = starting.event = false; starts.schedule = starts.event = undefined; }
@@ -3980,18 +4005,17 @@ function editor(root, boot) {
     });
     put(F.name("Name", s, "label", { placeholder: "Name the state", after: added ? (v) => followName(s, v) : null }),
       added && held.error ? el("p", { class: "sp-error", role: "alert" }, held.error) : null,
-      text("What people see here", s, "help", { area: true, rows: 2, placeholder: "Say in a sentence what is going on while a record is here",
-        help: "shown on the record page" }),
+      text("What people see here", s, "help", { area: true, rows: 2, placeholder: "Say in a sentence what is going on while a record is here" }),
       added ? F.section("How a record gets here", null, F.two(
         select("From", added, "from", wf.state.filter((x) => x !== s).map((x) => [x.id, stateName(x.id)]), { blank: "no way in yet", rebuild: true }),
         text("The button people press", added, "label", { placeholder: "e.g. Send for review" }))) : null,
       F.section(null, null, F.choice("How it looks", "tone", s.tone || "", TONE_WORDS.map(([v, t]) => [v, t, "loz " + (TONES[v] || "default")]),
         (v) => { if (v) s.tone = v; else delete s.tone; changed(true); }, { tags: true })),
-      F.section("While a record is here", null, F.two(
-        mark("It is finished", "terminal", "flag", busy ? "Remove the work here first" : "What waits for the record goes on, and lists count it as done", busy),
-        mark("It is locked", "locked", "lock", "People change nothing on it here"),
-        mark("It is in force", "in_force", "check", "This is the one to go by. One state of a workflow can say so"),
-        mark("It is put aside", "put_aside", "box", "Lists of the work leave it out"))),
+      F.section("While a record is here", null, F.cards(
+        mark("It is finished", "terminal", "flag", busy ? "Remove the work here first." : "What waits goes on, and lists count it as done.", busy),
+        mark("It is locked", "locked", "lock", "People change nothing on it here."),
+        mark("It is in force", "in_force", "check", "This is the one to go by. One state can say so."),
+        mark("It is put aside", "put_aside", "box", "Lists of the work leave it out."))),
       F.section("Work", s.terminal ? "A finished state has none for anyone" : automated(s)
         ? "Its work is automated, so the record leaves by the first way out whose condition holds" : "What has to happen here",
       rows, F.adds(Object.entries(KINDS).map(([k, [words, icon]]) => [words, icon, () => addWork(s, k),
@@ -4001,28 +4025,27 @@ function editor(root, boot) {
           : ["Add a way out", null, () => inside("edge", makeEdge(s))]])),
       F.more(!!s.phase,
         text("Id", s, "id", { onchange: (v) => { if (added) added.ownId = true; renameState(s, v); },
-          help: added && !added.ownId ? "Follows the name until you change it" : "the value its record's state field takes: lower-case letters, digits and dashes" }),
-        text("Phase", s, "phase", { help: "the stage the record page shows it in, the same words on each state of it; empty: the state is a stage by itself" })));
+          help: added && !added.ownId ? "Follows the name until you change it." : "The value of the record's state field." }),
+        text("Phase", s, "phase", { help: "States with the same phase show as one step." })));
     return { title: added ? "New state" : "State " + stateName(s.id), where,
       remove: added ? null : { label: "Remove state", run: () => removeIn(entry) } };
   }
   function edgePanel(e) {
     const entry = sel, from = stateById(e.from), auto = !!from && automated(from), back = pullsBack(e);
     const when = () => text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
-      help: auto ? "the record leaves this way when it holds; the last way out may go without, as the otherwise"
-        : "a condition on earlier work; without one it is always offered" });
+      help: auto ? "The record leaves this way when it holds; the last way may go without." : "Without one it is always offered." });
+    const asked = auto || back ? null : screenAsked(e);
     put(back ? hint("Someone takes up a finished record again by hand. They say why, and pick who has the work it goes back to. "
         + "Leave this out where a record must never come back.") : null,
-      F.name("Label", e, "label", { placeholder: "Name the button", help: "The button the person presses, and the history's word for the move" }),
+      F.name("Label", e, "label", { placeholder: "Name the button", help: "The words on the button people press." }),
       el("div", { class: "sp-route" }, select("From", e, "from", stateOptions(), { blank: "choose a state", rebuild: true }), setIcon("to"),
         select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true, after: () => place(e) })),
-      auto ? when() : null,
-      auto || back ? null : screenAsked(e, "the name of a screen its record has: whoever takes this way fills it in"),
       edgeGates(e, auto),
       back ? null : doChips(e, "On the way, Nova does"),
-      text("A word of help beside the button", e, "help", { area: true, rows: 2, placeholder: "Optional", help: "shown beside the button" }),
-      F.more(!auto && !!e.when, !auto && !(back && !e.when) ? when() : null,
-        text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "lower-case letters, digits and single dashes" })));
+      text("A word of help beside the button", e, "help", { area: true, rows: 2, placeholder: "Optional" }),
+      asked ? asked.main : null,
+      F.more((!!e.when) || (!!asked && asked.open), !(back && !e.when) ? when() : null, asked ? asked.more : null,
+        text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "Lower-case letters, digits and single dashes." })));
     return { title: (back ? "Pull back " : "Way out ") + edgeName(e), where: el("span", {}, back ? "Pull back" : "Way out"),
       remove: { label: back ? "Remove pull back" : "Remove way out", run: () => removeIn(entry) } };
   }
@@ -4095,10 +4118,10 @@ function editor(root, boot) {
       if (words) gateWords[JSON.stringify(x)] = words;
       L.push(x); newGate = x; keep(); changed(true); say((words || "Any one of these") + ": added.");
     };
-    return [L.length ? el("ul", { class: "ed-gates" }, L.map(row)) : null,
+    return [L.length ? el("ul", { class: "ed-gates" }, L.map(row)) : null, el("div", { class: "sp-gate-add" },
       pickBox({ label: inner ? "Add a gate to these" : "Add a gate", k: null, hint: () => "Search the gates", options: () => things, chosen: () => [], drop: () => {},
         add: (way) => add(JSON.parse(way.value), way.words) }),
-      sel.type === "edge" ? el("p", {}, el("button", { type: "button", class: "subtle", onclick: () => add({ any: [] }) }, "+ Any one of several")) : null];
+      sel.type === "edge" ? el("button", { type: "button", class: "subtle", onclick: () => add({ any: [] }) }, "+ Any one of several") : null)];
   }
   function gateBox(title, L, may, keep, ...lines) {
     const box = el("fieldset", { "data-k": "gates persons_only not_by" }, el("legend", {}, title), lines, gateList(L, may, keep));
@@ -4112,7 +4135,7 @@ function editor(root, boot) {
       : own ? `By the access list of this way out: ${own}.` : move ? `By the Move list of ${record}: ${move}.` : "No group is on its access list yet.";
     const type = (lib.also[wf.record] || []).filter((t) => t.to === e.to && (t.from.includes(e.from) || t.from.includes("*"))).flatMap((t) => t.says);
     const L = list(e.gates);
-    return gateBox("Who may take it, and when", L, (g) => !auto || g.about === "record", () => { if (L.length) e.gates = L; else delete e.gates; },
+    return gateBox("Only if", L, (g) => !auto || g.about === "record", () => { if (L.length) e.gates = L; else delete e.gates; },
       el("p", { "data-access": "" }, listed, " ", lib.access && !auto ? el("a", { href: lib.access, target: "_blank" }, "Access") : null),
       type.length ? el("p", {}, "By the record type: " + type.join("; ") + ".") : null,
       L.length ? el("small", {}, "Every gate below has to hold too.") : null);
@@ -4143,31 +4166,66 @@ function editor(root, boot) {
     return el("div", {}, control, fromRun(s, (v) => { box.value = join && box.value.trim() ? box.value + join + v : v;
       box.dispatchEvent(new Event("input", { bubbles: true })); }, refs, name));
   }
-  function assigneeFields(s, kind, roles) {
+  // Who does it, as chips; what they write is ``assign_to`` (one person, fixed) or ``default_to`` (offered first, in order). The two
+  // as they are written, and anything a chip cannot show, are under More (``open``: the definition holds such a thing).
+  function whoFields(s, kind, roles) {
     const named = fieldRefs(s, /^member$/), people = [["run.started_by", "whoever started the run"], ...named, ...namedPeople(named),
       ...allSteps().filter((o) => o !== s && ["task", "gate"].includes(o.kind || "task"))
         .map((o) => [o.id + ".by", `whoever did: ${stepTitle(o)}`])];
+    const plain = { "record.assignee": "the record's assignee", "record.reporter": "the record's reporter" };
+    const options = [["mover", "whoever moves the record"], ...people.map(([v, t]) => [`{{${v}}}`, plain[v] || t])];
+    const words = new Map(options), cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    const offered = list(s.default_to), chosen = s.assign_to ? [s.assign_to] : offered;
+    const odd = chosen.some((v) => !words.has(v)) || (!!s.assign_to && offered.length > 0);
+    const write = (values, only) => {
+      delete s.assign_to; delete s.default_to;
+      if (values.length === 1 && values[0] !== "mover" && !only) s.assign_to = values[0];
+      else if (values.length) s.default_to = values;
+      changed(true);
+    };
+    const only = !s.assign_to && offered.length > 0;
+    const add = el("select", { "aria-label": "Add who does it", onchange: (ev) => { if (ev.target.value) write(chosen.concat(ev.target.value), only); } },
+      el("option", { value: "" }, "Add who does it"), options.filter(([v]) => !chosen.includes(v)).map(([v, t]) => el("option", { value: v }, cap(t))));
+    const chips = F.chips("Who does it", "assign_to default_to", chosen.filter((v) => words.has(v)).map((v) => ({ words: cap(words.get(v)),
+      drop: () => write(chosen.filter((x) => x !== v), only) })), add,
+      odd ? "More of it is written under More." : chosen.length ? (chosen.length > 1 ? "Offered in this order." : null) : "With nobody named, whoever moves the record picks.");
     const first = { get v() { return list(s.default_to); }, set v(x) { s.default_to = x.length ? x : undefined; } };
-    return el("fieldset", {}, el("legend", {}, "Who gets it"),
-      el("small", { class: "muted" }, "Work goes to a named person. The groups that may take the ways out of this state "
-        + "(the workflow's Access tab, or the record's Move list) only limit who can be picked."),
-      select("Give it to", s, "assign_to", kept(people.map(([v, t]) => [`{{${v}}}`, t]), s.assign_to),
-        { blank: "picked as the record moves" }),
-      inserting(s, csv("Or offer first, in order", first, "v", { placeholder: "e.g. mover, {{record.keeper}}",
-        help: "only with no one named above; mover is whoever moves the record" }),
-        [["mover", "whoever moves the record"], ...people], "Add a person to offer", ", "),
+    const fixed = select("Give it to", s, "assign_to", kept(people.map(([v, t]) => [`{{${v}}}`, t]), s.assign_to), { blank: "picked as the record moves", rebuild: true });
+    const order = csv("Or offer first, in order", first, "v", { placeholder: "e.g. mover, {{record.keeper}}" });
+    order.querySelector("input").addEventListener("change", () => changed(true));
+    return { open: odd, main: [chips,
+      chosen.length === 1 && chosen[0] !== "mover" && words.has(chosen[0]) ? el("label", { class: "radio" },
+        el("input", { type: "checkbox", checked: only, onchange: (ev) => write(chosen, ev.target.checked) }), "Only offered first: whoever moves the record may pick another") : null,
+      hint("The groups on the workflow's Access tab limit who can be picked.")],
+    more: [fixed, inserting(s, order, [["mover", "whoever moves the record"], ...people], "Add a person to offer", ", "),
       kind === "task" ? select("An agent's work that comes back goes to", s, "people_role", kept(roles, s.people_role),
-        { blank: "no group in particular", help: "when its sponsor rejects it, or the agent gives it up" }) : null);
+        { blank: "no group in particular", help: "When its sponsor rejects it, or the agent gives it up." }) : null] };
+  }
+  // a time as a number and its unit (``30m``, ``4h``, ``2d``, ``1w``)
+  function duration(label, obj, k) {
+    const m = /^(\d+)([mhdw])$/.exec(String(obj[k] || "").trim());
+    const num = el("input", { type: "number", min: "1", step: "1", value: m ? m[1] : "", "aria-label": label });
+    const unit = el("select", { "aria-label": label + ": unit" }, [["m", "minutes"], ["h", "hours"], ["d", "days"], ["w", "weeks"]]
+      .map(([v, t]) => el("option", { value: v, selected: v === (m ? m[2] : "d") ? "selected" : null }, t)));
+    const write = () => {
+      if (/^[1-9]\d*$/.test(num.value)) obj[k] = num.value + unit.value;
+      else if (/^\d+[mhdw]$/.test(String(obj[k] || "").trim())) obj[k] = undefined;
+      else return;
+      changed(false);
+    };
+    num.addEventListener("input", write);
+    unit.addEventListener("change", write);
+    return { open: !!obj[k] && !m, box: el("fieldset", { class: "sp-duration", "data-k": k }, el("legend", {}, label), el("div", {}, num, unit),
+      obj[k] && !m ? el("small", {}, "A date is written under More.") : null) };
   }
   function dueFields(s, roles) {
-    return el("fieldset", {}, el("legend", {}, "When it is due"),
-      inserting(s, text("Due", s, "due", { placeholder: "e.g. 2d",
-        help: "a time after the work opens (30m, 4h, 2d, 1w), or a date the run holds, moved if you like: {{record.due}} - 2d" }),
-        [["run.today", "today's date"], ...fieldRefs(s, /^date(time)?$/)], "Use a date from the run"),
-      select("Priority", s, "priority", kept([["urgent", "urgent: top of every queue"]], s.priority),
-        { blank: "normal", help: "urgent needs a due time" }),
-      select("When it is overdue, tell", s, "escalate_to", kept(roles, s.escalate_to),
-        { blank: "no group", help: "needs a due time" }));
+    const within = duration("Done within", s, "due");
+    const written = text("Due", s, "due", { help: "A time after the work opens (30m, 4h, 2d, 1w), or a date the run holds: {{record.due}} - 2d." });
+    written.querySelector("input").addEventListener("change", () => changed(true));
+    return { open: within.open, main: [within.box, F.two(
+      select("Priority", s, "priority", kept([["urgent", "urgent: top of every queue"]], s.priority), { blank: "normal", help: "Urgent needs a due time." }),
+      select("When it is overdue, tell", s, "escalate_to", kept(roles, s.escalate_to), { blank: "no group", help: "Needs a due time." }))],
+    more: inserting(s, written, [["run.today", "today's date"], ...fieldRefs(s, /^date(time)?$/)], "Use a date from the run") };
   }
   function stepPanel(s, owner) {
     const entry = sel, type = sel.type, kind = kindOf(type, s);
@@ -4181,8 +4239,8 @@ function editor(root, boot) {
         if (s.kind === "automation" && !s.action && !s.block) { s.action = "message.send"; s.params = {}; }
         changed(true);
       }), hint((KINDS[kind] || ["", "", ""])[2] + ". A state is worked by people (tasks, decisions) or automated (automations, waits), never both.")] : null);
-    if (kind === "task" || kind === "gate") put(assigneeFields(s, kind, roles), dueFields(s, roles));
-    if (kind === "task" && type === "work") put(screenAsked(s, "the name of a screen its record has: whoever ends the work fills it in, whichever way it ends"));
+    const who = kind === "task" || kind === "gate" ? whoFields(s, kind, roles) : null, due = who ? dueFields(s, roles) : null;
+    const asked = kind === "task" && type === "work" ? screenAsked(s) : null;
     const blk = s.block && (cat.blocks || {})[s.block];
     if (kind !== "gate" && kind !== "wait" && blocksFor(kind).length) {
       put(el("label", {}, "Use a block",
@@ -4190,31 +4248,18 @@ function editor(root, boot) {
           el("option", { value: "" }, kind === "task" ? "no: write the task here" : "no: use an action"),
           blocksFor(kind).map((b) => el("option", { value: b.id, selected: s.block === b.id ? "selected" : null },
             `${b.title} (${b.runtime === "prompt" ? "agent prompt" : b.runtime === "python" ? "Python" : "engine"})`))),
-        el("small", {}, kind === "task" ? "a prompt block: an agent with the block in its profile carries it out"
-          : "a Python or engine block: deterministic, approved and signed")));
+        el("small", {}, kind === "task" ? "An agent with the block in its profile carries it out."
+          : "A Python or engine block: deterministic, approved and signed.")));
     }
     if (blk) put(paramsEditor(s, blk));
+    if (who) put(who.main, due.main);
     if (kind === "wait") {
       put(el("fieldset", {}, el("legend", {}, "What it waits for"),
         el("small", { class: "muted" }, "Fill in one of the first three."),
-        text("Until this holds", s, "until", { placeholder: "e.g. record.status in ['approved']", says: true, help: "checked whenever a record changes, and by the clock" }),
-        text("Or for", s, "for", { placeholder: "e.g. 3d", help: "a duration: 30m, 4h, 3d or 1w" }),
-        text("Or until", s, "at", { placeholder: "e.g. {{book.start}} - 1d", help: "a date or time from the run, moved by + or - a duration if you like" }),
-        text("Give up after", s, "timeout", { placeholder: "e.g. 2d", help: "with Until only: then it ends as timed out, which a way out's condition can read" })));
-    }
-    if (kind === "task" || kind === "gate") {
-      const skills = Object.values(cat.skills).map((k) => ({ title: k.title, about: k.id, find: k.id, reach: [{ value: k.id, words: k.title }] }))
-        .sort((a, b) => a.title.localeCompare(b.title));
-      put(el("fieldset", {}, el("legend", {}, "Who may do it"),
-        select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the owner is told"],
-          ["high", "high: held until the owner approves"]], {}),
-        blk ? null : pickBox({ label: "Agent skill", k: "skill", hint: () => (s.skill ? "Search for another skill" : "None: people only. Search skills"),
-          help: "an agent can take the work only with a skill it has", options: () => skills,
-          chosen: () => (s.skill ? [{ value: s.skill, words: (cat.skills[s.skill] || { title: s.skill }).title }] : []),
-          add: (way) => { s.skill = way.value; changed(false); }, drop: () => { s.skill = undefined; changed(false); } }),
-        s.from_their_chat || (kind === "task" && /^\{\{\s*(run\.)?record\.meta\.assignee\s*\}\}$/.test(s.assign_to || ""))
-          ? bool("Whoever has the record may do it from their own chat too", s, "from_their_chat", { rebuild: false }) : null,
-        workGates(s, kind)));
+        text("Until this holds", s, "until", { says: true, help: "Checked whenever a record changes, and by the clock." }),
+        text("Or for", s, "for", { help: "30m, 4h, 3d or 1w." }),
+        text("Or until", s, "at", { help: "A date or time from the run, plus or minus a duration." }),
+        text("Give up after", s, "timeout", { help: "With Until only: it then ends as timed out." })));
     }
     if (kind === "gate") {
       const outs = outOf(owner.id);
@@ -4228,23 +4273,25 @@ function editor(root, boot) {
     if (kind === "task" && blk) {
       put(el("fieldset", {}, el("legend", {}, "Instructions"),
         el("small", { class: "muted" }, "The block's prompt is the agent's instructions; a person who takes the work sees it too."),
-        select("Review the draft of", s, "review_of", others.map((o) => [o.id, stepTitle(o)]), { blank: "nothing", help: "the person sees that work's answer, prefilled" })));
+        select("Review the draft of", s, "review_of", others.map((o) => [o.id, stepTitle(o)]), { blank: "nothing", help: "The person sees that work's answer, filled in." })));
     } else if (kind === "task") {
       put(el("fieldset", {}, el("legend", {}, "Instructions"),
         text("Shown to whoever does it", s, "instructions", { area: true, rows: 3 }),
-        select("Review the draft of", s, "review_of", others.map((o) => [o.id, stepTitle(o)]), { blank: "nothing", help: "the person sees that work's answer, prefilled" })));
+        select("Review the draft of", s, "review_of", others.map((o) => [o.id, stepTitle(o)]), { blank: "nothing", help: "The person sees that work's answer, filled in." })));
       const sk = s.skill && cat.skills[s.skill];
       put(fieldsEditor(s, "fields", "What it produces",
         sk ? `Leave empty to use the skill's fields: ${sk.output.join(", ")}.` : ""));
     }
+    if (asked) put(asked.main);
+    let single = null;
     if (kind === "task" || kind === "gate") {
       const ctxOpts = [...cat.data_classes.map((d) => ["record:" + d.id, d.name + " records"]), ["input", "what the starter gave"],
         ...cat.providers.map((p) => ["provider:" + p, p]), ...others.map((o) => [o.id, "answers of " + stepTitle(o)])];
       put(el("fieldset", {}, el("legend", {}, "What it reads"),
-        readsBox(s, ctxOpts, kind === "task" && !blk),
-        csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },
-          set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
-          { placeholder: "e.g. edit.reference_codes" })));
+        readsBox(s, ctxOpts, kind === "task" && !blk)));
+      single = csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },
+        set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
+        { placeholder: "e.g. edit.reference_codes" });
     } else if (kind === "automation" && !blk) {
       put(actionForm(s));
     }
@@ -4252,25 +4299,41 @@ function editor(root, boot) {
       const earlier = owner.do.slice(0, owner.do.indexOf(s));
       put(el("fieldset", {}, el("legend", {}, "Where the record goes"),
         owner === wf.start ? null : select("Sends the record instead to", s, "to", stateOptions(), { blank: "nowhere else: it goes where the way goes", rebuild: true,
-          help: "only when its condition holds: give it Only when as well" }),
+          help: "Only when its condition holds: give it Only when as well." }),
         select("If it fails, the record goes to", s, "on_fail", stateOptions(), { blank: "nowhere: it waits, and the organization is told", rebuild: true }),
         owner === wf.start || s.on_fail || s.to ? null : el("label", { class: "radio" }, el("input", { type: "checkbox", checked: !!s.refuses,
           onchange: (ev) => { if (ev.target.checked) s.refuses = true; else delete s.refuses; changed(true); } }),
           "If it fails, refuse the answer and leave the work open"),
         s.run_anyway
           ? checks("Also waits for", s, "after", earlier.map((o) => [o.id, stepTitle(o)]), { none: "no earlier automation on this way",
-              help: "it already waits for an earlier one whose answers it reads" })
+              help: "It already waits for an earlier one whose answers it reads." })
           : el("label", {}, "Also waits for", el("div", { class: "checks" }, earlier.length ? earlier.map((o) => el("label", {},
               el("input", { type: "checkbox", checked: true, disabled: true }), stepTitle(o))) : el("span", { class: "muted" }, "no earlier automation on this way")),
-              el("small", {}, "if an earlier one fails this one does not run, and the record does not move")),
+              el("small", {}, "If an earlier one fails, this does not run and the record stays.")),
         earlier.length ? el("label", { class: "radio" }, el("input", { type: "checkbox", checked: !!s.run_anyway,
           onchange: (ev) => { if (ev.target.checked) s.run_anyway = true; else delete s.run_anyway; changed(true); } }),
           "Run anyway when an earlier automation fails") : null));
     }
-    put(F.more(!!s.when,
+    if (kind === "task" || kind === "gate") {
+      const skills = Object.values(cat.skills).map((k) => ({ title: k.title, about: k.id, find: k.id, reach: [{ value: k.id, words: k.title }] }))
+        .sort((a, b) => a.title.localeCompare(b.title));
+      put(el("fieldset", {}, el("legend", {}, "Who may do it"),
+        select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the owner is told"],
+          ["high", "high: held until the owner approves"]], {}),
+        blk ? null : pickBox({ label: "Agent skill", k: "skill", hint: () => (s.skill ? "Search for another skill" : "None: people only. Search skills"),
+          help: "An agent takes the work only with a skill it has.", options: () => skills,
+          chosen: () => (s.skill ? [{ value: s.skill, words: (cat.skills[s.skill] || { title: s.skill }).title }] : []),
+          add: (way) => { s.skill = way.value; changed(false); }, drop: () => { s.skill = undefined; changed(false); } }),
+        s.from_their_chat || (kind === "task" && /^\{\{\s*(run\.)?record\.meta\.assignee\s*\}\}$/.test(s.assign_to || ""))
+          ? bool("Whoever has the record may do it from their own chat too", s, "from_their_chat", { rebuild: false }) : null,
+        workGates(s, kind)));
+    }
+    const odd = !!who && (who.open || due.open || (!!asked && asked.open));
+    put(F.more(!!s.when || odd || !!(single && single.querySelector("input").value),
       text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
-        help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }),
-      text("Id", s, "id", { onchange: (v) => renameStep(s, v), help: "lower-case letters, digits and dashes; later work reads its answers by it" })));
+        help: type === "do" ? "It runs on this way only when this holds." : "Skipped when this does not hold." }),
+      who ? [who.more, due.more] : null, asked ? asked.more : null, single,
+      text("Id", s, "id", { onchange: (v) => renameStep(s, v), help: "Later work reads its answers by it." })));
     return { title: (type === "do" ? "Automation " : "Work ") + stepTitle(s), where,
       remove: { label: type === "do" ? "Remove automation" : "Remove work", run: () => removeIn(entry) } };
   }
@@ -4293,14 +4356,13 @@ function editor(root, boot) {
     return offered.length ? select(label, from, k, offered, { blank: "no action", help }) : null;
   }
   function workflowPanel() {
-    const roles = cat.roles.map((r) => [r.id, r.name]);
+    const roles = cat.roles.map((r) => [r.id, r.name]), within = duration("Done within", deadlineOf(), "within");
     put(F.name("Title", wf, "title", { placeholder: "Name the workflow" }),
       text("What it is for", wf, "summary", { area: true, rows: 3 }),
       select("What it is about", wf, "record", aboutOptions(), { blank: "nothing in particular", after: followType, rebuild: true }), fromItsStates(),
-      F.section("Deadline", null, F.two(
-        text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),
-        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" }))),
-      F.more(false, text("Id", wf, "id", { help: boot.locked_id ? "changing the id makes a new workflow" : "lower-case letters, digits and dashes" })));
+      F.section("Deadline", null, within.box, select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" })),
+      F.more(within.open, text("Done within, as written", deadlineOf(), "within", { help: "A run still open after this is flagged, once." }),
+        text("Id", wf, "id", { help: boot.locked_id ? "Changing the id makes a new workflow." : "Lower-case letters, digits and dashes." })));
     return { title: "Workflow settings", where: el("span", {}, "Workflow settings") };
   }
 
