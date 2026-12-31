@@ -2061,7 +2061,8 @@ def test_nobody_sends_a_submission_for_review_by_hand_whatever_stage_it_is_at(fi
 
 def test_a_submission_s_kind_leaves_send_for_review_to_the_workflow_and_the_step_text_points_at_the_warning_not_a_list_above(firm):
     t = firm.record_type("SbirPackage")
-    assert next(m for m in t.lifecycle["transition"] if m["label"] == "Send for review")["by"] == "workflow"
+    ways = [m for m in t.lifecycle["transition"] if m["to"] == "review"]
+    assert ways and all(m["by"] == "workflow" for m in ways), ways
     instructions = firm.workflow(WF)[0].step("finish").instructions
     text = " ".join(instructions) if isinstance(instructions, list) else instructions
     assert "list above" not in text and "the warning in the dialog that sends it" in text and "says what is left" in text
@@ -2897,13 +2898,14 @@ def _board(web, h, who, view):
 
 
 def test_a_released_batch_and_a_released_submission_offer_no_move_their_kind_never_makes_on_the_page_or_the_board(firm, web):
-    """A kind narrows the document's moves (``lifecycle.transition`` by label): a batch is never sent for review, revised, discarded or
-    proposed for superseding; a submission is sent for review and withdrawn only by its workflow. So no page, card or line offers them,
+    """A batch is never sent for review, revised, discarded or proposed for superseding (its type narrows the document's moves by
+    label); a submission is sent for review and withdrawn only by its workflow. So no page, card or line offers them,
     and the line under a released record's status says it is kept."""
     moves = lambda t: {x["label"] for x in firm.record_type(t).lifecycle["transition"]}       # noqa: E731
     assert not moves("SbirBatch") & {"Send for review", "Revise", "Discard draft", "Propose superseding it"}
-    assert {"Send for review", "Withdraw it"} <= moves("SbirPackage") and not moves("SbirPackage") & {"Revise", "Propose superseding it"}
-    assert all(t["by"] == "workflow" for t in firm.record_type("SbirPackage").lifecycle["transition"] if t["label"] in ("Send for review", "Withdraw it"))
+    assert not moves("SbirPackage") & {"Revise", "Propose superseding it"}
+    ways = [t for t in firm.record_type("SbirPackage").lifecycle["transition"] if t["to"] in ("review", "withdrawn")]
+    assert {t["to"] for t in ways} == {"review", "withdrawn"} and all(t["by"] == "workflow" for t in ways), ways
     assert {"Send for review", "Revise", "Propose superseding it"} <= moves("Document")    # the document keeps them
     fielded_submission_template(firm)
     batch = proposed(firm, ("DEMO-C01-01",), ("ethan",))
@@ -3612,14 +3614,14 @@ def test_the_dms_hand_moves_do_not_start_dms_work_for_a_released_sbir_record(fir
 
 def test_the_type_form_adds_a_field_to_the_sbir_submission_and_saves_only_the_new_field(firm, web):
     """The SBIR submission is a kind of document package: its page shows the package's fields read only, adding a required field through
-    the form passes Check, and what is saved is the submission's own text with the one field more: every row of its own lifecycle as it
-    was, its workflow's held-back moves (with its check) included."""
+    the form passes Check, and what is saved is the submission's own text with the one field more: all else it says as it was. It says no
+    states or moves of its own: its workflow does."""
     from test_web import _BuilderForm
     owner = token(firm, next(m["id"] for m in firm.members("person") if firm.is_policy_owner(m)))
     before = remarks.loads(schema.own_text(next(v for v in firm.definition_versions("type", "SbirPackage") if v["status"] == "active")["source"]))
     page = call(web, "GET", "/define/types/SbirPackage/edit", owner)[1]
     assert "Fields from Document package" in page and "from Document package" in page
-    assert "Also written in this type" in page and "The moves it narrows" in page
+    assert "lifecycle" not in before and "The moves it narrows" not in page
     form = _BuilderForm(page).pairs
     n = int(dict(form)["f.n"])
     page = call(web, "POST", "/define/types/build", owner, form=form + [("op", "add-field")])[1]
@@ -3632,8 +3634,8 @@ def test_the_type_form_adds_a_field_to_the_sbir_submission_and_saves_only_the_ne
     after = remarks.loads(schema.own_text(firm.definition_versions("type", "SbirPackage")[0]["source"]))
     assert [f["name"] for f in after["field"]] == [f["name"] for f in before["field"]] + ["due_date"]
     assert after["field"][-1] == {"name": "due_date", "type": "date", "required": True}
-    assert after["lifecycle"] == before["lifecycle"] and after.get("check") == before.get("check") and after["extends"] == "DocumentPackage"
-    assert any(t.get("by") == "workflow" and t.get("label") == "Send for review" for t in after["lifecycle"]["transition"])
+    assert {k: v for k, v in after.items() if k != "field"} == {k: v for k, v in before.items() if k != "field"}
+    assert after["extends"] == "DocumentPackage"
 
 
 # ---- the groups the SBIR space is limited to: those somebody set on its page stay

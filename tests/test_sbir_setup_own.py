@@ -83,12 +83,15 @@ def own_workflow():
     def plain(steps):   # an own action says in its definition that it refuses; a step of it says nothing
         return [{k: v for k, v in x.items() if k != "refuses"} for x in steps]
     edges = [{**e, "to": "filling" if e["to"] == "researching" else e["to"], "do": plain(do[e["id"]])} for e in theirs["edge"] if e["id"] in do]
+    edges.append({"id": "give-up", "label": "Give it up", "from": "drafting", "to": "withdrawn"})   # a state has a way out of its own
     states = [s for s in theirs["state"] if s["id"] in ("template-missing", "template-coming", "withdrawn")]
+    # the state those two are steps of, without its work, which is no part of setting a submission up
+    states.insert(0, {k: v for k, v in next(s for s in theirs["state"] if s["id"] == "drafting").items() if k in ("id", "label", "tone")})
     return {"id": "sbir-submission", "title": theirs["title"], "record": "SbirPackage",
             "start": {"to": "filling", "label": "Submission made", "do": [
                 {k: v for k, v in find("find").items() if k != "refuses"}, {"id": "no-template", "title": "Wait for a template", "to": "template-missing", "when": "find.found == false"},
                 *[{k: v for k, v in x.items() if k != "refuses"} for x in make("make", "find", when="find.found == true")]]},
-            "state": [*states, {"id": "filling", "label": "Being filled", "terminal": True}], "edge": edges}
+            "state": [*states, {"id": "filling", "label": "Being filled", "within": "drafting", "terminal": True}], "edge": edges}
 
 
 def own_in_force(h):

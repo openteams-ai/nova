@@ -3,7 +3,12 @@ function answered for all of it (#682). ``tests/access_records_before.json`` is 
 could do with its records, found out by trying, with the code as it was before; the same table made now is the same.
 
 A change that means to change who may do what says so by changing the table, and is read there. (The groups each person counts are one more
-since Nova makes one itself, #773.)"""
+since Nova makes one itself, #773.)
+
+A move is tried by one way only: the first the type lists out of the record's state. A template's ways are its workflow's now, in
+another order (#768): for a draft, the first is proposing its withdrawal, where it was sending it for review. Rana was refused that
+first way as not theirs to take, as they still are. The withdrawal is Rana's to propose, as before, once it says why; the try gives no
+reason and is refused for that, so the two templates stand under Rana's ``not now``."""
 import json
 from pathlib import Path
 

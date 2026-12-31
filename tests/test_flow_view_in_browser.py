@@ -503,6 +503,7 @@ def reads_in_order(got, flow):
         edge = edges[ids[0]]
         assert edge["from"] == stage, (p["pick"], "read after", stage)
         a, b = labels[edge["from"]], labels[edge["to"]]
+        way = edge.get("label") or edge["id"].replace("-", " ").capitalize()  # one that says no words goes by its id's
         ran = [i for i, x in enumerate(edge["do"][:[x["id"] for x in edge["do"]].index(ids[1])]) if {"action", "block"} & set(x)] if rerouting else []
         if ran:  # another state after an automation has run: read right after the automation its line leaves
             assert last == (ways.index(ids[0]), ran[-1]), (p["pick"], "not read after what it follows")
@@ -517,12 +518,12 @@ def reads_in_order(got, flow):
             names_at.append(centre)
         if kind == "edge":
             ways.append(ids[0])
-            assert f"{edge['label']}, from {a} to {b}" in p["name"], p["name"]
+            assert f"{way}, from {a} to {b}" in p["name"], p["name"]
         elif not rerouting:
             here = (ways.index(ids[0]), [x["id"] for x in edge["do"]].index(ids[1]))
             assert here > last, (p["pick"], "out of the order of its ways")
             last = here
-            assert p["name"].startswith("Automation: ") and p["name"].endswith(f", on {edge['label']} from {a}"), p["name"]
+            assert p["name"].startswith("Automation: ") and p["name"].endswith(f", on {way} from {a}"), p["name"]
         seen.append(p["pick"])
     wanted = {f"state:{s['id']}" for s in flow["state"]} | {f"edge:{e}" for e in edges} | {f"do:{e}:{a}" for e, a in action}
     assert set(seen) == wanted and len(seen) == len(wanted)

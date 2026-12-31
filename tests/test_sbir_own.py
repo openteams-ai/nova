@@ -15,7 +15,7 @@ REFUSED = ["view sbir-batches", "view sbir-solicitations", "workflow sbir-batch"
 # what goes in with a part left out, and the part
 PARTIAL = {
     "type SbirBatch": ["lifecycle.abandoned (released added)", "made_by", "workflow"],
-    "type SbirPackage": ["lifecycle.abandoned (released added)", "made_by", "workflow"],
+    "type SbirPackage": ["made_by", "workflow"],
     "type SolicitationPage": ["instead_of"],
     "view sbir-submissions": ["who it is for: saved on its page, not from a chat"],
     "view sbir-month": ["who it is for: saved on its page, not from a chat"],
