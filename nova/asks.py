@@ -6,6 +6,7 @@
     nova.change("Task/task-12", {"due": "2027-01-04"})                    a change of another record, or of the one it works on
     nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
     nova.fetch("topics", start=100)                                       a page from a place its definition names (``nova/fetches.py``)
+    nova.file("Report/report-3", "file")                                  {"name", "content_type", "size", "bytes"} of the file there, or None
 
 A question goes over the pipe the action's process has (``nova/sandbox.py``), as data, and is answered here, on Nova's side: the action has no
 connection to the database and never gets one. So sealing its process off further changes nothing for an action.
@@ -16,6 +17,10 @@ Each question is held to three things, and to the narrowest of them:
 * the step that calls it, which the workflow's approver read: ``reads``, the types it may ask for there;
 * whoever set it going (:func:`set_going_by`). A person's click, or an agent's: what they may read, asked again at each question, as a page
   asks it, and noted in the track as read by them. Nobody but the clock: what the step says, as any automation.
+
+A file's bytes (``nova.file``) are given only as opening the file on its page would give them (``Hub.read_file``), of a field the definition names:
+``reads`` for the record it works on, ``asks`` for another. A file is written as any value is, by ``nova.change`` or a record it makes, and a change
+of one is refused too while somebody has that file open in an editor (``hooks.held_open``).
 
 A record they may not open is answered as one that isn't there. What it read goes nowhere it could not have gone by hand: every record is
 kept with the action's call (``OwnBlock.given``), and the engine holds what the action then writes to their limits and to the permission
@@ -33,8 +38,8 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 
-from . import acting, decimals, fetches, internet, limits, listing, schema, visibility, web_access
-from .actions import file_of, given_as, held_value, unchangeable
+from . import acting, decimals, fetches, hooks, internet, limits, listing, schema, visibility, web_access
+from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
 from .sandbox import NEVER, Refused
@@ -79,6 +84,7 @@ class Asks:
         self.apart = ""   # why nothing may be written from what it was given, when that is so whatever limits hold
         self.keeping: str | None = None   # what it would keep for the next time, as JSON
         self.changes: dict[str, dict] = {}   # the changes it asked for, by record: {field name: (its value as the code could read it, the new one)}
+        self.read, self.wrote = 0, 0   # the bytes of the files it was given, and of those it put in records
 
     def __call__(self, what: str, given: dict):
         from .hub import HubError
@@ -194,6 +200,36 @@ class Asks:
             got = self.hub.read_file(member, f"{face['resourceType']}/{face['id']}", held["blob"])
         return self.hub.file_words(held["blob"], got[0], held.get("name") or "", held.get("contentType") or "") if got else None
 
+    def file(self, member: dict, ref=None, field=None) -> dict | None:
+        """The bytes of the file in a field, as whoever set it going would get them opening it on the record's page."""
+        hub, name = self.hub, str(field or "")
+        t, _, rid = str(ref or "").partition("/")
+        if str(ref) == self.ref and name in self.a.reads:
+            rt = hub.record_type(t)
+        else:
+            rt, fields = self._type(t)
+            if name not in fields:
+                raise Refused(f"it asks for the file in {name!r} of {schema.a_an(schema.mid_sentence(rt.label))}, which its definition does not name (asks)")
+        f = rt.field(name)
+        if f is None or f["type"] != "attachment":
+            raise Refused(f"{name!r} of {schema.a_an(schema.mid_sentence(rt.label))} holds no file")
+        face = self._read(member, rt, rid)
+        if self._give(face, []) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
+            return None
+        size = (hub.db.file_meta(held["blob"]) or {}).get("size") or 0
+        if size > MAX_FILE_BYTES:
+            raise Refused(f"the file in {f['label']} is over {MAX_FILE_BYTES // 2**20} MB, which an action is not given")
+        if self.read + size > MAX_FILES_BYTES:
+            raise Refused(f"an action is given at most {MAX_FILES_BYTES // 2**20} MB of files in one run")
+        if member.get("kind") == "automation":
+            got = hub.db.get_file(held["blob"])   # (the record names it: ``face`` is what it says now)
+        else:
+            got = hub.read_file(member, f"{face['resourceType']}/{face['id']}", held["blob"])
+        if not got:
+            return None
+        self.read += len(got[0])
+        return {"name": held.get("name") or "", "content_type": held.get("contentType") or "", "size": len(got[0]), "bytes": got[0]}
+
     def _reads(self, member: dict, rt) -> None:
         if not self.hub.may_read(member, rt.id):
             raise Refused(f"{member.get('name') or 'who set it going'} may not read {schema.mid_sentence(rt.plural)}")
@@ -240,6 +276,12 @@ class Asks:
         if self._read(member, rt, rid) is None:
             raise Refused(f"there is no {rt.id}/{rid} it may change")
         ref, rec = f"{rt.id}/{rid}", hub.records.read(rt.id, rid)
+        size = 0
+        for value in values.values():
+            if isinstance(value, dict) and isinstance(value.get("bytes"), bytes):
+                size += len(value["bytes"])
+        if why := too_much_written(self.wrote + size):
+            raise Refused(why)
         if ref not in self.changes and len(self.changes) >= MAX_CHANGED:
             raise Refused(f"an action changes at most {MAX_CHANGED} records in one run")
         try:
@@ -247,6 +289,7 @@ class Asks:
         except ValueError as exc:
             raise Refused(f"it would change {exc}") from None
         self._may_change(member, rt, ref, rec, new)
+        self.wrote += size
         was = self.changes.setdefault(ref, {})
         for name, value in new.items():
             was[name] = (was[name][0] if name in was else schema.first(rec, rt.field(name)["path"]), value)
@@ -259,6 +302,11 @@ class Asks:
             after = schema.put(after, rt.field(name)["path"], file_of(value) if rt.field(name)["type"] == "attachment" else value)
         if why := self.hub.change_refusal(member, rt, ref, rec, after, new):
             raise Refused(why)
+        for name in new:
+            f = rt.field(name)
+            if f["type"] == "attachment" and isinstance(held := schema.first(rec, f["path"]), dict) and hooks.held_open(self.hub, ref, name, held.get("blob") or ""):
+                raise Refused(f"the file in {f['label']} of {schema.a_an(schema.mid_sentence(rt.label))} is open in the editor: it is not replaced while "
+                              f"somebody has it open. Run this again once it is closed")
 
     def changes_to_make(self):
         """Each change it asked for, checked again now that they are made: ``(ref, its type, {field: value})``. Raises ``Refused``, or ValueError where
@@ -333,6 +381,8 @@ class Asks:
         return json.loads(row["value"]) if row else None
 
     def keep(self, member: dict, value=None) -> None:
+        if has_bytes(value):
+            raise Refused("it keeps a file's bytes for the next time, which is not kept: keep where the file is")
         text = json.dumps(value, default=decimals.jsonable)
         if len(text) > MAX_KEPT:
             raise Refused(f"what it keeps for the next time is at most {MAX_KEPT // 1024} KiB")
@@ -346,7 +396,7 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall}
+CALLS = {"file": Asks.file, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall}
 
 
 def _filter(value) -> str:

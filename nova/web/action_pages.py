@@ -344,6 +344,7 @@ class ActionPages:
         asks = f"<p>While it runs it may ask Nova for {e(a.asks_in_words(self.hub))}. It is given what whoever set it going may read, and nothing the step that calls it does not name.</p>" if a.asks else ""
         given = (f"<p>It is given these of the organization's settings, as they are when it runs: {e(a.organization_in_words(self.hub))}.</p>"
                  if a.organization else "")
+        files = f"<p>{e(said_files[:1].upper() + said_files[1:])}.</p>" if (said_files := a.files_in_words(self.hub)) else ""
         settings = ('<div class="section"><h2>Settings</h2><p class="muted">What it is set to. To change one, edit the action and propose it.</p><table>'
                     + "".join(f'<tr><th>{e(s["label"])}</th><td>{e(", ".join(map(str, v)) if isinstance(v := s.get("default"), list) else str(v))}</td></tr>' for s in a.settings)
                     + "</table></div>") if a.settings else ""
@@ -351,7 +352,7 @@ class ActionPages:
                   + "".join(f"<li>{e(x)}</li>" for x in a.fetches_in_words()) + "</ul>") if a.fetches else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
-                f'{asks}{given}{places}'
+                f'{asks}{files}{given}{places}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
                 f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>{settings}'

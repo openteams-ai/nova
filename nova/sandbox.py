@@ -37,6 +37,7 @@ an external engine block) rather than relying on this process alone. ``os_bounda
 from __future__ import annotations
 
 import ast
+import base64
 import builtins
 import json
 import os
@@ -49,6 +50,7 @@ import tempfile
 import threading
 import time
 import types
+from functools import partial
 
 from . import decimals, protocols
 
@@ -253,7 +255,7 @@ class Plain(Exception):                            # a refusal already in words:
     pass
 
 def main():
-    import builtins, decimal
+    import binascii, builtins, decimal
     def kind_of(value, /):                         # the code's `type`: the class of a value, never of a class
         kind = ().__class__.__class__              # Python's own type, from a literal: nothing here to read or change
         found = kind(value)                        # (the true class, whatever the value says its __class__ is)
@@ -296,11 +298,16 @@ def main():
         # (a plain holder of names with no function of its own, so nothing on it leads anywhere)
         return types.SimpleNamespace(**{name: [one(kind, x) for x in v] if isinstance(v, list) else one(kind, v)
                                         for name, (kind, v) in record.items()})
+    files = []                                     # whether a file's bytes pass, as {"$bytes": base64}: for an action that names a file field
     def exact_in(d):                               # {"$decimal": "12.30"}: an exact number (decimals.tag)
+        if files and len(d) == 1 and isinstance(d.get("$bytes"), str):
+            return binascii.a2b_base64(d["$bytes"])
         if len(d) == 1 and isinstance(d.get("$decimal"), str):
             return decimal.Decimal(d["$decimal"])
         return d
     def exact_out(o):
+        if files and isinstance(o, (bytes, bytearray)):
+            return {"$bytes": binascii.b2a_base64(o, newline=False).decode()}
         if isinstance(o, decimal.Decimal) and o.is_finite():
             return {"$decimal": format(o, "f")}
         return str(o)
@@ -331,6 +338,8 @@ def main():
             raise Plain(got["refused"])
         return got["answer"]
     req = receive()
+    if req.get("files"):
+        files.append(True)
     for m in %(allowed)r:
         __import__(m)
     for m in ("_strptime", "heapq", "copy", "weakref", "unicodedata", "warnings", "_statistics", "locale"):
@@ -383,10 +392,12 @@ def main():
                 return ask("kept")
             def fetch(id, /, **values):
                 return ask("fetch", id=id, values=values)
+            def file(ref, field):
+                return ask("file", ref=ref, field=field)
             class Nova(types.SimpleNamespace):
                 def __getattr__(self, name):
                     raise Plain(%(never)r %% name)
-            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch))
+            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch, file=file))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)
@@ -495,11 +506,29 @@ class _TooMuch(Exception):
     """The child wrote more than MAX_IO bytes."""
 
 
-def _heard(pipe, heard: queue.Queue) -> None:
-    """The child's messages, each as it comes, then None: it ended. ``_TooMuch``: one is longer than MAX_IO, or what it writes is no
+def _encoded(size: int) -> int:
+    return MAX_IO + size * 4 // 3
+
+
+def _bytes_in(d: dict):
+    """A file's bytes as the child writes them, ``{"$bytes": base64}``, back again."""
+    if len(d) == 1 and isinstance(d.get("$bytes"), str):
+        try:
+            return base64.b64decode(d["$bytes"], validate=True)
+        except ValueError:
+            return d
+    return d
+
+
+def _bytes_out(o):
+    return {"$bytes": base64.b64encode(o).decode()} if isinstance(o, (bytes, bytearray)) else str(o)
+
+
+def _heard(pipe, heard: queue.Queue, most: int = MAX_IO) -> None:
+    """The child's messages, each as it comes, then None: it ended. ``_TooMuch``: one is longer than ``most``, or what it writes is no
     message at all, so code that floods its pipe cannot fill this process's memory."""
     while size := pipe.readline(20).strip():
-        if not size.isdigit() or int(size) > MAX_IO:
+        if not size.isdigit() or int(size) > most:
             heard.put(_TooMuch())
             break
         text = pipe.read(int(size))
@@ -520,19 +549,19 @@ def _said(pipe, saying: queue.Queue) -> None:
         pass
 
 
-def _answered(answer, message: dict) -> bytes:
+def _answered(answer, message: dict, files: int = 0) -> bytes:
     """What Nova says to something the code asked, as the child reads it: ``{"answer": ...}``, or ``{"refused": words}``."""
     try:
         said = {"answer": decimals.tag(answer(str(message["ask"]), decimals.untag(message.get("given") or {})))}
     except Refused as exc:
         said = {"refused": str(exc)}
-    text = json.dumps(said, default=str, ensure_ascii=False).encode(errors="surrogatepass")
-    if len(text) > (MAX_FETCHED if message["ask"] == "fetch" else MAX_IO):
+    text = json.dumps(said, default=_bytes_out if files else str, ensure_ascii=False).encode(errors="surrogatepass")
+    if len(text) > (MAX_FETCHED if message["ask"] == "fetch" else _encoded(files // 2) if files and message["ask"] == "file" else MAX_IO):
         text = json.dumps({"refused": "what it asked for is too much to be given at once: ask for less"}).encode()
     return text
 
 
-def _converse(cmd: list[str], request: bytes, timeout: float, cwd: str, answer) -> types.SimpleNamespace:
+def _converse(cmd: list[str], request: bytes, timeout: float, cwd: str, answer, files: int = 0) -> types.SimpleNamespace:
     """Run the child: give it the request, answer what it asks (``answer``, in this thread: it may be in a transaction), and return its last
     message (None: it ended with none), how it ended and what it said on its error stream. Raises ``subprocess.TimeoutExpired``, ``_TooMuch``,
     or whatever ``answer`` raises that is not ``Refused``: the child is stopped then."""
@@ -544,13 +573,14 @@ def _converse(cmd: list[str], request: bytes, timeout: float, cwd: str, answer) 
         err.append(proc.stderr.read(MAX_IO))
         while proc.stderr.read(MAX_IO):
             pass
-    threads = [threading.Thread(target=_heard, args=(proc.stdout, heard), daemon=True),
+    threads = [threading.Thread(target=_heard, args=(proc.stdout, heard, _encoded(files) if files else MAX_IO), daemon=True),
                threading.Thread(target=_said, args=(proc.stdin, saying), daemon=True),
                threading.Thread(target=complaints, daemon=True)]
     for t in threads:
         t.start()
     saying.put(request)
     left, answering, last = timeout, ANSWERING, None
+    read = partial(json.loads, object_hook=_bytes_in) if files else json.loads
     try:
         while True:
             began = _ticks()
@@ -564,7 +594,7 @@ def _converse(cmd: list[str], request: bytes, timeout: float, cwd: str, answer) 
             if text is None:
                 break
             try:
-                last = json.loads(text)
+                last = read(text)
             except ValueError:
                 last = None
             if answer is None or not isinstance(last, dict) or "ask" not in last:
@@ -572,7 +602,7 @@ def _converse(cmd: list[str], request: bytes, timeout: float, cwd: str, answer) 
             if answering <= 0:
                 raise SandboxError(f"the block asked for more than Nova answers in {ANSWERING:g} seconds, and was stopped")
             began, last, waited = _ticks(), None, getattr(answer, "waited", 0.0)
-            saying.put(_answered(answer, json.loads(text)))
+            saying.put(_answered(answer, read(text), files))
             # waiting for the network has a limit of its own (``answer.waited``, ``nova/fetches.py``) and is not Nova's answering
             answering -= _ticks() - began - (getattr(answer, "waited", 0.0) - waited)
         saying.put(None)
@@ -619,16 +649,19 @@ def _record(code: str, record: dict | None) -> dict:
             "alone": protocol.alone}
 
 
-def run_code(code: str, inputs: dict, *, record: dict | None = None, timeout: float = TIMEOUT, answer=None) -> dict:
+def run_code(code: str, inputs: dict, *, record: dict | None = None, timeout: float = TIMEOUT, answer=None, files: int = 0) -> dict:
     """Run ``run(inputs)`` in a sandboxed interpreter, or ``run(record, inputs)`` when the code's ``run`` takes a record by a
     protocol (``record``: the values of the fields it names). ``answer``: ``run(inputs, nova)``, whose ``nova`` asks this process while it
     runs: ``answer(what, given)`` is called here, in this thread, and what it returns is given to the code (``Refused``: its words are).
+    ``files``: how many bytes of files may pass between them (0: none do): what it asks, is answered and gives back then carries bytes, and
+    may be that much longer.
     Returns ``{"output": dict, "log": str}`` or raises SandboxError."""
     problems = check_code(code)
     if problems:
         raise SandboxError("; ".join(problems))
     request = json.dumps({"code": code, "input": decimals.tag(inputs), "zones": _zones(code, inputs),
-                          "lent": protocols.provided(code), "asks": answer is not None, **_record(code, record)}, default=str).encode()
+                          "lent": protocols.provided(code), "asks": answer is not None, **({"files": True} if files else {}),
+                          **_record(code, record)}, default=str).encode()
     if len(request) > MAX_IO:
         raise SandboxError("the block's input is too large")
     child = _CHILD % {"cpu": CPU_SECONDS, "mem": MEMORY, "allowed": ALLOWED_IMPORTS, "never": NEVER}
@@ -636,7 +669,7 @@ def run_code(code: str, inputs: dict, *, record: dict | None = None, timeout: fl
     with tempfile.TemporaryDirectory(prefix="nova-block-") as tmp:
         os.chmod(tmp, 0o555)
         try:
-            proc = _converse([*boundary["prefix"], sys.executable, "-I", "-S", "-B", "-c", child], request, timeout, tmp, answer)
+            proc = _converse([*boundary["prefix"], sys.executable, "-I", "-S", "-B", "-c", child], request, timeout, tmp, answer, files)
         except subprocess.TimeoutExpired:
             raise SandboxError(f"the block ran longer than {timeout:g} seconds and was stopped") from None
         except _TooMuch:

@@ -18,7 +18,7 @@ import pytest
 from chrome_helper import chrome_json
 from conftest import M, dms_org, make_doc, a_document_space
 from dmslib import EDITED_BY, SCRIPT, collabora as cool, of, opened
-from nova import filetext
+from nova import filetext, hooks
 from nova.hub import Denied, Invalid
 from nova.integrations import rsa
 from nova.web.server import App, make_handler
@@ -1276,3 +1276,19 @@ def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_fr
     assert got["same"] is True
     assert got["pages"] == 1   # one fetch of the page for one change, however often the stamp is asked
     assert got["wired"] == {"tab": [True, False], "off": True, "rows": 2, "editors": 1, "pick": True, "again": [3, 1, 1, 3]}
+
+
+def test_a_file_is_held_open_while_somebody_has_it_open_or_has_typed_what_no_version_holds(wopi):
+    """What an action asks before it replaces a file (``hooks.held_open``, #770)."""
+    w, hub, ref, blob = wopi
+    assert not hooks.held_open(hub, ref, "file", blob)
+    fid, token = _open(w, hub, ref, blob, "rana")
+    assert not hooks.held_open(hub, ref, "file", blob)   # asked for, not yet opened by the editor
+    assert _call(w, "POST", fid, token, override="LOCK", x_wopi_lock="L1")[0] == 200
+    assert hooks.held_open(hub, ref, "file", blob) and not hooks.held_open(hub, ref, "file", "0" * 64)
+    assert _call(w, "POST", fid, token, override="UNLOCK", x_wopi_lock="L1")[0] == 200
+    assert not hooks.held_open(hub, ref, "file", blob)
+    assert _call(w, "POST", fid, token, override="LOCK", x_wopi_lock="L2")[0] == 200
+    assert _call(w, "POST", fid, token, _odt("typed"), x_wopi_lock="L2", x_cool_wopi_isautosave="true")[0] == 200
+    hub.db["office_drafts"].update({"_id": fid}, {"$set": {"lock": None}})   # their lock ran out, what they typed is no version yet
+    assert hooks.held_open(hub, ref, "file", blob)

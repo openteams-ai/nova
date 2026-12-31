@@ -1264,13 +1264,13 @@ while it runs:
 | `nova.records.one("Task/task-12")` | the record, or `None` |
 | `nova.records.find("Task", {"status": "open"}, sort="due", limit=50)` | the records that match, written as a list's filter is, at most 200 |
 | `nova.text("Report/report-3", "file")` | the words of the file in that field, or `None` |
+| `nova.file("Report/report-3", "file")` | `{"name", "content_type", "size", "bytes"}` of the file in that field, or `None` ([files](#files)) |
 | `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |
 | `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
 
-A file is written as `{"name": "hours.csv", "text": "..."}`, in a file field that `nova.change` changes or of a record in `create`. Nova keeps it
-as it keeps a file somebody adds, as a new version.
+A file is written as `{"name": "hours.csv", "text": "..."}` or `{"name": "report.docx", "bytes": ...}` ([files](#files)).
 
 A `notice` is its words, or `{"text": ..., "urgent": true}`. Its words are a text, or a list of texts and records: `{"key": ref}` is a record by its
 key and `{"title": ref}` by its title, the one the action works on or one it was given. Name a record that way, not in a text: a notice is put into words
@@ -1297,6 +1297,24 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - What it was given is kept from people who may not read it. If it read a record that only some people see, it can't write where others
   read, and what it printed is not shown.
 - It never signs, approves, decides, moves a record or takes a way out. A workflow's edges do that.
+
+#### Files
+
+**Reading one.** `nova.file(ref, field)` gives the bytes of a file field the definition names: in `reads` for the record the action works on (`input["record"]["fields"]`
+then holds its name, type and size), in `asks` for another, whose type the step's `reads` names too. It gives no more than opening the file on its page would give whoever set
+the action going: somebody who may not open the record or the field, an agent whose model is off the premises or one given a file only in part is refused. At most 20 MB a
+file and 40 MB a run.
+
+**Writing one.** `{"name": "report.docx", "bytes": ...}` in a file field that `nova.change` changes (of the action's own record too, with its type in
+`writes.change` and the step's `writes`), or of a record in `create`. A file field is not in `writes.set`. Nova keeps it as it keeps a file somebody adds, through the same
+checks, as a new version whose comment names the action. At most 20 MB a file and 40 MB a run.
+
+- A change is checked as a change by hand of whoever set the action going: a locked record (a controlled document in review or released), a record they may not edit and a
+  field they may not change are refused. Set going by the clock, a locked record is refused too.
+- A file somebody has open in an editor is not replaced: the action is refused, to be run again once it is closed.
+
+**No library for Word or Excel.** The code has the Python [workflows.md](workflows.md) says, with no `zipfile`, `zlib` or XML module: it can pass a file on (copy a
+template, say) and read what is plain bytes, but it cannot open or build a `.docx` or `.xlsx`. `nova.text` gives a file's words.
 
 #### The organization's settings
 

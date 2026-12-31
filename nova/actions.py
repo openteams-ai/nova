@@ -41,7 +41,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import fetches, field_lines, protocols, reach, remarks, sandbox, schema
+from . import fetches, field_lines, office_write, protocols, reach, remarks, sandbox, schema
 from .fields import FieldError, check_spec, coerce, normalize
 from .people import names_all
 from .sandbox import check_code
@@ -55,6 +55,13 @@ MAX_CREATES = 20
 MAX_ORGANIZATION = 30   # the organization's settings one action may name
 ORGANIZATION_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")   # ``<group>.<field>`` of a settings form
 TEXT_KINDS = {"csv": "text/csv", "md": "text/markdown", "html": "text/html", "json": "application/json"}   # the kind of a file it writes, by its ending
+BYTE_KINDS = {**TEXT_KINDS, "docx": office_write.DOCX, "xlsx": office_write.XLSX, "txt": "text/plain", "pdf": "application/pdf",   # and of one written as bytes
+              "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+              "xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+              "potx": "application/vnd.openxmlformats-officedocument.presentationml.template", "png": "image/png", "jpg": "image/jpeg"}
+MAX_FILE_BYTES = 20 * 1024 * 1024    # of one file an action reads or writes as bytes
+MAX_FILES_BYTES = 40 * 1024 * 1024   # of all it reads in one run, and of all it writes
 MAX_COMMENT = 4000
 MAX_PIECES, NAMED_BY = 20, {"key", "title"}   # of a notice's words, and how one of them names a record
 # how long an action's text and its code may be: checking costs grow with them, and any member may ask for a check
@@ -126,6 +133,33 @@ class Action:
             f = next((f for f in (groups.get(group) or {}).get("fields", ()) if f["name"] == at), None)
             said.append(f"{f['label']} of {groups[group]['label']} ({name})" if f else name)
         return ", ".join(said)
+
+    def file_fields(self, hub) -> tuple[list[str], list[str]]:
+        """The file fields it names, ``(those it may open, those it may put a file in)``, each in words."""
+        def files(rt, names):
+            return [f["label"] for n in names if rt is not None and (f := rt.field(n)) is not None and f["type"] == "attachment"]
+        own = hub.record_type(self.record)
+        opens = [f"{x} of the record it works on" for x in files(own, self.reads)]
+        puts = []
+        for t, names in sorted(self.asks.items()):
+            if (rt := hub.record_type(t)) is not None:
+                opens += [f"{x} of {schema.mid_sentence(rt.plural)}" for x in files(rt, names)]
+        for t, names in sorted(self.change.items()):
+            if (rt := hub.record_type(t)) is not None:
+                puts += [f"{x} of {schema.mid_sentence(rt.plural)}" for x in files(rt, names)]
+        puts += [f"{f['label']} of {schema.a_an(schema.mid_sentence(rt.label))} it makes" for t in self.create
+                 if (rt := hub.record_type(t)) is not None for f in rt.fields if f["type"] == "attachment"]
+        return opens, puts
+
+    def files_in_words(self, hub) -> str:
+        """The files it opens and writes, for its approver."""
+        opens, puts = self.file_fields(hub)
+        said = []
+        if opens and takes_nova(self.code):
+            said.append(f"it may open the files in {', '.join(opens)}, each only where whoever set it going may open it")
+        if puts:
+            said.append(f"it may put a file in {', '.join(puts)}")
+        return "; ".join(said)
 
     def writes_in_words(self) -> str:
         said = []
@@ -265,6 +299,11 @@ def unsettable(rt) -> dict[str, str]:
     return out
 
 
+def _one_file(f: dict) -> bool:
+    """A field that holds one file: not a list's, nor a table's."""
+    return f["type"] == "attachment" and "*" not in f["path"] and not any(part.isdigit() for part in f["path"].split("."))
+
+
 def unchangeable(hub, rt) -> dict[str, str]:
     """The fields no action changes with ``nova.change``, with why: what one never sets, but for a file (it writes a new one), and what nobody
     changes by hand."""
@@ -381,7 +420,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",)}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field")}
 
 
 def undeclared_asks(hub, a: Action) -> list[str]:
@@ -401,7 +440,7 @@ def undeclared_asks(hub, a: Action) -> list[str]:
                 problems.append(f"code: line {n.lineno}: it fetches {pid}, which is not in fetches (add it to fetches)")
             continue
         t = (_const_key(given.get("ref")) or "").partition("/")[0] or _const_key(given.get("type"))
-        if t is None:
+        if t is None or n.func.attr == "file" and _const_key(given.get("field")) in a.reads and hub.is_a(t, a.record):   # (its own record's)
             continue
         if n.func.attr == "change":
             may = next((names for x, names in a.change.items() if hub.is_a(t, x)), None)
@@ -447,7 +486,7 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
         f = rt.field(name)
         if f is None:
             problems.append(f"reads: {rt.label} has no field {name!r}")
-        elif name in banned:
+        elif name in banned and not _one_file(f):   # (a file's name, kind and size; its bytes by ``nova.file``)
             problems.append(f"reads: {name} is not offered to an action: {banned[name]}")
     for name in a.set:
         f = rt.field(name)
@@ -659,6 +698,7 @@ class OwnBlock:
         self.given: list[str] = []  # the other records whose words its parameters may hold, and the limits that held for them then
         self.given_limits: set[str] = set()
         self.asks = None  # what answers it while it runs (``asks.Asks``)
+        self.files = 0    # the bytes of files that may pass between it and Nova, for one that names a file field
         self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
 
 
@@ -669,7 +709,7 @@ def details_of(block: OwnBlock, **more) -> dict:
     return {"action_version": block.version, "code_sha256": block.code_sha256, **more}
 
 
-def run_sandboxed(code: str, inputs: dict, *, runner: str = "local", answer=None) -> dict:
+def run_sandboxed(code: str, inputs: dict, *, runner: str = "local", answer=None, files: int = 0) -> dict:
     """The one seam every own action's code goes through: ``{"output": what run() returned, "log": text}``. ``answer``: what it may ask while
     it runs, for code that takes ``nova`` (``nova/asks.py``). The only
     runner is ``local`` (``nova/sandbox.py``, a fresh child process with limits, and the OS boundary where the host gives
@@ -677,7 +717,7 @@ def run_sandboxed(code: str, inputs: dict, *, runner: str = "local", answer=None
     if runner not in RUNNERS:
         raise ActionRefused(f"there is no runner {runner!r} for actions")
     try:
-        return sandbox.run_code(code, inputs, **({"answer": answer} if answer is not None and takes_nova(code) else {}))
+        return sandbox.run_code(code, inputs, files=files, **({"answer": answer} if answer is not None and takes_nova(code) else {}))
     except sandbox.SandboxError as exc:
         # the sandbox runs blocks too, and calls what it ran "the block": here it is an action
         raise ActionRefused(re.sub(r"^the block\b", "the action", str(exc)),
@@ -691,7 +731,7 @@ class OwnEngine:
     @staticmethod
     def run(block: OwnBlock, inputs: dict, meta: dict) -> dict:
         try:
-            return run_sandboxed(block.code, inputs, answer=block.asks)
+            return run_sandboxed(block.code, inputs, answer=block.asks, files=block.files)
         except ActionRefused as exc:
             if block.asks is not None and not block.asks.kept():
                 raise ActionRefused(NOT_SAID, details_of(block)) from None
@@ -721,12 +761,22 @@ def _plain(f: dict, value):
 
 
 def held_value(f: dict, value):
-    """A value an action gives the field ``f``, as the field holds it; a file as it writes one, ``{"name": "list.csv", "text": "..."}``. Raises
-    ValueError, which names the field."""
+    """A value an action gives the field ``f``, as the field holds it; a file as it writes one, ``{"name": "list.csv", "text": "..."}`` or
+    ``{"name": "report.docx", "bytes": b"..."}``. Raises ValueError, which names the field."""
     if f["type"] == "attachment":
-        if not isinstance(value, dict) or set(value) != {"name", "text"} or not all(isinstance(v, str) and v.strip() for v in value.values()):
-            raise ValueError(f'{f["name"]} to something that is not a file: one is written {{"name": "list.csv", "text": "..."}}')
+        said = f'{f["name"]} to something that is not a file: one is written {{"name": "list.csv", "text": "..."}} or {{"name": "report.docx", "bytes": ...}}'
+        if not isinstance(value, dict) or set(value) not in ({"name", "text"}, {"name", "bytes"}) or not (isinstance(value["name"], str) and value["name"].strip()):
+            raise ValueError(said)
+        if "text" in value:
+            if not isinstance(value["text"], str) or not value["text"].strip():
+                raise ValueError(said)
+        elif not isinstance(value["bytes"], (bytes, bytearray)) or not value["bytes"]:
+            raise ValueError(said)
+        elif len(value["bytes"]) > MAX_FILE_BYTES:
+            raise ValueError(f"{f['name']} to a file over {MAX_FILE_BYTES // 2**20} MB, which an action does not write")
         return dict(value)
+    if has_bytes(value):
+        raise ValueError(f"{f['name']} to a file's bytes, which only a file field takes")
     if f.get("list") and isinstance(value, list):
         return [held_value({**f, "list": False}, v) for v in value]
     refers = f["type"] == "reference"
@@ -738,17 +788,35 @@ def held_value(f: dict, value):
     return {"reference": got} if refers and got else got
 
 
+def has_bytes(value) -> bool:
+    """Whether a file's bytes are anywhere in ``value``."""
+    if isinstance(value, dict):
+        return any(map(has_bytes, value.values()))
+    if isinstance(value, (list, tuple)):
+        return any(map(has_bytes, value))
+    return isinstance(value, (bytes, bytearray))
+
+
+def bytes_of(written: dict) -> bytes:
+    return bytes(written["bytes"]) if "bytes" in written else written["text"].encode()
+
+
+def too_much_written(total: int) -> str | None:
+    return f"an action writes at most {MAX_FILES_BYTES // 2**20} MB of files in one run" if total > MAX_FILES_BYTES else None
+
+
 def file_of(written: dict) -> dict:
     """What a file an action writes is, before its bytes are kept."""
-    kind = TEXT_KINDS.get(written["name"].rpartition(".")[2].lower(), "text/plain")
-    return {"name": written["name"], "contentType": kind, "size": len(written["text"].encode())}
+    ext = written["name"].rpartition(".")[2].lower()
+    kind = BYTE_KINDS.get(ext, "application/octet-stream") if "bytes" in written else TEXT_KINDS.get(ext, "text/plain")
+    return {"name": written["name"], "contentType": kind, "size": len(bytes_of(written))}
 
 
 def kept_value(hub, actor: dict, rt, f: dict, value):
     """A checked value (:func:`held_value`) as it is stored: a file is kept as one a person adds is (``Hub.add_file``)."""
     if f["type"] != "attachment":
         return value
-    return hub.add_file(actor, rt.id, value["text"].encode(), value["name"], file_of(value)["contentType"])
+    return hub.add_file(actor, rt.id, bytes_of(value), value["name"], file_of(value)["contentType"])
 
 
 def _notice_text(text) -> bool:
@@ -758,11 +826,12 @@ def _notice_text(text) -> bool:
                                                  for p in pieces) and any(p if isinstance(p, dict) else p.strip() for p in pieces)
 
 
-def check_writes(hub, a: Action, answer: dict) -> dict:
+def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
     """What an action's code returned, checked against what it declared. Raises ValueError (in words) at the first thing
     it may not do: a key that is not one of ``set``, ``create``, ``comment``, ``notice`` and ``output``, a field it did not declare, a
     type it may not create, a comment or a notice it did not declare. Returns ``{"set": {path: value}, "create": [{type, data}],
-    "comment": text or None, "notice": {"text", "urgent"} or None, "output": {...}}`` with ``set`` and ``output`` coerced against their field specs."""
+    "comment": text or None, "notice": {"text", "urgent"} or None, "output": {...}}`` with ``set`` and ``output`` coerced against their field specs.
+    ``written``: the bytes of the files it put in records while it ran, which count with those of the records it makes."""
     if not isinstance(answer, dict):
         raise ValueError("the action answered with something that is not an object")
     unknown = sorted(k for k in answer if k not in WRITE_WORDS)
@@ -791,7 +860,7 @@ def check_writes(hub, a: Action, answer: dict) -> dict:
         raise ValueError("create: a list of {type, data}")
     if len(creates) > MAX_CREATES:
         raise ValueError(f"the action asked for {len(creates)} records to be made; at most {MAX_CREATES}")
-    out_create = []
+    out_create, files = [], written
     for item in creates:
         if not isinstance(item, dict) or set(item) - {"type", "data"} or not isinstance(item.get("data", {}), dict):
             raise ValueError("create: each is {type, data}")
@@ -800,16 +869,25 @@ def check_writes(hub, a: Action, answer: dict) -> dict:
                              f"{', '.join(a.create) or 'no type'})")
         data = item.get("data") or {}
         ct = hub.record_type(item["type"])
+        rest = data
         for name, why in unsettable(ct).items():  # made as a person's form would: at its first state, with no stamp
             f = ct.field(name)
             if f and f["type"] == "attachment" and isinstance(written := schema.first(data, f["path"]), dict):
                 try:
-                    data = schema.put(data, f["path"], held_value(f, written))
+                    data = schema.put(data, f["path"], file := held_value(f, written))
                 except ValueError as exc:
                     raise ValueError(f"the action gave {exc}") from None
+                files += len(bytes_of(file)) if "bytes" in file else 0
+                rest = schema.put(rest, f["path"], None)
             elif f and schema.get(data, f["path"]):
                 raise ValueError(f"the action gave {name} for the {ct.label} it made, which it may not: {why}")
+        if has_bytes(rest):
+            raise ValueError(f"the action gave a file's bytes to a field of the {ct.label} it made that holds no file")
         out_create.append({"type": item["type"], "data": data})
+    if why := too_much_written(files):
+        raise ValueError(why)
+    if has_bytes([answer.get("comment"), answer.get("notice"), answer.get("output")]):
+        raise ValueError("the action gave a file's bytes where words go: a file is written in a file field")
     comment = answer.get("comment")
     if comment not in (None, "") and not isinstance(comment, str):
         raise ValueError("comment: text")

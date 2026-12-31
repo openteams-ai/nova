@@ -13606,6 +13606,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return (f"{name}, including its Python code (sha256 {d.code_sha256}) and the writes it declares: {d.writes_in_words()}"
                     + (f"; and what it may ask Nova for while it runs: {d.asks_in_words(self)}" if d.asks else "")
                     + (f"; and the organization's settings it is given: {d.organization_in_words(self)}" if d.organization else "")
+                    + (f"; and the files: {said}" if (said := d.files_in_words(self)) else "")
                     + (f"; and the places on the internet it may fetch from: {'; '.join(d.fetches_in_words())}" if d.fetches else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),

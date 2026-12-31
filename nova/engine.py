@@ -378,7 +378,8 @@ def _record_update(engine, run, step, params, actor):
         for p in parts[:-1]:
             cur = cur.setdefault(p, {})
         cur[parts[-1]] = value
-    engine.hub.update_record(actor, ref, _as_given_back(engine, run, step, ref, rec), run_id=run["id"], tell=not params.get("_quiet"))
+    engine.hub.update_record(actor, ref, _as_given_back(engine, run, step, ref, rec), run_id=run["id"], tell=not params.get("_quiet"),
+                             comment=params.get("_why"))
     return {"reference": ref}
 
 
@@ -4309,6 +4310,7 @@ class Engine:
             raise actionsmod.ActionRefused(f"{a.key} works on {a.record}, not on {ref.split('/', 1)[0]}",
                                            actionsmod.details_of(block))
         block.params = checked
+        block.files = actionsmod.MAX_FILES_BYTES if any(a.file_fields(hub)) else 0
         rt = hub.record_type(ref.split("/", 1)[0])
         block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and (f := rt.field(n))}
         block.follows = hub.reach(None).follows(ref)
@@ -4402,13 +4404,14 @@ class Engine:
         told = block.asks is None or block.asks.kept()
         log = str(res.get("log") or "") if told else ""
         try:
-            writes = actionsmod.check_writes(self.hub, a, res.get("output"))
+            writes = actionsmod.check_writes(self.hub, a, res.get("output"), block.asks.wrote if block.asks is not None else 0)
             as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
             changed = []
             for ref, rt, new in block.asks.changes_to_make() if block.asks is not None else ():
                 held = limits.holding(self.hub, ref)
                 sets = {f["path"]: actionsmod.kept_value(self.hub, actor, rt, f, v) for n, v in new.items() if (f := rt.field(n))}
-                as_run(act_record_update, {"ref": ref, "set": sets}, dataclasses.replace(step, params={"ref": ref}))
+                why = {"_why": f"Written by the action {a.title}"} if any(rt.field(n)["type"] == "attachment" for n in new) else {}
+                as_run(act_record_update, {"ref": ref, "set": sets, **why}, dataclasses.replace(step, params={"ref": ref}))
                 self._own_change_kept(run, block, ref, held)
                 mark(ref)
                 changed.append(rt.id)

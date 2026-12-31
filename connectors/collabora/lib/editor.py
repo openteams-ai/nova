@@ -122,6 +122,13 @@ def working(hub, ref: str, field: str, blob: str) -> bytes | None:
     return None
 
 
+def held_open(hub, ref: str, field: str, blob: str) -> bool:
+    """Whether people have this file open: a live lock, or what they typed that no version holds yet."""
+    now = lib.wopi._iso(lib.wopi._now())
+    return any(sess.get("working") not in (None, sess.get("base")) or ((lock := sess.get("lock")) or {}).get("exp", "") > now
+               for sess in hub.db[lib.wopi.DRAFTS].find({"ref": ref, "field": field, "base": blob, "in_force": {"$ne": True}}))
+
+
 def save(hub, ref: str | None = None) -> None:
     """What people are writing in an open file of ``ref`` (of every record, with none), saved as a version now, as the last of
     them to change it, so what writes next starts from it. It never fails: a copy that cannot be saved stays for the editor to
@@ -182,6 +189,7 @@ EDITING = {NAME: {
     "host": host,
     "without": "documents are not edited here: Collabora is not set up",
     "working": working,
+    "open": held_open,
     "save": save,
     "let_go": let_go,
     "found": found,
