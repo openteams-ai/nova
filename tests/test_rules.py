@@ -13,7 +13,7 @@ from bson import json_util
 import defs
 
 import station
-from conftest import a_document_space, claim_run, dms_org, item_for, M, may_sponsor, notices_told, quiet, remove_module, run_of, run_on, scheme_write, set_access, visit_run, workshop_overlay
+from conftest import a_document_space, claim_run, dms_org, item_for, limit_field, M, may_sponsor, notices_told, quiet, remove_module, run_of, run_on, scheme_write, set_access, visit_run, workshop_overlay
 from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -11031,7 +11031,8 @@ def test_a_pin_names_the_version_it_keeps_as_its_record_s_type_numbers_them(hub)
     the pin compares. A change that keeps the number is a change since. Where the reader may not read that field,
     or the type names none, it is the hub's count."""
     _type(hub, CHIT.replace('key = "CHT"\n', 'key = "CHT"\nversion = "edition"\n')
-          + '[[field]]\nname = "edition"\ntype = "number"\nscheme = "workshop-billing"\n', "Chit")
+          + '[[field]]\nname = "edition"\ntype = "number"\n', "Chit")
+    limit_field(hub, "Chit", "edition", "workshop-billing")
     _type(hub, FILE, "Packet")
     amara = M(hub, "amara")  # a technician: writes the chits, reads their billing class
     chit = f"Chit/{hub.create_record(HUB_ITSELF, 'Chit', {'amount': 10, 'edition': 3})['id']}"
@@ -11870,7 +11871,7 @@ def test_a_view_s_numbers_add_up_only_what_its_reader_may_read(hub):
     total = dict(kind="count", measure="sum(amount)")
     assert _show(hub, "rana", **total)["note"] == "needs access to workshop-service records"
     assert _show(hub, "noor", kind="chart", group_by="account.region")["note"] == "needs access to workshop-billing records"
-    assert _show(hub, "noor", kind="count", measure="sum(margin)")["note"] == "needs access to workshop-billing records"
+    assert _show(hub, "noor", kind="count", measure="sum(margin)")["note"] == "needs access to a field that not everyone may read"
     assert _show(hub, "amara", **total)["number"] == Decimal("12.00")
     assert _show(hub, "noor", **total)["number"] == Decimal("7.00")
     assert _show(hub, "liam", **total)["number"] == Decimal("7.00")

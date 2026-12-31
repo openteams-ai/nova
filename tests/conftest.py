@@ -1251,6 +1251,20 @@ def add_to_list(hub, tid: str, act: str, *groups: str) -> None:
     _said(hub, edit)
 
 
+def limit_field(hub, tid: str, name: str, scheme: str) -> None:
+    """The line of Standard that holds for ``tid`` limits its field ``name`` to whoever Standard lets read, and change, the records that
+    the access scheme ``scheme`` was for (#782)."""
+    from nova import permission_lines
+
+    def edit(rows):
+        held = permission_lines.by_type_of(rows)(hub.record_type_for_reading(tid))
+        of = next(x for x in rows if x.get("from") == scheme)
+        limit = {name: {"view": of["view"], "change": of["edit"]}}
+        return [{**x, "fields": {**(x.get("fields") or {}), tid: {**(x.get("fields") or {}).get(tid, {}), **limit}}} if x == held else x
+                for x in rows]
+    _said(hub, edit)
+
+
 def own_line(hub, tid: str) -> None:
     """The organization gives the records of ``tid`` a line of their own, with the lists of the type's access scheme: a type under another
     goes by that one's line until it does (#782)."""

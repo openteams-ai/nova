@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import M
+from conftest import M, limit_field
 from nova import remarks, expr
 from nova import views as viewmod
 from nova import views_query as vq
@@ -67,7 +67,6 @@ type = "boolean"
 name = "margin"
 type = "decimal"
 scale = 2
-scheme = "workshop-billing"
 [[field]]
 name = "lines"
 type = "table"
@@ -129,6 +128,7 @@ def _type(hub, src, tid):
 def _types(hub):
     _type(hub, ACCOUNT, "Account")
     _type(hub, SALE, "Sale")
+    limit_field(hub, "Sale", "margin", "workshop-billing")   # its margin is billing's alone, to read and to write
 
 
 def _customers(hub, n=2):
@@ -296,9 +296,9 @@ def test_a_number_the_reader_may_not_read_says_what_it_needs(hub):
     assert _show(hub, "rana", kind="count", measure="sum(amount)")["note"] == "needs access to workshop-service records"
     noor = _show(hub, "noor", kind="chart", measure="sum(amount)", group_by="account.region")
     assert noor["note"] == "needs access to workshop-billing records" and noor["counts"] == {}
-    assert _show(hub, "noor", kind="count", measure="sum(margin)")["note"] == "needs access to workshop-billing records"
+    assert _show(hub, "noor", kind="count", measure="sum(margin)")["note"] == "needs access to a field that not everyone may read"
     assert _show(hub, "noor", kind="count", measure="sum(amount)",
-                 where="record.margin > 1")["note"] == "needs access to workshop-billing records"
+                 where="record.margin > 1")["note"] == "needs access to a field that not everyone may read"
     assert _show(hub, "noor", kind="count", measure="sum(amount)")["number"] == Decimal("3.00")
     assert _show(hub, "amara", kind="chart", measure="sum(amount)", group_by="account.region")["counts"] == {
         "East": Decimal("3.00")}
